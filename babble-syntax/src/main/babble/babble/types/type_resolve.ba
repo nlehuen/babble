@@ -3,6 +3,7 @@
 
 def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
+def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def bi = import("babble/types/builtins.ba")
@@ -104,19 +105,45 @@ def resolveSimpleType = fn volatile (
         markDimExprUsed(dr.dim, scope)
     )
     def nm = ta.name
-    # Check empty scalar bounds (E0239)
-    if ta.bounds != null and sub.boundsEmpty(ta.bounds) then (
-        diags.add(env.TypeDiag(
-            "E0239",
-            false,
-            "Scalar bound for '" + nm + "' is empty",
-            ta.span,
-            "empty scalar bound"
-        ))
+    # Validate scalar bounds (E0239, BIP047-I6)
+    if ta.bounds != null then (
+        def sb = ta.bounds
+        if not bnd.isDiscreteName(nm) then (
+            diags.add(env.TypeDiag(
+                "E0239",
+                false,
+                "Scalar bounds require a discrete scalar type (byte, short, char, int, long), got " + nm,
+                ta.span
+            ))
+            return applyNullMod(m.T_UNKNOWN, ta.nullMod)
+        )
+        if not sb.errors.isEmpty() then (
+            def firstErr = sb.errors.get(0)
+            diags.add(env.TypeDiag(
+                "E0239",
+                false,
+                firstErr.message,
+                firstErr.span
+            ))
+            return applyNullMod(m.T_UNKNOWN, ta.nullMod)
+        )
+        if bnd.isEmpty(sb.intervals) then (
+            diags.add(env.TypeDiag(
+                "E0239",
+                false,
+                "Empty scalar bound: " + nm + "(" + sb.rawText + ")",
+                ta.span
+            ))
+            return applyNullMod(m.T_UNKNOWN, ta.nullMod)
+        )
     )
     def prim = m.primByName(nm)
     if prim != null then (
-        def base: shared m.TType = if ta.bounds != null then (m.TPrim(nm, ta.bounds)) else (prim)
+        def base: shared m.TType = if ta.bounds != null and not bnd.isFull(ta.bounds.intervals, nm) then (
+            m.TPrim(nm, ta.bounds)
+        ) else (
+            prim
+        )
         return applyNullMod(base, ta.nullMod)
     )
     # Dimension tokens (`dyn`, `_dim`, numeric dim literals like `2`, `256`)
@@ -315,6 +342,20 @@ export def lookupMember = fn (
                 )
             )
             best
+        )
+        case is m.TGeneric then (
+            if core.base == "flagset" and memberName == "size" and core.args.size() == 1 then (
+                def elem = core.args.get(0)
+                if elem is m.TNominal then (
+                    def info = h.lookup(elem.id)
+                    if info != null and not info.enumVariants.isEmpty() then (
+                        def hi = long(info.enumVariants.size())
+                        def retT = m.TPrim("int", ast.ScalarBoundsAst(bnd.rangeIntervals(0L, hi)))
+                        return m.MemberSig("size", m.TFn(list(), list(), -1, retT), true)
+                    )
+                )
+            )
+            bi.lookupBuiltinMember(core, memberName)
         )
         else (bi.lookupBuiltinMember(core, memberName))
 )

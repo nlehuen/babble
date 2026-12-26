@@ -3,6 +3,7 @@
 
 def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
+def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def bi = import("babble/types/builtins.ba")
@@ -16,6 +17,7 @@ def decls = import("babble/types/check_decls.ba")
 def ctrl = import("babble/types/check_control.ba")
 def hier = import("babble/types/hierarchy.ba")
 def si = import("babble/types/slot_infer.ba")
+def se = import("babble/types/scalar_eval.ba")
 
 def Span = tok.Span
 
@@ -41,6 +43,7 @@ export def Checker = class (
     private var nextNomSeq: int = 1
     private var sourceText: string = ""
     private var literallyDepth: int = 0
+    private var integralBinDepth: int = 0
     private var currentReturnType: shared m.TType? = null
     private def inferredRetStack: mut list of (shared m.TType?) = list()
     private def loopBreakStack: mut list of (shared m.TType?) = list()
@@ -494,6 +497,15 @@ export def Checker = class (
                     (elem is m.TTypeVar)
                 if not okRange then (
                     this.addErr("E0232", "Range bounds must be numeric, char, string, or comparable types, got '" + m.formatType(elem) + "'", expr.span, "invalid range type")
+                ) else if elem is m.TPrim and bnd.isDiscreteName(elem.name) then (
+                    def loB = se.evalExprBounds(expr.lo, scope, this.hierarchy, elem.name) otherwise bnd.fullIntervals(elem.name)
+                    def hiB = se.evalExprBounds(expr.hi, scope, this.hierarchy, elem.name) otherwise bnd.fullIntervals(elem.name)
+                    def derived = bnd.forDiscreteRange(loB, hiB, expr.inclusive, null, elem.name)
+                    if bnd.isEmpty(derived) then (
+                        this.addErr("E0239", "Empty discrete range: " + df.compactExpr(expr), expr.span)
+                        return this.recordExprType(expr.span, m.T_UNKNOWN)
+                    )
+                    return this.recordExprType(expr.span, m.TGeneric("range", list(se.makeBoundedType(elem.name, derived))))
                 )
                 this.recordExprType(expr.span, m.TGeneric("range", list(elem)))
             )
@@ -576,8 +588,11 @@ export def Checker = class (
                 if expr.value != null then (
                     def vt = this.checkExpr(expr.value, scope, this.currentReturnType)
                     this.recordInferredReturn(vt)
-                    if this.currentReturnType != null and not m.isVoidType(this.currentReturnType!) and not sub.isSubtype(vt, this.currentReturnType!, this.hierarchy) then (
-                        this.addErr("E0201", "Type mismatch in return: expected '" + m.formatType(this.currentReturnType!) + "', got '" + m.formatType(vt) + "'", expr.value.span, "expected '" + m.formatType(this.currentReturnType!) + "'")
+                    if this.currentReturnType != null and not m.isVoidType(this.currentReturnType!) then (
+                        def effVt = se.refineForTarget(expr.value, vt, this.currentReturnType!, scope, this.hierarchy)
+                        if not sub.isSubtype(effVt, this.currentReturnType!, this.hierarchy) and not cc.isIntLitForTarget(expr.value, this.currentReturnType!) then (
+                            this.addErr("E0201", "Type error: expected " + m.formatType(this.currentReturnType!) + ", got " + m.formatType(vt), expr.value.span)
+                        )
                     )
                 ) else (
                     this.recordInferredReturn(m.T_NULL)
@@ -752,12 +767,15 @@ export def Checker = class (
         def rawCalleeT = this.checkExpr(e.callee, scope, null)
         def isSafeCall = e.callee is ast.MemberExpr and e.callee.safe
         def effCalleeT: shared m.TType = if isSafeCall then (m.stripNullable(rawCalleeT)) else (rawCalleeT)
+        def savedBinDepth = this.integralBinDepth
+        this.integralBinDepth = 0
         def argTypes = list of m.TType ()
         for ai in 0..<e.args.size() do (
             def a = e.args.get(ai)
             def expArgT = if a.value is ast.FnExpr then (si.expectedArgTypeForCall(effCalleeT, ai, a.label)) else (null)
             argTypes.add(this.checkExpr(a.value, scope, expArgT))
         )
+        this.integralBinDepth = savedBinDepth
         def argList = freeze(argTypes)
         if m.isUnknown(rawCalleeT) then (return this.recordExprType(e.span, m.T_UNKNOWN))
         def calleeT: shared m.TType = effCalleeT
@@ -781,16 +799,34 @@ export def Checker = class (
                     def resFs = m.TGeneric("flagset", list(elemT))
                     return this.recordExprType(e.span, if isSafeCall then (m.makeNullable(resFs)) else (resFs))
                 )
-                def res = cc.resolveCtorCall(calleeT.target, e.callee, e.args, argList, e.span, this.hierarchy, this.diags)
+                def res = cc.resolveCtorCall(calleeT.target, e.callee, e.args, argList, e.span, scope, this.hierarchy, this.diags)
                 this.recordExprType(e.span, if isSafeCall then (m.makeNullable(res)) else (res))
             )
             case is m.TFn then (
                 if this.shouldEmitWarnings() then (hyg.checkSwappedCallArgs(calleeT, e.args, this.diags))
-                def ret = cc.checkFnCall(calleeT, e.args, argList, e.span, this.hierarchy, this.diags, true) otherwise calleeT.ret
+                var ret = cc.checkFnCall(calleeT, e.args, argList, e.span, scope, this.hierarchy, this.diags, true) otherwise calleeT.ret
+                # Refine (lo..hi).step(k) discrete range element bounds (BIP047-D4)
+                if not isSafeCall and ret is m.TGeneric and ret.base == "range" and ret.args.size() == 1 and
+                    e.callee is ast.MemberExpr and not e.callee.safe and e.callee.member == "step" and e.args.size() == 1 and not e.args.get(0).spread then (
+                    def elem = ret.args.get(0)
+                    def rExpr = se.unwrapRangeExpr(e.callee.target)
+                    if rExpr != null and elem is m.TPrim and bnd.isDiscreteName(elem.name) then (
+                        def stepKind = if elem.name == "long" then ("long") else ("int")
+                        def stB = se.evalExprBounds(e.args.get(0).value, scope, this.hierarchy, stepKind)
+                        if stB != null and bnd.isPositive(stB) then (
+                            def loB = se.evalExprBounds(rExpr.lo, scope, this.hierarchy, elem.name) otherwise bnd.fullIntervals(elem.name)
+                            def hiB = se.evalExprBounds(rExpr.hi, scope, this.hierarchy, elem.name) otherwise bnd.fullIntervals(elem.name)
+                            def stepped = bnd.forDiscreteRange(loB, hiB, rExpr.inclusive, stB, elem.name)
+                            if not bnd.isEmpty(stepped) then (
+                                ret = m.TGeneric("range", list(se.makeBoundedType(elem.name, stepped)))
+                            )
+                        )
+                    )
+                )
                 this.recordExprType(e.span, if isSafeCall then (m.makeNullable(ret)) else (ret))
             )
             case is m.TOverload then (
-                def ret = cc.resolveOverloadCall(calleeT, e.args, argList, e.span, this.hierarchy, this.diags)
+                def ret = cc.resolveOverloadCall(calleeT, e.args, argList, e.span, scope, this.hierarchy, this.diags)
                 this.recordExprType(e.span, if isSafeCall then (m.makeNullable(ret)) else (ret))
             )
             case is m.TUnion then (
@@ -803,7 +839,7 @@ export def Checker = class (
             case is m.TNominal then (
                 def inv = tr.lookupMember(calleeT, "invoke", this.hierarchy) otherwise tr.lookupMember(calleeT, "call", this.hierarchy)
                 if inv != null and inv.ty is m.TFn then (
-                    def ret = cc.checkFnCall(inv.ty, e.args, argList, e.span, this.hierarchy, this.diags, true)
+                    def ret = cc.checkFnCall(inv.ty, e.args, argList, e.span, scope, this.hierarchy, this.diags, true)
                     return this.recordExprType(e.span, ret otherwise inv.ty.ret)
                 )
                 this.recordExprType(e.span, m.T_UNKNOWN)
@@ -902,10 +938,18 @@ export def Checker = class (
     )
 
     private def checkBinaryExpr = fn mut shared io (e: ast.BinaryExpr, scope: mut shared env.TypeScope): shared m.TType -> (
+        def isIntBin = hyg.isIntegralBinaryOp(e.op)
+        def outermost = isIntBin and this.integralBinDepth == 0
+        if isIntBin then (this.integralBinDepth += 1)
         def lt = this.checkExpr(e.left, scope, null)
         def rt = this.checkExpr(e.right, scope, null)
-        hyg.checkBinaryHygiene(e, lt, rt, this.hierarchy, this.diags, this.shouldEmitWarnings())
-        this.recordExprType(e.span, tr.resolveBinaryResult(e.op, lt, rt, e.left, e.span, this.hierarchy, this.diags))
+        if isIntBin then (this.integralBinDepth -= 1)
+        hyg.checkBinaryHygiene(e, lt, rt, this.hierarchy, this.diags, this.shouldEmitWarnings(), this.literallyDepth > 0)
+        def resT = tr.resolveBinaryResult(e.op, lt, rt, e.left, e.span, this.hierarchy, this.diags)
+        if outermost then (
+            hyg.checkConstantOverflow(e, resT, this.diags, this.literallyDepth > 0)
+        )
+        this.recordExprType(e.span, resT)
     )
 
     private def checkAssignExpr = fn mut shared io (e: ast.AssignExpr, scope: mut shared env.TypeScope): shared m.TType -> (
@@ -981,7 +1025,8 @@ export def Checker = class (
             scope.clearNarrowed(e.lhs.name)
         )
         if e.op == "=" and not m.isUnknown(lhsT) and not m.isUnknown(rhsT) then (
-            if not sub.isSubtype(rhsT, lhsT, this.hierarchy) and not cc.isIntLitForTarget(e.value, lhsT) then (
+            def effRhsT = se.refineForTarget(e.value, rhsT, lhsT, scope, this.hierarchy)
+            if not sub.isSubtype(effRhsT, lhsT, this.hierarchy) and not cc.isIntLitForTarget(e.value, lhsT) then (
                 if lhsBinding != null and not lhsBinding.hasExplicitType then (
                     lhsBinding.ty = sub.lub(lhsBinding.ty, rhsT, this.hierarchy)
                     lhsT = lhsBinding.ty
@@ -991,7 +1036,7 @@ export def Checker = class (
                     ) else (list())
                     this.addErr(
                         "E0201",
-                        "Type mismatch: cannot assign '" + m.formatType(rhsT) + "' to '" + m.formatType(lhsT) + "'",
+                        "Type error: expected " + m.formatType(lhsT) + ", got " + m.formatType(rhsT),
                         e.value.span,
                         "",
                         list(),

@@ -2,10 +2,12 @@
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")
+def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def tr = import("babble/types/type_resolve.ba")
+def se = import("babble/types/scalar_eval.ba")
 
 export def exprChainKey = fn volatile (e: ast.Expr): string? -> (
     match e
@@ -50,7 +52,26 @@ export def subtractType = fn volatile (base: shared m.TType, excluded: shared m.
             if kept.isEmpty() then (m.T_NOTHING) else (m.makeUnion(freeze(kept)))
         )
         else (
-            if sub.isSubtype(base, excluded, h) then (m.T_NOTHING) else (base)
+            if sub.isSubtype(base, excluded, h) then (return m.T_NOTHING)
+            if base is m.TPrim and bnd.isDiscreteName(base.name) then (
+                def baseIv = se.effectiveBounds(base)
+                if baseIv != null then (
+                    var remIv: shared list of long = baseIv
+                    if excluded is m.TUnion then (
+                        for ex in excluded.members do (
+                            if ex is m.TPrim and ex.name == base.name then (
+                                def exIv = se.effectiveBounds(ex)
+                                if exIv != null then (remIv = bnd.subtract(remIv, exIv))
+                            )
+                        )
+                    ) else if excluded is m.TPrim and excluded.name == base.name then (
+                        def exIv = se.effectiveBounds(excluded)
+                        if exIv != null then (remIv = bnd.subtract(remIv, exIv))
+                    )
+                    return se.makeBoundedType(base.name, remIv)
+                )
+            )
+            base
         )
 )
 
@@ -101,24 +122,112 @@ export def applyConditionNarrowing = fn io (
             )
         )
         case is ast.BinaryExpr then (
-            if cond.op != "!=" and cond.op != "==" then (return)
-            def isNeq = cond.op == "!="
-            def nonNullBranch = if isNeq then (truthy) else (not truthy)
-            if not nonNullBranch then (return)
-            def lUnwrap = if cond.left is ast.BlockExpr and cond.left.exprs.size() == 1 then (cond.left.exprs.get(0)) else (cond.left)
-            def rUnwrap = if cond.right is ast.BlockExpr and cond.right.exprs.size() == 1 then (cond.right.exprs.get(0)) else (cond.right)
-            def targetExpr: ast.Expr? = if rUnwrap is ast.NullLit then (lUnwrap) else if lUnwrap is ast.NullLit then (rUnwrap) else (null)
-            if targetExpr == null then (return)
-            def key = exprChainKey(targetExpr) otherwise (return)
-            if targetExpr is ast.IdentExpr then (
-                def b = targetScope.lookupBinding(key)
-                if b != null then (targetScope.setNarrowed(key, m.stripNullable(b.ty)))
-            ) else (
-                # Mark dotted field chain non-null via sentinel narrowing key
-                targetScope.setNarrowed("__nonnull:" + key, m.T_ANY)
+            def op = cond.op
+            if op != "!=" and op != "==" and op != "<" and op != "<=" and op != ">" and op != ">=" then (return)
+            def lUnwrap = se.unwrapSingleBlock(cond.left)
+            def rUnwrap = se.unwrapSingleBlock(cond.right)
+            if (op == "!=" or op == "==") and (rUnwrap is ast.NullLit or lUnwrap is ast.NullLit) then (
+                def nonNullBranch = if op == "!=" then (truthy) else (not truthy)
+                if not nonNullBranch then (return)
+                def targetExpr: ast.Expr = if rUnwrap is ast.NullLit then (lUnwrap) else (rUnwrap)
+                def key = exprChainKey(targetExpr) otherwise (return)
+                if targetExpr is ast.IdentExpr then (
+                    def b = targetScope.lookupBinding(key)
+                    if b != null then (targetScope.setNarrowed(key, m.stripNullable(b.ty)))
+                ) else (
+                    targetScope.setNarrowed("__nonnull:" + key, m.T_ANY)
+                )
+                return
+            )
+            # Bounded scalar comparison narrowing (BIP047-D10)
+            refineComparisonSide(lUnwrap, op, rUnwrap, truthy, targetScope, h)
+            refineComparisonSide(rUnwrap, bnd.swapCmpOp(op), lUnwrap, truthy, targetScope, h)
+        )
+        case is ast.InExpr then (
+            def effTruth = if cond.negated then (not truthy) else (truthy)
+            def key = exprChainKey(cond.left) otherwise (return)
+            def curT = lookupChainType(cond.left, key, targetScope) otherwise (return)
+            if not (curT is m.TPrim) or not bnd.isDiscreteName(curT.name) then (return)
+            def curB = se.effectiveBounds(curT) otherwise (return)
+            def rExpr = se.unwrapRangeExpr(cond.right)
+            if rExpr != null then (
+                def loB = se.evalExprBounds(rExpr.lo, targetScope, h, curT.name)
+                def hiB = se.evalExprBounds(rExpr.hi, targetScope, h, curT.name)
+                if loB != null and hiB != null then (
+                    def elemB = bnd.forDiscreteRange(loB, hiB, rExpr.inclusive, null, curT.name)
+                    if not bnd.isEmpty(elemB) then (
+                        if effTruth then (
+                            def met = bnd.meet(curB, elemB)
+                            if not bnd.isEmpty(met) then (
+                                targetScope.setNarrowed(key, se.makeBoundedType(curT.name, met))
+                            )
+                        ) else if bnd.isConstant(loB) and bnd.isConstant(hiB) then (
+                            def exHi = if rExpr.inclusive then (bnd.minVal(hiB)) else (bnd.minVal(hiB) - 1L)
+                            def exc = bnd.excludingRange(curB, bnd.minVal(loB), exHi)
+                            if not bnd.isEmpty(exc) then (
+                                targetScope.setNarrowed(key, se.makeBoundedType(curT.name, exc))
+                            )
+                        )
+                    )
+                )
+            ) else if effTruth then (
+                def rKey = exprChainKey(cond.right)
+                if rKey != null then (
+                    def rT = lookupChainType(cond.right, rKey, targetScope)
+                    if rT != null and rT is m.TGeneric and rT.base == "range" and rT.args.size() == 1 then (
+                        def elemT = rT.args.get(0)
+                        if elemT is m.TPrim and elemT.name == curT.name then (
+                            def elemB = se.effectiveBounds(elemT)
+                            if elemB != null then (
+                                def met = bnd.meet(curB, elemB)
+                                if not bnd.isEmpty(met) then (
+                                    targetScope.setNarrowed(key, se.makeBoundedType(curT.name, met))
+                                )
+                            )
+                        )
+                    )
+                )
             )
         )
         else ()
+)
+
+def lookupChainType = fn volatile (e: ast.Expr, key: string, scope: env.TypeScope): shared m.TType? -> (
+    def nt = scope.lookupNarrowed(key)
+    if nt != null then (return nt)
+    if e is ast.IdentExpr then (
+        def b = scope.lookupBindingConst(key)
+        if b != null then (return b.ty)
+    )
+    null
+)
+
+def refineComparisonSide = fn io (
+    lhsExpr: ast.Expr,
+    op: string,
+    rhsExpr: ast.Expr,
+    truthy: bool,
+    targetScope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy
+): void -> (
+    def key = exprChainKey(lhsExpr) otherwise (return)
+    def curT = lookupChainType(lhsExpr, key, targetScope) otherwise (return)
+    if not (curT is m.TPrim) or not bnd.isDiscreteName(curT.name) then (return)
+    def curB = se.effectiveBounds(curT) otherwise (return)
+    def rhsB = se.evalExprBounds(rhsExpr, targetScope, h, if curT.name == "char" then ("char") else ("long")) otherwise (return)
+    # Skip uninformative full-domain right-hand side (BIP047-I2)
+    def rKey = exprChainKey(rhsExpr)
+    if rKey != null then (
+        def rt = lookupChainType(rhsExpr, rKey, targetScope)
+        if rt != null and rt is m.TPrim and bnd.isDiscreteName(rt.name) and bnd.isFull(rhsB, rt.name) then (return)
+    )
+    def refined = bnd.refineLeft(op, curB, rhsB, truthy, curT.name)
+    if not bnd.isEmpty(refined) then (
+        def nt = se.makeBoundedType(curT.name, refined)
+        if not m.isNothingType(nt) then (
+            targetScope.setNarrowed(key, nt)
+        )
+    )
 )
 
 export def bindDestrPat = fn io (

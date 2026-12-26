@@ -3,6 +3,7 @@
 
 def text = import("std/text")
 def ast = import("babble/syntax/ast.ba")
+def bnd = import("babble/types/bounds.ba")
 
 export def NominalKind = enum (
     def CLASS
@@ -242,7 +243,7 @@ export def typeKey = fn (t: TType): string -> (
 export def formatType = fn (t: TType): string -> (
     if t is TPrim then (
         if t.bounds != null then (
-            return t.name + "(" + formatBounds(t.bounds) + ")"
+            return bnd.formatSurface(t.name, t.bounds.intervals)
         )
         return t.name
     )
@@ -370,26 +371,7 @@ export def formatType = fn (t: TType): string -> (
     "any"
 )
 
-def formatBounds = fn (b: ast.ScalarBoundsAst): string -> (
-    def sb = text.StringBuilder()
-    var i = 0
-    while i + 1 < b.intervals.size() do (
-        if i > 0 then (sb.append(" | "))
-        def lo = b.intervals.get(i)
-        def hi = b.intervals.get(i + 1)
-        if lo == hi then (
-            sb.append(string(lo))
-        ) else (
-            sb.append(string(lo))
-            sb.append("..")
-            sb.append(string(hi))
-        )
-        i += 2
-    )
-    sb.toString()
-)
-
-export def makeUnion = fn (parts: shared list of TType): shared TType -> (
+export def makeUnion = fn volatile (parts: shared list of TType): shared TType -> (
     def flat = list of TType ()
     def seen = set of string ()
     var sawNull = false

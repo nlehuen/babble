@@ -1,0 +1,988 @@
+# Bounded scalar interval algebra, arithmetic transfer, and surface formatting (BIP047, BIP095-P2).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def strs = import("babble/syntax/strings.ba")
+
+export def LONG_MIN: long = -9223372036854775807L - 1L
+export def LONG_MAX: long = 9223372036854775807L
+export def INT_MIN: long = -2147483648L
+export def INT_MAX: long = 2147483647L
+export def MAX_INTERVALS: int = 16
+def MAX_PAIRWISE_PRODUCTS: int = 32
+def EMPTY_IV: shared list of long = list of long ()
+
+def minL = fn (a: long, b: long): long -> (if a < b then (a) else (b))
+def maxL = fn (a: long, b: long): long -> (if a > b then (a) else (b))
+
+export def isDiscreteName = fn (name: string): bool -> (
+    match name
+        case "byte" or "short" or "char" or "int" or "long" then (true)
+        else (false)
+)
+
+export def kindMin = fn (name: string): long -> (
+    match name
+        case "byte" then (-128L)
+        case "short" then (-32768L)
+        case "char" then (0L)
+        case "int" then (INT_MIN)
+        else (LONG_MIN)
+)
+
+export def kindMax = fn (name: string): long -> (
+    match name
+        case "byte" then (127L)
+        case "short" then (32767L)
+        case "char" then (65535L)
+        case "int" then (INT_MAX)
+        else (LONG_MAX)
+)
+
+export def fullIntervals = fn (name: string): shared list of long -> (
+    list of long (kindMin(name), kindMax(name))
+)
+
+export def exactIntervals = fn (v: long): shared list of long -> (
+    list of long (v, v)
+)
+
+export def rangeIntervals = fn (lo: long, hi: long): shared list of long -> (
+    if lo > hi then (list of long ()) else (list of long (lo, hi))
+)
+
+export def isEmpty = fn (iv: list of long): bool -> (
+    iv.size() < 2
+)
+
+export def isConstant = fn (iv: list of long): bool -> (
+    iv.size() == 2 and iv.get(0) == iv.get(1)
+)
+
+export def minVal = fn (iv: list of long): long -> (
+    iv.get(0)
+)
+
+export def maxVal = fn (iv: list of long): long -> (
+    iv.get(iv.size() - 1)
+)
+
+export def isFull = fn (iv: list of long, name: string): bool -> (
+    iv.size() == 2 and iv.get(0) == kindMin(name) and iv.get(1) == kindMax(name)
+)
+
+export def contains = fn (iv: list of long, v: long): bool -> (
+    var i = 0
+    while i + 1 < iv.size() do (
+        def lo = iv.get(i)
+        def hi = iv.get(i + 1)
+        if v < lo then (return false)
+        if v <= hi then (return true)
+        i += 2
+    )
+    false
+)
+
+export def isNonZero = fn (iv: list of long): bool -> (
+    not contains(iv, 0L)
+)
+
+export def isPositive = fn (iv: list of long): bool -> (
+    not isEmpty(iv) and minVal(iv) > 0L
+)
+
+export def isSubset = fn (sub: list of long, sup: list of long): bool -> (
+    if isEmpty(sub) then (return true)
+    if isEmpty(sup) then (return false)
+    if minVal(sub) < minVal(sup) or maxVal(sub) > maxVal(sup) then (return false)
+    var j = 0
+    var i = 0
+    while i + 1 < sub.size() do (
+        def aLo = sub.get(i)
+        def aHi = sub.get(i + 1)
+        while j + 1 < sup.size() and sup.get(j + 1) < aLo do (
+            j += 2
+        )
+        if j + 1 >= sup.size() or sup.get(j) > aLo or sup.get(j + 1) < aHi then (
+            return false
+        )
+        i += 2
+    )
+    true
+)
+
+def unsignedLt = fn (a: long, b: long): bool -> (
+    (a ^ LONG_MIN) < (b ^ LONG_MIN)
+)
+
+# Soundly coarsens sorted disjoint intervals down to MAX_INTERVALS, protecting the gap around 0L.
+def coarsenIntervals = fn (pairs: mut unique list of long): shared list of long -> (
+    var k = pairs.size() // 2
+    while k > MAX_INTERVALS do (
+        var best = -1
+        var bestGap = 0L
+        for i in 0..<(k - 1) do (
+            def u = pairs.get(i * 2 + 1)
+            def nextL = pairs.get((i + 1) * 2)
+            if u < 0L and nextL > 0L then (continue)
+            def gap = (nextL - u) - 1L
+            if best < 0 or unsignedLt(gap, bestGap) then (
+                best = i
+                bestGap = gap
+            )
+        )
+        if best < 0 then (best = 0)
+        pairs.set(best * 2 + 1, pairs.get((best + 1) * 2 + 1))
+        pairs.remove((best + 1) * 2)
+        pairs.remove((best + 1) * 2)
+        k -= 1
+    )
+    freeze(pairs)
+)
+
+export def fromUnsortedPairs = fn (raw: list of long): shared list of long -> (
+    def work = list of long ()
+    var i = 0
+    while i + 1 < raw.size() do (
+        def lo = raw.get(i)
+        def hi = raw.get(i + 1)
+        if lo <= hi then (work.add(lo); work.add(hi))
+        i += 2
+    )
+    def valid = work.size() // 2
+    if valid == 0 then (return list of long ())
+    if valid == 1 then (return freeze(work))
+    for idx in 1..<valid do (
+        def lo = work.get(idx * 2)
+        def hi = work.get(idx * 2 + 1)
+        var j = idx - 1
+        while j >= 0 and (work.get(j * 2) > lo or (work.get(j * 2) == lo and work.get(j * 2 + 1) > hi)) do (
+            work.set((j + 1) * 2, work.get(j * 2))
+            work.set((j + 1) * 2 + 1, work.get(j * 2 + 1))
+            j -= 1
+        )
+        work.set((j + 1) * 2, lo)
+        work.set((j + 1) * 2 + 1, hi)
+    )
+    def out = list of long ()
+    var curLo = work.get(0)
+    var curHi = work.get(1)
+    for idx in 1..<valid do (
+        def nLo = work.get(idx * 2)
+        def nHi = work.get(idx * 2 + 1)
+        if curHi == LONG_MAX or nLo <= curHi + 1L then (
+            if nHi > curHi then (curHi = nHi)
+        ) else (
+            out.add(curLo)
+            out.add(curHi)
+            curLo = nLo
+            curHi = nHi
+        )
+    )
+    out.add(curLo)
+    out.add(curHi)
+    coarsenIntervals(move(out))
+)
+
+export def meet = fn (a: list of long, b: list of long): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    if maxVal(a) < minVal(b) or maxVal(b) < minVal(a) then (return list of long ())
+    def out = list of long ()
+    var i = 0
+    var j = 0
+    while i + 1 < a.size() and j + 1 < b.size() do (
+        def aLo = a.get(i)
+        def aHi = a.get(i + 1)
+        def bLo = b.get(j)
+        def bHi = b.get(j + 1)
+        def lo = if aLo > bLo then (aLo) else (bLo)
+        def hi = if aHi < bHi then (aHi) else (bHi)
+        if lo <= hi then (out.add(lo); out.add(hi))
+        if aHi < bHi then (i += 2) else (j += 2)
+    )
+    freeze(out)
+)
+
+export def join = fn (a: list of long, b: list of long): shared list of long -> (
+    if isEmpty(a) then (
+        def cp = list of long ()
+        for v in b do (cp.add(v))
+        return freeze(cp)
+    )
+    if isEmpty(b) then (
+        def cp = list of long ()
+        for v in a do (cp.add(v))
+        return freeze(cp)
+    )
+    def out = list of long ()
+    var i = 0
+    var j = 0
+    while i + 1 < a.size() or j + 1 < b.size() do (
+        var lo = 0L
+        var hi = 0L
+        if j + 1 >= b.size() or (i + 1 < a.size() and a.get(i) <= b.get(j)) then (
+            lo = a.get(i)
+            hi = a.get(i + 1)
+            i += 2
+        ) else (
+            lo = b.get(j)
+            hi = b.get(j + 1)
+            j += 2
+        )
+        if out.isEmpty() then (
+            out.add(lo)
+            out.add(hi)
+        ) else (
+            def prevHi = out.get(out.size() - 1)
+            if prevHi == LONG_MAX or lo <= prevHi + 1L then (
+                if hi > prevHi then (out.set(out.size() - 1, hi))
+            ) else (
+                out.add(lo)
+                out.add(hi)
+            )
+        )
+    )
+    coarsenIntervals(move(out))
+)
+
+export def excludingRange = fn (iv: list of long, lo: long, hi: long): shared list of long -> (
+    if isEmpty(iv) or lo > hi or hi < minVal(iv) or lo > maxVal(iv) then (
+        def cp = list of long ()
+        for v in iv do (cp.add(v))
+        return freeze(cp)
+    )
+    if lo <= minVal(iv) and hi >= maxVal(iv) then (return list of long ())
+    def out = list of long ()
+    var i = 0
+    while i + 1 < iv.size() do (
+        def aLo = iv.get(i)
+        def aHi = iv.get(i + 1)
+        if hi < aLo or lo > aHi then (
+            out.add(aLo)
+            out.add(aHi)
+        ) else (
+            if aLo < lo then (out.add(aLo); out.add(lo - 1L))
+            if aHi > hi then (out.add(hi + 1L); out.add(aHi))
+        )
+        i += 2
+    )
+    coarsenIntervals(move(out))
+)
+
+export def excludingVal = fn (iv: list of long, v: long): shared list of long -> (
+    excludingRange(iv, v, v)
+)
+
+export def subtract = fn (a: list of long, b: list of long): shared list of long -> (
+    var cur: shared list of long = join(a, list of long ())
+    var i = 0
+    while i + 1 < b.size() and not isEmpty(cur) do (
+        cur = excludingRange(cur, b.get(i), b.get(i + 1))
+        i += 2
+    )
+    cur
+)
+
+# ---------------------------------------------------------------- surface formatting (BIP047-D9)
+
+def hexDigit = fn (n: int): string -> (
+    match n
+        case 0 then ("0")
+        case 1 then ("1")
+        case 2 then ("2")
+        case 3 then ("3")
+        case 4 then ("4")
+        case 5 then ("5")
+        case 6 then ("6")
+        case 7 then ("7")
+        case 8 then ("8")
+        case 9 then ("9")
+        case 10 then ("a")
+        case 11 then ("b")
+        case 12 then ("c")
+        case 13 then ("d")
+        case 14 then ("e")
+        else ("f")
+)
+
+export def formatBoundValue = fn (v: long, name: string): string -> (
+    if name == "char" then (
+        def code = int(v & 65535L)
+        return match code
+            case 0 then ("'\\0'")
+            case 8 then ("'\\b'")
+            case 9 then ("'\\t'")
+            case 10 then ("'\\n'")
+            case 12 then ("'\\f'")
+            case 13 then ("'\\r'")
+            case 39 then ("'\\''")
+            case 92 then ("'\\\\'")
+            else (
+                if code >= 32 and code <= 126 then (
+                    "'" + string(char(code)) + "'"
+                ) else (
+                    "'\\u" + hexDigit((code >>> 12) & 15) + hexDigit((code >>> 8) & 15) +
+                        hexDigit((code >>> 4) & 15) + hexDigit(code & 15) + "'"
+                )
+            )
+    )
+    if name == "long" and (v < INT_MIN or v > INT_MAX) then (
+        return string(v) + "L"
+    )
+    string(v)
+)
+
+export def formatSurface = fn (name: string, iv: list of long): string -> (
+    if not isDiscreteName(name) or isEmpty(iv) or isFull(iv, name) then (return name)
+    def kMin = kindMin(name)
+    def kMax = kindMax(name)
+    def lo = minVal(iv)
+    def hi = maxVal(iv)
+    def sb = text.StringBuilder()
+    sb.append(name)
+    sb.append("(")
+    var hasClause = false
+    if lo > kMin or hi < kMax then (
+        if lo == hi then (
+            sb.append("== ")
+            sb.append(formatBoundValue(lo, name))
+        ) else if lo == kMin then (
+            if name != "char" and hi == -1L then (
+                sb.append("< 0")
+            ) else (
+                sb.append("<= ")
+                sb.append(formatBoundValue(hi, name))
+            )
+        ) else if hi == kMax then (
+            if name != "char" and lo == 1L then (
+                sb.append("> 0")
+            ) else (
+                sb.append(">= ")
+                sb.append(formatBoundValue(lo, name))
+            )
+        ) else (
+            sb.append(formatBoundValue(lo, name))
+            sb.append("..")
+            sb.append(formatBoundValue(hi, name))
+        )
+        hasClause = true
+    )
+    def k = iv.size() // 2
+    for i in 0..<(k - 1) do (
+        if hasClause then (sb.append(", "))
+        def gapLo = iv.get(i * 2 + 1) + 1L
+        def gapHi = iv.get((i + 1) * 2) - 1L
+        sb.append("!= ")
+        sb.append(formatBoundValue(gapLo, name))
+        if gapLo < gapHi then (
+            sb.append("..")
+            sb.append(formatBoundValue(gapHi, name))
+        )
+        hasClause = true
+    )
+    sb.append(")")
+    sb.toString()
+)
+
+# ---------------------------------------------------------------- overflow-checked integer helpers
+
+export def addOverflowsLong = fn (a: long, b: long): bool -> (
+    (b > 0L and a > LONG_MAX - b) or (b < 0L and a < LONG_MIN - b)
+)
+
+export def subOverflowsLong = fn (a: long, b: long): bool -> (
+    if b == LONG_MIN then (a >= 0L) else (addOverflowsLong(a, -b))
+)
+
+export def mulOverflowsLong = fn (a: long, b: long): bool -> (
+    if a == 0L or b == 0L then (return false)
+    if (a == -1L and b == LONG_MIN) or (b == -1L and a == LONG_MIN) then (return true)
+    if a > 0L and b > 0L then (return a > LONG_MAX // b)
+    if a < 0L and b < 0L then (
+        if a == LONG_MIN or b == LONG_MIN then (return true)
+        return (-a) > LONG_MAX // (-b)
+    )
+    def pos = if a > 0L then (a) else (b)
+    def neg = if a < 0L then (a) else (b)
+    if pos == 1L then (return false)
+    if neg == LONG_MIN then (return true)
+    def u = -neg
+    def q = LONG_MAX // pos
+    def r = LONG_MAX % pos
+    if u <= q then (return false)
+    if u == q + 1L and r + 1L == pos then (return false)
+    true
+)
+
+export def wrap = fn (v: long, kind: string): long -> (
+    match kind
+        case "byte" then (long(byte.wrap(int.wrap(v))))
+        case "short" then (long(short.wrap(int.wrap(v))))
+        case "char" then (v & 65535L)
+        case "int" then (long(int.wrap(v)))
+        else (v)
+)
+
+def appendWrappedRange = fn (lo: long, hi: long, outKind: string, buf: mut list of long): void -> (
+    def kMin = kindMin(outKind)
+    def kMax = kindMax(outKind)
+    if lo >= kMin and hi <= kMax then (
+        buf.add(lo)
+        buf.add(hi)
+        return
+    )
+    if outKind == "long" then (
+        buf.add(LONG_MIN)
+        buf.add(LONG_MAX)
+        return
+    )
+    def ring: long = match outKind
+        case "byte" then (256L)
+        case "short" or "char" then (65536L)
+        else (4294967296L)
+    if subOverflowsLong(hi, lo) or (hi - lo) >= ring - 1L then (
+        buf.add(kMin)
+        buf.add(kMax)
+        return
+    )
+    def wLo = wrap(lo, outKind)
+    def wHi = wrap(hi, outKind)
+    if wLo <= wHi then (
+        buf.add(wLo)
+        buf.add(wHi)
+    ) else (
+        buf.add(kMin)
+        buf.add(wHi)
+        buf.add(wLo)
+        buf.add(kMax)
+    )
+)
+
+export def convert = fn (a: list of long, toKind: string): shared list of long -> (
+    if isEmpty(a) or not isDiscreteName(toKind) then (return list of long ())
+    def kMin = kindMin(toKind)
+    def kMax = kindMax(toKind)
+    if minVal(a) >= kMin and maxVal(a) <= kMax then (return join(a, list of long ()))
+    def buf = list of long ()
+    var i = 0
+    while i + 1 < a.size() do (
+        appendWrappedRange(a.get(i), a.get(i + 1), toKind, buf)
+        i += 2
+    )
+    fromUnsortedPairs(buf)
+)
+
+export def add = fn (a: list of long, b: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    def ka = a.size() // 2
+    def kb = b.size() // 2
+    def buf = list of long ()
+    if ka * kb > MAX_PAIRWISE_PRODUCTS then (
+        if addOverflowsLong(minVal(a), minVal(b)) or addOverflowsLong(maxVal(a), maxVal(b)) then (
+            return fullIntervals(outKind)
+        )
+        appendWrappedRange(minVal(a) + minVal(b), maxVal(a) + maxVal(b), outKind, buf)
+        return fromUnsortedPairs(buf)
+    )
+    for i in 0..<ka do (
+        def aLo = a.get(i * 2)
+        def aHi = a.get(i * 2 + 1)
+        for j in 0..<kb do (
+            def bLo = b.get(j * 2)
+            def bHi = b.get(j * 2 + 1)
+            if addOverflowsLong(aLo, bLo) or addOverflowsLong(aHi, bHi) then (
+                return fullIntervals(outKind)
+            )
+            appendWrappedRange(aLo + bLo, aHi + bHi, outKind, buf)
+        )
+    )
+    fromUnsortedPairs(buf)
+)
+
+export def sub = fn (a: list of long, b: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    def ka = a.size() // 2
+    def kb = b.size() // 2
+    def buf = list of long ()
+    if ka * kb > MAX_PAIRWISE_PRODUCTS then (
+        if subOverflowsLong(minVal(a), maxVal(b)) or subOverflowsLong(maxVal(a), minVal(b)) then (
+            return fullIntervals(outKind)
+        )
+        appendWrappedRange(minVal(a) - maxVal(b), maxVal(a) - minVal(b), outKind, buf)
+        return fromUnsortedPairs(buf)
+    )
+    for i in 0..<ka do (
+        def aLo = a.get(i * 2)
+        def aHi = a.get(i * 2 + 1)
+        for j in 0..<kb do (
+            def bLo = b.get(j * 2)
+            def bHi = b.get(j * 2 + 1)
+            if subOverflowsLong(aLo, bHi) or subOverflowsLong(aHi, bLo) then (
+                return fullIntervals(outKind)
+            )
+            appendWrappedRange(aLo - bHi, aHi - bLo, outKind, buf)
+        )
+    )
+    fromUnsortedPairs(buf)
+)
+
+export def negate = fn (a: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) then (return list of long ())
+    def ka = a.size() // 2
+    def buf = list of long ()
+    for i in 0..<ka do (
+        def aLo = a.get(i * 2)
+        def aHi = a.get(i * 2 + 1)
+        if aLo == LONG_MIN or aHi == LONG_MIN then (
+            if aLo == LONG_MIN and aHi == LONG_MIN then (
+                def w = wrap(LONG_MIN, outKind)
+                buf.add(w)
+                buf.add(w)
+            ) else (
+                return fullIntervals(outKind)
+            )
+        ) else (
+            appendWrappedRange(-aHi, -aLo, outKind, buf)
+        )
+    )
+    fromUnsortedPairs(buf)
+)
+
+export def mul = fn (a: list of long, b: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    if (isConstant(a) and minVal(a) == 0L) or (isConstant(b) and minVal(b) == 0L) then (
+        return exactIntervals(0L)
+    )
+    def kMin = kindMin(outKind)
+    def kMax = kindMax(outKind)
+    def ka = a.size() // 2
+    def kb = b.size() // 2
+    def buf = list of long ()
+    if ka * kb > MAX_PAIRWISE_PRODUCTS then (
+        def aLo = minVal(a)
+        def aHi = maxVal(a)
+        def bLo = minVal(b)
+        def bHi = maxVal(b)
+        if mulOverflowsLong(aLo, bLo) or mulOverflowsLong(aLo, bHi) or mulOverflowsLong(aHi, bLo) or mulOverflowsLong(aHi, bHi) then (
+            return fullIntervals(outKind)
+        )
+        def p0 = aLo * bLo
+        def p1 = aLo * bHi
+        def p2 = aHi * bLo
+        def p3 = aHi * bHi
+        def minP = minL(minL(p0, p1), minL(p2, p3))
+        def maxP = maxL(maxL(p0, p1), maxL(p2, p3))
+        if minP >= kMin and maxP <= kMax then (return rangeIntervals(minP, maxP))
+        return fullIntervals(outKind)
+    )
+    for i in 0..<ka do (
+        def aLo = a.get(i * 2)
+        def aHi = a.get(i * 2 + 1)
+        for j in 0..<kb do (
+            def bLo = b.get(j * 2)
+            def bHi = b.get(j * 2 + 1)
+            if aLo == aHi and bLo == bHi then (
+                def v = wrap(aLo * bLo, outKind)
+                buf.add(v)
+                buf.add(v)
+            ) else if mulOverflowsLong(aLo, bLo) or mulOverflowsLong(aLo, bHi) or mulOverflowsLong(aHi, bLo) or mulOverflowsLong(aHi, bHi) then (
+                return fullIntervals(outKind)
+            ) else (
+                def p0 = aLo * bLo
+                def p1 = aLo * bHi
+                def p2 = aHi * bLo
+                def p3 = aHi * bHi
+                def minP = minL(minL(p0, p1), minL(p2, p3))
+                def maxP = maxL(maxL(p0, p1), maxL(p2, p3))
+                if minP >= kMin and maxP <= kMax then (
+                    buf.add(minP)
+                    buf.add(maxP)
+                ) else (
+                    buf.add(kMin)
+                    buf.add(kMax)
+                )
+            )
+        )
+    )
+    fromUnsortedPairs(buf)
+)
+
+def floorDivVal = fn (a: long, b: long, outKind: string): long -> (
+    if outKind == "int" then (
+        def ai = int.wrap(a)
+        def bi = int.wrap(b)
+        if ai == -2147483648 and bi == -1 then (return INT_MIN)
+        return long(ai // bi)
+    )
+    if a == LONG_MIN and b == -1L then (return LONG_MIN)
+    a // b
+)
+
+def floorModVal = fn (a: long, b: long, outKind: string): long -> (
+    if outKind == "int" then (
+        def ai = int.wrap(a)
+        def bi = int.wrap(b)
+        if ai == -2147483648 and bi == -1 then (return 0L)
+        return long(ai % bi)
+    )
+    if a == LONG_MIN and b == -1L then (return 0L)
+    a % b
+)
+
+export def floorDiv = fn (a: list of long, b: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    def nz = excludingVal(b, 0L)
+    if isEmpty(nz) then (return list of long ())
+    def kMin = kindMin(outKind)
+    def ka = a.size() // 2
+    def kb = nz.size() // 2
+    def buf = list of long ()
+    for i in 0..<ka do (
+        def aLo = a.get(i * 2)
+        def aHi = a.get(i * 2 + 1)
+        for j in 0..<kb do (
+            def bLo = nz.get(j * 2)
+            def bHi = nz.get(j * 2 + 1)
+            if bLo >= 1L then (
+                def q0 = floorDivVal(aLo, bLo, outKind)
+                def q1 = floorDivVal(aLo, bHi, outKind)
+                def q2 = floorDivVal(aHi, bLo, outKind)
+                def q3 = floorDivVal(aHi, bHi, outKind)
+                buf.add(minL(minL(q0, q1), minL(q2, q3)))
+                buf.add(maxL(maxL(q0, q1), maxL(q2, q3)))
+            ) else (
+                var lo = LONG_MAX
+                var hi = LONG_MIN
+                def aPts = if aLo == kMin and aHi > kMin then (list(aLo, kMin + 1L, aHi)) else (list(aLo, aHi))
+                def bPts = if bHi == -1L and bLo < -1L then (list(bLo, -2L, -1L)) else (list(bLo, bHi))
+                for av in aPts do (
+                    for bv in bPts do (
+                        def q = floorDivVal(av, bv, outKind)
+                        if q < lo then (lo = q)
+                        if q > hi then (hi = q)
+                    )
+                )
+                buf.add(lo)
+                buf.add(hi)
+            )
+        )
+    )
+    fromUnsortedPairs(buf)
+)
+
+export def floorMod = fn (a: list of long, b: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    def nz = excludingVal(b, 0L)
+    if isEmpty(nz) then (return list of long ())
+    if isConstant(nz) and (minVal(nz) == 1L or minVal(nz) == -1L) then (return exactIntervals(0L))
+    def ka = a.size() // 2
+    def kb = nz.size() // 2
+    def buf = list of long ()
+    for i in 0..<ka do (
+        def aLo = a.get(i * 2)
+        def aHi = a.get(i * 2 + 1)
+        for j in 0..<kb do (
+            def bLo = nz.get(j * 2)
+            def bHi = nz.get(j * 2 + 1)
+            if aLo == aHi and bLo == bHi then (
+                def r = floorModVal(aLo, bLo, outKind)
+                buf.add(r)
+                buf.add(r)
+            ) else if bLo >= 1L then (
+                if aLo >= 0L and aHi < bLo then (
+                    buf.add(aLo)
+                    buf.add(aHi)
+                ) else (
+                    buf.add(0L)
+                    buf.add(if aLo >= 0L then (minL(aHi, bHi - 1L)) else (bHi - 1L))
+                )
+            ) else (
+                if aHi <= 0L and aLo > bHi then (
+                    buf.add(aLo)
+                    buf.add(aHi)
+                ) else (
+                    buf.add(if aHi <= 0L then (maxL(aLo, bLo + 1L)) else (bLo + 1L))
+                    buf.add(0L)
+                )
+            )
+        )
+    )
+    fromUnsortedPairs(buf)
+)
+
+def fillBitsBelow = fn (v: long): long -> (
+    if v <= 0L then (return 0L)
+    var x = v
+    x = x | (x >>> 1)
+    x = x | (x >>> 2)
+    x = x | (x >>> 4)
+    x = x | (x >>> 8)
+    x = x | (x >>> 16)
+    x = x | (x >>> 32)
+    x
+)
+
+export def bitNot = fn (a: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) then (return list of long ())
+    def ca = convert(a, outKind)
+    def buf = list of long ()
+    var i = 0
+    while i + 1 < ca.size() do (
+        def nLo = wrap(~ca.get(i + 1), outKind)
+        def nHi = wrap(~ca.get(i), outKind)
+        buf.add(minL(nLo, nHi))
+        buf.add(maxL(nLo, nHi))
+        i += 2
+    )
+    fromUnsortedPairs(buf)
+)
+
+export def bitAnd = fn (a: list of long, b: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    if isConstant(a) and isConstant(b) then (return exactIntervals(wrap(minVal(a) & minVal(b), outKind)))
+    def ca = convert(a, outKind)
+    def cb = convert(b, outKind)
+    if minVal(ca) >= 0L and minVal(cb) >= 0L then (return rangeIntervals(0L, minL(maxVal(ca), maxVal(cb))))
+    if minVal(ca) >= 0L then (return rangeIntervals(0L, maxVal(ca)))
+    if minVal(cb) >= 0L then (return rangeIntervals(0L, maxVal(cb)))
+    fullIntervals(outKind)
+)
+
+export def bitOr = fn (a: list of long, b: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    if isConstant(a) and isConstant(b) then (return exactIntervals(wrap(minVal(a) | minVal(b), outKind)))
+    def ca = convert(a, outKind)
+    def cb = convert(b, outKind)
+    if minVal(ca) >= 0L and minVal(cb) >= 0L then (
+        return rangeIntervals(maxL(minVal(ca), minVal(cb)), minL(kindMax(outKind), fillBitsBelow(maxVal(ca) | maxVal(cb))))
+    )
+    fullIntervals(outKind)
+)
+
+export def bitXor = fn (a: list of long, b: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    if isConstant(a) and isConstant(b) then (return exactIntervals(wrap(minVal(a) ^ minVal(b), outKind)))
+    def ca = convert(a, outKind)
+    def cb = convert(b, outKind)
+    if minVal(ca) >= 0L and minVal(cb) >= 0L then (
+        return rangeIntervals(0L, minL(kindMax(outKind), fillBitsBelow(maxVal(ca) | maxVal(cb))))
+    )
+    fullIntervals(outKind)
+)
+
+export def shl = fn (a: list of long, b: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    def mask = if outKind == "long" then (63) else (31)
+    if isConstant(a) and isConstant(b) then (
+        def s = int.wrap(minVal(b)) & mask
+        def res = if outKind == "long" then (minVal(a) << s) else (long(int.wrap(minVal(a)) << s))
+        return exactIntervals(res)
+    )
+    def ca = convert(a, outKind)
+    if isConstant(b) then (
+        def s = int.wrap(minVal(b)) & mask
+        if s == 0 then (return ca)
+        if outKind == "int" and s < 31 then (
+            def lo = minVal(ca) << s
+            def hi = maxVal(ca) << s
+            if lo >= INT_MIN and hi <= INT_MAX then (return rangeIntervals(lo, hi))
+        )
+    )
+    fullIntervals(outKind)
+)
+
+export def shr = fn (a: list of long, b: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    def mask = if outKind == "long" then (63) else (31)
+    if isConstant(a) and isConstant(b) then (
+        def s = int.wrap(minVal(b)) & mask
+        def res = if outKind == "long" then (minVal(a) >> s) else (long(int.wrap(minVal(a)) >> s))
+        return exactIntervals(res)
+    )
+    def ca = convert(a, outKind)
+    if isConstant(b) then (
+        def s = int.wrap(minVal(b)) & mask
+        def buf = list of long ()
+        var i = 0
+        while i + 1 < ca.size() do (
+            def lo = ca.get(i)
+            def hi = ca.get(i + 1)
+            buf.add(if outKind == "long" then (lo >> s) else (long(int.wrap(lo) >> s)))
+            buf.add(if outKind == "long" then (hi >> s) else (long(int.wrap(hi) >> s)))
+            i += 2
+        )
+        return fromUnsortedPairs(buf)
+    )
+    if minVal(ca) >= 0L then (return rangeIntervals(0L, maxVal(ca)))
+    fullIntervals(outKind)
+)
+
+export def ushr = fn (a: list of long, b: list of long, outKind: string): shared list of long -> (
+    if isEmpty(a) or isEmpty(b) then (return list of long ())
+    def mask = if outKind == "long" then (63) else (31)
+    if isConstant(a) and isConstant(b) then (
+        def s = int.wrap(minVal(b)) & mask
+        def res = if outKind == "long" then (minVal(a) >>> s) else (long(int.wrap(minVal(a)) >>> s))
+        return exactIntervals(res)
+    )
+    def ca = convert(a, outKind)
+    if isConstant(b) then (
+        def s = int.wrap(minVal(b)) & mask
+        if s == 0 then (return ca)
+        def buf = list of long ()
+        var i = 0
+        while i + 1 < ca.size() do (
+            def lo = ca.get(i)
+            def hi = ca.get(i + 1)
+            if lo >= 0L or hi < 0L then (
+                buf.add(if outKind == "long" then (lo >>> s) else (long(int.wrap(lo) >>> s)))
+                buf.add(if outKind == "long" then (hi >>> s) else (long(int.wrap(hi) >>> s)))
+            ) else (
+                buf.add(0L)
+                buf.add(if outKind == "long" then (hi >>> s) else (long(int.wrap(hi) >>> s)))
+                buf.add(if outKind == "long" then (lo >>> s) else (long(int.wrap(lo) >>> s)))
+                buf.add(if outKind == "long" then (-1L >>> s) else (long(-1 >>> s)))
+            )
+            i += 2
+        )
+        return fromUnsortedPairs(buf)
+    )
+    if minVal(b) >= 1L and maxVal(b) <= long(mask) then (
+        return rangeIntervals(0L, if outKind == "long" then (-1L >>> 1) else (long(-1 >>> 1)))
+    )
+    if minVal(ca) >= 0L then (return rangeIntervals(0L, maxVal(ca)))
+    fullIntervals(outKind)
+)
+
+# ---------------------------------------------------------------- comparison refinement & range derivation
+
+export def negateCmpOp = fn (op: string): string -> (
+    match op
+        case "<" then (">=")
+        case "<=" then (">")
+        case ">" then ("<=")
+        case ">=" then ("<")
+        case "==" then ("!=")
+        else ("==")
+)
+
+export def swapCmpOp = fn (op: string): string -> (
+    match op
+        case "<" then (">")
+        case "<=" then (">=")
+        case ">" then ("<")
+        case ">=" then ("<=")
+        else (op)
+)
+
+export def refineLeft = fn (op: string, x: list of long, y: list of long, truth: bool, kind: string): shared list of long -> (
+    if isEmpty(x) or isEmpty(y) then (return list of long ())
+    def eff = if truth then (op) else (negateCmpOp(op))
+    def kMin = kindMin(kind)
+    def kMax = kindMax(kind)
+    match eff
+        case "==" then (meet(x, y))
+        case "!=" then (if isConstant(y) then (excludingVal(x, minVal(y))) else (join(x, EMPTY_IV)))
+        case "<" then (
+            def ym = maxVal(y)
+            if ym == LONG_MIN or ym <= kMin then (EMPTY_IV) else (meet(x, rangeIntervals(kMin, minL(kMax, ym - 1L))))
+        )
+        case "<=" then (meet(x, rangeIntervals(kMin, minL(kMax, maxVal(y)))))
+        case ">" then (
+            def ym = minVal(y)
+            if ym == LONG_MAX or ym >= kMax then (EMPTY_IV) else (meet(x, rangeIntervals(maxL(kMin, ym + 1L), kMax)))
+        )
+        else (meet(x, rangeIntervals(maxL(kMin, minVal(y)), kMax)))
+)
+
+export def forDiscreteRange = fn (
+    lo: list of long,
+    hi: list of long,
+    inclusive: bool,
+    step: list? of long,
+    elemKind: string
+): shared list of long -> (
+    if isEmpty(lo) or isEmpty(hi) or not isDiscreteName(elemKind) then (return list of long ())
+    def kMin = kindMin(elemKind)
+    def effHiMax = if inclusive then (maxVal(hi)) else (
+        if maxVal(hi) <= kMin then (return list of long ())
+        maxVal(hi) - 1L
+    )
+    if minVal(lo) > effHiMax then (return list of long ())
+    if step == null or (isConstant(step) and minVal(step) == 1L) then (
+        return rangeIntervals(minVal(lo), effHiMax)
+    )
+    def posStep = meet(step, rangeIntervals(1L, LONG_MAX))
+    if isEmpty(posStep) then (return list of long ())
+    if isConstant(lo) and isConstant(hi) and isConstant(posStep) then (
+        def a = minVal(lo)
+        def s = minVal(posStep)
+        if not subOverflowsLong(effHiMax, a) then (
+            def span = effHiMax - a
+            def count = span // s + 1L
+            def last = a + (count - 1L) * s
+            if s == 1L or last == a then (return rangeIntervals(a, last))
+            if count <= long(MAX_INTERVALS) then (
+                def pairs = list of long ()
+                var cur = a
+                for _ in 0..<int.wrap(count) do (
+                    pairs.add(cur)
+                    pairs.add(cur)
+                    cur += s
+                )
+                return freeze(pairs)
+            )
+            if a < 0L and last > 0L and ((-a) % s != 0L) then (
+                return excludingVal(rangeIntervals(a, last), 0L)
+            )
+            return rangeIntervals(a, last)
+        )
+    )
+    rangeIntervals(minVal(lo), effHiMax)
+)
+
+# ---------------------------------------------------------------- checked literal parser
+
+export def parseCheckedLong = fn (raw: string, neg: bool): long? -> (
+    def clean = raw.replace("_", "")
+    def s = if clean.endsWith("L") or clean.endsWith("l") then (clean.substring(0, clean.length() - 1)) else (clean)
+    if s.length() == 0 then (return null)
+    var rdx = 10
+    var start = 0
+    if s.length() > 2 and s.charAt(0) == '0' then (
+        def p = s.charAt(1)
+        if p == 'x' or p == 'X' then (rdx = 16; start = 2) else if p == 'b' or p == 'B' then (rdx = 2; start = 2) else if p == 'o' or p == 'O' then (rdx = 8; start = 2)
+    )
+    if start >= s.length() then (return null)
+    if rdx == 10 then (
+        def limit = if neg then (LONG_MIN) else (-LONG_MAX)
+        def multMin = -922337203685477580L
+        var acc = 0L
+        for i in start..<s.length() do (
+            def ch = s.charAt(i)
+            if ch < '0' or ch > '9' then (return null)
+            def d = long(int(ch) - int('0'))
+            if acc < multMin then (return null)
+            acc = acc * 10L
+            if acc < limit + d then (return null)
+            acc = acc - d
+        )
+        return if neg then (acc) else (-acc)
+    )
+    # Non-decimal radix (hex, bin, oct)
+    var acc = 0L
+    var digits = 0
+    for i in start..<s.length() do (
+        def ch = s.charAt(i)
+        def d = text.digitValue(ch, rdx)
+        if d < 0 then (return null)
+        acc = acc * long(rdx) + long(d)
+        digits += 1
+    )
+    if digits == 0 then (return null)
+    if neg then (-acc) else (acc)
+)
+
+export def parseCharCode = fn (raw: string): long -> (
+    long(int(strs.decodeChar(raw)))
+)

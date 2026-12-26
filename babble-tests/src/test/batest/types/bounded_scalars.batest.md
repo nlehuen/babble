@@ -55,7 +55,7 @@ error[E0201]: Type error: expected int(> 0), got int
 ## Contradictory constraints are an empty bound
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x: int(> 10, < 5) = 7
 ```
 
@@ -70,7 +70,7 @@ error[E0239]: Empty scalar bound: int(> 10, < 5)
 ## Bound literals must fit the base scalar
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x: byte(0..300) = 1
 ```
 
@@ -85,7 +85,7 @@ error[E0239]: Invalid scalar bound: literal 300 is out of range for byte (-128..
 ## Scalar bounds require a discrete scalar
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x: float(0..10) = 1.0f
 ```
 
@@ -100,7 +100,7 @@ error[E0239]: Scalar bounds require a discrete scalar type (byte, short, char, i
 ## Statically empty discrete range literals are rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def z = 5..<5
 ```
 
@@ -115,7 +115,7 @@ error[E0239]: Empty discrete range: 5..<5
 ## Reversed inclusive range literal is empty
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def z = 'z'..'a'
 ```
 
@@ -469,7 +469,7 @@ assert(not f(3))
 ## Out-of-range equality on a bounded byte is reported
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (b: byte(0..9)): bool -> (b == 300)
 ```
 

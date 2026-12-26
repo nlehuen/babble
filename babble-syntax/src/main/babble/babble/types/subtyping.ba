@@ -2,6 +2,7 @@
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")
+def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
 
 export def NominalInfo = record (
@@ -229,13 +230,16 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
             return true
         )
         if sub.name == sup.name then (
-            # Without full CVRP, an unbounded value of the same scalar type may satisfy a bounded target
-            if sub.bounds == null then (return true)
-            return boundsSubset(sub.bounds, sup.bounds)
+            if sup.bounds == null then (return true)
+            def subIv = if sub.bounds != null then (sub.bounds.intervals) else (bnd.fullIntervals(sub.name))
+            return bnd.isSubset(subIv, sup.bounds.intervals)
         )
         if m.isNumericName(sub.name) and m.isNumericName(sup.name) then (
-            if sub.bounds == null then (return canNumericWiden(sub.name, sup.name))
-            return canNumericWiden(sub.name, sup.name) and boundsSubset(sub.bounds, sup.bounds)
+            if not canNumericWiden(sub.name, sup.name) then (return false)
+            if sup.bounds == null then (return true)
+            if not bnd.isDiscreteName(sub.name) then (return false)
+            def subIv = if sub.bounds != null then (sub.bounds.intervals) else (bnd.fullIntervals(sub.name))
+            return bnd.isSubset(subIv, sup.bounds.intervals)
         )
         return false
     )
@@ -360,10 +364,16 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
 
 export def typesOverlap = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): bool -> (
     if m.isUnknown(a) or m.isUnknown(b) then (return true)
-    if isSubtype(a, b, h) or isSubtype(b, a, h) then (return true)
-    if m.isNumeric(m.stripNullable(a)) and m.isNumeric(m.stripNullable(b)) then (return true)
     def ca = m.stripNullable(a)
     def cb = m.stripNullable(b)
+    if ca is m.TPrim and cb is m.TPrim and ca.name == cb.name and bnd.isDiscreteName(ca.name) and (ca.bounds != null or cb.bounds != null) then (
+        def ba = if ca.bounds != null then (ca.bounds.intervals) else (bnd.fullIntervals(ca.name))
+        def bb = if cb.bounds != null then (cb.bounds.intervals) else (bnd.fullIntervals(cb.name))
+        if m.isNullable(a) and m.isNullable(b) then (return true)
+        return not bnd.isEmpty(bnd.meet(ba, bb))
+    )
+    if isSubtype(a, b, h) or isSubtype(b, a, h) then (return true)
+    if m.isNumeric(ca) and m.isNumeric(cb) then (return true)
     if m.isNullable(a) and m.isNullable(b) then (return true)
     if ca is m.TNominal and cb is m.TNominal then (
         if ca.kind == m.NominalKind.INTERFACE or cb.kind == m.NominalKind.INTERFACE then (return true)
@@ -392,6 +402,23 @@ export def lub = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy):
     if m.isVoidType(b) and not m.isVoidType(a) then (return m.makeNullable(a))
     if isSubtype(a, b, h) then (return b)
     if isSubtype(b, a, h) then (return a)
+    if a is m.TPrim and b is m.TPrim and a.name == b.name and bnd.isDiscreteName(a.name) and (a.bounds != null or b.bounds != null) then (
+        def ba = if a.bounds != null then (a.bounds.intervals) else (bnd.fullIntervals(a.name))
+        def bb = if b.bounds != null then (b.bounds.intervals) else (bnd.fullIntervals(b.name))
+        def joined = bnd.join(ba, bb)
+        return if bnd.isFull(joined, a.name) then (m.TPrim(a.name)) else (m.TPrim(a.name, ast.ScalarBoundsAst(joined)))
+    )
+    if a is m.TGeneric and b is m.TGeneric and a.base == "range" and b.base == "range" and a.args.size() == 1 and b.args.size() == 1 then (
+        def ea = a.args.get(0)
+        def eb = b.args.get(0)
+        if ea is m.TPrim and eb is m.TPrim and ea.name == eb.name and bnd.isDiscreteName(ea.name) then (
+            def ba = if ea.bounds != null then (ea.bounds.intervals) else (bnd.fullIntervals(ea.name))
+            def bb = if eb.bounds != null then (eb.bounds.intervals) else (bnd.fullIntervals(eb.name))
+            def joined = bnd.join(ba, bb)
+            def elemT: shared m.TType = if bnd.isFull(joined, ea.name) then (m.TPrim(ea.name)) else (m.TPrim(ea.name, ast.ScalarBoundsAst(joined)))
+            return m.TGeneric("range", list(elemT))
+        )
+    )
     def wid = widenNumeric(a, b)
     if wid != null then (return wid)
     if m.isNullType(a) then (return m.makeNullable(b))

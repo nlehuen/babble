@@ -189,11 +189,18 @@ export def EffectPrefixAst = record (
 )
 
 # Layer 2 scalar bounds (BIP047-I7): sorted disjoint closed intervals [lo0, hi0, lo1, hi1, ...].
+export def ScalarBoundErrorAst = record (
+    message: string,
+    span: Span
+)
+
 export def ScalarBoundsAst = record (
     intervals: list of long,
     openSpan: Span? = null,
     closeSpan: Span? = null,
-    constraintSpans: list of Span = list()
+    constraintSpans: list of Span = list(),
+    errors: list of ScalarBoundErrorAst = list(),
+    rawText: string = ""
 )
 
 # Path-dependent dimension expressions and constraints (BIP079).
