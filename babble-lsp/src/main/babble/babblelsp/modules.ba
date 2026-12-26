@@ -1,0 +1,188 @@
+# Loads the modules that a checked file imports, and keeps what the checker found out about them (BIP086-I16).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def pr = import("babble/syntax/parser_resilient.ba")
+def types = import("babble/types/api.ba")
+def vfsMod = import("vfs.ba")
+def orc = import("oracle.ba")
+
+# An import of a kept module: the file that it named, if any, and which check of that file was used.
+def Edge = record (spec: string, path: string?, checkId: int)
+
+def CheckedModule = record (
+    checkId: int,
+    text: string,
+    parseRes: pr.ResilientParseResult,
+    typeRes: types.CheckResult,
+    imports: list of Edge
+)
+
+# The last check of each module. An entry says nothing about whether it still holds: `ModuleLoader` finds out.
+def ModuleCache = class () (
+    def modules: mut map of (string, CheckedModule) = map()
+    private var lastId: int = 0
+
+    def nextId = fn mut (): int -> (
+        this.lastId += 1
+        this.lastId
+    )
+)
+
+def Source = record (path: string, text: string)
+
+# The paths that `parseRes` imports, or null when one is not a plain string.
+def importSpecs = fn (parseRes: pr.ResilientParseResult): shared list? of string -> (
+    def out = list of string ()
+    def tokens = parseRes.tokens
+    for i in 0..<tokens.size() - 2 do (
+        if tokens.get(i).text != "import" or tokens.get(i + 1).kind != tok.TokenKind.TK_LPAREN then (continue)
+        def arg = tokens.get(i + 2)
+        if arg.kind != tok.TokenKind.TK_STRING or arg.text.indexOf("\\") >= 0 then (return null)
+        out.add(arg.text.substring(1, arg.text.length() - 1))
+    )
+    freeze(out)
+)
+
+# Loads modules from one state of the files: make another one after any change. Reads each file at most once.
+def ModuleLoader = class (
+    private def host: shared orc.HostVfs,
+    private def openDocs: map of (string, string),
+    private def stdFiles: map of (string, string),
+    private def searchRoots: list of string,
+    private def workspaceRoot: string,
+    private def cache: mut shared ModuleCache
+) implements types.ModuleResolver (
+    private def located: mut map of (string, Source?) = map()
+    private def parsed: mut map of (string, pr.ResilientParseResult) = map()
+    # Whether the cached check of a module holds for the files as they are now.
+    private def holds: mut map of (string, bool) = map()
+
+    private def find = fn mut shared io (spec: string, fromPath: string): Source? -> (
+        def relSpec = if spec.endsWith(".ba") then (spec) else (spec + ".ba")
+        # std/ modules are mounted under their full `std/<path>.ba` key; their own relative imports stay in std/.
+        def stdKey = if spec.startsWith("std/") then (
+            relSpec
+        ) else if fromPath.startsWith(vfsMod.STD_SCHEME) then (
+            vfsMod.joinPath(vfsMod.dirName(fromPath.substring(vfsMod.STD_SCHEME.length(), fromPath.length())), relSpec)
+        ) else (
+            null
+        )
+        if stdKey != null then (
+            def mounted = vfsMod.mountedStdKey(this.stdFiles, stdKey)
+            def content = if mounted != null then (this.stdFiles.get(mounted)) else (null)
+            return if mounted == null or content == null then (null) else (Source(vfsMod.STD_SCHEME + mounted, content))
+        )
+        def importer = vfsMod.uriToPath(fromPath)
+        def dirs = list of string ()
+        def own = vfsMod.dirName(importer)
+        if own.length() > 0 then (dirs.add(own))
+        for root in vfsMod.nearestRoots(this.searchRoots, importer) do (dirs.add(root))
+        if this.workspaceRoot.length() > 0 then (dirs.add(this.workspaceRoot))
+        for dir in dirs do (
+            def path = vfsMod.joinPath(dir, relSpec)
+            def uri = vfsMod.pathToUri(path)
+            def content = this.openDocs.get(uri) otherwise this.host.readFile(path)
+            if content != null then (return Source(uri, content))
+        )
+        null
+    )
+
+    private def locate = fn mut shared io (spec: string, fromPath: string): Source? -> (
+        def key = vfsMod.dirName(fromPath) + "\n" + spec
+        if this.located.containsKey(key) then (return this.located.get(key))
+        def found = this.find(spec, fromPath)
+        this.located.put(key, found)
+        found
+    )
+
+    # The kept check of `source`, if neither it nor anything that it imports has changed since.
+    def checked = fn mut shared io (source: Source): CheckedModule? -> (
+        def kept = this.cache.modules.get(source.path)
+        if kept == null or kept.text != source.text then (return null)
+        def known = this.holds.get(source.path)
+        if known != null then (return if known then (kept) else (null))
+        # Until its imports are known to hold. They may lead back here when a file came or went since.
+        this.holds.put(source.path, false)
+        for edge in kept.imports do (
+            def target = this.locate(edge.spec, source.path)
+            def now = if target != null then (this.checked(target)) else (null)
+            def isSame = if target == null then (edge.path == null) else (target.path == edge.path and now != null and now.checkId == edge.checkId)
+            if not isSame then (return null)
+        )
+        this.holds.put(source.path, true)
+        kept
+    )
+
+    def parse = fn mut shared volatile (source: Source): pr.ResilientParseResult -> (
+        def kept = this.cache.modules.get(source.path)
+        if kept != null and kept.text == source.text then (return kept.parseRes)
+        this.parsed.getOrFill(source.path, fn volatile () -> (pr.parseResilient(source.text)))
+    )
+
+    # Keeps a check, unless an import has none that holds: modules that import each other are checked every time.
+    def keep = fn mut shared io (source: Source, typeRes: shared types.CheckResult): void -> (
+        def parseRes = this.parse(source)
+        def specs = importSpecs(parseRes)
+        if specs == null then (return)
+        def edges = list of Edge ()
+        for spec in specs do (
+            def target = this.locate(spec, source.path)
+            if target == null then (
+                edges.add(Edge(spec, null, -1))
+            ) else (
+                def kept = this.checked(target)
+                if kept == null then (return)
+                edges.add(Edge(spec, target.path, kept.checkId))
+            )
+        )
+        this.cache.modules.put(
+            source.path,
+            CheckedModule(this.cache.nextId(), source.text, parseRes, typeRes, freeze(edges))
+        )
+        this.holds.put(source.path, true)
+        null
+    )
+
+    def resolveAst = fn mut shared io (spec: string, fromPath: string?): types.LoadedAst? -> (
+        def source = this.locate(spec, fromPath otherwise "")
+        if source == null then (return null)
+        def kept = this.checked(source)
+        types.LoadedAst(source.path, this.parse(source).file, if kept != null then (kept.typeRes) else (null))
+    )
+
+    def onChecked = fn mut shared io (spec: string, fromPath: string, typeRes: shared types.CheckResult): void -> (
+        def source = this.locate(spec, fromPath)
+        if source != null then (this.keep(source, typeRes))
+        null
+    )
+)
+
+def makeLoader = fn volatile (vfs: vfsMod.OverlayVfs, cache: mut shared ModuleCache): mut shared ModuleLoader -> (
+    def open = map of (string, string) ()
+    for e in vfs.openDocs.entrySet() do (open.put(e.getKey(), e.getValue()))
+    def std = map of (string, string) ()
+    for e in vfs.stdFiles.entrySet() do (std.put(e.getKey(), e.getValue()))
+    def roots = list of string ()
+    for r in vfs.searchRoots do (roots.add(r))
+    ModuleLoader(vfs.host, freeze(open), freeze(std), freeze(roots), vfs.workspaceRoot, cache)
+)
+
+# Two analyses with the same `checkId`, unless it is -1, are the same, down to every module that they import.
+export def Analysis = record (parseRes: pr.ResilientParseResult, typeRes: types.CheckResult, checkId: int)
+
+# Makes a function that parses and checks the document at a URI with a text. It remembers what it checked.
+export def newAnalyzer = fn volatile (): mut shared fn io (vfsMod.OverlayVfs, string, string): shared Analysis -> (
+    def cache: mut shared ModuleCache = ModuleCache()
+    fn io (vfs: vfsMod.OverlayVfs, uri: string, content: string): shared Analysis -> (
+        def loader = makeLoader(vfs, cache)
+        def source = Source(uri, content)
+        def kept = loader.checked(source)
+        if kept != null then (return Analysis(kept.parseRes, kept.typeRes, kept.checkId))
+        def parseRes = loader.parse(source)
+        def typeRes = types.checkFile(parseRes.file, uri, loader, true, true)
+        loader.keep(source, typeRes)
+        def now = loader.checked(source)
+        Analysis(parseRes, typeRes, if now != null then (now.checkId) else (-1))
+    )
+)

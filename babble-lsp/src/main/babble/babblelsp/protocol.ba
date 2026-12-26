@@ -317,14 +317,12 @@ export def dispatchLsp = fn io (
     if m == "workspace/didChangeWatchedFiles" then (
         def changes = j.getArr(params, "changes")
         if changes != null then (
-            for ch in changes! do (
+            def files = list of wsMod.FileChange ()
+            for ch in changes do (
                 def cu = getUri(ch)
-                def ct = j.getInt(ch, "type") otherwise 2
-                if cu != null then (
-                    def affected = ws.handleWatchedFileChange(cu!, ct)
-                    publishFor(ws, affected, notifications)
-                )
+                if cu != null then (files.add(wsMod.FileChange(cu, j.getInt(ch, "type") otherwise 2)))
             )
+            publishFor(ws, ws.handleFileChanges(files), notifications)
         )
         return null
     )
@@ -341,7 +339,7 @@ export def dispatchLsp = fn io (
             nmsg.put("params", j.JsonObj(freeze(emptyParams)))
             notifications.add(j.stringify(j.JsonObj(freeze(nmsg))))
             # Unsaved edits are gone: go back to the file on disk.
-            publishFor(ws, ws.handleWatchedFileChange(uri, 2), notifications)
+            publishFor(ws, ws.handleFileChanges(list(wsMod.FileChange(uri, 2))), notifications)
         )
         return null
     )

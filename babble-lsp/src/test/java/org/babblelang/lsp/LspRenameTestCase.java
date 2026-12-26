@@ -2,6 +2,7 @@ package org.babblelang.lsp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.jr.ob.JSON;
@@ -11,9 +12,15 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@code textDocument/rename} ({@code BIP086-I14}). A fixture wraps each occurrence of the
@@ -390,6 +397,102 @@ class LspRenameTestCase {
                 """,
                 "Blue",
                 "already has a member");
+    }
+
+    /**
+     * Renames random names of the language server's own sources and back. Each pair must restore
+     * the text, and the compiler must accept the sources with every other name changed. A seed
+     * always picks the same names.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3})
+    void randomRenamesOfTheServersSources(int seed) throws Exception {
+        Map<String, String> files = new TreeMap<>();
+        for (String root : List.of("babble-lsp/src/main/babble", "babble-syntax/src/main/babble")) {
+            Path sources = repository().resolve(root);
+            try (Stream<Path> found = Files.walk(sources)) {
+                for (Path f : found.filter(f -> f.toString().endsWith(".ba")).toList()) {
+                    files.put(sources.relativize(f).toString(), Files.readString(f));
+                }
+            }
+        }
+        write(files);
+        Random random = new Random(seed);
+        List<String> names = List.copyOf(files.keySet());
+        int renamed = 0;
+        try (BabbleLspHost host = host(false)) {
+            for (int i = 0; i < 40; i++) {
+                String name = names.get(random.nextInt(names.size()));
+                String text = files.get(name);
+                List<Integer> words = new ArrayList<>();
+                Matcher word = Pattern.compile("\\b[A-Za-z_]\\w*").matcher(text);
+                while (word.find()) {
+                    words.add(word.start());
+                }
+                int offset = words.get(random.nextInt(words.size()));
+                String newName = "zz" + i + "q";
+                Map<String, Object> response = rename(host, uri(name), text, offset, newName);
+                // Keywords, text, and names that cannot change have no edits.
+                if (response.get("result") == null) {
+                    continue;
+                }
+                renamed++;
+                Map<String, String> before = files;
+                files = update(host, before, response);
+                String at = "seed " + seed + ", " + name + "@" + offset + " as " + newName;
+                Matcher old = Pattern.compile("\\w+").matcher(text);
+                assertTrue(old.find(offset), at);
+                String changed = files.get(name);
+                int newOffset = changed.indexOf(newName);
+                assertTrue(newOffset >= 0, at);
+                if (i % 2 == 0) {
+                    response = rename(host, uri(name), changed, newOffset, old.group());
+                    assertNotNull(response.get("result"), at + ": " + response);
+                    files = update(host, files, response);
+                    assertEquals(before, files, at);
+                }
+            }
+        }
+        assertTrue(renamed >= 10, "Only " + renamed + " names were renamed");
+        // Checking these checks everything that they import.
+        Map<String, String> notImported = new TreeMap<>(files);
+        String all = String.join("\n", files.values());
+        notImported.keySet().removeIf(f -> all.contains("import(\"" + f + "\")"));
+        notImported.keySet().removeIf(f -> all.contains("import(\"" + Path.of(f).getFileName()));
+        assertTrue(
+                notImported.containsKey("babblelsp/jvm_main.ba"), notImported.keySet()::toString);
+        assertCompiles(notImported);
+        String broken = files.get("babblelsp/vfs.ba") + "def broken: int = \"\"\n";
+        write(Map.of("babblelsp/vfs.ba", broken));
+        assertThrows(AssertionError.class, () -> assertCompiles(notImported));
+    }
+
+    private Map<String, String> update(
+            BabbleLspHost host, Map<String, String> before, Map<String, Object> response)
+            throws Exception {
+        Map<String, String> after = applied(before, response);
+        List<Map<String, Object>> changes = new ArrayList<>();
+        for (Map.Entry<String, String> file : after.entrySet()) {
+            if (!file.getValue().equals(before.get(file.getKey()))) {
+                write(Map.of(file.getKey(), file.getValue()));
+                changes.add(Map.of("uri", uri(file.getKey()), "type", 2));
+            }
+        }
+        host.handleLspMessage(
+                JSON.std.asString(
+                        Map.of(
+                                "jsonrpc",
+                                "2.0",
+                                "method",
+                                "workspace/didChangeWatchedFiles",
+                                "params",
+                                Map.of("changes", changes))));
+        return after;
+    }
+
+    private static Path repository() {
+        Path dir = Path.of("").toAbsolutePath();
+        return Files.isDirectory(dir.resolve("babble-lsp")) ? dir : dir.getParent();
     }
 
     private void assertRenames(Map<String, String> marked) throws Exception {

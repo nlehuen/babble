@@ -57,6 +57,10 @@ export def LspServer = class (
         this.workspace.earlyCutoffHits
     )
 
+    def getCheckCount = fn (): int -> (
+        this.workspace.checkCount
+    )
+
     # Handles one LSP JSON-RPC message; returns response JSON (or null for notifications).
     def handleLspMessage = fn mut io (rawJson: string): string? -> (
         def parsed = j.parse(rawJson)
@@ -110,7 +114,7 @@ export def LspServer = class (
     )
 )
 
-export def createServer = fn (
+export def createServer = fn volatile (
     hostVfs: shared orc.HostVfs,
     hostOracle: shared orc.HostSemanticOracle
 ): mut shared LspServer -> (

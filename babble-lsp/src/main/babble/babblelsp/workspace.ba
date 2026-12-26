@@ -7,64 +7,9 @@ def pos = import("positions.ba")
 def vfsMod = import("vfs.ba")
 def idxMod = import("index.ba")
 def orc = import("oracle.ba")
+def modules = import("modules.ba")
 def tl = import("type_lite.ba")
 def text = import("std/text")
-
-def VfsModuleResolver = record (
-    host: shared orc.HostVfs,
-    openDocs: map of (string, string),
-    stdFiles: map of (string, string),
-    searchRoots: list of string,
-    workspaceRoot: string
-) implements types.ModuleResolver (
-    def resolveAst = fn shared io (spec: string, fromPath: string?): types.LoadedAst? -> (
-        def relSpec = if spec.endsWith(".ba") then (spec) else (spec + ".ba")
-        # std/ modules are mounted under their full `std/<path>.ba` key; their own relative imports stay in std/.
-        def stdKey = if spec.startsWith("std/") then (
-            relSpec
-        ) else if fromPath != null and fromPath.startsWith(vfsMod.STD_SCHEME) then (
-            vfsMod.joinPath(vfsMod.dirName(fromPath.substring(vfsMod.STD_SCHEME.length(), fromPath.length())), relSpec)
-        ) else (
-            null
-        )
-        if stdKey != null then (
-            def mounted = vfsMod.mountedStdKey(this.stdFiles, stdKey)
-            def content = if mounted != null then (this.stdFiles.get(mounted)) else (null)
-            if mounted == null or content == null then (return null)
-            return types.LoadedAst(vfsMod.STD_SCHEME + mounted, pr.parseResilient(content).file)
-        )
-        def cands = list of string ()
-        if fromPath != null and fromPath.length() > 0 then (
-            def dir = vfsMod.dirName(vfsMod.uriToPath(fromPath))
-            if dir.length() > 0 then (cands.add(vfsMod.joinPath(dir, relSpec)))
-        )
-        def importer = if fromPath != null then (vfsMod.uriToPath(fromPath)) else ("")
-        for sr in vfsMod.nearestRoots(this.searchRoots, importer) do (cands.add(vfsMod.joinPath(sr, relSpec)))
-        if this.workspaceRoot.length() > 0 then (cands.add(vfsMod.joinPath(this.workspaceRoot, relSpec)))
-        for p in cands do (
-            def u = vfsMod.pathToUri(p)
-            def openTxt = this.openDocs.get(u)
-            if openTxt != null then (
-                return types.LoadedAst(u, pr.parseResilient(openTxt).file)
-            )
-            def diskTxt = this.host.readFile(p)
-            if diskTxt != null then (
-                return types.LoadedAst(u, pr.parseResilient(diskTxt).file)
-            )
-        )
-        null
-    )
-)
-
-def makeResolver = fn (vfs: vfsMod.OverlayVfs): shared types.ModuleResolver -> (
-    def od = map of (string, string) ()
-    for e in vfs.openDocs.entrySet() do (od.put(e.getKey(), e.getValue()))
-    def sf = map of (string, string) ()
-    for e in vfs.stdFiles.entrySet() do (sf.put(e.getKey(), e.getValue()))
-    def sr = list of string ()
-    for r in vfs.searchRoots do (sr.add(r))
-    VfsModuleResolver(vfs.host, freeze(od), freeze(sf), freeze(sr), vfs.workspaceRoot)
-)
 
 export def DocState = record (
     uri: string,
@@ -136,6 +81,8 @@ def fingerprintOf = fn volatile (uri: string, index: idxMod.ModuleIndex, res: ty
     sb.toString()
 )
 
+export def FileChange = record (uri: string, changeType: int)
+
 export def ResolvedSymbol = record (
     uri: string,
     symbol: idxMod.Symbol
@@ -147,14 +94,17 @@ export def Workspace = class (
 ) (
     def docs: mut map of (string, DocState) = map()
     def revDeps: mut map of (string, mut set of string) = map()
+    private def analyze: mut shared fn io (vfsMod.OverlayVfs, string, string): shared modules.Analysis = modules.newAnalyzer()
     # Modules whose cached state predates a change of something they import.
     private def stale: mut set of string = set()
-    # Modules with an import that names no file, which a new file may satisfy.
-    private def unresolved: mut set of string = set()
+    # Which analysis each of `docs` holds, unless it is one that may change by itself.
+    private def checkIds: mut map of (string, int) = map()
     var utf8Positions: bool = false
     # Whether the client lets the server ask for the changes of files on disk.
     var canWatchFiles: bool = false
     var earlyCutoffHits: int = 0
+    # How many times a module was checked, but for those that import each other.
+    var checkCount: int = 0
     var invalidationCount: int = 0
     private var lastRevision: int = 0
     def pendingAffectedUris: mut list of string = list()
@@ -197,19 +147,22 @@ export def Workspace = class (
     # Parses, indexes and checks `uri`. Returns whether what it exports changed.
     private def rebuild = fn mut io (uri: string, text: string): bool -> (
         def prev = this.docs.get(uri)
-        def parseRes = pr.parseResilient(text)
+        def analysis = this.analyze(this.vfs, uri, text)
+        this.stale.remove(uri)
+        if analysis.checkId > this.checkCount then (this.checkCount = analysis.checkId)
+        if prev != null and prev.version == this.vfs.versionOf(uri) and this.checkIds.get(uri) == analysis.checkId then (return false)
+        if analysis.checkId >= 0 then (this.checkIds.put(uri, analysis.checkId)) else (this.checkIds.remove(uri))
+        def parseRes = analysis.parseRes
+        def typeRes = analysis.typeRes
         def modIdx = idxMod.indexFile(uri, text, parseRes.file, parseRes.tokens, parseRes.comments)
         def direct = list of string ()
-        this.unresolved.remove(uri)
         for imp in modIdx.imports do (
             def target = this.vfs.resolveImport(uri, imp.spec)
-            if target != null then (direct.add(target)) else (this.unresolved.add(uri))
+            if target != null then (direct.add(target))
         )
         def frozenDeps = this.reachableFrom(uri, direct)
-        def typeRes = types.checkFile(parseRes.file, uri, makeResolver(this.vfs), true, true)
         def fingerprint = fingerprintOf(uri, modIdx, typeRes)
         this.registerDeps(uri, if prev != null then (prev.deps) else (list of string ()), frozenDeps)
-        this.stale.remove(uri)
         this.lastRevision += 1
         this.docs.put(uri, DocState(
             uri,
@@ -249,39 +202,45 @@ export def Workspace = class (
         freeze(out)
     )
 
-    # Invalidates every module that `changedUri` can affect. Open documents are checked again now, and returned; the
-    # others when next read.
-    private def invalidateDependents = fn mut io (changedUri: string, isNew: bool): list of string -> (
-        def dependents = set of string ()
-        def importers = this.revDeps.get(changedUri)
-        if importers != null then (for u in importers do (dependents.add(u)))
-        if isNew then (for u in this.unresolved do (dependents.add(u)))
-        dependents.remove(changedUri)
+    # Marks every module that `changedUri` can affect. A new file may take over any import, whether that named no file
+    # until now or one further away.
+    private def markDependents = fn mut (changedUri: string, isNew: bool): void -> (
+        def dependents = list of string ()
+        if isNew then (
+            for u in this.docs.keySet() do (dependents.add(u))
+        ) else (
+            def importers = this.revDeps.get(changedUri)
+            if importers != null then (for u in importers do (dependents.add(u)))
+        )
         for dep in dependents do (
-            if this.docs.containsKey(dep) then (
+            if dep != changedUri and this.docs.containsKey(dep) then (
                 this.invalidationCount += 1
                 this.stale.add(dep)
             )
         )
+        null
+    )
+
+    # Checks the marked open documents again, and returns those that changed. The others wait until they are read.
+    private def refreshOpen = fn mut io (): list of string -> (
+        def open = list of string ()
+        for u in this.vfs.openDocs.keySet() do (if this.stale.contains(u) then (open.add(u)))
         def refreshed = list of string ()
-        for dep in dependents do (
-            if this.stale.contains(dep) and this.vfs.isOpen(dep) then (
-                this.refreshIfStale(dep)
-                refreshed.add(dep)
-            )
-        )
+        for u in open do (if this.refreshIfStale(u) then (refreshed.add(u)))
         freeze(refreshed)
     )
 
-    private def refreshIfStale = fn mut io (uri: string): void -> (
-        if not this.stale.contains(uri) then (return)
+    # Returns whether anything about `uri` changed.
+    private def refreshIfStale = fn mut io (uri: string): bool -> (
+        if not this.stale.contains(uri) then (return false)
         def text = this.vfs.readUri(uri)
-        if text != null then (
-            this.rebuild(uri, text)
-        ) else (
+        if text == null then (
             this.forget(uri)
+            return true
         )
-        null
+        def before = this.lastRevision
+        this.rebuild(uri, text)
+        this.lastRevision != before
     )
 
     private def forget = fn mut (uri: string): void -> (
@@ -289,7 +248,7 @@ export def Workspace = class (
         if prev != null then (this.registerDeps(uri, prev.deps, list()))
         this.docs.remove(uri)
         this.stale.remove(uri)
-        this.unresolved.remove(uri)
+        this.checkIds.remove(uri)
         null
     )
 
@@ -301,9 +260,11 @@ export def Workspace = class (
         ) else (
             this.registerDeps(uri, if cur != null then (cur.deps) else (list of string ()), doc.deps)
             this.docs.put(uri, doc)
+            this.checkIds.remove(uri)
         )
         if cur == null or doc == null or cur.exportFingerprint != doc.exportFingerprint then (
-            this.invalidateDependents(uri, false)
+            this.markDependents(uri, false)
+            this.refreshOpen()
         )
         null
     )
@@ -327,7 +288,8 @@ export def Workspace = class (
             this.earlyCutoffHits += 1
         ) else if prev != null or this.vfs.isOpen(uri) then (
             # Dependents may have been checked against the file on disk, which an editor buffer may differ from.
-            for u in this.invalidateDependents(uri, prev == null) do (affected.add(u))
+            this.markDependents(uri, prev == null and uri.startsWith("file://") and this.vfs.host.readFile(vfsMod.uriToPath(uri)) == null)
+            for u in this.refreshOpen() do (affected.add(u))
         )
         def out = freeze(affected)
         this.recordAffected(out)
@@ -345,22 +307,36 @@ export def Workspace = class (
         out
     )
 
-    # Handles a change of a file on disk, or of an open document that was closed. The buffer of a document that is
-    # still open takes precedence over its file.
-    def handleWatchedFileChange = fn mut io (uri: string, changeType: int): list of string -> (
-        if this.vfs.isOpen(uri) then (return list())
-        def text = if changeType == 3 then (null) else (this.vfs.readUri(uri))
-        def prev = this.docs.get(uri)
-        if text != null and prev != null and prev.text == text then (return list())
-        if text == null then (
-            this.forget(uri)
-        ) else if prev != null and not this.rebuild(uri, text) then (
-            this.earlyCutoffHits += 1
-            return list()
-        )
-        def out = this.invalidateDependents(uri, prev == null)
+    # Handles changes of files on disk, or of an open document that was closed, by their LSP `FileChangeType`. The buffer
+    # of a document that is still open takes precedence over its file. Returns the open documents that changed.
+    def handleFileChanges = fn mut io (changes: list of FileChange): list of string -> (
+        for c in changes do (this.applyFileChange(c.uri, c.changeType))
+        def out = this.refreshOpen()
         this.recordAffected(out)
         out
+    )
+
+    private def applyFileChange = fn mut io (uri: string, changeType: int): void -> (
+        if this.vfs.isOpen(uri) then (
+            # The buffer may have been opened first, and other modules checked without it.
+            if changeType == 1 then (this.markDependents(uri, true))
+            return
+        )
+        def text = if changeType == 3 then (null) else (this.vfs.readUri(uri))
+        def prev = this.docs.get(uri)
+        def isNew = text != null and (changeType == 1 or prev == null)
+        if text == null then (
+            this.forget(uri)
+        ) else if prev != null and not isNew then (
+            if prev.text == text then (return)
+            if not this.rebuild(uri, text) then (
+                this.earlyCutoffHits += 1
+                return
+            )
+        ) else if prev != null and prev.text != text then (
+            this.rebuild(uri, text)
+        )
+        this.markDependents(uri, isNew)
     )
 
     def getDoc = fn mut io (uri: string): DocState? -> (
@@ -427,7 +403,7 @@ export def Workspace = class (
         if src == null then (return list())
         # Not every client reports changes on disk.
         def cached = this.docs.get(uri)
-        if cached != null and cached.text != src then (this.handleWatchedFileChange(uri, 2))
+        if cached != null and cached.text != src then (this.handleFileChanges(list(FileChange(uri, 2))))
         def doc = this.docs.get(uri)
         if doc != null then (return doc.deps)
         this.scanImports(uri, src)

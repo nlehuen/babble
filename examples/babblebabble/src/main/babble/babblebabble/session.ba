@@ -112,6 +112,8 @@ def LoaderTypeResolver = record (loader: shared vals.ModuleLoader?) implements t
         if pr.file == null then (return null)
         tenv.LoadedAst(loaded.resolvedPath, pr.file)
     )
+
+    def onChecked = fn (_spec: string, _fromPath: string, _typeRes: tenv.CheckResult): void -> (null)
 )
 
 def SessionState = class (

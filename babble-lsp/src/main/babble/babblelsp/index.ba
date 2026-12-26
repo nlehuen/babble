@@ -138,14 +138,6 @@ def extractImportSpecSpan = fn (expr: ast.Expr?): Span? -> (
     null
 )
 
-def exprText = fn (source: string, sp: Span): string -> (
-    if sp.start >= 0 and sp.end >= sp.start and sp.end <= source.length() then (
-        source.substring(sp.start, sp.end)
-    ) else (
-        ""
-    )
-)
-
 def IndexBuilder = class (
     private def uri: string,
     private def source: string,
