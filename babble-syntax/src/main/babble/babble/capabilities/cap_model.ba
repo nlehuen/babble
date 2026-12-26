@@ -172,7 +172,7 @@ export def hasExplicitQual = fn (ta: ast.TypeAst?): bool -> (
 )
 
 # Built-in mutating methods on core mutable collections / buffers / iterators (BIP052, BIP053).
-export def isBuiltinMutMethod = fn volatile (recv: shared m.TType, methodName: string): bool -> (
+export def isBuiltinMutMethod = fn (recv: shared m.TType, methodName: string): bool -> (
     def core = m.stripNullable(recv)
     if core is m.TGeneric then (
         return match core.base
@@ -210,7 +210,7 @@ export def hasEffectWord = fn (eff: ast.EffectPrefixAst?, word: string): bool ->
     false
 )
 
-export def isSliceTypeAst = fn volatile (ta: ast.TypeAst): bool -> (
+export def isSliceTypeAst = fn (ta: ast.TypeAst): bool -> (
     match ta
         case is ast.QualTypeAst then (isSliceTypeAst(ta.inner))
         case is ast.ParenTypeAst then (isSliceTypeAst(ta.inner))
@@ -224,7 +224,7 @@ export def isStoredContainerName = fn (nm: string): bool -> (
         else (false)
 )
 
-export def formatCapTypeAst = fn volatile (ta: ast.TypeAst): string -> (
+export def formatCapTypeAst = fn (ta: ast.TypeAst): string -> (
     match ta
         case is ast.QualTypeAst then (
             var p = ""

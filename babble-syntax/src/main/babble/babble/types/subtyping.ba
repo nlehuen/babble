@@ -40,9 +40,7 @@ export def NominalHierarchy = class () (
 
     def snapshotDimConstraints = fn (): list of dims.DimConstraint -> (
         if this.dimConstraints.isEmpty() then (return list())
-        def out = list of dims.DimConstraint ()
-        for c in this.dimConstraints do (out.add(c))
-        freeze(out)
+        freeze(this.dimConstraints.copy())
     )
 
     def register = fn mut shared (info: shared NominalInfo): void -> (
@@ -54,7 +52,7 @@ export def NominalHierarchy = class () (
         this.byId.get(nameOrId) otherwise this.byName.get(nameOrId)
     )
 
-    def sealedLeaves = fn volatile (nomId: string, depth: int = 0): list of NominalInfo -> (
+    def sealedLeaves = fn (nomId: string, depth: int = 0): list of NominalInfo -> (
         if depth > 16 then (return list())
         def info = this.lookup(nomId) otherwise (return list())
         if not info.isSealed then (return list())
@@ -86,7 +84,7 @@ export def NominalHierarchy = class () (
         freeze(out)
     )
 
-    def isNominalSubtype = fn volatile (subId: string, supId: string, depth: int = 0): bool -> (
+    def isNominalSubtype = fn (subId: string, supId: string, depth: int = 0): bool -> (
         if subId == supId then (return true)
         if depth > 32 then (return false)
         def info = this.lookup(subId)
@@ -205,7 +203,7 @@ export def widenNumeric = fn (a: m.TType, b: m.TType): const shared m.TType? -> 
     m.T_BYTE
 )
 
-export def isSendType = fn volatile (t: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
+export def isSendType = fn (t: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
     if depth > 24 or m.isUnknown(t) or m.isNothingType(t) or m.isNullType(t) or m.isVoidType(t) then (return true)
     match t
         case is m.TPrim then (t.name != "any")
@@ -260,7 +258,7 @@ export def isSendType = fn volatile (t: m.TType, h: NominalHierarchy, depth: int
         else (true)
 )
 
-export def isSyncType = fn volatile (t: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
+export def isSyncType = fn (t: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
     if depth > 24 or m.isUnknown(t) or m.isNothingType(t) or m.isNullType(t) or m.isVoidType(t) then (return true)
     match t
         case is m.TPrim then (t.name != "any" and t.name != "exception")
@@ -320,7 +318,7 @@ export def isSyncType = fn volatile (t: m.TType, h: NominalHierarchy, depth: int
         else (false)
 )
 
-export def isSubtype = fn volatile (sub: m.TType, sup: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
+export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
     if depth > 24 then (return true)
     if m.isUnknown(sub) or m.isUnknown(sup) then (return true)
     if m.isNothingType(sub) then (return true)

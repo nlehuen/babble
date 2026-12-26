@@ -125,18 +125,14 @@ export def AliasHeap = class () (
             def node = this.nodes.get(bk)
             if node == null then (continue)
             def isRecentAlloc = node.id is AllocSite and node.id.recent and node.ownership != Ownership.SHARED
-            def newFields = map of (string, list of string) ()
-            for ent in node.fields.entrySet() do (
-                newFields.put(ent.getKey(), ent.getValue())
-            )
+            def newFields = node.fields.copy()
             if strong and isRecentAlloc then (
                 newFields.put(field, rhs.nodes)
             ) else (
                 def prev = node.fields.get(field) otherwise list of string ()
                 newFields.put(field, mergeStringLists(prev, rhs.nodes))
             )
-            def newPriv = set of string ()
-            for pf in node.privateFields do (newPriv.add(pf))
+            def newPriv = node.privateFields.copy()
             if isPrivate then (newPriv.add(field))
             this.nodes.put(bk, HeapNode(node.key, node.id, node.ownership, freeze(newFields), node.elemNodes, freeze(newPriv)))
         )
@@ -266,8 +262,7 @@ export def AliasHeap = class () (
 
 def mergeHeapNodes = fn (a: shared HeapNode, b: shared HeapNode, k: string, id: shared NodeId): shared HeapNode -> (
     def own = joinOwnership(a.ownership, b.ownership)
-    def fields = map of (string, list of string) ()
-    for ent in a.fields.entrySet() do (fields.put(ent.getKey(), ent.getValue()))
+    def fields = a.fields.copy()
     for ent in b.fields.entrySet() do (
         def prev = fields.get(ent.getKey())
         if prev == null then (
@@ -277,8 +272,7 @@ def mergeHeapNodes = fn (a: shared HeapNode, b: shared HeapNode, k: string, id: 
         )
     )
     def elems = mergeStringLists(a.elemNodes, b.elemNodes)
-    def priv = set of string ()
-    for pf in a.privateFields do (priv.add(pf))
+    def priv = a.privateFields.copy()
     for pf in b.privateFields do (priv.add(pf))
     HeapNode(k, id, own, freeze(fields), elems, freeze(priv))
 )

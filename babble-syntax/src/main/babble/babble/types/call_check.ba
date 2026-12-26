@@ -15,7 +15,7 @@ def tens = import("babble/types/tensors.ba")
 
 def Span = tok.Span
 
-export def isIntLitForTarget = fn volatile (e: ast.Expr, target: shared m.TType): bool -> (
+export def isIntLitForTarget = fn (e: ast.Expr, target: shared m.TType): bool -> (
     def core = m.stripNullable(target)
     if not (core is m.TPrim) then (return false)
     def cur = se.unwrapSingleBlock(e)
@@ -112,7 +112,7 @@ def inferTypeVars = fn io (
         else ()
 )
 
-def recordDepArg = fn volatile (
+def recordDepArg = fn (
     paramName: string,
     paramT: shared m.TType,
     argExpr: ast.Expr,
@@ -168,7 +168,7 @@ def recordDepArg = fn volatile (
     )
 )
 
-def applyCallSubst = fn volatile (
+def applyCallSubst = fn (
     ty: shared m.TType,
     subst: map of (string, shared m.TType),
     dimSubst: map of (string, dims.DimExpr),

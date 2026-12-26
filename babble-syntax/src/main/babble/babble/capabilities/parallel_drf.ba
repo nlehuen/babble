@@ -29,7 +29,7 @@ def BranchUsage = class () (
 )
 
 # Reject return/break/continue escaping directly out of a parallel branch (stops at nested loops/fns).
-def checkBranchControlEscape = fn volatile (
+def checkBranchControlEscape = fn (
     expr: ast.Expr,
     inLoop: bool,
     diags: mut shared list of env.TypeDiag
@@ -72,7 +72,7 @@ def checkBranchControlEscape = fn volatile (
         else ()
 )
 
-def scanBranchUsage = fn volatile (
+def scanBranchUsage = fn (
     expr: ast.Expr,
     outerBindings: map of (string, OuterBindingInfo),
     localNames: mut shared set of string,
@@ -93,8 +93,7 @@ def scanBranchUsage = fn volatile (
             scanBranchUsage(expr.value, outerBindings, localNames, usage, isMutMethodCheck)
         )
         case is ast.BlockExpr then (
-            def inner = set of string ()
-            for ln in localNames do (inner.add(ln))
+            def inner = localNames.copy()
             for st in expr.exprs do (scanBranchUsage(st, outerBindings, inner, usage, isMutMethodCheck))
         )
         case is ast.LiterallyExpr then (scanBranchUsage(expr.body, outerBindings, localNames, usage, isMutMethodCheck))
@@ -199,8 +198,7 @@ def scanBranchUsage = fn volatile (
         )
         case is ast.ForExpr then (
             scanBranchUsage(expr.iterable, outerBindings, localNames, usage, isMutMethodCheck)
-            def inner = set of string ()
-            for ln in localNames do (inner.add(ln))
+            def inner = localNames.copy()
             inner.add(expr.varName)
             scanBranchUsage(expr.body, outerBindings, inner, usage, isMutMethodCheck)
         )
@@ -210,15 +208,14 @@ def scanBranchUsage = fn volatile (
             if expr.finallyBlock != null then (scanBranchUsage(expr.finallyBlock, outerBindings, localNames, usage, isMutMethodCheck))
         )
         case is ast.FnExpr then (
-            def inner = set of string ()
-            for ln in localNames do (inner.add(ln))
+            def inner = localNames.copy()
             for p in expr.params do (inner.add(p.name))
             scanBranchUsage(expr.body, outerBindings, inner, usage, isMutMethodCheck)
         )
         else ()
 )
 
-def rootTarget = fn volatile (e: ast.Expr): ast.Expr -> (
+def rootTarget = fn (e: ast.Expr): ast.Expr -> (
     match e
         case is ast.MemberExpr then (rootTarget(e.target))
         case is ast.BlockExpr then (if e.exprs.size() == 1 then (rootTarget(e.exprs.get(0))) else (e))
@@ -233,7 +230,7 @@ def isLikelyMutMethodName = fn (name: string): bool -> (
 
 # Verify structured `parallel (...)` DRF, disjoint moves, Send/Sync, and scoped const borrowed captures (BIP043, BIP078-D1).
 # Returns set of outer variable names moved into parallel branches (to mark moved after parallel join).
-export def checkParallelExpr = fn volatile (
+export def checkParallelExpr = fn (
     par: ast.ParallelExpr,
     outerBindings: map of (string, OuterBindingInfo),
     h: sub.NominalHierarchy,

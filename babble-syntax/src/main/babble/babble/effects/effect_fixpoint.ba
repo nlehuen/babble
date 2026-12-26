@@ -92,7 +92,7 @@ export def computeWto = fn (
 )
 
 # Collect direct call targets (by binding name -> callable id) inside an expression tree.
-export def collectCallNames = fn volatile (expr: ast.Expr, out: mut shared set of string): void -> (
+export def collectCallNames = fn (expr: ast.Expr, out: mut shared set of string): void -> (
     match expr
         case is ast.RecurseExpr then (out.add("__recurse__"))
         case is ast.CallExpr then (

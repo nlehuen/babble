@@ -74,7 +74,7 @@ export def Checker = class (
         this.inferredRetStack.remove(this.inferredRetStack.size() - 1)
     )
 
-    def recordInferredReturn = fn mut shared volatile (ty: shared m.TType): void -> (
+    def recordInferredReturn = fn mut shared (ty: shared m.TType): void -> (
         if this.inferredRetStack.isEmpty() then (return)
         def topIdx = this.inferredRetStack.size() - 1
         def prev = this.inferredRetStack.get(topIdx)
@@ -145,14 +145,8 @@ export def Checker = class (
         def exportEffects = map of (string, string) ()
         def bindingTypesSnap = map of (int, m.TType) ()
         for b in this.declared do (bindingTypesSnap.put(b.span.start, b.ty))
-        def modExpCaps = map of (string, string) ()
-        for ent in this.moduleExportCaps.entrySet() do (
-            modExpCaps.put(ent.getKey(), ent.getValue())
-        )
-        def modExpEffs = map of (string, string) ()
-        for ent in this.moduleExportEffects.entrySet() do (
-            modExpEffs.put(ent.getKey(), ent.getValue())
-        )
+        def modExpCaps = this.moduleExportCaps.copy()
+        def modExpEffs = this.moduleExportEffects.copy()
         for ent in this.moduleCache.entrySet() do (
             def chk = ent.getValue().checked
             if chk != null then (

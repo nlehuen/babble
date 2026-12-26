@@ -153,8 +153,7 @@ export def checkMatchExpr = fn io (
                 else ()
         )
         if cc.guard == null then (
-            def nextPats = list of mc.Pat ()
-            for p in unguardedPats do (nextPats.add(p))
+            def nextPats = unguardedPats.copy()
             nextPats.add(loweredPat)
             unguardedPats = freeze(nextPats)
             if cc.pattern is ast.RelationalPattern or cc.pattern is ast.MembershipPattern then (
@@ -223,7 +222,7 @@ export def checkMatchExpr = fn io (
     host.recordExprType(e.span, if m.isNothingType(resT) and e.cases.isEmpty() and e.elseClause == null then (m.T_VOID) else (resT))
 )
 
-export def isValidThrowableType = fn volatile (t: shared m.TType): bool -> (
+export def isValidThrowableType = fn (t: shared m.TType): bool -> (
     if m.isUnknown(t) or m.isNothingType(t) or m.isAnyType(t) then (return true)
     if m.isNullType(t) or m.isNullable(t) then (return false)
     if t is m.TPrim then (return t.name == "exception")

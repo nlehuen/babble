@@ -33,7 +33,7 @@ export def parseIntLit = fn (raw: string): long? -> (
 )
 
 # Deterministic pure expression fingerprint for W0013 / W0014 checks; returns null if impure/call.
-export def pureExprKey = fn volatile (e: ast.Expr): string? -> (
+export def pureExprKey = fn (e: ast.Expr): string? -> (
     match e
         case is ast.IdentExpr then ("id:" + e.name)
         case is ast.ThisExpr then ("this")
@@ -76,7 +76,7 @@ export def pureExprKey = fn volatile (e: ast.Expr): string? -> (
         else (null)
 )
 
-export def isDefinitelyAbrupt = fn volatile (e: ast.Expr): bool -> (
+export def isDefinitelyAbrupt = fn (e: ast.Expr): bool -> (
     match e
         case is ast.ReturnExpr then (not (e.value is ast.LiterallyExpr))
         case is ast.BreakExpr | ast.ContinueExpr | ast.ThrowExpr then (true)
@@ -140,7 +140,7 @@ export def checkNegateZero = fn (e: ast.NegateExpr, diags: mut shared list of en
         else ()
 )
 
-def isConstantOnlyExpr = fn volatile (e: ast.Expr, lt: shared m.TType): bool -> (
+def isConstantOnlyExpr = fn (e: ast.Expr, lt: shared m.TType): bool -> (
     match e
         case is ast.IntLit | ast.LongLit | ast.Float16Lit | ast.BFloat16Lit | ast.FloatLit | ast.DoubleLit | ast.BoolLit | ast.CharLit | ast.StringLit | ast.NullLit then (true)
         case is ast.NegateExpr then (isConstantOnlyExpr(e.operand, lt))
@@ -152,7 +152,7 @@ def isConstantOnlyExpr = fn volatile (e: ast.Expr, lt: shared m.TType): bool -> 
         else (false)
 )
 
-def parseConstShift = fn volatile (e: ast.Expr): long? -> (
+def parseConstShift = fn (e: ast.Expr): long? -> (
     match e
         case is ast.IntLit then (parseIntLit(e.text))
         case is ast.LongLit then (parseIntLit(e.text))
@@ -166,7 +166,7 @@ def parseConstShift = fn volatile (e: ast.Expr): long? -> (
         else (null)
 )
 
-def isFloatScalarType = fn volatile (t: shared m.TType): bool -> (
+def isFloatScalarType = fn (t: shared m.TType): bool -> (
     def core = m.stripNullable(t)
     core is m.TPrim and m.isFloatName(core.name)
 )
@@ -314,7 +314,7 @@ export def isIntegralBinaryOp = fn (op: string): bool -> (
         else (false)
 )
 
-def containsAddSubMul = fn volatile (expr: ast.Expr): bool -> (
+def containsAddSubMul = fn (expr: ast.Expr): bool -> (
     def cur = se.unwrapSingleBlock(expr)
     if cur is ast.BinaryExpr then (
         def op = cur.op
@@ -325,7 +325,7 @@ def containsAddSubMul = fn volatile (expr: ast.Expr): bool -> (
 )
 
 # E0238: Constant integer overflow on outermost integral binary expression (BIP066-I2).
-export def checkConstantOverflow = fn volatile (
+export def checkConstantOverflow = fn (
     e: ast.BinaryExpr,
     resT: shared m.TType,
     diags: mut shared list of env.TypeDiag,
@@ -354,7 +354,7 @@ export def checkConstantOverflow = fn volatile (
     )
 )
 
-def checkOutOfRangeSide = fn volatile (
+def checkOutOfRangeSide = fn (
     op: string,
     swapped: bool,
     span: tok.Span,
@@ -405,7 +405,7 @@ def checkOutOfRangeSide = fn volatile (
     true
 )
 
-export def checkBoolOpHygiene = fn volatile (e: ast.BoolOpExpr, diags: mut shared list of env.TypeDiag): void -> (
+export def checkBoolOpHygiene = fn (e: ast.BoolOpExpr, diags: mut shared list of env.TypeDiag): void -> (
     # W0012: Unparenthesized mixing of 'and' and 'or'
     def otherOp = if e.op == "and" then ("or") else ("and")
     if (e.left is ast.BoolOpExpr and e.left.op == otherOp) or (e.right is ast.BoolOpExpr and e.right.op == otherOp) then (
@@ -519,7 +519,7 @@ def isSymmetricParamName = fn (s: string): bool -> (
 )
 
 # W0023: Detects swapped positional arguments whose variable names match another formal parameter name.
-export def checkSwappedCallArgs = fn volatile (
+export def checkSwappedCallArgs = fn (
     fnType: m.TFn,
     args: list of ast.CallArgAst,
     diags: mut shared list of env.TypeDiag

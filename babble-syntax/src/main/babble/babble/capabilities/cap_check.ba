@@ -46,14 +46,14 @@ def CapScope = class (def parent: mut shared CapScope?) (
         this.entries.put(e.name, e)
     )
 
-    def lookup = fn mut shared volatile (name: string): mut shared CapEntry? -> (
+    def lookup = fn mut shared (name: string): mut shared CapEntry? -> (
         def hit = this.entries.get(name)
         if hit != null then (return hit)
         if this.parent != null then (return this.parent.lookup(name))
         null
     )
 
-    def snapshotAll = fn mut shared volatile (): map of (string, CapSnapshot) -> (
+    def snapshotAll = fn mut shared (): map of (string, CapSnapshot) -> (
         def out = map of (string, CapSnapshot) ()
         if this.parent != null then (
             for ent in this.parent.snapshotAll().entrySet() do (
@@ -67,7 +67,7 @@ def CapScope = class (def parent: mut shared CapScope?) (
         freeze(out)
     )
 
-    def snapshotMoved = fn mut shared volatile (): set of string -> (
+    def snapshotMoved = fn mut shared (): set of string -> (
         def out = set of string ()
         if this.parent != null then (
             for nm in this.parent.snapshotMoved() do (out.add(nm))
@@ -78,7 +78,7 @@ def CapScope = class (def parent: mut shared CapScope?) (
         freeze(out)
     )
 
-    def restoreMoved = fn mut shared volatile (movedSet: set of string): void -> (
+    def restoreMoved = fn mut shared (movedSet: set of string): void -> (
         if this.parent != null then (this.parent.restoreMoved(movedSet))
         def keys = list of string ()
         for k in this.entries.keySet() do (keys.add(k))
@@ -150,7 +150,7 @@ export def CapChecker = class (
         )
     )
 
-    private def unwrapAliasTypeAst = fn volatile (ta: ast.TypeAst, depth: int = 0): ast.TypeAst -> (
+    private def unwrapAliasTypeAst = fn (ta: ast.TypeAst, depth: int = 0): ast.TypeAst -> (
         if depth > 16 then (return ta)
         if ta is ast.SimpleTypeAst and ta.typeArgs.isEmpty() then (
             def target = this.aliasTypes.get(ta.name)
@@ -263,14 +263,14 @@ export def CapChecker = class (
             else ()
     )
 
-    private def isMutMethodOn = fn volatile (recvT: shared m.TType, methodName: string): bool -> (
+    private def isMutMethodOn = fn (recvT: shared m.TType, methodName: string): bool -> (
         if cm.isBuiltinMutMethod(recvT, methodName) then (return true)
         def sig = tr.lookupMember(recvT, methodName, this.hierarchy)
         if sig != null and sig.isMutMethod then (return true)
         false
     )
 
-    private def fieldCapOf = fn volatile (recvT: shared m.TType, fieldName: string): cm.Capability? -> (
+    private def fieldCapOf = fn (recvT: shared m.TType, fieldName: string): cm.Capability? -> (
         def sig = tr.lookupMember(recvT, fieldName, this.hierarchy)
         if sig == null then (return null)
         if sig.cap.length() > 0 then (return cm.fromDisplay(sig.cap))
@@ -541,8 +541,7 @@ export def CapChecker = class (
                 ) else if eDiv and not tDiv then (
                     scope.restoreMoved(thenMoved)
                 ) else if not tDiv and not eDiv then (
-                    def merged = set of string ()
-                    for nm in thenMoved do (merged.add(nm))
+                    def merged = thenMoved.copy()
                     for nm in elseMoved do (merged.add(nm))
                     scope.restoreMoved(freeze(merged))
                 ) else (
@@ -1116,7 +1115,7 @@ export def CapChecker = class (
         this.recordExprCap(e.span, null)
     )
 
-    private def resolveBorrowedCallee = fn mut shared volatile (site: ast.Expr, scope: mut shared CapScope): string? -> (
+    private def resolveBorrowedCallee = fn mut shared (site: ast.Expr, scope: mut shared CapScope): string? -> (
         def raw = ch.unwrapTransparent(site)
         def resolvedInit: ast.Expr? = if raw is ast.IdentExpr then (
             def ent = scope.lookup(raw.name)
@@ -1153,7 +1152,7 @@ export def CapChecker = class (
         )
     )
 
-    private def checkBorrowConflict = fn mut shared volatile (
+    private def checkBorrowConflict = fn mut shared (
         targetRef: ah.ValueRef,
         targetName: string,
         opName: string,
@@ -1176,7 +1175,7 @@ export def CapChecker = class (
         )
     )
 
-    private def checkCallExclusivity = fn mut shared volatile (
+    private def checkCallExclusivity = fn mut shared (
         mutRecvRef: ah.ValueRef?,
         recvExpr: ast.Expr,
         fnT: m.TFn,

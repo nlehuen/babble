@@ -17,9 +17,7 @@ def Names = class () (
     )
 
     def all = fn (): list of string -> (
-        def out = list of string ()
-        for n in this.order do (out.add(n))
-        freeze(out)
+        freeze(this.order.copy())
     )
 )
 

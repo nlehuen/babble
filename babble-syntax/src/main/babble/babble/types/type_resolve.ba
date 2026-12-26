@@ -110,7 +110,7 @@ def expectedGenericArity = fn (base: string): int -> (
         else (-1)
 )
 
-def markDimExprUsed = fn volatile (d: ast.DimExprAst, scope: mut shared env.TypeScope): void -> (
+def markDimExprUsed = fn (d: ast.DimExprAst, scope: mut shared env.TypeScope): void -> (
     match d
         case is ast.DimPathAst then (
             if d.root != "this" then (
@@ -407,7 +407,7 @@ export def lookupMember = fn (
         else (bi.lookupBuiltinMember(core, memberName))
 )
 
-def lookupStaticMember = fn volatile (
+def lookupStaticMember = fn (
     tgt: shared m.TType,
     memberName: string,
     h: sub.NominalHierarchy
@@ -465,7 +465,7 @@ def lookupStaticMember = fn volatile (
         else (null)
 )
 
-def lookupNominalMember = fn volatile (
+def lookupNominalMember = fn (
     core: m.TNominal,
     memberName: string,
     h: sub.NominalHierarchy
@@ -861,7 +861,7 @@ export def extractIterableElem = fn (itT: shared m.TType): shared m.TType -> (
     m.T_UNKNOWN
 )
 
-export def isOrdType = fn volatile (t: shared m.TType): bool -> (
+export def isOrdType = fn (t: shared m.TType): bool -> (
     if m.isUnknown(t) or m.isNothingType(t) or m.isNumeric(t) or (t is m.TNominal) or (t is m.TTypeVar) then (
         return true
     )
@@ -895,7 +895,7 @@ def binaryOpMethodName = fn (op: string): string? -> (
         else (null)
 )
 
-export def resolveBinaryResult = fn volatile (
+export def resolveBinaryResult = fn (
     op: string,
     lt: shared m.TType,
     rt: shared m.TType,

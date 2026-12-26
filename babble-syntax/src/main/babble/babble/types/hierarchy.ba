@@ -13,7 +13,7 @@ def decls = import("babble/types/check_decls.ba")
 def Span = tok.Span
 
 # Check if a nominal type transitively inherits itself (cycle in implements/extends).
-def hasInheritanceCycle = fn volatile (startId: string, curId: string, h: sub.NominalHierarchy, visited: mut set of string): bool -> (
+def hasInheritanceCycle = fn (startId: string, curId: string, h: sub.NominalHierarchy, visited: mut set of string): bool -> (
     def info = h.lookup(curId) otherwise (return false)
     for s in info.supers do (
         if s is m.TNominal then (
@@ -36,7 +36,7 @@ def expectedOpArity = fn (name: string): int -> (
         else (-1)
 )
 
-def checkOperatorSignature = fn volatile (
+def checkOperatorSignature = fn (
     host: mut shared env.CheckerHost,
     st: ast.DefExpr,
     sig: m.MemberSig
@@ -81,7 +81,7 @@ def checkOperatorSignature = fn volatile (
 )
 
 # Collects all transitively inherited interface members (separating required vs defaulted).
-def collectInterfaceMembers = fn volatile (
+def collectInterfaceMembers = fn (
     ifaceId: string,
     h: sub.NominalHierarchy,
     visited: mut set of string,
@@ -362,7 +362,7 @@ export def checkEnumBody = fn io (
 )
 
 # Finds the first file-local non-exported nominal type reachable from `ty` (E0125).
-def findUnexportedLocal = fn volatile (
+def findUnexportedLocal = fn (
     ty: shared m.TType,
     localNonExported: map of (string, Span),
     depth: int = 0
@@ -418,7 +418,7 @@ def findUnexportedLocal = fn volatile (
 )
 
 # Checks E0125 (ExposedPrivateType) on top-level exported declarations matching DeclarationHygieneChecks.java.
-export def checkExposedPrivateTypes = fn volatile (
+export def checkExposedPrivateTypes = fn (
     host: mut shared env.CheckerHost,
     file: ast.FileAst,
     rootScope: env.TypeScope

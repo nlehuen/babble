@@ -49,7 +49,7 @@ def lookupDimRefinement = fn (nom: m.TNominal, fieldName: string): dims.DimExpr?
     null
 )
 
-def walkDimPathFields = fn volatile (
+def walkDimPathFields = fn (
     rootName: string,
     baseType: m.TType,
     fields: shared list of string,
@@ -133,7 +133,7 @@ def walkDimPathFields = fn volatile (
     dims.DimPath(rootName, fields)
 )
 
-export def resolveDimPathParts = fn volatile (
+export def resolveDimPathParts = fn (
     root: string,
     fields: shared list of string,
     span: Span,
@@ -225,7 +225,7 @@ export def resolveDimPathParts = fn volatile (
     null
 )
 
-def resolveDimAstNode = fn volatile (
+def resolveDimAstNode = fn (
     d: ast.DimExprAst,
     span: Span,
     scope: mut shared env.TypeScope,
@@ -254,7 +254,7 @@ def resolveDimAstNode = fn volatile (
         )
 )
 
-export def resolveDimExprAst = fn volatile (
+export def resolveDimExprAst = fn (
     d: ast.DimExprAst,
     span: Span,
     scope: mut shared env.TypeScope,
@@ -286,7 +286,7 @@ def splitDotPath = fn (name: string): list of string -> (
     freeze(out)
 )
 
-export def parseShapeArgs = fn volatile (
+export def parseShapeArgs = fn (
     shapeArgs: list of ast.TypeAst,
     scope: mut shared env.TypeScope,
     h: sub.NominalHierarchy,
@@ -376,7 +376,7 @@ export def parseShapeArgs = fn volatile (
     dims.TensorShape(freeze(items))
 )
 
-export def validateTensorType = fn volatile (
+export def validateTensorType = fn (
     ta: ast.SimpleTypeAst,
     dtype: shared m.TType?,
     scope: mut shared env.TypeScope,
@@ -412,7 +412,7 @@ export def validateTensorType = fn volatile (
     m.TGeneric("tensor", list(dtype), shape)
 )
 
-export def validateDimRefinements = fn volatile (
+export def validateDimRefinements = fn (
     nom: m.TNominal,
     ta: ast.SimpleTypeAst,
     scope: mut shared env.TypeScope,
@@ -457,7 +457,7 @@ export def validateDimRefinements = fn volatile (
     m.TNominal(nom.id, nom.name, nom.kind, nom.typeArgs, freeze(out))
 )
 
-export def resolveTypeParamConstraints = fn volatile (
+export def resolveTypeParamConstraints = fn (
     tparams: list of ast.TypeParamAst,
     scope: mut shared env.TypeScope,
     h: sub.NominalHierarchy,
@@ -502,7 +502,7 @@ export def isHalfFloatMix = fn (lt: m.TType, rt: m.TType): bool -> (
     false
 )
 
-export def checkTensorBinaryOp = fn volatile (
+export def checkTensorBinaryOp = fn (
     op: string,
     lt: shared m.TType,
     rt: shared m.TType,
@@ -559,7 +559,7 @@ export def checkTensorBinaryOp = fn volatile (
     tG
 )
 
-export def applyTensorMethodTypes = fn volatile (
+export def applyTensorMethodTypes = fn (
     recv: m.TGeneric,
     methodName: string,
     typeArgs: list of ast.TypeAst,
@@ -631,7 +631,7 @@ export def applyTensorMethodTypes = fn volatile (
     null
 )
 
-export def checkMatmul = fn volatile (
+export def checkMatmul = fn (
     lhs: m.TGeneric,
     rhs: m.TGeneric,
     constraints: list of dims.DimConstraint,
@@ -766,7 +766,7 @@ def bindEinsumLetter = fn (
     null
 )
 
-export def checkEinsum = fn volatile (
+export def checkEinsum = fn (
     spec: string,
     inputs: list of m.TGeneric,
     constraints: list of dims.DimConstraint,
@@ -949,7 +949,7 @@ export def checkEinsum = fn volatile (
     m.TGeneric("tensor", list(elem), dims.TensorShape(freeze(outItems)))
 )
 
-export def checkContract = fn volatile (
+export def checkContract = fn (
     a: m.TGeneric,
     b: m.TGeneric,
     contractLabels: list of string,
@@ -1049,7 +1049,7 @@ export def checkContract = fn volatile (
 )
 
 # Emits specific E0240/E0241/E0242 when assigning one tensor type to another fails; returns true if emitted.
-export def tryReportTensorMismatch = fn volatile (
+export def tryReportTensorMismatch = fn (
     actual: shared m.TType,
     expected: shared m.TType,
     span: Span,

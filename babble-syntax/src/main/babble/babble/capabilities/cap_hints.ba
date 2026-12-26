@@ -15,7 +15,7 @@ def isCoreCollectionBase = fn (base: string): bool -> (
 # Whether a call on a core collection hands out one of its `const shared` elements (BIP100-D1):
 # e.g., `m.get(k)` or the previous value returned by `m.put(k, v)`.
 # Entries, iterators, views, and mutable elements do not qualify and stay tied to the container.
-export def readsFrozenElement = fn volatile (
+export def readsFrozenElement = fn (
     recvT: shared m.TType,
     resultT: shared m.TType,
     h: sub.NominalHierarchy
@@ -36,12 +36,12 @@ export def readsFrozenElement = fn volatile (
     isElem
 )
 
-export def isCoreCollectionType = fn volatile (recvT: shared m.TType): bool -> (
+export def isCoreCollectionType = fn (recvT: shared m.TType): bool -> (
     def core = m.stripNullable(recvT)
     core is m.TGeneric and isCoreCollectionBase(core.base)
 )
 
-export def isCollectionViewMethod = fn volatile (recvT: shared m.TType, methodName: string): bool -> (
+export def isCollectionViewMethod = fn (recvT: shared m.TType, methodName: string): bool -> (
     def core = m.stripNullable(recvT)
     if not (core is m.TGeneric) then (return false)
     if isCoreCollectionBase(core.base) then (
@@ -52,7 +52,7 @@ export def isCollectionViewMethod = fn volatile (recvT: shared m.TType, methodNa
     core.base == "Iterator" and methodName == "next"
 )
 
-export def isCollectionStoreMethod = fn volatile (recvT: shared m.TType, methodName: string): bool -> (
+export def isCollectionStoreMethod = fn (recvT: shared m.TType, methodName: string): bool -> (
     def core = m.stripNullable(recvT)
     if not (core is m.TGeneric) or not isCoreCollectionBase(core.base) then (return false)
     match methodName
@@ -60,7 +60,7 @@ export def isCollectionStoreMethod = fn volatile (recvT: shared m.TType, methodN
         else (false)
 )
 
-export def hasMutArgCap = fn volatile (recvT: shared m.TType, h: sub.NominalHierarchy): bool -> (
+export def hasMutArgCap = fn (recvT: shared m.TType, h: sub.NominalHierarchy): bool -> (
     def core = m.stripNullable(recvT)
     if not (core is m.TGeneric) or not isCoreCollectionBase(core.base) then (return false)
     for i in 0..<core.args.size() do (
