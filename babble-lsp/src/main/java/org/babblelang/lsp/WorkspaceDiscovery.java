@@ -26,6 +26,10 @@ import java.util.stream.Stream;
  * #reloadMavenClasspath(Path)} hook supports opt-in background Maven classpath resolution.
  */
 public final class WorkspaceDiscovery {
+
+    /** How deep below the workspace root a project may be that no {@code <module>} names. */
+    private static final int MAX_PROJECT_DEPTH = 5;
+
     private static final Pattern SOURCE_DIR_TAG =
             Pattern.compile("<sourceDirectory>\\s*([^<]+?)\\s*</sourceDirectory>");
     private static final Pattern SEARCH_PATH_TAG =
@@ -102,9 +106,9 @@ public final class WorkspaceDiscovery {
                     && (Files.isRegularFile(child.resolve("pom.xml"))
                             || Files.isRegularFile(child.resolve("babble-test.json"))
                             || Files.isDirectory(child.resolve("src/main/babble")))) {
-                discoverDirectory(child, search, cp, depth);
+                discoverDirectory(child, search, cp, 0);
             }
-            if (depth < 2) {
+            if (depth < MAX_PROJECT_DEPTH) {
                 discoverNestedProjects(child, search, cp, depth + 1);
             }
         }

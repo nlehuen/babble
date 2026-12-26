@@ -289,6 +289,7 @@ class LspEditingTestCase {
         assertOffers(use + "println(c.make().|)\n", "name", "ordinal");
         assertOffers(use + "def f = fn (x: c.|): int -> (1)\n", "Color");
         assertEquals(Set.of("make"), labels(false, use + "println(c.ma|ke())\n"));
+        assertEquals(Set.of("Color"), labels(false, "def C = import(\"lib/colors.ba\").Co|lor\n"));
     }
 
     @Test
