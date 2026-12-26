@@ -60,7 +60,7 @@ export def resolveTypeAst = fn (
             )
             var hasMut = false
             if ta.effects != null then (for w in ta.effects.words do (if w == "mut" then (hasMut = true)))
-            m.TFn(freeze(tps), freeze(ps), ta.kwOnlyStart, ret, rc, hasMut)
+            m.TFn(freeze(tps), freeze(ps), ta.kwOnlyStart, ret, rc, hasMut, formatEffectWords(ta.effects))
         )
         case is ast.OverloadTypeAst then (
             def alts = list of m.TFn ()
@@ -457,7 +457,17 @@ def lookupNominalMember = fn volatile (
         else (null)
 )
 
-export def extractFnHeader = fn (
+export def formatEffectWords = fn (eff: ast.EffectPrefixAst?): string -> (
+    if eff == null or eff.words.isEmpty() then (return "")
+    var out = ""
+    for w in eff.words do (
+        if out.length() > 0 then (out = out + " ")
+        out = out + w
+    )
+    out
+)
+
+export def extractFnHeader = fn volatile (
     outerTParams: list of ast.TypeParamAst,
     f: ast.FnExpr,
     scope: mut shared env.TypeScope,
@@ -500,7 +510,7 @@ export def extractFnHeader = fn (
     )
     var hasMut = false
     if f.effects != null then (for w in f.effects.words do (if w == "mut" then (hasMut = true)))
-    m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret, rc, hasMut)
+    m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret, rc, hasMut, formatEffectWords(f.effects))
 )
 
 def quickLiteralType = fn (v: ast.Expr?): shared m.TType -> (

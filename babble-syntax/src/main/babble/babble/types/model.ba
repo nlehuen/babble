@@ -50,7 +50,8 @@ export def TFn = record (
     kwOnlyStart: int,
     ret: TType,
     retCap: string = "",
-    mutThis: bool = false
+    mutThis: bool = false,
+    effects: string = ""
 ) implements TType
 
 export def TOverload = record (alts: list of TFn) implements TType

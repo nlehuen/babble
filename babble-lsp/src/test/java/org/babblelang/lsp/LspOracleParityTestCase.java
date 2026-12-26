@@ -164,7 +164,40 @@ class LspOracleParityTestCase {
                                 "def Holder = class (def s: slice of int)\n"),
                         Map.entry(
                                 "cap_sync_reject_class.ba",
-                                "def Box = class (var v: int)\ndef x: Sync = Box(1)\n"));
+                                "def Box = class (var v: int)\ndef x: Sync = Box(1)\n"),
+                        // BIP095-P4: Effect checker, WTO fixpoint, nothrow, forever, DeadException
+                        Map.entry(
+                                "eff_io_in_pure.ba",
+                                "def greet = fn (s: string): void -> (println(s))\n"),
+                        Map.entry(
+                                "eff_io_in_volatile.ba",
+                                "def greet = fn volatile (s: string): void -> (println(s))\n"),
+                        Map.entry(
+                                "eff_volatile_in_pure.ba",
+                                "var counter = 0\ndef read = fn (): int -> (counter)\n"),
+                        Map.entry(
+                                "eff_nothrow_viol.ba",
+                                "def bad = fn nothrow (a: int, b: int): int -> (a // b)\n"),
+                        Map.entry(
+                                "eff_while_true_forever.ba",
+                                "def spin = fn (): int -> (\n"
+                                        + "    var x = 0\n"
+                                        + "    while true do (x += 1)\n"
+                                        + "    x\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "eff_recurse_forever.ba", "def spin = fn (): int -> (recurse())\n"),
+                        Map.entry(
+                                "eff_dead_exception.ba",
+                                "def f = fn (): int -> (\n    exception(\"oops\")\n    1\n)\n"),
+                        Map.entry(
+                                "eff_unused_pure.ba",
+                                "def f = fn (x: int): int -> (\n    x + 1\n    x\n)\n"),
+                        Map.entry(
+                                "eff_unreachable_catch.ba",
+                                "def f = fn (x: int): int -> (\n"
+                                        + "    try (x + 1) catch (0)\n"
+                                        + ")\n"));
         for (var entry : cases.entrySet()) {
             List<String> portable =
                     signatures(diagnosticsFor(entry.getKey(), entry.getValue(), false));
@@ -252,5 +285,38 @@ class LspOracleParityTestCase {
                         + portable
                         + " oracle="
                         + oracle);
+    }
+
+    @Test
+    void hoverEffectsParityWithOracle() throws Exception {
+        String src =
+                "def add = fn (a: int, b: int): int -> (a + b)\n"
+                        + "def div = fn (a: int, b: int): int -> (a // b)\n"
+                        + "def log = fn io (s: string): void -> (println(s))\n";
+        for (int line = 0; line < 3; line++) {
+            String expected =
+                    switch (line) {
+                        case 0 -> "**Effects:** `nothrow";
+                        case 1 -> "**Effects:** `pure";
+                        default -> "**Effects:** `io`";
+                    };
+            String portable = hoverFor("hover_eff.ba", src, line, 5, false);
+            String oracle = hoverFor("hover_eff.ba", src, line, 5, true);
+            assertEquals(
+                    true,
+                    oracle.contains(expected),
+                    "Oracle hover line " + line + " expected " + expected + "; got=" + oracle);
+            assertEquals(
+                    true,
+                    portable.contains(expected),
+                    "Portable hover line "
+                            + line
+                            + " expected "
+                            + expected
+                            + "; got="
+                            + portable
+                            + " oracle="
+                            + oracle);
+        }
     }
 }

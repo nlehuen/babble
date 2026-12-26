@@ -19,6 +19,7 @@ def hier = import("babble/types/hierarchy.ba")
 def si = import("babble/types/slot_infer.ba")
 def se = import("babble/types/scalar_eval.ba")
 def capChk = import("babble/capabilities/cap_check.ba")
+def effChk = import("babble/effects/effect_checker.ba")
 
 def Span = tok.Span
 
@@ -50,6 +51,7 @@ export def Checker = class (
     private def inferredRetStack: mut list of (shared m.TType?) = list()
     private def loopBreakStack: mut list of (shared m.TType?) = list()
     def moduleExportCaps: mut map of (string, string) = map()
+    def moduleExportEffects: mut map of (string, string) = map()
 
     def getSourcePath = fn (): string -> (this.sourcePath)
     def getSourceText = fn (): string -> (this.sourceText)
@@ -136,11 +138,18 @@ export def Checker = class (
         def bindingCaps = map of (int, string) ()
         def exprCaps = map of (int, string) ()
         def exportCaps = map of (string, string) ()
+        def bindingEffects = map of (int, string) ()
+        def exprEffects = map of (int, string) ()
+        def exportEffects = map of (string, string) ()
         def bindingTypesSnap = map of (int, m.TType) ()
         for b in this.declared do (bindingTypesSnap.put(b.span.start, b.ty))
         def modExpCaps = map of (string, string) ()
         for ent in this.moduleExportCaps.entrySet() do (
             modExpCaps.put(ent.getKey(), ent.getValue())
+        )
+        def modExpEffs = map of (string, string) ()
+        for ent in this.moduleExportEffects.entrySet() do (
+            modExpEffs.put(ent.getKey(), ent.getValue())
         )
         for ent in this.moduleCache.entrySet() do (
             def chk = ent.getValue().checked
@@ -149,6 +158,10 @@ export def Checker = class (
                 for ce in chk.exportCaps.entrySet() do (
                     modExpCaps.put(mp + "\n" + ce.getKey(), ce.getValue())
                     this.moduleExportCaps.put(mp + "\n" + ce.getKey(), ce.getValue())
+                )
+                for ee in chk.exportEffects.entrySet() do (
+                    modExpEffs.put(mp + "\n" + ee.getKey(), ee.getValue())
+                    this.moduleExportEffects.put(mp + "\n" + ee.getKey(), ee.getValue())
                 )
             )
         )
@@ -164,6 +177,18 @@ export def Checker = class (
             freeze(modExpCaps)
         )
         ccPass.checkFile(file)
+        def ecPass = effChk.EffectChecker(
+            this.hierarchy,
+            this.spanTypes,
+            this.receiverTypes,
+            this.diags,
+            bindingEffects,
+            exprEffects,
+            exportEffects,
+            freeze(modExpEffs),
+            this.emitWarnings
+        )
+        ecPass.checkFile(file)
         if this.emitWarnings then (
             hyg.checkScopeExitWarnings(rootScope, true, this.diags)
         )
@@ -178,7 +203,10 @@ export def Checker = class (
             not this.resilient,
             bindingCaps,
             exprCaps,
-            exportCaps
+            exportCaps,
+            bindingEffects,
+            exprEffects,
+            exportEffects
         )
     )
 
@@ -946,6 +974,9 @@ export def Checker = class (
         for info in res.nominals.values() do (this.hierarchy.register(info))
         for ce in res.exportCaps.entrySet() do (
             this.moduleExportCaps.put(module.path + "\n" + ce.getKey(), ce.getValue())
+        )
+        for ee in res.exportEffects.entrySet() do (
+            this.moduleExportEffects.put(module.path + "\n" + ee.getKey(), ee.getValue())
         )
         m.TModule(spec, res.exports, module.path)
     )

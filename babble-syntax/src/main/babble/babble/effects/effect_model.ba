@@ -1,0 +1,220 @@
+# Pure-Babble effect model backed by unboxed flagset of EffectFlag (BIP019, BIP052, BIP082, BIP095-P4).
+# Pure portable Babble (WASM_BARE-clean).
+
+export def EffectFlag = enum (
+    def PURE
+    def HERMETIC
+    def DETERMINISTIC
+    def NOTHROW
+    def THREADSAFE
+    def MUT_THIS
+    def SHARED_THIS
+    def UNIQUE_RESULT
+    def TERMINATING
+    def IO
+    def EXPLICIT_VOLATILE
+    def AXIOMATIC
+    def IDEMPOTENT
+    def COMMUTATIVE
+    def ASSOCIATIVE
+    def MONOTONE
+    def INJECTIVE
+)
+
+export def EffectFlags = type flagset of EffectFlag
+
+export def EffectSummary = record (
+    flags: EffectFlags,
+    declared: EffectFlags = flagset of EffectFlag ()
+)
+
+export def EMPTY_FLAGS: EffectFlags = flagset of EffectFlag ()
+
+export def PURE_NOTHROW_FLAGS: EffectFlags = flagset(
+    EffectFlag.PURE,
+    EffectFlag.HERMETIC,
+    EffectFlag.DETERMINISTIC,
+    EffectFlag.NOTHROW,
+    EffectFlag.THREADSAFE,
+    EffectFlag.TERMINATING,
+)
+
+export def PURE_MAY_THROW_FLAGS: EffectFlags = flagset(
+    EffectFlag.PURE,
+    EffectFlag.HERMETIC,
+    EffectFlag.DETERMINISTIC,
+    EffectFlag.THREADSAFE,
+    EffectFlag.TERMINATING,
+)
+
+export def VOLATILE_NOTHROW_FLAGS: EffectFlags = flagset(
+    EffectFlag.HERMETIC,
+    EffectFlag.NOTHROW,
+    EffectFlag.TERMINATING,
+    EffectFlag.EXPLICIT_VOLATILE,
+)
+
+export def VOLATILE_MAY_THROW_FLAGS: EffectFlags = flagset(
+    EffectFlag.HERMETIC,
+    EffectFlag.TERMINATING,
+    EffectFlag.EXPLICIT_VOLATILE,
+)
+
+export def IO_MAY_THROW_FLAGS: EffectFlags = flagset(
+    EffectFlag.IO,
+    EffectFlag.TERMINATING,
+)
+
+export def IO_NOTHROW_FLAGS: EffectFlags = flagset(
+    EffectFlag.IO,
+    EffectFlag.NOTHROW,
+    EffectFlag.TERMINATING,
+)
+
+export def IO_THREADSAFE_MAY_THROW_FLAGS: EffectFlags = flagset(
+    EffectFlag.IO,
+    EffectFlag.THREADSAFE,
+    EffectFlag.TERMINATING,
+)
+
+export def PURE_NOTHROW = EffectSummary(PURE_NOTHROW_FLAGS)
+export def PURE_MAY_THROW = EffectSummary(PURE_MAY_THROW_FLAGS)
+export def VOLATILE_NOTHROW = EffectSummary(VOLATILE_NOTHROW_FLAGS)
+export def VOLATILE_MAY_THROW = EffectSummary(VOLATILE_MAY_THROW_FLAGS)
+export def IO_MAY_THROW = EffectSummary(IO_MAY_THROW_FLAGS)
+export def IO_NOTHROW = EffectSummary(IO_NOTHROW_FLAGS)
+export def IO_THREADSAFE_MAY_THROW = EffectSummary(IO_THREADSAFE_MAY_THROW_FLAGS)
+
+export def normalizeFlags = fn (raw: EffectFlags): EffectFlags -> (
+    var f = raw
+    if EffectFlag.IO in f then (
+        f = f.without(EffectFlag.PURE).without(EffectFlag.HERMETIC).without(EffectFlag.DETERMINISTIC).without(EffectFlag.EXPLICIT_VOLATILE)
+    ) else if EffectFlag.EXPLICIT_VOLATILE in f then (
+        f = f.with(EffectFlag.HERMETIC).without(EffectFlag.DETERMINISTIC).without(EffectFlag.PURE)
+    ) else if EffectFlag.PURE in f then (
+        f = f.with(EffectFlag.HERMETIC).with(EffectFlag.DETERMINISTIC)
+    )
+    if EffectFlag.MUT_THIS in f then (
+        f = f.without(EffectFlag.PURE)
+    )
+    f
+)
+
+export def isPure = fn (s: EffectSummary): bool -> (EffectFlag.PURE in s.flags)
+export def isHermetic = fn (s: EffectSummary): bool -> (EffectFlag.HERMETIC in s.flags)
+export def isDeterministic = fn (s: EffectSummary): bool -> (EffectFlag.DETERMINISTIC in s.flags)
+export def isNothrow = fn (s: EffectSummary): bool -> (EffectFlag.NOTHROW in s.flags)
+export def isThreadsafe = fn (s: EffectSummary): bool -> (EffectFlag.THREADSAFE in s.flags)
+export def isTerminating = fn (s: EffectSummary): bool -> (EffectFlag.TERMINATING in s.flags)
+export def isMutThis = fn (s: EffectSummary): bool -> (EffectFlag.MUT_THIS in s.flags)
+export def isIo = fn (s: EffectSummary): bool -> (EffectFlag.IO in s.flags or EffectFlag.HERMETIC not in s.flags)
+export def isVolatile = fn (s: EffectSummary): bool -> (
+    not isIo(s) and EffectFlag.HERMETIC in s.flags and EffectFlag.DETERMINISTIC not in s.flags
+)
+
+# Combine sequential / branch effects: keeps only guarantees held by BOTH a and b.
+export def combineEffects = fn (a: EffectFlags, b: EffectFlags): EffectFlags -> (
+    def keepGuarantees = flagset(
+        EffectFlag.PURE,
+        EffectFlag.HERMETIC,
+        EffectFlag.DETERMINISTIC,
+        EffectFlag.NOTHROW,
+        EffectFlag.THREADSAFE,
+        EffectFlag.TERMINATING,
+    )
+    def mergedGuarantees = (a & b) & keepGuarantees
+    var out = mergedGuarantees
+    if EffectFlag.IO in a or EffectFlag.IO in b or EffectFlag.HERMETIC not in mergedGuarantees then (
+        out = out.with(EffectFlag.IO)
+    ) else if EffectFlag.DETERMINISTIC not in mergedGuarantees then (
+        out = out.with(EffectFlag.EXPLICIT_VOLATILE)
+    )
+    if EffectFlag.MUT_THIS in a or EffectFlag.MUT_THIS in b then (
+        out = out.with(EffectFlag.MUT_THIS)
+    )
+    normalizeFlags(out)
+)
+
+# Effect subtyping: sub is at least as strict/pure as sup (nothrow <: pure <: volatile <: io).
+export def isEffectSubtype = fn (sub: EffectSummary, sup: EffectSummary): bool -> (
+    if isHermetic(sup) and not isHermetic(sub) then (return false)
+    if isDeterministic(sup) and not isDeterministic(sub) then (return false)
+    if isNothrow(sup) and not isNothrow(sub) then (return false)
+    if isThreadsafe(sup) and not isThreadsafe(sub) then (return false)
+    if isMutThis(sub) and not isMutThis(sup) then (return false)
+    true
+)
+
+# Exact parity with org.babblelang.analysis.model.EffectSet.toString() for LSP **Effects:** hover.
+export def formatDisplay = fn (s: EffectSummary): string -> (
+    def f = s.flags
+    def showIo = EffectFlag.IO in f or EffectFlag.HERMETIC not in f
+    def showVolatile = not showIo and EffectFlag.DETERMINISTIC not in f
+    def showMut = EffectFlag.MUT_THIS in f
+    def showShared = EffectFlag.SHARED_THIS in f
+    def showThreadsafe = EffectFlag.THREADSAFE in s.declared and EffectFlag.THREADSAFE in f
+    var out = ""
+    if showMut then (out = appendWord(out, "mut"))
+    if showShared then (out = appendWord(out, "shared"))
+    if showIo then (
+        out = appendWord(out, "io")
+    ) else if showVolatile then (
+        out = appendWord(out, "volatile")
+    )
+    if EffectFlag.NOTHROW in f then (out = appendWord(out, "nothrow"))
+    if showThreadsafe then (out = appendWord(out, "threadsafe"))
+    if EffectFlag.IDEMPOTENT in f then (out = appendWord(out, "idempotent"))
+    if EffectFlag.COMMUTATIVE in f then (out = appendWord(out, "commutative"))
+    if EffectFlag.ASSOCIATIVE in f then (out = appendWord(out, "associative"))
+    if EffectFlag.MONOTONE in f then (out = appendWord(out, "monotone"))
+    if EffectFlag.INJECTIVE in f then (out = appendWord(out, "injective"))
+    if out.length() == 0 and EffectFlag.PURE in f and EffectFlag.DETERMINISTIC in f then (
+        out = "pure"
+    )
+    if EffectFlag.UNIQUE_RESULT in f then (
+        out = appendWord(out, "unique")
+    )
+    if out.length() == 0 then ("pure") else (out)
+)
+
+def appendWord = fn (base: string, word: string): string -> (
+    if base.length() == 0 then (word) else (base + " " + word)
+)
+
+# Parse serialized display back into an EffectSummary for cross-module exportEffects propagation.
+export def fromDisplay = fn (text: string): EffectSummary? -> (
+    if text.length() == 0 then (return null)
+    var f = flagset(EffectFlag.HERMETIC, EffectFlag.DETERMINISTIC, EffectFlag.TERMINATING)
+    var decl = EMPTY_FLAGS
+    var sawIo = false
+    var sawVolatile = false
+    var sawMut = false
+    var i = 0
+    while i < text.length() do (
+        while i < text.length() and text.charAt(i) == ' ' do (i += 1)
+        def start = i
+        while i < text.length() and text.charAt(i) != ' ' do (i += 1)
+        if i > start then (
+            def w = text.substring(start, i)
+            match w
+                case "io" then (sawIo = true; f = f.with(EffectFlag.IO))
+                case "volatile" then (sawVolatile = true; f = f.with(EffectFlag.EXPLICIT_VOLATILE))
+                case "mut" then (sawMut = true; f = f.with(EffectFlag.MUT_THIS))
+                case "shared" then (f = f.with(EffectFlag.SHARED_THIS))
+                case "nothrow" then (f = f.with(EffectFlag.NOTHROW); decl = decl.with(EffectFlag.NOTHROW))
+                case "threadsafe" then (f = f.with(EffectFlag.THREADSAFE); decl = decl.with(EffectFlag.THREADSAFE))
+                case "unique" then (f = f.with(EffectFlag.UNIQUE_RESULT))
+                case "pure" then (f = f.with(EffectFlag.PURE))
+                case "idempotent" then (f = f.with(EffectFlag.IDEMPOTENT))
+                case "commutative" then (f = f.with(EffectFlag.COMMUTATIVE))
+                case "associative" then (f = f.with(EffectFlag.ASSOCIATIVE))
+                case "monotone" then (f = f.with(EffectFlag.MONOTONE))
+                case "injective" then (f = f.with(EffectFlag.INJECTIVE))
+                else ()
+        )
+    )
+    if not sawIo and not sawVolatile and not sawMut then (
+        f = f.with(EffectFlag.PURE)
+    )
+    EffectSummary(normalizeFlags(f), decl)
+)

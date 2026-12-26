@@ -272,7 +272,7 @@ export def checkFnExpr = fn io (
     )
     var hasMut = false
     if f.effects != null then (for w in f.effects.words do (if w == "mut" then (hasMut = true)))
-    host.recordExprType(f.span, m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret, rc, hasMut))
+    host.recordExprType(f.span, m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret, rc, hasMut, tr.formatEffectWords(f.effects)))
 )
 
 export def checkClassBody = fn io (

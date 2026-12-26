@@ -1,0 +1,215 @@
+# Curated portable effect contracts for prelude, built-in types, and std/* modules (BIP052, BIP095-D6, BIP095-P4).
+# Synchronized with babble-core/src/main/java/org/babblelang/axioms/builtins.ba & curated.ba
+# and verified by BuiltinDriftTestCase.
+# Pure portable Babble (WASM_BARE-clean).
+
+def m = import("babble/types/model.ba")
+def em = import("babble/effects/effect_model.ba")
+
+# Prelude function effect contracts (kept in sync with babble-core axioms/builtins.ba).
+export def preludeEffect = fn (name: string, argTypes: list of m.TType): em.EffectFlags? -> (
+    def arg0: m.TType? = if not argTypes.isEmpty() then (argTypes.get(0)) else (null)
+    def arg0Name = if arg0 is m.TPrim then (arg0.name) else ("")
+    match name
+        case "print" or "println" then (em.IO_THREADSAFE_MAY_THROW_FLAGS)
+        case "affiche" or "afficherc" then (em.IO_MAY_THROW_FLAGS)
+        case "assert" or "suppose" then (em.PURE_MAY_THROW_FLAGS)
+        case "classof" or "discard" or "move" or "freeze" or "exception" then (em.PURE_NOTHROW_FLAGS)
+        case "same" then (em.PURE_NOTHROW_FLAGS.with(em.EffectFlag.COMMUTATIVE))
+        case "byte" then (
+            if arg0Name == "byte" then (em.PURE_NOTHROW_FLAGS) else (em.PURE_MAY_THROW_FLAGS)
+        )
+        case "short" then (
+            if arg0Name == "byte" or arg0Name == "short" then (em.PURE_NOTHROW_FLAGS) else (em.PURE_MAY_THROW_FLAGS)
+        )
+        case "int" then (
+            if arg0Name == "byte" or arg0Name == "short" or arg0Name == "char" or arg0Name == "int" then (
+                em.PURE_NOTHROW_FLAGS
+            ) else (
+                em.PURE_MAY_THROW_FLAGS
+            )
+        )
+        case "long" then (
+            if arg0Name == "byte" or arg0Name == "short" or arg0Name == "char" or arg0Name == "int" or arg0Name == "long" then (
+                em.PURE_NOTHROW_FLAGS
+            ) else (
+                em.PURE_MAY_THROW_FLAGS
+            )
+        )
+        case "char" then (
+            if arg0Name == "char" then (em.PURE_NOTHROW_FLAGS) else (em.PURE_MAY_THROW_FLAGS)
+        )
+        case "bool" then (
+            if arg0Name == "bool" then (em.PURE_NOTHROW_FLAGS) else (em.PURE_MAY_THROW_FLAGS)
+        )
+        case "float16" or "bfloat16" or "float" or "double" then (
+            if arg0 == null or m.isUnknown(arg0) or m.isNumeric(arg0) then (em.PURE_NOTHROW_FLAGS) else (em.PURE_MAY_THROW_FLAGS)
+        )
+        case "string" or "import" then (em.PURE_MAY_THROW_FLAGS)
+        else (null)
+)
+
+# Built-in member effect contracts on core scalars, collections, arrays, slices, ranges, flagsets, tuples, tensors.
+export def builtinMemberEffect = fn volatile (recvT: shared m.TType, methodName: string): em.EffectFlags? -> (
+    def core = m.stripNullable(recvT)
+    match core
+        case is m.TPrim then (
+            match core.name
+                case "string" then (
+                    match methodName
+                        case "length" or "isEmpty" or "indexOf" or "lastIndexOf" or "contains" or "startsWith" or "endsWith" or "equals" or "equalsIgnoreCase" or "compareTo" or "hashCode" or "toString" or "toLowerCase" or "toUpperCase" or "trim" or "strip" or "replace" or "concat" or "toCharArray" or "split" then (
+                            em.PURE_NOTHROW_FLAGS
+                        )
+                        case "charAt" or "substring" or "codePointAt" then (em.PURE_MAY_THROW_FLAGS)
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                case "byte" or "short" or "int" or "long" or "float16" or "bfloat16" or "float" or "double" or "char" or "bool" then (
+                    match methodName
+                        case "toUnsignedInt" or "toUnsignedLong" or "compareTo" or "equals" or "hashCode" or "toString" or "isNaN" or "isInfinite" or "isFinite" then (
+                            em.PURE_NOTHROW_FLAGS
+                        )
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                else (null)
+        )
+        case is m.TGeneric then (
+            match core.base
+                case "list" then (
+                    match methodName
+                        case "size" or "isEmpty" or "contains" or "indexOf" or "lastIndexOf" or "equals" or "hashCode" or "toString" or "iterator" or "toArray" then (
+                            em.PURE_NOTHROW_FLAGS
+                        )
+                        case "add" or "addAll" or "clear" or "reverse" then (
+                            em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE)
+                        )
+                        case "at" or "get" or "set" or "remove" or "removeAt" or "removeFirst" or "removeLast" or "first" or "last" or "pop" or "subList" or "sort" then (
+                            em.PURE_MAY_THROW_FLAGS
+                        )
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                case "set" or "sortedset" then (
+                    match methodName
+                        case "size" or "isEmpty" or "contains" or "equals" or "hashCode" or "toString" or "iterator" then (
+                            em.PURE_NOTHROW_FLAGS
+                        )
+                        case "add" or "addAll" or "remove" or "clear" then (
+                            em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE)
+                        )
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                case "map" or "sortedmap" then (
+                    match methodName
+                        case "size" or "isEmpty" or "get" or "getOrDefault" or "containsKey" or "containsValue" or "keySet" or "values" or "entrySet" or "equals" or "hashCode" or "toString" then (
+                            em.PURE_NOTHROW_FLAGS
+                        )
+                        case "put" or "putAll" or "putIfAbsent" or "remove" or "clear" then (
+                            em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE)
+                        )
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                case "entry" then (
+                    match methodName
+                        case "getKey" or "getValue" or "key" or "value" or "equals" or "hashCode" or "toString" then (
+                            em.PURE_NOTHROW_FLAGS
+                        )
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                case "array" or "slice" then (
+                    match methodName
+                        case "size" or "length" or "isEmpty" or "iterator" or "equals" or "hashCode" or "toString" or "sum" then (
+                            em.PURE_NOTHROW_FLAGS
+                        )
+                        case "at" or "set" or "slice" or "copyTo" or "copyFrom" or "swap" or "sort" or "fill" or "dot" or "axpy" then (
+                            em.PURE_MAY_THROW_FLAGS
+                        )
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                case "range" then (
+                    match methodName
+                        case "start" or "end" or "inclusive" or "isEmpty" or "contains" or "reversed" or "iterator" or "equals" or "hashCode" or "toString" then (
+                            em.PURE_NOTHROW_FLAGS
+                        )
+                        case "step" then (em.PURE_MAY_THROW_FLAGS)
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                case "flagset" then (
+                    match methodName
+                        case "size" or "isEmpty" or "has" or "hasAll" or "hasAny" or "with" or "without" or "equals" or "hashCode" or "toString" or "iterator" then (
+                            em.PURE_NOTHROW_FLAGS
+                        )
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                case "tuple" then (
+                    match methodName
+                        case "size" or "isEmpty" or "equals" or "hashCode" or "toString" or "compareTo" or "iterator" then (
+                            em.PURE_NOTHROW_FLAGS
+                        )
+                        case "get" then (em.PURE_MAY_THROW_FLAGS)
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                case "Iterator" then (
+                    match methodName
+                        case "hasNext" then (em.PURE_NOTHROW_FLAGS)
+                        case "next" or "remove" then (em.PURE_MAY_THROW_FLAGS)
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                case "tensor" then (
+                    match methodName
+                        case "rank" or "size" or "shape" or "dim" or "dtype" or "toString" or "equals" or "hashCode" then (
+                            em.PURE_NOTHROW_FLAGS
+                        )
+                        else (em.PURE_MAY_THROW_FLAGS)
+                )
+                else (null)
+        )
+        case is m.TTypeValue then (
+            if core.target is m.TPrim then (
+                if methodName == "wrap" then (return em.PURE_NOTHROW_FLAGS)
+            )
+            if core.target is m.TGeneric and core.target.base == "flagset" then (
+                if methodName == "fromBits" or methodName == "fromBitsTruncating" or methodName == "of" then (
+                    return em.PURE_NOTHROW_FLAGS
+                )
+            )
+            if core.target is m.TNominal and core.target.kind == m.NominalKind.ENUM then (
+                if methodName == "values" or methodName == "valueOf" or methodName == "fromValue" then (
+                    return em.PURE_NOTHROW_FLAGS
+                )
+            )
+            null
+        )
+        else (null)
+)
+
+# Curated effects for std/* module functions when module exportEffects are not yet cached.
+export def stdMemberEffect = fn (moduleSpec: string, memberName: string): em.EffectFlags? -> (
+    match moduleSpec
+        case "std/io" or "std/net" or "std/fs" then (
+            if memberName.length() > 0 and memberName.charAt(0) >= 'A' and memberName.charAt(0) <= 'Z' then (
+                em.PURE_NOTHROW_FLAGS
+            ) else (
+                em.IO_MAY_THROW_FLAGS
+            )
+        )
+        case "std/time" then (
+            match memberName
+                case "sleep" or "sleepMillis" then (em.IO_MAY_THROW_FLAGS)
+                else (em.VOLATILE_NOTHROW_FLAGS)
+        )
+        case "std/sys" then (
+            match memberName
+                case "exit" or "gc" or "exec" then (em.IO_MAY_THROW_FLAGS)
+                case "env" or "args" or "property" or "platform" or "osName" or "arch" then (em.VOLATILE_NOTHROW_FLAGS)
+                else (null)
+        )
+        case "std/math" then (em.PURE_NOTHROW_FLAGS)
+        case "std/parallel" then (em.PURE_MAY_THROW_FLAGS)
+        case "std/text" then (
+            match memberName
+                case "parseInt" or "parseLong" or "parseDouble" or "parseFloat" or "StringBuilder" then (
+                    em.PURE_NOTHROW_FLAGS
+                )
+                else (em.PURE_MAY_THROW_FLAGS)
+        )
+        else (null)
+)
