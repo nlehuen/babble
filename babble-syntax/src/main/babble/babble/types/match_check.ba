@@ -10,16 +10,16 @@ def tr = import("babble/types/type_resolve.ba")
 def se = import("babble/types/scalar_eval.ba")
 
 # Pattern IR for Maranget matrix specialization.
-export def Pat = interface ()
-def PWild = record () implements Pat
-def PNull = record () implements Pat
-def PBool = record (value: bool) implements Pat
-def PEnum = record (enumId: string, variant: string) implements Pat
-def PDiscrete = record (kind: string, intervals: list of long) implements Pat
-def PType = record (target: m.TType) implements Pat
-def PDestr = record (target: m.TType, subPats: list of Pat, hasRest: bool) implements Pat
-def POr = record (alts: list of Pat) implements Pat
-def POpaque = record () implements Pat
+export def Pat = sealed interface ()
+export def PWild = record () implements Pat
+export def PNull = record () implements Pat
+export def PBool = record (value: bool) implements Pat
+export def PEnum = record (enumId: string, variant: string) implements Pat
+export def PDiscrete = record (kind: string, intervals: list of long) implements Pat
+export def PType = record (target: m.TType) implements Pat
+export def PDestr = record (target: m.TType, subPats: list of Pat, hasRest: bool) implements Pat
+export def POr = record (alts: list of Pat) implements Pat
+export def POpaque = record () implements Pat
 
 def WILD: shared Pat = PWild()
 def OPAQUE: shared Pat = POpaque()
@@ -266,6 +266,21 @@ export def missingWitness = fn volatile (
         if not hasF then (return "false")
         return null
     )
+    # Sealed interface ADT (BIP099-D1): every leaf permitted subtype must be covered
+    if scrutT is m.TNominal and scrutT.kind == m.NominalKind.INTERFACE then (
+        def info = h.lookup(scrutT.id)
+        if info != null and info.isSealed then (
+            def leaves = h.sealedLeaves(scrutT.id)
+            if not leaves.isEmpty() then (
+                for leaf in leaves do (
+                    def leafT = m.TNominal(leaf.id, leaf.name, leaf.kind)
+                    def w = missingWitness(pats, leafT, h, depth + 1)
+                    if w != null then (return w)
+                )
+                return null
+            )
+        )
+    )
     # Enum: every canonical variant must be covered
     if scrutT is m.TNominal and scrutT.kind == m.NominalKind.ENUM then (
         def info = h.lookup(scrutT.id)
@@ -467,7 +482,6 @@ export def lowerAndCheckPattern = fn io (
             )
             POr(freeze(alts))
         )
-        else (OPAQUE)
 )
 
 def checkPatternArgs = fn io (

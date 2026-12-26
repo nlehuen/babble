@@ -197,6 +197,15 @@ class LspOracleParityTestCase {
                                 "eff_unreachable_catch.ba",
                                 "def f = fn (x: int): int -> (\n"
                                         + "    try (x + 1) catch (0)\n"
+                                        + ")\n"),
+                        // BIP099: sealed interface exhaustiveness parity
+                        Map.entry(
+                                "sealed_non_exhaustive.ba",
+                                "def Shape = sealed interface ()\n"
+                                        + "def Dot = record () implements Shape\n"
+                                        + "def Line = record (len: int) implements Shape\n"
+                                        + "def area = fn (s: Shape): int -> (\n"
+                                        + "    match s case is Dot then (0)\n"
                                         + ")\n"));
         for (var entry : cases.entrySet()) {
             List<String> portable =

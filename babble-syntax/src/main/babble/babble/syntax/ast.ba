@@ -6,15 +6,15 @@
 def tok = import("babble/syntax/token.ba")
 def Span = tok.Span
 
-export def Expr = interface (
+export def Expr = sealed interface (
     def span: Span
 )
 
-export def PatternAst = interface (
+export def PatternAst = sealed interface (
     def span: Span
 )
 
-export def TypeAst = interface (
+export def TypeAst = sealed interface (
     def span: Span
 )
 
@@ -236,7 +236,7 @@ export def DimBinOp = enum of string (
     def MUL = "*"
     def DIV = "/"
 )
-export def DimExprAst = interface ()
+export def DimExprAst = sealed interface ()
 export def DimConstAst = record (value: int) implements DimExprAst
 export def DimPathAst = record (root: string, fields: list of string) implements DimExprAst
 export def DimBinAst = record (op: DimBinOp, left: DimExprAst, right: DimExprAst) implements DimExprAst
@@ -641,7 +641,7 @@ export def AssignExpr = record (
     baseOpCode: BinOp = BinOp.NONE
 ) implements Expr
 
-export def DefDestrPat = interface (
+export def DefDestrPat = sealed interface (
     def span: Span
 )
 

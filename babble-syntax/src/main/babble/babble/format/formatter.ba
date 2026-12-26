@@ -437,26 +437,23 @@ def BabbleFormatter = class (
     )
 
     private def walkDestr = fn mut (pat: ast.DefDestrPat): void -> (
-        if pat is ast.DefDestrBind then (
-            if pat.typeAnn != null then (this.walkType(pat.typeAnn))
-            return
-        )
-        if pat is ast.DefDestrTuple then (
-            def openIdx = this.idxAt(pat.span.start)
-            if openIdx >= 0 then (this.markListParen(openIdx))
-            for e in pat.elems do (this.walkDestr(e))
-            return
-        )
-        if pat is ast.DefDestrRecord then (
-            def openIdx = this.findFirstAfterOffset(pat.span.start, tok.TokenKind.TK_LPAREN, pat.span.end)
-            if openIdx >= 0 then (
-                this.callParen.set(openIdx, true)
-                this.markListParen(openIdx)
+        match pat
+            case is ast.DefDestrBind then (
+                if pat.typeAnn != null then (this.walkType(pat.typeAnn))
             )
-            for e in pat.elems do (this.walkDestr(e))
-            return
-        )
-        null
+            case is ast.DefDestrTuple then (
+                def openIdx = this.idxAt(pat.span.start)
+                if openIdx >= 0 then (this.markListParen(openIdx))
+                for e in pat.elems do (this.walkDestr(e))
+            )
+            case is ast.DefDestrRecord then (
+                def openIdx = this.findFirstAfterOffset(pat.span.start, tok.TokenKind.TK_LPAREN, pat.span.end)
+                if openIdx >= 0 then (
+                    this.callParen.set(openIdx, true)
+                    this.markListParen(openIdx)
+                )
+                for e in pat.elems do (this.walkDestr(e))
+            )
     )
 
     private def markWhereClause = fn mut (afterOffset: int, beforeOffset: int): void -> (

@@ -51,6 +51,25 @@ export def subtractType = fn volatile (base: shared m.TType, excluded: shared m.
             )
             if kept.isEmpty() then (m.T_NOTHING) else (m.makeUnion(freeze(kept)))
         )
+        case is m.TNominal then (
+            if sub.isSubtype(base, excluded, h) then (return m.T_NOTHING)
+            if base.kind == m.NominalKind.INTERFACE then (
+                def info = h.lookup(base.id)
+                if info != null and info.isSealed then (
+                    def leaves = h.sealedLeaves(base.id)
+                    if not leaves.isEmpty() then (
+                        def rem = list of m.TType ()
+                        for leaf in leaves do (
+                            def lt = m.TNominal(leaf.id, leaf.name, leaf.kind)
+                            if not sub.isSubtype(lt, excluded, h) then (rem.add(lt))
+                        )
+                        if rem.isEmpty() then (return m.T_NOTHING)
+                        return m.makeUnion(freeze(rem))
+                    )
+                )
+            )
+            base
+        )
         else (
             if sub.isSubtype(base, excluded, h) then (return m.T_NOTHING)
             if base is m.TPrim and bnd.isDiscreteName(base.name) then (
@@ -293,5 +312,4 @@ export def bindDestrPat = fn io (
                 bindDestrPat(pat.elems.get(i), ft, scope, h, diags, resilient)
             )
         )
-        else ()
 )

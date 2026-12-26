@@ -73,7 +73,6 @@ export def resolveTypeAst = fn (
         case is ast.SimpleTypeAst then (
             resolveSimpleType(ta, scope, h, diags, resilient)
         )
-        else (m.T_UNKNOWN)
 )
 
 def applyNullMod = fn (t: shared m.TType, nm: ast.NullMod): shared m.TType -> (
@@ -716,7 +715,7 @@ export def registerInterfaceSkeleton = fn (
         )
     )
     def statics = collectStaticMembers(ie.staticBody, cScope, h, diags, resilient)
-    h.register(sub.NominalInfo(nomId, name, m.NominalKind.INTERFACE, freeze(tps), freeze(supers), freeze(members), statics, null))
+    h.register(sub.NominalInfo(nomId, name, m.NominalKind.INTERFACE, freeze(tps), freeze(supers), freeze(members), statics, null, list(), null, ie.isSealed))
 )
 
 export def registerEnumSkeleton = fn (

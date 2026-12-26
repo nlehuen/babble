@@ -137,8 +137,13 @@ export def checkMatchExpr = fn io (
         )
         resT = sub.lub(resT, et, h)
     ) else if missing != null then (
+        def isSealedIface = st is m.TNominal and st.kind == m.NominalKind.INTERFACE and (
+            def si = h.lookup(st.id)
+            si != null and si.isSealed
+        )
         def isClosed = (st is m.TPrim and (st.name == "bool" or st.bounds != null)) or
             (st is m.TNominal and st.kind == m.NominalKind.ENUM) or
+            isSealedIface or
             (st is m.TNullable) or
             (st is m.TUnion)
         if isClosed and missing == "<opaque>" then (
