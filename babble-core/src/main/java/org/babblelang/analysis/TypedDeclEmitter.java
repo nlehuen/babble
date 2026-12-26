@@ -391,9 +391,14 @@ final class TypedDeclEmitter {
 
         int enclosingCid = 0;
         for (AstNode p = b.checker.parent(fn); p != null; p = b.checker.parent(p)) {
-            if (p instanceof AstExpr.Fn enclosingFn) {
-                enclosingCid = b.callableIds.getOrDefault(enclosingFn, 0);
-                break;
+            if (p instanceof AstExpr.Fn
+                    || p instanceof AstExpr.Init
+                    || (ownerTypeDeclId < 0 && p instanceof AstExpr.ClassDef)) {
+                int cidFound = b.callableIds.getOrDefault(p, 0);
+                if (cidFound > 0) {
+                    enclosingCid = cidFound;
+                    break;
+                }
             }
         }
         boolean isCompletelyUntyped =

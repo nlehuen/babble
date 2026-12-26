@@ -7,7 +7,7 @@ def wsMod = import("../workspace.ba")
 def ft = import("babble/format/tokens.ba")
 def dir = import("babble/format/directives.ba")
 
-def makeDiagJson = fn volatile (
+def makeDiagJson = fn (
     rng: pos.LspRange,
     severity: int,
     code: string,
@@ -32,7 +32,7 @@ def makeDiagJson = fn volatile (
     j.JsonObjFromMap(m)
 )
 
-export def computeDiagnostics = fn volatile (doc: wsMod.DocState, utf8: bool): shared list of j.JsonVal -> (
+export def computeDiagnostics = fn (doc: wsMod.DocState, utf8: bool): shared list of j.JsonVal -> (
     def out = list of j.JsonVal ()
     def seen = set of string ()
 
@@ -135,7 +135,7 @@ export def computeDiagnostics = fn volatile (doc: wsMod.DocState, utf8: bool): s
     freeze(out)
 )
 
-export def publishDiagnosticsNotification = fn volatile (doc: wsMod.DocState, utf8: bool): string -> (
+export def publishDiagnosticsNotification = fn (doc: wsMod.DocState, utf8: bool): string -> (
     def params = map of (string, j.JsonVal) ()
     params.put("uri", j.JsonStr(doc.uri))
     params.put("version", j.JsonInt(long(doc.version)))

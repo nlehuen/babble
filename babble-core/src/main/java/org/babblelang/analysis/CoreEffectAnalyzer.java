@@ -253,6 +253,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
 
         if (this.ownerHasThis) {
             flow.heap = flow.heap.seedThis();
+            if (this.thisCap.guaranteesDeepImmutability()) {
+                flow.heap = flow.heap.markFrozen(Set.of(NodeId.This.INSTANCE), Set.of());
+            }
         }
         for (int i = 0; i < pCount; i++) {
             TypedParam p = this.params.get(i);
@@ -277,6 +280,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                                 ? Capability.of(
                                         Capability.Mutability.MUT, p.capability().ownership())
                                 : p.capability();
+                if (pCap.guaranteesDeepImmutability()) {
+                    flow.heap = flow.heap.markFrozen(Set.of(new NodeId.Param(i)), Set.of());
+                }
                 flow.setBindingCap(key, pCap);
                 ec.recordBindingCap(key, pCap);
             }
@@ -628,21 +634,50 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             Object siteKey,
             boolean shallow,
             boolean writesRef) {
+        recordTargetMutation(target, targetExpr, reason, siteKey, shallow, writesRef, false);
+    }
+
+    void recordTargetMutation(
+            ValueRef target,
+            TypedExpr targetExpr,
+            String reason,
+            Object siteKey,
+            boolean shallow,
+            boolean writesRef,
+            boolean skipThisFootprint) {
         Type targetType = targetExpr != null ? effectiveType(targetExpr) : null;
         boolean isErr = targetType == Type.ERROR;
         EffectEscapeRules.recordTargetMutation(
-                state, target, isErr, reason, siteKey, shallow, writesRef, targetType, this);
+                state,
+                target,
+                isErr,
+                reason,
+                siteKey,
+                shallow,
+                writesRef,
+                targetType,
+                skipThisFootprint,
+                this);
     }
 
     void markStoredIntoField(
             ValueRef target,
             ValueRef value,
+            Capability valueCap,
             Type valueType,
             String fieldName,
             boolean encapsulatedThisField,
             Object siteKey) {
         EffectEscapeRules.markStoredIntoField(
-                state, target, value, valueType, fieldName, encapsulatedThisField, siteKey, this);
+                state,
+                target,
+                value,
+                valueCap,
+                valueType,
+                fieldName,
+                encapsulatedThisField,
+                siteKey,
+                this);
     }
 
     void markStoredRef(ValueRef value, String destination, Object siteKey) {
@@ -1137,7 +1172,8 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             case TypedExpr.If ifExpr -> evalIf(ifExpr);
             case TypedExpr.NullCoalesce nc -> evalNullCoalesce(nc);
             case TypedExpr.Match matchExpr -> MatchEffectAnalyzer.evalMatch(this, matchExpr);
-            case TypedExpr.While whileExpr -> evalWhile(whileExpr);
+            case TypedExpr.While whileExpr ->
+                    OperatorAndLoopEffectAnalyzer.evalWhile(this, whileExpr);
             case TypedExpr.For forExpr -> OperatorAndLoopEffectAnalyzer.evalFor(this, forExpr);
             case TypedExpr.Try tryExpr -> TryEffectAnalyzer.evalTry(this, tryExpr);
             case TypedExpr.Parallel par -> ParallelEffectAnalyzer.evalParallel(this, par);
@@ -1860,60 +1896,6 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         return EvalResult.of(
                 EffectEscapeRules.joinBranchValues(state, leftRef, rightRef),
                 joined != null ? joined : Capability.CONST_SHARED);
-    }
-
-    EvalResult evalWhile(TypedExpr.While ctx) {
-        accum.terminating = false;
-        accum.stmtHasSideEffect = true;
-        EffectFlowState.LoopBreakAcc breakAcc = new EffectFlowState.LoopBreakAcc();
-        flow.loopBreaks.push(breakAcc);
-        ValueRef[] bodyRef = {ValueRef.EMPTY};
-        Capability[] bodyCap = {null};
-        boolean outerNothrow = accum.nothrow;
-        accum.nothrow = true;
-        flow.loopDepth++;
-        try {
-            EffectFlowState.FlowSnapshot postLoop =
-                    flow.structured.runLoopFixpoint(
-                            ctx.loopId(),
-                            flow.snapshot(),
-                            null,
-                            cur -> {
-                                flow.restore(cur);
-                                evalIgnored(ctx.condition());
-                                Map<Object, Capability> savedNarrowCaps = flow.snapshotNarrowCaps();
-                                InitEffectAnalyzer.applyErasedNarrowCaps(this, ctx.condition());
-                                EvalResult bodyRes;
-                                try {
-                                    bodyRes = eval(ctx.body());
-                                } finally {
-                                    flow.restoreNarrowCaps(savedNarrowCaps);
-                                }
-                                bodyRef[0] = bodyRes.ref();
-                                bodyCap[0] =
-                                        EffectEscapeRules.joinBranchCap(
-                                                bodyCap[0],
-                                                bodyRes.cap(),
-                                                effectiveType(ctx.body()),
-                                                this);
-                                return flow.snapshot();
-                            });
-            flow.restore(postLoop);
-        } finally {
-            flow.loopDepth--;
-            flow.loopBreaks.pop();
-            ec.loopNothrow.put(ctx.nodeId(), accum.nothrow);
-            accum.nothrow = outerNothrow && accum.nothrow;
-        }
-        Capability finalCap = bodyCap[0];
-        if (breakAcc.cap != null) {
-            finalCap = finalCap == null ? breakAcc.cap : Capability.join(finalCap, breakAcc.cap);
-        }
-        ValueRef finalRef =
-                breakAcc.ref != null
-                        ? EffectEscapeRules.joinBranchValues(state, bodyRef[0], breakAcc.ref)
-                        : bodyRef[0];
-        return EvalResult.of(finalRef, finalCap != null ? finalCap : Capability.CONST_SHARED);
     }
 
     EvalResult evalBooleanOp(TypedExpr.BooleanOp ctx) {

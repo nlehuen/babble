@@ -111,7 +111,29 @@ final class AliasHeap {
             Set<NodeId> wildcardFields,
             Set<NodeId> elements,
             Map<Object, Set<NodeId>> indexedElements,
-            CaptureInfo captures) {
+            CaptureInfo captures,
+            boolean frozen) {
+
+        HeapNode(
+                NodeId id,
+                Ownership ownership,
+                boolean summary,
+                Map<String, Set<NodeId>> fields,
+                Set<NodeId> wildcardFields,
+                Set<NodeId> elements,
+                Map<Object, Set<NodeId>> indexedElements,
+                CaptureInfo captures) {
+            this(
+                    id,
+                    ownership,
+                    summary,
+                    fields,
+                    wildcardFields,
+                    elements,
+                    indexedElements,
+                    captures,
+                    false);
+        }
 
         HeapNode {
             Objects.requireNonNull(id, "id");
@@ -151,7 +173,8 @@ final class AliasHeap {
                         wildcardFields,
                         flushIndexedInto(elements, indexedElements),
                         Map.of(),
-                        captures);
+                        captures,
+                        frozen);
             }
             return new HeapNode(
                     id,
@@ -161,7 +184,24 @@ final class AliasHeap {
                     wildcardFields,
                     elements,
                     indexedElements,
-                    captures);
+                    captures,
+                    frozen);
+        }
+
+        HeapNode withFrozen(boolean nextFrozen) {
+            if (nextFrozen == frozen) {
+                return this;
+            }
+            return new HeapNode(
+                    id,
+                    ownership,
+                    summary,
+                    fields,
+                    wildcardFields,
+                    elements,
+                    indexedElements,
+                    captures,
+                    nextFrozen);
         }
 
         HeapNode asSummary(NodeId targetId) {
@@ -174,7 +214,8 @@ final class AliasHeap {
                     wildcardFields,
                     mergedElems,
                     Map.of(),
-                    captures);
+                    captures,
+                    frozen);
         }
 
         static HeapNode join(HeapNode a, HeapNode b, boolean widenCaptures) {
@@ -203,7 +244,8 @@ final class AliasHeap {
                     mergedWild,
                     mergedElems,
                     mergedIdx,
-                    mergedCap);
+                    mergedCap,
+                    a.frozen && b.frozen);
         }
 
         HeapNode remapEdges(NodeId from, NodeId to) {
@@ -220,7 +262,15 @@ final class AliasHeap {
                 return this;
             }
             return new HeapNode(
-                    id, ownership, summary, nextFields, nextWild, nextElems, nextIdx, nextCap);
+                    id,
+                    ownership,
+                    summary,
+                    nextFields,
+                    nextWild,
+                    nextElems,
+                    nextIdx,
+                    nextCap,
+                    frozen);
         }
     }
 
@@ -618,10 +668,10 @@ final class AliasHeap {
 
             if (id instanceof NodeId.This && encapsulatedThisField) {
                 NodeId.FieldProj fp = new NodeId.FieldProj(NodeId.This.INSTANCE, field);
-                if (!(next != null ? next : nodes).containsKey(fp)) {
-                    if (next == null) {
-                        next = new LinkedHashMap<>(nodes);
-                    }
+                if (next == null) {
+                    next = new LinkedHashMap<>(nodes);
+                }
+                if (!next.containsKey(fp)) {
                     next.put(
                             fp,
                             new HeapNode(
@@ -634,6 +684,7 @@ final class AliasHeap {
                                     Map.of(),
                                     null));
                 }
+                next.put(id, addFieldEdge(next.get(id), field, Set.of(fp)));
                 out.add(fp);
                 continue;
             }
@@ -1226,7 +1277,7 @@ final class AliasHeap {
             for (NodeId t : storedTargets) {
                 targets.add(t);
                 HeapNode tn = nodes.get(t);
-                if (tn == null || tn.ownership() != Ownership.UNIQUE) {
+                if (tn == null || (tn.ownership() != Ownership.UNIQUE && !tn.frozen())) {
                     anyStoredNonUnique = true;
                 }
             }
@@ -1542,40 +1593,10 @@ final class AliasHeap {
      * 7).
      */
     boolean staticallyAliases(ValueRef a, boolean aShallow, ValueRef b, boolean bShallow) {
-        if (a == null || b == null || a.nodes().isEmpty() || b.nodes().isEmpty()) {
-            return false;
-        }
-        Set<NodeId> ra = reachableForExclusivity(a.nodes(), aShallow);
-        Set<NodeId> rb = reachableForExclusivity(b.nodes(), bShallow);
-        for (NodeId n : ra) {
-            if (rb.contains(n)) {
-                return true;
-            }
-            if (n instanceof NodeId.Region reg) {
-                for (NodeId m : rb) {
-                    if (m instanceof NodeId.FieldProj fp
-                            && fp.field().startsWith("[")
-                            && reg.root().equals(rootOf(m))) {
-                        return true;
-                    }
-                }
-            }
-        }
-        for (NodeId m : rb) {
-            if (m instanceof NodeId.Region reg) {
-                for (NodeId n : ra) {
-                    if (n instanceof NodeId.FieldProj fp
-                            && fp.field().startsWith("[")
-                            && reg.root().equals(rootOf(n))) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
+        return BorrowLiveness.staticallyAliases(this, a, aShallow, b, bShallow);
     }
 
-    private Set<NodeId> reachableForExclusivity(Set<NodeId> start, boolean shallow) {
+    Set<NodeId> reachableForExclusivity(Set<NodeId> start, boolean shallow) {
         return reachableWithMode(start, shallow, false, false);
     }
 
@@ -1584,50 +1605,40 @@ final class AliasHeap {
      * certification, §5.3 rule 7, Law 13).
      */
     boolean mayAlias(ValueRef a, ValueRef b) {
-        if (a == null || b == null || a.nodes().isEmpty() || b.nodes().isEmpty()) {
-            return false;
+        return BorrowLiveness.mayAlias(this, a, b);
+    }
+
+    /**
+     * Marks every node reachable from {@code roots} (excluding {@code excludeRoots} and any node
+     * rooted at {@link NodeId.External}) as deeply immutable ({@code BIP101-D1}).
+     */
+    AliasHeap markFrozen(Set<NodeId> roots, Set<NodeId> excludeRoots) {
+        if (roots == null || roots.isEmpty()) {
+            return this;
         }
-        Set<NodeId> ra = reachable(a.nodes(), false);
-        Set<NodeId> rb = reachable(b.nodes(), false);
-        for (NodeId n1 : ra) {
-            if (rb.contains(n1)) {
-                return true;
-            }
-            HeapNode h1 = nodes.get(n1);
-            if (h1 == null || h1.ownership() != Ownership.SHARED) {
+        Set<NodeId> excl = excludeRoots != null ? excludeRoots : Set.of();
+        Map<NodeId, HeapNode> next = null;
+        for (NodeId id : reachable(roots, false)) {
+            if (excl.contains(id) || rootOf(id) instanceof NodeId.External) {
                 continue;
             }
-            for (NodeId n2 : rb) {
-                HeapNode h2 = nodes.get(n2);
-                if (h2 != null
-                        && h2.ownership() == Ownership.SHARED
-                        && !distinctAllocSites(n1, n2)) {
-                    return true;
+            HeapNode cur = nodes.get(id);
+            if (cur != null && !cur.frozen()) {
+                if (next == null) {
+                    next = new LinkedHashMap<>(nodes);
                 }
+                next.put(id, cur.withFrozen(true));
             }
         }
-        return false;
+        return next != null ? new AliasHeap(next) : this;
     }
 
     /**
      * Deep sole-ownership check gating {@code freeze} and transfers into {@code unique} slots
-     * (§4.5, §5.3 rule 7).
+     * (§4.5, §5.3 rule 7, {@code BIP101-D1}).
      */
     boolean isDeeplyUnique(ValueRef ref, Set<NodeId> pinnedNodes) {
-        if (ref == null || ref.moved()) {
-            return false;
-        }
-        if (ref.nodes().isEmpty()) {
-            return true;
-        }
-        Set<NodeId> pinned = pinnedNodes != null ? pinnedNodes : Set.of();
-        for (NodeId id : reachable(ref.nodes(), false)) {
-            HeapNode n = nodes.get(id);
-            if (n == null || n.ownership() != Ownership.UNIQUE || pinned.contains(id)) {
-                return false;
-            }
-        }
-        return true;
+        return BorrowLiveness.isDeeplyUnique(this, ref, pinnedNodes);
     }
 
     /**
@@ -1683,45 +1694,7 @@ final class AliasHeap {
             Collection<?> liveBindings,
             Map<Object, ValueRef> env,
             Collection<ValueRef> inFlightRefs) {
-        Set<NodeId> roots = new LinkedHashSet<>();
-        if (liveBindings != null && env != null) {
-            for (Object b : liveBindings) {
-                ValueRef r = env.get(b);
-                if (r != null && !r.moved() && !r.nodes().isEmpty()) {
-                    roots.addAll(r.nodes());
-                }
-            }
-        }
-        if (inFlightRefs != null) {
-            for (ValueRef r : inFlightRefs) {
-                if (r != null && !r.moved() && !r.nodes().isEmpty()) {
-                    roots.addAll(r.nodes());
-                }
-            }
-        }
-        if (roots.isEmpty()) {
-            return Set.of();
-        }
-        Set<NodeId> liveReach = reachable(roots, false);
-        Set<NodeId> capturedSeeds = null;
-        for (NodeId id : liveReach) {
-            HeapNode n = nodes.get(id);
-            if (n != null && n.captures() != null) {
-                for (CaptureInfo.CapturedSlot slot : n.captures().slots()) {
-                    Set<NodeId> target = resolveCapturedSlotNodes(slot, env);
-                    if (!target.isEmpty()) {
-                        if (capturedSeeds == null) {
-                            capturedSeeds = new LinkedHashSet<>();
-                        }
-                        capturedSeeds.addAll(target);
-                    }
-                }
-            }
-        }
-        if (capturedSeeds == null || capturedSeeds.isEmpty()) {
-            return Set.of();
-        }
-        return reachable(capturedSeeds, false);
+        return BorrowLiveness.pinnedNodes(this, liveBindings, env, inFlightRefs);
     }
 
     /** Resolves a captured slot against the current {@code env} (for captured {@code var}s). */
@@ -1855,7 +1828,8 @@ final class AliasHeap {
                 node.wildcardFields(),
                 node.elements(),
                 node.indexedElements(),
-                node.captures());
+                node.captures(),
+                node.frozen());
     }
 
     private static HeapNode addWildcardEdges(HeapNode node, Set<NodeId> add) {
@@ -1870,7 +1844,8 @@ final class AliasHeap {
                 unionSets(node.wildcardFields(), add),
                 node.elements(),
                 node.indexedElements(),
-                node.captures());
+                node.captures(),
+                node.frozen());
     }
 
     private static Set<NodeId> flushIndexedInto(

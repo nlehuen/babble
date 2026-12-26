@@ -195,7 +195,7 @@ export def isUnknown = fn (t: TType): bool -> (
     t is TUnknown
 )
 
-export def isNullable = fn volatile (t: TType): bool -> (
+export def isNullable = fn (t: TType): bool -> (
     if t is TNullable then (return true)
     if isNullType(t) then (return true)
     if t is TUnion then (
@@ -206,7 +206,7 @@ export def isNullable = fn volatile (t: TType): bool -> (
     false
 )
 
-export def makeNullable = fn volatile (t: shared TType): shared TType -> (
+export def makeNullable = fn (t: shared TType): shared TType -> (
     if isUnknown(t) then (return T_UNKNOWN)
     if isNullable(t) then (return t)
     if isNothingType(t) then (return T_NULL)
@@ -219,7 +219,7 @@ export def makeNullable = fn volatile (t: shared TType): shared TType -> (
     TNullable(t)
 )
 
-export def stripNullable = fn volatile (t: shared TType): shared TType -> (
+export def stripNullable = fn (t: shared TType): shared TType -> (
     if t is TNullable then (return stripNullable(t.inner))
     if isNullType(t) then (return T_NOTHING)
     if t is TUnion then (
@@ -235,11 +235,11 @@ export def stripNullable = fn volatile (t: shared TType): shared TType -> (
     t
 )
 
-export def typeKey = fn volatile (t: TType): string -> (
+export def typeKey = fn (t: TType): string -> (
     formatType(t)
 )
 
-export def formatType = fn volatile (t: TType): string -> (
+export def formatType = fn (t: TType): string -> (
     if t is TPrim then (
         if t.bounds != null then (
             return t.name + "(" + formatBounds(t.bounds) + ")"
@@ -389,7 +389,7 @@ def formatBounds = fn (b: ast.ScalarBoundsAst): string -> (
     sb.toString()
 )
 
-export def makeUnion = fn volatile (parts: shared list of TType): shared TType -> (
+export def makeUnion = fn (parts: shared list of TType): shared TType -> (
     def flat = list of TType ()
     def seen = set of string ()
     var sawNull = false
@@ -438,7 +438,7 @@ export def makeUnion = fn volatile (parts: shared list of TType): shared TType -
     if sawNull then (makeNullable(base)) else (base)
 )
 
-export def makeIntersection = fn volatile (parts: shared list of TType): shared TType -> (
+export def makeIntersection = fn (parts: shared list of TType): shared TType -> (
     def flat = list of TType ()
     def seen = set of string ()
     for p in parts do (
@@ -458,7 +458,7 @@ export def makeIntersection = fn volatile (parts: shared list of TType): shared 
     TIntersection(freeze(flat))
 )
 
-export def substitute = fn volatile (t: shared TType, subst: map of (string, shared TType)): shared TType -> (
+export def substitute = fn (t: shared TType, subst: map of (string, shared TType)): shared TType -> (
     if subst.isEmpty() then (return t)
     if t is TTypeVar then (
         def hit = subst.get(t.name)
@@ -498,7 +498,7 @@ export def substitute = fn volatile (t: shared TType, subst: map of (string, sha
     t
 )
 
-export def baseHeadName = fn volatile (t: shared TType): string? -> (
+export def baseHeadName = fn (t: shared TType): string? -> (
     def core = stripNullable(t)
     if core is TPrim then (return core.name)
     if core is TGeneric then (return core.base)

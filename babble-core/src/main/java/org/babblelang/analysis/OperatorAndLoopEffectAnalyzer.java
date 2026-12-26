@@ -28,6 +28,61 @@ import org.babblelang.runtime.jvm.Operators;
 final class OperatorAndLoopEffectAnalyzer {
     private OperatorAndLoopEffectAnalyzer() {}
 
+    static EvalResult evalWhile(CoreEffectAnalyzer w, TypedExpr.While ctx) {
+        w.accum.terminating = false;
+        w.accum.stmtHasSideEffect = true;
+        EffectFlowState.LoopBreakAcc breakAcc = new EffectFlowState.LoopBreakAcc();
+        w.flow.loopBreaks.push(breakAcc);
+        ValueRef[] bodyRef = {ValueRef.EMPTY};
+        Capability[] bodyCap = {null};
+        boolean outerNothrow = w.accum.nothrow;
+        w.accum.nothrow = true;
+        w.flow.loopDepth++;
+        try {
+            FlowSnapshot postLoop =
+                    w.flow.structured.runLoopFixpoint(
+                            ctx.loopId(),
+                            w.flow.snapshot(),
+                            null,
+                            cur -> {
+                                w.flow.restore(cur);
+                                w.evalIgnored(ctx.condition());
+                                java.util.Map<Object, Capability> savedNarrowCaps =
+                                        w.flow.snapshotNarrowCaps();
+                                InitEffectAnalyzer.applyErasedNarrowCaps(w, ctx.condition());
+                                EvalResult bodyRes;
+                                try {
+                                    bodyRes = w.eval(ctx.body());
+                                } finally {
+                                    w.flow.restoreNarrowCaps(savedNarrowCaps);
+                                }
+                                bodyRef[0] = bodyRes.ref();
+                                bodyCap[0] =
+                                        EffectEscapeRules.joinBranchCap(
+                                                bodyCap[0],
+                                                bodyRes.cap(),
+                                                w.effectiveType(ctx.body()),
+                                                w);
+                                return w.flow.snapshot();
+                            });
+            w.flow.restore(postLoop);
+        } finally {
+            w.flow.loopDepth--;
+            w.flow.loopBreaks.pop();
+            w.ec.loopNothrow.put(ctx.nodeId(), w.accum.nothrow);
+            w.accum.nothrow = outerNothrow && w.accum.nothrow;
+        }
+        Capability finalCap = bodyCap[0];
+        if (breakAcc.cap != null) {
+            finalCap = finalCap == null ? breakAcc.cap : Capability.join(finalCap, breakAcc.cap);
+        }
+        ValueRef finalRef =
+                breakAcc.ref != null
+                        ? EffectEscapeRules.joinBranchValues(w.state, bodyRef[0], breakAcc.ref)
+                        : bodyRef[0];
+        return EvalResult.of(finalRef, finalCap != null ? finalCap : Capability.CONST_SHARED);
+    }
+
     static EvalResult evalFor(CoreEffectAnalyzer w, TypedExpr.For ctx) {
         EffectChecker ec = w.ec;
         EvalResult iterEval = w.eval(ctx.iterable());

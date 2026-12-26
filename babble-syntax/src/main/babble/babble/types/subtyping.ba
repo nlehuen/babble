@@ -33,7 +33,7 @@ export def NominalHierarchy = class () (
         this.byName.get(nameOrId)
     )
 
-    def isNominalSubtype = fn volatile (subId: string, supId: string, depth: int = 0): bool -> (
+    def isNominalSubtype = fn (subId: string, supId: string, depth: int = 0): bool -> (
         if subId == supId then (return true)
         if depth > 32 then (return false)
         def info = this.lookup(subId)
@@ -49,7 +49,7 @@ export def NominalHierarchy = class () (
         false
     )
 
-    def lookupMember = fn volatile (nomId: string, memberName: string, isStatic: bool = false, depth: int = 0): m.MemberSig? -> (
+    def lookupMember = fn (nomId: string, memberName: string, isStatic: bool = false, depth: int = 0): m.MemberSig? -> (
         if depth > 32 then (return null)
         def info = this.lookup(nomId)
         if info == null then (return null)
@@ -67,7 +67,7 @@ export def NominalHierarchy = class () (
         null
     )
 
-    def allMembers = fn volatile (nomId: string, depth: int = 0): list of m.MemberSig -> (
+    def allMembers = fn (nomId: string, depth: int = 0): list of m.MemberSig -> (
         if depth > 32 then (return list())
         def info = this.lookup(nomId)
         if info == null then (return list())
@@ -152,7 +152,7 @@ export def widenNumeric = fn (a: m.TType, b: m.TType): const shared m.TType? -> 
     m.T_BYTE
 )
 
-export def isSubtype = fn volatile (sub: m.TType, sup: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
+export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
     if depth > 24 then (return true)
     if m.isUnknown(sub) or m.isUnknown(sup) then (return true)
     if m.isNothingType(sub) then (return true)
@@ -361,7 +361,7 @@ export def isSubtype = fn volatile (sub: m.TType, sup: m.TType, h: NominalHierar
     false
 )
 
-export def typesOverlap = fn volatile (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): bool -> (
+export def typesOverlap = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): bool -> (
     if m.isUnknown(a) or m.isUnknown(b) then (return true)
     if isSubtype(a, b, h) or isSubtype(b, a, h) then (return true)
     if m.isNumeric(m.stripNullable(a)) and m.isNumeric(m.stripNullable(b)) then (return true)
@@ -387,7 +387,7 @@ export def typesOverlap = fn volatile (a: shared m.TType, b: shared m.TType, h: 
     false
 )
 
-export def lub = fn volatile (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): shared m.TType -> (
+export def lub = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): shared m.TType -> (
     if m.isUnknown(a) or m.isUnknown(b) then (return m.T_UNKNOWN)
     if m.isNothingType(a) then (return b)
     if m.isNothingType(b) then (return a)

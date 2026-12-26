@@ -222,7 +222,7 @@ def IndexBuilder = class (
     )
 
     # Indexes the names a type mentions. Returns the offset of a simple type's own name, or -1.
-    private def walkType = fn mut volatile (t: ast.TypeAst?, scopeId: int): int -> (
+    private def walkType = fn mut (t: ast.TypeAst?, scopeId: int): int -> (
         if t == null then (return -1)
         if t is ast.SimpleTypeAst then (
             def at = this.tokenIndexAt(t.span.start)
@@ -266,7 +266,7 @@ def IndexBuilder = class (
     )
 
     # Declares type parameters in a scope of their own. Returns that scope, or `scopeId` when there are none.
-    private def pushTypeParams = fn mut volatile (
+    private def pushTypeParams = fn mut (
         tps: list of ast.TypeParamAst,
         scopeId: int,
         ownerId: int,
@@ -380,7 +380,7 @@ def IndexBuilder = class (
         id
     )
 
-    private def inferExprType = fn volatile (e: ast.Expr?, scopeId: int, currentOwnerId: int): string? -> (
+    private def inferExprType = fn (e: ast.Expr?, scopeId: int, currentOwnerId: int): string? -> (
         if e == null then (return null)
         def expr = e!
         if expr is ast.IntLit then (return "int")
@@ -506,7 +506,7 @@ def IndexBuilder = class (
         null
     )
 
-    private def formatCalleeTypeApply = fn volatile (ta: ast.TypeApplyExpr): string? -> (
+    private def formatCalleeTypeApply = fn (ta: ast.TypeApplyExpr): string? -> (
         def base = if ta.target is ast.CoreCollectionRef then (
             ta.target.kind.value
         ) else if ta.target is ast.IdentExpr then (
@@ -528,7 +528,7 @@ def IndexBuilder = class (
         sb.toString()
     )
 
-    private def inferBlockType = fn volatile (blk: ast.BlockExpr, scopeId: int, currentOwnerId: int): string? -> (
+    private def inferBlockType = fn (blk: ast.BlockExpr, scopeId: int, currentOwnerId: int): string? -> (
         if blk.exprs.isEmpty() then (return "void")
         this.inferExprType(blk.exprs.get(blk.exprs.size() - 1), scopeId, currentOwnerId)
     )
@@ -562,7 +562,7 @@ def IndexBuilder = class (
         this.extractReturnType(mt)
     )
 
-    private def hoistExprs = fn mut volatile (
+    private def hoistExprs = fn mut (
         exprs: list of ast.Expr,
         scopeId: int,
         ownerId: int,
@@ -680,7 +680,7 @@ def IndexBuilder = class (
         freeze(defSymMap)
     )
 
-    private def hoistDestrPat = fn mut volatile (pat: ast.DefDestrPat, scopeId: int): void -> (
+    private def hoistDestrPat = fn mut (pat: ast.DefDestrPat, scopeId: int): void -> (
         if pat is ast.DefDestrBind then (
             if pat.name != "_" then (
                 def tt = if pat.typeAnn != null then (tl.formatTypeAst(pat.typeAnn!)) else (null)
@@ -695,7 +695,7 @@ def IndexBuilder = class (
     )
 
     # Indexes the types, record names and field labels of a `def` destructuring pattern.
-    private def walkDestrPat = fn mut volatile (pat: ast.DefDestrPat, scopeId: int): void -> (
+    private def walkDestrPat = fn mut (pat: ast.DefDestrPat, scopeId: int): void -> (
         if pat is ast.DefDestrBind then (
             this.walkType(pat.typeAnn, scopeId)
         ) else if pat is ast.DefDestrTuple then (
@@ -715,7 +715,7 @@ def IndexBuilder = class (
 
     # Walks the expressions of a body. Its definitions are members of `memberOwnerId`, or locals when that is -1;
     # `ownerId` is the type `this` refers to.
-    private def walkExprList = fn mut volatile (
+    private def walkExprList = fn mut (
         exprs: list of ast.Expr,
         scopeId: int,
         memberOwnerId: int,
@@ -736,7 +736,7 @@ def IndexBuilder = class (
         null
     )
 
-    private def walkExpr = fn mut volatile (
+    private def walkExpr = fn mut (
         e: ast.Expr?,
         scopeId: int,
         ownerId: int,
@@ -998,7 +998,7 @@ def IndexBuilder = class (
         null
     )
 
-    private def walkPattern = fn mut volatile (pat: ast.PatternAst, scopeId: int, ownerId: int): void -> (
+    private def walkPattern = fn mut (pat: ast.PatternAst, scopeId: int, ownerId: int): void -> (
         if pat is ast.BindingPattern then (
             if pat.name != "_" then (
                 def tt = if pat.bindingType != null then (tl.formatTypeAst(pat.bindingType)) else (null)
@@ -1019,7 +1019,7 @@ def IndexBuilder = class (
         null
     )
 
-    private def walkPatternArgs = fn mut volatile (args: ast.PatternArgsAst?, typeName: int, scopeId: int, ownerId: int): void -> (
+    private def walkPatternArgs = fn mut (args: ast.PatternArgsAst?, typeName: int, scopeId: int, ownerId: int): void -> (
         if args == null then (return)
         for a in args.args do (
             if a.label != null then (this.addLabel(a.label, a.span, typeName))
@@ -1034,7 +1034,7 @@ def IndexBuilder = class (
         null
     )
 
-    private def walkParams = fn mut volatile (params: list of ast.ParamAst, scopeId: int, ownerId: int): void -> (
+    private def walkParams = fn mut (params: list of ast.ParamAst, scopeId: int, ownerId: int): void -> (
         for p in params do (
             def pt = if p.paramType != null then (tl.formatTypeAst(p.paramType)) else (null)
             this.addSymbol(p.name, SymKind.PARAM, p.isVar, false, false, false, -1, scopeId, pt, null, p.span, this.nameSpanIn(p.span, p.name), null)
@@ -1046,7 +1046,7 @@ def IndexBuilder = class (
         null
     )
 
-    private def walkFn = fn mut volatile (f: ast.FnExpr, scopeId: int, ownerId: int): void -> (
+    private def walkFn = fn mut (f: ast.FnExpr, scopeId: int, ownerId: int): void -> (
         def tScope = this.pushTypeParams(f.typeParams, scopeId, ownerId, f.span)
         def fScope = this.pushScope(tScope, ownerId, f.span)
         this.walkParams(f.params, fScope, ownerId)
@@ -1056,7 +1056,7 @@ def IndexBuilder = class (
         null
     )
 
-    private def walkClass = fn mut volatile (c: ast.ClassExpr, scopeId: int, typeSymId: int): void -> (
+    private def walkClass = fn mut (c: ast.ClassExpr, scopeId: int, typeSymId: int): void -> (
         def cScope = this.pushScope(scopeId, typeSymId, c.span)
         for p in c.params do (
             def pt = if p.paramType != null then (tl.formatTypeAst(p.paramType)) else (null)
@@ -1079,14 +1079,14 @@ def IndexBuilder = class (
         this.walkStaticBody(c.staticBody, scopeId, typeSymId)
     )
 
-    private def walkInterface = fn mut volatile (ie: ast.InterfaceExpr, scopeId: int, typeSymId: int): void -> (
+    private def walkInterface = fn mut (ie: ast.InterfaceExpr, scopeId: int, typeSymId: int): void -> (
         for ext in ie.extendsList do (this.walkType(ext, scopeId))
         def iScope = this.pushScope(scopeId, typeSymId, ie.span)
         this.walkExprList(ie.body.exprs, iScope, typeSymId, typeSymId, false, false, true)
         this.walkStaticBody(ie.staticBody, scopeId, typeSymId)
     )
 
-    private def walkEnum = fn mut volatile (ee: ast.EnumExpr, scopeId: int, typeSymId: int): void -> (
+    private def walkEnum = fn mut (ee: ast.EnumExpr, scopeId: int, typeSymId: int): void -> (
         this.walkType(ee.valueType, scopeId)
         for imp in ee.implementsList do (this.walkType(imp, scopeId))
         def eScope = this.pushScope(scopeId, typeSymId, ee.span)
@@ -1112,7 +1112,7 @@ def IndexBuilder = class (
         null
     )
 
-    private def walkStaticBody = fn mut volatile (body: ast.BlockExpr?, scopeId: int, typeSymId: int): void -> (
+    private def walkStaticBody = fn mut (body: ast.BlockExpr?, scopeId: int, typeSymId: int): void -> (
         if body == null then (return)
         def sScope = this.pushScope(scopeId, typeSymId, body.span)
         this.walkExprList(body.exprs, sScope, typeSymId, typeSymId, true, false, true)
@@ -1148,7 +1148,7 @@ def IndexBuilder = class (
         sb.toString()
     )
 
-    def build = fn mut volatile (file: ast.FileAst): ModuleIndex -> (
+    def build = fn mut (file: ast.FileAst): ModuleIndex -> (
         def fileSpan = Span(1, 0, 0, this.source.length(), 1, 0)
         def rootScope = this.pushScope(-1, -1, fileSpan)
         this.walkExprList(file.exprs, rootScope, -1, -1, false, true, false)
@@ -1204,7 +1204,7 @@ def IndexBuilder = class (
     )
 )
 
-export def indexFile = fn volatile (
+export def indexFile = fn (
     uri: string,
     source: string,
     file: ast.FileAst,

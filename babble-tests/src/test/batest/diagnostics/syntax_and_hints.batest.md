@@ -702,3 +702,37 @@ error[E0302]: Function clock violates deterministic guarantee: mark function as 
  4 | | )
    | |^
 ```
+
+## Unresolved std/math function suggests importing std/math (BIP101-D5)
+
+```babble
+# skip babblebabble: expects a front-end error
+def x = min(1, 2)
+```
+
+```diagnostic
+error[E0101]: No such name: min
+  --> <input>:1:9
+   |
+ 1 | def x = min(1, 2)
+   |         ^^^
+   |
+   = help: 'min' is in std/math; add 'def math = import("std/math")' and use 'math.min'
+```
+
+## Unresolved std/math constant suggests importing std/math (BIP101-D5)
+
+```babble
+# skip babblebabble: expects a front-end error
+def c = 2.0 * PI
+```
+
+```diagnostic
+error[E0101]: No such name: PI
+  --> <input>:1:15
+   |
+ 1 | def c = 2.0 * PI
+   |               ^^
+   |
+   = help: 'PI' is in std/math; add 'def math = import("std/math")' and use 'math.PI'
+```

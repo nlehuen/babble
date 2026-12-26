@@ -37,7 +37,7 @@ def propBool = fn (desc: string): shared j.JsonVal -> (
     j.JsonObj(freeze(m))
 )
 
-def makeToolDef = fn volatile (
+def makeToolDef = fn (
     name: string,
     description: string,
     props: shared map of (string, j.JsonVal),
@@ -63,7 +63,7 @@ def makeToolDef = fn volatile (
     j.JsonObjFromMap(tool)
 )
 
-def buildToolList = fn volatile (): shared j.JsonVal -> (
+def buildToolList = fn (): shared j.JsonVal -> (
     def tools = list of j.JsonVal ()
 
     def pDiag = map of (string, j.JsonVal) ()
@@ -113,7 +113,7 @@ def buildToolList = fn volatile (): shared j.JsonVal -> (
     j.JsonObjFromMap(res)
 )
 
-def toolTextResult = fn volatile (textOut: string, isError: bool = false): shared j.JsonVal -> (
+def toolTextResult = fn (textOut: string, isError: bool = false): shared j.JsonVal -> (
     def block = map of (string, j.JsonVal) ()
     block.put("type", j.JsonStr("text"))
     block.put("text", j.JsonStr(textOut))

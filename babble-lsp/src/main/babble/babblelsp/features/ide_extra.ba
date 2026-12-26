@@ -29,7 +29,7 @@ def symKindCode = fn (k: idxMod.SymKind): int -> (
 
 # --- 2. BIP088 Test Suite CodeLens (BIP086-I12) ---
 
-def makeCodeLensJson = fn volatile (
+def makeCodeLensJson = fn (
     rng: pos.LspRange,
     title: string,
     commandId: string,
@@ -47,7 +47,7 @@ def makeCodeLensJson = fn volatile (
     j.JsonObjFromMap(lens)
 )
 
-def collectTestLensesExpr = fn volatile (
+def collectTestLensesExpr = fn (
     doc: wsMod.DocState,
     e: ast.Expr,
     utf8: bool,
@@ -94,7 +94,7 @@ def collectTestLensesExpr = fn volatile (
     null
 )
 
-export def computeCodeLenses = fn volatile (doc: wsMod.DocState, utf8: bool): shared j.JsonVal -> (
+export def computeCodeLenses = fn (doc: wsMod.DocState, utf8: bool): shared j.JsonVal -> (
     def isTestFile = doc.uri.endsWith("_test.ba") or doc.text.indexOf(".suite(") >= 0
     if not isTestFile then (return j.JsonArr(list()))
     def out = list of j.JsonVal ()
@@ -106,7 +106,7 @@ export def computeCodeLenses = fn volatile (doc: wsMod.DocState, utf8: bool): sh
 
 # --- 3. Call Hierarchy (BIP086-I12) ---
 
-def makeHierarchyItem = fn volatile (
+def makeHierarchyItem = fn (
     doc: wsMod.DocState,
     sym: idxMod.Symbol,
     utf8: bool
@@ -211,7 +211,7 @@ def CallGroups = class (def endField: string) (
     private def ranges: mut map of (string, mut list of j.JsonVal) = map()
     private def order: mut list of string = list()
 
-    def add = fn mut volatile (doc: wsMod.DocState, sym: idxMod.Symbol, callRange: shared j.JsonVal, utf8: bool): void -> (
+    def add = fn mut (doc: wsMod.DocState, sym: idxMod.Symbol, callRange: shared j.JsonVal, utf8: bool): void -> (
         def key = occ.declKey(doc.uri, sym)
         if not this.items.containsKey(key) then (
             this.items.put(key, makeHierarchyItem(doc, sym, utf8))
@@ -221,7 +221,7 @@ def CallGroups = class (def endField: string) (
         null
     )
 
-    def toJson = fn volatile (): shared j.JsonVal -> (
+    def toJson = fn (): shared j.JsonVal -> (
         def out = list of j.JsonVal ()
         for key in this.order do (
             def item = this.items.get(key)

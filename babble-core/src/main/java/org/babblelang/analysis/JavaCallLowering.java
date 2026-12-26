@@ -819,6 +819,15 @@ final class JavaCallLowering {
                         capRecvRef,
                         argExprs,
                         resType);
+        if (retCap.guaranteesDeepImmutability()
+                && !out.isEmpty()
+                && w.flow.heap.captureOf(out) == null) {
+            Set<AliasHeap.NodeId> exclude =
+                    (capHasReceiver && !capRecvCap.guaranteesDeepImmutability() && recvRef != null)
+                            ? recvRef.nodes()
+                            : Set.of();
+            w.flow.heap = w.flow.heap.markFrozen(out.nodes(), exclude);
+        }
         return EvalResult.of(out, retCap);
     }
 
@@ -1093,7 +1102,14 @@ final class JavaCallLowering {
                             || "tailMap".equals(methodName)
                             || "subMap".equals(methodName)
                             || "reversed".equals(methodName))) {
-                return recvCap.isMut() ? Capability.MUT_BORROWED : Capability.CONST_BORROWED;
+                if (recvCap.isMut()) {
+                    return Capability.MUT_BORROWED;
+                }
+                // BIP101-D3: a read-only view over a const shared container is itself deeply
+                // immutable (const shared); const unique and const borrowed keep const borrowed.
+                return recvCap == Capability.CONST_SHARED
+                        ? Capability.CONST_SHARED
+                        : Capability.CONST_BORROWED;
             }
             Capability base = null;
             if (hasReceiver) {

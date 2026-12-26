@@ -47,6 +47,16 @@ final class EffectEscapeRules {
             Type targetType,
             Capability targetCap,
             EffectDiagnosticPort port) {
+        recordTargetRead(state, ref, targetType, targetCap, false, port);
+    }
+
+    static void recordTargetRead(
+            EffectFlowState state,
+            ValueRef ref,
+            Type targetType,
+            Capability targetCap,
+            boolean skipThisFootprint,
+            EffectDiagnosticPort port) {
         if (targetType == Type.ERROR || targetType == Type.NOTHING || targetType == Type.NULL) {
             return;
         }
@@ -66,11 +76,45 @@ final class EffectEscapeRules {
                 state.accum.readParams[p] = true;
             }
         }
-        if ((own.hasThis() || hasCapturedClassOuter(own, port)) && !state.flow.constructingSelf) {
+        boolean capturedOuter = hasCapturedClassOuter(own, port);
+        if ((own.hasThis() || capturedOuter) && !state.flow.constructingSelf) {
             state.accum.readsThis = true;
+            if (!skipThisFootprint) {
+                recordThisFootprintForNodes(state, ref.nodes(), capturedOuter, false);
+            }
         }
         if (hasNonCapturedOuter(own, port)) {
             state.accum.deterministic = false;
+        }
+    }
+
+    private static void recordThisFootprintForNodes(
+            EffectFlowState state, Set<NodeId> nodes, boolean capturedOuter, boolean mutated) {
+        if (capturedOuter || nodes == null || nodes.isEmpty()) {
+            if (mutated) {
+                state.accum.markWholeThisMutated();
+            } else {
+                state.accum.markWholeThisRead();
+            }
+            return;
+        }
+        for (NodeId id : nodes) {
+            if (!(id instanceof NodeId.FieldProj fp && fp.parent() instanceof NodeId.This)) {
+                if (mutated) {
+                    state.accum.markWholeThisMutated();
+                } else {
+                    state.accum.markWholeThisRead();
+                }
+                return;
+            }
+        }
+        for (NodeId id : nodes) {
+            NodeId.FieldProj fp = (NodeId.FieldProj) id;
+            if (mutated) {
+                state.accum.recordThisFieldMutated(fp.field());
+            } else {
+                state.accum.recordThisFieldRead(fp.field());
+            }
         }
     }
 
@@ -176,6 +220,9 @@ final class EffectEscapeRules {
                         atKey);
             }
         }
+        if (!state.flow.constructingSelf) {
+            state.accum.markWholeThisMutated();
+        }
         if (!port.isDeeplyImmutable(dType)) {
             state.accum.mutThisWritesRef = true;
         }
@@ -245,6 +292,30 @@ final class EffectEscapeRules {
             boolean writesRef,
             Type targetType,
             EffectDiagnosticPort port) {
+        recordTargetMutation(
+                state,
+                target,
+                targetIsErrorType,
+                reason,
+                atKey,
+                shallow,
+                writesRef,
+                targetType,
+                false,
+                port);
+    }
+
+    static void recordTargetMutation(
+            EffectFlowState state,
+            ValueRef target,
+            boolean targetIsErrorType,
+            String reason,
+            Object atKey,
+            boolean shallow,
+            boolean writesRef,
+            Type targetType,
+            boolean skipThisFootprint,
+            EffectDiagnosticPort port) {
         state.accum.stmtHasSideEffect = true;
         if (targetIsErrorType || target == null || target.moved()) {
             return;
@@ -310,6 +381,9 @@ final class EffectEscapeRules {
                 port.report(
                         "Cannot mutate this (" + reason + "): function is not declared mut", atKey);
             }
+            if (!state.flow.constructingSelf && !skipThisFootprint) {
+                recordThisFootprintForNodes(state, target.nodes(), capturedOuter, true);
+            }
         }
         int pCount = state.config.paramCount();
         for (int p = own.params().nextSetBit(0); p >= 0; p = own.params().nextSetBit(p + 1)) {
@@ -362,8 +436,35 @@ final class EffectEscapeRules {
             boolean encapsulatedThisField,
             Object atKey,
             EffectDiagnosticPort port) {
-        if (value == null || value.isEmpty()) {
-            // Still perform strong update clearing the field when storing null/immutable!
+        markStoredIntoField(
+                state,
+                target,
+                value,
+                null,
+                valueType,
+                fieldName,
+                encapsulatedThisField,
+                atKey,
+                port);
+    }
+
+    static void markStoredIntoField(
+            EffectFlowState state,
+            ValueRef target,
+            ValueRef value,
+            Capability valueCap,
+            Type valueType,
+            String fieldName,
+            boolean encapsulatedThisField,
+            Object atKey,
+            EffectDiagnosticPort port) {
+        boolean rhsFrozen =
+                valueCap != null
+                        && valueCap.guaranteesDeepImmutability()
+                        && (value == null || state.flow.heap.captureOf(value) == null);
+        if (value == null || value.isEmpty() || rhsFrozen) {
+            // Strong update clearing the field when storing null, deeply immutable, or const shared
+            // values (BIP101-D1).
             if (target != null && !target.nodes().isEmpty() && fieldName != null) {
                 state.flow.heap =
                         state.flow.heap.writeField(
@@ -501,7 +602,7 @@ final class EffectEscapeRules {
                 port);
     }
 
-    private static void markStoredRef(
+    static void markStoredRef(
             EffectFlowState state,
             ValueRef value,
             String destination,
@@ -528,6 +629,12 @@ final class EffectEscapeRules {
             state.flow.heap = state.flow.heap.escapeToExternal(value);
         }
         if (exp.hasThis() && !ignoreThis) {
+            if (!state.flow.constructingSelf) {
+                if (escapeToExternal) {
+                    recordThisFootprintForNodes(state, value.nodes(), false, false);
+                }
+                recordThisFootprintForNodes(state, value.nodes(), false, true);
+            }
             if (state.accum.borrowThis) {
                 state.accum.borrowThis = false;
             }
@@ -716,6 +823,9 @@ final class EffectEscapeRules {
         state.accum.returnParams.or(returned);
         if (exp.hasThis() || own.hasThis()) {
             state.accum.returnThis = true;
+            if (!state.flow.constructingSelf) {
+                state.accum.markWholeThisRead();
+            }
         }
         if (exp.hasExternalOrOuter() || own.hasExternalOrOuter()) {
             state.accum.returnExternal = true;
@@ -812,6 +922,9 @@ final class EffectEscapeRules {
                                             : ": value is not deeply unique"),
                             siteKey);
                     return false;
+                }
+                if (kind == Capability.TransferKind.FREEZE) {
+                    state.flow.heap = state.flow.heap.markFrozen(srcRef.nodes(), Set.of());
                 }
             }
         }

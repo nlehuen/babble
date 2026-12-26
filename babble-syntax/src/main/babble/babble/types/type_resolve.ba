@@ -10,7 +10,7 @@ def env = import("babble/types/env.ba")
 
 def Span = tok.Span
 
-export def resolveTypeAst = fn volatile (
+export def resolveTypeAst = fn (
     ta: ast.TypeAst,
     scope: mut shared env.TypeScope,
     h: mut shared sub.NominalHierarchy,
@@ -63,7 +63,7 @@ export def resolveTypeAst = fn volatile (
     m.T_UNKNOWN
 )
 
-def applyNullMod = fn volatile (t: shared m.TType, nm: ast.NullMod): shared m.TType -> (
+def applyNullMod = fn (t: shared m.TType, nm: ast.NullMod): shared m.TType -> (
     match nm
         case ast.NullMod.NULLABLE then (m.makeNullable(t))
         case ast.NullMod.NONNULL then (m.stripNullable(t))
@@ -77,7 +77,7 @@ def expectedGenericArity = fn (base: string): int -> (
         else (-1)
 )
 
-def resolveSimpleType = fn volatile (
+def resolveSimpleType = fn (
     ta: ast.SimpleTypeAst,
     scope: mut shared env.TypeScope,
     h: mut shared sub.NominalHierarchy,
@@ -196,7 +196,7 @@ def resolveSimpleType = fn volatile (
     m.T_UNKNOWN
 )
 
-def instantiateNominal = fn volatile (
+def instantiateNominal = fn (
     base: shared m.TType,
     argAsts: list of ast.TypeAst,
     scope: mut shared env.TypeScope,
@@ -229,7 +229,7 @@ def instantiateNominal = fn volatile (
 )
 
 # The member that a nominal type inherits from a built-in interface such as `Closer`.
-def inheritedBuiltin = fn volatile (id: string, memberName: string, h: sub.NominalHierarchy, depth: int): m.MemberSig? -> (
+def inheritedBuiltin = fn (id: string, memberName: string, h: sub.NominalHierarchy, depth: int): m.MemberSig? -> (
     def info = h.lookup(id)
     if info == null or depth > 32 then (return null)
     for s in info.supers do (
@@ -240,7 +240,7 @@ def inheritedBuiltin = fn volatile (id: string, memberName: string, h: sub.Nomin
 )
 
 # Resolves member lookup across built-ins, modules, and user-defined nominals
-export def lookupMember = fn volatile (
+export def lookupMember = fn (
     receiver: shared m.TType,
     memberName: string,
     h: sub.NominalHierarchy
@@ -377,7 +377,7 @@ export def lookupMember = fn volatile (
     bi.lookupBuiltinMember(core, memberName)
 )
 
-export def isIntLitForTarget = fn volatile (e: ast.Expr, target: shared m.TType): bool -> (
+export def isIntLitForTarget = fn (e: ast.Expr, target: shared m.TType): bool -> (
     def core = m.stripNullable(target)
     if not (core is m.TPrim) then (return false)
     if e is ast.IntLit or (e is ast.NegateExpr and e.operand is ast.IntLit) then (
@@ -660,7 +660,7 @@ def inferTypeVars = fn io (
     null
 )
 
-export def extractFnHeader = fn volatile (
+export def extractFnHeader = fn (
     outerTParams: list of ast.TypeParamAst,
     f: ast.FnExpr,
     scope: mut shared env.TypeScope,
@@ -697,7 +697,7 @@ export def extractFnHeader = fn volatile (
     m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret)
 )
 
-export def registerClassSkeleton = fn volatile (
+export def registerClassSkeleton = fn (
     nomId: string,
     name: string,
     typeParams: list of ast.TypeParamAst,
@@ -781,7 +781,7 @@ export def registerClassSkeleton = fn volatile (
     null
 )
 
-export def registerInterfaceSkeleton = fn volatile (
+export def registerInterfaceSkeleton = fn (
     nomId: string,
     name: string,
     typeParams: list of ast.TypeParamAst,
@@ -834,7 +834,7 @@ export def registerInterfaceSkeleton = fn volatile (
     null
 )
 
-export def registerEnumSkeleton = fn volatile (
+export def registerEnumSkeleton = fn (
     nomId: string,
     name: string,
     ee: ast.EnumExpr,
@@ -941,7 +941,7 @@ export def bindDestrPat = fn io (
     null
 )
 
-export def extractIterableElem = fn volatile (itT: shared m.TType): shared m.TType -> (
+export def extractIterableElem = fn (itT: shared m.TType): shared m.TType -> (
     def core = m.stripNullable(itT)
     if core is m.TGeneric and core.args.size() >= 1 then (
         if core.base == "map" or core.base == "sortedmap" then (
@@ -954,7 +954,7 @@ export def extractIterableElem = fn volatile (itT: shared m.TType): shared m.TTy
     m.T_UNKNOWN
 )
 
-export def exprChainKey = fn volatile (e: ast.Expr): string? -> (
+export def exprChainKey = fn (e: ast.Expr): string? -> (
     if e is ast.BlockExpr and e.exprs.size() == 1 then (return exprChainKey(e.exprs.get(0)))
     if e is ast.IdentExpr then (return e.name)
     if e is ast.ThisExpr then (return "this")
@@ -1041,7 +1041,7 @@ export def applyConditionNarrowing = fn io (
     null
 )
 
-export def subtractType = fn volatile (base: shared m.TType, excluded: shared m.TType, h: sub.NominalHierarchy): shared m.TType -> (
+export def subtractType = fn (base: shared m.TType, excluded: shared m.TType, h: sub.NominalHierarchy): shared m.TType -> (
     if m.isUnknown(base) or m.isAnyType(base) then (return base)
     if m.isNullType(excluded) then (
         return m.stripNullable(base)
@@ -1073,7 +1073,7 @@ export def subtractType = fn volatile (base: shared m.TType, excluded: shared m.
     base
 )
 
-export def isOrdType = fn volatile (t: shared m.TType): bool -> (
+export def isOrdType = fn (t: shared m.TType): bool -> (
     if m.isUnknown(t) or m.isNothingType(t) or m.isNumeric(t) or (t is m.TNominal) or (t is m.TTypeVar) then (
         return true
     )
@@ -1090,7 +1090,7 @@ export def isOrdType = fn volatile (t: shared m.TType): bool -> (
     false
 )
 
-export def resolveBinaryResult = fn volatile (
+export def resolveBinaryResult = fn (
     op: string,
     lt: shared m.TType,
     rt: shared m.TType,
@@ -1139,7 +1139,7 @@ export def resolveBinaryResult = fn volatile (
     m.T_UNKNOWN
 )
 
-export def resolveCollectionResult = fn volatile (
+export def resolveCollectionResult = fn (
     kind: ast.CoreCollectionKind,
     targs: shared list of m.TType,
     elemTs: shared list of m.TType,

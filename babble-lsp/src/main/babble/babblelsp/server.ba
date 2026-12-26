@@ -83,7 +83,7 @@ export def LspServer = class (
     )
 
     # Merges async BabbleCoreOracle diagnostics for (uri, version) and queues publishDiagnostics if still current.
-    def mergeOracleDiagnostics = fn mut volatile (
+    def mergeOracleDiagnostics = fn mut (
         uri: string,
         version: int,
         diags: shared list of orc.OracleDiagnostic
@@ -114,7 +114,7 @@ export def LspServer = class (
     )
 )
 
-export def createServer = fn volatile (
+export def createServer = fn (
     hostVfs: shared orc.HostVfs,
     hostOracle: shared orc.HostSemanticOracle
 ): mut shared LspServer -> (

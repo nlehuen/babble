@@ -674,7 +674,8 @@ final class EffectChecker {
                 true,
                 s.ctorStoredParams(),
                 s.throwsJavaError(),
-                s.returnCapability());
+                s.returnCapability(),
+                s.thisFootprint());
     }
 
     CallableSummary initialSummary(TypedProgramTree tree, TypedCallable callable) {
@@ -970,7 +971,8 @@ final class EffectChecker {
                         true,
                         CallableSummary.EMPTY_BITS,
                         analyzer.accum.throwsJavaError,
-                        inferredRetCap);
+                        inferredRetCap,
+                        analyzer.accum.toThisFootprint());
 
         if (analyzer.config.trackSymbolic() && !analyzer.symbolic.calledCallbacks.isEmpty()) {
             int n = params.size();
@@ -1179,7 +1181,8 @@ final class EffectChecker {
                 raw.returnKnown(),
                 raw.ctorStoredParams(),
                 raw.throwsJavaError(),
-                raw.returnCapability());
+                raw.returnCapability(),
+                raw.thisFootprint());
     }
 
     CallableSummary buildVisibleSummary(TypedCallable callable, CallableSummary internal) {
@@ -1283,7 +1286,8 @@ final class EffectChecker {
                 internal.throwsJavaError(),
                 callable.declaredReturnCapability() != null
                         ? callable.declaredReturnCapability()
-                        : internal.returnCapability());
+                        : internal.returnCapability(),
+                internal.thisFootprint());
     }
 
     // ================================================================ 6. Verification Pass

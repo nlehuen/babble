@@ -117,7 +117,7 @@ def CallbackOracle = record (
     )
 )
 
-def parseOracleDiagsJson = fn volatile (raw: string): shared list of orc.OracleDiagnostic -> (
+def parseOracleDiagsJson = fn (raw: string): shared list of orc.OracleDiagnostic -> (
     def out = list of orc.OracleDiagnostic ()
     def parsed = j.parse(raw)
     def arr = j.asArr(parsed)
@@ -216,18 +216,18 @@ export def handleMcpMessage = fn io (s: mut shared srv.LspServer, rawJson: strin
     s.handleMcpMessage(rawJson)
 )
 
-export def mergeOracleDiagnosticsJson = fn volatile (s: mut shared srv.LspServer, uri: string, version: int, diagsJson: string): bool -> (
+export def mergeOracleDiagnosticsJson = fn (s: mut shared srv.LspServer, uri: string, version: int, diagsJson: string): bool -> (
     s.mergeOracleDiagnostics(uri, version, parseOracleDiagsJson(diagsJson))
 )
 
-export def drainNotificationsJson = fn volatile (s: mut shared srv.LspServer): string -> (
+export def drainNotificationsJson = fn (s: mut shared srv.LspServer): string -> (
     def notes = s.drainNotifications()
     def arr = list of j.JsonVal ()
     for n in notes do (arr.add(j.JsonStr(n)))
     j.stringify(j.JsonArr(freeze(arr)))
 )
 
-export def drainAffectedUrisJson = fn volatile (s: mut shared srv.LspServer): string -> (
+export def drainAffectedUrisJson = fn (s: mut shared srv.LspServer): string -> (
     def uris = s.drainAffectedUris()
     def arr = list of j.JsonVal ()
     for u in uris do (arr.add(j.JsonStr(u)))
@@ -254,7 +254,7 @@ export def formatSource = fn io (source: string): string? -> (
     fmtMod.formatSource(source)
 )
 
-export def parseResilientSummary = fn volatile (source: string): string -> (
+export def parseResilientSummary = fn (source: string): string -> (
     def res = pr.parseResilient(source)
     string(res.file.exprs.size()) + ":" + string(res.errors.size()) + ":" + string(res.comments.size())
 )

@@ -79,37 +79,45 @@ final class MemberReadEffectAnalyzer {
         }
         if (recvType instanceof Type.ClassValue cv) {
             TypeDescriptor.Member sm = cv.descriptor().statics.get(fieldName);
-            Capability staticCap = ec.staticFieldCap(cv.descriptor().id, fieldName);
-            if (staticCap == null) {
-                staticCap =
-                        sm != null && sm.capability != null
-                                ? sm.capability
-                                : Capability.CONST_SHARED;
+            Capability knownStaticCap = ec.staticFieldCap(cv.descriptor().id, fieldName);
+            if (knownStaticCap == null && sm != null) {
+                knownStaticCap = sm.capability;
             }
-            if (sm != null
-                    && (sm.isMutable() || !ec.javaResolver.isImmutableConstantValue(resType))) {
+            Capability staticCap =
+                    knownStaticCap != null ? knownStaticCap : Capability.CONST_SHARED;
+            boolean immStatic =
+                    sm != null
+                            && !sm.isMutable()
+                            && (ec.javaResolver.isImmutableConstantValue(resType)
+                                    || (knownStaticCap != null
+                                            && knownStaticCap.guaranteesDeepImmutability()));
+            if (sm != null && !immStatic) {
                 w.accum.deterministic = false;
             }
             if (sm != null && (sm.isMutable() || !ec.host.isQualSync(resType, staticCap))) {
                 w.accum.markNonThreadsafe("reads non-Sync static member '" + fieldName + "'");
             }
-            return EvalResult.of(
-                    immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL,
-                    immRes ? Capability.CONST_SHARED : staticCap);
+            return (immRes || immStatic)
+                    ? EvalResult.EMPTY_CONST_SHARED
+                    : EvalResult.of(ValueRef.EXTERNAL, staticCap);
         }
         if (recvType instanceof Type.Module mod) {
             boolean immExport = ec.host.isModuleExportImmutable(mod.module(), fieldName, resType);
-            if (!immExport) {
-                w.accum.deterministic = false;
-                if (!ec.host.isSync(resType)) {
-                    w.accum.markNonThreadsafe("reads mutable module export '" + fieldName + "'");
-                }
-            }
-            return EvalResult.of(
-                    immRes ? ValueRef.EMPTY : ValueRef.EXTERNAL,
+            Capability expCap =
                     (immRes || immExport)
                             ? Capability.CONST_SHARED
-                            : mod.module().exportedCapability(fieldName));
+                            : mod.module().exportedCapability(fieldName);
+            if (!immExport) {
+                w.accum.deterministic = false;
+                if (!ec.host.isQualSync(resType, expCap)) {
+                    w.accum.markNonThreadsafe("reads mutable module export '" + fieldName + "'");
+                }
+            } else if (!ec.host.isQualSync(resType, expCap)) {
+                w.accum.markNonThreadsafe("reads non-Sync module export '" + fieldName + "'");
+            }
+            return (immRes || immExport)
+                    ? EvalResult.EMPTY_CONST_SHARED
+                    : EvalResult.of(ValueRef.EXTERNAL, expCap);
         }
         if (w.tree.typingFacts().exprCallChecks().containsKey(sel.nodeId())) {
             w.accum.nothrow = false;
@@ -186,8 +194,13 @@ final class MemberReadEffectAnalyzer {
                                 && !fr.isStatic())
                         ? (!isFunctionType && fr.isMutable())
                         : readsMutableBabbleMember(w, recvType, fieldName, isFunctionType);
+        boolean isDirectThis = InitEffectAnalyzer.isDirectThisExpr(recvExpr);
+        if (isDirectThis && !w.flow.constructingSelf) {
+            w.accum.recordThisFieldRead(fieldName);
+        }
         if (readsMutableMember) {
-            w.recordTargetRead(recvRef, recvType, recvCap);
+            EffectEscapeRules.recordTargetRead(
+                    w.state, recvRef, recvType, recvCap, isDirectThis, w);
         }
         if (isBoundMethod && (isMutBound || !recvRef.isEmpty())) {
             boolean shallowMut =
@@ -226,6 +239,15 @@ final class MemberReadEffectAnalyzer {
                 InitEffectAnalyzer.isDirectThisExpr(recvExpr)
                         && w.isEncapsulatedPrivateField(fieldName);
         ValueRef fieldVal = w.readFieldRef(recvRef, fieldName, encapThis);
+        if (adaptedCap.guaranteesDeepImmutability()
+                && !fieldVal.isEmpty()
+                && w.flow.heap.captureOf(fieldVal) == null) {
+            Set<AliasHeap.NodeId> exclude =
+                    !recvCap.guaranteesDeepImmutability() && recvRef != null
+                            ? recvRef.nodes()
+                            : Set.of();
+            w.flow.heap = w.flow.heap.markFrozen(fieldVal.nodes(), exclude);
+        }
         if (recvCap == Capability.MUT_UNIQUE && fieldCap == Capability.MUT_SHARED) {
             EffectEscapeRules.demoteKeepLocalFresh(w.state, fieldVal);
             EffectEscapeRules.demoteKeepLocalFresh(w.state, recvRef);

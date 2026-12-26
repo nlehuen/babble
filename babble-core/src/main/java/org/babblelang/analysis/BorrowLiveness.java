@@ -137,8 +137,127 @@ final class BorrowLiveness {
     }
 
     /**
+     * Deep sole-ownership check gating {@code freeze} and transfers into {@code unique} slots
+     * ({@code BIP053} §4.5, §5.3 rule 7; {@code BIP101-D1} compositional freezing over {@code const
+     * shared} subgraphs).
+     *
+     * <p>Root nodes must be unpinned {@code UNIQUE}. Strict descendants that are already deeply
+     * immutable ({@link HeapNode#frozen()}) are pruned without demoting the outer {@code UNIQUE}
+     * shell; all other reachable nodes must be unpinned {@code UNIQUE}.
+     */
+    static boolean isDeeplyUnique(AliasHeap heap, ValueRef ref, Set<NodeId> pinnedNodes) {
+        if (ref == null || ref.moved()) {
+            return false;
+        }
+        if (ref.nodes().isEmpty() || heap == null) {
+            return true;
+        }
+        Set<NodeId> pinned = pinnedNodes != null ? pinnedNodes : Set.of();
+        Deque<NodeId> work = new ArrayDeque<>();
+        Set<NodeId> seen = new LinkedHashSet<>();
+        for (NodeId root : ref.nodes()) {
+            HeapNode n = heap.node(root);
+            if (n == null || n.ownership() != Ownership.UNIQUE || pinned.contains(root)) {
+                return false;
+            }
+            if (seen.add(root)) {
+                enqueueChildIds(work, seen, n);
+            }
+        }
+        while (!work.isEmpty()) {
+            NodeId id = work.removeFirst();
+            HeapNode n = heap.node(id);
+            if (n != null && n.frozen()) {
+                continue;
+            }
+            if (n == null || n.ownership() != Ownership.UNIQUE || pinned.contains(id)) {
+                return false;
+            }
+            enqueueChildIds(work, seen, n);
+        }
+        return true;
+    }
+
+    private static void enqueueChildIds(Deque<NodeId> work, Set<NodeId> seen, HeapNode n) {
+        for (Set<NodeId> targets : n.fields().values()) {
+            for (NodeId t : targets) {
+                if (seen.add(t)) {
+                    work.addLast(t);
+                }
+            }
+        }
+        for (NodeId t : n.wildcardFields()) {
+            if (seen.add(t)) {
+                work.addLast(t);
+            }
+        }
+        for (NodeId t : n.elements()) {
+            if (seen.add(t)) {
+                work.addLast(t);
+            }
+        }
+        for (Set<NodeId> targets : n.indexedElements().values()) {
+            for (NodeId t : targets) {
+                if (seen.add(t)) {
+                    work.addLast(t);
+                }
+            }
+        }
+    }
+
+    /**
+     * Collects all nodes pinned by closures reachable from live bindings or in-flight operands
+     * ({@code BIP053} §5.3 rule 9, Law 14).
+     */
+    static Set<NodeId> pinnedNodes(
+            AliasHeap heap,
+            Collection<?> liveBindings,
+            Map<Object, ValueRef> env,
+            Collection<ValueRef> inFlightRefs) {
+        Set<NodeId> roots = new LinkedHashSet<>();
+        if (liveBindings != null && env != null) {
+            for (Object b : liveBindings) {
+                ValueRef r = env.get(b);
+                if (r != null && !r.moved() && !r.nodes().isEmpty()) {
+                    roots.addAll(r.nodes());
+                }
+            }
+        }
+        if (inFlightRefs != null) {
+            for (ValueRef r : inFlightRefs) {
+                if (r != null && !r.moved() && !r.nodes().isEmpty()) {
+                    roots.addAll(r.nodes());
+                }
+            }
+        }
+        if (roots.isEmpty()) {
+            return Set.of();
+        }
+        Set<NodeId> liveReach = heap.reachable(roots, false);
+        Set<NodeId> capturedSeeds = null;
+        for (NodeId id : liveReach) {
+            HeapNode n = heap.node(id);
+            if (n != null && n.captures() != null) {
+                for (CaptureInfo.CapturedSlot slot : n.captures().slots()) {
+                    Set<NodeId> target = AliasHeap.resolveCapturedSlotNodes(slot, env);
+                    if (!target.isEmpty()) {
+                        if (capturedSeeds == null) {
+                            capturedSeeds = new LinkedHashSet<>();
+                        }
+                        capturedSeeds.addAll(target);
+                    }
+                }
+            }
+        }
+        if (capturedSeeds == null || capturedSeeds.isEmpty()) {
+            return Set.of();
+        }
+        return heap.reachable(capturedSeeds, false);
+    }
+
+    /**
      * Explains why {@link AliasHeap#isDeeplyUnique(ValueRef, Set)} failed for {@code ref}, or
-     * returns {@code null} when {@code ref} is deeply unique (§4.5).
+     * returns {@code null} when {@code ref} is deeply unique (§4.5, {@code BIP101-D1}).
      *
      * <p>Performs a breadth-first walk from {@code ref.nodes()} to report the shortest field or
      * element path leading to a non-{@code UNIQUE} or closure-pinned node (for example, {@code
@@ -163,6 +282,9 @@ final class BorrowLiveness {
         while (!work.isEmpty()) {
             Step step = work.removeFirst();
             HeapNode n = heap.node(step.id());
+            if (!step.path().isEmpty() && n != null && n.frozen()) {
+                continue;
+            }
             if (pinned.contains(step.id())) {
                 return step.path().isEmpty()
                         ? "captured by a live closure"
@@ -199,6 +321,67 @@ final class BorrowLiveness {
             }
         }
         return null;
+    }
+
+    static boolean staticallyAliases(
+            AliasHeap heap, ValueRef a, boolean aShallow, ValueRef b, boolean bShallow) {
+        if (a == null || b == null || a.nodes().isEmpty() || b.nodes().isEmpty()) {
+            return false;
+        }
+        Set<NodeId> ra = heap.reachableForExclusivity(a.nodes(), aShallow);
+        Set<NodeId> rb = heap.reachableForExclusivity(b.nodes(), bShallow);
+        for (NodeId n : ra) {
+            if (rb.contains(n)) {
+                return true;
+            }
+            if (n instanceof NodeId.Region reg) {
+                for (NodeId m : rb) {
+                    if (m instanceof NodeId.FieldProj fp
+                            && fp.field().startsWith("[")
+                            && reg.root().equals(AliasHeap.rootOf(m))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        for (NodeId m : rb) {
+            if (m instanceof NodeId.Region reg) {
+                for (NodeId n : ra) {
+                    if (n instanceof NodeId.FieldProj fp
+                            && fp.field().startsWith("[")
+                            && reg.root().equals(AliasHeap.rootOf(n))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    static boolean mayAlias(AliasHeap heap, ValueRef a, ValueRef b) {
+        if (a == null || b == null || a.nodes().isEmpty() || b.nodes().isEmpty()) {
+            return false;
+        }
+        Set<NodeId> ra = heap.reachable(a.nodes(), false);
+        Set<NodeId> rb = heap.reachable(b.nodes(), false);
+        for (NodeId n1 : ra) {
+            if (rb.contains(n1)) {
+                return true;
+            }
+            HeapNode h1 = heap.node(n1);
+            if (h1 == null || h1.ownership() != Ownership.SHARED) {
+                continue;
+            }
+            for (NodeId n2 : rb) {
+                HeapNode h2 = heap.node(n2);
+                if (h2 != null
+                        && h2.ownership() == Ownership.SHARED
+                        && !AliasHeap.distinctAllocSites(n1, n2)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void enqueueAll(

@@ -38,7 +38,43 @@ record CallContract(
         ReturnRecipe returnRecipe,
         boolean localFreshRecvConfined,
         boolean keepFreshRecvOnEscape,
-        boolean opaqueSlotStore) {
+        boolean opaqueSlotStore,
+        CallableSummary.ThisFieldFootprint thisFootprint) {
+
+    CallContract(
+            EffectSet effects,
+            boolean throwsJavaError,
+            boolean explicitNothrow,
+            boolean hasRuntimeCallCheck,
+            boolean isJavaCall,
+            Set<Object> frameReadOwners,
+            Set<Object> frameWriteOwners,
+            SlotMode receiverMode,
+            SlotMode[] paramModes,
+            boolean varArgs,
+            List<CallbackClause> callbacks,
+            ReturnRecipe returnRecipe,
+            boolean localFreshRecvConfined,
+            boolean keepFreshRecvOnEscape,
+            boolean opaqueSlotStore) {
+        this(
+                effects,
+                throwsJavaError,
+                explicitNothrow,
+                hasRuntimeCallCheck,
+                isJavaCall,
+                frameReadOwners,
+                frameWriteOwners,
+                receiverMode,
+                paramModes,
+                varArgs,
+                callbacks,
+                returnRecipe,
+                localFreshRecvConfined,
+                keepFreshRecvOnEscape,
+                opaqueSlotStore,
+                null);
+    }
 
     CallContract(
             EffectSet effects,
@@ -576,7 +612,11 @@ record CallContract(
                 ReturnRecipe.join(this.returnRecipe, other.returnRecipe),
                 this.localFreshRecvConfined && other.localFreshRecvConfined,
                 this.keepFreshRecvOnEscape && other.keepFreshRecvOnEscape,
-                this.opaqueSlotStore && other.opaqueSlotStore);
+                this.opaqueSlotStore && other.opaqueSlotStore,
+                (this.thisFootprint != null && other.thisFootprint != null)
+                        ? CallableSummary.ThisFieldFootprint.join(
+                                this.thisFootprint, other.thisFootprint)
+                        : null);
     }
 
     static EffectSet joinEffects(EffectSet a, EffectSet b) {
