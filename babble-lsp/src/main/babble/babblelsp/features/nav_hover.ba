@@ -109,7 +109,7 @@ export def computeHover = fn io (
             sb.append(oh.detail)
         )
     ) else (
-        # On WasmGC, without the compiler, or until it has analyzed the text (BIP086-I10, BIP086-I17, BIP095-P3/P4).
+        # On WasmGC, without the compiler, or until it has analyzed the text (BIP086-I10, BIP086-I17, BIP095-I3/I4).
         def inferred = types.typeAt(doc, target, offset)
         if inferred != null and not tm.isUnknown(inferred) then (
             def fmtT = tm.formatType(inferred)

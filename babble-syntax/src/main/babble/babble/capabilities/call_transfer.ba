@@ -1,4 +1,4 @@
-# Unified CallContract and CallTransfer exclusivity / aliasing enforcement (BIP052, BIP053, BIP095-P5).
+# Unified CallContract and CallTransfer exclusivity / aliasing enforcement (BIP052, BIP053, BIP095-I5).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")

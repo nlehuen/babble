@@ -1,4 +1,4 @@
-# Call-site parameter inference and bidirectional lambda argument inference (BIP095-P1).
+# Call-site parameter inference and bidirectional lambda argument inference (BIP095-I1).
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")

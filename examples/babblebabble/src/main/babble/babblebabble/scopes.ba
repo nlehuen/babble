@@ -25,7 +25,7 @@ def hoistDestrPat = fn io (
         )
     ) else if pat is ast.DefDestrTuple then (
         for el in pat.elems do (hoistDestrPat(el, target, seen, sourcePath))
-    ) else if pat is ast.DefDestrRecord then (
+    ) else (
         for el in pat.elems do (hoistDestrPat(el, target, seen, sourcePath))
     )
 )
@@ -78,7 +78,7 @@ def destrPatShadowsName = fn volatile (pat: shared ast.DefDestrPat, name: string
         for el in pat.elems do (
             if destrPatShadowsName(el, name) then (return true)
         )
-    ) else if pat is ast.DefDestrRecord then (
+    ) else (
         for el in pat.elems do (
             if destrPatShadowsName(el, name) then (return true)
         )

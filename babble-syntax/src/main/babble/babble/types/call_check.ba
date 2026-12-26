@@ -1,4 +1,4 @@
-# Call argument binding, generic type-var inference, overload & constructor resolution (BIP095-P0).
+# Call argument binding, generic type-var inference, overload & constructor resolution (BIP095-I0).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")

@@ -111,7 +111,7 @@ export def typeAt = fn io (doc: wsMod.DocState, declared: wsMod.ResolvedSymbol?,
     if declared != null and declared.uri == doc.uri then (declaredType(doc, declared.symbol)) else (null)
 )
 
-# Capability string (e.g. `const shared`, `mut unique`) at `offset` from the portable capability pass (BIP095-P3).
+# Capability string (e.g. `const shared`, `mut unique`) at `offset` from the portable capability pass (BIP095-I3).
 export def capabilityAt = fn (doc: wsMod.DocState, declared: wsMod.ResolvedSymbol?, offset: int): string? -> (
     def tokens = doc.parseRes.tokens
     var at = tokenBefore(doc, offset + 1)
@@ -129,7 +129,7 @@ export def capabilityAt = fn (doc: wsMod.DocState, declared: wsMod.ResolvedSymbo
     doc.typeRes.exprCaps.get(t.start)
 )
 
-# Effect summary string at `offset` from the portable effect pass (BIP095-P4).
+# Effect summary string at `offset` from the portable effect pass (BIP095-I4).
 export def effectAt = fn (doc: wsMod.DocState, declared: wsMod.ResolvedSymbol?, offset: int): string? -> (
     def tokens = doc.parseRes.tokens
     var at = tokenBefore(doc, offset + 1)

@@ -117,7 +117,7 @@ class LspOracleParityTestCase {
                                 "def f = fn (x: int): int -> (\n"
                                         + "    match x case def a or 2 then (1) else (0)\n"
                                         + ")\n"),
-                        // BIP095-P2: Bounded scalar algebra, E0238, E0239, bounded match
+                        // BIP095-I2: Bounded scalar algebra, E0238, E0239, bounded match
                         Map.entry("bound_const_reject.ba", "def x: int(> 0) = 0\n"),
                         Map.entry("bound_empty_disjoint.ba", "def x: int(<= 5, >= 10) = 7\n"),
                         Map.entry("bound_bad_char.ba", "def x: int(> 'a') = 1\n"),
@@ -139,7 +139,7 @@ class LspOracleParityTestCase {
                         Map.entry(
                                 "out_of_range_cmp.ba",
                                 "def f = fn (b: byte): bool -> (b == 200)\n"),
-                        // BIP095-P3: Capability lattice, QualTypeAst, mutability & stored checks
+                        // BIP095-I3: Capability lattice, QualTypeAst, mutability & stored checks
                         Map.entry("cap_mut_no_this.ba", "def f = fn mut (): void -> ()\n"),
                         Map.entry("cap_mut_on_immut.ba", "def f = fn (x: mut int): int -> (x)\n"),
                         Map.entry(
@@ -165,7 +165,7 @@ class LspOracleParityTestCase {
                         Map.entry(
                                 "cap_sync_reject_class.ba",
                                 "def Box = class (var v: int)\ndef x: Sync = Box(1)\n"),
-                        // BIP095-P4: Effect checker, WTO fixpoint, nothrow, forever, DeadException
+                        // BIP095-I4: Effect checker, WTO fixpoint, nothrow, forever, DeadException
                         Map.entry(
                                 "eff_io_in_pure.ba",
                                 "def greet = fn (s: string): void -> (println(s))\n"),
@@ -207,7 +207,7 @@ class LspOracleParityTestCase {
                                         + "def area = fn (s: Shape): int -> (\n"
                                         + "    match s case is Dot then (0)\n"
                                         + ")\n"),
-                        // BIP095-P5: AliasHeap, BorrowLiveness (E0305), CallTransfer exclusivity
+                        // BIP095-I5: AliasHeap, BorrowLiveness (E0305), CallTransfer exclusivity
                         // (E0306), parallel DRF
                         Map.entry(
                                 "p5_use_after_move.ba",
@@ -233,7 +233,7 @@ class LspOracleParityTestCase {
                                         + "    def a = move(xs)\n"
                                         + "    def b = move(xs)\n"
                                         + ") then (a.size() + b.size())\n"),
-                        // BIP095-P6: Tensor & dimension algebra, Einsum, dependent records
+                        // BIP095-I6: Tensor & dimension algebra, Einsum, dependent records
                         Map.entry(
                                 "p6_tensor_invalid_dtype.ba",
                                 "def f = fn (x: tensor of (string, 2)): int -> (x.rank())\n"),

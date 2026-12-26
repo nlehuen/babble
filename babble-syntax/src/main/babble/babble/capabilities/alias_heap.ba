@@ -1,4 +1,4 @@
-# Copy-on-write points-to & ownership AliasHeap for babble/capabilities (BIP053, BIP095-P5).
+# Copy-on-write points-to & ownership AliasHeap for babble/capabilities (BIP053, BIP095-I5).
 # Pure portable Babble (WASM_BARE-clean).
 
 export def Ownership = enum (

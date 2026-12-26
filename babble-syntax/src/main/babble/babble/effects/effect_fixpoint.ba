@@ -1,4 +1,4 @@
-# Call-graph extraction and Bourdoncle Weak Topological Ordering (WTO) fixpoint driver (BIP019, BIP052, BIP095-P4).
+# Call-graph extraction and Bourdoncle Weak Topological Ordering (WTO) fixpoint driver (BIP019, BIP052, BIP095-I4).
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")

@@ -1,4 +1,4 @@
-# Lists the members of a type: every name that `lookupMember` finds and an editor should offer (BIP086-I15, BIP095-P0).
+# Lists the members of a type: every name that `lookupMember` finds and an editor should offer (BIP086-I15, BIP095-I0).
 # Pure portable Babble (WASM_BARE-clean).
 
 def m = import("babble/types/model.ba")

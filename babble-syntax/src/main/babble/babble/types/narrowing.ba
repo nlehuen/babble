@@ -1,4 +1,4 @@
-# Flow-sensitive condition narrowing, type subtraction, and destructuring binding (BIP095-P0).
+# Flow-sensitive condition narrowing, type subtraction, and destructuring binding (BIP095-I0).
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")

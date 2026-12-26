@@ -1,4 +1,4 @@
-# Static scalar bound evaluation, target refinement, and constant-overflow evaluation (BIP047, BIP095-P2).
+# Static scalar bound evaluation, target refinement, and constant-overflow evaluation (BIP047, BIP095-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")

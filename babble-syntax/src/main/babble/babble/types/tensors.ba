@@ -1,5 +1,5 @@
 # Tensor type checking, shape/axis/dtype validation, Einsum/Contract checker,
-# and path-dependent dimension / refinement resolution (BIP033, BIP079, BIP095-P6).
+# and path-dependent dimension / refinement resolution (BIP033, BIP079, BIP095-I6).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")

@@ -1,5 +1,5 @@
 # Algebraic dimension expressions, polynomial normalizer, constraint equivalence,
-# and tensor shape representation for babble/types (BIP033, BIP079, BIP095-P6).
+# and tensor shape representation for babble/types (BIP033, BIP079, BIP095-I6).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")

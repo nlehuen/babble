@@ -1,4 +1,4 @@
-# Declaration, function, and nominal body checking for babble/types (BIP095-P0).
+# Declaration, function, and nominal body checking for babble/types (BIP095-I0).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")

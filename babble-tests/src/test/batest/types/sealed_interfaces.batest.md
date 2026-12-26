@@ -68,7 +68,6 @@ assert(f(SB("a")) == "a" and f(AB of string ("b")) == "b")
 ## Flow-sensitive narrowing and subtraction on sealed interface
 
 ```babble
-# skip babblebabble: portable checker does not yet subtract sealed interfaces
 # skip interpreter-lean: unsupported: 'is'
 def Shape = sealed interface ()
 def Circle = record (r: int) implements Shape
@@ -85,7 +84,6 @@ assert(measure(Square(3)) == 12)
 ## Recursive immutable sealed interface is deeply immutable and Sync
 
 ```babble
-# skip babblebabble: portable checker does not yet subtract sealed interfaces
 # skip interpreter-lean: unsupported: 'parallel'
 def Tree = sealed interface ()
 def Leaf = record (v: int) implements Tree
@@ -124,8 +122,7 @@ assert(unwrapOr(adt.None(), 5) == 5)
 ## Error: non-exhaustive match on sealed interface names missing subtype
 
 ```babble
-# skip babblebabble: static type error
-# skip interpreter-lean: static type error
+# skip babblebabble, interpreter-lean: static type error
 def Color = sealed interface ()
 def Red = record () implements Color
 def Blue = record () implements Color
@@ -156,8 +153,7 @@ export def A = record () implements Sealed
 ```
 
 ```babble
-# skip babblebabble: static type error
-# skip interpreter-lean: static type error
+# skip babblebabble, interpreter-lean: static type error
 def closed = import("closed.ba")
 def Sneaky = record () implements closed.Sealed
 ```
@@ -173,8 +169,7 @@ error[E0122]: Cannot implement sealed interface Sealed outside its declaring mod
 ## Error: open sub-interface cannot extend sealed interface
 
 ```babble
-# skip babblebabble: static type error
-# skip interpreter-lean: static type error
+# skip babblebabble, interpreter-lean: static type error
 def Base = sealed interface ()
 def OpenSub = interface extends Base ()
 ```
@@ -190,8 +185,7 @@ error[E0122]: Interface OpenSub extending sealed interface Base must also be sea
 ## Error: anonymous class cannot implement top-level sealed interface
 
 ```babble
-# skip babblebabble: static type error
-# skip interpreter-lean: static type error
+# skip babblebabble, interpreter-lean: static type error
 def Top = sealed interface ()
 def A = record () implements Top
 def make = fn (): Top -> ((class () implements Top ())())
@@ -214,8 +208,7 @@ def Secret = record () implements Pub
 ```
 
 ```babble
-# skip babblebabble: static type error
-# skip interpreter-lean: static type error
+# skip babblebabble, interpreter-lean: static type error
 def bad = import("bad_export.ba")
 ```
 
@@ -230,8 +223,7 @@ error[E0125]: Exported sealed interface Pub exposes non-exported subtype Secret:
 ## Soundness: sealed interface with mutable subtype is not deeply immutable
 
 ```babble
-# skip babblebabble: static type error
-# skip interpreter-lean: static type error
+# skip babblebabble, interpreter-lean: static type error
 def Node = sealed interface ()
 def Imm = record (x: int) implements Node
 def Mut = class (var x: int) implements Node

@@ -1,4 +1,4 @@
-# Nominal hierarchy validation, interface/enum body checking, and declaration hygiene (BIP095-P1).
+# Nominal hierarchy validation, interface/enum body checking, and declaration hygiene (BIP095-I1).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")

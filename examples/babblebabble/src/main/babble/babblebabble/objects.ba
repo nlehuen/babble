@@ -405,33 +405,30 @@ export def evalDimExprAst = fn io (d: ast.DimExprAst, thisInst: shared vals.Inst
             case ast.DimBinOp.MUL then (l * r)
             case ast.DimBinOp.DIV then (l // r)
     )
-    if d is ast.DimPathAst then (
-        var cur: shared Val? = null
-        if d.root == "this" then (
-            cur = thisInst
+    var cur: shared Val? = null
+    if d.root == "this" then (
+        cur = thisInst
+    ) else (
+        def rootIdx = if thisInst != null then (thisInst.cls.fieldIndex.get(d.root)) else (null)
+        if rootIdx != null then (
+            cur = vals.instGetField(thisInst!, rootIdx)
         ) else (
-            def rootIdx = if thisInst != null then (thisInst.cls.fieldIndex.get(d.root)) else (null)
-            if rootIdx != null then (
-                cur = vals.instGetField(thisInst!, rootIdx)
-            ) else (
-                cur = env.lookup(d.root)
-            )
+            cur = env.lookup(d.root)
         )
-        for f in d.fields do (
-            if cur != null and cur is vals.InstanceVal then (
-                def fIdx = cur.cls.fieldIndex.get(f)
-                if fIdx != null then (
-                    cur = vals.instGetField(cur, fIdx)
-                ) else (
-                    return -1
-                )
+    )
+    for f in d.fields do (
+        if cur != null and cur is vals.InstanceVal then (
+            def fIdx = cur.cls.fieldIndex.get(f)
+            if fIdx != null then (
+                cur = vals.instGetField(cur, fIdx)
             ) else (
                 return -1
             )
+        ) else (
+            return -1
         )
-        if cur != null and cur is vals.IntVal then (return cur.v)
-        return -1
     )
+    if cur != null and cur is vals.IntVal then (return cur.v)
     -1
 )
 

@@ -1,5 +1,5 @@
 # Intra-procedural borrow liveness, move consumption (E0305), live-borrow conflicts (E0306),
-# and closure/return borrowed-escape verification (E0304) (BIP053, BIP095-P5).
+# and closure/return borrowed-escape verification (E0304) (BIP053, BIP095-I5).
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")

@@ -1,4 +1,4 @@
-# Constructor `init` definite field assignment, single-assignment `def` fields, and `this(...)` delegation (BIP040, BIP095-P1).
+# Constructor `init` definite field assignment, single-assignment `def` fields, and `this(...)` delegation (BIP040, BIP095-I1).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")
