@@ -1,0 +1,411 @@
+# Quick fixes (BIP086-I15). Each one is computed from the document at the place of a diagnostic: messages differ between
+# the compiler and the portable checker, and only tell which fix applies.
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def tok = import("babble/syntax/token.ba")
+def tm = import("babble/types/model.ba")
+def j = import("../json.ba")
+def pos = import("../positions.ba")
+def idxMod = import("../index.ba")
+def vfsMod = import("../vfs.ba")
+def wsMod = import("../workspace.ba")
+def imports = import("imports.ba")
+def occ = import("occurrences.ba")
+def ren = import("rename.ba")
+
+def TextEdit = record (start: int, end: int, newText: string)
+
+# The document and the place of the diagnostic being fixed.
+def Site = record (
+    doc: wsMod.DocState,
+    diag: shared j.JsonVal,
+    code: string,
+    message: string,
+    start: int,
+    end: int
+)
+
+def Actions = class (def utf8: bool) (
+    def items: mut list of j.JsonVal = list()
+    private def titles: mut set of string = set()
+
+    def addEdit = fn mut volatile (site: Site, title: string, edit: shared j.JsonVal): void -> (
+        if this.titles.contains(title) then (return)
+        this.titles.add(title)
+        def act = map of (string, j.JsonVal) ()
+        act.put("title", j.JsonStr(title))
+        act.put("kind", j.JsonStr("quickfix"))
+        act.put("diagnostics", j.JsonArrFromList(list of j.JsonVal (site.diag)))
+        act.put("edit", edit)
+        this.items.add(j.JsonObjFromMap(act))
+        null
+    )
+
+    # Adds an action that edits `doc`.
+    def add = fn mut volatile (site: Site, title: string, doc: wsMod.DocState, edits: list of TextEdit): void -> (
+        def arr = list of j.JsonVal ()
+        for e in edits do (
+            def start = pos.offsetToLspPos(doc.lineIndex, e.start, this.utf8)
+            def m = map of (string, j.JsonVal) ()
+            m.put("range", pos.rangeToJson(pos.LspRange(start, pos.offsetToLspPos(doc.lineIndex, e.end, this.utf8))))
+            m.put("newText", j.JsonStr(e.newText))
+            arr.add(j.JsonObjFromMap(m))
+        )
+        def changes = map of (string, j.JsonVal) ()
+        changes.put(doc.uri, j.JsonArrFromList(arr))
+        def edit = map of (string, j.JsonVal) ()
+        edit.put("changes", j.JsonObjFromMap(changes))
+        this.addEdit(site, title, j.JsonObjFromMap(edit))
+    )
+)
+
+export def computeCodeActions = fn io (
+    ws: mut wsMod.Workspace,
+    doc: wsMod.DocState,
+    diags: list? of shared j.JsonVal
+): shared j.JsonVal -> (
+    def out = Actions(ws.utf8Positions)
+    if diags == null then (return j.JsonArr(list()))
+    for d in diags do (
+        def place = j.getField(d, "range")
+        if place == null then (continue)
+        def site = Site(
+            doc,
+            d,
+            j.getStr(d, "code") otherwise "",
+            j.getStr(d, "message") otherwise "",
+            offsetOf(doc, j.getField(place, "start"), ws.utf8Positions),
+            offsetOf(doc, j.getField(place, "end"), ws.utf8Positions)
+        )
+        match site.code
+            case "E0001" or "E0010" or "E0012" then (fixSyntax(site, out))
+            case "E0101" then (fixUndefined(ws, site, out))
+            case "E0103" then (fixAssignment(ws, site, out))
+            case "E0301" or "E0302" or "E0303" or "E0306" then (fixEffect(site, out))
+            case "E0410" then (fixMatch(site, out))
+            case "W0016" or "W0019" then (fixUnused(ws, site, out))
+            case "W0018" then (fixVar(site, out))
+            else (null)
+    )
+    j.JsonArrFromList(out.items)
+)
+
+def offsetOf = fn (doc: wsMod.DocState, position: shared j.JsonVal?, utf8: bool): int -> (
+    def line = j.getInt(position, "line") otherwise 0
+    pos.lspPosToOffset(doc.lineIndex, line, j.getInt(position, "character") otherwise 0, utf8)
+)
+
+# The index of the first token that starts at or after `offset`.
+def tokenFrom = fn (doc: wsMod.DocState, offset: int): int -> (
+    def tokens = doc.parseRes.tokens
+    var i = 0
+    while i < tokens.size() and tokens.get(i).start < offset do (i += 1)
+    i
+)
+
+def declKeyword = fn (doc: wsMod.DocState, sym: idxMod.Symbol, kind: tok.TokenKind): tok.Token? -> (
+    var i = tokenFrom(doc, sym.span.start)
+    def tokens = doc.parseRes.tokens
+    while i < tokens.size() and tokens.get(i).start < sym.nameSpan.start do (
+        if tokens.get(i).kind == kind then (return tokens.get(i))
+        i += 1
+    )
+    null
+)
+
+# --- Syntax of other languages ---
+
+# Whether the token at index `at` stands where a definition should have `=`.
+def isDefinitionSign = fn (doc: wsMod.DocState, at: int): bool -> (
+    def tokens = doc.parseRes.tokens
+    var i = at - 1
+    while i >= 0 and tokens.get(i).kind != tok.TokenKind.TK_NL and tokens.get(i).kind != tok.TokenKind.TK_ASSIGN do (
+        if tokens.get(i).kind == tok.TokenKind.TK_DEF or tokens.get(i).kind == tok.TokenKind.TK_VAR then (return true)
+        i -= 1
+    )
+    false
+)
+
+# The offset of the brace that closes the one at `open`, or -1.
+def closingBrace = fn (doc: wsMod.DocState, open: int): int -> (
+    # Strings are tokens and braces are not.
+    def skips = map of (int, int) ()
+    for t in doc.parseRes.tokens do (skips.put(t.start, t.end))
+    for c in doc.parseRes.comments do (skips.put(c.start, c.end))
+    def src = doc.text
+    var depth = 0
+    var at = open
+    while at < src.length() do (
+        def c = src.charAt(at)
+        if c == '{' then (depth += 1) else if c == '}' then (depth -= 1)
+        if depth == 0 then (return at)
+        def next = skips.get(at)
+        at = if next != null and next > at then (next) else (at + 1)
+    )
+    -1
+)
+
+def fixSyntax = fn volatile (site: Site, out: mut Actions): void -> (
+    def src = site.doc.text
+    if src.startsWith("==", site.start) then (
+        if isDefinitionSign(site.doc, tokenFrom(site.doc, site.start)) then (
+            out.add(site, "Replace '==' with '='", site.doc, list(TextEdit(site.start, site.start + 2, "=")))
+        )
+    ) else if src.startsWith("{", site.start) then (
+        def close = closingBrace(site.doc, site.start)
+        if close >= 0 then (
+            out.add(
+                site,
+                "Replace '{ ... }' with '( ... )'",
+                site.doc,
+                list(TextEdit(site.start, site.start + 1, "("), TextEdit(close, close + 1, ")"))
+            )
+        )
+    )
+    null
+)
+
+# --- Names ---
+
+def fixUndefined = fn io (ws: mut wsMod.Workspace, site: Site, out: mut Actions): void -> (
+    def doc = site.doc
+    def name = doc.text.substring(site.start, site.end)
+    if name.length() == 0 then (return)
+    for m in imports.importables(ws, doc, name) do (
+        if m.name == name then (
+            def ins = imports.importStatement(doc, name, m.spec)
+            out.add(site, "Import '" + m.spec + "'", doc, list(TextEdit(ins.offset, ins.offset, ins.text)))
+        )
+    )
+    # Modules that export the name.
+    def bound = map of (string, string) ()
+    for imp in doc.index.imports do (
+        def binding = doc.index.symbolById(imp.bindingSymId)
+        def target = ws.vfs.resolveImport(doc.uri, imp.spec)
+        if binding != null and binding.scopeId == 0 and target != null then (bound.put(target, binding.name))
+    )
+    for m in imports.importables(ws, doc, "") do (
+        def uri = if m.uri.startsWith(vfsMod.STD_SCHEME) then (ws.vfs.resolveImport(doc.uri, m.spec)) else (m.uri)
+        if uri == null then (continue)
+        def src = ws.vfs.readUri(uri) otherwise ""
+        # Most modules never mention the name: only analyze those that do.
+        if src.indexOf("export def " + name) < 0 and src.indexOf("export var " + name) < 0 then (continue)
+        def target = ws.getDoc(uri)
+        if target == null or not target.index.exportsByName.containsKey(name) then (continue)
+        def alias = bound.get(uri)
+        if alias != null then (
+            out.add(site, "Use '" + alias + "." + name + "'", doc, list(TextEdit(site.start, site.start, alias + ".")))
+        ) else if not imports.isBound(doc, m.name) then (
+            def ins = imports.importStatement(doc, m.name, m.spec)
+            out.add(
+                site,
+                "Import '" + m.spec + "' and use '" + m.name + "." + name + "'",
+                doc,
+                list(TextEdit(ins.offset, ins.offset, ins.text), TextEdit(site.start, site.start, m.name + "."))
+            )
+        )
+    )
+    null
+)
+
+def fixAssignment = fn io (ws: mut wsMod.Workspace, site: Site, out: mut Actions): void -> (
+    def target = occ.resolveTargetAt(ws, site.doc.uri, site.start)
+    if target == null or target.uri != site.doc.uri then (return)
+    def def_ = declKeyword(site.doc, target.symbol, tok.TokenKind.TK_DEF)
+    if def_ != null then (
+        out.add(site, "Declare '" + target.symbol.name + "' with 'var'", site.doc, list(TextEdit(def_.start, def_.end, "var")))
+    )
+    null
+)
+
+# The declaration that a warning is about: the compiler underlines all of it, the portable checker its name.
+def declaredAt = fn (site: Site): idxMod.Symbol? -> (
+    for sym in site.doc.index.symbols do (
+        def isHere = sym.span.start == site.start or sym.nameSpan.start == site.start
+        if isHere and site.message.indexOf("'" + sym.name + "'") >= 0 then (return sym)
+    )
+    null
+)
+
+def fixVar = fn volatile (site: Site, out: mut Actions): void -> (
+    def sym = declaredAt(site)
+    if sym == null then (return)
+    def var_ = declKeyword(site.doc, sym, tok.TokenKind.TK_VAR)
+    if var_ != null then (
+        out.add(site, "Declare '" + sym.name + "' with 'def'", site.doc, list(TextEdit(var_.start, var_.end, "def")))
+    )
+    null
+)
+
+def fixUnused = fn io (ws: mut wsMod.Workspace, site: Site, out: mut Actions): void -> (
+    def doc = site.doc
+    def sym = declaredAt(site)
+    if sym == null then (return)
+    if sym.kind == idxMod.SymKind.IMPORT then (
+        # Only when nothing else is on its lines.
+        var from = sym.span.start
+        while from > 0 and doc.text.charAt(from - 1) == ' ' do (from -= 1)
+        var to = sym.span.end
+        while to < doc.text.length() and doc.text.charAt(to) == ' ' do (to += 1)
+        def isAlone = (from == 0 or doc.text.charAt(from - 1) == '\n') and (to == doc.text.length() or doc.text.charAt(to) == '\n')
+        if isAlone then (
+            def end = if to < doc.text.length() then (to + 1) else (to)
+            out.add(site, "Remove the import of '" + sym.name + "'", doc, list(TextEdit(from, end, "")))
+        )
+        return
+    )
+    def at = pos.offsetToLspPos(doc.lineIndex, sym.nameSpan.start, ws.utf8Positions)
+    def renamed = ren.computeRename(ws, doc.uri, at.line, at.character, "_" + sym.name)
+    if renamed.error == null and renamed.edit is j.JObj then (
+        out.addEdit(site, "Rename to '_" + sym.name + "'", renamed.edit)
+    )
+    null
+)
+
+# --- Effects ---
+
+# The innermost function whose text contains `offset`, as the index of its `fn` token.
+def enclosingFn = fn (doc: wsMod.DocState, offset: int): int -> (
+    var best = -1
+    for sc in doc.index.scopes do (
+        if sc.span.start > offset or sc.span.end <= offset then (continue)
+        def i = tokenFrom(doc, sc.span.start)
+        def isFn = i < doc.parseRes.tokens.size() and doc.parseRes.tokens.get(i).kind == tok.TokenKind.TK_FN
+        if isFn and i > best then (best = i)
+    )
+    best
+)
+
+def fixEffect = fn volatile (site: Site, out: mut Actions): void -> (
+    def msg = site.message
+    def isThis = site.doc.text.startsWith("this", site.start)
+    def word = if msg.indexOf("mark function as io") >= 0 then ("io") else if msg.indexOf("mark function as volatile") >= 0 then ("volatile") else if msg.indexOf("not declared mut") >= 0 or (site.code == "E0306" and isThis) then ("mut") else (null)
+    def fnAt = enclosingFn(site.doc, site.start)
+    if word == null or fnAt < 0 then (return)
+    # `fn`, type parameters, the words that say what receives and what happens, then the others and the parameters.
+    def tokens = site.doc.parseRes.tokens
+    var i = fnAt + 1
+    if tokens.get(i).kind == tok.TokenKind.TK_OF then (
+        i += 1
+        var depth = 0
+        while i < tokens.size() do (
+            def k = tokens.get(i).kind
+            i += 1
+            if k == tok.TokenKind.TK_LPAREN then (depth += 1) else if k == tok.TokenKind.TK_RPAREN then (depth -= 1)
+            if depth == 0 then (break)
+        )
+    )
+    def isCap = tok.isCapWord(tokens.get(i).kind)
+    if word == "mut" then (
+        def cap = tokens.get(i)
+        if cap.kind == tok.TokenKind.TK_MUT then (return)
+        def edit = if cap.kind == tok.TokenKind.TK_CONST then (TextEdit(cap.start, cap.end, "mut")) else (TextEdit(cap.start, cap.start, "mut "))
+        out.add(site, "Mark the function as 'mut'", site.doc, list(edit))
+        return
+    )
+    if isCap then (
+        while tok.isCapWord(tokens.get(i).kind) do (i += 1)
+    )
+    def purity = tokens.get(i)
+    def isPurity = purity.kind == tok.TokenKind.TK_PURE or purity.kind == tok.TokenKind.TK_VOLATILE or purity.kind == tok.TokenKind.TK_IO
+    def edit = if isPurity then (TextEdit(purity.start, purity.end, word)) else (TextEdit(purity.start, purity.start, word + " "))
+    out.add(site, "Mark the function as '" + word + "'", site.doc, list(edit))
+)
+
+# --- Missing cases ---
+
+def missingCases = fn (scrutinee: tm.TType, doc: wsMod.DocState, covered: set of string): list of string -> (
+    def out = list of string ()
+    if scrutinee is tm.TNominal then (
+        def info = doc.typeRes.nominals.get(scrutinee.id)
+        if info != null then (
+            for v in info.enumVariants do (if not covered.contains(v) then (out.add(v)))
+        )
+    ) else if scrutinee is tm.TPrim and scrutinee.name == "bool" then (
+        for v in list("true", "false") do (if not covered.contains(v) then (out.add(v)))
+    )
+    freeze(out)
+)
+
+def fixMatch = fn volatile (site: Site, out: mut Actions): void -> (
+    def doc = site.doc
+    def tokens = doc.parseRes.tokens
+    def matchAt = tokenFrom(doc, site.start)
+    if matchAt + 1 >= tokens.size() or tokens.get(matchAt).kind != tok.TokenKind.TK_MATCH then (return)
+    def scrutinee = doc.typeRes.exprTypes.get(tokens.get(matchAt + 1).start)
+    if scrutinee == null then (return)
+    # What the arms of this very match cover: a nested one is in parentheses. A guard may not hold.
+    def covered = set of string ()
+    def pattern = list of string ()
+    var qualifier = ""
+    var firstCase: tok.Token? = null
+    var depth = 0
+    var inPattern = false
+    var end = tokens.get(matchAt).end
+    var i = matchAt
+    while i < tokens.size() and tokens.get(i).end <= site.end do (
+        def t = tokens.get(i)
+        i += 1
+        if t.kind != tok.TokenKind.TK_NL then (end = t.end)
+        if t.kind == tok.TokenKind.TK_LPAREN then (depth += 1) else if t.kind == tok.TokenKind.TK_RPAREN then (depth -= 1)
+        if depth > 0 then (continue)
+        if t.kind == tok.TokenKind.TK_CASE then (
+            if firstCase == null then (firstCase = t)
+            inPattern = true
+            pattern.clear()
+        ) else if inPattern and (t.kind == tok.TokenKind.TK_THEN or t.kind == tok.TokenKind.TK_IF) then (
+            if t.kind == tok.TokenKind.TK_THEN then (for v in pattern do (covered.add(v)))
+            inPattern = false
+        ) else if inPattern then (
+            def next = tokens.get(i)
+            if next.kind != tok.TokenKind.TK_DOT then (pattern.add(t.text))
+            if t.kind == tok.TokenKind.TK_DOT and tok.isMemberName(next.kind) and tokens.get(i + 1).kind != tok.TokenKind.TK_DOT then (
+                qualifier = doc.text.substring(patternStart(tokens, i - 2), t.end)
+            )
+        )
+    )
+    if qualifier.length() == 0 and scrutinee is tm.TNominal then (qualifier = scrutinee.name + ".")
+    def missing = missingCases(scrutinee, doc, covered)
+    if missing.isEmpty() then (return)
+    def indent = if firstCase != null and isFirstOnLine(doc.text, firstCase.start) then (
+        spacesBefore(doc.text, firstCase.start)
+    ) else (
+        spacesBefore(doc.text, lineStart(doc.text, site.start) + spacesAt(doc.text, lineStart(doc.text, site.start))) + 4
+    )
+    def sb = text.StringBuilder()
+    for v in missing do (
+        sb.append("\n")
+        for _ in 0..<indent do (sb.append(" "))
+        sb.append("case " + qualifier + v + " then (throw exception(\"TODO\"))")
+    )
+    out.add(site, if missing.size() == 1 then ("Add the missing case") else ("Add the missing cases"), doc, list(TextEdit(end, end, sb.toString())))
+)
+
+# Where the dotted name that ends with token `last` starts.
+def patternStart = fn (tokens: list of tok.Token, last: int): int -> (
+    var i = last
+    while i >= 2 and tokens.get(i - 1).kind == tok.TokenKind.TK_DOT do (i -= 2)
+    tokens.get(i).start
+)
+
+def lineStart = fn (src: string, offset: int): int -> (
+    var at = offset
+    while at > 0 and src.charAt(at - 1) != '\n' do (at -= 1)
+    at
+)
+
+def spacesAt = fn (src: string, offset: int): int -> (
+    var n = 0
+    while offset + n < src.length() and src.charAt(offset + n) == ' ' do (n += 1)
+    n
+)
+
+def spacesBefore = fn (src: string, offset: int): int -> (
+    offset - lineStart(src, offset)
+)
+
+def isFirstOnLine = fn (src: string, offset: int): bool -> (
+    def start = lineStart(src, offset)
+    start + spacesAt(src, start) == offset
+)

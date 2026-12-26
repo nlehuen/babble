@@ -10,6 +10,7 @@ def navMod = import("features/nav_hover.ba")
 def renMod = import("features/rename.ba")
 def compMod = import("features/completion_sig.ba")
 def symMod = import("features/symbols_tokens.ba")
+def actMod = import("features/code_actions.ba")
 def ideExtra = import("features/ide_extra.ba")
 def fmtMod = import("babble/format/formatter.ba")
 
@@ -430,7 +431,7 @@ export def dispatchLsp = fn io (
         def doc = ws.getDoc(uri!)
         def ctx = j.getField(params, "context")
         def diags = j.getArr(ctx, "diagnostics")
-        def res = if doc != null then (ideExtra.computeCodeActions(ws, doc!, j.getField(params, "range"), diags)) else (j.JsonArr(list()))
+        def res = if doc != null then (actMod.computeCodeActions(ws, doc, diags)) else (j.JsonArr(list()))
         return jsonRpcResponse(idVal!, res)
     )
     if m == "textDocument/codeLens" and uri != null then (

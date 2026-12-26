@@ -56,7 +56,7 @@ public final class BabbleCoreOracle {
             String text, ScopeAnalysis analysis, TypedTreeOffsetIndex index) {}
 
     private final Map<String, CachedAnalysis> cache = new ConcurrentHashMap<>();
-    private final Map<String, TypedTreeOffsetIndex> lastGoodIndexes = new ConcurrentHashMap<>();
+    private final Map<String, CachedAnalysis> lastGood = new ConcurrentHashMap<>();
 
     public BabbleCoreOracle(
             WorkspaceDiscovery.WorkspaceLayout layout,
@@ -76,7 +76,7 @@ public final class BabbleCoreOracle {
                 WorkspaceDiscovery.buildClassLoader(
                         nextLayout.classpathEntries(), BabbleCoreOracle.class.getClassLoader());
         cache.clear();
-        lastGoodIndexes.clear();
+        lastGood.clear();
     }
 
     public void invalidate(String uri) {
@@ -117,14 +117,12 @@ public final class BabbleCoreOracle {
                 return null;
             }
             CachedAnalysis cached = analyzeOrGet(uri, text, new ArrayList<>());
-            TypedTreeOffsetIndex idx =
-                    cached != null && cached.index() != null
-                            ? cached.index()
-                            : lastGoodIndexes.get(uriToPathString(uri));
-            if (idx == null) {
+            CachedAnalysis known = cached != null ? cached : lastGood.get(uriToPathString(uri));
+            // Positions in an older text only hold where nothing moved.
+            if (known == null || !lineAt(known.text(), line).equals(lineAt(text, line))) {
                 return null;
             }
-            TypedTreeOffsetIndex.HoverHit hit = idx.hoverAt(line, col);
+            TypedTreeOffsetIndex.HoverHit hit = known.index().hoverAt(line, col);
             if (hit == null || hit.typeText().isEmpty()) {
                 return null;
             }
@@ -154,26 +152,54 @@ public final class BabbleCoreOracle {
                     return JSON.std.asString(out);
                 }
             }
-            // Fall back to TypedTreeOffsetIndex (including last-good index on transient syntax
-            // error) for Java instance member completions.
-            String text = readSource(uri);
-            CachedAnalysis cached =
-                    text != null ? analyzeOrGet(uri, text, new ArrayList<>()) : null;
-            TypedTreeOffsetIndex idx =
-                    cached != null && cached.index() != null
-                            ? cached.index()
-                            : lastGoodIndexes.get(uriToPathString(uri));
-            if (idx != null) {
-                TypedTreeOffsetIndex.JavaTypeHit hit =
-                        idx.javaTypeByBindingName(receiverChain, line, col);
-                if (hit != null && hit.javaClass() != null) {
-                    addJavaMembers(hit.javaClass(), hit.isStaticClass(), out);
-                }
+            TypedTreeOffsetIndex.JavaTypeHit hit = javaReceiver(uri, line, col, receiverChain);
+            if (hit != null) {
+                addJavaMembers(hit.javaClass(), hit.isStaticClass(), out);
             }
             return JSON.std.asString(out);
         } catch (Exception e) {
             return "[]";
         }
+    }
+
+    /** The 1-based {@code line} of {@code text}, or an empty string. */
+    private static String lineAt(String text, int line) {
+        return text.lines().skip(line - 1L).findFirst().orElse("");
+    }
+
+    /** The Java type of what precedes the dot of the member name at 1-based {@code (line, col)}. */
+    private TypedTreeOffsetIndex.JavaTypeHit javaReceiver(
+            String uri, int line, int col, String receiverText) {
+        String text = readSource(uri);
+        if (text == null) {
+            return null;
+        }
+        int cursor = 0;
+        for (int l = 1; l < line; l++) {
+            cursor = text.indexOf('\n', cursor) + 1;
+        }
+        cursor = Math.min(cursor + col - 1, text.length());
+        int dot = cursor;
+        while (dot > 0 && Character.isJavaIdentifierPart(text.charAt(dot - 1))) {
+            dot--;
+        }
+        if (dot == 0 || text.charAt(dot - 1) != '.') {
+            return null;
+        }
+        dot -= dot > 1 && text.charAt(dot - 2) == '?' ? 2 : 1;
+        CachedAnalysis whole = analyzeOrGet(uri, text, new ArrayList<>());
+        if (whole == null) {
+            // A member name that is not typed yet is a syntax error: do without it.
+            String before = text.substring(0, dot) + text.substring(cursor);
+            whole = analyze(uriToPathString(uri), before, new ArrayList<>());
+        }
+        if (whole != null) {
+            return whole.index().javaTypeEndingAt(dot - 1);
+        }
+        CachedAnalysis last = lastGood.get(uriToPathString(uri));
+        return last != null && receiverText != null && !receiverText.isBlank()
+                ? last.index().javaTypeOfText(last.text(), receiverText, line)
+                : null;
     }
 
     /** Looks up {@code --explain <CODE>} Markdown documentation from {@link ExplainLoader}. */
@@ -187,6 +213,15 @@ public final class BabbleCoreOracle {
         if (prev != null && prev.text().equals(text)) {
             return prev;
         }
+        CachedAnalysis next = analyze(sourceName, text, outErrors);
+        if (next != null) {
+            cache.put(sourceName, next);
+            lastGood.put(sourceName, next);
+        }
+        return next;
+    }
+
+    private CachedAnalysis analyze(String sourceName, String text, List<Diagnostic> outErrors) {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         engine.put(BabbleScriptEngine.MODE, BabbleScriptEngine.Mode.COMPILE);
@@ -202,11 +237,7 @@ public final class BabbleCoreOracle {
         try {
             engine.put(BabbleScriptEngine.MODULE_SOURCE, buildOverlaySource());
             ScopeAnalysis analysis = engine.analyzeForIde(text, sourceName, ctx);
-            TypedTreeOffsetIndex idx = TypedTreeOffsetIndex.build(analysis);
-            CachedAnalysis next = new CachedAnalysis(text, analysis, idx);
-            cache.put(sourceName, next);
-            lastGoodIndexes.put(sourceName, idx);
-            return next;
+            return new CachedAnalysis(text, analysis, TypedTreeOffsetIndex.build(analysis));
         } catch (DiagnosticScriptException dse) {
             outErrors.addAll(dse.diagnostics());
             return null;

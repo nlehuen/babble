@@ -2,12 +2,18 @@
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")
+def tok = import("babble/syntax/token.ba")
+def tm = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def members = import("babble/types/members.ba")
 def j = import("../json.ba")
 def pos = import("../positions.ba")
 def idxMod = import("../index.ba")
 def vfsMod = import("../vfs.ba")
 def wsMod = import("../workspace.ba")
 def tl = import("../type_lite.ba")
+def imports = import("imports.ba")
+def occ = import("occurrences.ba")
 
 def symToCompletionKind = fn (k: idxMod.SymKind): int -> (
     match k
@@ -29,9 +35,13 @@ def makeCompletionItem = fn volatile (
     kind: int,
     detail: string?,
     doc: string?,
-    sortPrefix: string
+    sortPrefix: string,
+    edit: shared j.JsonVal? = null,
+    otherEdits: shared j.JsonVal? = null
 ): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
+    if edit != null then (m.put("textEdit", edit))
+    if otherEdits != null then (m.put("additionalTextEdits", otherEdits))
     m.put("label", j.JsonStr(label))
     m.put("kind", j.JsonInt(long(kind)))
     m.put("sortText", j.JsonStr(sortPrefix + label))
@@ -62,58 +72,156 @@ def findEnclosingScope = fn (modIdx: idxMod.ModuleIndex, offset: int): int -> (
     bestId
 )
 
-# Extracts dot-receiver chain immediately before offset (e.g. `foo.bar.` -> `foo.bar`, prefix `""`, or `foo.ba` -> `foo`, prefix `"ba"`).
-def DotContext = record (isDot: bool, receiverChain: string, prefix: string)
-
 def isIdentChar = fn (c: char): bool -> (
     text.isAsciiAlnum(c) or c == '_'
 )
 
-def inspectDotBefore = fn (src: string, offset: int): DotContext -> (
-    def n = src.length()
-    def end = if offset > n then (n) else if offset < 0 then (0) else (offset)
-    var p = end
-    while p > 0 and isIdentChar(src.charAt(p - 1)) do (
-        p -= 1
-    )
-    def prefix = src.substring(p, end)
-    var dotPos = p - 1
-    if dotPos >= 0 and src.charAt(dotPos) == '.' then (
-        if dotPos > 0 and src.charAt(dotPos - 1) == '?' then (
-            dotPos -= 1
-        )
-        # Walk backwards over receiver identifier/dot chain
-        var rEnd = dotPos
-        var rStart = rEnd
-        while rStart > 0 and (isIdentChar(src.charAt(rStart - 1)) or src.charAt(rStart - 1) == '.') do (
-            rStart -= 1
-        )
-        def chain = src.substring(rStart, rEnd)
-        if chain.length() > 0 and not chain.startsWith(".") then (
-            return DotContext(true, chain, prefix)
-        )
-    )
-    DotContext(false, "", prefix)
-)
-
-# Checks if cursor is inside `import("...")` string argument.
-def inspectImportStringBefore = fn (src: string, offset: int): string? -> (
+# The offset where the path of the `import("...")` around `offset` starts, or -1.
+def importStringStart = fn (src: string, offset: int): int -> (
     def n = src.length()
     def end = if offset > n then (n) else if offset < 0 then (0) else (offset)
     var q = end - 1
     while q >= 0 do (
         def c = src.charAt(q)
-        if c == '\n' or c == '\r' then (return null)
+        if c == '\n' or c == '\r' then (return -1)
         if c == '"' then (
             def before = src.substring(0, q).trim()
             if before.endsWith("import(") then (
-                return src.substring(q + 1, end)
+                return q + 1
             )
-            return null
+            return -1
         )
         q -= 1
     )
-    null
+    -1
+)
+
+# Whether `offset` is in a comment, or in the text of a string or character.
+def isInText = fn (doc: wsMod.DocState, offset: int): bool -> (
+    for c in doc.parseRes.comments do (
+        if c.start < offset and (offset < c.end or (offset == c.end and not c.isBlock)) then (return true)
+    )
+    # A quote outside of any token opens a string that is not closed on its line.
+    var at = doc.text.substring(0, offset).lastIndexOf("\n") + 1
+    for t in doc.parseRes.tokens do (
+        if t.start >= offset then (break)
+        if t.end <= at or t.kind == tok.TokenKind.TK_ERROR then (continue)
+        if doc.text.substring(at, if t.start > at then (t.start) else (at)).indexOf("\"") >= 0 then (return true)
+        if t.end > offset then (
+            return doc.text.charAt(t.end - 1) == '"' or doc.text.charAt(t.end - 1) == '\''
+        )
+        at = t.end
+    )
+    doc.text.substring(at, offset).indexOf("\"") >= 0
+)
+
+def editJson = fn volatile (doc: wsMod.DocState, start: int, end: int, newText: string, utf8: bool): shared j.JsonVal -> (
+    def m = map of (string, j.JsonVal) ()
+    m.put("range", pos.rangeToJson(pos.LspRange(
+        pos.offsetToLspPos(doc.lineIndex, start, utf8),
+        pos.offsetToLspPos(doc.lineIndex, end, utf8)
+    )))
+    m.put("newText", j.JsonStr(newText))
+    j.JsonObjFromMap(m)
+)
+
+def completeImportPath = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, start: int, offset: int): shared j.JsonVal -> (
+    def items = list of j.JsonVal ()
+    def typed = doc.text.substring(start, offset)
+    # Accepting an item replaces the whole path.
+    def quote = doc.text.indexOf("\"", offset)
+    def newline = doc.text.indexOf("\n", offset)
+    def end = if quote >= 0 and (newline < 0 or quote < newline) then (quote) else (offset)
+    for std in ws.vfs.listStdModules() do (
+        if std.startsWith(typed) then (
+            def edit = editJson(doc, start, end, std, ws.utf8Positions)
+            items.add(makeCompletionItem(std, tl.CK_MODULE, "standard library module", null, "1_", edit))
+        )
+    )
+    def dir = vfsMod.dirName(vfsMod.uriToPath(doc.uri))
+    for uri in ws.vfs.listWorkspaceFiles() do (
+        if uri == doc.uri then (continue)
+        def spec = if typed.startsWith(".") then (
+            imports.relativePath(dir, vfsMod.uriToPath(uri))
+        ) else (
+            imports.specFor(ws, doc.uri, uri)
+        )
+        if spec == null then (continue)
+        def label = if typed.startsWith("./") and not spec.startsWith(".") then ("./" + spec) else (spec)
+        if label.startsWith(typed) then (
+            def edit = editJson(doc, start, end, label, ws.utf8Positions)
+            items.add(makeCompletionItem(label, tl.CK_MODULE, "workspace module", null, "0_", edit))
+        )
+    )
+    wrapCompletionList(items)
+)
+
+def memberKind = fn (sig: tm.MemberSig, receiver: tm.TType): int -> (
+    if sig.isMethod then (return if receiver is tm.TModule then (tl.CK_FUNCTION) else (tl.CK_METHOD))
+    if receiver is tm.TTypeValue and receiver.target is tm.TNominal and receiver.target.kind == tm.NominalKind.ENUM then (
+        return tl.CK_ENUM_MEMBER
+    )
+    if receiver is tm.TModule then (tl.CK_VARIABLE) else (tl.CK_FIELD)
+)
+
+# Completes the name after the dot at index `dotAt`.
+def completeMember = fn io (
+    ws: mut wsMod.Workspace,
+    doc: wsMod.DocState,
+    dotAt: int,
+    prefix: string,
+    offset: int
+): shared j.JsonVal -> (
+    def items = list of j.JsonVal ()
+    def tokens = doc.parseRes.tokens
+    def dot = tokens.get(dotAt)
+    # The checker knows the receiver by where its member ends, which is after the cursor when that is in a name.
+    var recT = doc.typeRes.receiverTypes.get(dot.end)
+    if recT == null and dotAt + 1 < tokens.size() then (recT = doc.typeRes.receiverTypes.get(tokens.get(dotAt + 1).end))
+    if recT != null and not tm.isUnknown(recT) and not tm.isAnyType(tm.stripNullable(recT)) then (
+        def core = tm.stripNullable(recT)
+        def isThis = dotAt > 0 and tokens.get(dotAt - 1).text == "this"
+        def docs = map of (string, string) ()
+        for bm in tl.builtinMembersOf(tm.formatType(core)) do (docs.put(bm.name, bm.doc))
+        def h = sub.NominalHierarchy()
+        for info in doc.typeRes.nominals.values() do (h.register(info))
+        for sig in members.listMembers(core, h) do (
+            if not sig.name.startsWith(prefix) or (sig.isPrivate and not isThis) then (continue)
+            def hit = occ.resolveOnType(ws, core, sig.name).hit
+            if hit != null then (
+                def sym = hit.symbol
+                items.add(makeCompletionItem(
+                    sig.name,
+                    symToCompletionKind(sym.kind),
+                    sym.sigText otherwise sym.typeText otherwise tm.formatType(sig.ty),
+                    sym.doc,
+                    "0_"
+                ))
+            ) else (
+                items.add(makeCompletionItem(sig.name, memberKind(sig, core), tm.formatType(sig.ty), docs.get(sig.name), "0_"))
+            )
+        )
+        if not items.isEmpty() then (return wrapCompletionList(items))
+    )
+    # A module in a type annotation, or something that only the compiler knows, such as a Java class.
+    var first = dotAt - 1
+    while first >= 2 and tokens.get(first - 1).kind == tok.TokenKind.TK_DOT do (first -= 2)
+    if first < 0 then (return wrapCompletionList(items))
+    def chain = doc.text.substring(tokens.get(first).start, dot.start)
+    for sym in ws.listMembers(doc.uri, null, chain) do (
+        if sym.name.startsWith(prefix) then (
+            items.add(makeCompletionItem(sym.name, symToCompletionKind(sym.kind), sym.sigText otherwise sym.typeText, sym.doc, "0_"))
+        )
+    )
+    if items.isEmpty() then (
+        def at = pos.offsetToLspPos(doc.lineIndex, offset, false)
+        for om in ws.oracle.completionsAt(doc.uri, at.line + 1, at.character + 1, chain) do (
+            if om.name.startsWith(prefix) then (
+                items.add(makeCompletionItem(om.name, om.kind, om.detail, om.documentation, "0_"))
+            )
+        )
+    )
+    wrapCompletionList(items)
 )
 
 export def computeCompletion = fn io (
@@ -124,149 +232,80 @@ export def computeCompletion = fn io (
 ): shared j.JsonVal -> (
     def doc = ws.getDoc(uri)
     if doc == null then (return j.JsonArr(list()))
-    def offset = pos.lspPosToOffset(doc!.lineIndex, line, character, ws.utf8Positions)
+    def offset = pos.lspPosToOffset(doc.lineIndex, line, character, ws.utf8Positions)
+    def pathStart = importStringStart(doc.text, offset)
+    if pathStart >= 0 then (return completeImportPath(ws, doc, pathStart, offset))
     def items = list of j.JsonVal ()
+    if isInText(doc, offset) then (return wrapCompletionList(items))
+    var start = offset
+    while start > 0 and isIdentChar(doc.text.charAt(start - 1)) do (start -= 1)
+    def prefix = doc.text.substring(start, offset)
+    def tokens = doc.parseRes.tokens
+    var before = tokens.size() - 1
+    while before >= 0 and tokens.get(before).start >= start do (before -= 1)
+    if before >= 0 then (
+        def kind = tokens.get(before).kind
+        if kind == tok.TokenKind.TK_DOT or kind == tok.TokenKind.TK_SAFE_DOT then (
+            return completeMember(ws, doc, before, prefix, offset)
+        )
+        # The name of a new definition.
+        if kind == tok.TokenKind.TK_DEF or kind == tok.TokenKind.TK_VAR then (return wrapCompletionList(items))
+    )
+
     def seen = set of string ()
-
-    # 1. Import path completion inside import("...")
-    def impPrefix = inspectImportStringBefore(doc!.text, offset)
-    if impPrefix != null then (
-        def pref = impPrefix!
-        for stdMod in ws.vfs.listStdModules() do (
-            if stdMod.startsWith(pref) and not seen.contains(stdMod) then (
-                seen.add(stdMod)
-                items.add(makeCompletionItem(stdMod, tl.CK_MODULE, "standard library module", null, "0_"))
-            )
-        )
-        for wf in ws.vfs.listWorkspaceFiles() do (
-            if wf != uri and wf.endsWith(".ba") then (
-                def p = vfsMod.uriToPath(wf)
-                def slash = p.lastIndexOf("/")
-                def base = if slash >= 0 then (p.substring(slash + 1, p.length())) else (p)
-                if base.startsWith(pref) and not seen.contains(base) then (
-                    seen.add(base)
-                    items.add(makeCompletionItem(base, tl.CK_MODULE, "workspace module", null, "1_"))
-                )
-            )
-        )
-        return wrapCompletionList(freeze(items))
-    )
-
-    def scopeId = findEnclosingScope(doc!.index, offset)
-    def dotCtx = inspectDotBefore(doc!.text, offset)
-
-    # 2. Dot / safe-dot member completion
-    if dotCtx.isDot then (
-        var recType: string? = null
-        var recName: string? = dotCtx.receiverChain
-        # Check resilient IncompleteSelectSite right at this offset
-        for inc in doc!.index.incompleteSelects do (
-            if inc.dotSpan.end <= offset and offset - inc.dotSpan.end <= dotCtx.prefix.length() + 1 then (
-                if inc.receiverType != null then (recType = inc.receiverType)
-                if inc.receiverText.length() > 0 then (recName = inc.receiverText)
-            )
-        )
-        # Resolve simple receiver identifier in scope if still unknown
-        if recType == null and recName != null then (
-            def rn = recName!
-            if rn == "this" then (
-                var sc = scopeId
-                while sc >= 0 and sc < doc!.index.scopes.size() do (
-                    def oid = doc!.index.scopes.get(sc).ownerSymId
-                    if oid >= 0 then (
-                        def osym = doc!.index.symbolById(oid)
-                        if osym != null then (recType = osym!.name)
-                        break
-                    )
-                    sc = doc!.index.scopes.get(sc).parentId
-                )
-            ) else (
-                var sc = scopeId
-                while sc >= 0 and sc < doc!.index.scopes.size() do (
-                    def sid = doc!.index.scopes.get(sc).locals.get(rn)
-                    if sid != null then (
-                        def sym = doc!.index.symbolById(sid!)
-                        if sym != null then (recType = sym!.typeText)
-                        break
-                    )
-                    sc = doc!.index.scopes.get(sc).parentId
-                )
-            )
-        )
-        # Nominal / imported module members
-        for m in ws.listMembers(uri, recType, recName) do (
-            if m.name.startsWith(dotCtx.prefix) and not seen.contains(m.name) then (
-                if not m.isPrivate or recName == "this" then (
-                    seen.add(m.name)
-                    items.add(makeCompletionItem(m.name, symToCompletionKind(m.kind), m.sigText otherwise m.typeText, m.doc, "0_"))
-                )
-            )
-        )
-        # Core built-in members (string, list, map, array, slice, tensor, range, ...)
-        if recType != null then (
-            for bm in tl.builtinMembersOf(recType!) do (
-                if bm.name.startsWith(dotCtx.prefix) and not seen.contains(bm.name) then (
-                    seen.add(bm.name)
-                    items.add(makeCompletionItem(bm.name, bm.kind, bm.detail, bm.doc, "1_"))
-                )
-            )
-        )
-        # Authoritative JVM BabbleCoreOracle completions (Java interop + inferred types)
-        for om in ws.oracle.completionsAt(uri, line + 1, character + 1, dotCtx.receiverChain) do (
-            if om.name.startsWith(dotCtx.prefix) and not seen.contains(om.name) then (
-                seen.add(om.name)
-                items.add(makeCompletionItem(om.name, om.kind, om.detail, om.documentation, "0_"))
-            )
-        )
-        return wrapCompletionList(freeze(items))
-    )
-
-    # 3. Lexical scope symbols + keywords
-    def pref = dotCtx.prefix
-    var curSc = scopeId
+    var scopeId = findEnclosingScope(doc.index, offset)
     var depth = 0
-    while curSc >= 0 and curSc < doc!.index.scopes.size() do (
-        def sc = doc!.index.scopes.get(curSc)
+    while scopeId >= 0 and scopeId < doc.index.scopes.size() do (
+        def sc = doc.index.scopes.get(scopeId)
         for e in sc.locals.entrySet() do (
-            def k = e.getKey()
-            if k.startsWith(pref) and not seen.contains(k) then (
-                seen.add(k)
-                def sym = doc!.index.symbolById(e.getValue())
-                if sym != null then (
-                    items.add(makeCompletionItem(
-                        sym!.name,
-                        symToCompletionKind(sym!.kind),
-                        sym!.sigText otherwise sym!.typeText,
-                        sym!.doc,
-                        if depth == 0 then ("0_") else ("1_")
-                    ))
-                )
-            )
+            def name = e.getKey()
+            def sym = doc.index.symbolById(e.getValue())
+            if sym == null or not name.startsWith(prefix) or seen.contains(name) then (continue)
+            # The name being typed declares nothing, and a variable cannot be used before the end of its definition.
+            def isVariable = sym.kind == idxMod.SymKind.DEF or sym.kind == idxMod.SymKind.VAR
+            def isLater = isVariable and sym.span.end > start and (scopeId != 0 or sym.span.start < start)
+            if isLater or sym.nameSpan.start == start then (continue)
+            seen.add(name)
+            items.add(makeCompletionItem(
+                name,
+                symToCompletionKind(sym.kind),
+                sym.sigText otherwise sym.typeText,
+                sym.doc,
+                if depth == 0 then ("0_") else ("1_")
+            ))
         )
-        curSc = sc.parentId
+        scopeId = sc.parentId
         depth += 1
     )
-    # Keywords & prelude built-ins
     for kw in tl.ALL_KEYWORDS do (
-        if kw.startsWith(pref) and not seen.contains(kw) then (
+        if kw.startsWith(prefix) and not seen.contains(kw) then (
             seen.add(kw)
             items.add(makeCompletionItem(kw, tl.CK_KEYWORD, "keyword", null, "3_"))
         )
     )
     for builtin in list("print", "println", "assert", "import", "same", "classof", "freeze", "move") do (
-        if builtin.startsWith(pref) and not seen.contains(builtin) then (
+        if builtin.startsWith(prefix) and not seen.contains(builtin) then (
             seen.add(builtin)
             items.add(makeCompletionItem(builtin, tl.CK_FUNCTION, "built-in", null, "2_"))
         )
     )
-    wrapCompletionList(freeze(items))
+    # Modules to import. There are many, so wait for a first letter.
+    if prefix.length() == 0 then (return wrapCompletionList(items, true))
+    for m in imports.importables(ws, doc, prefix) do (
+        if seen.contains(m.name) then (continue)
+        def ins = imports.importStatement(doc, m.name, m.spec)
+        def edit = editJson(doc, ins.offset, ins.offset, ins.text, ws.utf8Positions)
+        def edits = j.JsonArrFromList(list of j.JsonVal (edit))
+        items.add(makeCompletionItem(m.name, tl.CK_MODULE, "import(\"" + m.spec + "\")", null, "4_", null, edits))
+    )
+    wrapCompletionList(items)
 )
 
-def wrapCompletionList = fn (items: shared list of j.JsonVal): shared j.JsonVal -> (
+def wrapCompletionList = fn volatile (items: list of j.JsonVal, isIncomplete: bool = false): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
-    m.put("isIncomplete", j.JsonBool(false))
-    m.put("items", j.JsonArr(items))
-    j.JsonObj(freeze(m))
+    m.put("isIncomplete", j.JsonBool(isIncomplete))
+    m.put("items", j.JsonArrFromList(items))
+    j.JsonObjFromMap(m)
 )
 
 export def computeSignatureHelp = fn io (
