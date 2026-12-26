@@ -213,6 +213,7 @@ export def EffectChecker = class (
     private def callableIds: mut list of int = list()
     private def nameToCallableId: mut map of (string, int) = map()
     private def topLevelVars: mut set of string = set()
+    private def topLevelDeclStarts: mut map of (string, int) = map()
     private def nothrowClasses: mut set of string = set()
     private def methodSummariesByName: mut map of (string, em.EffectSummary) = map()
     private def summaries: mut map of (int, em.EffectSummary) = map()
@@ -365,7 +366,12 @@ export def EffectChecker = class (
             )
             case is ast.DefExpr then (
                 def exp = isTopLevel and expr.visibility == ast.Visibility.EXPORT
-                if isTopLevel and expr.isVar then (this.topLevelVars.add(expr.name))
+                if isTopLevel then (
+                    if expr.isVar then (this.topLevelVars.add(expr.name))
+                    if not (expr.value is ast.FnExpr) and not (expr.value is ast.OverloadExpr) and not (expr.value is ast.ClassExpr) and not (expr.value is ast.InterfaceExpr) and not (expr.value is ast.EnumExpr) then (
+                        this.topLevelDeclStarts.put(expr.name, expr.span.start)
+                    )
+                )
                 def nSpan = expr.nameSpan otherwise expr.span
                 if expr.value != null then (
                     this.collectInExpr(expr.value, depth, false, inClass, ownerNomId, expr.name, nSpan, exp)
@@ -391,9 +397,15 @@ export def EffectChecker = class (
             )
             case is ast.ClassExpr then (
                 def nomId: string? = if boundName != null then (boundName) else (null)
-                var hasInit = false
-                for st in expr.body.exprs do (if st is ast.InitExpr then (hasInit = true; break))
-                if not hasInit and boundName != null then (this.nothrowClasses.add(boundName))
+                var hasInitOrFieldExpr = false
+                for st in expr.body.exprs do (
+                    if st is ast.InitExpr then (hasInitOrFieldExpr = true; break)
+                    if st is ast.DefExpr and st.value != null and not (st.value is ast.FnExpr) and not (st.value is ast.OverloadExpr) then (
+                        hasInitOrFieldExpr = true
+                        break
+                    )
+                )
+                if not hasInitOrFieldExpr and boundName != null then (this.nothrowClasses.add(boundName))
                 this.collectInBlock(expr.body.exprs, depth, false, true, nomId)
                 if expr.staticBody != null then (
                     this.collectInBlock(expr.staticBody.exprs, depth, false, true, nomId)
@@ -475,7 +487,12 @@ export def EffectChecker = class (
             fnScope.put(VarEntry(ent.getKey(), false, 0, tcid, false, false, this.summaries.get(tcid)))
         )
         for vName in this.topLevelVars do (
-            fnScope.put(VarEntry(vName, true, 0, null, false, false, null))
+            fnScope.put(VarEntry(vName, true, 0, null, false, false, null, this.topLevelDeclStarts.get(vName) otherwise -1))
+        )
+        for ent in this.topLevelDeclStarts.entrySet() do (
+            if not this.topLevelVars.contains(ent.getKey()) then (
+                fnScope.put(VarEntry(ent.getKey(), false, 0, null, false, false, null, ent.getValue()))
+            )
         )
         for p in info.fnExpr.params do (
             fnScope.put(VarEntry(p.name, p.isVar, info.depth, null, true, false, null))
@@ -619,10 +636,13 @@ export def EffectChecker = class (
             case is ast.IntLit | ast.LongLit | ast.Float16Lit | ast.BFloat16Lit | ast.FloatLit | ast.DoubleLit | ast.BoolLit | ast.CharLit | ast.StringLit | ast.NullLit | ast.ThisExpr | ast.TypeAliasExpr | ast.AxiomExpr then ()
             case is ast.IdentExpr then (
                 def ent = scope.lookup(expr.name)
-                if this.inTryDepth > 0 and (ent == null or (ent.declStart > expr.span.start and ent.callableId == null)) then (
-                    # Forward TDZ read inside try may throw Undefined variable at runtime
+                if ent != null and ent.declStart > expr.span.start and ent.callableId == null then (
+                    # Forward TDZ read may throw Undefined variable at runtime
                     accum.markMayThrow()
-                ) else if ent != null and ent.isVar and (ent.depth == 0 or ent.isStaticField) and this.currentDepth > 0 then (
+                ) else if ent == null and this.inTryDepth > 0 then (
+                    accum.markMayThrow()
+                )
+                if ent != null and ent.isVar and (ent.depth == 0 or ent.isStaticField) and this.currentDepth > 0 then (
                     # Reading a top-level/module/static mutable var inside a function is volatile
                     accum.markVolatile()
                 )

@@ -227,6 +227,27 @@ def missingWitnessMatrix = fn volatile (
     m.formatType(t0)
 )
 
+def isSealedLeafCompatible = fn volatile (
+    leaf: sub.NominalInfo,
+    scrutT: m.TNominal,
+    h: sub.NominalHierarchy
+): bool -> (
+    if scrutT.typeArgs.isEmpty() then (return true)
+    for s in leaf.supers do (
+        if s is m.TNominal and (s.id == scrutT.id or s.name == scrutT.name) and s.typeArgs.size() == scrutT.typeArgs.size() then (
+            for i in 0..<s.typeArgs.size() do (
+                def sa = s.typeArgs.get(i)
+                def ta = scrutT.typeArgs.get(i)
+                if not (sa is m.TTypeVar) and not (ta is m.TTypeVar) and not sub.typesOverlap(sa, ta, h) then (
+                    return false
+                )
+            )
+            return true
+        )
+    )
+    true
+)
+
 # Returns a counterexample witness string if `pats` do NOT exhaust `scrutT`, or `null` if exhaustive.
 export def missingWitness = fn volatile (
     pats: shared list of Pat,
@@ -266,13 +287,14 @@ export def missingWitness = fn volatile (
         if not hasF then (return "false")
         return null
     )
-    # Sealed interface ADT (BIP099-D1): every leaf permitted subtype must be covered
+    # Sealed interface ADT (BIP099-D1): every compatible leaf permitted subtype must be covered
     if scrutT is m.TNominal and scrutT.kind == m.NominalKind.INTERFACE then (
         def info = h.lookup(scrutT.id)
         if info != null and info.isSealed then (
             def leaves = h.sealedLeaves(scrutT.id)
             if not leaves.isEmpty() then (
                 for leaf in leaves do (
+                    if not isSealedLeafCompatible(leaf, scrutT, h) then (continue)
                     def leafT = m.TNominal(leaf.id, leaf.name, leaf.kind)
                     def w = missingWitness(pats, leafT, h, depth + 1)
                     if w != null then (return w)
