@@ -349,7 +349,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     public void report(String message, Object siteKey) {
         SourceSpan sp = spanOf(siteKey);
         if (sp != null && sp.hasLocation()) {
-            reportOnce(message, sp);
+            reportOnce(message, siteKey, sp);
         }
     }
 
@@ -841,16 +841,24 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     }
 
     void reportOnce(String msg, Object siteKey) {
-        reportOnce(msg, spanOf(siteKey));
+        reportOnce(msg, siteKey, spanOf(siteKey));
     }
 
     void reportOnce(String msg, SourceSpan at) {
+        reportOnce(msg, null, at);
+    }
+
+    private void reportOnce(String msg, Object siteKey, SourceSpan at) {
         if (!shouldEmitDiagnostic(at)) {
             return;
         }
         String key = at.line() + ":" + (at.column() - 1) + ":" + msg;
         if (reportedMessages.add(key)) {
-            ec.host.effectDiagnostic(msg, at);
+            String help =
+                    siteKey instanceof TypedExpr site
+                            ? CapabilityHints.helpFor(this, msg, site)
+                            : null;
+            ec.host.effectDiagnostic(msg, at, help);
         }
     }
 

@@ -353,6 +353,8 @@ error[E0306]: Cannot transfer const borrowed to const shared (return)
 13 | |     c.get()
 14 | | )
    | |^
+   |
+   = help: 'get' returns a const borrowed value, which cannot be stored; if it returns a new or shared value, write ': shared ...' as its return type
 ```
 
 ## Viewpoint adaptation: reading mut field through const borrowed Wrap cannot store as shared

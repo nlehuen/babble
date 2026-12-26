@@ -28,6 +28,7 @@ Capabilities live **on types only** (`x: mut shared T`, never `mut shared x: T`)
 6. **Closures & local classes derive capability from captures:** Capturing only `def` bindings of `const shared`/deeply immutable values yields a `const shared` pure closure. Capturing any `mut` ref or **any `var` (even read-only)** makes the closure `mut`:
    - **Frame-local closures** passed directly to a `calling`/borrowed callback stay **pure** even when reading or writing a `var` in the enclosing frame (`forEach(xs, fn (x: int) -> (total += x))`).
    - **Escaping closures** (returned, stored in fields/collections, or capturing a module-level `var`) require `volatile` to read a reassigned/module `var` and `io` to write it, and have capability `mut shared`—so a factory returning one for storage must annotate `: mut shared fn ...`.
+   - A closure that changes `this` inside a `mut` method is written `fn mut`: `each(n, fn mut (i: int) -> (this.step(i)))`, where `each` declares `calling f`.
    - Capturing a `borrowed` binding keeps a closure or local class frame-local (`borrowed`), enabling zero-copy `Iterable.iterator()` classes.
 
 ```babble

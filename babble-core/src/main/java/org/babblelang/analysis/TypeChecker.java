@@ -742,8 +742,9 @@ final class TypeChecker {
         }
         // The converged results of self-recursive functions are slots too.
         slots.results()
-                .forEach((literal, result) ->
-                        shapes.put(literal, result != null ? shape(result) : Type.ERROR));
+                .forEach(
+                        (literal, result) ->
+                                shapes.put(literal, result != null ? shape(result) : Type.ERROR));
         return shapes;
     }
 
@@ -1806,12 +1807,16 @@ final class TypeChecker {
     }
 
     void effectDiagnostic(String message, SourceSpan at) {
+        effectDiagnostic(message, at, null);
+    }
+
+    void effectDiagnostic(String message, SourceSpan at, String help) {
         if (at == null || !at.hasLocation()) {
             return;
         }
         diagSink.addEffectDiagnostic(
                 DiagnosticHints.spanDiagnostic(
-                        message, at, Severity.ERROR, pass.analysis.sourceName()));
+                        message, at, Severity.ERROR, pass.analysis.sourceName(), help));
     }
 
     ScopeNode occurrenceScopeOf(AstNode ctx) {

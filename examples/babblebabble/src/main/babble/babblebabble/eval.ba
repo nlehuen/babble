@@ -1544,10 +1544,10 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
             )
             if rt.hasActiveTail and rt.currentTailFn != null then (
                 if rt.currentTailSpans!.contains(call.span.start) then (
-                    def isSelf = if same(callee, rt.currentTailFn!) then (
+                    def isSelf = if same(callee, rt.currentTailFn) then (
                         true
                     ) else if callee is vals.BoundMethodVal and rt.currentTailThis != null then (
-                        same(callee.method, rt.currentTailFn!) and same(callee.receiver, rt.currentTailThis)
+                        same(callee.method, rt.currentTailFn) and same(callee.receiver, rt.currentTailThis)
                     ) else (
                         false
                     )
@@ -1580,10 +1580,10 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
         )
         if rt.hasActiveTail and rt.currentTailFn != null then (
             if rt.currentTailSpans!.contains(call.span.start) then (
-                def isSelf = if same(callee, rt.currentTailFn!) then (
+                def isSelf = if same(callee, rt.currentTailFn) then (
                     true
                 ) else if callee is vals.BoundMethodVal and rt.currentTailThis != null then (
-                    same(callee.method, rt.currentTailFn!) and same(callee.receiver, rt.currentTailThis)
+                    same(callee.method, rt.currentTailFn) and same(callee.receiver, rt.currentTailThis)
                 ) else (
                     false
                 )
@@ -1708,10 +1708,10 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
     # BIP024 self-tail-call trampoline check (direct, recurse, and this.method)
     if rt.hasActiveTail and rt.currentTailFn != null then (
         if rt.currentTailSpans!.contains(call.span.start) then (
-            def isSelf = if same(callee, rt.currentTailFn!) then (
+            def isSelf = if same(callee, rt.currentTailFn) then (
                 true
             ) else if callee is vals.BoundMethodVal and rt.currentTailThis != null then (
-                same(callee.method, rt.currentTailFn!) and same(callee.receiver, rt.currentTailThis)
+                same(callee.method, rt.currentTailFn) and same(callee.receiver, rt.currentTailThis)
             ) else (
                 false
             )

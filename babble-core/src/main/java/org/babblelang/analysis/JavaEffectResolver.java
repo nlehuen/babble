@@ -1035,6 +1035,27 @@ final class JavaEffectResolver {
         return resolveJavaMethodProfile(owner, name, null);
     }
 
+    /**
+     * Whether every public overload of {@code owner.name} taking {@code arity} arguments is
+     * hermetic and mutates neither its receiver nor its arguments ({@code BIP100-D2}).
+     */
+    boolean isMutationFree(Class<?> owner, String name, int arity) {
+        boolean found = false;
+        for (Method m : owner.getMethods()) {
+            if (!m.getName().equals(name) || m.getParameterCount() != arity || m.isBridge()) {
+                continue;
+            }
+            JavaCallProfile profile = resolveJavaMethodProfile(owner, name, m);
+            if (!profile.effects().isHermetic()
+                    || profile.mutReceiver()
+                    || anyTrue(profile.mutParams())) {
+                return false;
+            }
+            found = true;
+        }
+        return found;
+    }
+
     static boolean isStaticField(LoweringTargets.JavaFieldTarget jft) {
         return java.lang.reflect.Modifier.isStatic(jft.field().getModifiers());
     }

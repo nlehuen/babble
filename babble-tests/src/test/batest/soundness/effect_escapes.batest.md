@@ -423,6 +423,8 @@ error[E0306]: Cannot pass const borrowed value to const shared parameter
    |
 16 |     h.put(wrapObj(p))
    |           ^^^^^^^^^^
+   |
+   = help: 'wrapObj' returns a const borrowed value, which cannot be stored; if it returns a new or shared value, write ': shared ...' as its return type
 ```
 
 ## Local class method capturing borrowed param must not escape into mut sink

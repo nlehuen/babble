@@ -378,4 +378,6 @@ error[E0306]: Cannot pass const borrowed value to const shared parameter
    |
 12 | def stash = fn (h: mut Holder, f: fn (x: int): int) -> (h.put(wrap(f)))
    |                                                               ^^^^^^^
+   |
+   = help: 'wrap' returns a const borrowed value, which cannot be stored; if it returns a new or shared value, write ': shared ...' as its return type
 ```

@@ -205,7 +205,7 @@ def renderTitle = fn (cfg: AppConfig?): string -> (
 
 - `lhs otherwise rhs` evaluates `lhs` once, short-circuits `rhs`, and narrows `lhs` to non-null after diverging fallbacks (`otherwise (return)` / `otherwise (throw ...)`).
 - `?.` and `otherwise` are compile errors on provably non-null receivers (`W0004` warns when `lhs` is statically `null`).
-- **Field-chain narrowing (`BIP077`, `BIP099`):** `if obj.a.b != null` or `obj.a.b otherwise (return)` narrows `def` field chains unconditionally (until a `var` root is reassigned), and also narrows Babble `var` fields in two sound tiers: unconditionally through `const shared`/`const unique`/deeply-immutable receivers (Tier 1), and flow-sensitively through `const borrowed`/`mut` receivers until a field write to that field name, potentially-mutating call, loop, or nested closure (Tier 2). Interface getters and Java fields are not narrowed.
+- **Field-chain narrowing (`BIP077`, `BIP099`, `BIP100`):** `if obj.a.b != null` or `obj.a.b otherwise (return)` narrows `def` field chains unconditionally (until a `var` root is reassigned), and also narrows Babble `var` fields in two sound tiers: unconditionally through `const shared`/`const unique`/deeply-immutable receivers (Tier 1), and flow-sensitively through `const borrowed`/`mut` receivers until a field write to that field name, potentially-mutating call, loop, or nested closure (Tier 2). Pure calls on `string`, core collections, and `Map.Entry` with scalar or `string` arguments (`ent.getKey()`, `s.trim()`, `m.get(k)`) keep it (`BIP100`). Interface getters and Java fields are not narrowed.
 - Use postfix `e!` only when an invariant guarantees non-null (throws `E0602` on `null`).
 
 ### 2.5 Self Tail Calls & `forever (...)` (`BIP024`, `BIP048`)
