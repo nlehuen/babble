@@ -48,6 +48,11 @@ public final class WasmCollectionOpsGen {
     public final int fnSetAddAll;
     public final int fnSetIter;
 
+    /** Refreshes a map view's {@code arr} and {@code size}; call before reading either. */
+    public final int fnSetSync;
+
+    public final int fnSetSize;
+
     // Entry
     public final int fnEntryNew;
     public final int fnEntrySetValue;
@@ -412,7 +417,10 @@ public final class WasmCollectionOpsGen {
         // Emit bodies
         WasmListOpsGen listOps = new WasmListOpsGen(this, ts, rt, ranges);
         WasmHashIndexGen hashIndex = new WasmHashIndexGen(mod, ts, rt);
-        WasmMapSetOpsGen mapSetOps = new WasmMapSetOpsGen(this, ts, rt, listOps, hashIndex);
+        WasmMapViewGen views = new WasmMapViewGen(this, mod, ts, rt, hashIndex);
+        this.fnSetSync = views.fnSync;
+        this.fnSetSize = views.fnSize;
+        WasmMapSetOpsGen mapSetOps = new WasmMapSetOpsGen(this, ts, rt, listOps, hashIndex, views);
         listOps.emitListOps(
                 dListNew,
                 dListAdd,
@@ -453,13 +461,12 @@ public final class WasmCollectionOpsGen {
                 dMapHasV,
                 dMapRem,
                 dMapClear,
-                dMapKeys,
                 dMapVals,
-                dMapEntries,
                 dMapFirstK,
                 dMapLastK,
                 dMapPutAll);
         mapSetOps.emitIterOps(dIterHas, dIterNext);
+        views.emit(dMapKeys, dMapEntries);
         hashIndex.emit();
         emitColEq(dColEq, hashIndex);
         emitColHash(dColHash);
@@ -547,11 +554,11 @@ public final class WasmCollectionOpsGen {
                 .if_()
                 .localGet(0)
                 .refCast(ts.setType)
-                .structGet(ts.setType, 1)
+                .call(fnSetSize)
                 .localTee(sz)
                 .localGet(1)
                 .refCast(ts.setType)
-                .structGet(ts.setType, 1)
+                .call(fnSetSize)
                 .op(WasmInstr.SimpleOp.I32_NE)
                 .if_()
                 .i32Const(0)
@@ -559,6 +566,7 @@ public final class WasmCollectionOpsGen {
                 .end()
                 .localGet(0)
                 .refCast(ts.setType)
+                .call(fnSetSync)
                 .structGet(ts.setType, 0)
                 .localSet(aArr)
                 .i32Const(0)
@@ -776,6 +784,7 @@ public final class WasmCollectionOpsGen {
                 .localSet(h)
                 .localGet(0)
                 .refCast(ts.setType)
+                .call(fnSetSync)
                 .structGet(ts.setType, 0)
                 .localSet(arr)
                 .localGet(0)
@@ -996,7 +1005,8 @@ public final class WasmCollectionOpsGen {
         emitResolveListBacking(c, 0, curL, parL, srcArr, srcOff);
         emitSeqFmt2Pass(c, srcArr, srcOff, sz, out, i, parts, total, dst, plen, buf, pchars, pstr);
         c.else_().localGet(0).refTest(ts.setType).if_();
-        c.localGet(0).refCast(ts.setType).structGet(ts.setType, 0).localSet(srcArr);
+        c.localGet(0).refCast(ts.setType).call(fnSetSync);
+        c.structGet(ts.setType, 0).localSet(srcArr);
         c.localGet(0).refCast(ts.setType).structGet(ts.setType, 1).localSet(sz);
         c.i32Const(0).localSet(srcOff);
         emitSeqFmt2Pass(c, srcArr, srcOff, sz, out, i, parts, total, dst, plen, buf, pchars, pstr);

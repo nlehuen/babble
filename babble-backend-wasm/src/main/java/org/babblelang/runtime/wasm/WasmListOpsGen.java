@@ -757,6 +757,7 @@ final class WasmListOpsGen {
                 .if_()
                 .localGet(1)
                 .refCast(ts.setType)
+                .call(col.fnSetSync)
                 .structGet(ts.setType, 0)
                 .localSet(srcArr)
                 .localGet(1)

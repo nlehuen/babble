@@ -333,7 +333,7 @@ for _ in m.entrySet() do (n += 1)
 assert(n == 1)
 ```
 
-## An entry changed before the first `entrySet()` lookup is found
+## A value changed after `entrySet()` is found
 
 ```babble
 def m: mut shared map of (int, mut shared list of int) = map()
@@ -346,7 +346,7 @@ for e in m.entrySet() do (if es.contains(e) then (hits += 1))
 assert(hits == 20)
 ```
 
-## Entry sets of 8 or more entries look up and remove through the index
+## Entry sets of 8 or more entries look up and remove by key
 
 ```babble
 def es = intMap(20).entrySet()
@@ -354,6 +354,94 @@ var gone = 0
 for i in 0..<10 do (if es.remove(entry(i * 2, i * 20)) then (gone += 1))
 assert(gone == 10 and es.size() == 10)
 assert(es.contains(entry(5, 50)) and not es.contains(entry(4, 40)))
+```
+
+## `entrySet()` is a live view: map changes show in it
+
+```babble
+# skip babblebabble: map views are copies, not live views
+def m = map of (string, int) ()
+def es = m.entrySet()
+assert(es.isEmpty() and es.size() == 0 and es.toString() == "[]")
+m.put("a", 1); m.put("b", 2)
+assert(es.size() == 2 and es.contains(entry("b", 2)) and es.toString() == "[a=1, b=2]")
+m.put("b", 3)
+assert(es.contains(entry("b", 3)) and not es.contains(entry("b", 2)) and es.toString() == "[a=1, b=3]")
+```
+
+## An `entrySet()` taken early compares, hashes and iterates current entries
+
+```babble
+# skip babblebabble: map views are copies, not live views
+def m = map of (string, int) ()
+def es = m.entrySet()
+m.put("a", 1); m.put("b", 3); m.remove("a")
+assert(es.size() == 1 and es == set(entry("b", 3)) and es.hashCode() == m.hashCode())
+var seen = ""
+for e in es do (seen += e.getKey() + e.getValue())
+assert(seen == "b3")
+m.clear()
+assert(es.isEmpty() and not es.contains(entry("b", 3)))
+```
+
+## Removing from or clearing `entrySet()` changes the map
+
+```babble
+# skip babblebabble: map views are copies, not live views
+def m = intMap(20)
+def es = m.entrySet()
+assert(es.remove(entry(3, 30)) and not m.containsKey(3) and m.size() == 19 and es.size() == 19)
+assert(not es.remove(entry(3, 30)) and not es.remove(entry(4, 0)) and m.get(4) == 40)
+es.clear()
+assert(m.isEmpty() and es.isEmpty() and m.toString() == "{}")
+m.put(1, 10)
+assert(es.size() == 1 and es.contains(entry(1, 10)))
+```
+
+## The `entrySet()` of a sorted map is live too
+
+```babble
+# skip babblebabble: map views are copies, not live views
+def m = sortedmap of (int, string) ()
+def es = m.entrySet()
+m.put(2, "b"); m.put(1, "a"); m.put(3, "c")
+assert(es.toString() == "[1=a, 2=b, 3=c]" and es.contains(entry(2, "b")) and not es.contains(entry(2, "x")))
+assert(es.remove(entry(2, "b")) and m.toString() == "{1=a, 3=c}")
+es.clear()
+assert(m.isEmpty())
+```
+
+## An entry taken from `entrySet()` is found after its value changes
+
+```babble
+def m = intMap(10)
+def es = m.entrySet()
+var hits = 0
+for e in es do (if e.getKey() == 4 then (m.put(4, 0); if es.contains(e) then (hits += 1)))
+assert(hits == 1 and es.contains(entry(4, 0)) and not es.contains(entry(4, 40)))
+```
+
+## `keySet()` does not support `add`
+
+```babble
+# skip babblebabble: map views are copies, not live views
+def m = intMap(2)
+def refused = try (m.keySet().add(9); false) catch _ (true)
+assert(refused and m.size() == 2)
+```
+
+## `keySet()` is a live view
+
+```babble
+# skip babblebabble: map views are copies, not live views
+def m = sortedmap of (int, int) ()
+def ks = m.keySet()
+m.put(2, 20); m.put(1, 10)
+assert(list of int (from: ks) == list(1, 2) and (array of int (from: ks)).size() == 2)
+assert(ks.size() == 2 and ks.contains(1) and ks.toString() == "[1, 2]" and ks == set(1, 2))
+assert(ks.remove(1) and not ks.remove(7) and m.toString() == "{2=20}")
+ks.clear()
+assert(m.isEmpty() and ks.isEmpty())
 ```
 
 ## Sorted collections binary search and nested subList.clear (`BIP073-D3`)

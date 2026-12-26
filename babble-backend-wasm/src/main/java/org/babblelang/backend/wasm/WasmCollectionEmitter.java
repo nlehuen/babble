@@ -542,12 +542,12 @@ public final class WasmCollectionEmitter {
         c.refCast(ts.setType);
         switch (name) {
             case "size" -> {
-                c.structGet(ts.setType, 1);
+                c.call(cols.fnSetSize);
                 ctx.stackKind = PrimitiveKind.INT;
                 return true;
             }
             case "isEmpty" -> {
-                c.structGet(ts.setType, 1).op(WasmInstr.SimpleOp.I32_EQZ);
+                c.call(cols.fnSetSize).op(WasmInstr.SimpleOp.I32_EQZ);
                 ctx.stackKind = PrimitiveKind.BOOL;
                 return true;
             }
@@ -618,7 +618,7 @@ public final class WasmCollectionEmitter {
                         .else_()
                         .localGet(col)
                         .refCast(ts.setType)
-                        .structGet(ts.setType, 1)
+                        .call(cols.fnSetSize)
                         .end();
                 ctx.stackKind = PrimitiveKind.INT;
                 return true;
@@ -634,7 +634,7 @@ public final class WasmCollectionEmitter {
                         .else_()
                         .localGet(col)
                         .refCast(ts.setType)
-                        .structGet(ts.setType, 1)
+                        .call(cols.fnSetSize)
                         .op(WasmInstr.SimpleOp.I32_EQZ)
                         .end();
                 ctx.stackKind = PrimitiveKind.BOOL;

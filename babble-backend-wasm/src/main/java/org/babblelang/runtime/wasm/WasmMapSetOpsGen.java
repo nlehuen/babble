@@ -16,18 +16,21 @@ final class WasmMapSetOpsGen {
     private final WasmRuntimeGen rt;
     private final WasmListOpsGen listOps;
     private final WasmHashIndexGen hashIndex;
+    private final WasmMapViewGen views;
 
     WasmMapSetOpsGen(
             WasmCollectionOpsGen col,
             WasmTypeSystem ts,
             WasmRuntimeGen rt,
             WasmListOpsGen listOps,
-            WasmHashIndexGen hashIndex) {
+            WasmHashIndexGen hashIndex,
+            WasmMapViewGen views) {
         this.col = col;
         this.ts = ts;
         this.rt = rt;
         this.listOps = listOps;
         this.hashIndex = hashIndex;
+        this.views = views;
     }
 
     // ---------------------------------------------------------------- Set / SortedSet
@@ -66,17 +69,26 @@ final class WasmMapSetOpsGen {
                     .localGet(cap)
                     .arrayNewDefault(ts.i32ArrType)
                     .end()
+                    .i32Const(0)
                     .structNew(ts.setType);
         }
 
         // set_contains(s, v)
-        dContains
-                .code()
-                .localGet(0)
-                .localGet(1)
-                .call(hashIndex.fnSetLookup)
-                .i32Const(0)
-                .op(WasmInstr.SimpleOp.I32_GE_S);
+        {
+            WasmCodeBuilder c = dContains.code();
+            views.emitIsView(c);
+            c.if_(WasmValType.I32)
+                    .localGet(0)
+                    .localGet(1)
+                    .call(views.fnLookup)
+                    .else_()
+                    .localGet(0)
+                    .localGet(1)
+                    .call(hashIndex.fnSetLookup)
+                    .end()
+                    .i32Const(0)
+                    .op(WasmInstr.SimpleOp.I32_GE_S);
+        }
 
         // set_add(s, v, line) -> 1 if added, 0 if already present
         {
@@ -94,8 +106,9 @@ final class WasmMapSetOpsGen {
             int hashes = dAdd.addLocal("hashes", WasmValType.refNull(ts.i32ArrType), 3);
             int grownH = dAdd.addLocal("grownH", WasmValType.refNull(ts.i32ArrType), 3);
 
-            // Map.keySet() views do not support add()
-            c.localGet(0).structGet(ts.setType, 3).refIsNull().op(WasmInstr.SimpleOp.I32_EQZ).if_();
+            // Map.keySet() and Map.entrySet() views do not support add()
+            views.emitIsView(c);
+            c.if_();
             rt.emitStringLit(c, "UnsupportedOperationException");
             c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
 
@@ -229,6 +242,10 @@ final class WasmMapSetOpsGen {
             int sz = dRem.addLocal("sz", WasmValType.I32, 2);
             int k = dRem.addLocal("k", WasmValType.I32, 2);
             int remH = dRem.addLocal("remH", WasmValType.I32, 2);
+            views.emitIsView(c);
+            c.if_();
+            views.emitRemove(c, k);
+            c.end();
             c.localGet(0)
                     .localGet(1)
                     .call(hashIndex.fnSetLookup)
@@ -286,24 +303,16 @@ final class WasmMapSetOpsGen {
                     .localGet(sz)
                     .call(hashIndex.fnRemoved)
                     .structSet(ts.setType, WasmHashIndexGen.SET_INDEX);
-            c.localGet(0)
-                    .structGet(ts.setType, 3)
-                    .refIsNull()
-                    .op(WasmInstr.SimpleOp.I32_EQZ)
-                    .if_()
-                    .localGet(0)
-                    .structGet(ts.setType, 3)
-                    .refAsNonNull()
-                    .localGet(1)
-                    .call(col.fnMapRemove)
-                    .drop()
-                    .end();
             c.i32Const(1);
         }
 
         {
             WasmCodeBuilder c = dClear.code();
             int sz = dClear.addLocal("sz", WasmValType.I32, 1);
+            views.emitIsView(c);
+            c.if_();
+            views.emitMap(c);
+            c.call(col.fnMapClear).return_().end();
             c.localGet(0)
                     .structGet(ts.setType, 1)
                     .localTee(sz)
@@ -322,23 +331,14 @@ final class WasmMapSetOpsGen {
                     .structSet(ts.setType, 1)
                     .localGet(0)
                     .refNull(ts.i32ArrType)
-                    .structSet(ts.setType, 4)
-                    .localGet(0)
-                    .structGet(ts.setType, 3)
-                    .refIsNull()
-                    .op(WasmInstr.SimpleOp.I32_EQZ)
-                    .if_()
-                    .localGet(0)
-                    .structGet(ts.setType, 3)
-                    .refAsNonNull()
-                    .call(col.fnMapClear)
-                    .end();
+                    .structSet(ts.setType, 4);
         }
 
         // set_first(s, line)
         {
             WasmCodeBuilder c = dFirst.code();
-            c.localGet(0).structGet(ts.setType, 1).op(WasmInstr.SimpleOp.I32_EQZ).if_();
+            c.localGet(0).call(views.fnSync).structGet(ts.setType, 1);
+            c.op(WasmInstr.SimpleOp.I32_EQZ).if_();
             rt.emitStringLit(c, "Empty set");
             c.localGet(1).call(rt.fnThrowMsg).unreachable().end();
             c.localGet(0).structGet(ts.setType, 0).i32Const(0).arrayGet(ts.anyArrType);
@@ -346,7 +346,8 @@ final class WasmMapSetOpsGen {
         // set_last(s, line)
         {
             WasmCodeBuilder c = dLast.code();
-            c.localGet(0).structGet(ts.setType, 1).op(WasmInstr.SimpleOp.I32_EQZ).if_();
+            c.localGet(0).call(views.fnSync).structGet(ts.setType, 1);
+            c.op(WasmInstr.SimpleOp.I32_EQZ).if_();
             rt.emitStringLit(c, "Empty set");
             c.localGet(1).call(rt.fnThrowMsg).unreachable().end();
             c.localGet(0)
@@ -362,6 +363,7 @@ final class WasmMapSetOpsGen {
 
         dIter.code()
                 .localGet(0)
+                .call(views.fnSync)
                 .structGet(ts.setType, 0)
                 .localGet(0)
                 .structGet(ts.setType, 1)
@@ -375,6 +377,7 @@ final class WasmMapSetOpsGen {
         d.code().localGet(0).localGet(1).refNull(ts.mapType).structNew(ts.entryType);
     }
 
+    /** {@code entry_setValue(e, v, line)}: also updates the map while it still holds the key. */
     void emitEntrySetValue(WasmModule.FuncDef d) {
         WasmCodeBuilder c = d.code();
         int prev = d.addLocal("prev", ts.anyRef(), 3);
@@ -390,10 +393,18 @@ final class WasmMapSetOpsGen {
                 .refAsNonNull()
                 .localGet(0)
                 .structGet(ts.entryType, 0)
+                .call(col.fnMapContainsKey)
+                .if_()
+                .localGet(0)
+                .structGet(ts.entryType, 2)
+                .refAsNonNull()
+                .localGet(0)
+                .structGet(ts.entryType, 0)
                 .localGet(1)
                 .localGet(2)
                 .call(col.fnMapPut)
                 .drop()
+                .end()
                 .end();
         c.localGet(prev);
     }
@@ -408,9 +419,7 @@ final class WasmMapSetOpsGen {
             WasmModule.FuncDef dHasV,
             WasmModule.FuncDef dRem,
             WasmModule.FuncDef dClear,
-            WasmModule.FuncDef dKeys,
             WasmModule.FuncDef dVals,
-            WasmModule.FuncDef dEntries,
             WasmModule.FuncDef dFirstK,
             WasmModule.FuncDef dLastK,
             WasmModule.FuncDef dPutAll) {
@@ -752,59 +761,6 @@ final class WasmMapSetOpsGen {
                     .structSet(ts.mapType, 4);
         }
 
-        // map_keySet(m): a snapshot of the keys (and their stored hashes) whose removals write
-        // through to the map
-        {
-            WasmCodeBuilder c = dKeys.code();
-            int sz = dKeys.addLocal("sz", WasmValType.I32, 1);
-            int cap = dKeys.addLocal("cap", WasmValType.I32, 1);
-            int arr = dKeys.addLocal("arr", WasmValType.refNull(ts.anyArrType), 1);
-            int hashes = dKeys.addLocal("hashes", WasmValType.refNull(ts.i32ArrType), 1);
-            c.localGet(0).structGet(ts.mapType, 2).localTee(sz).localSet(cap);
-            c.localGet(cap)
-                    .i32Const(4)
-                    .op(WasmInstr.SimpleOp.I32_LT_S)
-                    .if_()
-                    .i32Const(4)
-                    .localSet(cap)
-                    .end();
-            c.localGet(cap)
-                    .arrayNewDefault(ts.anyArrType)
-                    .localTee(arr)
-                    .i32Const(0)
-                    .localGet(0)
-                    .structGet(ts.mapType, 0)
-                    .refAsNonNull()
-                    .i32Const(0)
-                    .localGet(sz)
-                    .arrayCopy(ts.anyArrType, ts.anyArrType);
-            c.localGet(0)
-                    .structGet(ts.mapType, WasmHashIndexGen.MAP_HASHES)
-                    .refIsNull()
-                    .op(WasmInstr.SimpleOp.I32_EQZ)
-                    .if_()
-                    .localGet(cap)
-                    .arrayNewDefault(ts.i32ArrType)
-                    .localTee(hashes)
-                    .i32Const(0)
-                    .localGet(0)
-                    .structGet(ts.mapType, WasmHashIndexGen.MAP_HASHES)
-                    .refAsNonNull()
-                    .i32Const(0)
-                    .localGet(sz)
-                    .arrayCopy(ts.i32ArrType, ts.i32ArrType)
-                    .end();
-            c.localGet(arr)
-                    .refAsNonNull()
-                    .localGet(sz)
-                    .localGet(0)
-                    .structGet(ts.mapType, 3)
-                    .localGet(0)
-                    .refNull(ts.i32ArrType)
-                    .localGet(hashes)
-                    .structNew(ts.setType);
-        }
-
         // map_values(m) — single allocation + bulk array.copy (BIP073-D3)
         {
             WasmCodeBuilder c = dVals.code();
@@ -838,66 +794,6 @@ final class WasmMapSetOpsGen {
                     .refNull(ts.listType)
                     .i32Const(0)
                     .structNew(ts.listType);
-        }
-        // map_entrySet(m) — direct pre-sized population without O(n) re-dedup (BIP073-D3);
-        // hashes stay null until the first lookup, so iteration never hashes a value
-        {
-            WasmCodeBuilder c = dEntries.code();
-            int i = dEntries.addLocal("i", WasmValType.I32, 1);
-            int sz = dEntries.addLocal("sz", WasmValType.I32, 1);
-            int cap = dEntries.addLocal("cap", WasmValType.I32, 1);
-            int ks = dEntries.addLocal("ks", WasmValType.ref(ts.anyArrType), 1);
-            int vs = dEntries.addLocal("vs", WasmValType.ref(ts.anyArrType), 1);
-            int arr = dEntries.addLocal("arr", WasmValType.ref(ts.anyArrType), 1);
-            int ek = dEntries.addLocal("ek", ts.anyRef(), 1);
-            int ev = dEntries.addLocal("ev", ts.anyRef(), 1);
-            c.localGet(0).structGet(ts.mapType, 0).localSet(ks);
-            c.localGet(0).structGet(ts.mapType, 1).localSet(vs);
-            c.localGet(0).structGet(ts.mapType, 2).localSet(sz);
-            c.i32Const(4)
-                    .localGet(sz)
-                    .localGet(sz)
-                    .i32Const(4)
-                    .op(WasmInstr.SimpleOp.I32_LT_S)
-                    .select()
-                    .localTee(cap)
-                    .arrayNewDefault(ts.anyArrType)
-                    .localSet(arr);
-            c.i32Const(0).localSet(i);
-            c.loop()
-                    .localGet(i)
-                    .localGet(sz)
-                    .op(WasmInstr.SimpleOp.I32_LT_S)
-                    .if_()
-                    .localGet(ks)
-                    .localGet(i)
-                    .arrayGet(ts.anyArrType)
-                    .localSet(ek)
-                    .localGet(vs)
-                    .localGet(i)
-                    .arrayGet(ts.anyArrType)
-                    .localSet(ev)
-                    .localGet(arr)
-                    .localGet(i)
-                    .localGet(ek)
-                    .localGet(ev)
-                    .localGet(0)
-                    .structNew(ts.entryType)
-                    .arraySet(ts.anyArrType)
-                    .localGet(i)
-                    .i32Const(1)
-                    .op(WasmInstr.SimpleOp.I32_ADD)
-                    .localSet(i)
-                    .br(1)
-                    .end()
-                    .end();
-            c.localGet(arr)
-                    .localGet(sz)
-                    .i32Const(0)
-                    .refNull(ts.mapType)
-                    .refNull(ts.i32ArrType)
-                    .refNull(ts.i32ArrType)
-                    .structNew(ts.setType);
         }
         // map_firstKey / lastKey
         {
