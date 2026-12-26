@@ -120,11 +120,12 @@ export def spanToRange = fn (idx: LineIndex, sp: tok.Span, utf8: bool = false): 
     LspRange(LspPos(sl, sc), LspPos(el, ec))
 )
 
+# `endCol` is the column of the last character, as in the compiler's spans.
 export def oneBasedToRange = fn (startLine: int, startCol: int, endLine: int, endCol: int): LspRange -> (
     def sl = if startLine > 0 then (startLine - 1) else (0)
     def sc = if startCol > 0 then (startCol - 1) else (0)
     def el = if endLine > 0 then (endLine - 1) else (sl)
-    def ec = if endCol > 0 then (endCol - 1) else (sc + 1)
+    def ec = if endCol > 0 then (endCol) else (sc + 1)
     LspRange(LspPos(sl, sc), LspPos(el, if el == sl and ec <= sc then (sc + 1) else (ec)))
 )
 

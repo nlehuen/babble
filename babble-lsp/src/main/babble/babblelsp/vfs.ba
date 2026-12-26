@@ -30,23 +30,15 @@ export def asciiUpper = fn (s: string): string -> (
 )
 
 export def uriToPath = fn (uri: string): string -> (
-    if uri.startsWith("file:///") then (
-        def rest = uri.substring(7, uri.length())
-        # Windows drive letter: /C:/... -> C:/...
-        if rest.length() >= 3 and rest.charAt(0) == '/' and rest.charAt(2) == ':' then (
-            return decodeUriPercent(rest.substring(1, rest.length()))
-        )
-        return decodeUriPercent(rest)
-    )
-    if uri.startsWith("file://") then (
-        return decodeUriPercent(uri.substring(7, uri.length()))
-    )
-    uri
+    if not uri.startsWith("file://") then (return uri)
+    def path = decodeUriPercent(uri.substring(7, uri.length()))
+    # Windows drive letter: /C:/... -> C:/...
+    if path.length() >= 3 and path.charAt(0) == '/' and path.charAt(2) == ':' then (path.substring(1, path.length())) else (path)
 )
 
 export def pathToUri = fn (path: string): string -> (
-    if path.startsWith("file://") or path.startsWith("babble-std://") or path.startsWith("untitled:") then (
-        return path
+    if path.startsWith("file://") or path.startsWith(STD_SCHEME) or path.startsWith("untitled:") then (
+        return canonicalUri(path)
     )
     def norm = path.replace("\\", "/")
     if norm.startsWith("/") then (
@@ -56,34 +48,93 @@ export def pathToUri = fn (path: string): string -> (
     )
 )
 
+# Editors escape the same path differently (`é` or `%C3%A9`): documents are known by one spelling only.
+export def canonicalUri = fn (uri: string): string -> (
+    if uri.startsWith("file:///") then (pathToUri(uriToPath(uri))) else (uri)
+)
+
 def hexValLocal = fn (c: char): int -> (
     if c >= '0' and c <= '9' then (int(c) - int('0')) else if c >= 'a' and c <= 'f' then (int(c) - int('a') + 10) else if c >= 'A' and c <= 'F' then (int(c) - int('A') + 10) else (-1)
 )
 
+# The escaped byte at `i`, or -1.
+def escapedByte = fn (s: string, i: int): int -> (
+    if i + 2 >= s.length() or s.charAt(i) != '%' then (return -1)
+    def h1 = hexValLocal(s.charAt(i + 1))
+    def h2 = hexValLocal(s.charAt(i + 2))
+    if h1 >= 0 and h2 >= 0 then ((h1 << 4) | h2) else (-1)
+)
+
+# Escapes stand for UTF-8 bytes. One that isn't part of a well-formed sequence is kept as it is.
 def decodeUriPercent = fn (s: string): string -> (
     if s.indexOf("%") < 0 then (return s)
     def sb = text.StringBuilder()
-    def n = s.length()
     var i = 0
-    while i < n do (
-        if s.charAt(i) == '%' and i + 2 < n then (
-            def h1 = hexValLocal(s.charAt(i + 1))
-            def h2 = hexValLocal(s.charAt(i + 2))
-            if h1 >= 0 and h2 >= 0 then (
-                sb.appendChar(char((h1 << 4) | h2))
-                i += 3
-                continue
-            )
+    while i < s.length() do (
+        def b = escapedByte(s, i)
+        def extra = if b < 0 then (-1) else if b < 0x80 then (0) else if b >= 0xC2 and b < 0xE0 then (1) else if b >= 0xE0 and b < 0xF0 then (2) else if b >= 0xF0 and b < 0xF5 then (3) else (-1)
+        var cp = if extra == 1 then (b & 0x1F) else if extra == 2 then (b & 0x0F) else if extra == 3 then (b & 0x07) else (b)
+        var isValid = extra >= 0
+        for k in 1..extra do (
+            def c = escapedByte(s, i + 3 * k)
+            if c >= 0x80 and c < 0xC0 then (cp = (cp << 6) | (c & 0x3F)) else (isValid = false)
         )
-        sb.appendChar(s.charAt(i))
-        i += 1
+        if not isValid then (
+            sb.appendChar(s.charAt(i))
+            i += 1
+            continue
+        )
+        if cp < 0x10000 then (
+            sb.appendChar(char(cp))
+        ) else (
+            sb.appendChar(char(0xD800 + ((cp - 0x10000) >> 10)))
+            sb.appendChar(char(0xDC00 + ((cp - 0x10000) & 0x3FF)))
+        )
+        i += 3 * (extra + 1)
     )
     sb.toString()
 )
 
+def appendEscaped = fn (sb: mut text.StringBuilder, b: int): void -> (
+    def digits = "0123456789ABCDEF"
+    sb.appendChar('%')
+    sb.appendChar(digits.charAt((b >> 4) & 15))
+    sb.appendChar(digits.charAt(b & 15))
+    null
+)
+
 def encodeUriPath = fn (s: string): string -> (
-    if s.indexOf(" ") < 0 then (return s)
-    s.replace(" ", "%20")
+    def sb = text.StringBuilder()
+    var i = 0
+    while i < s.length() do (
+        def c = s.charAt(i)
+        var cp = int(c)
+        i += 1
+        if text.isAsciiAlnum(c) or c == '/' or c == '-' or c == '.' or c == '_' or c == '~' or c == ':' then (
+            sb.appendChar(c)
+            continue
+        )
+        if cp >= 0xD800 and cp < 0xDC00 and i < s.length() then (
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (int(s.charAt(i)) - 0xDC00)
+            i += 1
+        )
+        if cp < 0x80 then (
+            appendEscaped(sb, cp)
+        ) else if cp < 0x800 then (
+            appendEscaped(sb, 0xC0 | (cp >> 6))
+            appendEscaped(sb, 0x80 | (cp & 0x3F))
+        ) else if cp < 0x10000 then (
+            appendEscaped(sb, 0xE0 | (cp >> 12))
+            appendEscaped(sb, 0x80 | ((cp >> 6) & 0x3F))
+            appendEscaped(sb, 0x80 | (cp & 0x3F))
+        ) else (
+            appendEscaped(sb, 0xF0 | (cp >> 18))
+            appendEscaped(sb, 0x80 | ((cp >> 12) & 0x3F))
+            appendEscaped(sb, 0x80 | ((cp >> 6) & 0x3F))
+            appendEscaped(sb, 0x80 | (cp & 0x3F))
+        )
+    )
+    sb.toString()
 )
 
 export def normalizePath = fn (raw: string): string -> (
@@ -126,6 +177,34 @@ export def joinPath = fn (dir: string, rel: string): string -> (
     if rel.startsWith("/") then (return normalizePath(rel))
     if dir.length() == 0 then (return normalizePath(rel))
     normalizePath(dir + "/" + rel)
+)
+
+# How many leading directories two paths share.
+def sharedDepth = fn (a: string, b: string): int -> (
+    def pa = a.split("/")
+    def pb = b.split("/")
+    var n = 0
+    while n < pa.size() and n < pb.size() and pa.get(n) == pb.get(n) do (n += 1)
+    n
+)
+
+# `roots` with those closest to the importing file first: projects of one repository can hold modules of the same name,
+# and a file means the one of its own project.
+export def nearestRoots = fn (roots: list of string, importerPath: string): list of string -> (
+    def out = list of string ()
+    def depths = list of int ()
+    for r in roots do (
+        def d = sharedDepth(r, importerPath)
+        var at = out.size()
+        while at > 0 and depths.get(at - 1) < d do (at -= 1)
+        out.add(at, r)
+        depths.add(at, d)
+    )
+    freeze(out)
+)
+
+export def isUnder = fn (dir: string, path: string): bool -> (
+    path == dir or path.startsWith(if dir.endsWith("/") then (dir) else (dir + "/"))
 )
 
 export def OverlayVfs = class (
@@ -249,7 +328,8 @@ export def OverlayVfs = class (
             )
         )
         for sr in this.searchRoots do (
-            if sr.length() > 0 and sr != this.workspaceRoot then (
+            def isListed = this.workspaceRoot.length() > 0 and isUnder(this.workspaceRoot, sr)
+            if sr.length() > 0 and not isListed then (
                 for p in this.host.listBabbleFiles(sr) do (
                     def u = pathToUri(p)
                     if not seen.contains(u) then (seen.add(u); out.add(u))
@@ -291,7 +371,7 @@ export def OverlayVfs = class (
         )
         # Non-relative fallback: searchRoots and workspaceRoot
         if not spec.startsWith("./") and not spec.startsWith("../") and not spec.startsWith("/") then (
-            for r in this.searchRoots do (
+            for r in nearestRoots(this.searchRoots, impPath) do (
                 def cand = joinPath(r, spec)
                 def u = pathToUri(cand)
                 if this.readUri(u) != null then (return u)

@@ -38,7 +38,8 @@ def VfsModuleResolver = record (
             def dir = vfsMod.dirName(vfsMod.uriToPath(fromPath))
             if dir.length() > 0 then (cands.add(vfsMod.joinPath(dir, relSpec)))
         )
-        for sr in this.searchRoots do (cands.add(vfsMod.joinPath(sr, relSpec)))
+        def importer = if fromPath != null then (vfsMod.uriToPath(fromPath)) else ("")
+        for sr in vfsMod.nearestRoots(this.searchRoots, importer) do (cands.add(vfsMod.joinPath(sr, relSpec)))
         if this.workspaceRoot.length() > 0 then (cands.add(vfsMod.joinPath(this.workspaceRoot, relSpec)))
         for p in cands do (
             def u = vfsMod.pathToUri(p)
@@ -76,7 +77,9 @@ export def DocState = record (
     exportFingerprint: string,
     deps: list of string,
     oracleDiags: list of orc.OracleDiagnostic,
-    oracleVersion: int
+    oracleVersion: int,
+    # Changes whenever anything here does, including what an imported module contributed.
+    revision: int
 )
 
 def appendMembers = fn volatile (sb: mut text.StringBuilder, members: map of (string, types.MemberSig)): void -> (
@@ -149,8 +152,11 @@ export def Workspace = class (
     # Modules with an import that names no file, which a new file may satisfy.
     private def unresolved: mut set of string = set()
     var utf8Positions: bool = false
+    # Whether the client lets the server ask for the changes of files on disk.
+    var canWatchFiles: bool = false
     var earlyCutoffHits: int = 0
     var invalidationCount: int = 0
+    private var lastRevision: int = 0
     def pendingAffectedUris: mut list of string = list()
 
     def recordAffected = fn mut (uris: list of string): void -> (
@@ -204,6 +210,7 @@ export def Workspace = class (
         def fingerprint = fingerprintOf(uri, modIdx, typeRes)
         this.registerDeps(uri, if prev != null then (prev.deps) else (list of string ()), frozenDeps)
         this.stale.remove(uri)
+        this.lastRevision += 1
         this.docs.put(uri, DocState(
             uri,
             this.vfs.versionOf(uri),
@@ -215,7 +222,8 @@ export def Workspace = class (
             fingerprint,
             frozenDeps,
             list(),
-            -1
+            -1,
+            this.lastRevision
         ))
         prev == null or prev.exportFingerprint != fingerprint
     )
@@ -326,6 +334,17 @@ export def Workspace = class (
         out
     )
 
+    # Where modules are looked up changed: checks everything again, and returns the open documents.
+    def rootsChanged = fn mut io (): list of string -> (
+        def open = list of string ()
+        for uri in this.docs.keySet() do (this.stale.add(uri))
+        for uri in this.vfs.openDocs.keySet() do (open.add(uri))
+        for uri in open do (this.getDoc(uri))
+        def out = freeze(open)
+        this.recordAffected(out)
+        out
+    )
+
     # Handles a change of a file on disk, or of an open document that was closed. The buffer of a document that is
     # still open takes precedence over its file.
     def handleWatchedFileChange = fn mut io (uri: string, changeType: int): list of string -> (
@@ -359,6 +378,7 @@ export def Workspace = class (
             return false
         )
         def cur = st!
+        this.lastRevision += 1
         this.docs.put(uri, DocState(
             cur.uri,
             cur.version,
@@ -370,7 +390,8 @@ export def Workspace = class (
             cur.exportFingerprint,
             cur.deps,
             diags,
-            version
+            version,
+            this.lastRevision
         ))
         true
     )

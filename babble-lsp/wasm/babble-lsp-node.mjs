@@ -49,11 +49,38 @@ function walkBabbleFiles(rootDir) {
   return out;
 }
 
-function discoverWorkspaceSearchRoots(rootDir, depth = 0, out = new Set()) {
-  if (!rootDir || depth > 2) return Array.from(out);
+// Search roots of a workspace, with those of projects that no <module> names, such as standalone examples in a
+// monorepo. An import looks at the roots nearest to its file first.
+function discoverWorkspaceSearchRoots(rootDir) {
+  const out = new Set();
+  discoverDirectory(rootDir, 0, out);
+  const discoverNested = (dir, depth) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const ent of entries) {
+      if (!ent.isDirectory() || SKIP_DIRS.has(ent.name)) continue;
+      const child = path.join(dir, ent.name);
+      const isProject = ["pom.xml", "babble-test.json", "src/main/babble"].some((f) =>
+        fs.existsSync(path.join(child, f))
+      );
+      if (isProject && !out.has(child)) discoverDirectory(child, depth, out);
+      if (depth < 2) discoverNested(child, depth + 1);
+    }
+  };
+  discoverNested(path.resolve(rootDir), 1);
+  return Array.from(out);
+}
+
+function discoverDirectory(rootDir, depth, out) {
+  if (!rootDir || depth > 2) return;
   const absRoot = path.resolve(rootDir);
   if (!fs.existsSync(absRoot) || !fs.statSync(absRoot).isDirectory()) {
-    return Array.from(out);
+    return;
   }
   const addIfDir = (p) => {
     try {
@@ -113,7 +140,7 @@ function discoverWorkspaceSearchRoots(rootDir, depth = 0, out = new Set()) {
           if (modRel && !modRel.includes("${")) {
             const modDir = path.resolve(absRoot, modRel);
             if (modDir !== absRoot && fs.existsSync(modDir) && fs.statSync(modDir).isDirectory()) {
-              discoverWorkspaceSearchRoots(modDir, depth + 1, out);
+              discoverDirectory(modDir, depth + 1, out);
             }
           }
         }
@@ -122,7 +149,6 @@ function discoverWorkspaceSearchRoots(rootDir, depth = 0, out = new Set()) {
       // Best-effort static pom.xml inspection
     }
   }
-  return Array.from(out);
 }
 
 function resolveWasmDir(explicitDir) {
@@ -324,10 +350,43 @@ function handleOrReportError(rawJson, handler) {
 
 async function runLspStdio(runtime) {
   let buf = Buffer.alloc(0);
+  // Every complete message is read before the first is handled: a cancellation overtakes the requests that wait.
   const processBuffer = () => {
+    const messages = [];
+    const cancelled = new Set();
+    for (let body = nextMessage(); body !== null; body = nextMessage()) {
+      let parsed = null;
+      try {
+        parsed = JSON.parse(body);
+      } catch {
+        // The core answers with a parse error
+      }
+      if (parsed?.method === "$/cancelRequest") {
+        const id = parsed.params?.id;
+        if (messages.some((m) => m.parsed?.method && m.parsed.id === id)) cancelled.add(id);
+      } else {
+        messages.push({ body, parsed });
+      }
+    }
+    for (const { body, parsed } of messages) {
+      const id = parsed?.id;
+      const resp =
+        id !== undefined && parsed.method && cancelled.has(id)
+          ? JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32800, message: "Cancelled" } })
+          : handleOrReportError(body, runtime.handleLspMessage);
+      if (resp !== null) {
+        writeLspFrame(process.stdout, resp);
+      }
+      if (parsed?.method === "exit") {
+        process.exit(0);
+      }
+    }
+  };
+
+  const nextMessage = () => {
     while (true) {
       const headerEnd = buf.indexOf("\r\n\r\n");
-      if (headerEnd < 0) return;
+      if (headerEnd < 0) return null;
       const headerStr = buf.subarray(0, headerEnd).toString("ascii");
       let contentLen = -1;
       for (const line of headerStr.split("\r\n")) {
@@ -341,21 +400,10 @@ async function runLspStdio(runtime) {
         continue;
       }
       const totalNeeded = headerEnd + 4 + contentLen;
-      if (buf.length < totalNeeded) return;
+      if (buf.length < totalNeeded) return null;
       const bodyStr = buf.subarray(headerEnd + 4, totalNeeded).toString("utf8");
       buf = buf.subarray(totalNeeded);
-      const resp = handleOrReportError(bodyStr, runtime.handleLspMessage);
-      if (resp !== null) {
-        writeLspFrame(process.stdout, resp);
-      }
-      try {
-        const parsed = JSON.parse(bodyStr);
-        if (parsed && parsed.method === "exit") {
-          process.exit(0);
-        }
-      } catch {
-        // Ignore parse error on exit check
-      }
+      return bodyStr;
     }
   };
 

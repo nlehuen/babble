@@ -207,6 +207,10 @@ public final class BabbleLspHost implements AutoCloseable {
         return BabbleCoreOracle.uriToPathString(uri);
     }
 
+    static boolean isSameUri(String a, String b) {
+        return overlayKey(a).equals(overlayKey(b));
+    }
+
     @SuppressWarnings("unchecked")
     private void syncOpenDocSnapshot(String rawJson) {
         if (rawJson == null

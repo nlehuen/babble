@@ -41,7 +41,27 @@ def publishFor = fn volatile (ws: wsMod.Workspace, uris: list of string, notific
     null
 )
 
-def buildCapabilities = fn volatile (utf8: bool): shared j.JsonVal -> (
+# Asks the client to report changes of Babble files on disk.
+def watchFilesRequest = fn volatile (): string -> (
+    def watcher = map of (string, j.JsonVal) ()
+    watcher.put("globPattern", j.JsonStr("**/*.ba"))
+    def options = map of (string, j.JsonVal) ()
+    options.put("watchers", j.JsonArrFromList(list of j.JsonVal (j.JsonObjFromMap(watcher))))
+    def registration = map of (string, j.JsonVal) ()
+    registration.put("id", j.JsonStr("babble-watched-files"))
+    registration.put("method", j.JsonStr("workspace/didChangeWatchedFiles"))
+    registration.put("registerOptions", j.JsonObjFromMap(options))
+    def params = map of (string, j.JsonVal) ()
+    params.put("registrations", j.JsonArrFromList(list of j.JsonVal (j.JsonObjFromMap(registration))))
+    def msg = map of (string, j.JsonVal) ()
+    msg.put("jsonrpc", j.JsonStr("2.0"))
+    msg.put("id", j.JsonStr("babble-register-watchers"))
+    msg.put("method", j.JsonStr("client/registerCapability"))
+    msg.put("params", j.JsonObjFromMap(params))
+    j.stringify(j.JsonObjFromMap(msg))
+)
+
+def buildCapabilities = fn volatile (utf8: bool, hasPull: bool): shared j.JsonVal -> (
     def caps = map of (string, j.JsonVal) ()
     caps.put("positionEncoding", j.JsonStr(if utf8 then ("utf-8") else ("utf-16")))
 
@@ -106,17 +126,23 @@ def buildCapabilities = fn volatile (utf8: bool): shared j.JsonVal -> (
     sem.put("full", j.JsonBool(true))
     caps.put("semanticTokensProvider", j.JsonObj(freeze(sem)))
 
-    def diagProv = map of (string, j.JsonVal) ()
-    diagProv.put("interFileDependencies", j.JsonBool(true))
-    diagProv.put("workspaceDiagnostics", j.JsonBool(false))
-    caps.put("diagnosticProvider", j.JsonObj(freeze(diagProv)))
+    if hasPull then (
+        def diagProv = map of (string, j.JsonVal) ()
+        diagProv.put("interFileDependencies", j.JsonBool(true))
+        diagProv.put("workspaceDiagnostics", j.JsonBool(false))
+        caps.put("diagnosticProvider", j.JsonObj(freeze(diagProv)))
+    )
 
-    j.JsonObj(freeze(caps))
+    j.JsonObjFromMap(caps)
+)
+
+def getUri = fn (obj: shared j.JsonVal?): string? -> (
+    def raw = j.getStr(obj, "uri")
+    if raw == null then (null) else (vfsMod.canonicalUri(raw))
 )
 
 def extractTextDocUri = fn (params: shared j.JsonVal?): string? -> (
-    def td = j.getField(params, "textDocument")
-    j.getStr(td, "uri")
+    getUri(j.getField(params, "textDocument"))
 )
 
 def extractPosLine = fn (params: shared j.JsonVal?): int -> (
@@ -184,15 +210,24 @@ export def dispatchLsp = fn io (
                 )
             )
         )
+        def watching = j.getField(j.getField(caps, "workspace"), "didChangeWatchedFiles")
+        ws.canWatchFiles = j.asBool(j.getField(watching, "dynamicRegistration")) otherwise false
+        # A client that shows published diagnostics would show each of them twice if it could also ask for them.
+        def docCaps = j.getField(caps, "textDocument")
+        def hasPull = j.getField(docCaps, "diagnostic") != null and j.getField(docCaps, "publishDiagnostics") == null
         def info = map of (string, j.JsonVal) ()
         info.put("name", j.JsonStr("babble-lsp"))
         info.put("version", j.JsonStr("1.0.0"))
         def res = map of (string, j.JsonVal) ()
-        res.put("capabilities", buildCapabilities(useUtf8))
+        res.put("capabilities", buildCapabilities(useUtf8, hasPull))
         res.put("serverInfo", j.JsonObj(freeze(info)))
         return if idVal != null then (jsonRpcResponse(idVal!, j.JsonObj(freeze(res)))) else (null)
     )
-    if m == "initialized" or m == "$/cancelRequest" or m == "$/setTrace" or m == "exit" then (
+    if m == "initialized" then (
+        if ws.canWatchFiles then (notifications.add(watchFilesRequest()))
+        return null
+    )
+    if m == "$/cancelRequest" or m == "$/setTrace" or m == "exit" then (
         return null
     )
     if m == "shutdown" then (
@@ -202,7 +237,7 @@ export def dispatchLsp = fn io (
     # --- Document Sync ---
     if m == "textDocument/didOpen" then (
         def td = j.getField(params, "textDocument")
-        def uri = j.getStr(td, "uri")
+        def uri = getUri(td)
         def text = j.getStr(td, "text")
         def ver = j.getInt(td, "version") otherwise 0
         if uri != null and text != null then (
@@ -214,7 +249,7 @@ export def dispatchLsp = fn io (
     )
     if m == "textDocument/didChange" then (
         def td = j.getField(params, "textDocument")
-        def uri = j.getStr(td, "uri")
+        def uri = getUri(td)
         def ver = j.getInt(td, "version") otherwise 0
         def changes = j.getArr(params, "contentChanges")
         if uri != null and changes != null then (
@@ -275,13 +310,14 @@ export def dispatchLsp = fn io (
                 )
             )
         )
+        publishFor(ws, ws.rootsChanged(), notifications)
         return null
     )
     if m == "workspace/didChangeWatchedFiles" then (
         def changes = j.getArr(params, "changes")
         if changes != null then (
             for ch in changes! do (
-                def cu = j.getStr(ch, "uri")
+                def cu = getUri(ch)
                 def ct = j.getInt(ch, "type") otherwise 2
                 if cu != null then (
                     def affected = ws.handleWatchedFileChange(cu!, ct)
@@ -458,7 +494,7 @@ export def dispatchLsp = fn io (
         def prevId = j.getStr(params, "previousResultId")
         def report = map of (string, j.JsonVal) ()
         if doc != null then (
-            def resId = uri! + ":" + string(doc.version) + ":" + string(doc.oracleVersion)
+            def resId = uri + ":" + string(doc.revision)
             report.put("resultId", j.JsonStr(resId))
             if prevId != null and prevId == resId then (
                 report.put("kind", j.JsonStr("unchanged"))
@@ -474,7 +510,7 @@ export def dispatchLsp = fn io (
     )
 
     if m == "babble/readVirtualFile" then (
-        def vUri = j.getStr(params, "uri")
+        def vUri = getUri(params)
         def content = if vUri != null then (ws.vfs.readUri(vUri!)) else (null)
         def res = map of (string, j.JsonVal) ()
         res.put("content", if content != null then (j.JsonStr(content!)) else (j.JNULL))
