@@ -109,10 +109,14 @@ final class EqualityAndTestChecks {
                         + " for '"
                         + operator
                         + "')";
-        checker.diagSink.addDiagnostic(
+        Diagnostic.Builder b =
                 Diagnostic.error(DiagnosticCode.E0234, msg, span)
-                        .primaryLabel("'" + disp + "' is non-nullable")
-                        .build());
+                        .primaryLabel("'" + disp + "' is non-nullable");
+        String hint = DiagnosticHints.nullableGenericArgHint(nonNullType);
+        if (hint != null) {
+            b.help(hint);
+        }
+        checker.diagSink.addDiagnostic(b.build());
     }
 
     static void checkIsTest(TypeChecker checker, AstExpr.Is ctx, Type source, Type target) {

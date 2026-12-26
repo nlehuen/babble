@@ -144,7 +144,8 @@ final class MatchTyper {
 
     record PatternTyping(Type matchedType, Type subtractedType) {}
 
-    Type typeMatch(AstExpr.Match ctx, Type expected, TypeChecker.Role role) {
+    Type typeMatch(
+            AstExpr.Match ctx, Type expected, TypeChecker.Role role, boolean borrowExpected) {
         Type scrutineeType = checker.synth(ctx.scrutinee());
         TypeEnv.PathKey scrutineePath = checker.narrowing.narrowablePath(ctx.scrutinee());
         TypeEnv baseEnv = checker.walk.env;
@@ -182,7 +183,7 @@ final class MatchTyper {
                 armEnv = checker.walk.env.apply(guardRef.whenTrue());
                 checker.setEnv(armEnv);
             }
-            Type armType = checker.type(clause.body(), expected, role);
+            Type armType = checker.type(clause.body(), expected, role, borrowExpected);
             branchTypes.add(armType);
             branchNodes.add(clause.body());
             branchEnvs.add(checker.walk.env);
@@ -216,7 +217,7 @@ final class MatchTyper {
                 checker.walk.declarationTypes.put(ec, elseBindingType);
             }
             checker.setEnv(fallthroughEnv);
-            Type elseType = checker.type(ec.body(), expected, role);
+            Type elseType = checker.type(ec.body(), expected, role, borrowExpected);
             branchTypes.add(elseType);
             branchNodes.add(ec.body());
             branchEnvs.add(checker.walk.env);
@@ -307,15 +308,32 @@ final class MatchTyper {
         if (expected != null && expected != Type.ERROR && used) {
             for (int i = 0; i < branchTypes.size(); i++) {
                 if (branchTypes.get(i) != Type.NOTHING) {
-                    checker.subsumes(branchNodes.get(i), branchTypes.get(i), expected);
+                    if (borrowExpected) {
+                        checker.subsumesBorrow(branchNodes.get(i), branchTypes.get(i), expected);
+                    } else {
+                        checker.subsumes(branchNodes.get(i), branchTypes.get(i), expected);
+                    }
                 }
             }
             return expected;
         }
-        Type joined = null;
+        Type boundedRef = null;
         for (Type bt : branchTypes) {
+            if (bt instanceof Type.BoundedScalar) {
+                boundedRef = bt;
+                break;
+            }
+        }
+        Type joined = null;
+        for (int i = 0; i < branchTypes.size(); i++) {
+            Type bt = branchTypes.get(i);
             if (bt == Type.NOTHING) {
                 continue;
+            }
+            if (boundedRef != null) {
+                bt =
+                        StaticScalarBounds.refineForBranchJoin(
+                                checker, branchNodes.get(i), bt, boundedRef, branchEnvs.get(i));
             }
             if (joined == null) {
                 joined = bt;

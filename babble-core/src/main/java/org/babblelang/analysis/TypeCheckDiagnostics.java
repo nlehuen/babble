@@ -282,7 +282,11 @@ final class TypeCheckDiagnostics {
                 checker.dimConstraintStack.push(dimCons);
             }
             try {
-                checker.check(block, checker.callableTyper.expectedReturnType(fn));
+                if (checker.callableTyper.expectedReturnIsBorrow(fn)) {
+                    checker.checkBorrow(block, checker.callableTyper.expectedReturnType(fn));
+                } else {
+                    checker.check(block, checker.callableTyper.expectedReturnType(fn));
+                }
             } finally {
                 if (!dimCons.isEmpty()) {
                     checker.dimConstraintStack.pop();

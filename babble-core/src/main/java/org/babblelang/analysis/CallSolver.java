@@ -766,7 +766,10 @@ final class CallSolver {
                             }
                         }
                     } else {
-                        Type actual = checker.check(argument, expectedElem);
+                        Type actual =
+                                borrowReadOnly
+                                        ? checker.checkBorrow(argument, expectedElem)
+                                        : checker.check(argument, expectedElem);
                         bindArgument(null, actual, expectedElem, borrowReadOnly, argument);
                     }
                 }
@@ -810,13 +813,12 @@ final class CallSolver {
                     adapts[found] = adapt;
                 }
             } else {
-                Type actual = checker.check(argument, expectedParam);
-                bindArgument(
-                        decl,
-                        actual,
-                        expectedParam,
-                        frozenBorrowSafe && !parameter.mut(),
-                        argument);
+                boolean borrowReadOnly = frozenBorrowSafe && !parameter.mut();
+                Type actual =
+                        borrowReadOnly
+                                ? checker.checkBorrow(argument, expectedParam)
+                                : checker.check(argument, expectedParam);
+                bindArgument(decl, actual, expectedParam, borrowReadOnly, argument);
             }
         }
         if (adapts != null) {

@@ -25,7 +25,37 @@ public record HirInterface(
         List<HirExpr> body,
         HirStaticBlock staticBlock,
         Map<String, String> fieldNominalDescriptors,
-        int line) {
+        int line,
+        boolean isSealed,
+        List<String> permittedSubtypeJvmNames) {
+    public HirInterface(
+            int id,
+            ClassShape shape,
+            String jvmName,
+            List<String> extendedJvmInterfaces,
+            Map<String, Integer> defaultFunctionIds,
+            Map<String, List<Integer>> defaultOverloadFunctionIds,
+            List<HirTypeRef> extendedTypes,
+            List<HirExpr> body,
+            HirStaticBlock staticBlock,
+            Map<String, String> fieldNominalDescriptors,
+            int line) {
+        this(
+                id,
+                shape,
+                jvmName,
+                extendedJvmInterfaces,
+                defaultFunctionIds,
+                defaultOverloadFunctionIds,
+                extendedTypes,
+                body,
+                staticBlock,
+                fieldNominalDescriptors,
+                line,
+                false,
+                List.of());
+    }
+
     public HirInterface {
         extendedJvmInterfaces = List.copyOf(extendedJvmInterfaces);
         defaultFunctionIds = Collections.unmodifiableMap(new LinkedHashMap<>(defaultFunctionIds));
@@ -40,6 +70,10 @@ public record HirInterface(
                 fieldNominalDescriptors != null
                         ? Collections.unmodifiableMap(new LinkedHashMap<>(fieldNominalDescriptors))
                         : Map.of();
+        permittedSubtypeJvmNames =
+                permittedSubtypeJvmNames != null
+                        ? List.copyOf(permittedSubtypeJvmNames)
+                        : List.of();
     }
 
     /** Stable target-neutral Babble type identifier ({@code BIP025-D3}). */
@@ -63,6 +97,8 @@ public record HirInterface(
                 newBody,
                 newStatic,
                 fieldNominalDescriptors,
-                line);
+                line,
+                isSealed,
+                permittedSubtypeJvmNames);
     }
 }

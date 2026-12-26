@@ -248,6 +248,9 @@ public final class BlockScopes {
                         self.addDependency(imported);
                     } catch (AnalysisException e) {
                         pass.analysis.markImportLoadFailed();
+                        if (e.isAlreadyReported()) {
+                            pass.analysis.markImportDiagnosticsAlreadyReported();
+                        }
                         pass.recordError(e.getMessage(), pending.ctx());
                     }
                 }
@@ -562,6 +565,7 @@ public final class BlockScopes {
         }
         TypeNode type =
                 new TypeNode(analysis, ctx, typeId(name), kind, name, current(), parentTypes);
+        type.descriptor.declaringModuleKey = moduleKey != null ? moduleKey : analysis.sourceName();
         types.add(type);
         typeNodes.put(ctx, type);
         nodesByDescriptor.put(type.descriptor, type);
@@ -1103,6 +1107,7 @@ public final class BlockScopes {
                         ClassShape.Kind.INTERFACE,
                         typeName(ctx, "interface"),
                         ctx.extendsList());
+        type.descriptor.isSealed = ctx.isSealed();
         inReturnTarget(
                 ReturnTarget.CLASS_BODY,
                 () -> {

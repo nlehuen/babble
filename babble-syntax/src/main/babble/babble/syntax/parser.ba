@@ -710,8 +710,14 @@ def parseClassExpr = fn volatile (c: mut Cursor): ast.ClassExpr -> (
     )
 )
 
-def parseInterfaceExpr = fn volatile (c: mut Cursor): ast.InterfaceExpr -> (
-    def startSpan = c.expect(tok.TokenKind.TK_INTERFACE).span()
+def parseInterfaceExpr = fn volatile (c: mut Cursor, isSealed: bool = false): ast.InterfaceExpr -> (
+    def startSpan = if isSealed then (
+        def s = c.advance().span()
+        c.expect(tok.TokenKind.TK_INTERFACE)
+        s
+    ) else (
+        c.expect(tok.TokenKind.TK_INTERFACE).span()
+    )
     var exts: shared list of ast.TypeAst = list()
     if c.curKind() == tok.TokenKind.TK_EXTENDS then (
         c.advance()
@@ -735,7 +741,7 @@ def parseInterfaceExpr = fn volatile (c: mut Cursor): ast.InterfaceExpr -> (
         staticBody = sb
         endSpan = sb.span
     )
-    ast.InterfaceExpr(exts, body, staticBody, pt.spanFrom(startSpan, endSpan), whereCons)
+    ast.InterfaceExpr(exts, body, staticBody, pt.spanFrom(startSpan, endSpan), whereCons, isSealed)
 )
 
 def parseEnumExpr = fn volatile (c: mut Cursor): ast.EnumExpr -> (
@@ -853,10 +859,17 @@ def parseNonOrPrefix = fn volatile (c: mut Cursor): shared ast.Expr -> (
             def body = parseBlock(c)
             ast.ForeverExpr(body, pt.spanFrom(t.span(), body.span))
         )
-        case tok.TokenKind.TK_ID or tok.TokenKind.TK_IO then (c.advance(); ast.IdentExpr(t.text, t.span()))
+        case tok.TokenKind.TK_ID or tok.TokenKind.TK_IO then (
+            if t.kind == tok.TokenKind.TK_ID and t.text == "sealed" and c.peek(1).kind == tok.TokenKind.TK_INTERFACE then (
+                parseInterfaceExpr(c, true)
+            ) else (
+                c.advance()
+                ast.IdentExpr(t.text, t.span())
+            )
+        )
         case tok.TokenKind.TK_IF then (parseIfExpr(c))
         case tok.TokenKind.TK_INT then (c.advance(); ast.IntLit(t.text, t.span()))
-        case tok.TokenKind.TK_INTERFACE then (parseInterfaceExpr(c))
+        case tok.TokenKind.TK_INTERFACE then (parseInterfaceExpr(c, false))
         case tok.TokenKind.TK_LITERALLY then (
             c.advance()
             c.skipNls()

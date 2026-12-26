@@ -755,7 +755,7 @@ def resolveExpr = fn io (
     if e is ast.InterfaceExpr then (
         def nBody = resolveBlockRaw(e.body, icCounter)
         def nStatic = if e.staticBody != null then (resolveBlockRaw(e.staticBody, icCounter)) else (null)
-        return ast.InterfaceExpr(e.extendsList, nBody, nStatic, e.span, e.whereConstraints)
+        return ast.InterfaceExpr(e.extendsList, nBody, nStatic, e.span, e.whereConstraints, e.isSealed)
     )
     if e is ast.EnumExpr then (
         def nBody = resolveBlockRaw(e.body, icCounter)

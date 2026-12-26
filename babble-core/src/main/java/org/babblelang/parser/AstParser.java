@@ -638,7 +638,7 @@ public final class AstParser {
             }
             case TRY -> parseTry();
             case CLASS, RECORD -> parseClassDef();
-            case INTERFACE -> parseInterfaceDef();
+            case INTERFACE -> parseInterfaceDef(false);
             case ENUM -> parseEnumDef();
             case FN -> parseFn();
             case OVERLOAD -> parseOverload();
@@ -660,6 +660,11 @@ public final class AstParser {
                 yield new AstExpr.Super(qual, t.span().merge(endSpan));
             }
             case ID, IO -> {
+                if (t.kind() == TokenKind.ID
+                        && "sealed".equals(t.text())
+                        && peek(1).kind() == TokenKind.INTERFACE) {
+                    yield parseInterfaceDef(true);
+                }
                 advance();
                 yield new AstExpr.Ident(t.text(), t.span());
             }
@@ -938,8 +943,12 @@ public final class AstParser {
                 kw.span().merge(endSpan));
     }
 
-    private AstExpr.InterfaceDef parseInterfaceDef() {
-        LexToken start = expect(TokenKind.INTERFACE);
+    private AstExpr.InterfaceDef parseInterfaceDef(boolean isSealed) {
+        LexToken start = isSealed ? advance() : cur();
+        LexToken ifaceTok = expect(TokenKind.INTERFACE);
+        if (!isSealed) {
+            start = ifaceTok;
+        }
         List<AstType> exts = List.of();
         if (curKind() == TokenKind.EXTENDS) {
             advance();
@@ -963,7 +972,7 @@ public final class AstParser {
             endSpan = staticBody.span();
         }
         return new AstExpr.InterfaceDef(
-                exts, whereCons, body, staticBody, start.span().merge(endSpan));
+                isSealed, exts, whereCons, body, staticBody, start.span().merge(endSpan));
     }
 
     private AstExpr.EnumDef parseEnumDef() {

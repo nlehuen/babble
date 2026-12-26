@@ -145,12 +145,6 @@ error[E0120]: implements needs a statically known interface: cyc_iface_a.ba is s
    |
  1 | def _b = import("cyc_iface_b.ba")
    |          ^^^^^^^^^^^^^^^^^^^^^^^^
-
-error[E0120]: implements needs a statically known interface: cyc_iface_a.ba is still being analysed (an import cycle) in cyc_iface_b.ba at line number 2 in cyc_iface_a.ba at line number 1
-  --> <input>:1:1
-   |
- 1 | import("cyc_iface_a.ba")
-   | ^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Cross-module overloaded operator, direct method, static member, and re-exported overload

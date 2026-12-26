@@ -478,7 +478,7 @@ export def DoomGame = class (
                     if this.input.mapZoomOut then (this.automapZoom = math.max(0.05, this.automapZoom * 0.8))
                 )
                 if this.level != null then (
-                    def lv = this.level!
+                    def lv = this.level
                     if this.player.dead and this.player.deathTics > 25 and (this.input.usePressed or this.input.menuEnter) then (
                         this.startNewGame(this.currentEpisode, this.currentMap, this.skill, true)
                     ) else (
@@ -621,7 +621,7 @@ export def DoomGame = class (
             )
             case t.GameScreen.PLAYING then (
                 if this.level != null then (
-                    def lv = this.level!
+                    def lv = this.level
                     if this.automapOpen then (
                         automap.renderAutomap(this.frame, this.res, lv, this.player, this.automapZoom)
                     ) else (

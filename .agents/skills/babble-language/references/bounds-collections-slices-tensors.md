@@ -7,7 +7,7 @@ Back to [Babble Language Guide](../SKILL.md).
 Discrete scalars (`byte`, `short`, `char`, `int`, `long`) accept parenthesized compile-time value bounds backed by a wraparound-sound disjoint-interval domain (`IntBounds`), erasing to unboxed primitives with zero runtime cost:
 
 - **Syntax:** `int(> 0)`, `int(!= 0)`, `int(> 0, != 5)`, `int(0..255)`, `int(0..<100)`, `int(!= 0..100)`, `char('a'..'z')`, and the pre-bound synonym **`dim`** (`int(>= 0)`).
-- **Subtyping & runtime checks:** Set inclusion (`byte(0..9) <: int(>= 0) <: int`); `is`/`as` perform runtime bound checks (`(x as any) is int(> 0)`).
+- **Subtyping, branch joins & runtime checks:** Set inclusion (`byte(0..9) <: int(>= 0) <: int`); `if`/`match` branches propagate condition refinements and join same-base bounded scalars via `IntBounds.join` (`BIP099`), so `def c = if raw < 0 then (0) else if raw > 255 then (255) else (raw)` retains `int(0..255)` even through an unannotated local; `is`/`as` perform runtime bound checks (`(x as any) is int(> 0)`).
 - **Concrete payoffs:**
   1. **`nothrow` division & modulo:** `a // b` and `a % b` are statically `nothrow` whenever `b` excludes `0` (`b: int(!= 0)` or `if x != 1 then (100 // (x - 1))`); proven `a >= 0, b > 0` emits direct `IDIV`/`IREM` (JVM) and `i32.div_u`/`i32.rem_u` (Wasm).
   2. **Bounds-check elision (Wasm) & LICM:** `for i in 0..<arr.size()` proves `0 <= i < arr.size()`, making `arr.at(i)` `nothrow` and eliding Wasm `$arr_check_bounds`.

@@ -169,6 +169,10 @@ final class MatchExhaustiveness {
      * unions, or Java {@code sealed} class/interface), or an empty list otherwise.
      */
     static List<Type> permittedSubtypes(Type type) {
+        return permittedSubtypes(type, null);
+    }
+
+    static List<Type> permittedSubtypes(Type type, TypeAlgebra algebra) {
         if (type == null || type == Type.ERROR || type == Type.NOTHING) {
             return List.of();
         }
@@ -177,6 +181,9 @@ final class MatchExhaustiveness {
             if (alts.size() > 1) {
                 return alts;
             }
+        }
+        if (type instanceof Type.Instance inst && inst.descriptor().isSealed) {
+            return SealedSubtypes.instantiatePermittedSubtypes(inst, algebra);
         }
         if (type instanceof Type.JavaInstance ji && ji.type().isSealed()) {
             Class<?>[] permitted = ji.type().getPermittedSubclasses();
@@ -192,33 +199,40 @@ final class MatchExhaustiveness {
     }
 
     /**
-     * Recursively expands {@link #permittedSubtypes(Type)} with a cycle guard on sealed classes,
-     * returning the flat leaf alternatives (or empty if {@code type} is not a closed sum).
+     * Recursively expands {@link #permittedSubtypes(Type, TypeAlgebra)} with a cycle guard on
+     * sealed classes/interfaces, returning the flat leaf alternatives (or empty if {@code type} is
+     * not a closed sum).
      */
-    private static List<Type> flattenClosedSum(Type type) {
-        List<Type> direct = permittedSubtypes(type);
+    private List<Type> flattenClosedSum(Type type) {
+        List<Type> direct = permittedSubtypes(type, algebra);
         if (direct.isEmpty()) {
             return List.of();
         }
-        Set<Class<?>> seenSealed = new HashSet<>();
+        Set<Object> seenSealed = new HashSet<>();
         if (type instanceof Type.JavaInstance ji && ji.type().isSealed()) {
             seenSealed.add(ji.type());
+        } else if (type instanceof Type.Instance inst && inst.descriptor().isSealed) {
+            seenSealed.add(inst.descriptor());
         }
         Set<Type> leaves = new LinkedHashSet<>();
         collectSumLeaves(direct, seenSealed, leaves);
         return new ArrayList<>(leaves);
     }
 
-    private static void collectSumLeaves(
-            List<Type> members, Set<Class<?>> seenSealed, Set<Type> out) {
+    private void collectSumLeaves(List<Type> members, Set<Object> seenSealed, Set<Type> out) {
         for (Type m : members) {
             if (m instanceof Type.JavaInstance ji && ji.type().isSealed()) {
                 if (!seenSealed.add(ji.type())) {
                     out.add(m);
                     continue;
                 }
+            } else if (m instanceof Type.Instance inst && inst.descriptor().isSealed) {
+                if (!seenSealed.add(inst.descriptor())) {
+                    out.add(m);
+                    continue;
+                }
             }
-            List<Type> sub = permittedSubtypes(m);
+            List<Type> sub = permittedSubtypes(m, algebra);
             if (sub.isEmpty()) {
                 out.add(m);
             } else {

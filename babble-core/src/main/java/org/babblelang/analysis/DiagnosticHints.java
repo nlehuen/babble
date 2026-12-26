@@ -96,6 +96,9 @@ public final class DiagnosticHints {
             suggestMember(missing, at, checker, b);
         } else if (code == DiagnosticCode.E0201) {
             attachTypeMismatchProvenance(at, checker, sourceName, b);
+            attachNullableGenericMismatchHint(message, at, checker, b);
+        } else if (code == DiagnosticCode.E0212 && message.startsWith("Not nullable: ")) {
+            attachNotNullableGenericHint(at, checker, b);
         } else if (code == DiagnosticCode.E0410) {
             attachMatchHelp(message, b);
         } else if (code == DiagnosticCode.E0238 && message.startsWith("Integer out of range: ")) {
@@ -126,6 +129,126 @@ public final class DiagnosticHints {
             attachMatchHelp(message, b);
         }
         return b.build();
+    }
+
+    /**
+     * When {@code type} is a non-nullable generic whose type arguments include a nullable type
+     * (e.g. {@code list of long?} written where {@code list? of long} was intended, {@code
+     * BIP099-D7}), returns a targeted {@code help:} suggestion; otherwise {@code null}.
+     */
+    static String nullableGenericArgHint(Type type) {
+        if (type == null || type == Type.ERROR || Type.containsNull(type)) {
+            return null;
+        }
+        String kind;
+        List<Type> args;
+        List<org.babblelang.analysis.model.Capability> caps;
+        switch (type) {
+            case Type.CoreCollection cc when !cc.typeArguments().isEmpty() -> {
+                kind = cc.kind();
+                args = cc.typeArguments();
+                caps = cc.typeArgCapabilities();
+            }
+            case Type.Array arr -> {
+                kind = "array";
+                args = List.of(arr.element());
+                caps = List.of(arr.elementCapability());
+            }
+            case Type.Slice sl -> {
+                kind = "slice";
+                args = List.of(sl.element());
+                caps = List.of(sl.elementCapability());
+            }
+            case Type.Instance inst when !inst.typeArguments().isEmpty() -> {
+                kind = inst.descriptor().name;
+                args = inst.typeArguments();
+                caps = inst.typeArgCapabilities();
+            }
+            case Type.JavaInstance ji when !ji.typeArguments().isEmpty() -> {
+                kind = TypeDisplay.display(new Type.JavaInstance(ji.type(), List.of()));
+                args = ji.typeArguments();
+                caps = ji.typeArgCapabilities();
+            }
+            default -> {
+                return null;
+            }
+        }
+        boolean hasNullableArg = false;
+        List<Type> stripped = new java.util.ArrayList<>(args.size());
+        for (Type arg : args) {
+            if (arg != Type.NULL && Type.containsNull(arg)) {
+                hasNullableArg = true;
+                stripped.add(Type.withoutNull(arg));
+            } else {
+                stripped.add(arg);
+            }
+        }
+        if (!hasNullableArg) {
+            return null;
+        }
+        Type suggestedBase =
+                switch (type) {
+                    case Type.CoreCollection cc ->
+                            new Type.CoreCollection(cc.kind(), stripped, caps);
+                    case Type.Array arr ->
+                            new Type.Array(stripped.getFirst(), arr.elementCapability());
+                    case Type.Slice sl ->
+                            new Type.Slice(stripped.getFirst(), sl.elementCapability());
+                    case Type.Instance inst ->
+                            new Type.Instance(
+                                    inst.descriptor(), stripped, caps, inst.dimRefinements());
+                    case Type.JavaInstance ji -> new Type.JavaInstance(ji.type(), stripped, caps);
+                    default -> type;
+                };
+        String actualDisp = TypeDisplay.display(type);
+        String suggestedDisp = TypeDisplay.display(Type.nullable(suggestedBase));
+        return "'"
+                + actualDisp
+                + "' is a non-nullable "
+                + kind
+                + " of nullable elements; did you mean '"
+                + suggestedDisp
+                + "' (a nullable "
+                + kind
+                + ")?";
+    }
+
+    private static void attachNotNullableGenericHint(
+            AstNode at, TypeChecker checker, Diagnostic.Builder b) {
+        Type targetType = null;
+        if (at instanceof AstExpr.Select sel) {
+            targetType = checker.walk.types.get(sel.target());
+        } else if (at instanceof AstExpr.NullCoalesce nc) {
+            targetType = checker.walk.types.get(nc.left());
+        }
+        String hint = nullableGenericArgHint(targetType);
+        if (hint != null) {
+            b.help(hint);
+        }
+    }
+
+    private static void attachNullableGenericMismatchHint(
+            String message, AstNode at, TypeChecker checker, Diagnostic.Builder b) {
+        if (!message.endsWith(", got null")) {
+            return;
+        }
+        Type expected = null;
+        AstNode p = checker.parent(at);
+        if (p instanceof AstExpr.Def def && def.typeAnnotation() != null) {
+            expected = checker.annotator.declaredType(def);
+        } else if (p instanceof AstExpr.Return) {
+            AstExpr.Fn fn = checker.enclosingFunction(p);
+            expected = fn != null ? checker.callableTyper.expectedReturnType(fn) : null;
+        } else if (p instanceof AstExpr.Block) {
+            AstExpr.Fn fn = checker.enclosingFunction(at);
+            if (fn != null && fn.body() == p) {
+                expected = checker.callableTyper.expectedReturnType(fn);
+            }
+        }
+        String hint = nullableGenericArgHint(expected);
+        if (hint != null) {
+            b.help(hint);
+        }
     }
 
     /** Builds an enriched effect/capability diagnostic at an AST node. */
@@ -415,7 +538,8 @@ public final class DiagnosticHints {
             }
             return DiagnosticCode.W0001;
         }
-        if (message.startsWith("Exported declaration '")
+        if ((message.startsWith("Exported declaration '")
+                        || message.startsWith("Exported sealed interface "))
                 && message.contains("exposes non-exported")) {
             return DiagnosticCode.E0125;
         }
@@ -527,6 +651,9 @@ public final class DiagnosticHints {
         }
         if (containsAny(message, "extends itself", "cycle")) {
             return DiagnosticCode.E0120;
+        }
+        if (message.contains("sealed interface")) {
+            return DiagnosticCode.E0122;
         }
         if (containsAny(message, "does not implement", "cannot implement")) {
             return DiagnosticCode.E0121;

@@ -182,6 +182,7 @@ Whenever a BIP is added, changes status, or adds a dependency/amendment/superses
 | **BIP089** | [Hybrid linear memory, SIMD & arena acceleration for WebAssembly 3.0](04-implemented/bip089_wasm-hybrid-linear-memory-and-simd.md)                                                        | 2026-12-24 | Implemented (`BIP089-I1`–`BIP089-I9`)                                                                 | Opt-in, multi-memory hybrid WasmGC + linear memory + Fixed-Width 128-bit SIMD (`v128`) architecture for `babble-backend-wasm` preserving `BIP025-D8`'s zero linear memory for pure-GC modules: separates unshared `$mem_local` (scratch arena, pure-Wasm TLSF-lite `LinearAllocator`/`LinearMemoryBuffer`/`LinearBumpArena`, 64-bit unrolled zero-copy JS host I/O & Doom framebuffer staging, `-O2` escape-analyzed `mut unique` shadow-stack primitive `array of T`, Tier 2 interprocedural borrowed/slice linear specialization with `v128` SIMD `mismatch`/`equals`, and Tier 2b non-escaping local owner-object linear-field lowering) from optional `shared` `$mem_shared` (`SharedArrayBuffer` + `Atomics` foundation shared with `BIP072` worker pools), unlocking bit-exact `v128` SIMD kernels for `BIP033`/`BIP085` tensors, `BIP078` BLAS-1, and `babble-llm` quantized GEMV plus unaligned LE/BE loads for `std/binary` and `babble-zstd` (+72% transparent Wasm throughput) across `wasm-js` and `wasm-bare`.                                                                                                                                                                                                                                                                                                                    |
 | **BIP090** | [Generic native quantized kernels, specialized fused elementwise codegen & core `tensor.matmulIndexed`](04-implemented/bip090_generic-tensor-kernels-fused-codegen-and-matmul-indexed.md) | 2026-12-25 | Implemented (`BIP090-D1`–`D6`, `BIP090-I1`–`I3`)                                                      | Three strictly generic tensor performance pillars keeping `babble-llm`'s 0.35 s zero-copy FFM mmap startup inside `-Xmx4g`: (1) multi-ISA L1d micro-repacked `Q8_0`/`MXFP4`/`Q4_0` GEMM, 4-row 512-bit GEMV, AVX-512 `quantize_q8_0`, native `F32`/`BF16` mmap matmul, and dynamic `AtomicInteger` tile work-stealing; (2) compile-time `$fused$N` unboxed `float[]` JVM bytecode specialization (`JvmFusedTensorKernelGen`, retiring hardcoded `tryFastFloatFused` patterns) plus `OP_CLAMP` (`FusedTensorStep.thirdRef`) and single-block dead-after-consumer multi-use `def` DAG fusion in `TensorOptPass`; and (3) first-class core `W.matmulIndexed(ids, x)` across all 11 engines (`CpuIndexedMatmulKernels`, JVM, WasmGC, and single-barrier native FFM MoE dispatch).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | **BIP091** | [Orthogonal core HIR and pass unification](04-implemented/bip091_orthogonal-core-hir-and-pass-unification.md)                                                                             | 2026-12-25 | Implemented (`BIP091-I1`–`I6`)                                                                        | Behavior-preserving architectural redesign of Babble's single structured `HIR` (`BIP039`) and optimizer/backend HIR infrastructure de-risking `BIP082-I2`, `BIP018-P2b`, `BIP026-P5`, `BIP071-P5`, `BIP072`, and `BIP050`: compresses `75` flat `HirExpr` variants to `43` orthogonal sealed nodes (`Call(HirCallTarget)`, `Intrinsic(HirIntrinsic)`, `Coerce`/`Annotation`, `FieldGet`/`FieldSet`), puts copy-on-write `forEachChild`/`mapChildren`/`withMeta` directly on `HirExpr` (retiring `HirTreeRewrite`/`HirRewriter` duplication, `128` read-only `rewriteChildren` visitor abuses, and manual 75-arm walkers across `WasmProgramLinker`, `WasmMemberEmitter`, `WasmFuncEmitter`, and `BIP089-I7`–`I9`'s `7` `WasmLinear*` passes), merges `HirPurity` into `HirEffectAnalysis`, unifies `HirPrinter` + `HirCanonicalPrinter` onto `HirFormatEngine`, and decomposes `HirSccpPass` + `HirSccpBounds` into `SccpLattice`/`SccpFlowState`/`SccpConditionRefiner`/`SccpPatternRefiner` around shared `HirIntrinsicFolder` (`-O1`/`-O2`) and `HirBoundsTransfer` (`-O2`) tables reused by `HirConstFolder` and `HirAeGraphPass` (`babble-lsp.wasm` byte-identical, zero `batest` golden diffs).                                                                                                                                          |
+| **BIP099** | [Sealed interfaces, capability & bounds ergonomics, and diagnostic hygiene](04-implemented/bip099_sealed-interfaces-and-ergonomics.md)                                                    | 2026-12-26 | Implemented (`BIP099-I1`–`BIP099-I5`)                                                                 | Addresses nine language, analysis, diagnostic, and tooling rough edges surfaced while dogfooding `babble-syntax` (`BIP095`): contextual same-module closed `sealed interface` ADTs (exhaustiveness, subtraction, generic specialization, greatest-fixpoint `ModalKindTable` immutability/`Send`/`Sync`, and JVM `PermittedSubclassesAttribute`); bidirectional capability pushdown into `if`/`match`/`otherwise` branches; borrow-covariant branch checking and explicit `shared` capability mismatch display; two-tier `BIP032`-sound `var` field flow-narrowing; bounded-scalar branch refinement and same-base `join`; `list of T?` vs `list? of T` diagnostic `help:` hints; pure `Type.ERROR` recovery in `EffectChecker`; transitive AOT module error deduplication; and `--deny-warnings` enforcement on `babble-syntax`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ### Reference / Informational (`05-reference/`)
 
@@ -319,6 +320,7 @@ flowchart BT
     BIP096["BIP096\nException-aware opts, imprecise\nreordering & nothrow inference"]
     BIP097["BIP097\nType-safe adjoint objects"]
     BIP098["BIP098\nLayered analysis\narchitecture"]
+    BIP099["BIP099\nSealed interfaces &\nUX ergonomics"]
 
     %% Supersedes
     BIP008 ==>|supersedes| BIP003
@@ -499,6 +501,10 @@ flowchart BT
     BIP097 -.->|amends| BIP091
     BIP098 -.->|amends| BIP019
     BIP098 -.->|amends| BIP055
+    BIP099 -.->|amends| BIP038
+    BIP099 -.->|amends| BIP047
+    BIP099 -.->|amends| BIP053
+    BIP099 -.->|amends| BIP077
 
     %% Depends on (transitively reduced)
     BIP002 --> BIP001
@@ -695,6 +701,9 @@ flowchart BT
     BIP098 --> BIP015
     BIP098 --> BIP052
     BIP098 --> BIP053
+    BIP099 --> BIP062
+    BIP099 --> BIP069
+    BIP099 --> BIP086
 
     %% Status color classes
     classDef implemented fill:#d4edda,stroke:#2e7d32,stroke-width:1.5px,color:#1b4332
@@ -703,7 +712,7 @@ flowchart BT
     classDef draft fill:#fdecef,stroke:#c62828,stroke-width:1.5px,stroke-dasharray:5 3,color:#6b111a
     classDef archived fill:#e2e3e5,stroke:#6c757d,stroke-width:1.5px,color:#383d41
     classDef reference fill:#d6e9f8,stroke:#1565c0,stroke-width:1.5px,color:#0d3c61
-    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP015,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076,BIP077,BIP078,BIP079,BIP080,BIP081,BIP082,BIP083,BIP084,BIP085,BIP086,BIP087,BIP088,BIP089,BIP090,BIP091 implemented
+    class BIP002,BIP004,BIP005,BIP006,BIP008,BIP011,BIP013,BIP015,BIP017,BIP019,BIP020,BIP021,BIP022,BIP023,BIP024,BIP025,BIP028,BIP029,BIP030,BIP031,BIP033,BIP034,BIP038,BIP040,BIP041,BIP042,BIP043,BIP047,BIP048,BIP051,BIP052,BIP053,BIP055,BIP056,BIP057,BIP059,BIP060,BIP061,BIP062,BIP063,BIP064,BIP065,BIP066,BIP067,BIP069,BIP073,BIP074,BIP075,BIP076,BIP077,BIP078,BIP079,BIP080,BIP081,BIP082,BIP083,BIP084,BIP085,BIP086,BIP087,BIP088,BIP089,BIP090,BIP091,BIP099 implemented
     class BIP018,BIP026,BIP032,BIP035,BIP046,BIP054,BIP070,BIP071 partial
     class BIP092,BIP093,BIP094,BIP095,BIP096,BIP097,BIP098 decided
     class BIP050,BIP072 draft
@@ -809,6 +818,7 @@ flowchart BT
     click BIP096 "02-decided/bip096_exception-aware-optimizations-and-nothrow-inference.md"
     click BIP097 "02-decided/bip097_adjoint-objects.md"
     click BIP098 "02-decided/bip098_layered-analysis-architecture.md"
+    click BIP099 "04-implemented/bip099_sealed-interfaces-and-ergonomics.md"
 ```
 
 ## Milestones done

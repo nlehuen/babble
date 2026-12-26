@@ -39,6 +39,7 @@ public final class ScopeAnalysis {
     private final List<org.babblelang.diagnostics.Diagnostic> structuredErrors = new ArrayList<>();
     private String sourceName;
     private boolean importLoadFailed;
+    private boolean importDiagnosticsAlreadyReported;
     private String resultType;
     private AnalysisSession session;
     private List<ModuleInterface> importedModules = List.of();
@@ -199,6 +200,18 @@ public final class ScopeAnalysis {
     /** Whether static {@code import(...)} loading failed during Pass 1. */
     public boolean importLoadFailed() {
         return importLoadFailed;
+    }
+
+    void markImportDiagnosticsAlreadyReported() {
+        this.importDiagnosticsAlreadyReported = true;
+    }
+
+    /**
+     * Whether a failed static {@code import(...)} already emitted its own diagnostics ({@code
+     * BIP099-D9}).
+     */
+    public boolean importDiagnosticsAlreadyReported() {
+        return importDiagnosticsAlreadyReported;
     }
 
     void warn(String message, int line) {

@@ -1205,7 +1205,7 @@ def a = (array of mut Box)(from: f)
 ```
 
 ```diagnostic
-error[E0303]: Type error: expected java.lang.Iterable(mut Box), got list(Box)
+error[E0312]: Type error: expected java.lang.Iterable(mut Box), got list(shared Box)
   --> <input>:17:31
    |
 17 | def u = set of mut Box (from: f)
@@ -1247,7 +1247,7 @@ def p = fn io (g: shared list of Box): int -> (
 ```
 
 ```diagnostic
-error[E0303]: Type error: expected java.lang.Iterable(mut Box), got list(Box)
+error[E0312]: Type error: expected java.lang.Iterable(mut Box), got list(shared Box)
   --> <input>:17:36
    |
 17 |     def u = list of mut Box (from: g)

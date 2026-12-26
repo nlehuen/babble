@@ -116,7 +116,7 @@ export def Evaluator = record (id: int) implements vals.CallHook, bi.ImportHook 
 # as Java's runtime quotes it in assertion and conversion errors; null for an indirect call.
 def nativeArgText = fn io (rt: mut shared EvalRuntime, i: int): string? -> (
     if rt.nativeCall == null then (return null)
-    def call = rt.nativeCall!
+    def call = rt.nativeCall
     if i >= call.args.size() then (return null)
     def key = rt.nativePath otherwise "<input>"
     def srcOpt = rt.sourceTexts.get(key)
@@ -252,8 +252,8 @@ export def getSourceTexts = fn io (ev: Evaluator): map of (string, string) -> (
 )
 
 def pushCallFrame = fn io (rt: mut shared EvalRuntime, moduleName: string, symbolName: string, line: int): void -> (
-    if rt.stackDepth > 0 and rt.lastSpan != null and rt.lastSpan!.line > 0 then (
-        rt.stackLines.set(rt.stackDepth - 1, rt.lastSpan!.line)
+    if rt.stackDepth > 0 and rt.lastSpan != null and rt.lastSpan.line > 0 then (
+        rt.stackLines.set(rt.stackDepth - 1, rt.lastSpan.line)
     )
     if rt.stackDepth < rt.stackMods.size() then (
         rt.stackMods.set(rt.stackDepth, moduleName)
@@ -1518,7 +1518,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                             argVals = freeze(rawVals)
                         )
                         if rt.hasActiveTail and rt.currentTailThis != null and rt.currentTailFn != null then (
-                            if same(m, rt.currentTailFn!) and same(target, rt.currentTailThis!) and rt.currentTailSpans!.contains(call.span.start) then (
+                            if same(m, rt.currentTailFn) and same(target, rt.currentTailThis) and rt.currentTailSpans!.contains(call.span.start) then (
                                 rt.state.sig = vals.FlowSignal.TAIL
                                 rt.state.tailArgs = argVals
                                 rt.state.tailNames = EMPTY_NAMES
@@ -1547,7 +1547,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                     def isSelf = if same(callee, rt.currentTailFn!) then (
                         true
                     ) else if callee is vals.BoundMethodVal and rt.currentTailThis != null then (
-                        same(callee.method, rt.currentTailFn!) and same(callee.receiver, rt.currentTailThis!)
+                        same(callee.method, rt.currentTailFn!) and same(callee.receiver, rt.currentTailThis)
                     ) else (
                         false
                     )
@@ -1583,7 +1583,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                 def isSelf = if same(callee, rt.currentTailFn!) then (
                     true
                 ) else if callee is vals.BoundMethodVal and rt.currentTailThis != null then (
-                    same(callee.method, rt.currentTailFn!) and same(callee.receiver, rt.currentTailThis!)
+                    same(callee.method, rt.currentTailFn!) and same(callee.receiver, rt.currentTailThis)
                 ) else (
                     false
                 )
@@ -1711,7 +1711,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
             def isSelf = if same(callee, rt.currentTailFn!) then (
                 true
             ) else if callee is vals.BoundMethodVal and rt.currentTailThis != null then (
-                same(callee.method, rt.currentTailFn!) and same(callee.receiver, rt.currentTailThis!)
+                same(callee.method, rt.currentTailFn!) and same(callee.receiver, rt.currentTailThis)
             ) else (
                 false
             )

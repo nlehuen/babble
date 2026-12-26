@@ -243,13 +243,91 @@ final class StaticScalarBounds {
             }
         }
         if (expr instanceof AstExpr.If ifCtx && ifCtx.elseBranch() != null) {
-            IntBounds tb = evalBoundsRec(checker, ifCtx.thenBlock(), activeDefs, depth + 1);
-            IntBounds eb = evalBoundsRec(checker, ifCtx.elseBranch(), activeDefs, depth + 1);
+            Type thenT = lookupType(checker, ifCtx.thenBlock());
+            Type elseT = lookupType(checker, ifCtx.elseBranch());
+            TypeEnv savedEnv = checker.walk.env;
+            TypeEnv.Refinement ref = checker.narrowing.extractRefinement(ifCtx.test());
+            IntBounds tb = null;
+            IntBounds eb = null;
+            try {
+                if (thenT != Type.NOTHING) {
+                    checker.walk.env = savedEnv.apply(ref.whenTrue(), ref.whenTrueDims());
+                    tb = evalBoundsRec(checker, ifCtx.thenBlock(), activeDefs, depth + 1);
+                }
+                if (elseT != Type.NOTHING) {
+                    checker.walk.env = savedEnv.apply(ref.whenFalse(), ref.whenFalseDims());
+                    eb = evalBoundsRec(checker, ifCtx.elseBranch(), activeDefs, depth + 1);
+                }
+            } finally {
+                checker.walk.env = savedEnv;
+            }
+            if (thenT == Type.NOTHING) {
+                return eb;
+            }
+            if (elseT == Type.NOTHING) {
+                return tb;
+            }
             if (tb != null && eb != null) {
                 return IntBounds.join(tb, eb);
             }
         }
+        if (expr instanceof AstExpr.NullCoalesce nc) {
+            Type leftT = lookupType(checker, nc.left());
+            Type rightT = lookupType(checker, nc.right());
+            IntBounds lb =
+                    leftT != Type.NULL && leftT != Type.NOTHING
+                            ? evalBoundsRec(checker, nc.left(), activeDefs, depth + 1)
+                            : null;
+            IntBounds rb =
+                    rightT != Type.NOTHING
+                            ? evalBoundsRec(checker, nc.right(), activeDefs, depth + 1)
+                            : null;
+            if (leftT == Type.NULL || leftT == Type.NOTHING) {
+                return rb;
+            }
+            if (rightT == Type.NOTHING) {
+                return lb;
+            }
+            if (lb != null && rb != null) {
+                return IntBounds.join(lb, rb);
+            }
+        }
         return null;
+    }
+
+    /**
+     * When joining branches in synthesis mode ({@code expected == null}, {@code BIP099-D6}),
+     * refines an unrefined discrete scalar branch (such as literal {@code 0}) via {@link
+     * #evalBounds} if the sibling branch is already a {@link Type.BoundedScalar} of the same base.
+     */
+    static Type refineForBranchJoin(
+            TypeChecker checker, AstNode site, Type actual, Type sibling, TypeEnv branchEnv) {
+        if (site == null
+                || !(sibling instanceof Type.BoundedScalar sibBs)
+                || actual == null
+                || actual instanceof Type.BoundedScalar
+                || actual != sibBs.base()) {
+            return actual;
+        }
+        PrimitiveKind kind = PrimitiveKind.of(sibBs.base());
+        if (!IntBounds.isDiscreteIntegral(kind)) {
+            return actual;
+        }
+        TypeEnv saved = checker.walk.env;
+        IntBounds computed;
+        try {
+            if (branchEnv != null) {
+                checker.walk.env = branchEnv;
+            }
+            computed = evalBounds(checker, site, kind);
+        } finally {
+            checker.walk.env = saved;
+        }
+        if (computed == null) {
+            return actual;
+        }
+        Type refined = Type.bounded(sibBs.base(), computed);
+        return refined != Type.NOTHING ? refined : actual;
     }
 
     /**

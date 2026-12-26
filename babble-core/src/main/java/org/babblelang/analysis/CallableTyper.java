@@ -352,6 +352,19 @@ final class CallableTyper {
                 && "void".equals(s.path().getFirst());
     }
 
+    boolean expectedReturnIsBorrow(AstExpr.Fn function) {
+        if (function == null || function.returnType() == null) {
+            return false;
+        }
+        return checker.annotator
+                        .qualAnnotation(
+                                function.returnType(),
+                                checker.scopeOf(function),
+                                Capability.Position.RETURN)
+                        .capability()
+                == Capability.CONST_BORROWED;
+    }
+
     Type expectedReturnType(AstExpr.Fn function) {
         if (function.returnType() != null) {
             Type raw =
@@ -443,14 +456,22 @@ final class CallableTyper {
     }
 
     private Type computeBodyResultInScope(AstExpr.Fn literal, Type expectedReturn) {
-        Type bodyType = checker.check(literal.body(), expectedReturn);
+        boolean borrowRet = expectedReturnIsBorrow(literal);
+        Type bodyType =
+                borrowRet
+                        ? checker.checkBorrow(literal.body(), expectedReturn)
+                        : checker.check(literal.body(), expectedReturn);
         Type result = bodyType;
         List<AstExpr.Return> returns =
                 checker.facts.functionReturns.getOrDefault(literal, List.of());
         List<Type> returnTypes = new ArrayList<>(returns.size());
         for (AstExpr.Return ret : returns) {
             Type retType =
-                    ret.value() != null ? checker.check(ret.value(), expectedReturn) : Type.NULL;
+                    ret.value() != null
+                            ? (borrowRet
+                                    ? checker.checkBorrow(ret.value(), expectedReturn)
+                                    : checker.check(ret.value(), expectedReturn))
+                            : Type.NULL;
             returnTypes.add(retType);
             Type next = checker.algebra.join(result, retType);
             if (next == null) {
@@ -1136,6 +1157,18 @@ final class CallableTyper {
                             + eFn.describeAgainst(eFn)
                             + ", got "
                             + aFn.describeAgainst(eFn),
+                    at);
+        } else if (TypeDisplay.isParameterizedType(expected)
+                && TypeDisplay.isParameterizedType(actual)
+                && (TypeDisplay.hasNonDefaultTypeArgCapability(expected)
+                        || TypeDisplay.hasNonDefaultTypeArgCapability(actual))) {
+            checker.warn(
+                    "Type error: expected "
+                            + TypeDisplay.formatWithExplicitCapabilities(
+                                    expected, checker::isDeeplyImmutable)
+                            + ", got "
+                            + TypeDisplay.formatWithExplicitCapabilities(
+                                    actual, checker::isDeeplyImmutable),
                     at);
         } else {
             checker.warn("Type error: expected " + expected + ", got " + actual, at);

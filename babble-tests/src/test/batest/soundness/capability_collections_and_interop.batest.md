@@ -95,7 +95,7 @@ println("ESCAPE:" + fb.v)
 ```
 
 ```diagnostic
-error[E0303]: Type error: expected java.util.Collection(Box), got list(mut Box)
+error[E0312]: Type error: expected java.util.Collection(shared Box), got list(mut Box)
   --> <input>:6:16
    |
  6 | constXs.addAll(mutXs)
@@ -117,7 +117,7 @@ println("ESCAPE:" + fb.v)
 ```
 
 ```diagnostic
-error[E0303]: Type error: expected map(string, Box), got map(string, mut Box)
+error[E0312]: Type error: expected map(string, shared Box), got map(string, mut Box)
   --> <input>:7:15
    |
  7 | constM.putAll(mutM)
@@ -144,7 +144,7 @@ error[E0220]: Cannot pass array of Box? to a Java parameter that stores elements
  6 | def _ = xs.toArray(arr)
    |                    ^^^
 
-error[E0303]: Type error: expected array of mut Box?, got array of Box?
+error[E0312]: Type error: expected array of mut Box?, got array of shared Box?
   --> <input>:6:20
    |
  6 | def _ = xs.toArray(arr)

@@ -300,7 +300,7 @@ def BabbleFormatter = class (
     private def walkEffectPrefix = fn mut (eff: ast.EffectPrefixAst?): void -> (
         if eff == null then (return)
         if eff.callingOpenSpan != null then (
-            def openIdx = this.idxAt(eff.callingOpenSpan!.start)
+            def openIdx = this.idxAt(eff.callingOpenSpan.start)
             if openIdx >= 0 then (this.markListParen(openIdx))
         )
         null
@@ -330,7 +330,7 @@ def BabbleFormatter = class (
         if t is ast.SimpleTypeAst then (
             if t.bounds != null then (
                 def openIdx = if t.bounds.openSpan != null then (
-                    this.idxAt(t.bounds.openSpan!.start)
+                    this.idxAt(t.bounds.openSpan.start)
                 ) else (
                     this.findFirstAfterOffset(t.span.start, tok.TokenKind.TK_LPAREN, t.span.end)
                 )
@@ -1016,7 +1016,7 @@ def BabbleFormatter = class (
                 def ci = this.trailClose.get(idx)
                 if oi >= 0 and ci >= 0 and this.lineIdxOf.get(oi) >= 0 and this.lineIdxOf.get(oi) == this.lineIdxOf.get(ci) then (
                     ln.items.remove(k)
-                    ln.indices.remove(k)
+                    ln.indices.remove(int(k))
                 )
                 k -= 1
             )

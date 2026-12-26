@@ -10,10 +10,12 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Stream;
+import javax.script.ScriptContext;
 import javax.script.SimpleScriptContext;
 import org.babblelang.backend.jvm.JvmAotCompiler;
 import org.babblelang.compiler.AotRequest;
 import org.babblelang.compiler.AotResult;
+import org.babblelang.engine.EngineDiagnostics;
 
 /**
  * Build-time driver executed during {@code babble-syntax} {@code process-classes}: precompiles
@@ -56,6 +58,7 @@ public final class BabbleSyntaxBuildTool {
         SimpleScriptContext ctx = new SimpleScriptContext();
         StringWriter err = new StringWriter();
         ctx.setErrorWriter(err);
+        ctx.setAttribute(EngineDiagnostics.DENY_WARNINGS, true, ScriptContext.ENGINE_SCOPE);
 
         try {
             AotRequest req =

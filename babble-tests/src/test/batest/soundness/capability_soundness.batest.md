@@ -388,13 +388,11 @@ fb.v
 ```
 
 ```diagnostic
-error[E0306]: Cannot transfer const borrowed to const shared (return)
-  --> <input>:9:76
+error[E0312]: Cannot transfer mut shared to const shared (return)
+  --> <input>:10:18
    |
- 9 | | def bad = fn (flag: bool, m: mut shared Box, c: shared Box): shared Box -> (
-10 | |     if flag then (m) else (c)
-11 | | )
-   | |^
+10 |     if flag then (m) else (c)
+   |                  ^^^
 ```
 
 ## Explicit as cast rejects mut shared to const shared and mut shared to mut unique
@@ -499,13 +497,11 @@ fb.v
 ```
 
 ```diagnostic
-error[E0306]: Cannot transfer const borrowed to const shared (return)
-  --> <input>:9:52
+error[E0312]: Cannot transfer mut shared to const shared (return)
+  --> <input>:10:22
    |
- 9 | | def bad = fn io (x: mut shared any): shared Box -> (
-10 | |     if x is Box then (x) else (freeze(Box(0)))
-11 | | )
-   | |^
+10 |     if x is Box then (x) else (freeze(Box(0)))
+   |                      ^^^
 ```
 
 ## Match destructuring mut shared Pair record cannot store mut field as const shared
@@ -524,13 +520,10 @@ fb.v
 
 ```diagnostic
 error[E0312]: Cannot transfer mut shared to const shared (return)
-  --> <input>:9:53
+  --> <input>:11:33
    |
- 9 | | def bad = fn io (p: mut shared Pair): shared Box -> (
-10 | |     match p
-11 | |     case is Pair(def x, _) then (x)
-12 | | )
-   | |^
+11 |     case is Pair(def x, _) then (x)
+   |                                 ^^^
 ```
 
 ## Match rest slice of mut list of mut Box cannot escape as const shared list of Box
@@ -549,17 +542,13 @@ ft.get(0).v
 ```
 
 ```diagnostic
-error[E0306]: Cannot transfer const borrowed to const shared (return)
-  --> <input>:9:66
+error[E0312]: Cannot transfer mut shared to const shared (return)
+  --> <input>:11:39
    |
- 9 | | def bad = fn io (xs: mut list of mut Box): shared list of Box -> (
-10 | |     match xs
-11 | |     case is list(_, ...def tail) then (tail)
-12 | |     else (freeze(list of Box ()))
-13 | | )
-   | |^
+11 |     case is list(_, ...def tail) then (tail)
+   |                                       ^^^^^^
 
-error[E0303]: Type error: expected list(Box), got list(mut Box)
+error[E0312]: Type error: expected list(shared Box), got list(mut Box)
   --> <input>:11:39
    |
 11 |     case is list(_, ...def tail) then (tail)

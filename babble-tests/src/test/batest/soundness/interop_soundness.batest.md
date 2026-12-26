@@ -791,7 +791,7 @@ def bad = fn io (fr: shared list of Box): int -> (
 ```
 
 ```diagnostic
-error[E0303]: Type error: expected java.util.Collection(mut Box), got list(Box)
+error[E0312]: Type error: expected java.util.Collection(mut Box), got list(shared Box)
   --> <input>:4:16
    |
  4 |     dst.addAll(fr)
@@ -812,7 +812,7 @@ def bad = fn io (fr: shared list of Box): int -> (
 ```
 
 ```diagnostic
-error[E0303]: Type error: expected java.util.Collection(mut Box), got list(Box)
+error[E0312]: Type error: expected java.util.Collection(mut Box), got list(shared Box)
   --> <input>:4:19
    |
  4 |     dst.addAll(0, fr)
@@ -832,7 +832,7 @@ def bad = fn io (fr: shared map of (string, Box)): int -> (
 ```
 
 ```diagnostic
-error[E0303]: Type error: expected map(string, mut Box), got map(string, Box)
+error[E0312]: Type error: expected map(string, mut Box), got map(string, shared Box)
   --> <input>:4:16
    |
  4 |     dst.putAll(fr)

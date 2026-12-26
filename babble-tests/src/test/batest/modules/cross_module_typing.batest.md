@@ -245,18 +245,6 @@ error[E0120]: Missing type: x (import cycle with cyc_a.ba)
    |
  2 | export def y = a.x + 1
    |                ^^^
-
-error[E0120]: Missing type: x (import cycle with cyc_a.ba) in cyc_b.ba at line number 2 at column number 16
-  --> cyc_a.ba:1:9
-   |
- 1 | def b = import("cyc_b.ba")
-   |         ^^^^^^^^^^^^^^^^^^
-
-error[E0120]: Missing type: x (import cycle with cyc_a.ba) in cyc_b.ba at line number 2 at column number 16 in cyc_a.ba at line number 1
-  --> <input>:2:9
-   |
- 2 | def a = import("cyc_a.ba")
-   |         ^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected Dup, got Dup (expected ce_mod_b.ba#Dup, got ce_...

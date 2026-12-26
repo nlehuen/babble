@@ -8,6 +8,7 @@ import java.lang.classfile.attribute.InnerClassInfo;
 import java.lang.classfile.attribute.InnerClassesAttribute;
 import java.lang.classfile.attribute.NestHostAttribute;
 import java.lang.classfile.attribute.NestMembersAttribute;
+import java.lang.classfile.attribute.PermittedSubclassesAttribute;
 import java.lang.classfile.attribute.RuntimeInvisibleAnnotationsAttribute;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import java.lang.classfile.attribute.SignatureAttribute;
@@ -53,6 +54,7 @@ final class JvmClassBuilder {
     private final List<ClassDesc> nestMembers = new ArrayList<>();
     private ClassDesc outerClass;
     private final List<InnerClassInfo> innerClasses = new ArrayList<>();
+    private List<ClassDesc> permittedSubclasses = List.of();
     private String babbleTypeId;
     private final List<FieldSpec> fields = new ArrayList<>();
     private final List<MethodSpec> methods = new ArrayList<>();
@@ -122,6 +124,18 @@ final class JvmClassBuilder {
                         access));
     }
 
+    void permittedSubclasses(List<String> subtypeInternalNames) {
+        if (subtypeInternalNames == null || subtypeInternalNames.isEmpty()) {
+            this.permittedSubclasses = List.of();
+            return;
+        }
+        List<ClassDesc> descs = new ArrayList<>(subtypeInternalNames.size());
+        for (String s : subtypeInternalNames) {
+            descs.add(hierarchy.classDesc(s));
+        }
+        this.permittedSubclasses = List.copyOf(descs);
+    }
+
     void babbleTypeId(String typeId) {
         this.babbleTypeId = typeId;
     }
@@ -180,6 +194,11 @@ final class JvmClassBuilder {
                             }
                             if (!innerClasses.isEmpty()) {
                                 cb.with(InnerClassesAttribute.of(innerClasses));
+                            }
+                            if (!permittedSubclasses.isEmpty()) {
+                                cb.with(
+                                        PermittedSubclassesAttribute.ofSymbols(
+                                                permittedSubclasses));
                             }
                             if (babbleTypeId != null) {
                                 cb.with(

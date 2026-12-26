@@ -563,6 +563,10 @@ final class CallTargetResolver {
             }
 
             Type calleeType = calleeExpr.type();
+            if (calleeType == Type.ERROR
+                    || (receiverExpr != null && w.effectiveType(receiverExpr) == Type.ERROR)) {
+                return EvalResult.EMPTY_CONST_SHARED;
+            }
             if (unwrappedCallee instanceof TypedExpr.CoreTypeRef ctr
                     && ctr.refKind() == TypedExpr.CoreRefKind.SCALAR
                     && "string".equals(ctr.name())

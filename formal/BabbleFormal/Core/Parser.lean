@@ -588,7 +588,12 @@ def parsePrimary : Nat → P Expr
       | some d => pure (.lit (.double d))
       | none => fail s!"bad floating-point literal {t.text}"
     | .str => discard advance; pure (.lit (.str t.value))
-    | .ident => discard advance; pure (.var t.text)
+    | .ident =>
+      if t.text == "sealed" && isKw (← peekAt 1) "interface" then
+        discard advance
+        parseInterface f
+      else
+        discard advance; pure (.var t.text)
     | .op =>
       if t.text == "(" then parseBlock f
       else fail s!"unexpected '{t.text}'"

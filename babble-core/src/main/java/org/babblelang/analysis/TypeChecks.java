@@ -145,6 +145,7 @@ final class TypeChecks {
                 type.addParent(Comparable.class);
             }
         }
+        SealedInterfaceChecks.validateAndPopulate(pass, analysis);
         for (TypeNode type : pass.types) {
             if (type.isInterface()) {
                 defaults(type);

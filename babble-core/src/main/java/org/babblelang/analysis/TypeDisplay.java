@@ -238,6 +238,197 @@ public final class TypeDisplay {
         return sb.toString();
     }
 
+    /**
+     * Whether {@code type} carries a non-default ({@code mut} or {@code borrowed}) type-argument
+     * capability anywhere inside a container/generic type ({@code BIP099-D4}).
+     */
+    static boolean hasNonDefaultTypeArgCapability(Type type) {
+        if (type == null) {
+            return false;
+        }
+        return switch (type) {
+            case Type.Array arr ->
+                    arr.elementCapability() != org.babblelang.analysis.model.Capability.CONST_SHARED
+                            || hasNonDefaultTypeArgCapability(arr.element());
+            case Type.Slice sl ->
+                    sl.elementCapability() != org.babblelang.analysis.model.Capability.CONST_SHARED
+                            || hasNonDefaultTypeArgCapability(sl.element());
+            case Type.CoreCollection cc ->
+                    hasNonDefaultCapList(cc.typeArgCapabilities(), cc.typeArguments());
+            case Type.Instance inst ->
+                    hasNonDefaultCapList(inst.typeArgCapabilities(), inst.typeArguments());
+            case Type.JavaInstance ji ->
+                    hasNonDefaultCapList(ji.typeArgCapabilities(), ji.typeArguments());
+            case Type.Tuple tup ->
+                    tup.elements().stream()
+                            .anyMatch(e ->
+                                    e.capability()
+                                                    != org.babblelang.analysis.model.Capability
+                                                            .CONST_SHARED
+                                            || hasNonDefaultTypeArgCapability(e.type()));
+            case Type.Union u ->
+                    u.members().stream().anyMatch(TypeDisplay::hasNonDefaultTypeArgCapability);
+            case Type.Intersection inter ->
+                    inter.members().stream().anyMatch(TypeDisplay::hasNonDefaultTypeArgCapability);
+            default -> false;
+        };
+    }
+
+    private static boolean hasNonDefaultCapList(
+            List<org.babblelang.analysis.model.Capability> caps, List<Type> args) {
+        for (org.babblelang.analysis.model.Capability cap : caps) {
+            if (cap != null && cap != org.babblelang.analysis.model.Capability.CONST_SHARED) {
+                return true;
+            }
+        }
+        for (Type arg : args) {
+            if (hasNonDefaultTypeArgCapability(arg)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether {@code type} is a parameterized container/generic/tuple/array/slice (or nullable).
+     */
+    static boolean isParameterizedType(Type type) {
+        Type base = Type.withoutNull(type);
+        return base instanceof Type.Array
+                || base instanceof Type.Slice
+                || (base instanceof Type.CoreCollection cc && !cc.typeArguments().isEmpty())
+                || (base instanceof Type.Instance inst && !inst.typeArguments().isEmpty())
+                || (base instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty())
+                || (base instanceof Type.Tuple tup && !tup.elements().isEmpty());
+    }
+
+    /**
+     * Formats {@code type} like {@code Type.toString()} while printing {@code shared} explicitly on
+     * non-deeply-immutable {@code CONST_SHARED} type arguments ({@code BIP099-D4}), preventing
+     * backwards-looking diagnostics such as {@code expected list(borrowed T), got list(T)}.
+     */
+    static String formatWithExplicitCapabilities(
+            Type type, java.util.function.Predicate<Type> isDeeplyImmutable) {
+        if (type == null) {
+            return "null";
+        }
+        return switch (type) {
+            case Type.Union u -> {
+                List<Type> ms = u.members();
+                if (ms.size() == 2 && ms.get(1) == Type.NULL) {
+                    Type base = ms.get(0);
+                    String inner = formatWithExplicitCapabilities(base, isDeeplyImmutable);
+                    boolean wrap =
+                            base instanceof Type.Function
+                                    || base instanceof Type.Overloaded
+                                    || base instanceof Type.Intersection;
+                    yield (wrap ? "(" + inner + ")" : inner) + "?";
+                }
+                yield ms.stream()
+                        .map(m -> formatWithExplicitCapabilities(m, isDeeplyImmutable))
+                        .collect(Collectors.joining(" | "));
+            }
+            case Type.Intersection inter ->
+                    inter.members().stream()
+                            .map(m -> formatWithExplicitCapabilities(m, isDeeplyImmutable))
+                            .collect(Collectors.joining(" & "));
+            case Type.Array arr ->
+                    "array of "
+                            + formatExplicitSeqElem(
+                                    arr.element(), arr.elementCapability(), isDeeplyImmutable);
+            case Type.Slice sl ->
+                    "slice of "
+                            + formatExplicitSeqElem(
+                                    sl.element(), sl.elementCapability(), isDeeplyImmutable);
+            case Type.CoreCollection cc ->
+                    cc.kind()
+                            + formatExplicitTypeArgs(
+                                    cc.typeArguments(),
+                                    cc.typeArgCapabilities(),
+                                    isDeeplyImmutable);
+            case Type.Instance inst ->
+                    inst.typeArguments().isEmpty()
+                            ? inst.toString()
+                            : inst.descriptor().name
+                                    + formatExplicitTypeArgs(
+                                            inst.typeArguments(),
+                                            inst.typeArgCapabilities(),
+                                            isDeeplyImmutable);
+            case Type.JavaInstance ji ->
+                    ji.typeArguments().isEmpty()
+                            ? ji.toString()
+                            : javaName(ji)
+                                    + formatExplicitTypeArgs(
+                                            ji.typeArguments(),
+                                            ji.typeArgCapabilities(),
+                                            isDeeplyImmutable);
+            case Type.Tuple tup -> {
+                if (tup.elements().isEmpty()) {
+                    yield "tuple of ()";
+                }
+                StringBuilder sb = new StringBuilder("tuple of (");
+                for (int i = 0; i < tup.elements().size(); i++) {
+                    if (i > 0) {
+                        sb.append(", ");
+                    }
+                    Type.TupleElem e = tup.elements().get(i);
+                    sb.append(formatExplicitTypeArg(e.type(), e.capability(), isDeeplyImmutable));
+                    if (e.spread()) {
+                        sb.append("...");
+                    }
+                }
+                sb.append(')');
+                yield sb.toString();
+            }
+            default -> type.toString();
+        };
+    }
+
+    private static String formatExplicitTypeArgs(
+            List<Type> args,
+            List<org.babblelang.analysis.model.Capability> caps,
+            java.util.function.Predicate<Type> isDeeplyImmutable) {
+        if (args.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder("(");
+        for (int i = 0; i < args.size(); i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            org.babblelang.analysis.model.Capability cap =
+                    i < caps.size()
+                            ? caps.get(i)
+                            : org.babblelang.analysis.model.Capability.CONST_SHARED;
+            sb.append(formatExplicitTypeArg(args.get(i), cap, isDeeplyImmutable));
+        }
+        sb.append(')');
+        return sb.toString();
+    }
+
+    private static String formatExplicitSeqElem(
+            Type elem,
+            org.babblelang.analysis.model.Capability cap,
+            java.util.function.Predicate<Type> isDeeplyImmutable) {
+        String rendered = formatWithExplicitCapabilities(elem, isDeeplyImmutable);
+        String wrapped = simple(elem) ? rendered : "(" + rendered + ")";
+        if (cap == null || cap == org.babblelang.analysis.model.Capability.CONST_SHARED) {
+            return isDeeplyImmutable.test(elem) ? wrapped : "shared " + wrapped;
+        }
+        return cap.surfacePrefixStored() + wrapped;
+    }
+
+    private static String formatExplicitTypeArg(
+            Type arg,
+            org.babblelang.analysis.model.Capability cap,
+            java.util.function.Predicate<Type> isDeeplyImmutable) {
+        String rendered = formatWithExplicitCapabilities(arg, isDeeplyImmutable);
+        if (cap == null || cap == org.babblelang.analysis.model.Capability.CONST_SHARED) {
+            return isDeeplyImmutable.test(arg) ? rendered : "shared " + rendered;
+        }
+        return cap.surfacePrefixStored() + rendered;
+    }
+
     /** A type that reads as one word, or one word and a {@code ?}: it needs no parentheses. */
     private static boolean simple(Type type) {
         return switch (type) {

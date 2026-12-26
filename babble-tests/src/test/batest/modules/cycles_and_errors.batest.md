@@ -67,18 +67,6 @@ error[E0120]: Missing type: x (import cycle with cycle_a.ba)
    |
  2 | export def y = "b" + a.x
    |                      ^^^
-
-error[E0120]: Missing type: x (import cycle with cycle_a.ba) in cycle_b.ba at line number 2 at column number 22
-  --> cycle_a.ba:1:9
-   |
- 1 | def b = import("cycle_b.ba")
-   |         ^^^^^^^^^^^^^^^^^^^^
-
-error[E0120]: Missing type: x (import cycle with cycle_a.ba) in cycle_b.ba at line number 2 at column number 22 in cycle_a.ba at line number 1
-  --> <input>:1:9
-   |
- 1 | def a = import("cycle_a.ba")
-   |         ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: Type error: expected string, got int

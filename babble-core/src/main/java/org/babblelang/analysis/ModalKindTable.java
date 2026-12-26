@@ -314,12 +314,64 @@ final class ModalKindTable {
             if (kind == ClassShape.Kind.ENUM) {
                 return ModalKind.ALWAYS;
             }
+            if (kind == ClassShape.Kind.INTERFACE && inst.descriptor().isSealed) {
+                return sealedInterfaceNodeKind(inst.descriptor());
+            }
             if (kind == ClassShape.Kind.VALUE_CLASS || kind == ClassShape.Kind.CLASS) {
                 return instantiateWithCaps(
                         nodeKind(inst.descriptor()), types.instanceEnv(inst), inst);
             }
         }
         return ModalKind.NEVER;
+    }
+
+    /**
+     * Greatest-fixpoint deep-immutability kind for a Babble {@code sealed interface} ({@code
+     * BIP099-D2}): crosses {@code CONTENTION} iff it has at least one permitted subtype and every
+     * permitted subtype unconditionally crosses {@code CONTENTION}.
+     */
+    private ModalKind sealedInterfaceNodeKind(TypeDescriptor node) {
+        if (!node.isSealed || node.permittedSubtypes.isEmpty() || !node.typeParameters.isEmpty()) {
+            return ModalKind.NEVER;
+        }
+        ModalKind cached = nodeKinds.get(node);
+        if (cached != null) {
+            return cached;
+        }
+        if (inProgress.contains(node)) {
+            assumed = true;
+            return ModalKind.ALWAYS;
+        }
+        boolean outerAssumed = assumed;
+        assumed = false;
+        inProgress.add(node);
+        ModalKind kind = ModalKind.ALWAYS;
+        try {
+            for (TypeDescriptor sub : node.permittedSubtypes) {
+                if (!sub.typeParameters.isEmpty()) {
+                    kind = ModalKind.NEVER;
+                    break;
+                }
+                ModalKind subKind =
+                        sub.kind == ClassShape.Kind.ENUM
+                                ? ModalKind.ALWAYS
+                                : (sub.kind == ClassShape.Kind.INTERFACE
+                                        ? sealedInterfaceNodeKind(sub)
+                                        : nodeKind(sub));
+                kind = kind.meet(subKind);
+                if (kind.isNever() || !kind.deps().isEmpty() || !kind.strictDeps().isEmpty()) {
+                    kind = ModalKind.NEVER;
+                    break;
+                }
+            }
+        } finally {
+            inProgress.remove(node);
+        }
+        if (caching && (!assumed || inProgress.isEmpty())) {
+            nodeKinds.put(node, kind);
+        }
+        assumed = outerAssumed || (assumed && !inProgress.isEmpty());
+        return kind;
     }
 
     /**
@@ -822,8 +874,11 @@ final class ModalKindTable {
                 return ModalKind.ALWAYS;
             }
             if (kind == ClassShape.Kind.INTERFACE) {
-                return inst.descriptor().requiresSendTransitive()
-                        ? ModalKind.ALWAYS
+                if (inst.descriptor().requiresSendTransitive()) {
+                    return ModalKind.ALWAYS;
+                }
+                return inst.descriptor().isSealed
+                        ? sealedInterfaceSendKind(inst.descriptor())
                         : ModalKind.NEVER;
             }
             if (kind == ClassShape.Kind.VALUE_CLASS || kind == ClassShape.Kind.CLASS) {
@@ -847,6 +902,50 @@ final class ModalKindTable {
             }
         }
         return result;
+    }
+
+    private ModalKind sealedInterfaceSendKind(TypeDescriptor node) {
+        if (!node.isSealed || node.permittedSubtypes.isEmpty() || !node.typeParameters.isEmpty()) {
+            return ModalKind.NEVER;
+        }
+        ModalKind cached = sendNodeKinds.get(node);
+        if (cached != null) {
+            return cached;
+        }
+        if (sendInProgress.contains(node)) {
+            sendAssumed = true;
+            return ModalKind.ALWAYS;
+        }
+        boolean outerAssumed = sendAssumed;
+        sendAssumed = false;
+        sendInProgress.add(node);
+        ModalKind kind = ModalKind.ALWAYS;
+        try {
+            for (TypeDescriptor sub : node.permittedSubtypes) {
+                if (!sub.typeParameters.isEmpty()) {
+                    kind = ModalKind.NEVER;
+                    break;
+                }
+                ModalKind subKind =
+                        sub.kind == ClassShape.Kind.ENUM
+                                ? ModalKind.ALWAYS
+                                : (sub.kind == ClassShape.Kind.INTERFACE
+                                        ? sealedInterfaceSendKind(sub)
+                                        : sendNodeKind(sub));
+                kind = kind.meet(subKind);
+                if (kind.isNever() || !kind.deps().isEmpty() || !kind.strictDeps().isEmpty()) {
+                    kind = ModalKind.NEVER;
+                    break;
+                }
+            }
+        } finally {
+            sendInProgress.remove(node);
+        }
+        if (caching && (!sendAssumed || sendInProgress.isEmpty())) {
+            sendNodeKinds.put(node, kind);
+        }
+        sendAssumed = outerAssumed || (sendAssumed && !sendInProgress.isEmpty());
+        return kind;
     }
 
     private ModalKind sendNodeKind(TypeDescriptor node) {
@@ -997,8 +1096,11 @@ final class ModalKindTable {
                 return ModalKind.ALWAYS;
             }
             if (kind == ClassShape.Kind.INTERFACE) {
-                return inst.descriptor().requiresSyncTransitive()
-                        ? ModalKind.ALWAYS
+                if (inst.descriptor().requiresSyncTransitive()) {
+                    return ModalKind.ALWAYS;
+                }
+                return inst.descriptor().isSealed
+                        ? sealedInterfaceSyncKind(inst.descriptor())
                         : ModalKind.NEVER;
             }
             if (kind == ClassShape.Kind.VALUE_CLASS || kind == ClassShape.Kind.CLASS) {
@@ -1007,6 +1109,50 @@ final class ModalKindTable {
             }
         }
         return ModalKind.NEVER;
+    }
+
+    private ModalKind sealedInterfaceSyncKind(TypeDescriptor node) {
+        if (!node.isSealed || node.permittedSubtypes.isEmpty() || !node.typeParameters.isEmpty()) {
+            return ModalKind.NEVER;
+        }
+        ModalKind cached = syncNodeKinds.get(node);
+        if (cached != null) {
+            return cached;
+        }
+        if (syncInProgress.contains(node)) {
+            syncAssumed = true;
+            return ModalKind.ALWAYS;
+        }
+        boolean outerAssumed = syncAssumed;
+        syncAssumed = false;
+        syncInProgress.add(node);
+        ModalKind kind = ModalKind.ALWAYS;
+        try {
+            for (TypeDescriptor sub : node.permittedSubtypes) {
+                if (!sub.typeParameters.isEmpty()) {
+                    kind = ModalKind.NEVER;
+                    break;
+                }
+                ModalKind subKind =
+                        sub.kind == ClassShape.Kind.ENUM
+                                ? ModalKind.ALWAYS
+                                : (sub.kind == ClassShape.Kind.INTERFACE
+                                        ? sealedInterfaceSyncKind(sub)
+                                        : syncNodeKind(sub));
+                kind = kind.meet(subKind);
+                if (kind.isNever() || !kind.deps().isEmpty() || !kind.strictDeps().isEmpty()) {
+                    kind = ModalKind.NEVER;
+                    break;
+                }
+            }
+        } finally {
+            syncInProgress.remove(node);
+        }
+        if (caching && (!syncAssumed || syncInProgress.isEmpty())) {
+            syncNodeKinds.put(node, kind);
+        }
+        syncAssumed = outerAssumed || (syncAssumed && !syncInProgress.isEmpty());
+        return kind;
     }
 
     private ModalKind instantiateSync(

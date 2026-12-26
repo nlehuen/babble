@@ -1208,7 +1208,11 @@ final class TypeChecker {
     }
 
     Type check(AstNode ctx, Type expected) {
-        return type(ctx, expected, Role.VALUE);
+        return type(ctx, expected, Role.VALUE, false);
+    }
+
+    Type checkBorrow(AstNode ctx, Type expected) {
+        return type(ctx, expected, Role.VALUE, true);
     }
 
     /** Types {@code ctx} using {@code hint} only as an unverified contextual inference hint. */
@@ -1222,6 +1226,10 @@ final class TypeChecker {
     }
 
     Type type(AstNode ctx, Type expected, Role role) {
+        return type(ctx, expected, role, false);
+    }
+
+    Type type(AstNode ctx, Type expected, Role role, boolean borrowExpected) {
         if (ctx == null || !isLocal(ctx)) {
             return Type.ERROR;
         }
@@ -1275,7 +1283,11 @@ final class TypeChecker {
             }
             Type type =
                     ctx instanceof AstExpr expr
-                            ? typer.typeOf(expr, expected != Type.ERROR ? expected : null, role)
+                            ? typer.typeOf(
+                                    expr,
+                                    expected != Type.ERROR ? expected : null,
+                                    role,
+                                    borrowExpected)
                             : Type.ERROR;
             if (type == null) {
                 type = Type.ERROR;
