@@ -194,7 +194,12 @@ def resolveSimpleType = fn volatile (
             return applyNullMod(tens.validateTensorType(ta, dtype, scope, h, diags), ta.nullMod)
         )
         def args = list of m.TType ()
-        for a in ta.typeArgs do (args.add(resolveTypeAst(a, scope, h, diags, resilient)))
+        def argCaps = list of string ()
+        for a in ta.typeArgs do (
+            args.add(resolveTypeAst(a, scope, h, diags, resilient))
+            def ac = cm.resolveAstCap(cm.CapPos.STORED, a) otherwise cm.Capability.CONST_SHARED
+            argCaps.add(cm.display(ac))
+        )
         def reqArity = expectedGenericArity(nm)
         if ta.hasTypeArgs and reqArity >= 0 and args.size() != reqArity then (
             diags.add(env.TypeDiag(
@@ -205,7 +210,7 @@ def resolveSimpleType = fn volatile (
                 "wrong number of type arguments"
             ))
         )
-        return applyNullMod(m.TGeneric(nm, freeze(args)), ta.nullMod)
+        return applyNullMod(m.TGeneric(nm, freeze(args), null, freeze(argCaps)), ta.nullMod)
     )
     # Qualified type name: mod.Type or java.util.List
     def dotIdx = nm.indexOf(".")
@@ -784,7 +789,10 @@ export def registerInterfaceSkeleton = fn (
                 m.T_UNKNOWN
             )
             def isMeth = st.value is ast.FnExpr or st.value is ast.OverloadExpr or mt is m.TFn or mt is m.TOverload
-            members.put(st.name, m.MemberSig(st.name, mt, isMeth, st.isVar, st.visibility == ast.Visibility.PRIVATE, false, if hasDefBody then ("<default>") else ("")))
+            var isMutM = false
+            if mt is m.TFn and mt.mutThis then (isMutM = true)
+            if mt is m.TOverload then (for alt in mt.alts do (if alt.mutThis then (isMutM = true)))
+            members.put(st.name, m.MemberSig(st.name, mt, isMeth, st.isVar, st.visibility == ast.Visibility.PRIVATE, false, if hasDefBody then ("<default>") else (""), "", isMutM))
         )
     )
     def statics = collectStaticMembers(ie.staticBody, cScope, h, diags, resilient)

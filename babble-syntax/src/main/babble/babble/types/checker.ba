@@ -19,6 +19,7 @@ def hier = import("babble/types/hierarchy.ba")
 def si = import("babble/types/slot_infer.ba")
 def se = import("babble/types/scalar_eval.ba")
 def tens = import("babble/types/tensors.ba")
+def cm = import("babble/capabilities/cap_model.ba")
 def capChk = import("babble/capabilities/cap_check.ba")
 def effChk = import("babble/effects/effect_checker.ba")
 
@@ -660,6 +661,7 @@ export def Checker = class (
                 )
                 this.checkExpr(expr.test, scope, null)
                 def loopScope = env.TypeScope(scope, false, true)
+                loopScope.evictAllVarFields()
                 nar.applyConditionNarrowing(expr.test, true, loopScope, this.hierarchy, this.diags)
                 this.loopBreakStack.add(null)
                 def bodyT = this.checkBlock(expr.body, loopScope, null)
@@ -689,6 +691,7 @@ export def Checker = class (
                     elemT
                 )
                 def loopScope = env.TypeScope(scope, false, true)
+                loopScope.evictAllVarFields()
                 this.define(loopScope, env.Binding(expr.varName, varT, false, false, false, expr.span, "loop variable", true, true))
                 this.loopBreakStack.add(null)
                 def bodyT = this.checkBlock(expr.body, loopScope, null)
@@ -802,13 +805,7 @@ export def Checker = class (
             if st is ast.IfExpr and st.elseBranch == null and hyg.isDefinitelyAbrupt(st.thenBlock) then (
                 nar.applyConditionNarrowing(st.test, false, sc, this.hierarchy, this.diags)
             ) else if st is ast.NullCoalesceExpr and hyg.isDefinitelyAbrupt(st.right) then (
-                def key = nar.exprChainKey(st.left)
-                if key != null then (
-                    if st.left is ast.IdentExpr then (
-                        def b = sc.lookupBinding(key)
-                        if b != null then (sc.setNarrowed(key, m.stripNullable(b.ty)))
-                    ) else (sc.setNarrowed("__nonnull:" + key, m.T_ANY))
-                )
+                nar.setNonNullForExpr(st.left, sc, this.hierarchy)
             ) else if st is ast.CallExpr and st.callee is ast.IdentExpr and st.callee.name == "assert" and st.args.size() >= 1 then (
                 nar.applyConditionNarrowing(st.args.get(0).value, true, sc, this.hierarchy, this.diags)
             )
@@ -882,8 +879,16 @@ export def Checker = class (
         )
         if e.callee is ast.TypeApplyExpr and e.callee.target is ast.CoreCollectionRef then (
             def targs = list of m.TType ()
-            for a in e.callee.typeArgs do (targs.add(tr.resolveTypeAst(a, scope, this.hierarchy, this.diags, this.resilient)))
-            return this.checkCollectionCall(e.callee.target.kind, freeze(targs), e.args, e.span, scope, expected)
+            def acs = list of string ()
+            for a in e.callee.typeArgs do (
+                targs.add(tr.resolveTypeAst(a, scope, this.hierarchy, this.diags, this.resilient))
+                acs.add(cm.display(cm.resolveAstCap(cm.CapPos.STORED, a) otherwise cm.Capability.CONST_SHARED))
+            )
+            def colRes = this.checkCollectionCall(e.callee.target.kind, freeze(targs), e.args, e.span, scope, expected)
+            if colRes is m.TGeneric then (
+                return this.recordExprType(e.span, m.TGeneric(colRes.base, colRes.args, colRes.shape, freeze(acs)))
+            )
+            return colRes
         )
         if this.emitWarnings and e.callee is ast.MemberExpr and e.callee.member == "remove" and e.args.size() == 1 then (
             def recT = this.checkExpr(e.callee.target, scope, null)
@@ -908,6 +913,10 @@ export def Checker = class (
         )
         this.integralBinDepth = savedBinDepth
         def argList = freeze(argTypes)
+        def callRecvT: shared m.TType? = if e.callee is ast.MemberExpr then (this.receiverTypes.get(e.callee.span.end)) else (null)
+        if not nar.isMutationFreeCallForVarFields(e, effCalleeT, callRecvT, argList, scope, this.hierarchy) then (
+            scope.evictAllVarFields()
+        )
         # Tensor special calls: tensor.einsum, tensor.contract, x.matmul(y)
         if e.callee is ast.MemberExpr then (
             def mn = e.callee.member
@@ -1199,6 +1208,8 @@ export def Checker = class (
         def rhsT = this.checkExpr(e.value, scope, if m.isUnknown(lhsT) then (null) else (lhsT))
         if lhsBinding != null and lhsBinding.isVar and e.lhs is ast.IdentExpr then (
             scope.clearNarrowed(e.lhs.name)
+        ) else if e.lhs is ast.MemberExpr and not e.lhs.safe then (
+            scope.evictVarField(e.lhs.member)
         )
         if e.op == "=" and not m.isUnknown(lhsT) and not m.isUnknown(rhsT) then (
             def effRhsT = se.refineForTarget(e.value, rhsT, lhsT, scope, this.hierarchy)

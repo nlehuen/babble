@@ -166,6 +166,12 @@ export def checkDefExpr = fn io (
     )
     binding.ty = finalT
     binding.initialized = true
+    if e.typeAnn != null then (
+        def cPos = if isTopLevel and e.visibility == ast.Visibility.EXPORT then (cm.CapPos.STORED) else (cm.CapPos.ANNOTATED_LOCAL)
+        binding.cap = cm.display(cm.resolveAstCap(cPos, e.typeAnn) otherwise cm.Capability.CONST_BORROWED)
+    ) else if val is ast.CallExpr and val.callee is ast.IdentExpr and val.callee.name == "freeze" then (
+        binding.cap = "const unique"
+    )
     # Record immutable `def` dim-path aliases (BIP079: `def cfg = model.config`, `def dModel = cfg.hiddenDim`).
     if not e.isVar and val != null and e.name != "_" then (
         def chain = nar.exprChainKey(val)
@@ -271,8 +277,8 @@ export def checkFnExpr = fn io (
         ) else (
             pt
         )
-        host.define(fnScope, env.Binding(p.name, localT, p.isVar, false, false, p.span, "parameter", true, false, false, true))
         def pc = cm.display(cm.resolveAstCap(cm.CapPos.PARAM, p.paramType) otherwise cm.Capability.CONST_BORROWED)
+        host.define(fnScope, env.Binding(p.name, localT, p.isVar, false, false, p.span, "parameter", true, false, false, true, false, null, pc))
         ps.add(m.TFnParam(p.name, pt, p.defaultValue != null, p.restKind, pc))
     )
     for pi in 0..<f.params.size() do (

@@ -8,6 +8,149 @@ def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def tr = import("babble/types/type_resolve.ba")
 def se = import("babble/types/scalar_eval.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+def mk = import("babble/capabilities/modal_kind.ba")
+
+# Classify a field-chain expression for sound narrowing (BIP077-D2, BIP099-D5):
+#   0 = not narrowable (interface receiver, method, non-Babble field)
+#   1 = Tier 1 (bare local, def-only chain, or const shared/unique/deeply-immutable root)
+#   2 = Tier 2 (concrete Babble var-field chain with mutable/borrowed root; alias-evicted)
+export def classifyFieldChain = fn volatile (
+    e: ast.Expr,
+    scope: env.TypeScope,
+    h: sub.NominalHierarchy
+): int -> (
+    def u = se.unwrapSingleBlock(e)
+    if u is ast.IdentExpr then (return 1)
+    if not (u is ast.MemberExpr) or u.safe then (return 0)
+    def fields = list of string ()
+    var cur: ast.Expr = u
+    while cur is ast.MemberExpr and not cur.safe do (
+        fields.add(cur.member)
+        cur = se.unwrapSingleBlock(cur.target)
+    )
+    var curT: shared m.TType = m.T_UNKNOWN
+    var curPath = ""
+    var rootDeeplyImmut = false
+    if cur is ast.IdentExpr then (
+        def b = scope.lookupBindingConst(cur.name) otherwise (return 0)
+        curT = scope.lookupNarrowed(cur.name) otherwise b.ty
+        curPath = cur.name
+        if b.cap == "const shared" or b.cap == "const unique" or mk.isDeeplyImmutable(curT, h) then (
+            rootDeeplyImmut = true
+        )
+    ) else if cur is ast.ThisExpr then (
+        def nomId = scope.enclosingNominal() otherwise (return 0)
+        def info = h.lookup(nomId) otherwise (return 0)
+        if info.kind == m.NominalKind.INTERFACE then (return 0)
+        curT = m.TNominal(info.id, info.name, info.kind)
+        curPath = "this"
+        if mk.isDeeplyImmutable(curT, h) then (rootDeeplyImmut = true)
+    ) else (
+        return 0
+    )
+    var sawVar = false
+    var i = fields.size() - 1
+    while i >= 0 do (
+        def fnm = fields.get(i)
+        def core = m.stripNullable(curT)
+        if not (core is m.TNominal) then (return 0)
+        if core.kind == m.NominalKind.INTERFACE then (return 0)
+        def sig = tr.lookupMember(core, fnm, h) otherwise (return 0)
+        if sig.isMethod then (return 0)
+        if sig.isVar then (sawVar = true)
+        curPath = curPath + "." + fnm
+        def nextNar = scope.lookupNarrowed(curPath)
+        curT = if nextNar != null then (nextNar) else if scope.lookupNarrowed("__nonnull:" + curPath) != null then (m.stripNullable(sig.ty)) else (sig.ty)
+        i -= 1
+    )
+    if sawVar and not rootDeeplyImmut then (2) else (1)
+)
+
+export def setNonNullForExpr = fn volatile (
+    targetExpr: ast.Expr,
+    targetScope: mut shared env.TypeScope,
+    h: sub.NominalHierarchy
+): void -> (
+    def key = exprChainKey(targetExpr) otherwise (return)
+    def u = se.unwrapSingleBlock(targetExpr)
+    if u is ast.IdentExpr then (
+        def b = targetScope.lookupBinding(key)
+        if b != null then (targetScope.setNarrowed(key, m.stripNullable(b.ty)))
+        return
+    )
+    def tier = classifyFieldChain(u, targetScope, h)
+    if tier == 1 then (
+        targetScope.setNarrowed("__nonnull:" + key, m.T_ANY)
+    ) else if tier == 2 then (
+        targetScope.setVarFieldNarrowed("__nonnull:" + key, m.T_ANY)
+    )
+)
+
+def isPrimitiveOrStringArg = fn (t: shared m.TType): bool -> (
+    if not (t is m.TPrim) then (return false)
+    t.name != "any" and t.name != "exception" and t.name != "null" and t.name != "void" and t.name != "nothing"
+)
+
+def isCoreMutationFreeMethod = fn volatile (recvT: shared m.TType, methodName: string): bool -> (
+    if cm.isBuiltinMutMethod(recvT, methodName) then (return false)
+    match methodName
+        case "removeIf" or "forEach" or "replaceAll" or "compute" or "computeIfAbsent" or "computeIfPresent" or "merge" or "getOrBuild" or "getOrFill" then (false)
+        else (true)
+)
+
+# Conservative soundness predicate for Tier-2 var-field narrowing across calls (BIP099-D5, BIP100-D2).
+export def isMutationFreeCallForVarFields = fn volatile (
+    call: ast.CallExpr,
+    calleeT: shared m.TType,
+    recvT: shared m.TType?,
+    argTypes: list of m.TType,
+    scope: env.TypeScope,
+    h: sub.NominalHierarchy
+): bool -> (
+    var callee = call.callee
+    while callee is ast.TypeApplyExpr do (callee = callee.target)
+    if callee is ast.CoreCollectionRef then (return true)
+    if calleeT is m.TTypeValue then (
+        def tgt = m.stripNullable(calleeT.target)
+        return tgt is m.TNominal and tgt.kind == m.NominalKind.RECORD
+    )
+    # BIP100-D2: hermetic, non-mut calls on string, core collections, and Map.Entry with scalar/string args
+    if callee is ast.MemberExpr and not callee.safe and recvT != null then (
+        def rc = m.stripNullable(recvT)
+        def isCoreRecv = (rc is m.TPrim and rc.name == "string") or (
+            rc is m.TGeneric and (
+                rc.base == "list" or rc.base == "set" or rc.base == "sortedset" or
+                    rc.base == "map" or rc.base == "sortedmap" or rc.base == "entry"
+            )
+        )
+        if isCoreRecv then (
+            if not isCoreMutationFreeMethod(rc, callee.member) then (return false)
+            for i in 0..<call.args.size() do (
+                if call.args.get(i).spread then (return false)
+                if i >= argTypes.size() or not isPrimitiveOrStringArg(argTypes.get(i)) then (return false)
+            )
+            return true
+        )
+    )
+    if not (calleeT is m.TFn) then (return false)
+    if calleeT.mutThis then (return false)
+    if calleeT.effects.indexOf("io") >= 0 or calleeT.effects.indexOf("volatile") >= 0 then (return false)
+    for p in calleeT.params do (
+        if p.cap.startsWith("mut") then (return false)
+    )
+    if callee is ast.IdentExpr then (
+        def b = scope.lookupBindingConst(callee.name)
+        if b == null then (return true)
+        return not b.isParam and not b.isVar
+    )
+    if callee is ast.MemberExpr and not callee.safe and recvT != null then (
+        def rc = m.stripNullable(recvT)
+        if rc is m.TModule or rc is m.TTypeValue then (return true)
+        if rc is m.TNominal and rc.kind != m.NominalKind.INTERFACE then (return true)
+    )
+    false
+)
 
 export def exprChainKey = fn volatile (e: ast.Expr): string? -> (
     match e
@@ -126,18 +269,25 @@ export def applyConditionNarrowing = fn io (
         )
         case is ast.IsExpr then (
             def key = exprChainKey(cond.expr) otherwise (return)
+            def tier = classifyFieldChain(cond.expr, targetScope, h)
+            if tier == 0 then (return)
             def tt = tr.resolveTypeAst(cond.targetType, targetScope, h, diags, true)
             if m.isUnknown(tt) then (return)
             def b = if cond.expr is ast.IdentExpr then (targetScope.lookupBinding(cond.expr.name)) else (null)
             def curT: shared m.TType? = targetScope.lookupNarrowed(key) otherwise (if b != null then (b.ty) else (null))
-            if truthy then (
+            def nextT: shared m.TType? = if truthy then (
                 if curT != null and not sub.isSubtype(tt, curT, h) and not sub.isSubtype(curT, tt, h) and (curT is m.TNominal or curT is m.TIntersection) then (
-                    targetScope.setNarrowed(key, m.makeIntersection(list(curT, tt)))
+                    m.makeIntersection(list(curT, tt))
                 ) else (
-                    targetScope.setNarrowed(key, tt)
+                    tt
                 )
             ) else if curT != null then (
-                targetScope.setNarrowed(key, subtractType(curT, tt, h))
+                subtractType(curT, tt, h)
+            ) else (
+                null
+            )
+            if nextT != null then (
+                if tier == 2 then (targetScope.setVarFieldNarrowed(key, nextT)) else (targetScope.setNarrowed(key, nextT))
             )
         )
         case is ast.BinaryExpr then (
@@ -149,13 +299,7 @@ export def applyConditionNarrowing = fn io (
                 def nonNullBranch = if op == "!=" then (truthy) else (not truthy)
                 if not nonNullBranch then (return)
                 def targetExpr: ast.Expr = if rUnwrap is ast.NullLit then (lUnwrap) else (rUnwrap)
-                def key = exprChainKey(targetExpr) otherwise (return)
-                if targetExpr is ast.IdentExpr then (
-                    def b = targetScope.lookupBinding(key)
-                    if b != null then (targetScope.setNarrowed(key, m.stripNullable(b.ty)))
-                ) else (
-                    targetScope.setNarrowed("__nonnull:" + key, m.T_ANY)
-                )
+                setNonNullForExpr(targetExpr, targetScope, h)
                 return
             )
             # Bounded scalar comparison narrowing (BIP047-D10)
