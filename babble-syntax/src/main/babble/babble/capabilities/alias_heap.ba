@@ -37,7 +37,7 @@ export def HeapNode = record (
     key: string,
     id: NodeId,
     ownership: Ownership,
-    fields: map of (string, string) = map(),
+    fields: map of (string, list of string) = map(),
     elemNodes: list of string = list(),
     privateFields: set of string = set()
 )
@@ -65,40 +65,6 @@ export def joinRefs = fn (a: ValueRef, b: ValueRef): ValueRef -> (
     )
     def sb: string? = if a.sourceBinding != null and a.sourceBinding == b.sourceBinding then (a.sourceBinding) else (null)
     ValueRef(freeze(out), sb, a.moved or b.moved)
-)
-
-export def splitKeys = fn (packed: string): unique list of string -> (
-    def out = list of string ()
-    if packed.length() == 0 then (return freeze(out))
-    var start = 0
-    for i in 0..<packed.length() do (
-        if packed.charAt(i) == '\n' then (
-            if i > start then (out.add(packed.substring(start, i)))
-            start = i + 1
-        )
-    )
-    if start < packed.length() then (out.add(packed.substring(start, packed.length())))
-    freeze(out)
-)
-
-def packKeys = fn (xs: list of string): string -> (
-    var out = ""
-    def seen = set of string ()
-    for x in xs do (
-        if x.length() > 0 and not seen.contains(x) then (
-            seen.add(x)
-            if out.length() > 0 then (out = out + "\n")
-            out = out + x
-        )
-    )
-    out
-)
-
-def mergePackedKeys = fn (a: string, b: list of string): string -> (
-    def combined = list of string ()
-    for x in splitKeys(a) do (combined.add(x))
-    for x in b do (combined.add(x))
-    packKeys(combined)
 )
 
 def mergeStringLists = fn (a: list of string, b: list of string): unique list of string -> (
@@ -159,15 +125,15 @@ export def AliasHeap = class () (
             def node = this.nodes.get(bk)
             if node == null then (continue)
             def isRecentAlloc = node.id is AllocSite and node.id.recent and node.ownership != Ownership.SHARED
-            def newFields = map of (string, string) ()
+            def newFields = map of (string, list of string) ()
             for ent in node.fields.entrySet() do (
                 newFields.put(ent.getKey(), ent.getValue())
             )
             if strong and isRecentAlloc then (
-                newFields.put(field, packKeys(rhs.nodes))
+                newFields.put(field, rhs.nodes)
             ) else (
-                def prev = node.fields.get(field) otherwise ""
-                newFields.put(field, mergePackedKeys(prev, rhs.nodes))
+                def prev = node.fields.get(field) otherwise list of string ()
+                newFields.put(field, mergeStringLists(prev, rhs.nodes))
             )
             def newPriv = set of string ()
             for pf in node.privateFields do (newPriv.add(pf))
@@ -193,9 +159,9 @@ export def AliasHeap = class () (
         for bk in base.nodes do (
             def node = this.nodes.get(bk)
             if node == null then (continue)
-            def packed = node.fields.get(field)
-            if packed != null and packed.length() > 0 then (
-                for h in splitKeys(packed) do (if not seen.contains(h) then (seen.add(h); out.add(h)))
+            def targets = node.fields.get(field)
+            if targets != null and not targets.isEmpty() then (
+                for h in targets do (if not seen.contains(h) then (seen.add(h); out.add(h)))
             ) else (
                 def baseDepth = if node.id is FieldProj then (node.id.depth) else (0)
                 if baseDepth < MAX_PROJ_DEPTH then (
@@ -226,8 +192,8 @@ export def AliasHeap = class () (
             head += 1
             def node = this.nodes.get(cur)
             if node == null then (continue)
-            for packed in node.fields.values() do (
-                for t in splitKeys(packed) do (
+            for targets in node.fields.values() do (
+                for t in targets do (
                     if not visited.contains(t) then (visited.add(t); queue.add(t))
                 )
             )
@@ -300,14 +266,14 @@ export def AliasHeap = class () (
 
 def mergeHeapNodes = fn (a: shared HeapNode, b: shared HeapNode, k: string, id: shared NodeId): shared HeapNode -> (
     def own = joinOwnership(a.ownership, b.ownership)
-    def fields = map of (string, string) ()
+    def fields = map of (string, list of string) ()
     for ent in a.fields.entrySet() do (fields.put(ent.getKey(), ent.getValue()))
     for ent in b.fields.entrySet() do (
         def prev = fields.get(ent.getKey())
         if prev == null then (
             fields.put(ent.getKey(), ent.getValue())
         ) else (
-            fields.put(ent.getKey(), mergePackedKeys(prev, splitKeys(ent.getValue())))
+            fields.put(ent.getKey(), mergeStringLists(prev, ent.getValue()))
         )
     )
     def elems = mergeStringLists(a.elemNodes, b.elemNodes)
