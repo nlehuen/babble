@@ -1,0 +1,1131 @@
+# Algebraic dimension expressions, polynomial normalizer, constraint equivalence,
+# and tensor shape representation for babble/types (BIP033, BIP079, BIP095-P6).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def ast = import("babble/syntax/ast.ba")
+
+export def TypeParamKind = enum (
+    def TYPE
+    def DIM
+    def SHAPE
+)
+
+export def DimExpr = sealed interface ()
+
+export def DimConst = record (value: long) implements DimExpr
+
+export def DimVar = record (name: string) implements DimExpr
+
+export def DimPath = record (root: string, fields: list of string) implements DimExpr
+
+export def DimDyn = record () implements DimExpr
+
+export def DimBin = record (
+    op: ast.DimBinOp,
+    left: DimExpr,
+    right: DimExpr
+) implements DimExpr
+
+export def DIM_DYN: DimExpr = DimDyn()
+export def DIM_ZERO: DimExpr = DimConst(0L)
+export def DIM_ONE: DimExpr = DimConst(1L)
+
+export def DimConstraint = record (left: DimExpr, right: DimExpr)
+
+export def DimRefinement = record (field: string, dim: DimExpr)
+
+export def ShapeItem = sealed interface ()
+
+export def AxisItem = record (label: string?, dim: DimExpr) implements ShapeItem
+
+export def SpreadItem = record (varName: string?) implements ShapeItem
+
+export def TensorShape = record (items: list of ShapeItem)
+
+export def SCALAR_SHAPE = TensorShape(list())
+export def DYN_RANK_SHAPE = TensorShape(list(SpreadItem(null)))
+
+export def hasDyn = fn (d: DimExpr): bool -> (
+    match d
+        case is DimDyn then (true)
+        case is DimBin then (hasDyn(d.left) or hasDyn(d.right))
+        case is DimConst | DimVar | DimPath then (false)
+)
+
+export def shapeIsScalar = fn (s: TensorShape): bool -> (s.items.isEmpty())
+
+export def shapeSpreadIndex = fn (s: TensorShape): int -> (
+    for i in 0..<s.items.size() do (
+        if s.items.get(i) is SpreadItem then (return i)
+    )
+    -1
+)
+
+export def shapeIsDynRank = fn (s: TensorShape): bool -> (
+    if s.items.size() != 1 then (return false)
+    def item0 = s.items.get(0)
+    item0 is SpreadItem and item0.varName == null
+)
+
+export def shapeIsFixedRank = fn (s: TensorShape): bool -> (shapeSpreadIndex(s) < 0)
+
+export def shapeHasDyn = fn (s: TensorShape): bool -> (
+    for item in s.items do (
+        match item
+            case is SpreadItem then (
+                if item.varName == null then (return true)
+            )
+            case is AxisItem then (
+                if hasDyn(item.dim) then (return true)
+            )
+    )
+    false
+)
+
+export def shapeHasAnyLabel = fn (s: TensorShape): bool -> (
+    for item in s.items do (
+        if item is AxisItem and item.label != null then (return true)
+    )
+    false
+)
+
+export def stripShapeLabels = fn (s: TensorShape): TensorShape -> (
+    if not shapeHasAnyLabel(s) then (return s)
+    def out = list of ShapeItem ()
+    for item in s.items do (
+        match item
+            case is AxisItem then (out.add(AxisItem(null, item.dim)))
+            case is SpreadItem then (out.add(item))
+    )
+    TensorShape(freeze(out))
+)
+
+export def formatPath = fn (root: string, fields: list of string): string -> (
+    if fields.isEmpty() then (return root)
+    def sb = text.StringBuilder()
+    sb.append(root)
+    for f in fields do (
+        sb.append(".")
+        sb.append(f)
+    )
+    sb.toString()
+)
+
+export def formatDim = fn (d: DimExpr): string -> (
+    match d
+        case is DimConst then (string(d.value))
+        case is DimVar then (d.name)
+        case is DimPath then (formatPath(d.root, d.fields))
+        case is DimDyn then ("dyn")
+        case is DimBin then (
+            def ls = match d.left
+                case is DimBin then ("(" + formatDim(d.left) + ")")
+                else (formatDim(d.left))
+            def rs = match d.right
+                case is DimBin then ("(" + formatDim(d.right) + ")")
+                else (formatDim(d.right))
+            ls + " " + d.op.value + " " + rs
+        )
+)
+
+export def formatAxis = fn (ax: AxisItem): string -> (
+    if ax.label != null then (ax.label + ": " + formatDim(ax.dim)) else (formatDim(ax.dim))
+)
+
+export def formatShape = fn (s: TensorShape): string -> (
+    def sb = text.StringBuilder()
+    sb.append("(")
+    for i in 0..<s.items.size() do (
+        if i > 0 then (sb.append(", "))
+        def item = s.items.get(i)
+        match item
+            case is AxisItem then (sb.append(formatAxis(item)))
+            case is SpreadItem then (
+                sb.append(item.varName otherwise "dyn")
+                sb.append("...")
+            )
+    )
+    sb.append(")")
+    sb.toString()
+)
+
+export def astDimToDimExpr = fn (d: ast.DimExprAst): DimExpr -> (
+    match d
+        case is ast.DimConstAst then (DimConst(long(d.value)))
+        case is ast.DimPathAst then (
+            if d.fields.isEmpty() and d.root == "dyn" then (DIM_DYN) else if d.fields.isEmpty() then (DimVar(d.root)) else (DimPath(d.root, d.fields))
+        )
+        case is ast.DimBinAst then (DimBin(d.op, astDimToDimExpr(d.left), astDimToDimExpr(d.right)))
+)
+
+# ---------------------------------------------------------------- Layer 1: Polynomial Normalizer
+
+# A polynomial is a sorted list of non-zero monomial terms.
+# key == "" represents the constant term; otherwise key is sorted '*'-joined factor atoms.
+def PolyTerm = record (key: string, coeff: long)
+
+def PolyRes = record (terms: list of PolyTerm, err: string? = null)
+
+def splitFactors = fn (key: string): list of string -> (
+    def out = list of string ()
+    if key.length() == 0 then (return freeze(out))
+    var start = 0
+    for i in 0..<key.length() do (
+        if key.charAt(i) == '*' then (
+            out.add(key.substring(start, i))
+            start = i + 1
+        )
+    )
+    out.add(key.substring(start, key.length()))
+    freeze(out)
+)
+
+def joinSortedFactors = fn (factors: mut list of string): string -> (
+    if factors.isEmpty() then (return "")
+    # Insertion sort (monomials have very few factors)
+    for i in 1..<factors.size() do (
+        def cur = factors.get(i)
+        var j = i - 1
+        while j >= 0 and factors.get(j).compareTo(cur) > 0 do (
+            factors.set(j + 1, factors.get(j))
+            j -= 1
+        )
+        factors.set(j + 1, cur)
+    )
+    def sb = text.StringBuilder()
+    for i in 0..<factors.size() do (
+        if i > 0 then (sb.append("*"))
+        sb.append(factors.get(i))
+    )
+    sb.toString()
+)
+
+def mulKeys = fn (k1: string, k2: string): string -> (
+    if k1.length() == 0 then (return k2)
+    if k2.length() == 0 then (return k1)
+    def all = list of string ()
+    for f in splitFactors(k1) do (all.add(f))
+    for f in splitFactors(k2) do (all.add(f))
+    joinSortedFactors(all)
+)
+
+def canonicalizeTerms = fn (raw: list of PolyTerm): shared list of PolyTerm -> (
+    def acc = map of (string, long) ()
+    for t in raw do (
+        if t.coeff != 0L then (
+            def prev = acc.get(t.key) otherwise 0L
+            def nxt = prev + t.coeff
+            if nxt == 0L then (acc.remove(t.key)) else (acc.put(t.key, nxt))
+        )
+    )
+    def keys = list of string ()
+    for k in acc.keySet() do (keys.add(k))
+    for i in 1..<keys.size() do (
+        def cur = keys.get(i)
+        var j = i - 1
+        while j >= 0 and keys.get(j).compareTo(cur) > 0 do (
+            keys.set(j + 1, keys.get(j))
+            j -= 1
+        )
+        keys.set(j + 1, cur)
+    )
+    def out = list of PolyTerm ()
+    for k in keys do (
+        def v = acc.get(k) otherwise 0L
+        if v != 0L then (out.add(PolyTerm(k, v)))
+    )
+    freeze(out)
+)
+
+def polyConst = fn (c: long): shared list of PolyTerm -> (
+    if c == 0L then (list()) else (list(PolyTerm("", c)))
+)
+
+def polyIsConst = fn (ts: list of PolyTerm): bool -> (
+    ts.isEmpty() or (ts.size() == 1 and ts.get(0).key.length() == 0)
+)
+
+def polyConstVal = fn (ts: list of PolyTerm): long -> (
+    if ts.isEmpty() then (0L) else (ts.get(0).coeff)
+)
+
+def polyAdd = fn (a: list of PolyTerm, b: list of PolyTerm, sign: long): shared list of PolyTerm -> (
+    def raw = list of PolyTerm ()
+    for t in a do (raw.add(t))
+    for t in b do (raw.add(PolyTerm(t.key, t.coeff * sign)))
+    canonicalizeTerms(freeze(raw))
+)
+
+def polyMul = fn (a: list of PolyTerm, b: list of PolyTerm): shared list of PolyTerm -> (
+    if a.isEmpty() or b.isEmpty() then (return list())
+    def raw = list of PolyTerm ()
+    for ta in a do (
+        for tb in b do (
+            raw.add(PolyTerm(mulKeys(ta.key, tb.key), ta.coeff * tb.coeff))
+        )
+    )
+    canonicalizeTerms(freeze(raw))
+)
+
+def polyToKey = fn (ts: list of PolyTerm): string -> (
+    if ts.isEmpty() then (return "0")
+    def sb = text.StringBuilder()
+    for i in 0..<ts.size() do (
+        def t = ts.get(i)
+        if i > 0 then (sb.append("+"))
+        if t.key.length() == 0 then (
+            sb.append(string(t.coeff))
+        ) else if t.coeff == 1L then (
+            sb.append(t.key)
+        ) else (
+            sb.append(string(t.coeff))
+            sb.append("*")
+            sb.append(t.key)
+        )
+    )
+    sb.toString()
+)
+
+def atomKeyToDimExpr = fn (atom: string): DimExpr -> (
+    def dot = atom.indexOf(".")
+    if dot > 0 then (
+        def root = atom.substring(0, dot)
+        def rest = atom.substring(dot + 1, atom.length())
+        def fields = list of string ()
+        var start = 0
+        for i in 0..<rest.length() do (
+            if rest.charAt(i) == '.' then (
+                fields.add(rest.substring(start, i))
+                start = i + 1
+            )
+        )
+        fields.add(rest.substring(start, rest.length()))
+        return DimPath(root, freeze(fields))
+    )
+    DimVar(atom)
+)
+
+def polyToDimExpr = fn (ts: list of PolyTerm): DimExpr -> (
+    if ts.isEmpty() then (return DIM_ZERO)
+    var acc: DimExpr? = null
+    for t in ts do (
+        def absC = if t.coeff < 0L then (-t.coeff) else (t.coeff)
+        var termExpr: DimExpr? = null
+        if t.key.length() == 0 then (
+            termExpr = DimConst(absC)
+        ) else (
+            def fs = splitFactors(t.key)
+            for f in fs do (
+                def fe = atomKeyToDimExpr(f)
+                termExpr = if termExpr == null then (fe) else (DimBin(ast.DimBinOp.MUL, termExpr, fe))
+            )
+            if absC != 1L and termExpr != null then (
+                termExpr = DimBin(ast.DimBinOp.MUL, DimConst(absC), termExpr)
+            )
+        )
+        def te = termExpr otherwise DIM_ZERO
+        if acc == null then (
+            acc = if t.coeff < 0L then (DimBin(ast.DimBinOp.SUB, DIM_ZERO, te)) else (te)
+        ) else (
+            acc = if t.coeff < 0L then (
+                DimBin(ast.DimBinOp.SUB, acc, te)
+            ) else (
+                DimBin(ast.DimBinOp.ADD, acc, te)
+            )
+        )
+    )
+    acc otherwise DIM_ZERO
+)
+
+def normalizePoly = fn (d: DimExpr): PolyRes -> (
+    match d
+        case is DimConst then (PolyRes(polyConst(d.value)))
+        case is DimVar then (PolyRes(list(PolyTerm(d.name, 1L))))
+        case is DimPath then (PolyRes(list(PolyTerm(formatPath(d.root, d.fields), 1L))))
+        case is DimDyn then (PolyRes(list(PolyTerm("$dyn", 1L))))
+        case is DimBin then (
+            def lr = normalizePoly(d.left)
+            if lr.err != null then (return lr)
+            def rr = normalizePoly(d.right)
+            if rr.err != null then (return rr)
+            match d.op
+                case ast.DimBinOp.ADD then (PolyRes(polyAdd(lr.terms, rr.terms, 1L)))
+                case ast.DimBinOp.SUB then (PolyRes(polyAdd(lr.terms, rr.terms, -1L)))
+                case ast.DimBinOp.MUL then (PolyRes(polyMul(lr.terms, rr.terms)))
+                case ast.DimBinOp.DIV then (
+                    if polyIsConst(rr.terms) then (
+                        def dv = polyConstVal(rr.terms)
+                        if dv == 0L then (
+                            return PolyRes(list(), "Division by zero in tensor dimension")
+                        )
+                        if dv == 1L then (return lr)
+                        if polyIsConst(lr.terms) then (
+                            def lv = polyConstVal(lr.terms)
+                            return PolyRes(polyConst(lv // dv))
+                        )
+                        # Exact division when every monomial coefficient is divisible by dv > 0
+                        if dv > 0L then (
+                            var allDiv = true
+                            for t in lr.terms do (
+                                if t.coeff % dv != 0L then (allDiv = false)
+                            )
+                            if allDiv then (
+                                def out = list of PolyTerm ()
+                                for t in lr.terms do (out.add(PolyTerm(t.key, t.coeff // dv)))
+                                return PolyRes(freeze(out))
+                            )
+                        )
+                    )
+                    if lr.terms == rr.terms and not lr.terms.isEmpty() then (
+                        return PolyRes(polyConst(1L))
+                    )
+                    def divKey = "(" + polyToKey(lr.terms) + ")/(" + polyToKey(rr.terms) + ")"
+                    PolyRes(list(PolyTerm(divKey, 1L)))
+                )
+        )
+)
+
+export def validateDim = fn (d: DimExpr): string? -> (
+    if hasDyn(d) then (return null)
+    def r = normalizePoly(d)
+    if r.err != null then (return r.err)
+    if polyIsConst(r.terms) then (
+        def c = polyConstVal(r.terms)
+        if c < 0L then (return "Negative tensor dimension: " + string(c))
+    )
+    null
+)
+
+export def tryConstEval = fn (d: DimExpr): long? -> (
+    if hasDyn(d) then (return null)
+    def r = normalizePoly(d)
+    if r.err != null or not polyIsConst(r.terms) then (return null)
+    polyConstVal(r.terms)
+)
+
+export def simplifyDim = fn (d: DimExpr): DimExpr -> (
+    if hasDyn(d) then (return d)
+    def r = normalizePoly(d)
+    if r.err != null then (return d)
+    # Preserve opaque div atoms untouched if normalizer synthesized a synthetic key
+    for t in r.terms do (
+        if t.key.indexOf("/") >= 0 then (return d)
+    )
+    polyToDimExpr(r.terms)
+)
+
+export def substituteDim = fn (d: DimExpr, env: map of (string, DimExpr)): DimExpr -> (
+    if env.isEmpty() then (return d)
+    match d
+        case is DimConst | DimDyn then (d)
+        case is DimVar then (env.get(d.name) otherwise d)
+        case is DimPath then (
+            def full = formatPath(d.root, d.fields)
+            def direct = env.get(full)
+            if direct != null then (return direct)
+            d
+        )
+        case is DimBin then (
+            def nl = substituteDim(d.left, env)
+            def nr = substituteDim(d.right, env)
+            DimBin(d.op, nl, nr)
+        )
+)
+
+export def substituteShape = fn (
+    s: TensorShape,
+    dimEnv: map of (string, DimExpr),
+    shapeEnv: map of (string, TensorShape)
+): TensorShape -> (
+    if dimEnv.isEmpty() and shapeEnv.isEmpty() then (return s)
+    def out = list of ShapeItem ()
+    for item in s.items do (
+        match item
+            case is AxisItem then (out.add(AxisItem(item.label, simplifyDim(substituteDim(item.dim, dimEnv)))))
+            case is SpreadItem then (
+                if item.varName != null then (
+                    def rep = shapeEnv.get(item.varName)
+                    if rep != null then (
+                        for ri in rep.items do (out.add(ri))
+                    ) else (
+                        out.add(item)
+                    )
+                ) else (
+                    out.add(item)
+                )
+            )
+    )
+    TensorShape(freeze(out))
+)
+
+def dimContainsKey = fn (d: DimExpr, key: string): bool -> (
+    match d
+        case is DimConst | DimDyn then (false)
+        case is DimVar then (d.name == key)
+        case is DimPath then (formatPath(d.root, d.fields) == key)
+        case is DimBin then (dimContainsKey(d.left, key) or dimContainsKey(d.right, key))
+)
+
+def dimAtomKey = fn (d: DimExpr): string? -> (
+    match d
+        case is DimVar then (d.name)
+        case is DimPath then (formatPath(d.root, d.fields))
+        else (null)
+)
+
+def applyRepeatedSub = fn (d: DimExpr, env: map of (string, DimExpr)): DimExpr -> (
+    var cur = d
+    for _ in 0..<6 do (
+        def nxt = substituteDim(cur, env)
+        if nxt == cur then (return cur)
+        cur = nxt
+    )
+    cur
+)
+
+# Bounded bidirectional polynomial rewrite under multi-term constraints (e.g. M * N == P * Q).
+def tryPolyRewrite = fn (
+    poly: list of PolyTerm,
+    fromKey: string,
+    toTerms: list of PolyTerm
+): shared list? of PolyTerm -> (
+    def fromFactors = splitFactors(fromKey)
+    if fromFactors.isEmpty() then (return null)
+    var changed = false
+    def acc = list of PolyTerm ()
+    for t in poly do (
+        if t.key.length() == 0 then (
+            acc.add(t)
+        ) else (
+            def tFactors = list of string ()
+            for f in splitFactors(t.key) do (tFactors.add(f))
+            var matched = true
+            for ff in fromFactors do (
+                var idx = -1
+                for j in 0..<tFactors.size() do (
+                    if tFactors.get(j) == ff then (
+                        idx = j
+                        break
+                    )
+                )
+                if idx < 0 then (
+                    matched = false
+                    break
+                )
+                tFactors.remove(idx)
+            )
+            if matched then (
+                changed = true
+                def remKey = joinSortedFactors(tFactors)
+                for rt in toTerms do (
+                    acc.add(PolyTerm(mulKeys(remKey, rt.key), t.coeff * rt.coeff))
+                )
+            ) else (
+                acc.add(t)
+            )
+        )
+    )
+    if not changed then (return null)
+    canonicalizeTerms(freeze(acc))
+)
+
+def areEquivalentUnderMultiConstraints = fn (
+    pa: shared list of PolyTerm,
+    pb: shared list of PolyTerm,
+    constraints: list of DimConstraint
+): bool -> (
+    def rulesFrom = list of string ()
+    def rulesTo = list of (list of PolyTerm) ()
+    for c in constraints do (
+        def lr = normalizePoly(c.left)
+        def rr = normalizePoly(c.right)
+        if lr.err == null and rr.err == null then (
+            if lr.terms.size() == 1 and lr.terms.get(0).coeff == 1L and lr.terms.get(0).key.length() > 0 then (
+                rulesFrom.add(lr.terms.get(0).key)
+                rulesTo.add(rr.terms)
+            )
+            if rr.terms.size() == 1 and rr.terms.get(0).coeff == 1L and rr.terms.get(0).key.length() > 0 then (
+                rulesFrom.add(rr.terms.get(0).key)
+                rulesTo.add(lr.terms)
+            )
+        )
+    )
+    if rulesFrom.isEmpty() then (return false)
+    def targetKey = polyToKey(pb)
+    def seen = set of string ()
+    def frontier = list of (list of PolyTerm) ()
+    seen.add(polyToKey(pa))
+    frontier.add(pa)
+    var step = 0
+    while step < 6 and not frontier.isEmpty() and seen.size() < 64 do (
+        def nextFrontier = list of (list of PolyTerm) ()
+        for cur in frontier do (
+            for ri in 0..<rulesFrom.size() do (
+                def rew = tryPolyRewrite(cur, rulesFrom.get(ri), rulesTo.get(ri))
+                if rew != null then (
+                    def rk = polyToKey(rew)
+                    if rk == targetKey then (return true)
+                    if not seen.contains(rk) and seen.size() < 64 then (
+                        seen.add(rk)
+                        nextFrontier.add(rew)
+                    )
+                )
+            )
+        )
+        frontier.clear()
+        for nf in nextFrontier do (frontier.add(nf))
+        step += 1
+    )
+    false
+)
+
+export def areEquivalent = fn (
+    a: DimExpr,
+    b: DimExpr,
+    constraints: list of DimConstraint
+): bool -> (
+    if hasDyn(a) or hasDyn(b) then (return false)
+    def ra = normalizePoly(a)
+    def rb = normalizePoly(b)
+    if ra.err != null or rb.err != null then (return false)
+    if ra.terms == rb.terms then (return true)
+    if constraints.isEmpty() then (return false)
+    # Fast path: direct single-var/path substitutions from constraints
+    def subMap = map of (string, DimExpr) ()
+    for c in constraints do (
+        def lk = dimAtomKey(c.left)
+        def rk = dimAtomKey(c.right)
+        if lk != null and not dimContainsKey(c.right, lk) and not subMap.containsKey(lk) then (
+            subMap.put(lk, c.right)
+        ) else if rk != null and not dimContainsKey(c.left, rk) and not subMap.containsKey(rk) then (
+            subMap.put(rk, c.left)
+        )
+    )
+    if not subMap.isEmpty() then (
+        def frozenSub = freeze(subMap)
+        def sa = normalizePoly(applyRepeatedSub(a, frozenSub))
+        def sb = normalizePoly(applyRepeatedSub(b, frozenSub))
+        if sa.err == null and sb.err == null and sa.terms == sb.terms then (return true)
+        if sa.err == null and sb.err == null and areEquivalentUnderMultiConstraints(sa.terms, sb.terms, constraints) then (
+            return true
+        )
+    )
+    areEquivalentUnderMultiConstraints(ra.terms, rb.terms, constraints)
+)
+
+def axisProduct = fn (s: TensorShape): DimExpr -> (
+    var acc: DimExpr? = null
+    for item in s.items do (
+        if item is AxisItem then (
+            acc = if acc == null then (item.dim) else (DimBin(ast.DimBinOp.MUL, acc, item.dim))
+        )
+    )
+    acc otherwise DIM_ONE
+)
+
+export def productsEqual = fn (
+    oldShape: TensorShape,
+    newShape: TensorShape,
+    constraints: list of DimConstraint
+): bool -> (
+    if shapeHasDyn(oldShape) or shapeHasDyn(newShape) then (return false)
+    def osIdx = shapeSpreadIndex(oldShape)
+    def nsIdx = shapeSpreadIndex(newShape)
+    if osIdx >= 0 or nsIdx >= 0 then (
+        if osIdx < 0 or nsIdx < 0 then (return false)
+        def os = oldShape.items.get(osIdx)
+        def ns = newShape.items.get(nsIdx)
+        if not (os is SpreadItem and ns is SpreadItem) then (return false)
+        if os.varName == null or os.varName != ns.varName then (return false)
+    )
+    areEquivalent(axisProduct(oldShape), axisProduct(newShape), constraints)
+)
+
+export def unifyDim = fn (
+    pattern: DimExpr,
+    actual: DimExpr,
+    bindings: mut map of (string, DimExpr),
+    constraints: list of DimConstraint
+): bool -> (
+    if pattern is DimDyn then (return true)
+    if actual is DimDyn then (return false)
+    if pattern is DimVar then (
+        def existing = bindings.get(pattern.name)
+        if existing != null then (return areEquivalent(existing, actual, constraints))
+        bindings.put(pattern.name, simplifyDim(actual))
+        return true
+    )
+    def curPat = if bindings.isEmpty() then (pattern) else (substituteDim(pattern, bindings))
+    def ac = tryConstEval(actual)
+    if ac != null and curPat is DimBin then (
+        if curPat.op == ast.DimBinOp.MUL then (
+            if curPat.left is DimVar then (
+                def k = tryConstEval(curPat.right)
+                if k != null and k > 0L and ac % k == 0L then (
+                    return unifyDim(curPat.left, DimConst(ac // k), bindings, constraints)
+                )
+            ) else if curPat.right is DimVar then (
+                def k = tryConstEval(curPat.left)
+                if k != null and k > 0L and ac % k == 0L then (
+                    return unifyDim(curPat.right, DimConst(ac // k), bindings, constraints)
+                )
+            )
+        ) else if curPat.op == ast.DimBinOp.ADD then (
+            if curPat.left is DimVar then (
+                def k = tryConstEval(curPat.right)
+                if k != null and ac >= k then (
+                    return unifyDim(curPat.left, DimConst(ac - k), bindings, constraints)
+                )
+            ) else if curPat.right is DimVar then (
+                def k = tryConstEval(curPat.left)
+                if k != null and ac >= k then (
+                    return unifyDim(curPat.right, DimConst(ac - k), bindings, constraints)
+                )
+            )
+        ) else if curPat.op == ast.DimBinOp.SUB and curPat.left is DimVar then (
+            def k = tryConstEval(curPat.right)
+            if k != null then (
+                return unifyDim(curPat.left, DimConst(ac + k), bindings, constraints)
+            )
+        )
+    )
+    if areEquivalent(curPat, actual, constraints) then (return true)
+    if curPat is DimBin and actual is DimBin and curPat.op == actual.op then (
+        return unifyDim(curPat.left, actual.left, bindings, constraints) and
+            unifyDim(curPat.right, actual.right, bindings, constraints)
+    )
+    false
+)
+
+# ---------------------------------------------------------------- TensorShape Subtyping & Broadcast
+
+export def ShapeCheck = record (ok: bool, code: string = "", reason: string = "")
+
+export def SHAPE_OK = ShapeCheck(true)
+
+export def checkAxisSubtype = fn (
+    sub: AxisItem,
+    sup: AxisItem,
+    constraints: list of DimConstraint
+): ShapeCheck -> (
+    if sup.label != null then (
+        if sub.label == null then (
+            return ShapeCheck(
+                false,
+                "E0241",
+                "Missing axis label: expected " + formatAxis(sup) + ", got unlabeled " + formatAxis(sub) + " — use .relabel of (...) ()"
+            )
+        )
+        if sup.label != sub.label then (
+            return ShapeCheck(false, "E0241", "Axis label mismatch: expected " + sup.label + ", got " + sub.label)
+        )
+    )
+    if sup.dim is DimDyn then (return SHAPE_OK)
+    if sub.dim is DimDyn then (
+        return ShapeCheck(false, "E0240", "Dimension mismatch: expected " + formatDim(sup.dim) + ", got dyn — narrow with 'is' or 'as'")
+    )
+    if areEquivalent(sub.dim, sup.dim, constraints) then (return SHAPE_OK)
+    ShapeCheck(false, "E0240", "Dimension mismatch: expected " + formatDim(sup.dim) + ", got " + formatDim(sub.dim))
+)
+
+export def checkShapeSubtype = fn (
+    sub: TensorShape,
+    sup: TensorShape,
+    constraints: list of DimConstraint
+): ShapeCheck -> (
+    if sub == sup or shapeIsDynRank(sup) then (return SHAPE_OK)
+    if shapeIsDynRank(sub) then (
+        return ShapeCheck(false, "E0240", "Tensor rank mismatch: cannot narrow dynamic rank dyn... to " + formatShape(sup))
+    )
+    def subSp = shapeSpreadIndex(sub)
+    def supSp = shapeSpreadIndex(sup)
+    if subSp < 0 and supSp < 0 then (
+        if sub.items.size() != sup.items.size() then (
+            return ShapeCheck(
+                false,
+                "E0240",
+                "Tensor rank mismatch: expected rank " + string(sup.items.size()) + " " + formatShape(sup) + ", got rank " + string(sub.items.size()) + " " + formatShape(sub)
+            )
+        )
+        for i in 0..<sub.items.size() do (
+            def sa = sub.items.get(i)
+            def ta = sup.items.get(i)
+            if sa is AxisItem and ta is AxisItem then (
+                def chk = checkAxisSubtype(sa, ta, constraints)
+                if not chk.ok then (return chk)
+            )
+        )
+        return SHAPE_OK
+    )
+    if supSp >= 0 and subSp < 0 then (
+        def ss = sup.items.get(supSp)
+        if not (ss is SpreadItem and ss.varName == null) then (
+            return ShapeCheck(false, "E0240", "Tensor shape mismatch: expected " + formatShape(sup) + ", got " + formatShape(sub))
+        )
+        def prefixLen = supSp
+        def suffixLen = sup.items.size() - supSp - 1
+        if sub.items.size() < prefixLen + suffixLen then (
+            return ShapeCheck(
+                false,
+                "E0240",
+                "Tensor rank mismatch: expected at least rank " + string(prefixLen + suffixLen) + " " + formatShape(sup) + ", got rank " + string(sub.items.size()) + " " + formatShape(sub)
+            )
+        )
+        for i in 0..<prefixLen do (
+            def sa = sub.items.get(i)
+            def ta = sup.items.get(i)
+            if sa is AxisItem and ta is AxisItem then (
+                def chk = checkAxisSubtype(sa, ta, constraints)
+                if not chk.ok then (return chk)
+            )
+        )
+        for i in 0..<suffixLen do (
+            def sa = sub.items.get(sub.items.size() - suffixLen + i)
+            def ta = sup.items.get(supSp + 1 + i)
+            if sa is AxisItem and ta is AxisItem then (
+                def chk = checkAxisSubtype(sa, ta, constraints)
+                if not chk.ok then (return chk)
+            )
+        )
+        return SHAPE_OK
+    )
+    if subSp >= 0 and supSp >= 0 then (
+        def subs = sub.items.get(subSp)
+        def sups = sup.items.get(supSp)
+        if subs is SpreadItem and sups is SpreadItem then (
+            if sups.varName != null and subs.varName != sups.varName then (
+                return ShapeCheck(false, "E0240", "Tensor shape mismatch: expected " + formatShape(sup) + ", got " + formatShape(sub))
+            )
+            if subSp != supSp or (sub.items.size() - subSp) != (sup.items.size() - supSp) then (
+                return ShapeCheck(false, "E0240", "Tensor shape mismatch: expected " + formatShape(sup) + ", got " + formatShape(sub))
+            )
+            for i in 0..<sub.items.size() do (
+                if i == subSp then (continue)
+                def sa = sub.items.get(i)
+                def ta = sup.items.get(i)
+                if sa is AxisItem and ta is AxisItem then (
+                    def chk = checkAxisSubtype(sa, ta, constraints)
+                    if not chk.ok then (return chk)
+                )
+            )
+            return SHAPE_OK
+        )
+    )
+    ShapeCheck(false, "E0240", "Tensor shape mismatch: expected " + formatShape(sup) + ", got " + formatShape(sub))
+)
+
+export def joinShapes = fn (a: TensorShape, b: TensorShape, constraints: list of DimConstraint): TensorShape -> (
+    if a == b then (return a)
+    if shapeIsDynRank(a) or shapeIsDynRank(b) or not shapeIsFixedRank(a) or not shapeIsFixedRank(b) or a.items.size() != b.items.size() then (
+        return DYN_RANK_SHAPE
+    )
+    def out = list of ShapeItem ()
+    for i in 0..<a.items.size() do (
+        def ia = a.items.get(i)
+        def ib = b.items.get(i)
+        if ia is AxisItem and ib is AxisItem then (
+            def lbl = if ia.label == ib.label then (ia.label) else (null)
+            def dim = if not hasDyn(ia.dim) and not hasDyn(ib.dim) and areEquivalent(ia.dim, ib.dim, constraints) then (
+                ia.dim
+            ) else (
+                DIM_DYN
+            )
+            out.add(AxisItem(lbl, dim))
+        ) else (
+            return DYN_RANK_SHAPE
+        )
+    )
+    TensorShape(freeze(out))
+)
+
+export def canBroadcast = fn (src: TensorShape, target: TensorShape, constraints: list of DimConstraint): bool -> (
+    if shapeIsDynRank(src) or shapeIsDynRank(target) then (return true)
+    if not shapeIsFixedRank(src) or not shapeIsFixedRank(target) then (return true)
+    def sr = src.items.size()
+    def tr = target.items.size()
+    if sr > tr then (return false)
+    def offset = tr - sr
+    for i in 0..<sr do (
+        def sa = src.items.get(i)
+        def ta = target.items.get(offset + i)
+        if sa is AxisItem and ta is AxisItem then (
+            if sa.dim is DimDyn or ta.dim is DimDyn then (continue)
+            if areEquivalent(sa.dim, ta.dim, constraints) then (continue)
+            def sc = tryConstEval(sa.dim)
+            if sc != null and sc == 1L then (continue)
+            return false
+        )
+    )
+    true
+)
+
+export def BroadcastResult = record (
+    ok: bool,
+    shape: TensorShape? = null,
+    code: string = "",
+    error: string = ""
+)
+
+def mergeWithDyn = fn (dynDim: DimExpr, other: DimExpr): DimExpr -> (
+    def c = tryConstEval(other)
+    if c != null and c > 1L then (other) else (dynDim)
+)
+
+def mergeLabeledDim = fn (ld: DimExpr, rd: DimExpr, constraints: list of DimConstraint): DimExpr? -> (
+    if ld is DimDyn then (return mergeWithDyn(ld, rd))
+    if rd is DimDyn then (return mergeWithDyn(rd, ld))
+    if areEquivalent(ld, rd, constraints) then (return ld)
+    def lc = tryConstEval(ld)
+    if lc != null and lc == 1L then (return rd)
+    def rc = tryConstEval(rd)
+    if rc != null and rc == 1L then (return ld)
+    null
+)
+
+def isFullyLabeledFixed = fn (s: TensorShape): bool -> (
+    if not shapeIsFixedRank(s) or s.items.isEmpty() then (return false)
+    for item in s.items do (
+        if not (item is AxisItem and item.label != null) then (return false)
+    )
+    true
+)
+
+def tryDirectBroadcastMatch = fn (
+    left: TensorShape,
+    right: TensorShape,
+    constraints: list of DimConstraint
+): TensorShape? -> (
+    if left.items.size() != right.items.size() then (return null)
+    def out = list of ShapeItem ()
+    for i in 0..<left.items.size() do (
+        def li = left.items.get(i)
+        def ri = right.items.get(i)
+        if li is SpreadItem and ri is SpreadItem then (
+            if li.varName == null or ri.varName == null or li.varName != ri.varName then (return null)
+            out.add(li)
+        ) else if li is AxisItem and ri is AxisItem then (
+            if li.label != null and ri.label != null and li.label != ri.label then (return null)
+            def lbl = li.label otherwise ri.label
+            if li.dim is DimDyn then (
+                out.add(AxisItem(lbl, mergeWithDyn(li.dim, ri.dim)))
+            ) else if ri.dim is DimDyn then (
+                out.add(AxisItem(lbl, mergeWithDyn(ri.dim, li.dim)))
+            ) else if areEquivalent(li.dim, ri.dim, constraints) then (
+                out.add(AxisItem(lbl, li.dim))
+            ) else (
+                return null
+            )
+        ) else (
+            return null
+        )
+    )
+    TensorShape(freeze(out))
+)
+
+export def broadcastShapes = fn (
+    left: TensorShape,
+    right: TensorShape,
+    constraints: list of DimConstraint
+): BroadcastResult -> (
+    if shapeIsScalar(left) then (return BroadcastResult(true, right))
+    if shapeIsScalar(right) then (return BroadcastResult(true, left))
+    if shapeIsDynRank(left) or shapeIsDynRank(right) then (return BroadcastResult(true, DYN_RANK_SHAPE))
+    def direct = tryDirectBroadcastMatch(left, right, constraints)
+    if direct != null then (return BroadcastResult(true, direct))
+    if isFullyLabeledFixed(left) and isFullyLabeledFixed(right) then (
+        def leftIdx = map of (string, int) ()
+        def rightIdx = map of (string, int) ()
+        for i in 0..<left.items.size() do (
+            def ax = left.items.get(i) as AxisItem
+            def lbl = ax.label!
+            if leftIdx.containsKey(lbl) then (
+                return BroadcastResult(false, null, "E0241", "Duplicate axis label in broadcast: " + formatShape(left) + " and " + formatShape(right))
+            )
+            leftIdx.put(lbl, i)
+        )
+        for i in 0..<right.items.size() do (
+            def ax = right.items.get(i) as AxisItem
+            def lbl = ax.label!
+            if rightIdx.containsKey(lbl) then (
+                return BroadcastResult(false, null, "E0241", "Duplicate axis label in broadcast: " + formatShape(left) + " and " + formatShape(right))
+            )
+            rightIdx.put(lbl, i)
+        )
+        var leftSubRight = true
+        for k in leftIdx.keySet() do (
+            if not rightIdx.containsKey(k) then (leftSubRight = false)
+        )
+        var rightSubLeft = true
+        for k in rightIdx.keySet() do (
+            if not leftIdx.containsKey(k) then (rightSubLeft = false)
+        )
+        if not leftSubRight and not rightSubLeft then (
+            return BroadcastResult(
+                false,
+                null,
+                "E0240",
+                "Tensor shape mismatch: labeled shapes " + formatShape(left) + " and " + formatShape(right) + " are neither equal nor a label subset of the other"
+            )
+        )
+        def superShape = if rightSubLeft then (left) else (right)
+        def outItems = list of ShapeItem ()
+        for i in 0..<superShape.items.size() do (
+            def sax = superShape.items.get(i) as AxisItem
+            def lbl = sax.label!
+            def li = leftIdx.get(lbl)
+            def ri = rightIdx.get(lbl)
+            if li != null and ri != null then (
+                def ld = (left.items.get(li) as AxisItem).dim
+                def rd = (right.items.get(ri) as AxisItem).dim
+                def merged = mergeLabeledDim(ld, rd, constraints)
+                if merged == null then (
+                    return BroadcastResult(
+                        false,
+                        null,
+                        "E0240",
+                        "Tensor dimension mismatch on labeled axis '" + lbl + "': " + formatDim(ld) + " vs " + formatDim(rd)
+                    )
+                )
+                outItems.add(AxisItem(lbl, merged))
+            ) else if li != null then (
+                outItems.add(AxisItem(lbl, (left.items.get(li) as AxisItem).dim))
+            ) else if ri != null then (
+                outItems.add(AxisItem(lbl, (right.items.get(ri) as AxisItem).dim))
+            )
+        )
+        return BroadcastResult(true, TensorShape(freeze(outItems)))
+    )
+    BroadcastResult(
+        false,
+        null,
+        "E0240",
+        "Tensor shape mismatch: cannot broadcast " + formatShape(left) + " and " + formatShape(right) + " (use .broadcast of (...) () explicitly)"
+    )
+)
+
+# ---------------------------------------------------------------- Re-rooting & Shape Unification
+
+def splitPathKey = fn (k: string): list of string -> (
+    def out = list of string ()
+    var start = 0
+    for i in 0..<k.length() do (
+        if k.charAt(i) == '.' then (
+            out.add(k.substring(start, i))
+            start = i + 1
+        )
+    )
+    out.add(k.substring(start, k.length()))
+    freeze(out)
+)
+
+export def reRootDim = fn (d: DimExpr, rootMap: map of (string, string)): DimExpr -> (
+    if rootMap.isEmpty() then (return d)
+    match d
+        case is DimConst | DimDyn then (d)
+        case is DimVar then (
+            def mapped = rootMap.get(d.name)
+            if mapped == null then (return d)
+            def parts = splitPathKey(mapped)
+            if parts.size() == 1 then (return DimPath(parts.get(0), list()))
+            def fs = list of string ()
+            for i in 1..<parts.size() do (fs.add(parts.get(i)))
+            DimPath(parts.get(0), freeze(fs))
+        )
+        case is DimPath then (
+            if d.root == "this" and not d.fields.isEmpty() then (
+                def thisFieldKey = "this." + d.fields.get(0)
+                def mappedThis = rootMap.get(thisFieldKey)
+                if mappedThis != null then (
+                    def parts = splitPathKey(mappedThis)
+                    def fs = list of string ()
+                    for i in 1..<parts.size() do (fs.add(parts.get(i)))
+                    for i in 1..<d.fields.size() do (fs.add(d.fields.get(i)))
+                    return DimPath(parts.get(0), freeze(fs))
+                )
+            )
+            def mapped = rootMap.get(d.root)
+            if mapped == null then (return d)
+            def parts = splitPathKey(mapped)
+            def fs = list of string ()
+            for i in 1..<parts.size() do (fs.add(parts.get(i)))
+            for f in d.fields do (fs.add(f))
+            DimPath(parts.get(0), freeze(fs))
+        )
+        case is DimBin then (
+            DimBin(d.op, reRootDim(d.left, rootMap), reRootDim(d.right, rootMap))
+        )
+)
+
+export def reRootShape = fn (s: TensorShape, rootMap: map of (string, string)): TensorShape -> (
+    if rootMap.isEmpty() then (return s)
+    def out = list of ShapeItem ()
+    for item in s.items do (
+        match item
+            case is AxisItem then (out.add(AxisItem(item.label, simplifyDim(reRootDim(item.dim, rootMap)))))
+            case is SpreadItem then (out.add(item))
+    )
+    TensorShape(freeze(out))
+)
+
+export def unifyShape = fn (
+    pat: TensorShape,
+    act: TensorShape,
+    dimSubst: mut map of (string, DimExpr),
+    shapeSubst: mut map of (string, TensorShape),
+    constraints: list of DimConstraint
+): void -> (
+    if shapeIsDynRank(pat) or shapeIsDynRank(act) then (return)
+    def patSp = shapeSpreadIndex(pat)
+    def actSp = shapeSpreadIndex(act)
+    if patSp < 0 and actSp < 0 then (
+        if pat.items.size() != act.items.size() then (return)
+        for i in 0..<pat.items.size() do (
+            def pa = pat.items.get(i)
+            def aa = act.items.get(i)
+            if pa is AxisItem and aa is AxisItem then (
+                if aa.dim is DimDyn and pa.dim is DimVar then (
+                    if not dimSubst.containsKey(pa.dim.name) then (
+                        dimSubst.put(pa.dim.name, DIM_DYN)
+                    )
+                ) else (
+                    unifyDim(pa.dim, aa.dim, dimSubst, constraints)
+                )
+            )
+        )
+        return
+    )
+    if patSp >= 0 and actSp < 0 then (
+        def sp = pat.items.get(patSp) as SpreadItem
+        def prefixLen = patSp
+        def suffixLen = pat.items.size() - patSp - 1
+        if act.items.size() < prefixLen + suffixLen then (return)
+        for i in 0..<prefixLen do (
+            def pa = pat.items.get(i)
+            def aa = act.items.get(i)
+            if pa is AxisItem and aa is AxisItem then (
+                if aa.dim is DimDyn and pa.dim is DimVar then (
+                    if not dimSubst.containsKey(pa.dim.name) then (dimSubst.put(pa.dim.name, DIM_DYN))
+                ) else (
+                    unifyDim(pa.dim, aa.dim, dimSubst, constraints)
+                )
+            )
+        )
+        if sp.varName != null and not shapeSubst.containsKey(sp.varName) then (
+            def mid = list of ShapeItem ()
+            for i in prefixLen..<(act.items.size() - suffixLen) do (mid.add(act.items.get(i)))
+            shapeSubst.put(sp.varName, TensorShape(freeze(mid)))
+        )
+        for i in 0..<suffixLen do (
+            def pa = pat.items.get(patSp + 1 + i)
+            def aa = act.items.get(act.items.size() - suffixLen + i)
+            if pa is AxisItem and aa is AxisItem then (
+                if aa.dim is DimDyn and pa.dim is DimVar then (
+                    if not dimSubst.containsKey(pa.dim.name) then (dimSubst.put(pa.dim.name, DIM_DYN))
+                ) else (
+                    unifyDim(pa.dim, aa.dim, dimSubst, constraints)
+                )
+            )
+        )
+    )
+)

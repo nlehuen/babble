@@ -9,7 +9,10 @@ def env = import("babble/types/env.ba")
 def tr = import("babble/types/type_resolve.ba")
 def cc = import("babble/types/call_check.ba")
 def ic = import("babble/types/init_check.ba")
+def dims = import("babble/types/dims.ba")
 def se = import("babble/types/scalar_eval.ba")
+def tens = import("babble/types/tensors.ba")
+def nar = import("babble/types/narrowing.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 
 export def checkVisibility = fn (
@@ -144,14 +147,16 @@ export def checkDefExpr = fn io (
         if annT != null then (
             def effVt = se.refineForTarget(val, vt, annT, scope, h)
             if not sub.isSubtype(effVt, annT, h) and not cc.isIntLitForTarget(val, annT) then (
-                def sec: shared list of env.RelatedSpan = if e.typeAnn != null then (list(env.RelatedSpan(e.typeAnn.span, "expected type declared here"))) else (list())
-                host.addErr(
-                    "E0201",
-                    "Type error: expected " + m.formatType(annT) + ", got " + m.formatType(vt),
-                    val.span,
-                    "",
-                    list(),
-                    sec
+                if not tens.tryReportTensorMismatch(effVt, annT, val.span, h, diags) then (
+                    def sec: shared list of env.RelatedSpan = if e.typeAnn != null then (list(env.RelatedSpan(e.typeAnn.span, "expected type declared here"))) else (list())
+                    host.addErr(
+                        "E0201",
+                        "Type error: expected " + m.formatType(annT) + ", got " + m.formatType(vt),
+                        val.span,
+                        "",
+                        list(),
+                        sec
+                    )
                 )
             )
             finalT = annT
@@ -161,6 +166,45 @@ export def checkDefExpr = fn io (
     )
     binding.ty = finalT
     binding.initialized = true
+    # Record immutable `def` dim-path aliases (BIP079: `def cfg = model.config`, `def dModel = cfg.hiddenDim`).
+    if not e.isVar and val != null and e.name != "_" then (
+        def chain = nar.exprChainKey(val)
+        if chain != null then (
+            def dot = chain.indexOf(".")
+            def cRoot = if dot < 0 then (chain) else (chain.substring(0, dot))
+            def cFields = list of string ()
+            if dot >= 0 then (
+                var st = dot + 1
+                for i in st..<chain.length() do (
+                    if chain.charAt(i) == '.' then (
+                        cFields.add(chain.substring(st, i))
+                        st = i + 1
+                    )
+                )
+                cFields.add(chain.substring(st, chain.length()))
+            )
+            def frozenFields = freeze(cFields)
+            if tens.isDimCompatibleType(finalT) then (
+                h.dimConstraints.add(dims.DimConstraint(dims.DimPath(e.name, list()), dims.DimPath(cRoot, frozenFields)))
+            ) else if finalT is m.TNominal then (
+                def nInfo = h.lookup(finalT.id)
+                if nInfo != null then (
+                    for ent in nInfo.members.entrySet() do (
+                        def ms = ent.getValue()
+                        if not ms.isMethod and not ms.isVar and tens.isDimCompatibleType(ms.ty) then (
+                            def rf = list of string ()
+                            for cf in frozenFields do (rf.add(cf))
+                            rf.add(ms.name)
+                            h.dimConstraints.add(dims.DimConstraint(
+                                dims.DimPath(e.name, list(ms.name)),
+                                dims.DimPath(cRoot, freeze(rf))
+                            ))
+                        )
+                    )
+                )
+            )
+        )
+    )
     if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
         host.putExport(e.name, finalT)
     )
@@ -180,15 +224,23 @@ export def checkFnExpr = fn io (
     def fnScope = env.TypeScope(scope, true, false, false, scope.enclosingNominal())
     def tps = list of m.TTypeParam ()
     for tp in outerTParams do (
+        if tp.name == "_dimConstraint" then (continue)
+        def kind = tr.typeParamKindOf(tp)
         def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, fnScope, h, diags, resilient)) else (null)
-        fnScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
-        tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+        fnScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic, kind))
+        tps.add(m.TTypeParam(tp.name, bd, tp.variadic, kind))
     )
     for tp in f.typeParams do (
+        if tp.name == "_dimConstraint" then (continue)
+        def kind = tr.typeParamKindOf(tp)
         def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, fnScope, h, diags, resilient)) else (null)
-        fnScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
-        tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+        fnScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic, kind))
+        tps.add(m.TTypeParam(tp.name, bd, tp.variadic, kind))
     )
+    def dcons1 = tens.resolveTypeParamConstraints(outerTParams, fnScope, h, diags)
+    def dcons2 = tens.resolveTypeParamConstraints(f.typeParams, fnScope, h, diags)
+    def savedDims = h.pushDimConstraints(dcons1)
+    h.pushDimConstraints(dcons2)
     def expFn: m.TFn? = if expected != null and expected is m.TFn then (expected) else (null)
     def ps = list of m.TFnParam ()
     # Pre-bind parameter names so forward references in default expressions resolve
@@ -251,13 +303,16 @@ export def checkFnExpr = fn io (
         def retSite: ast.Expr = if not f.body.exprs.isEmpty() then (f.body.exprs.get(f.body.exprs.size() - 1)) else (f.body)
         def effBodyRet = se.refineForTarget(retSite, bodyT, declRet, fnScope, h)
         if not sub.isSubtype(effBodyRet, declRet, h) and not cc.isIntLitForTarget(retSite, declRet) then (
-            host.addErr(
-                "E0201",
-                "Type error: expected " + m.formatType(declRet) + ", got " + m.formatType(bodyT),
-                retSite.span
+            if not tens.tryReportTensorMismatch(effBodyRet, declRet, retSite.span, h, diags) then (
+                host.addErr(
+                    "E0201",
+                    "Type error: expected " + m.formatType(declRet) + ", got " + m.formatType(bodyT),
+                    retSite.span
+                )
             )
         )
     )
+    h.popDimConstraints(savedDims)
     def effBodyT: shared m.TType = if inferredRet != null then (
         if m.isNothingType(bodyT) then (inferredRet) else (sub.lub(inferredRet, bodyT, h))
     ) else (
@@ -287,10 +342,12 @@ export def checkClassBody = fn io (
     def effNomId = nomId otherwise host.nextAnonNomId()
     def cScope = env.TypeScope(scope, false, false, true, effNomId)
     def info = h.lookup(effNomId)
+    var savedClassDims = h.dimConstraints.size()
     if info != null then (
         for tp in info.typeParams do (
-            cScope.defineType(tp.name, m.TTypeVar(tp.name, tp.bound, tp.variadic))
+            cScope.defineType(tp.name, m.TTypeVar(tp.name, tp.bound, tp.variadic, tp.kind))
         )
+        savedClassDims = h.pushDimConstraints(info.dimConstraints)
     )
     for cp in ce.params do (
         def pt = if cp.paramType != null then (
@@ -308,6 +365,7 @@ export def checkClassBody = fn io (
         host.checkExpr(st, cScope, null, false)
     )
     ic.checkClassInits(host, ce)
+    h.popDimConstraints(savedClassDims)
     if ce.staticBody != null then (
         def sScope = env.TypeScope(scope, false, false, true, effNomId, true)
         host.hoistDeclarations(ce.staticBody.exprs, sScope, false)

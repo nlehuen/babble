@@ -787,7 +787,12 @@ export def CapChecker = class (
             null
         )
         if e.typeAnn != null and e.typeAnn is ast.QualTypeAst and e.typeAnn.mutability == ast.CapMut.MUT and not m.isUnknown(bTy) and mk.isDeeplyImmutable(bTy, this.hierarchy) then (
-            this.addErr("E0303", "Capability modifier 'mut' not allowed on deeply immutable type: " + m.formatType(bTy), e.typeAnn.capSpan)
+            def coreB = m.stripNullable(bTy)
+            if coreB is m.TGeneric and coreB.base == "tensor" then (
+                this.addErr("E0303", "Tensor is immutable and cannot be mut: " + m.formatType(bTy), e.typeAnn.capSpan)
+            ) else (
+                this.addErr("E0303", "Capability modifier 'mut' not allowed on deeply immutable type: " + m.formatType(bTy), e.typeAnn.capSpan)
+            )
         )
         var valCap: cm.Capability? = cm.Capability.CONST_SHARED
         var valRef: ah.ValueRef = ah.EMPTY_REF
@@ -849,7 +854,12 @@ export def CapChecker = class (
             def pCap = this.validateTypeAst(p.paramType, cm.CapPos.PARAM)
             def pTy = this.bindingTypeOf(p.span)
             if p.paramType != null and p.paramType is ast.QualTypeAst and p.paramType.mutability == ast.CapMut.MUT and not m.isUnknown(pTy) and mk.isDeeplyImmutable(pTy, this.hierarchy) then (
-                this.addErr("E0303", "Capability modifier 'mut' not allowed on deeply immutable type: " + m.formatType(pTy), p.paramType.capSpan)
+                def coreP = m.stripNullable(pTy)
+                if coreP is m.TGeneric and coreP.base == "tensor" then (
+                    this.addErr("E0303", "Tensor is immutable and cannot be mut: " + m.formatType(pTy), p.paramType.capSpan)
+                ) else (
+                    this.addErr("E0303", "Capability modifier 'mut' not allowed on deeply immutable type: " + m.formatType(pTy), p.paramType.capSpan)
+                )
             )
             def effCap = if mk.isDeeplyImmutable(pTy, this.hierarchy) then (cm.Capability.CONST_SHARED) else (pCap)
             this.recordBindingCap(p.span, effCap)

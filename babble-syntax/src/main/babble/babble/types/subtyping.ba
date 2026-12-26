@@ -3,6 +3,7 @@
 
 def ast = import("babble/syntax/ast.ba")
 def bnd = import("babble/types/bounds.ba")
+def dims = import("babble/types/dims.ba")
 def m = import("babble/types/model.ba")
 
 export def NominalInfo = record (
@@ -16,12 +17,33 @@ export def NominalInfo = record (
     ctor: m.TType?,
     enumVariants: list of string = list(),
     enumValueType: m.TType? = null,
-    isSealed: bool = false
+    isSealed: bool = false,
+    dimConstraints: list of dims.DimConstraint = list()
 )
 
 export def NominalHierarchy = class () (
     def byId: mut map of (string, NominalInfo) = map()
     def byName: mut map of (string, NominalInfo) = map()
+    def dimConstraints: mut list of dims.DimConstraint = list()
+
+    def pushDimConstraints = fn mut shared (cs: list of dims.DimConstraint): int -> (
+        def prev = this.dimConstraints.size()
+        for c in cs do (this.dimConstraints.add(c))
+        prev
+    )
+
+    def popDimConstraints = fn mut shared (prevSize: int): void -> (
+        while this.dimConstraints.size() > prevSize do (
+            this.dimConstraints.remove(this.dimConstraints.size() - 1)
+        )
+    )
+
+    def snapshotDimConstraints = fn (): list of dims.DimConstraint -> (
+        if this.dimConstraints.isEmpty() then (return list())
+        def out = list of dims.DimConstraint ()
+        for c in this.dimConstraints do (out.add(c))
+        freeze(out)
+    )
 
     def register = fn mut shared (info: shared NominalInfo): void -> (
         this.byId.put(info.id, info)
@@ -399,6 +421,19 @@ export def isSubtype = fn volatile (sub: m.TType, sup: m.TType, h: NominalHierar
     )
     if sub is m.TGeneric and sup is m.TGeneric then (
         if sub.base == sup.base then (
+            if sub.base == "tensor" then (
+                if not sub.args.isEmpty() and not sup.args.isEmpty() then (
+                    def sd = sub.args.get(0)
+                    def td = sup.args.get(0)
+                    if not m.isUnknown(sd) and not m.isUnknown(td) and not (sd is m.TTypeVar) and not (td is m.TTypeVar) and sd != td then (
+                        return false
+                    )
+                )
+                if sub.shape != null and sup.shape != null then (
+                    return dims.checkShapeSubtype(sub.shape, sup.shape, h.snapshotDimConstraints()).ok
+                )
+                return true
+            )
             if sub.args.isEmpty() or sup.args.isEmpty() then (return true)
             if sub.base == "tuple" then (
                 # Variadic type pack tuple flexibility
@@ -427,13 +462,27 @@ export def isSubtype = fn volatile (sub: m.TType, sup: m.TType, h: NominalHierar
     )
     if sub is m.TNominal and sup is m.TNominal then (
         if sub.id == sup.id or sub.name == sup.name then (
-            if sub.typeArgs.isEmpty() or sup.typeArgs.isEmpty() then (return true)
-            if sub.typeArgs.size() != sup.typeArgs.size() then (return false)
-            var i = 0
-            while i < sub.typeArgs.size() do (
-                def sa = sub.typeArgs.get(i)
-                if not (sa is m.TTypeVar) and not isSubtype(sa, sup.typeArgs.get(i), h, depth + 1) then (return false)
-                i += 1
+            if not sub.typeArgs.isEmpty() and not sup.typeArgs.isEmpty() then (
+                if sub.typeArgs.size() != sup.typeArgs.size() then (return false)
+                var i = 0
+                while i < sub.typeArgs.size() do (
+                    def sa = sub.typeArgs.get(i)
+                    if not (sa is m.TTypeVar) and not isSubtype(sa, sup.typeArgs.get(i), h, depth + 1) then (return false)
+                    i += 1
+                )
+            )
+            if not sup.dimRefinements.isEmpty() and not sub.dimRefinements.isEmpty() then (
+                def active = h.snapshotDimConstraints()
+                for req in sup.dimRefinements do (
+                    var found = false
+                    for act in sub.dimRefinements do (
+                        if act.field == req.field then (
+                            found = dims.areEquivalent(act.dim, req.dim, active)
+                            break
+                        )
+                    )
+                    if not found then (return false)
+                )
             )
             return true
         )
@@ -572,6 +621,12 @@ export def lub = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy):
             def elemT: shared m.TType = if bnd.isFull(joined, ea.name) then (m.TPrim(ea.name)) else (m.TPrim(ea.name, ast.ScalarBoundsAst(joined)))
             return m.TGeneric("range", list(elemT))
         )
+    )
+    if a is m.TGeneric and b is m.TGeneric and a.base == "tensor" and b.base == "tensor" and a.args.size() == 1 and b.args.size() == 1 and a.args.get(0) == b.args.get(0) then (
+        if a.shape != null and b.shape != null then (
+            return m.TGeneric("tensor", a.args, dims.joinShapes(a.shape, b.shape, h.snapshotDimConstraints()))
+        )
+        return m.TGeneric("tensor", a.args, dims.DYN_RANK_SHAPE)
     )
     def wid = widenNumeric(a, b)
     if wid != null then (return wid)

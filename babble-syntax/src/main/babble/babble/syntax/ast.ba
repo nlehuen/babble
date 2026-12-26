@@ -178,7 +178,15 @@ export def classifyBuiltinType = fn (name: string): BuiltinKind -> (
 
 # --- Type AST nodes ---
 
-export def TypeParamAst = record (name: string, bound: TypeAst?, span: Span, variadic: bool = false)
+export def TypeParamAst = record (
+    name: string,
+    bound: TypeAst?,
+    span: Span,
+    variadic: bool = false,
+    boundEqDim: DimExprAst? = null,
+    constraintLeft: DimExprAst? = null,
+    constraintRight: DimExprAst? = null
+)
 
 export def FnTypeParamAst = record (
     modifiers: list of string,
@@ -243,6 +251,13 @@ export def DimBinAst = record (op: DimBinOp, left: DimExprAst, right: DimExprAst
 export def DimConstraintAst = record (left: DimExprAst, right: DimExprAst, text: string)
 export def DimRefinementAst = record (field: string, dim: DimExprAst)
 
+export def DimArgTypeAst = record (
+    label: string?,
+    dim: DimExprAst,
+    rawText: string,
+    span: Span
+) implements TypeAst
+
 export def SimpleTypeAst = record (
     name: string,
     typeArgs: list of TypeAst,
@@ -254,7 +269,9 @@ export def SimpleTypeAst = record (
     dimRefinements: list of DimRefinementAst = list(),
     typeArgsOpenSpan: Span? = null,
     typeArgsCloseSpan: Span? = null,
-    typeArgSpans: list of Span = list()
+    typeArgSpans: list of Span = list(),
+    isSpread: bool = false,
+    hasPosAfterRefinement: bool = false
 ) implements TypeAst
 
 export def simpleBuiltinKind = fn (t: SimpleTypeAst): BuiltinKind -> (

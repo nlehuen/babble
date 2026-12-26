@@ -18,6 +18,7 @@ def ctrl = import("babble/types/check_control.ba")
 def hier = import("babble/types/hierarchy.ba")
 def si = import("babble/types/slot_infer.ba")
 def se = import("babble/types/scalar_eval.ba")
+def tens = import("babble/types/tensors.ba")
 def capChk = import("babble/capabilities/cap_check.ba")
 def effChk = import("babble/effects/effect_checker.ba")
 
@@ -501,6 +502,44 @@ export def Checker = class (
                 this.recordExprType(expr.span, sub.lub(m.stripNullable(lt), rt, this.hierarchy))
             )
             case is ast.TypeApplyExpr then (
+                # Factory `(tensor of (float, 3, 4))` preserving shape
+                if expr.target is ast.CoreCollectionRef and expr.target.kind == ast.CoreCollectionKind.TENSOR then (
+                    def firstDtype: shared m.TType? = if not expr.typeArgs.isEmpty() then (
+                        tr.resolveTypeAst(expr.typeArgs.get(0), scope, this.hierarchy, this.diags, this.resilient)
+                    ) else (
+                        null
+                    )
+                    def synthSimple = ast.SimpleTypeAst("tensor", expr.typeArgs, ast.NullMod.NONE, expr.span, true)
+                    def tensT = tens.validateTensorType(synthSimple, firstDtype, scope, this.hierarchy, this.diags)
+                    return this.recordExprType(expr.span, if m.isUnknown(tensT) then (m.T_UNKNOWN) else (m.TTypeValue(tensT)))
+                )
+                # Tensor shape/dtype method application: x.reshape/relabel/broadcast/cast/matmulAccum/matmulIndexed of (...)
+                if expr.target is ast.MemberExpr then (
+                    def recvT = this.checkExpr(expr.target.target, scope, null)
+                    def recvCore = m.stripNullable(recvT)
+                    if recvCore is m.TGeneric and recvCore.base == "tensor" then (
+                        def mn = expr.target.member
+                        if mn == "cast" or mn == "matmulAccum" or mn == "matmulIndexed" or mn == "relabel" or mn == "reshape" or mn == "broadcast" then (
+                            def resDt: shared m.TType? = if (mn == "cast" or mn == "matmulAccum" or mn == "matmulIndexed") and not expr.typeArgs.isEmpty() then (
+                                tr.resolveTypeAst(expr.typeArgs.get(0), scope, this.hierarchy, this.diags, this.resilient)
+                            ) else (
+                                null
+                            )
+                            def applied = tens.applyTensorMethodTypes(
+                                recvCore,
+                                mn,
+                                expr.typeArgs,
+                                resDt,
+                                expr.span,
+                                this.hierarchy.snapshotDimConstraints(),
+                                scope,
+                                this.hierarchy,
+                                this.diags
+                            )
+                            if applied != null then (return this.recordExprType(expr.span, applied))
+                        )
+                    )
+                )
                 def base = this.checkExpr(expr.target, scope, null)
                 def targs = list of m.TType ()
                 def skipTargErrs = base is m.TFn and base.typeParams.isEmpty()
@@ -530,6 +569,13 @@ export def Checker = class (
             case is ast.NegateExpr then (
                 if this.shouldEmitWarnings() then (hyg.checkNegateZero(expr, this.diags))
                 def ot = this.checkExpr(expr.operand, scope, null)
+                if ot is m.TGeneric and ot.base == "tensor" then (
+                    if not ot.args.isEmpty() and ot.args.get(0) is m.TPrim and (ot.args.get(0) as m.TPrim).name == "bool" then (
+                        this.addErr("E0208", "Cannot negate bool tensor: " + m.formatType(ot), expr.span)
+                        return this.recordExprType(expr.span, m.T_UNKNOWN)
+                    )
+                    return this.recordExprType(expr.span, ot)
+                )
                 if not m.isUnknown(ot) and not m.isNumeric(ot) and not (ot is m.TNominal) and not (ot is m.TUnion) and not (ot is m.TTypeVar) then (
                     this.addErr("E0208", "Unary '-' requires a numeric operand, got '" + m.formatType(ot) + "'", expr.span, "invalid operand type")
                 )
@@ -663,10 +709,13 @@ export def Checker = class (
                 if expr.value != null then (
                     def vt = this.checkExpr(expr.value, scope, this.currentReturnType)
                     this.recordInferredReturn(vt)
-                    if this.currentReturnType != null and not m.isVoidType(this.currentReturnType) then (
-                        def effVt = se.refineForTarget(expr.value, vt, this.currentReturnType, scope, this.hierarchy)
-                        if not sub.isSubtype(effVt, this.currentReturnType, this.hierarchy) and not cc.isIntLitForTarget(expr.value, this.currentReturnType) then (
-                            this.addErr("E0201", "Type error: expected " + m.formatType(this.currentReturnType) + ", got " + m.formatType(vt), expr.value.span)
+                    def curRet = this.currentReturnType
+                    if curRet != null and not m.isVoidType(curRet) then (
+                        def effVt = se.refineForTarget(expr.value, vt, curRet, scope, this.hierarchy)
+                        if not sub.isSubtype(effVt, curRet, this.hierarchy) and not cc.isIntLitForTarget(expr.value, curRet) then (
+                            if not tens.tryReportTensorMismatch(effVt, curRet, expr.value.span, this.hierarchy, this.diags) then (
+                                this.addErr("E0201", "Type error: expected " + m.formatType(curRet) + ", got " + m.formatType(vt), expr.value.span)
+                            )
                         )
                     )
                 ) else (
@@ -737,6 +786,7 @@ export def Checker = class (
         if this.shouldEmitWarnings() then (hyg.checkBlockUnreachable(blk, this.diags))
         if blk.exprs.isEmpty() then (return this.recordExprType(blk.span, m.T_VOID))
         def sc = env.TypeScope(parentScope)
+        def savedBlockDims = this.hierarchy.dimConstraints.size()
         this.hoistDeclarations(blk.exprs, sc, false)
         si.inferLocalFnParams(blk.exprs, sc, this.hierarchy)
         var lastT: shared m.TType = m.T_VOID
@@ -764,6 +814,7 @@ export def Checker = class (
             )
         )
         if this.shouldEmitWarnings() then (hyg.checkScopeExitWarnings(sc, false, this.diags))
+        this.hierarchy.popDimConstraints(savedBlockDims)
         this.recordExprType(blk.span, lastT)
     )
 
@@ -786,7 +837,7 @@ export def Checker = class (
             def core = m.stripNullable(recT)
             if core is m.TPrim and core.name == "string" then (
                 this.addErr("E0201", "No such name in java.lang.String: " + e.member, e.span)
-            ) else if not m.isAnyType(core) and not (core is m.TTypeVar) and not (core is m.TGeneric and core.base == "tensor") then (
+            ) else if not m.isAnyType(core) and not (core is m.TTypeVar) then (
                 this.addErr("E0210", "No such member: " + e.member, e.span, "", df.suggestMemberHelp(e.member, recT, this.hierarchy))
             )
             return this.recordExprType(e.span, m.T_UNKNOWN)
@@ -800,6 +851,12 @@ export def Checker = class (
             )
         )
         var resT: shared m.TType = if e.safe then (m.makeNullable(sig.ty)) else (sig.ty)
+        def recvKey = nar.exprChainKey(e.target)
+        if recvKey != null and not (e.target is ast.ThisExpr) then (
+            def rmap = map of (string, string) ()
+            rmap.put("this", recvKey)
+            resT = m.substituteDims(resT, map(), map(), freeze(rmap))
+        )
         def chainK = nar.exprChainKey(e)
         if chainK != null then (
             def narExact = scope.lookupNarrowed(chainK)
@@ -851,6 +908,45 @@ export def Checker = class (
         )
         this.integralBinDepth = savedBinDepth
         def argList = freeze(argTypes)
+        # Tensor special calls: tensor.einsum, tensor.contract, x.matmul(y)
+        if e.callee is ast.MemberExpr then (
+            def mn = e.callee.member
+            if e.callee.target is ast.CoreCollectionRef and e.callee.target.kind == ast.CoreCollectionKind.TENSOR then (
+                if mn == "einsum" and e.args.size() >= 2 and e.args.get(0).value is ast.StringLit then (
+                    def specLit = (e.args.get(0).value as ast.StringLit).value
+                    def tensIns = list of m.TGeneric ()
+                    var allTens = true
+                    for ai in 1..<argList.size() do (
+                        def at = m.stripNullable(argList.get(ai))
+                        if at is m.TGeneric and at.base == "tensor" then (tensIns.add(at)) else (allTens = false)
+                    )
+                    if allTens then (
+                        return this.recordExprType(e.span, tens.checkEinsum(specLit, freeze(tensIns), this.hierarchy.snapshotDimConstraints(), e.span, this.diags))
+                    )
+                ) else if mn == "contract" and e.args.size() >= 3 then (
+                    def a0 = m.stripNullable(argList.get(0))
+                    def a1 = m.stripNullable(argList.get(1))
+                    if a0 is m.TGeneric and a0.base == "tensor" and a1 is m.TGeneric and a1.base == "tensor" then (
+                        def lbls = list of string ()
+                        var allStr = true
+                        for ai in 2..<e.args.size() do (
+                            def av = e.args.get(ai).value
+                            if av is ast.StringLit then (lbls.add(av.value)) else (allStr = false)
+                        )
+                        if allStr then (
+                            return this.recordExprType(e.span, tens.checkContract(a0, a1, freeze(lbls), this.hierarchy.snapshotDimConstraints(), e.span, this.diags))
+                        )
+                    )
+                )
+            ) else if mn == "matmul" and argList.size() == 1 then (
+                def rt = this.receiverTypes.get(e.callee.span.end)
+                def rc = if rt != null then (m.stripNullable(rt)) else (m.T_UNKNOWN)
+                def rhsC = m.stripNullable(argList.get(0))
+                if rc is m.TGeneric and rc.base == "tensor" and rhsC is m.TGeneric and rhsC.base == "tensor" then (
+                    return this.recordExprType(e.span, tens.checkMatmul(rc, rhsC, this.hierarchy.snapshotDimConstraints(), e.span, this.diags))
+                )
+            )
+        )
         if m.isUnknown(rawCalleeT) then (return this.recordExprType(e.span, m.T_UNKNOWN))
         def calleeT: shared m.TType = effCalleeT
         if m.isNothingType(calleeT) then (return this.recordExprType(e.span, m.T_NOTHING))

@@ -247,5 +247,6 @@ export def formatCapTypeAst = fn volatile (ta: ast.TypeAst): string -> (
             out
         )
         case is ast.ParenTypeAst then ("(" + formatCapTypeAst(ta.inner) + ")")
+        case is ast.DimArgTypeAst then (ta.rawText)
         else ("<type>")
 )
