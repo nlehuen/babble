@@ -86,7 +86,7 @@ class LspIncrementalTestCase {
         }
     }
 
-    /** {@code c.ba} is imported by {@code b.ba} before {@code main.ba} imports it too. */
+    /** {@code main.ba} imports {@code c.ba} before {@code b.ba} does. */
     @Test
     void membersAreFoundWhoeverImportedTheirModuleFirst() throws Exception {
         write("c.ba", "export def P = class (def v: int) (def go = fn (): int -> (this.v))\n");
@@ -94,10 +94,10 @@ class LspIncrementalTestCase {
         write(
                 "main.ba",
                 """
-                def b = import("b.ba")
                 def c = import("c.ba")
-                def s: string = c.P(b.one).go()
-                println(s)
+                def b = import("b.ba")
+                def s: string = b.one
+                println(s + string(c.P(1).go()))
                 """);
         try (BabbleLspHost host = host()) {
             assertEquals(
