@@ -839,7 +839,8 @@ final class WasmMapSetOpsGen {
                     .i32Const(0)
                     .structNew(ts.listType);
         }
-        // map_entrySet(m) — direct pre-sized population without O(n) re-dedup (BIP073-D3)
+        // map_entrySet(m) — direct pre-sized population without O(n) re-dedup (BIP073-D3);
+        // hashes stay null until the first lookup, so iteration never hashes a value
         {
             WasmCodeBuilder c = dEntries.code();
             int i = dEntries.addLocal("i", WasmValType.I32, 1);
@@ -848,7 +849,6 @@ final class WasmMapSetOpsGen {
             int ks = dEntries.addLocal("ks", WasmValType.ref(ts.anyArrType), 1);
             int vs = dEntries.addLocal("vs", WasmValType.ref(ts.anyArrType), 1);
             int arr = dEntries.addLocal("arr", WasmValType.ref(ts.anyArrType), 1);
-            int hashes = dEntries.addLocal("hashes", WasmValType.ref(ts.i32ArrType), 1);
             int ek = dEntries.addLocal("ek", ts.anyRef(), 1);
             int ev = dEntries.addLocal("ev", ts.anyRef(), 1);
             c.localGet(0).structGet(ts.mapType, 0).localSet(ks);
@@ -863,7 +863,6 @@ final class WasmMapSetOpsGen {
                     .localTee(cap)
                     .arrayNewDefault(ts.anyArrType)
                     .localSet(arr);
-            c.localGet(cap).arrayNewDefault(ts.i32ArrType).localSet(hashes);
             c.i32Const(0).localSet(i);
             c.loop()
                     .localGet(i)
@@ -885,14 +884,6 @@ final class WasmMapSetOpsGen {
                     .localGet(0)
                     .structNew(ts.entryType)
                     .arraySet(ts.anyArrType)
-                    .localGet(hashes)
-                    .localGet(i)
-                    .localGet(ek)
-                    .call(rt.fnJavaHash)
-                    .localGet(ev)
-                    .call(rt.fnJavaHash)
-                    .op(WasmInstr.SimpleOp.I32_XOR)
-                    .arraySet(ts.i32ArrType)
                     .localGet(i)
                     .i32Const(1)
                     .op(WasmInstr.SimpleOp.I32_ADD)
@@ -905,7 +896,7 @@ final class WasmMapSetOpsGen {
                     .i32Const(0)
                     .refNull(ts.mapType)
                     .refNull(ts.i32ArrType)
-                    .localGet(hashes)
+                    .refNull(ts.i32ArrType)
                     .structNew(ts.setType);
         }
         // map_firstKey / lastKey
