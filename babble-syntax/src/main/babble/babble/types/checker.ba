@@ -77,23 +77,17 @@ export def Checker = class (
                         this.exports.put(e.name, modT)
                     )
                 ) else if val is ast.MemberExpr then (
-                    var resolved: shared m.TType? = null
+                    var modT: shared m.TType? = null
                     if val.target is ast.CallExpr and val.target.callee is ast.IdentExpr and val.target.callee.name == "import" then (
-                        def modT = this.checkImportCall(val.target, scope)
-                        def sig = tr.lookupMember(modT, val.member, this.hierarchy)
-                        if sig != null then (resolved = sig.ty)
+                        modT = this.checkImportCall(val.target, scope)
                     ) else if val.target is ast.IdentExpr then (
                         def mb = scope.lookupBinding(val.target.name)
-                        if mb != null then (
-                            def mty = mb.ty
-                            if mty is m.TModule then (
-                                def sig = tr.lookupMember(mty, val.member, this.hierarchy)
-                                if sig != null then (resolved = sig.ty)
-                            )
-                        )
+                        if mb != null and mb.ty is m.TModule then (modT = mb.ty)
                     )
-                    if resolved != null then (
-                        def rt = resolved
+                    if modT != null then (this.receiverTypes.put(val.span.end, modT))
+                    def sig = if modT != null then (tr.lookupMember(modT, val.member, this.hierarchy)) else (null)
+                    if sig != null then (
+                        def rt = sig.ty
                         if rt is m.TTypeValue then (
                             scope.defineType(e.name, rt.target)
                             if isTopLevel and e.visibility == ast.Visibility.EXPORT then (

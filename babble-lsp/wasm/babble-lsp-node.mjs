@@ -49,6 +49,9 @@ function walkBabbleFiles(rootDir) {
   return out;
 }
 
+// How deep below the workspace root a project may be that no <module> names.
+const MAX_PROJECT_DEPTH = 5;
+
 // Search roots of a workspace, with those of projects that no <module> names, such as standalone examples in a
 // monorepo. An import looks at the roots nearest to its file first.
 function discoverWorkspaceSearchRoots(rootDir) {
@@ -68,8 +71,8 @@ function discoverWorkspaceSearchRoots(rootDir) {
       const isProject = ["pom.xml", "babble-test.json", "src/main/babble"].some((f) =>
         fs.existsSync(path.join(child, f))
       );
-      if (isProject && !out.has(child)) discoverDirectory(child, depth, out);
-      if (depth < 2) discoverNested(child, depth + 1);
+      if (isProject && !out.has(child)) discoverDirectory(child, 0, out);
+      if (depth < MAX_PROJECT_DEPTH) discoverNested(child, depth + 1);
     }
   };
   discoverNested(path.resolve(rootDir), 1);

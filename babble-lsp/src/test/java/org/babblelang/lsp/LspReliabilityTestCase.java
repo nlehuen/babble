@@ -306,6 +306,7 @@ class LspReliabilityTestCase {
                 "babble-core/src/main/resources",
                 "babble-llm",
                 "babble-lsp/src/main/babble",
+                "babble-maven-plugin/src/it",
                 "babble-syntax/src/main/babble",
                 "babble-zstd",
                 "examples"
