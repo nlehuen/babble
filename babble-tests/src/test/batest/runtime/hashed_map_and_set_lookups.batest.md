@@ -319,6 +319,43 @@ assert(m.remove(39) == 390 and m.size() == 19 and m.values().size() == 19 and m.
 assert(m.toString().startsWith("{1=10, 3=30"))
 ```
 
+## Iterating `entrySet()` does not hash the values
+
+A list that contains itself has no hash (hashing it never ends), so this loop finishes only if no value is hashed.
+
+```babble
+def l: mut shared list of mut any = list()
+l.add(l)
+def m: mut shared map of (string, mut any) = map()
+m.put("k", l)
+var n = 0
+for _ in m.entrySet() do (n += 1)
+assert(n == 1)
+```
+
+## An entry changed before the first `entrySet()` lookup is found
+
+```babble
+def m: mut shared map of (int, mut shared list of int) = map()
+def xs: mut shared list of int = list(1)
+for i in 0..<20 do (m.put(i, xs))
+def es = m.entrySet()
+xs.add(2)
+var hits = 0
+for e in m.entrySet() do (if es.contains(e) then (hits += 1))
+assert(hits == 20)
+```
+
+## Entry sets of 8 or more entries look up and remove through the index
+
+```babble
+def es = intMap(20).entrySet()
+var gone = 0
+for i in 0..<10 do (if es.remove(entry(i * 2, i * 20)) then (gone += 1))
+assert(gone == 10 and es.size() == 10)
+assert(es.contains(entry(5, 50)) and not es.contains(entry(4, 40)))
+```
+
 ## Sorted collections binary search and nested subList.clear (`BIP073-D3`)
 
 ```babble
