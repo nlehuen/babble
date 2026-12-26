@@ -405,10 +405,23 @@ def JvmFs = class () implements core.Fs (
         out
     )
 
+    def mkdir = fn io (p: core.Path | string): bool -> (
+        def ps = core.pathString(p)
+        try (
+            java.nio.file.Files.createDirectory(java.nio.file.Path.of(ps))
+            true
+        ) catch e (
+            def error = classifyIoError(e, ps)
+            if error.kind != core.IoErrorKind.ALREADY_EXISTS then (throw error)
+            false
+        )
+    )
+
     def mkdirs = fn io (p: core.Path | string): void -> (
         def ps = core.pathString(p)
         def f = java.io.File(ps)
-        if not f.exists() and not f.mkdirs() then (
+        # Someone else may create it meanwhile.
+        if not f.mkdirs() and not f.isDirectory() then (
             throw core.IoError(core.IoErrorKind.OTHER, "Failed to create directory", ps)
         )
         null

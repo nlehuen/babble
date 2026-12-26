@@ -575,7 +575,7 @@ def sum = func.reduce(evens, 0, fn associative (a: int, b: int): int -> (a + b))
   - Stream utilities: `copy(src: Reader, mut dst: Writer, bufSize: int = 8192): long`, `readAllBytes(src: Reader): unique array of byte`, `readAllText(src: Reader): string`, `using(unique res: R, f)`.
   - `Path` (`record (raw: string)`): pure cross-platform path operations (`join`, `parent(): Path?`, `fileName(): string?`, `extension(): string?`, `withExtension(ext)`, `isAbsolute()`, `normalize()`).
 - **Filesystem capability `Fs` + ambient defaults (target-gated on `wasm-bare` / browser):**
-  - `Fs` interface (`openRead(p: Path | string): unique FileReader`, `openWrite(p: Path | string, append: bool = false): unique FileWriter`, `readBytes`, `readText`, `writeBytes`, `writeText`, `exists`, `isFile`, `isDir`, `listDir`, `mkdirs`, `remove`, `rename`, `stat(): Metadata`).
+  - `Fs` interface (`openRead(p: Path | string): unique FileReader`, `openWrite(p: Path | string, append: bool = false): unique FileWriter`, `readBytes`, `readText`, `writeBytes`, `writeText`, `exists`, `isFile`, `isDir`, `listDir`, `mkdir(): bool` (atomic, `false` when the name is taken), `mkdirs`, `remove`, `rename`, `stat(): Metadata`).
   - Ambient host instances: `fs: Fs`, `stdin: Reader`, `stdout: Writer`, `stderr: Writer`, plus convenience shorthands `readText(p, fs: Fs = fs)` and `writeText(p, s, fs: Fs = fs)`.
   - `IoError` (`record (kind: IoErrorKind, message: string, path: string? = null)`).
 

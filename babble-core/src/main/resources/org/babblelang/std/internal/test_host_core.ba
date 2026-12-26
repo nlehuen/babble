@@ -44,10 +44,13 @@ export def createTempDir = fn io (
     clk: time.Clock,
     baseDir: string = "/tmp"
 ): string -> (
-    _tempSeq += 1
-    def stamp = clk.now().monotonicNanos
-    def dir = baseDir + "/babble-test-" + stamp + "-" + _tempSeq
-    fs.mkdirs(dir)
+    fs.mkdirs(baseDir)
+    var dir = ""
+    # Another program can come to the same name at the same moment, so the name is taken by creating the directory.
+    while dir.length() == 0 or not fs.mkdir(dir) do (
+        _tempSeq += 1
+        dir = baseDir + "/babble-test-" + clk.now().monotonicNanos + "-" + _tempSeq
+    )
     dir
 )
 

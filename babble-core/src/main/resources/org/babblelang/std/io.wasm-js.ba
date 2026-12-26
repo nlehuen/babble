@@ -10,6 +10,7 @@ axiom wasm.babble_io.fs_is_dir: fn io (path: string!): int
 axiom wasm.babble_io.fs_is_file: fn io (path: string!): int
 axiom wasm.babble_io.fs_last_error: fn io (): string!
 axiom wasm.babble_io.fs_list_dir: fn io (path: string!): string!
+axiom wasm.babble_io.fs_mkdir: fn io (path: string!): string!
 axiom wasm.babble_io.fs_mkdirs: fn io (path: string!): string!
 axiom wasm.babble_io.fs_read_bytes: fn io (path: string!): mut unique (array of byte)?
 axiom wasm.babble_io.fs_remove: fn io (path: string!): int
@@ -248,6 +249,15 @@ def JsFs = class () implements core.Fs (
             )
         )
         out
+    )
+
+    def mkdir = fn io (p: core.Path | string): bool -> (
+        def ps = core.pathString(p)
+        def res = wasm.babble_io.fs_mkdir(ps)
+        if res.length() == 0 then (return true)
+        def e = parseHostError(res, ps)
+        if e.kind != core.IoErrorKind.ALREADY_EXISTS then (throw e)
+        false
     )
 
     def mkdirs = fn io (p: core.Path | string): void -> (
