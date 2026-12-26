@@ -176,9 +176,6 @@ async function startClient(
 
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ scheme: "file", language: "babble" }],
-    synchronize: {
-      fileEvents: vscode.workspace.createFileSystemWatcher("**/*.ba"),
-    },
     outputChannel,
   };
 
