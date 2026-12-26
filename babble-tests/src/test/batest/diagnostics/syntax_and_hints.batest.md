@@ -706,7 +706,6 @@ error[E0302]: Function clock violates deterministic guarantee: mark function as 
 ## Unresolved std/math function suggests importing std/math (BIP101-D5)
 
 ```babble
-# skip babblebabble: expects a front-end error
 def x = min(1, 2)
 ```
 
@@ -723,7 +722,6 @@ error[E0101]: No such name: min
 ## Unresolved std/math constant suggests importing std/math (BIP101-D5)
 
 ```babble
-# skip babblebabble: expects a front-end error
 def c = 2.0 * PI
 ```
 
