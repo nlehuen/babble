@@ -196,9 +196,16 @@ def resolveSimpleType = fn volatile (
         def args = list of m.TType ()
         def argCaps = list of string ()
         for a in ta.typeArgs do (
-            args.add(resolveTypeAst(a, scope, h, diags, resilient))
-            def ac = cm.resolveAstCap(cm.CapPos.STORED, a) otherwise cm.Capability.CONST_SHARED
-            argCaps.add(cm.display(ac))
+            def rt = resolveTypeAst(a, scope, h, diags, resilient)
+            def isSplat = (a is ast.SimpleTypeAst and a.isSpread) or (a is ast.QualTypeAst and a.inner is ast.SimpleTypeAst and a.inner.isSpread)
+            def aliasC: string? = if a is ast.SimpleTypeAst and a.typeArgs.isEmpty() then (scope.lookupAliasCap(a.name)) else (null)
+            def acStr = aliasC otherwise cm.display(cm.resolveAstCap(cm.CapPos.STORED, a) otherwise cm.Capability.CONST_SHARED)
+            if nm == "tuple" and isSplat and rt is m.TGeneric and rt.base == "tuple" then (
+                for el in rt.args do (args.add(el); argCaps.add(acStr))
+            ) else (
+                args.add(rt)
+                argCaps.add(acStr)
+            )
         )
         def reqArity = expectedGenericArity(nm)
         if ta.hasTypeArgs and reqArity >= 0 and args.size() != reqArity then (
@@ -893,23 +900,6 @@ export def isOrdType = fn (t: shared m.TType): bool -> (
     false
 )
 
-def binaryOpMethodName = fn (op: string): string? -> (
-    match op
-        case "+" then ("plus")
-        case "-" then ("minus")
-        case "*" then ("times")
-        case "/" then ("div")
-        case "//" then ("floorDiv")
-        case "%" then ("mod")
-        case "&" then ("bitAnd")
-        case "|" then ("bitOr")
-        case "^" then ("bitXor")
-        case "<<" then ("shl")
-        case ">>" then ("shr")
-        case ">>>" then ("ushr")
-        else (null)
-)
-
 export def resolveBinaryResult = fn (
     op: string,
     lt: shared m.TType,
@@ -931,7 +921,7 @@ export def resolveBinaryResult = fn (
     )
     # Check nominal operator overloading before string concatenation (e.g. Num.plus(string): int)
     if lt is m.TNominal then (
-        def mName = binaryOpMethodName(op)
+        def mName = ast.binaryOpMethodName(op)
         if mName != null then (
             def sig = lookupMember(lt, mName, h)
             if sig != null then (
@@ -1044,16 +1034,17 @@ export def resolveCollectionResult = fn (
     )
     if kind == ast.CoreCollectionKind.MAP or kind == ast.CoreCollectionKind.SORTED_MAP then (
         if fromT != null and fromT is m.TGeneric and fromT.args.size() >= 2 then (
-            return m.TGeneric(kind.value, list(fromT.args.get(0), fromT.args.get(1)))
+            return m.TGeneric(kind.value, list(fromT.args.get(0), fromT.args.get(1)), null, fromT.argCaps)
         )
         return m.TGeneric(kind.value, list(m.T_UNKNOWN, m.T_UNKNOWN))
     )
     var elem: shared m.TType = if fromT != null then (extractIterableElem(fromT)) else (m.T_UNKNOWN)
+    def fromCaps: shared list of string = if fromT != null and fromT is m.TGeneric then (fromT.argCaps) else (list())
     if not elemTs.isEmpty() then (
         elem = if m.isUnknown(elem) then (elemTs.get(0)) else (sub.lub(elem, elemTs.get(0), h))
         for i in 1..<elemTs.size() do (
             elem = sub.lub(elem, elemTs.get(i), h)
         )
     )
-    m.TGeneric(kind.value, list(elem))
+    m.TGeneric(kind.value, list(elem), null, fromCaps)
 )

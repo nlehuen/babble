@@ -825,23 +825,6 @@ export def valCompare = fn io (a: shared Val, b: shared Val, hook: shared CallHo
 
 # --- Arithmetic, bitwise, and unary operators ---
 
-def operatorMethodNameCode = fn (opCode: ast.BinOp): string? -> (
-    match opCode
-        case ast.BinOp.ADD then ("plus")
-        case ast.BinOp.SUB then ("minus")
-        case ast.BinOp.MUL then ("times")
-        case ast.BinOp.DIV then ("div")
-        case ast.BinOp.FDIV then ("floorDiv")
-        case ast.BinOp.MOD then ("mod")
-        case ast.BinOp.BAND then ("bitAnd")
-        case ast.BinOp.BOR then ("bitOr")
-        case ast.BinOp.BXOR then ("bitXor")
-        case ast.BinOp.SHL then ("shl")
-        case ast.BinOp.SHR then ("shr")
-        case ast.BinOp.USHR then ("ushr")
-        else (null)
-)
-
 def floorDivInt = fn (a: int, b: int): int -> (
     if b == 0 then (
         vals.runtimeError("java.lang.ArithmeticException: / by zero")
@@ -1023,7 +1006,7 @@ export def evalBinaryCode = fn io (rawCode: ast.BinOp, op: string, a: shared Val
 
     # 2. Operator methods on Babble instances first
     if a is vals.InstanceVal and hook != null then (
-        def mname = operatorMethodNameCode(opCode)
+        def mname = ast.binOpMethodName(opCode)
         if mname != null then (
             def custom = hook.invokeMethod(a, mname, oneArg(b), ONE_NULL_NAME)
             if custom != null then (
@@ -1091,7 +1074,7 @@ export def evalBinaryCode = fn io (rawCode: ast.BinOp, op: string, a: shared Val
     def ra = a.numRank()
     def rb = b.numRank()
     if ra == vals.NumericRank.NONE or rb == vals.NumericRank.NONE then (
-        def mname = operatorMethodNameCode(opCode)
+        def mname = ast.binOpMethodName(opCode)
         if a is vals.InstanceVal and mname != null then (
             vals.runtimeError("No such member: " + mname)
         )

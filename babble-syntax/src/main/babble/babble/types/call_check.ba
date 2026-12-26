@@ -447,11 +447,18 @@ export def checkSpecialMemberCall = fn (
                 )
                 def iv = se.evalConstChecked(e.args.get(0).value)
                 if iv.ok and not iv.overflowed then (
-                    if iv.val < 0L or iv.val >= long(rc.args.size()) then (
+                    var hasPackOrDyn = false
+                    for a in rc.args do (
+                        if m.isUnknown(a) or m.isAnyType(a) or a is m.TTypeVar then (hasPackOrDyn = true)
+                    )
+                    if not hasPackOrDyn and (iv.val < 0L or iv.val >= long(rc.args.size())) then (
                         diags.add(env.TypeDiag("E0209", false, "Tuple index out of bounds: " + string(iv.val) + " for " + m.formatType(rc), e.span))
                         return m.T_UNKNOWN
                     )
-                    return rc.args.get(int(iv.val))
+                    if iv.val >= 0L and iv.val < long(rc.args.size()) then (
+                        return rc.args.get(int(iv.val))
+                    )
+                    return m.T_UNKNOWN
                 )
             )
         )

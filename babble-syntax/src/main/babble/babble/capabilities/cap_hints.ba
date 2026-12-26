@@ -193,20 +193,3 @@ export def checkQualOnDeeplyImmutable = fn (
 export def transferErrorCode = fn (src: cm.Capability, dst: cm.Capability): string -> (
     if cm.isBorrowed(src) or dst == cm.Capability.MUT_BORROWED then ("E0306") else ("E0312")
 )
-
-export def compoundOpMethod = fn (op: string): string -> (
-    match op
-        case "+=" then ("plus")
-        case "-=" then ("minus")
-        case "*=" then ("times")
-        case "/=" then ("div")
-        case "//=" then ("floorDiv")
-        case "%=" then ("mod")
-        case "&=" then ("bitAnd")
-        case "|=" then ("bitOr")
-        case "^=" then ("bitXor")
-        case "<<=" then ("shl")
-        case ">>=" then ("shr")
-        case ">>>=" then ("ushr")
-        else ("")
-)

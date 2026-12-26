@@ -313,6 +313,9 @@ export def Checker = class (
                     )
                     def aliased = tr.resolveTypeAst(val.aliased, aScope, this.hierarchy, this.diags, this.resilient)
                     scope.defineType(e.name, aliased)
+                    if val.aliased is ast.QualTypeAst then (
+                        scope.defineAliasCap(e.name, cm.display(cm.resolveAstCap(cm.CapPos.STORED, val.aliased) otherwise cm.Capability.CONST_SHARED))
+                    )
                     def tv = m.TTypeValue(aliased)
                     def b = env.Binding(e.name, tv, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "type")
                     if not this.define(scope, b) then (
@@ -473,7 +476,8 @@ export def Checker = class (
                 if expr.params != null then (
                     for p in expr.params do (
                         def pt = if p.paramType != null then (tr.resolveTypeAst(p.paramType, initScope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
-                        this.define(initScope, env.Binding(p.name, pt, p.isVar, false, false, p.span, "parameter", true, false, false, true))
+                        def pLocalT: shared m.TType = if p.restKind != ast.RestKind.NONE then (m.TGeneric("list", list(pt))) else (pt)
+                        this.define(initScope, env.Binding(p.name, pLocalT, p.isVar, false, false, p.span, "parameter", true, false, false, true))
                     )
                 )
                 this.checkBlock(expr.body, initScope, null)
@@ -655,7 +659,8 @@ export def Checker = class (
             case is ast.AsExpr then (
                 def lt = this.checkExpr(expr.expr, scope, null)
                 def tgtT = tr.resolveTypeAst(expr.targetType, scope, this.hierarchy, this.diags, this.resilient)
-                if this.shouldEmitWarnings() then (hyg.checkAsHygiene(expr, lt, tgtT, this.hierarchy, this.diags, this.literallyDepth > 0))
+                def hasCap = expr.targetType is ast.QualTypeAst or (expr.targetType is ast.SimpleTypeAst and scope.lookupAliasCap(expr.targetType.name) != null)
+                if this.shouldEmitWarnings() then (hyg.checkAsHygiene(expr, lt, tgtT, this.hierarchy, this.diags, this.literallyDepth > 0, hasCap))
                 this.recordExprType(expr.span, tgtT)
             )
             case is ast.AssignExpr then (this.checkAssignExpr(expr, scope))
@@ -674,11 +679,7 @@ export def Checker = class (
                 def bt = this.loopBreakStack.remove(this.loopBreakStack.size() - 1)
                 def combined: shared m.TType = if bt != null then (
                     if m.isVoidType(bodyT) or m.isNothingType(bodyT) then (m.makeNullable(bt)) else (m.makeNullable(sub.lub(bodyT, bt, this.hierarchy)))
-                ) else if m.isVoidType(bodyT) or m.isNothingType(bodyT) then (
-                    m.T_NULL
-                ) else (
-                    m.makeNullable(bodyT)
-                )
+                ) else if m.isVoidType(bodyT) or m.isNothingType(bodyT) then (m.T_NULL) else (m.makeNullable(bodyT))
                 this.recordExprType(expr.span, combined)
             )
             case is ast.ForeverExpr then (
@@ -706,11 +707,7 @@ export def Checker = class (
                 def bt = this.loopBreakStack.remove(this.loopBreakStack.size() - 1)
                 def combined: shared m.TType = if bt != null then (
                     if m.isVoidType(bodyT) or m.isNothingType(bodyT) then (m.makeNullable(bt)) else (m.makeNullable(sub.lub(bodyT, bt, this.hierarchy)))
-                ) else if m.isVoidType(bodyT) or m.isNothingType(bodyT) then (
-                    m.T_NULL
-                ) else (
-                    m.makeNullable(bodyT)
-                )
+                ) else if m.isVoidType(bodyT) or m.isNothingType(bodyT) then (m.T_NULL) else (m.makeNullable(bodyT))
                 this.recordExprType(expr.span, combined)
             )
             case is ast.ReturnExpr then (
@@ -735,9 +732,7 @@ export def Checker = class (
                 this.recordExprType(expr.span, m.T_NOTHING)
             )
             case is ast.BreakExpr then (
-                if not scope.inLoop() then (
-                    this.addErr("E0104", "break outside of a loop", expr.span, "outside loop")
-                )
+                if not scope.inLoop() then (this.addErr("E0104", "break outside of a loop", expr.span, "outside loop"))
                 if expr.value != null then (
                     def vt = this.checkExpr(expr.value, scope, null)
                     if not this.loopBreakStack.isEmpty() then (
@@ -749,9 +744,7 @@ export def Checker = class (
                 this.recordExprType(expr.span, m.T_NOTHING)
             )
             case is ast.ContinueExpr then (
-                if not scope.inLoop() then (
-                    this.addErr("E0104", "continue outside of a loop", expr.span, "outside loop")
-                )
+                if not scope.inLoop() then (this.addErr("E0104", "continue outside of a loop", expr.span, "outside loop"))
                 this.recordExprType(expr.span, m.T_NOTHING)
             )
             case is ast.ThrowExpr then (
@@ -886,13 +879,16 @@ export def Checker = class (
             def targs = list of m.TType ()
             def acs = list of string ()
             for a in e.callee.typeArgs do (
-                targs.add(tr.resolveTypeAst(a, scope, this.hierarchy, this.diags, this.resilient))
-                acs.add(cm.display(cm.resolveAstCap(cm.CapPos.STORED, a) otherwise cm.Capability.CONST_SHARED))
+                def rt = tr.resolveTypeAst(a, scope, this.hierarchy, this.diags, this.resilient)
+                def isSplat = (a is ast.SimpleTypeAst and a.isSpread) or (a is ast.QualTypeAst and a.inner is ast.SimpleTypeAst and a.inner.isSpread)
+                def aliasC: string? = if a is ast.SimpleTypeAst and a.typeArgs.isEmpty() then (scope.lookupAliasCap(a.name)) else (null)
+                def acStr = aliasC otherwise cm.display(cm.resolveAstCap(cm.CapPos.STORED, a) otherwise cm.Capability.CONST_SHARED)
+                if e.callee.target.kind == ast.CoreCollectionKind.TUPLE and isSplat and rt is m.TGeneric and rt.base == "tuple" then (
+                    for el in rt.args do (targs.add(el); acs.add(acStr))
+                ) else (targs.add(rt); acs.add(acStr))
             )
             def colRes = this.checkCollectionCall(e.callee.target.kind, freeze(targs), e.args, e.span, scope, expected)
-            if colRes is m.TGeneric then (
-                return this.recordExprType(e.span, m.TGeneric(colRes.base, colRes.args, colRes.shape, freeze(acs)))
-            )
+            if colRes is m.TGeneric then (return this.recordExprType(e.span, m.TGeneric(colRes.base, colRes.args, colRes.shape, freeze(acs))))
             return colRes
         )
         if this.emitWarnings and e.callee is ast.MemberExpr and e.callee.member == "remove" and e.args.size() == 1 then (
@@ -954,7 +950,7 @@ export def Checker = class (
                 )
             ) else if mn == "of" or mn == "get" then (
                 def specRes = cc.checkSpecialMemberCall(e, mn, callRecvT, argList, this.hierarchy, this.diags)
-                if specRes != null then (return this.recordExprType(e.span, specRes))
+                if specRes != null then (return this.recordExprType(e.span, if isSafeCall then (m.makeNullable(specRes)) else (specRes)))
             ) else if mn == "matmul" and argList.size() == 1 then (
                 def rt = this.receiverTypes.get(e.callee.span.end)
                 def rc = if rt != null then (m.stripNullable(rt)) else (m.T_UNKNOWN)
@@ -1124,7 +1120,13 @@ export def Checker = class (
                 case "from" then (fromT = at)
                 case "key" then (keyT = at)
                 case "value" then (valT = at)
-                case null then (elemTs.add(at))
+                case null then (
+                    if kind == ast.CoreCollectionKind.TUPLE and a.spread and at is m.TGeneric and at.base == "tuple" then (
+                        for ta in at.args do (elemTs.add(ta))
+                    ) else (
+                        elemTs.add(at)
+                    )
+                )
                 else ()
         )
         this.recordExprType(span, tr.resolveCollectionResult(kind, targs, freeze(elemTs), fromT, keyT, valT, expected, this.hierarchy))

@@ -755,6 +755,30 @@ def parseTypeArg = fn (c: mut Cursor): shared ast.TypeAst -> (
                 ty.hasPosAfterRefinement
             )
         )
+        if ty is ast.QualTypeAst and ty.inner is ast.SimpleTypeAst then (
+            def inn = ty.inner
+            return ast.QualTypeAst(
+                ty.mutability,
+                ty.ownership,
+                ast.SimpleTypeAst(
+                    inn.name,
+                    inn.typeArgs,
+                    inn.nullMod,
+                    inn.span,
+                    inn.hasTypeArgs,
+                    inn.bounds,
+                    inn.builtinKind,
+                    inn.dimRefinements,
+                    inn.typeArgsOpenSpan,
+                    inn.typeArgsCloseSpan,
+                    inn.typeArgSpans,
+                    true,
+                    inn.hasPosAfterRefinement
+                ),
+                ty.capSpan,
+                ty.span
+            )
+        )
     )
     ty
 )

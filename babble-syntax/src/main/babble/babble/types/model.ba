@@ -497,7 +497,14 @@ export def substitute = fn (t: shared TType, subst: map of (string, shared TType
         )
         case is TGeneric then (
             def out = list of TType ()
-            for a in t.args do (out.add(substitute(a, subst)))
+            for a in t.args do (
+                def sa = substitute(a, subst)
+                if t.base == "tuple" and a is TTypeVar and a.variadic and sa is TGeneric and sa.base == "tuple" then (
+                    for el in sa.args do (out.add(el))
+                ) else (
+                    out.add(sa)
+                )
+            )
             TGeneric(t.base, freeze(out), t.shape, t.argCaps)
         )
         case is TNominal then (

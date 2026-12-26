@@ -874,7 +874,7 @@ export def checkIsHygiene = fn (
     if inLiterally or m.isUnknown(lt) or m.isUnknown(tt) or lt is m.TTypeVar then (return)
     def hasRef = (tt is m.TPrim and (tt.bounds != null or tt.name == "dim")) or
         (expr.targetType is ast.SimpleTypeAst and not expr.targetType.dimRefinements.isEmpty())
-    def isStub = tt is m.TGeneric and (tt.base == "Send" or tt.base == "Sync" or tt.base == "Throwable" or tt.base == "AutoCloseable" or tt.base == "Closer" or tt.base == "Allocator" or tt.base == "Appendable" or tt.base == "Object" or (tt.base == "Comparable" and lt is m.TGeneric and lt.base == "tuple"))
+    def isStub = tt is m.TGeneric and (tt.base == "Send" or tt.base == "Sync" or tt.base == "Throwable" or tt.base == "AutoCloseable" or tt.base == "Closer" or tt.base == "Allocator" or tt.base == "Appendable" or tt.base == "Object" or ((tt.base == "Comparable" or tt.base == "Iterable") and lt is m.TGeneric and lt.base == "tuple"))
     if hasRef or isStub then (return)
     if isUncheckedArrayTarget(lt, tt, h) then (
         diags.add(env.TypeDiag("W0003", true, "Unchecked cast: " + m.formatType(tt), expr.span))
@@ -893,9 +893,10 @@ export def checkAsHygiene = fn (
     tgtT: shared m.TType,
     h: sub.NominalHierarchy,
     diags: mut shared list of env.TypeDiag,
-    inLiterally: bool
+    inLiterally: bool,
+    hasExplicitCap: bool = false
 ): void -> (
-    if inLiterally or m.isUnknown(lt) or m.isUnknown(tgtT) or lt is m.TTypeVar or tgtT is m.TTypeVar then (return)
+    if inLiterally or hasExplicitCap or m.isUnknown(lt) or m.isUnknown(tgtT) or m.isNullType(lt) or lt is m.TTypeVar or tgtT is m.TTypeVar then (return)
     if expr.targetType is ast.QualTypeAst then (return)
     def hasRef = (tgtT is m.TPrim and (tgtT.bounds != null or tgtT.name == "dim")) or
         (expr.targetType is ast.SimpleTypeAst and not expr.targetType.dimRefinements.isEmpty())
@@ -942,7 +943,7 @@ export def checkForIterable = fn (
         )
         case is m.TNominal then (
             def info = h.lookup(itT.id)
-            if info != null and not info.members.containsKey("iterator") and not h.isNominalSubtype(itT.id, "Iterable") and not h.isNominalSubtype(itT.id, "Iterator") then (
+            if info != null and not info.members.containsKey("iterator") and not (info.members.containsKey("hasNext") and info.members.containsKey("next")) and not h.isNominalSubtype(itT.id, "Iterable") and not h.isNominalSubtype(itT.id, "Iterator") then (
                 if itT.kind != m.NominalKind.INTERFACE then (
                     diags.add(env.TypeDiag("E0201", false, "Not iterable: " + m.formatType(itT), itSpan))
                 )

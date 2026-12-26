@@ -1,6 +1,7 @@
 # Rename that edits every occurrence of a declaration, or refuses and says why (BIP086-I14).
 # Pure portable Babble (WASM_BARE-clean).
 
+def ast = import("babble/syntax/ast.ba")
 def tok = import("babble/syntax/token.ba")
 def pr = import("babble/syntax/parser_resilient.ba")
 def types = import("babble/types/api.ba")
@@ -125,11 +126,7 @@ def addAncestors = fn (key: string, supers: map of (string, set of string), out:
 
 # Members that the language calls without naming them: `a * b` calls `a.times(b)`.
 def isImplicitlyCalled = fn (name: string): bool -> (
-    match name
-        case "plus" or "minus" or "times" or "div" or "floorDiv" or "mod" or "neg" then (true)
-        case "bitAnd" or "bitOr" or "bitXor" or "bitNot" or "shl" or "shr" or "ushr" then (true)
-        case "toString" or "equals" or "hashCode" then (true)
-        else (false)
+    ast.operatorMethodArity(name) >= 0 or name == "toString" or name == "equals" or name == "hashCode"
 )
 
 # Finds the members that override or implement one another with `member`; they keep one name.

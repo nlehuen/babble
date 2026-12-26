@@ -143,6 +143,41 @@ export def assignBaseOpCode = fn (op: string): BinOp -> (
         else (BinOp.NONE)
 )
 
+# Single canonical map from overloadable binary operator code to Babble method name (BIP002).
+export def binOpMethodName = fn (opCode: BinOp): string? -> (
+    match opCode
+        case BinOp.ADD then ("plus")
+        case BinOp.SUB then ("minus")
+        case BinOp.MUL then ("times")
+        case BinOp.DIV then ("div")
+        case BinOp.FDIV then ("floorDiv")
+        case BinOp.MOD then ("mod")
+        case BinOp.BAND then ("bitAnd")
+        case BinOp.BOR then ("bitOr")
+        case BinOp.BXOR then ("bitXor")
+        case BinOp.SHL then ("shl")
+        case BinOp.SHR then ("shr")
+        case BinOp.USHR then ("ushr")
+        else (null)
+)
+
+export def binaryOpMethodName = fn (op: string): string? -> (
+    binOpMethodName(BinOp.fromValue(op) otherwise BinOp.NONE)
+)
+
+export def compoundOpMethodName = fn (op: string): string? -> (
+    binOpMethodName(assignBaseOpCode(op))
+)
+
+# Expected parameter count for Babble operator methods (0 unary, 1 binary, -1 non-operator).
+export def operatorMethodArity = fn (name: string): int -> (
+    match name
+        case "neg" or "bitNot" then (0)
+        case "plus" or "minus" or "times" or "div" or "floorDiv" or "mod" or
+        "bitAnd" or "bitOr" or "bitXor" or "shl" or "shr" or "ushr" then (1)
+        else (-1)
+)
+
 # Built-in type classifier tags for SimpleTypeAst
 export def BuiltinKind = enum (
     def USER

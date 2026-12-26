@@ -27,21 +27,12 @@ def hasInheritanceCycle = fn (startId: string, curId: string, h: sub.NominalHier
     false
 )
 
-# Operator method expected parameter counts (BIP002 / E0124).
-def expectedOpArity = fn (name: string): int -> (
-    match name
-        case "neg" or "bitNot" then (0)
-        case "plus" or "minus" or "times" or "div" or "floorDiv" or "mod" or
-        "bitAnd" or "bitOr" or "bitXor" or "shl" or "shr" or "ushr" then (1)
-        else (-1)
-)
-
 def checkOperatorSignature = fn (
     host: mut shared env.CheckerHost,
     st: ast.DefExpr,
     sig: m.MemberSig
 ): void -> (
-    def expArity = expectedOpArity(st.name)
+    def expArity = ast.operatorMethodArity(st.name)
     if expArity < 0 or not sig.isMethod then (return)
     match sig.ty
         case is m.TFn then (
