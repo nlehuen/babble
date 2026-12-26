@@ -236,6 +236,7 @@ export def builtinMembers = fn volatile (t: shared m.TType): list of m.MemberSig
                 out.add(field("value", valT, false, "Entry value."))
                 out.add(meth("getKey", list(), elem, "Returns entry key."))
                 out.add(meth("getValue", list(), valT, "Returns entry value."))
+                out.add(meth("setValue", list(p("value", valT)), valT, "Replaces entry value; returns the old one."))
             )
             case "array" or "slice" then (
                 def slT = m.TGeneric("slice", list(elem))

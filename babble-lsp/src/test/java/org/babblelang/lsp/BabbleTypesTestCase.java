@@ -1,5 +1,6 @@
 package org.babblelang.lsp;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.jr.ob.JSON;
@@ -77,6 +78,35 @@ class BabbleTypesTestCase {
         assertTrue(
                 codes.contains("W0013") || codes.contains("W0014"),
                 "Expected BIP066 hygiene warning (W0013/W0014), got: " + codes);
+    }
+
+    @Test
+    void checksEntrySetValueArgumentWithoutOracle(@TempDir Path tmp) throws Exception {
+        WorkspaceDiscovery.WorkspaceLayout layout =
+                WorkspaceDiscovery.discover(tmp, List.of(), List.of());
+        BabbleLspHost host = new BabbleLspHost(layout, false, true);
+        host.handleLspMessage(
+                """
+                {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+                """);
+
+        String src =
+                """
+                def m = map of (string, int) (entry("a", 1))
+                for e in m.entrySet() do (
+                    def old: int = e.setValue(%s)
+                    print(old)
+                )
+                """;
+        String goodUri = tmp.resolve("good.ba").toUri().toString();
+        List<Map<String, Object>> good = openAndGetDiagnostics(host, goodUri, src.formatted("2"));
+        assertEquals(List.of(), good);
+        String badUri = tmp.resolve("bad.ba").toUri().toString();
+        List<Map<String, Object>> bad = openAndGetDiagnostics(host, badUri, src.formatted("\"x\""));
+        assertEquals(
+                List.of("E0201"),
+                bad.stream().map(d -> String.valueOf(d.get("code"))).toList(),
+                "Expected one argument type error, got: " + bad);
     }
 
     @Test
