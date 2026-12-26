@@ -20,13 +20,14 @@ import org.babblelang.engine.BabbleScriptEngine;
 
 /**
  * What the two babblebabble engines ({@code interpreter-babble-jvm-o2} and {@code
- * interpreter-babble-wasm-o2}, {@code BIP067-I4}) share: the corpus, the cases they cannot judge
- * and why, and how an outcome becomes a record.
+ * interpreter-babble-wasm-o2}, {@code BIP067-I4}, {@code BIP095}) share: the corpus, the cases they
+ * cannot judge and why, and how an outcome becomes a record.
  *
- * <p>babblebabble has no static checker, so a case whose expected error the reference interpreter
- * raises before running (no Babble stack frame) or whose expected output includes warnings is
- * skipped, as is a case that uses Java interop or a host-only standard module. Every other case
- * runs and is judged by {@link BatestRunner#evaluateBehavioral} against its own expectations.
+ * <p>babblebabble runs the portable {@code babble-syntax} front-end checker ({@code BIP095}) for
+ * all in-scope static errors and warnings ({@code W0001}–{@code W0023}) under exact golden parity,
+ * skipping only explicitly out-of-scope / {@code BIP095-D1}-deferred codes ({@code E0233}, {@code
+ * E0309}, {@code E0310}, {@code E0502}–{@code E0510}) and cases that use Java interop or host-only
+ * standard modules.
  */
 final class BabbleBabbleEngines {
     static final Path BATEST_ROOT = BabbleBabblePaths.resolve("babble-tests/src/test/batest");
@@ -105,13 +106,9 @@ final class BabbleBabbleEngines {
         if (expectsError
                 && reference.kind() == BatestRunner.Kind.USER_ERROR
                 && reference.frames().isEmpty()) {
-            if (!isHierarchy1Error(reference.renderedDiagnostic())) {
+            if (!isPortableStaticError(reference.renderedDiagnostic())) {
                 return "expects a front-end error";
             }
-        }
-        if (!c.expectedStderr().text().isBlank()
-                || (c.expectedDiagnostic() != null && c.expectedDiagnostic().hasWarnings())) {
-            return "expects front-end warnings";
         }
         String token = nonPortableToken(entry);
         return token == null ? null : nonPortableReason(token);
@@ -119,34 +116,42 @@ final class BabbleBabbleEngines {
 
     private static final Pattern DIAG_CODE = Pattern.compile("error\\[(E\\d{4})]");
 
-    private static boolean isHierarchy1Error(String renderedDiagnostic) {
+    /**
+     * Whether every error code in {@code renderedDiagnostic} is an in-scope portable static error
+     * ({@code BIP095}): unlocks all {@code E00xx}–{@code E0501} except explicitly deferred/host
+     * codes ({@code E0233}, {@code E0309}, {@code E0310}, {@code E0502}–{@code E0510}).
+     */
+    private static boolean isPortableStaticError(String renderedDiagnostic) {
         if (renderedDiagnostic == null || renderedDiagnostic.isEmpty()) {
             return false;
         }
         var m = DIAG_CODE.matcher(renderedDiagnostic);
-        if (!m.find()) {
-            return false;
+        boolean found = false;
+        while (m.find()) {
+            found = true;
+            String code = m.group(1);
+            boolean deferred =
+                    switch (code) {
+                        case "E0233",
+                                "E0309",
+                                "E0310",
+                                "E0502",
+                                "E0503",
+                                "E0504",
+                                "E0505",
+                                "E0506",
+                                "E0507",
+                                "E0508",
+                                "E0509",
+                                "E0510" ->
+                                true;
+                        default -> code.startsWith("E06");
+                    };
+            if (deferred) {
+                return false;
+            }
         }
-        String code = m.group(1);
-        return code.startsWith("E00")
-                || switch (code) {
-                    case "E0101",
-                            "E0103",
-                            "E0107",
-                            "E0109",
-                            "E0110",
-                            "E0112",
-                            "E0125",
-                            "E0126",
-                            "E0203",
-                            "E0214",
-                            "E0237",
-                            "E0238",
-                            "E0239",
-                            "E0402" ->
-                            true;
-                    default -> false;
-                };
+        return found;
     }
 
     /** The skip reason of a case whose sources contain {@code token} ({@link #NON_PORTABLE}). */

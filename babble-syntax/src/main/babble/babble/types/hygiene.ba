@@ -111,7 +111,8 @@ export def checkBlockUnreachable = fn (blk: ast.BlockExpr, diags: mut shared lis
     )
 )
 
-export def checkNegateZero = fn (e: ast.NegateExpr, diags: mut shared list of env.TypeDiag): void -> (
+export def checkNegateZero = fn (e: ast.NegateExpr, diags: mut shared list of env.TypeDiag, inLiterally: bool = false): void -> (
+    if inLiterally then (return)
     match e.operand
         case is ast.IntLit then (
             def v = parseIntLit(e.operand.text)
@@ -119,9 +120,9 @@ export def checkNegateZero = fn (e: ast.NegateExpr, diags: mut shared list of en
                 diags.add(env.TypeDiag(
                     "W0008",
                     true,
-                    "Negative integer zero literal '-0' has no distinct representation from '0'",
+                    "Negative integer zero '-0' is identical to '0' (only floating-point '-0.0' has a negative zero)",
                     e.span,
-                    "negative integer zero"
+                    "integer '-0' equals '0'"
                 ))
             )
         )
@@ -131,13 +132,56 @@ export def checkNegateZero = fn (e: ast.NegateExpr, diags: mut shared list of en
                 diags.add(env.TypeDiag(
                     "W0008",
                     true,
-                    "Negative integer zero literal '-0L' has no distinct representation from '0L'",
+                    "Negative integer zero '-0L' is identical to '0L' (only floating-point '-0.0' has a negative zero)",
                     e.span,
-                    "negative integer zero"
+                    "integer '-0L' equals '0L'"
                 ))
             )
         )
         else ()
+)
+
+# Parse an unsigned decimal/hex/bin/oct literal text and validate 32-bit int range (E0238).
+def fitsSignedInt = fn (raw: string, neg: bool): bool -> (
+    def clean = raw.replace("_", "")
+    if clean.length() == 0 then (return true)
+    if clean.startsWith("0x") or clean.startsWith("0X") or clean.startsWith("0b") or clean.startsWith("0B") or clean.startsWith("0o") or clean.startsWith("0O") then (
+        return true
+    )
+    def limit = if neg then ("2147483648") else ("2147483647")
+    var start = 0
+    while start < clean.length() - 1 and clean.charAt(start) == '0' do (start += 1)
+    def digits = clean.substring(start, clean.length())
+    if digits.length() < limit.length() then (return true)
+    if digits.length() > limit.length() then (return false)
+    digits.compareTo(limit) <= 0
+)
+
+def fitsSignedLong = fn (raw: string, neg: bool): bool -> (
+    def clean = raw.replace("_", "")
+    if clean.length() == 0 then (return true)
+    if clean.startsWith("0x") or clean.startsWith("0X") or clean.startsWith("0b") or clean.startsWith("0B") or clean.startsWith("0o") or clean.startsWith("0O") then (
+        return true
+    )
+    def limit = if neg then ("9223372036854775808") else ("9223372036854775807")
+    var start = 0
+    while start < clean.length() - 1 and clean.charAt(start) == '0' do (start += 1)
+    def digits = clean.substring(start, clean.length())
+    if digits.length() < limit.length() then (return true)
+    if digits.length() > limit.length() then (return false)
+    digits.compareTo(limit) <= 0
+)
+
+export def checkIntLitRange = fn (raw: string, neg: bool, span: tok.Span, diags: mut shared list of env.TypeDiag): bool -> (
+    if fitsSignedInt(raw, neg) then (return true)
+    def disp = if neg then ("-" + raw) else (raw)
+    def helps: shared list of string = if fitsSignedLong(raw, neg) then (
+        list("append 'L' for a 64-bit long literal: " + disp + "L")
+    ) else (
+        list()
+    )
+    diags.add(env.TypeDiag("E0238", false, "Integer out of range: " + disp, span, "", helps))
+    false
 )
 
 def isConstantOnlyExpr = fn (e: ast.Expr, lt: shared m.TType): bool -> (
@@ -171,6 +215,86 @@ def isFloatScalarType = fn (t: shared m.TType): bool -> (
     core is m.TPrim and m.isFloatName(core.name)
 )
 
+def isSimpleZeroLit = fn (e: ast.Expr): bool -> (
+    def u = se.unwrapSingleBlock(e)
+    match u
+        case is ast.IntLit then (def v = parseIntLit(u.text); v != null and v == 0L)
+        case is ast.LongLit then (def v = parseIntLit(u.text); v != null and v == 0L)
+        else (false)
+)
+
+def isContainerSizeCall = fn (e: ast.Expr, exprType: shared m.TType, receiverTypes: map of (int, m.TType)): bool -> (
+    if not (exprType is m.TPrim and exprType.name == "int") then (return false)
+    def u = se.unwrapSingleBlock(e)
+    if not (u is ast.CallExpr) or not u.args.isEmpty() or not (u.callee is ast.MemberExpr) or u.callee.safe then (return false)
+    def meth = u.callee.member
+    if meth != "size" and meth != "length" then (return false)
+    def recT = receiverTypes.get(u.callee.span.end) otherwise m.T_UNKNOWN
+    def rc = m.stripNullable(recT)
+    if rc is m.TPrim and rc.name == "string" then (return true)
+    if rc is m.TGeneric then (
+        return match rc.base
+            case "list" or "set" or "sortedset" or "map" or "sortedmap" or "array" or "slice" or "tuple" or "range" or "flagset" then (true)
+            else (false)
+    )
+    false
+)
+
+def xorPowerSuggestion = fn (base: long, exp: long, useLong: bool): string -> (
+    if base == 2L then (
+        def maxShift = if useLong then (62L) else (30L)
+        if exp <= maxShift then (return (if useLong then ("1L << ") else ("1 << ")) + string(exp))
+        if exp <= 62L then (return "1L << " + string(exp))
+        return "java.lang.Math.pow(2.0, " + string(exp) + ")"
+    )
+    def maxZeros = if useLong then (18L) else (9L)
+    if exp <= maxZeros then (
+        def sb = text.StringBuilder()
+        sb.append("1")
+        for _ in 0..<int(exp) do (sb.append("0"))
+        if useLong then (sb.append("L"))
+        return sb.toString()
+    )
+    if exp <= 18L then (
+        def sb = text.StringBuilder()
+        sb.append("1")
+        for _ in 0..<int(exp) do (sb.append("0"))
+        sb.append("L")
+        return sb.toString()
+    )
+    "1e" + string(exp)
+)
+
+def isExplicitNaNExpr = fn (e: ast.Expr, t: shared m.TType): bool -> (
+    if not isFloatScalarType(t) then (return false)
+    def u = se.unwrapSingleBlock(e)
+    if u is ast.MemberExpr and (u.member == "NAN" or u.member == "NaN") then (return true)
+    false
+)
+
+def mayHoldNaN = fn (t: shared m.TType): bool -> (
+    if isFloatScalarType(t) or m.isAnyType(t) or t is m.TTypeVar then (return true)
+    if t is m.TUnion then (
+        for mem in t.members do (if mayHoldNaN(mem) then (return true))
+    )
+    false
+)
+
+def isConcreteDisjointType = fn (t: shared m.TType): bool -> (
+    if m.isUnknown(t) or m.isAnyType(t) or m.isVoidType(t) or m.isNothingType(t) or t is m.TTypeVar then (return false)
+    match t
+        case is m.TNullable then (isConcreteDisjointType(t.inner))
+        case is m.TUnion then (
+            for mem in t.members do (if not isConcreteDisjointType(mem) then (return false))
+            true
+        )
+        case is m.TGeneric then (
+            for a in t.args do (if not isConcreteDisjointType(a) then (return false))
+            true
+        )
+        else (true)
+)
+
 export def checkBinaryHygiene = fn (
     e: ast.BinaryExpr,
     lt: shared m.TType,
@@ -178,7 +302,8 @@ export def checkBinaryHygiene = fn (
     h: sub.NominalHierarchy,
     diags: mut shared list of env.TypeDiag,
     emitWarnings: bool,
-    inLiterally: bool = false
+    inLiterally: bool = false,
+    receiverTypes: map of (int, m.TType) = map()
 ): void -> (
     def op = e.op
     # E0237: Shift distance out of range for constant shift amounts
@@ -209,46 +334,53 @@ export def checkBinaryHygiene = fn (
         )
     )
 
-    # E0234: Incompatible equality or impossible null comparison
+    # E0236 / E0234: NaN comparison, impossible null comparison, or incompatible equality
     if op == "==" or op == "!=" then (
+        def isEq = op == "=="
+        def notIsEq = if isEq then ("false") else ("true")
+        if isExplicitNaNExpr(e.left, lt) or isExplicitNaNExpr(e.right, rt) then (
+            diags.add(env.TypeDiag(
+                "E0236",
+                false,
+                "Comparison with NaN using '" + op + "' is always " + notIsEq + ": use isNaN(...) instead",
+                e.span,
+                "always evaluates to " + notIsEq + " under IEEE-754",
+                list("test for NaN with java.lang.Double.isNaN(x) or std/math.isNaN(x)")
+            ))
+            return
+        )
         def lNull = m.isNullType(lt)
         def rNull = m.isNullType(rt)
         def lCanNull = m.isNullable(lt) or m.isVoidType(lt) or m.isNothingType(lt) or (lt is m.TTypeVar and lt.bound == null)
         def rCanNull = m.isNullable(rt) or m.isVoidType(rt) or m.isNothingType(rt) or (rt is m.TTypeVar and rt.bound == null)
         if lNull and not rNull and not m.isUnknown(rt) and not rCanNull then (
-            if emitWarnings then (
-                diags.add(env.TypeDiag(
-                    "W0004",
-                    true,
-                    "Redundant null check: '" + m.formatType(rt) + "' is never null",
-                    e.span,
-                    "expression is non-nullable"
-                ))
-            )
+            def disp = m.formatType(rt)
+            diags.add(env.TypeDiag(
+                "E0234",
+                false,
+                "Impossible null comparison: non-nullable " + disp + " cannot be null (always " + notIsEq + " for '" + op + "')",
+                e.span,
+                "'" + disp + "' is non-nullable"
+            ))
         ) else if rNull and not lNull and not m.isUnknown(lt) and not lCanNull then (
-            if emitWarnings then (
-                diags.add(env.TypeDiag(
-                    "W0004",
-                    true,
-                    "Redundant null check: '" + m.formatType(lt) + "' is never null",
-                    e.span,
-                    "expression is non-nullable"
-                ))
-            )
-        ) else if not lNull and not rNull and not m.isVoidType(lt) and not m.isVoidType(rt) and not sub.typesOverlap(lt, rt, h) then (
-            # Only flag incompatible equality as a warning when non-overlapping (or skip for overloaded nominal/collection comparisons)
-            def lCore = m.stripNullable(lt)
-            def rCore = m.stripNullable(rt)
-            def hasOverloadOrColl = (lCore is m.TNominal) or (rCore is m.TNominal) or (lCore is m.TGeneric) or (rCore is m.TGeneric)
-            if emitWarnings and not hasOverloadOrColl then (
-                diags.add(env.TypeDiag(
-                    "W0004",
-                    true,
-                    "Incompatible equality comparison between '" + m.formatType(lt) + "' and '" + m.formatType(rt) + "'",
-                    e.span,
-                    "types can never be equal"
-                ))
-            )
+            def disp = m.formatType(lt)
+            diags.add(env.TypeDiag(
+                "E0234",
+                false,
+                "Impossible null comparison: non-nullable " + disp + " cannot be null (always " + notIsEq + " for '" + op + "')",
+                e.span,
+                "'" + disp + "' is non-nullable"
+            ))
+        ) else if not lNull and not rNull and isConcreteDisjointType(lt) and isConcreteDisjointType(rt) and not sub.typesOverlap(lt, rt, h) then (
+            def ld = m.formatType(lt)
+            def rd = m.formatType(rt)
+            diags.add(env.TypeDiag(
+                "E0234",
+                false,
+                "Incompatible equality comparison: " + ld + " and " + rd + " can never be equal",
+                e.span,
+                "disjoint types '" + ld + "' and '" + rd + "'"
+            ))
         )
     )
 
@@ -259,7 +391,58 @@ export def checkBinaryHygiene = fn (
         )
     )
 
-    if not emitWarnings then (return)
+    if not emitWarnings or inLiterally then (return)
+
+    # W0004: Redundant / impossible container size comparison with 0
+    if op == ">=" or op == "<" or op == "<=" or op == ">" then (
+        var sizeExpr: ast.Expr? = null
+        var alwaysTrue = false
+        if isContainerSizeCall(e.left, lt, receiverTypes) and isSimpleZeroLit(e.right) then (
+            if op == ">=" then (sizeExpr = e.left; alwaysTrue = true) else if op == "<" then (sizeExpr = e.left; alwaysTrue = false)
+        ) else if isSimpleZeroLit(e.left) and isContainerSizeCall(e.right, rt, receiverTypes) then (
+            if op == "<=" then (sizeExpr = e.right; alwaysTrue = true) else if op == ">" then (sizeExpr = e.right; alwaysTrue = false)
+        )
+        if sizeExpr != null then (
+            def msg = if alwaysTrue then (
+                "Redundant size comparison: " + df.compactExpr(sizeExpr) + " is always >= 0"
+            ) else (
+                "Impossible size comparison: " + df.compactExpr(sizeExpr) + " is never < 0"
+            )
+            diags.add(env.TypeDiag("W0004", true, msg, e.span, if alwaysTrue then ("always true") else ("always false")))
+        )
+    )
+
+    # W0011: Impossible bitmask comparison ((x & m1) == m2)
+    if op == "==" or op == "!=" then (
+        def lUn = se.unwrapSingleBlock(e.left)
+        def rUn = se.unwrapSingleBlock(e.right)
+        var maskSide: ast.BinaryExpr? = null
+        var otherSide: ast.Expr? = null
+        if lUn is ast.BinaryExpr and lUn.op == "&" then (maskSide = lUn; otherSide = rUn) else if rUn is ast.BinaryExpr and rUn.op == "&" then (maskSide = rUn; otherSide = lUn)
+        if maskSide != null and otherSide != null and m.isIntegral(lt) and m.isIntegral(rt) then (
+            def useLong = (lt is m.TPrim and lt.name == "long") or (rt is m.TPrim and rt.name == "long")
+            def m2 = se.evalConstChecked(otherSide, useLong)
+            if m2.ok and not m2.overflowed then (
+                def lc = se.evalConstChecked(maskSide.left, useLong)
+                def rc = se.evalConstChecked(maskSide.right, useLong)
+                if (lc.ok and not lc.overflowed) != (rc.ok and not rc.overflowed) then (
+                    def m1v = if lc.ok and not lc.overflowed then (lc.val) else (rc.val)
+                    def m2v = m2.val
+                    def imp = if useLong then ((m1v & m2v) != m2v) else ((int.wrap(m1v) & int.wrap(m2v)) != int.wrap(m2v))
+                    if imp then (
+                        def notIsEq = if op == "==" then ("false") else ("true")
+                        diags.add(env.TypeDiag(
+                            "W0011",
+                            true,
+                            "Impossible bitmask comparison: (x & " + string(m1v) + ") can never equal " + string(m2v) + " (always " + notIsEq + " for '" + op + "')",
+                            e.span,
+                            "bitmask excludes bits required by " + string(m2v)
+                        ))
+                    )
+                )
+            )
+        )
+    )
 
     # W0013: Self-comparison / identical operands (exempts constants, IEEE-754 float - and /)
     if op == "==" or op == "!=" or op == "<" or op == "<=" or op == ">" or op == ">=" or
@@ -269,40 +452,59 @@ export def checkBinaryHygiene = fn (
             def lk = pureExprKey(e.left)
             def rk = pureExprKey(e.right)
             if lk != null and rk != null and lk == rk then (
-                diags.add(env.TypeDiag(
-                    "W0013",
-                    true,
-                    "Identical operands on both sides of '" + op + "'",
-                    e.span,
-                    "identical operands"
-                ))
+                def exprLbl = df.compactExpr(e.left)
+                def detail = if exprLbl.length() > 0 then (" ('" + exprLbl + "')") else ("")
+                def isCmp = op == "==" or op == "!=" or op == "<" or op == "<=" or op == ">" or op == ">="
+                if isCmp then (
+                    def helps: shared list of string = if (op == "==" or op == "!=") and mayHoldNaN(lt) then (
+                        list("use std/math.isNaN(x) or java.lang.Double.isNaN(x) to test for NaN")
+                    ) else (list())
+                    diags.add(env.TypeDiag(
+                        "W0013",
+                        true,
+                        "Self-comparison using '" + op + "'" + detail,
+                        e.span,
+                        "both sides of '" + op + "' are identical",
+                        helps
+                    ))
+                ) else (
+                    diags.add(env.TypeDiag(
+                        "W0013",
+                        true,
+                        "Identical operands on '" + op + "'" + detail,
+                        e.span,
+                        "both operands of '" + op + "' are identical"
+                    ))
+                )
             )
         )
     )
 
-    # W0011: Suspicious XOR power (e.g. 2 ^ 8 or 10 ^ 3) or degenerate mask (x & 0)
-    if op == "^" and e.left is ast.IntLit and e.right is ast.IntLit then (
-        def lv = parseIntLit(e.left.text)
-        def rv = parseIntLit(e.right.text)
-        if lv != null and rv != null and (lv == 2L or lv == 10L) and rv >= 2L then (
-            diags.add(env.TypeDiag(
-                "W0011",
-                true,
-                "'^' is bitwise XOR, not exponentiation",
-                e.span,
-                "bitwise XOR on power-like literals"
-            ))
-        )
+    # W0011: Bitwise AND with 0 or XOR power (skip bool operands)
+    def isBoolBin = (lt is m.TPrim and lt.name == "bool") or (rt is m.TPrim and rt.name == "bool")
+    if not isBoolBin and op == "&" and (isSimpleZeroLit(e.left) or isSimpleZeroLit(e.right)) then (
+        diags.add(env.TypeDiag(
+            "W0011",
+            true,
+            "Bitwise AND with 0 ('" + df.compactExpr(e) + "') always evaluates to 0",
+            e.span,
+            "always evaluates to 0"
+        ))
     )
-    if op == "&" and e.right is ast.IntLit then (
-        def rv = parseIntLit(e.right.text)
-        if rv != null and rv == 0L then (
+    if not isBoolBin and op == "^" then (
+        def bVal: long? = if e.left is ast.IntLit then (parseIntLit(e.left.text)) else if e.left is ast.LongLit then (parseIntLit(e.left.text)) else (null)
+        def kVal: long? = if e.right is ast.IntLit then (parseIntLit(e.right.text)) else if e.right is ast.LongLit then (parseIntLit(e.right.text)) else (null)
+        if bVal != null and kVal != null and (bVal == 2L or bVal == 10L) and kVal >= 0L then (
+            def useLong = (lt is m.TPrim and lt.name == "long") or (rt is m.TPrim and rt.name == "long") or (e.left is ast.LongLit)
+            def xorVal = bVal ^ kVal
+            def sugg = xorPowerSuggestion(bVal, kVal, useLong)
             diags.add(env.TypeDiag(
                 "W0011",
                 true,
-                "Bitwise AND with 0 is always 0",
+                "Operator '^' is bitwise XOR, not exponentiation: '" + string(bVal) + " ^ " + string(kVal) + "' evaluates to " + string(xorVal) + " (use '" + sugg + "' for powers of " + string(bVal) + ")",
                 e.span,
-                "always zero"
+                "bitwise XOR evaluates to " + string(xorVal),
+                list("use '" + sugg + "' for exponentiation")
             ))
         )
     )
@@ -405,7 +607,8 @@ def checkOutOfRangeSide = fn (
     true
 )
 
-export def checkBoolOpHygiene = fn (e: ast.BoolOpExpr, diags: mut shared list of env.TypeDiag): void -> (
+export def checkBoolOpHygiene = fn (e: ast.BoolOpExpr, diags: mut shared list of env.TypeDiag, inLiterally: bool = false): void -> (
+    if inLiterally then (return)
     # W0012: Unparenthesized mixing of 'and' and 'or'
     def otherOp = if e.op == "and" then ("or") else ("and")
     if (e.left is ast.BoolOpExpr and e.left.op == otherOp) or (e.right is ast.BoolOpExpr and e.right.op == otherOp) then (
@@ -417,36 +620,52 @@ export def checkBoolOpHygiene = fn (e: ast.BoolOpExpr, diags: mut shared list of
             "unparenthesized '" + e.op + "' / '" + otherOp + "'"
         ))
     )
-    def lk = pureExprKey(e.left)
-    def rk = pureExprKey(e.right)
-    if lk != null and rk != null and lk == rk then (
-        diags.add(env.TypeDiag(
-            "W0013",
-            true,
-            "Identical operands on '" + e.op + "'",
-            e.span,
-            "duplicate '" + e.op + "' operand"
-        ))
-    )
-)
-
-export def checkAssignHygiene = fn (e: ast.AssignExpr, diags: mut shared list of env.TypeDiag): void -> (
-    if e.op == "=" then (
-        def lk = pureExprKey(e.lhs)
-        def rk = pureExprKey(e.value)
+    if not isConstantOnlyExpr(e.left, m.T_BOOL) then (
+        def lk = pureExprKey(e.left)
+        def rk = pureExprKey(e.right)
         if lk != null and rk != null and lk == rk then (
+            def lbl = df.compactExpr(e.left)
+            def detail = if lbl.length() > 0 then (" ('" + lbl + "')") else ("")
             diags.add(env.TypeDiag(
                 "W0013",
                 true,
-                "Self-assignment has no effect",
+                "Identical operands on '" + e.op + "'" + detail,
                 e.span,
-                "self-assignment"
+                "duplicate '" + e.op + "' operand"
             ))
         )
     )
 )
 
-export def checkIfHygiene = fn (e: ast.IfExpr, diags: mut shared list of env.TypeDiag): void -> (
+export def checkAssignHygiene = fn (e: ast.AssignExpr, diags: mut shared list of env.TypeDiag, inLiterally: bool = false): void -> (
+    if inLiterally then (return)
+    if e.op == "=" then (
+        def lk = pureExprKey(e.lhs)
+        def rk = pureExprKey(e.value)
+        if lk != null and rk != null and lk == rk then (
+            if e.lhs is ast.IdentExpr then (
+                diags.add(env.TypeDiag(
+                    "W0013",
+                    true,
+                    "Self-assignment to '" + e.lhs.name + "' has no effect",
+                    e.span,
+                    "assigns '" + e.lhs.name + "' to itself"
+                ))
+            ) else if e.lhs is ast.MemberExpr then (
+                diags.add(env.TypeDiag(
+                    "W0013",
+                    true,
+                    "Self-assignment to field '" + e.lhs.member + "' has no effect",
+                    e.span,
+                    "assigns '" + e.lhs.member + "' to itself"
+                ))
+            )
+        )
+    )
+)
+
+export def checkIfHygiene = fn (e: ast.IfExpr, diags: mut shared list of env.TypeDiag, inLiterally: bool = false): void -> (
+    if inLiterally then (return)
     if e.elseBranch != null and e.elseBranch is ast.BlockExpr then (
         def tk = pureExprKey(e.thenBlock)
         def ek = pureExprKey(e.elseBranch)
@@ -454,9 +673,31 @@ export def checkIfHygiene = fn (e: ast.IfExpr, diags: mut shared list of env.Typ
             diags.add(env.TypeDiag(
                 "W0014",
                 true,
-                "Identical 'then' and 'else' branches in 'if' expression",
+                "Duplicate if/else branches: 'then' and 'else' have identical bodies",
                 e.span,
-                "identical branches"
+                "both branches execute identical code"
+            ))
+        )
+    )
+)
+
+export def checkDuplicateMatchArms = fn (e: ast.MatchExpr, diags: mut shared list of env.TypeDiag): void -> (
+    if e.cases.size() < 2 then (return)
+    for i in 0..<(e.cases.size() - 1) do (
+        def a = e.cases.get(i)
+        def b = e.cases.get(i + 1)
+        if a.guard != null or b.guard != null then (continue)
+        if a.pattern is ast.BindingPattern or b.pattern is ast.BindingPattern then (continue)
+        def ak = pureExprKey(a.body)
+        def bk = pureExprKey(b.body)
+        if ak != null and bk != null and ak == bk then (
+            diags.add(env.TypeDiag(
+                "W0014",
+                true,
+                "Duplicate adjacent match arms: body is identical to previous arm (combine patterns with '|')",
+                b.span,
+                "identical body to preceding 'case' arm",
+                list("merge both cases into an OR-pattern 'case P1 | P2 then'")
             ))
         )
     )
@@ -469,41 +710,47 @@ export def checkCollectionDupes = fn (
 ): void -> (
     match kind
         case ast.CoreCollectionKind.SET or ast.CoreCollectionKind.SORTED_SET then (
-            def seen = set of string ()
+            def seen = map of (string, tok.Span) ()
             for a in args do (
                 def k = pureExprKey(a.value)
                 if k != null and (a.value is ast.IntLit or a.value is ast.LongLit or a.value is ast.StringLit or a.value is ast.CharLit or a.value is ast.BoolLit) then (
-                    if seen.contains(k) then (
+                    def prev = seen.get(k)
+                    if prev != null then (
                         diags.add(env.TypeDiag(
                             "W0007",
                             true,
-                            "Duplicate constant element in set literal",
+                            "Duplicate set element in " + kind.value + "(...): " + df.compactExpr(a.value),
                             a.span,
-                            "duplicate element"
+                            "duplicate element",
+                            list(),
+                            list(env.RelatedSpan(prev, "first occurrence here"))
                         ))
                     ) else (
-                        seen.add(k)
+                        seen.put(k, a.span)
                     )
                 )
             )
         )
         case ast.CoreCollectionKind.MAP or ast.CoreCollectionKind.SORTED_MAP then (
-            def seen = set of string ()
+            def seen = map of (string, tok.Span) ()
             for a in args do (
                 if a.value is ast.CallExpr and a.value.callee is ast.CoreCollectionRef and a.value.callee.kind == ast.CoreCollectionKind.ENTRY and a.value.args.size() >= 1 then (
                     def kExpr = a.value.args.get(0).value
                     def k = pureExprKey(kExpr)
                     if k != null and (kExpr is ast.IntLit or kExpr is ast.LongLit or kExpr is ast.StringLit or kExpr is ast.CharLit or kExpr is ast.BoolLit) then (
-                        if seen.contains(k) then (
+                        def prev = seen.get(k)
+                        if prev != null then (
                             diags.add(env.TypeDiag(
                                 "W0007",
                                 true,
-                                "Duplicate constant key in map literal",
+                                "Duplicate map key in " + kind.value + "(...): " + df.compactExpr(kExpr),
                                 kExpr.span,
-                                "duplicate key"
+                                "duplicate key",
+                                list(),
+                                list(env.RelatedSpan(prev, "first occurrence here"))
                             ))
                         ) else (
-                            seen.add(k)
+                            seen.put(k, kExpr.span)
                         )
                     )
                 )
@@ -559,6 +806,44 @@ export def checkSwappedCallArgs = fn (
     )
 )
 
+export def checkIsHygiene = fn (
+    expr: ast.IsExpr,
+    lt: shared m.TType,
+    tt: shared m.TType,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    inLiterally: bool
+): void -> (
+    if inLiterally or m.isUnknown(lt) or m.isUnknown(tt) or lt is m.TTypeVar then (return)
+    def hasRef = (tt is m.TPrim and (tt.bounds != null or tt.name == "dim")) or
+        (expr.targetType is ast.SimpleTypeAst and not expr.targetType.dimRefinements.isEmpty())
+    def isStub = tt is m.TGeneric and (tt.base == "Send" or tt.base == "Sync" or tt.base == "Throwable" or tt.base == "AutoCloseable" or tt.base == "Closer" or tt.base == "Allocator" or tt.base == "Appendable" or tt.base == "Object" or (tt.base == "Comparable" and lt is m.TGeneric and lt.base == "tuple"))
+    if hasRef or isStub then (return)
+    if sub.isSubtype(lt, tt, h) then (
+        diags.add(env.TypeDiag("W0004", true, "Redundant type test: " + m.formatType(lt) + " is always " + m.formatType(tt), expr.span, "always true"))
+    ) else if not sub.typesOverlap(lt, tt, h) and not m.isAnyType(m.stripNullable(lt)) and not m.isAnyType(m.stripNullable(tt)) then (
+        diags.add(env.TypeDiag("W0004", true, "Impossible type test: " + m.formatType(lt) + " can never be " + m.formatType(tt), expr.span, "always false"))
+    )
+)
+
+export def checkAsHygiene = fn (
+    expr: ast.AsExpr,
+    lt: shared m.TType,
+    tgtT: shared m.TType,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    inLiterally: bool
+): void -> (
+    if inLiterally or m.isUnknown(lt) or m.isUnknown(tgtT) or lt is m.TTypeVar or tgtT is m.TTypeVar then (return)
+    if expr.targetType is ast.QualTypeAst then (return)
+    def hasRef = (tgtT is m.TPrim and (tgtT.bounds != null or tgtT.name == "dim")) or
+        (expr.targetType is ast.SimpleTypeAst and not expr.targetType.dimRefinements.isEmpty())
+    if hasRef then (return)
+    if sub.isSubtype(lt, tgtT, h) and not (m.isNumeric(lt) and m.isNumeric(tgtT) and m.typeKey(lt) != m.typeKey(tgtT)) then (
+        diags.add(env.TypeDiag("W0004", true, "Redundant cast: " + m.formatType(tgtT), expr.span))
+    )
+)
+
 export def checkScopeExitWarnings = fn (
     scope: env.TypeScope,
     isTopLevel: bool,
@@ -573,8 +858,19 @@ export def checkScopeExitWarnings = fn (
         def b = ent.getValue()
         if b.name.startsWith("_") or b.isExport or b.kind == "type" then (continue)
         if not b.used then (
-            if b.kind == "import" or b.isPrivate then (
-                if not isTopLevel or (b.kind == "import" and not isScript) then (
+            if b.kind == "import" then (
+                if not isTopLevel or not isScript then (
+                    diags.add(env.TypeDiag(
+                        "W0019",
+                        true,
+                        "Unused import '" + b.name + "'",
+                        b.span,
+                        "imported module or package is never used",
+                        list("remove the unused import or bind to '_' if imported for side effects")
+                    ))
+                )
+            ) else if b.isPrivate then (
+                if not isTopLevel then (
                     diags.add(env.TypeDiag(
                         "W0019",
                         true,
@@ -583,22 +879,42 @@ export def checkScopeExitWarnings = fn (
                         "never used"
                     ))
                 )
+            ) else if b.kind == "loop variable" then (
+                diags.add(env.TypeDiag(
+                    "W0016",
+                    true,
+                    "Unused loop variable '" + b.name + "'",
+                    b.span,
+                    "loop variable is never read",
+                    list("replace '" + b.name + "' with '_' in 'for _ in ...'")
+                ))
+            ) else if b.kind == "catch variable" then (
+                diags.add(env.TypeDiag(
+                    "W0016",
+                    true,
+                    "Unused catch variable '" + b.name + "'",
+                    b.span,
+                    "caught exception binding is never read",
+                    list("replace 'catch " + b.name + "' with 'catch _' or omit the binding name")
+                ))
             ) else if not b.isParam and not isTopLevel then (
                 diags.add(env.TypeDiag(
                     "W0016",
                     true,
                     "Unused local variable '" + b.name + "'",
                     b.span,
-                    "never read"
+                    "local variable is never read",
+                    list("remove the unused declaration or bind to '_' / '_" + b.name + "'")
                 ))
             )
         ) else if b.isVar and not b.reassigned and not b.isParam and not isTopLevel then (
             diags.add(env.TypeDiag(
                 "W0018",
                 true,
-                "Mutable variable '" + b.name + "' is never reassigned",
+                "Mutable variable '" + b.name + "' is never reassigned; declare it with 'def'",
                 b.span,
-                "consider using 'def'"
+                "never reassigned after initialization",
+                list("replace 'var " + b.name + "' with 'def " + b.name + "'")
             ))
         )
     )
