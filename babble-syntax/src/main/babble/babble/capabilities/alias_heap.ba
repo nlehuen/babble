@@ -1,0 +1,318 @@
+# Copy-on-write points-to & ownership AliasHeap for babble/capabilities (BIP053, BIP095-P5).
+# Pure portable Babble (WASM_BARE-clean).
+
+export def Ownership = enum (
+    def UNIQUE
+    def LOCAL_FRESH
+    def SHARED
+)
+
+export def joinOwnership = fn (a: Ownership, b: Ownership): Ownership -> (
+    if a == Ownership.SHARED or b == Ownership.SHARED then (return Ownership.SHARED)
+    if a == Ownership.LOCAL_FRESH or b == Ownership.LOCAL_FRESH then (return Ownership.LOCAL_FRESH)
+    Ownership.UNIQUE
+)
+
+export def NodeId = sealed interface ()
+export def AllocSite = record (siteId: int, recent: bool) implements NodeId
+export def ParamNode = record (index: int, name: string) implements NodeId
+export def ThisNode = record () implements NodeId
+export def OuterNode = record (name: string) implements NodeId
+export def FieldProj = record (baseKey: string, field: string, depth: int) implements NodeId
+export def ExternalNode = record () implements NodeId
+
+export def nodeKey = fn (n: NodeId): string -> (
+    match n
+        case is AllocSite then (if n.recent then ("A:" + string(n.siteId)) else ("S:" + string(n.siteId)))
+        case is ParamNode then ("P:" + string(n.index) + ":" + n.name)
+        case is ThisNode then ("THIS")
+        case is OuterNode then ("O:" + n.name)
+        case is FieldProj then ("F:" + n.baseKey + "." + n.field)
+        case is ExternalNode then ("EXT")
+)
+
+export def MAX_PROJ_DEPTH: int = 3
+
+export def HeapNode = record (
+    key: string,
+    id: NodeId,
+    ownership: Ownership,
+    fields: map of (string, string) = map(),
+    elemNodes: list of string = list(),
+    privateFields: set of string = set()
+)
+
+export def ValueRef = record (
+    nodes: list of string,
+    sourceBinding: string? = null,
+    moved: bool = false
+)
+
+export def EMPTY_REF = ValueRef(list(), null, false)
+
+export def isEmptyRef = fn (r: ValueRef): bool -> (
+    r.nodes.isEmpty()
+)
+
+export def joinRefs = fn (a: ValueRef, b: ValueRef): ValueRef -> (
+    def seen = set of string ()
+    def out = list of string ()
+    for n in a.nodes do (
+        if not seen.contains(n) then (seen.add(n); out.add(n))
+    )
+    for n in b.nodes do (
+        if not seen.contains(n) then (seen.add(n); out.add(n))
+    )
+    def sb: string? = if a.sourceBinding != null and a.sourceBinding == b.sourceBinding then (a.sourceBinding) else (null)
+    ValueRef(freeze(out), sb, a.moved or b.moved)
+)
+
+export def splitKeys = fn (packed: string): unique list of string -> (
+    def out = list of string ()
+    if packed.length() == 0 then (return freeze(out))
+    var start = 0
+    for i in 0..<packed.length() do (
+        if packed.charAt(i) == '\n' then (
+            if i > start then (out.add(packed.substring(start, i)))
+            start = i + 1
+        )
+    )
+    if start < packed.length() then (out.add(packed.substring(start, packed.length())))
+    freeze(out)
+)
+
+def packKeys = fn (xs: list of string): string -> (
+    var out = ""
+    def seen = set of string ()
+    for x in xs do (
+        if x.length() > 0 and not seen.contains(x) then (
+            seen.add(x)
+            if out.length() > 0 then (out = out + "\n")
+            out = out + x
+        )
+    )
+    out
+)
+
+def mergePackedKeys = fn (a: string, b: list of string): string -> (
+    def combined = list of string ()
+    for x in splitKeys(a) do (combined.add(x))
+    for x in b do (combined.add(x))
+    packKeys(combined)
+)
+
+def mergeStringLists = fn (a: list of string, b: list of string): unique list of string -> (
+    def seen = set of string ()
+    def out = list of string ()
+    for x in a do (if not seen.contains(x) then (seen.add(x); out.add(x)))
+    for x in b do (if not seen.contains(x) then (seen.add(x); out.add(x)))
+    freeze(out)
+)
+
+export def AliasHeap = class () (
+    def nodes: mut map of (string, HeapNode) = map()
+
+    def copy = fn (): mut shared AliasHeap -> (
+        def h = AliasHeap()
+        for ent in this.nodes.entrySet() do (
+            h.nodes.put(ent.getKey(), ent.getValue())
+        )
+        h
+    )
+
+    def ensureNode = fn mut shared (id: NodeId, own: Ownership): string -> (
+        def k = nodeKey(id)
+        if not this.nodes.containsKey(k) then (
+            this.nodes.put(k, HeapNode(k, id, own))
+        )
+        k
+    )
+
+    def allocate = fn mut shared (siteId: int, own: Ownership, bindingName: string? = null): ValueRef -> (
+        def recentId = AllocSite(siteId, true)
+        def rk = nodeKey(recentId)
+        def existing = this.nodes.get(rk)
+        if existing != null then (
+            # Recency abstraction: demote prior allocation at same site to summary node (weak updates)
+            def sumId = AllocSite(siteId, false)
+            def sk = nodeKey(sumId)
+            def prevSum = this.nodes.get(sk)
+            if prevSum == null then (
+                this.nodes.put(sk, HeapNode(sk, sumId, joinOwnership(existing.ownership, Ownership.LOCAL_FRESH), existing.fields, existing.elemNodes, existing.privateFields))
+            ) else (
+                this.nodes.put(sk, mergeHeapNodes(prevSum, existing, sk, sumId))
+            )
+        )
+        this.nodes.put(rk, HeapNode(rk, recentId, own))
+        ValueRef(list(rk), bindingName, false)
+    )
+
+    def writeField = fn mut shared (
+        base: ValueRef,
+        field: string,
+        rhs: shared ValueRef,
+        isPrivate: bool = false
+    ): void -> (
+        if base.nodes.isEmpty() or rhs.nodes.isEmpty() then (return)
+        def strong = base.nodes.size() == 1
+        for bk in base.nodes do (
+            def node = this.nodes.get(bk)
+            if node == null then (continue)
+            def isRecentAlloc = node.id is AllocSite and node.id.recent and node.ownership != Ownership.SHARED
+            def newFields = map of (string, string) ()
+            for ent in node.fields.entrySet() do (
+                newFields.put(ent.getKey(), ent.getValue())
+            )
+            if strong and isRecentAlloc then (
+                newFields.put(field, packKeys(rhs.nodes))
+            ) else (
+                def prev = node.fields.get(field) otherwise ""
+                newFields.put(field, mergePackedKeys(prev, rhs.nodes))
+            )
+            def newPriv = set of string ()
+            for pf in node.privateFields do (newPriv.add(pf))
+            if isPrivate then (newPriv.add(field))
+            this.nodes.put(bk, HeapNode(node.key, node.id, node.ownership, freeze(newFields), node.elemNodes, freeze(newPriv)))
+        )
+    )
+
+    def writeElem = fn mut shared (base: ValueRef, rhs: shared ValueRef): void -> (
+        if base.nodes.isEmpty() or rhs.nodes.isEmpty() then (return)
+        for bk in base.nodes do (
+            def node = this.nodes.get(bk)
+            if node == null then (continue)
+            def merged = mergeStringLists(node.elemNodes, rhs.nodes)
+            this.nodes.put(bk, HeapNode(node.key, node.id, node.ownership, node.fields, merged, node.privateFields))
+        )
+    )
+
+    def readField = fn mut shared (base: ValueRef, field: string): ValueRef -> (
+        if base.nodes.isEmpty() then (return EMPTY_REF)
+        def out = list of string ()
+        def seen = set of string ()
+        for bk in base.nodes do (
+            def node = this.nodes.get(bk)
+            if node == null then (continue)
+            def packed = node.fields.get(field)
+            if packed != null and packed.length() > 0 then (
+                for h in splitKeys(packed) do (if not seen.contains(h) then (seen.add(h); out.add(h)))
+            ) else (
+                def baseDepth = if node.id is FieldProj then (node.id.depth) else (0)
+                if baseDepth < MAX_PROJ_DEPTH then (
+                    def projId = FieldProj(bk, field, baseDepth + 1)
+                    def pk = this.ensureNode(projId, node.ownership)
+                    if not seen.contains(pk) then (seen.add(pk); out.add(pk))
+                ) else (
+                    if not seen.contains(bk) then (seen.add(bk); out.add(bk))
+                )
+            )
+        )
+        ValueRef(freeze(out), null, false)
+    )
+
+    def reachable = fn (roots: list of string, shallowOnly: bool = false): set of string -> (
+        def visited = set of string ()
+        def queue = list of string ()
+        for r in roots do (
+            if not visited.contains(r) then (
+                visited.add(r)
+                queue.add(r)
+            )
+        )
+        if shallowOnly then (return freeze(visited))
+        var head = 0
+        while head < queue.size() do (
+            def cur = queue.get(head)
+            head += 1
+            def node = this.nodes.get(cur)
+            if node == null then (continue)
+            for packed in node.fields.values() do (
+                for t in splitKeys(packed) do (
+                    if not visited.contains(t) then (visited.add(t); queue.add(t))
+                )
+            )
+            for e in node.elemNodes do (
+                if not visited.contains(e) then (visited.add(e); queue.add(e))
+            )
+        )
+        freeze(visited)
+    )
+
+    def mayAlias = fn (a: ValueRef, b: ValueRef): bool -> (
+        if a.nodes.isEmpty() or b.nodes.isEmpty() then (return false)
+        def ra = this.reachable(a.nodes, false)
+        def rb = this.reachable(b.nodes, false)
+        for k in ra do (
+            if rb.contains(k) then (return true)
+        )
+        false
+    )
+
+    def staticallyAliases = fn (
+        a: ValueRef,
+        aShallow: bool,
+        b: ValueRef,
+        bShallow: bool
+    ): bool -> (
+        if a.nodes.isEmpty() or b.nodes.isEmpty() then (return false)
+        def ra = this.reachable(a.nodes, aShallow)
+        def rb = this.reachable(b.nodes, bShallow)
+        for k in ra do (
+            if rb.contains(k) then (return true)
+        )
+        false
+    )
+
+    def isDeeplyUnique = fn (ref: ValueRef): bool -> (
+        if ref.moved or ref.nodes.isEmpty() then (return false)
+        def reach = this.reachable(ref.nodes, false)
+        for k in reach do (
+            def node = this.nodes.get(k)
+            if node != null and node.ownership == Ownership.SHARED then (return false)
+        )
+        true
+    )
+
+    def demoteToShared = fn mut shared (ref: ValueRef): void -> (
+        if ref.nodes.isEmpty() then (return)
+        def reach = this.reachable(ref.nodes, false)
+        for k in reach do (
+            def node = this.nodes.get(k)
+            if node != null and node.ownership != Ownership.SHARED then (
+                this.nodes.put(k, HeapNode(node.key, node.id, Ownership.SHARED, node.fields, node.elemNodes, node.privateFields))
+            )
+        )
+    )
+
+    def joinWith = fn mut shared (other: AliasHeap): void -> (
+        for ent in other.nodes.entrySet() do (
+            def k = ent.getKey()
+            def oNode = ent.getValue()
+            def cur = this.nodes.get(k)
+            if cur == null then (
+                this.nodes.put(k, oNode)
+            ) else (
+                this.nodes.put(k, mergeHeapNodes(cur, oNode, k, cur.id))
+            )
+        )
+    )
+)
+
+def mergeHeapNodes = fn (a: shared HeapNode, b: shared HeapNode, k: string, id: shared NodeId): shared HeapNode -> (
+    def own = joinOwnership(a.ownership, b.ownership)
+    def fields = map of (string, string) ()
+    for ent in a.fields.entrySet() do (fields.put(ent.getKey(), ent.getValue()))
+    for ent in b.fields.entrySet() do (
+        def prev = fields.get(ent.getKey())
+        if prev == null then (
+            fields.put(ent.getKey(), ent.getValue())
+        ) else (
+            fields.put(ent.getKey(), mergePackedKeys(prev, splitKeys(ent.getValue())))
+        )
+    )
+    def elems = mergeStringLists(a.elemNodes, b.elemNodes)
+    def priv = set of string ()
+    for pf in a.privateFields do (priv.add(pf))
+    for pf in b.privateFields do (priv.add(pf))
+    HeapNode(k, id, own, freeze(fields), elems, freeze(priv))
+)
