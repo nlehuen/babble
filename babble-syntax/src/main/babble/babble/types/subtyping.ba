@@ -453,7 +453,8 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
         if sub.base == "sortedmap" and sup.base == "map" then (
             return sub.args.isEmpty() or sup.args.isEmpty() or (sub.args.size() == 2 and sup.args.size() == 2 and isSubtype(sub.args.get(0), sup.args.get(0), h, depth + 1) and isSubtype(sub.args.get(1), sup.args.get(1), h, depth + 1))
         )
-        if sup.base == "Iterable" and (sub.base == "list" or sub.base == "set" or sub.base == "sortedset" or sub.base == "range" or sub.base == "array" or sub.base == "slice" or sub.base == "flagset") then (
+        if sup.base == "Iterable" and (sub.base == "list" or sub.base == "set" or sub.base == "sortedset" or sub.base == "range" or sub.base == "array" or sub.base == "slice" or sub.base == "flagset" or sub.base == "tuple") then (
+            if sub.base == "tuple" then (return true)
             return sub.args.isEmpty() or sup.args.isEmpty() or isSubtype(sub.args.get(0), sup.args.get(0), h, depth + 1)
         )
         return false
@@ -529,7 +530,7 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
         def n = if sub.params.size() < sup.params.size() then (sub.params.size()) else (sup.params.size())
         var i = 0
         while i < n do (
-            if sup.params.get(i).hasDefault and not sub.params.get(i).hasDefault then (
+            if sup.params.get(i).hasDefault and not sub.params.get(i).hasDefault and sub.params.get(i).restKind == ast.RestKind.NONE then (
                 return false
             )
             if not isSubtype(sup.params.get(i).paramType, sub.params.get(i).paramType, h, depth + 1) then (
@@ -583,6 +584,25 @@ export def typesOverlap = fn (a: shared m.TType, b: shared m.TType, h: NominalHi
         if ca.kind == m.NominalKind.INTERFACE or cb.kind == m.NominalKind.INTERFACE then (return true)
     )
     if ca is m.TTypeVar or cb is m.TTypeVar then (return true)
+    if ca is m.TGeneric and cb is m.TGeneric then (
+        if (ca.base == cb.base and ca.base != "array" and ca.base != "tuple" and ca.base != "entry") or
+            ((ca.base == "set" or ca.base == "sortedset") and (cb.base == "set" or cb.base == "sortedset")) or
+            ((ca.base == "map" or ca.base == "sortedmap") and (cb.base == "map" or cb.base == "sortedmap")) then (
+            return true
+        )
+    )
+    if ca is m.TIntersection then (
+        for mem in ca.members do (
+            if not typesOverlap(mem, b, h) then (return false)
+        )
+        return true
+    )
+    if cb is m.TIntersection then (
+        for mem in cb.members do (
+            if not typesOverlap(a, mem, h) then (return false)
+        )
+        return true
+    )
     if ca is m.TUnion then (
         for mem in ca.members do (
             if typesOverlap(mem, b, h) then (return true)

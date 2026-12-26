@@ -691,21 +691,8 @@ export def CapChecker = class (
                     return this.recordExprCap(expr.span, cm.Capability.CONST_SHARED)
                 )
                 def lt = this.exprTypeOf(expr.left.span)
-                def opName = match expr.op
-                    case "+" then ("plus")
-                    case "-" then ("minus")
-                    case "*" then ("times")
-                    case "/" then ("div")
-                    case "//" then ("floorDiv")
-                    case "%" then ("mod")
-                    case "&" then ("bitAnd")
-                    case "|" then ("bitOr")
-                    case "^" then ("bitXor")
-                    case "<<" then ("shl")
-                    case ">>" then ("shr")
-                    case ">>>" then ("ushr")
-                    else ("")
-                if opName.length() > 0 then (
+                def opName = if expr.opCode != ast.BinOp.NONE then (ast.binOpMethodName(expr.opCode)) else (ast.binaryOpMethodName(expr.op))
+                if opName != null then (
                     def sig = tr.lookupMember(lt, opName, this.hierarchy)
                     if sig != null and sig.ty is m.TFn and sig.ty.retCap.length() > 0 then (
                         def rc = cm.fromDisplay(sig.ty.retCap)
@@ -714,42 +701,14 @@ export def CapChecker = class (
                 )
                 this.recordExprCap(expr.span, null)
             )
-            case is ast.BoolOpExpr then (
-                this.checkExpr(expr.left, scope, false)
-                this.checkExpr(expr.right, scope, false)
-                this.recordExprCap(expr.span, cm.Capability.CONST_SHARED)
-            )
-            case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (
-                this.checkExpr(expr.operand, scope, false)
-                this.recordExprCap(expr.span, cm.Capability.CONST_SHARED)
-            )
-            case is ast.NonNullExpr then (
-                this.recordExprCap(expr.span, this.checkExpr(expr.target, scope, false))
-            )
-            case is ast.NullCoalesceExpr then (
-                def lc = this.checkExpr(expr.left, scope, false)
-                def rc = this.checkExpr(expr.right, scope, false)
-                this.recordExprCap(expr.span, this.joinOpt(lc, rc))
-            )
-            case is ast.AsExpr then (
-                def vc = this.checkExpr(expr.expr, scope, false)
-                this.validateTypeAst(expr.targetType, cm.CapPos.ANNOTATED_LOCAL)
-                this.recordExprCap(expr.span, vc)
-            )
-            case is ast.IsExpr then (
-                this.checkExpr(expr.expr, scope, false)
-                this.recordExprCap(expr.span, cm.Capability.CONST_SHARED)
-            )
-            case is ast.RangeExpr then (
-                this.checkExpr(expr.lo, scope, false)
-                this.checkExpr(expr.hi, scope, false)
-                this.recordExprCap(expr.span, cm.Capability.CONST_SHARED)
-            )
-            case is ast.InExpr then (
-                this.checkExpr(expr.left, scope, false)
-                this.checkExpr(expr.right, scope, false)
-                this.recordExprCap(expr.span, cm.Capability.CONST_SHARED)
-            )
+            case is ast.BoolOpExpr then (this.checkExpr(expr.left, scope, false); this.checkExpr(expr.right, scope, false); this.recordExprCap(expr.span, cm.Capability.CONST_SHARED))
+            case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (this.checkExpr(expr.operand, scope, false); this.recordExprCap(expr.span, cm.Capability.CONST_SHARED))
+            case is ast.NonNullExpr then (this.recordExprCap(expr.span, this.checkExpr(expr.target, scope, false)))
+            case is ast.NullCoalesceExpr then (this.recordExprCap(expr.span, this.joinOpt(this.checkExpr(expr.left, scope, false), this.checkExpr(expr.right, scope, false))))
+            case is ast.AsExpr then (def vc = this.checkExpr(expr.expr, scope, false); this.validateTypeAst(expr.targetType, cm.CapPos.ANNOTATED_LOCAL); this.recordExprCap(expr.span, vc))
+            case is ast.IsExpr then (this.checkExpr(expr.expr, scope, false); this.recordExprCap(expr.span, cm.Capability.CONST_SHARED))
+            case is ast.RangeExpr then (this.checkExpr(expr.lo, scope, false); this.checkExpr(expr.hi, scope, false); this.recordExprCap(expr.span, cm.Capability.CONST_SHARED))
+            case is ast.InExpr then (this.checkExpr(expr.left, scope, false); this.checkExpr(expr.right, scope, false); this.recordExprCap(expr.span, cm.Capability.CONST_SHARED))
             case is ast.ParallelExpr then (
                 def allEntries = scope.snapshotAll()
                 def outerInfo = map of (string, pdrf.OuterBindingInfo) ()
@@ -1121,7 +1080,7 @@ export def CapChecker = class (
                     this.checkFnArgCaps(nInfo.ctor, e.args, frozenArgCaps2, scope)
                 )
             )
-            def cap = if mk.isDeeplyImmutable(resT, this.hierarchy) then (cm.Capability.CONST_SHARED) else (cm.Capability.MUT_UNIQUE)
+            def cap = if resT is m.TNominal and resT.kind == m.NominalKind.CLASS then (cm.Capability.MUT_UNIQUE) else if mk.isDeeplyImmutable(resT, this.hierarchy) then (cm.Capability.CONST_SHARED) else (cm.Capability.MUT_UNIQUE)
             this.lastExprRef = if cm.isUnique(cap) then (this.heap.allocate(e.span.start, ah.Ownership.UNIQUE)) else (ah.EMPTY_REF)
             return this.recordExprCap(e.span, cap)
         )
@@ -1223,8 +1182,8 @@ export def CapChecker = class (
                     ent.moved = false
                     ent.ref = valRef
                     def effValCap: cm.Capability? = if e.op != "=" then (
-                        def opM = ch.compoundOpMethod(e.op)
-                        def opSig = if opM.length() > 0 then (tr.lookupMember(ent.ty, opM, this.hierarchy)) else (null)
+                        def opM = if e.baseOpCode != ast.BinOp.NONE then (ast.binOpMethodName(e.baseOpCode)) else (ast.compoundOpMethodName(e.op))
+                        def opSig = if opM != null then (tr.lookupMember(ent.ty, opM, this.hierarchy)) else (null)
                         if opSig != null and opSig.ty is m.TFn and opSig.ty.retCap.length() > 0 then (cm.fromDisplay(opSig.ty.retCap)) else (valCap)
                     ) else (valCap)
                     def eCap = ent.cap
