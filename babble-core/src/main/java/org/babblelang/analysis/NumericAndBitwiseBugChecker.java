@@ -1,13 +1,13 @@
 package org.babblelang.analysis;
 
 import java.math.BigDecimal;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.diagnostics.DiagnosticCode;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Range;
 
 /**
@@ -59,10 +59,10 @@ final class NumericAndBitwiseBugChecker {
                 && org.babblelang.parser.NumericLiterals.isZeroInteger(digits);
     }
 
-    static void checkNegativeZeroInt(TypeChecker checker, ParserRuleContext ctx, boolean isLong) {
+    static void checkNegativeZeroInt(TypeChecker checker, AstNode ctx, boolean isLong) {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
-                || EqualityAndTestChecks.isInsideLiterally(ctx)) {
+                || EqualityAndTestChecks.isInsideLiterally(checker, ctx)) {
             return;
         }
         String src = checker.pass.analysis.sourceName();
@@ -83,13 +83,13 @@ final class NumericAndBitwiseBugChecker {
 
     static void checkFloatPrecision(
             TypeChecker checker,
-            ParserRuleContext ctx,
+            AstNode ctx,
             String fullDigits,
             float val,
             boolean explicitSuffix) {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
-                || EqualityAndTestChecks.isInsideLiterally(ctx)
+                || EqualityAndTestChecks.isInsideLiterally(checker, ctx)
                 || Float.isNaN(val)
                 || Float.isInfinite(val)) {
             return;
@@ -145,13 +145,13 @@ final class NumericAndBitwiseBugChecker {
 
     static void checkDoublePrecision(
             TypeChecker checker,
-            ParserRuleContext ctx,
+            AstNode ctx,
             String fullDigits,
             double val,
             boolean explicitSuffix) {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
-                || EqualityAndTestChecks.isInsideLiterally(ctx)
+                || EqualityAndTestChecks.isInsideLiterally(checker, ctx)
                 || Double.isNaN(val)
                 || Double.isInfinite(val)) {
             return;
@@ -184,10 +184,10 @@ final class NumericAndBitwiseBugChecker {
 
     static void checkShift(
             TypeChecker checker,
-            ParserRuleContext ctx,
+            AstNode ctx,
             String operator,
             Type left,
-            ParserRuleContext rightAt,
+            AstNode rightAt,
             Type right) {
         if (!checker.inFile(ctx) || checker.seedingRecursion()) {
             return;
@@ -229,21 +229,21 @@ final class NumericAndBitwiseBugChecker {
     // ---------------------------------------------------------------- E0238: ConstantOverflow
 
     static void checkConstantOverflow(
-            TypeChecker checker, int op, ParserRuleContext ctx, Type resultType) {
+            TypeChecker checker, AstExpr.BinaryOp op, AstNode ctx, Type resultType) {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
-                || EqualityAndTestChecks.isInsideLiterally(ctx)
+                || EqualityAndTestChecks.isInsideLiterally(checker, ctx)
                 || (Type.unrefined(resultType) != Type.INT
                         && Type.unrefined(resultType) != Type.LONG)
-                || !(ctx instanceof BabbleParser.BinaryOpContext)) {
+                || !(ctx instanceof AstExpr.Binary)) {
             return;
         }
-        if (hasEnclosingIntegralBinaryOp(ctx)) {
+        if (hasEnclosingIntegralBinaryOp(checker, ctx)) {
             return;
         }
-        if (op != BabbleLexer.PLUS
-                && op != BabbleLexer.MINUS
-                && op != BabbleLexer.MUL
+        if (op != AstExpr.BinaryOp.ADD
+                && op != AstExpr.BinaryOp.SUB
+                && op != AstExpr.BinaryOp.MUL
                 && !containsAddSubMul(ctx)) {
             return;
         }
@@ -255,7 +255,7 @@ final class NumericAndBitwiseBugChecker {
             String domain = e.isLong ? "64-bit long" : "32-bit int";
             String msg =
                     "Constant integer overflow: expression '"
-                            + ctx.getText()
+                            + AstText.compact(ctx)
                             + "' overflows "
                             + domain;
             Diagnostic.Builder b =
@@ -268,30 +268,14 @@ final class NumericAndBitwiseBugChecker {
         }
     }
 
-    private static boolean hasEnclosingIntegralBinaryOp(ParserRuleContext ctx) {
-        ParserRuleContext p = ctx.getParent();
-        while (p instanceof BabbleParser.ValueExpressionContext
-                || p instanceof BabbleParser.PlainNonOrExprContext
-                || (p instanceof BabbleParser.BlockExpressionContext b
-                        && b.block().expression().size() == 1)
-                || (p instanceof BabbleParser.BlockContext blk
-                        && blk.expression().size() == 1
-                        && blk.getParent() instanceof BabbleParser.BlockExpressionContext)) {
-            p = p.getParent();
+    private static boolean hasEnclosingIntegralBinaryOp(TypeChecker checker, AstNode ctx) {
+        AstNode p = checker.parent(ctx);
+        while (p instanceof AstExpr.Block b && b.expressions().size() == 1) {
+            p = checker.parent(p);
         }
-        if (p instanceof BabbleParser.BinaryOpContext bin) {
-            return switch (bin.op.getType()) {
-                case BabbleLexer.PLUS,
-                        BabbleLexer.MINUS,
-                        BabbleLexer.MUL,
-                        BabbleLexer.FLOOR_DIV,
-                        BabbleLexer.REM,
-                        BabbleLexer.AMP,
-                        BabbleLexer.PIPE,
-                        BabbleLexer.CARET,
-                        BabbleLexer.SHL,
-                        BabbleLexer.SHR,
-                        BabbleLexer.USHR ->
+        if (p instanceof AstExpr.Binary bin) {
+            return switch (bin.op()) {
+                case ADD, SUB, MUL, FLOOR_DIV, REM, BIT_AND, BIT_OR, BIT_XOR, SHL, SHR, USHR ->
                         true;
                 default -> false;
             };
@@ -299,14 +283,16 @@ final class NumericAndBitwiseBugChecker {
         return false;
     }
 
-    private static boolean containsAddSubMul(ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapParensAndValue(expr);
-        if (cur instanceof BabbleParser.BinaryOpContext bin) {
-            int t = bin.op.getType();
-            if (t == BabbleLexer.PLUS || t == BabbleLexer.MINUS || t == BabbleLexer.MUL) {
+    private static boolean containsAddSubMul(AstNode expr) {
+        AstNode cur = unwrapParens(expr);
+        if (cur instanceof AstExpr.Binary bin) {
+            AstExpr.BinaryOp op = bin.op();
+            if (op == AstExpr.BinaryOp.ADD
+                    || op == AstExpr.BinaryOp.SUB
+                    || op == AstExpr.BinaryOp.MUL) {
                 return true;
             }
-            return containsAddSubMul(bin.left) || containsAddSubMul(bin.right);
+            return containsAddSubMul(bin.left()) || containsAddSubMul(bin.right());
         }
         return false;
     }
@@ -317,17 +303,17 @@ final class NumericAndBitwiseBugChecker {
     static void checkEqualityRangeAndBitmask(
             TypeChecker checker,
             String operator,
-            ParserRuleContext ctx,
-            ParserRuleContext leftAt,
+            AstNode ctx,
+            AstNode leftAt,
             Type left,
-            ParserRuleContext rightAt,
+            AstNode rightAt,
             Type right) {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
-                || EqualityAndTestChecks.isInsideLiterally(ctx)) {
+                || EqualityAndTestChecks.isInsideLiterally(checker, ctx)) {
             return;
         }
-        int op = "==".equals(operator) ? BabbleLexer.EQ : BabbleLexer.NEQ;
+        AstExpr.BinaryOp op = "==".equals(operator) ? AstExpr.BinaryOp.EQ : AstExpr.BinaryOp.NEQ;
         if (checkOutOfRangeComparison(checker, op, operator, ctx, leftAt, left, rightAt, right)) {
             return;
         }
@@ -349,16 +335,16 @@ final class NumericAndBitwiseBugChecker {
 
     static void checkRelational(
             TypeChecker checker,
-            int op,
+            AstExpr.BinaryOp op,
             String operator,
-            ParserRuleContext ctx,
-            ParserRuleContext leftAt,
+            AstNode ctx,
+            AstNode leftAt,
             Type left,
-            ParserRuleContext rightAt,
+            AstNode rightAt,
             Type right) {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
-                || EqualityAndTestChecks.isInsideLiterally(ctx)
+                || EqualityAndTestChecks.isInsideLiterally(checker, ctx)
                 || TypeChecker.isUnresolved(left)
                 || TypeChecker.isUnresolved(right)) {
             return;
@@ -371,12 +357,12 @@ final class NumericAndBitwiseBugChecker {
 
     private static boolean checkOutOfRangeComparison(
             TypeChecker checker,
-            int op,
+            AstExpr.BinaryOp op,
             String operator,
-            ParserRuleContext ctx,
-            ParserRuleContext leftAt,
+            AstNode ctx,
+            AstNode leftAt,
             Type left,
-            ParserRuleContext rightAt,
+            AstNode rightAt,
             Type right) {
         return checkOutOfRangeSide(checker, op, operator, false, ctx, leftAt, left, rightAt, right)
                 || checkOutOfRangeSide(
@@ -385,13 +371,13 @@ final class NumericAndBitwiseBugChecker {
 
     private static boolean checkOutOfRangeSide(
             TypeChecker checker,
-            int op,
+            AstExpr.BinaryOp op,
             String operator,
             boolean swapped,
-            ParserRuleContext ctx,
-            ParserRuleContext narrowAt,
+            AstNode ctx,
+            AstNode narrowAt,
             Type narrowType,
-            ParserRuleContext constAt,
+            AstNode constAt,
             Type constType) {
         long min;
         long max;
@@ -420,13 +406,13 @@ final class NumericAndBitwiseBugChecker {
         if (c == null || (c.value() >= min && c.value() <= max)) {
             return false;
         }
-        int effectiveOp = swapped ? flipComparison(op) : op;
+        AstExpr.BinaryOp effectiveOp = swapped ? flipComparison(op) : op;
         boolean outcome =
                 switch (effectiveOp) {
-                    case BabbleLexer.EQ -> false;
-                    case BabbleLexer.NEQ -> true;
-                    case BabbleLexer.LT, BabbleLexer.LTE -> c.value() > max;
-                    case BabbleLexer.GT, BabbleLexer.GTE -> c.value() < min;
+                    case EQ -> false;
+                    case NEQ -> true;
+                    case LT, LTE -> c.value() > max;
+                    case GT, GTE -> c.value() < min;
                     default -> false;
                 };
         String narrowDisp = TypeDisplay.display(narrowType);
@@ -460,12 +446,12 @@ final class NumericAndBitwiseBugChecker {
         return true;
     }
 
-    private static int flipComparison(int op) {
+    private static AstExpr.BinaryOp flipComparison(AstExpr.BinaryOp op) {
         return switch (op) {
-            case BabbleLexer.LT -> BabbleLexer.GT;
-            case BabbleLexer.LTE -> BabbleLexer.GTE;
-            case BabbleLexer.GT -> BabbleLexer.LT;
-            case BabbleLexer.GTE -> BabbleLexer.LTE;
+            case LT -> AstExpr.BinaryOp.GT;
+            case LTE -> AstExpr.BinaryOp.GTE;
+            case GT -> AstExpr.BinaryOp.LT;
+            case GTE -> AstExpr.BinaryOp.LTE;
             default -> op;
         };
     }
@@ -474,23 +460,23 @@ final class NumericAndBitwiseBugChecker {
             TypeChecker checker,
             boolean isEq,
             String operator,
-            ParserRuleContext ctx,
-            ParserRuleContext maskSide,
+            AstNode ctx,
+            AstNode maskSide,
             Type maskType,
-            ParserRuleContext otherSide,
+            AstNode otherSide,
             Type otherType) {
-        ParserRuleContext unwrapped = unwrapParensAndValue(maskSide);
-        if (!(unwrapped instanceof BabbleParser.BinaryOpContext bin)
-                || bin.op.getType() != BabbleLexer.AMP) {
+        AstNode unwrapped = unwrapParens(maskSide);
+        if (!(unwrapped instanceof AstExpr.Binary bin) || bin.op() != AstExpr.BinaryOp.BIT_AND) {
             return false;
         }
         ConstInt m2 = evalConstIntegral(checker, otherSide, otherType);
         if (m2 == null) {
             return false;
         }
-        ConstInt leftConst = evalConstIntegral(checker, bin.left, checker.walk.types.get(bin.left));
+        ConstInt leftConst =
+                evalConstIntegral(checker, bin.left(), checker.walk.types.get(bin.left()));
         ConstInt rightConst =
-                evalConstIntegral(checker, bin.right, checker.walk.types.get(bin.right));
+                evalConstIntegral(checker, bin.right(), checker.walk.types.get(bin.right()));
         if ((leftConst == null) == (rightConst == null)) {
             return false;
         }
@@ -524,27 +510,27 @@ final class NumericAndBitwiseBugChecker {
 
     private static void checkSizeComparisonWithZero(
             TypeChecker checker,
-            int op,
-            ParserRuleContext ctx,
-            ParserRuleContext leftAt,
+            AstExpr.BinaryOp op,
+            AstNode ctx,
+            AstNode leftAt,
             Type left,
-            ParserRuleContext rightAt,
+            AstNode rightAt,
             Type right) {
-        ParserRuleContext sizeExpr = null;
+        AstNode sizeExpr = null;
         Boolean alwaysTrue = null;
         if (isContainerSizeCall(checker, leftAt, left) && isSimpleZeroLiteral(rightAt)) {
-            if (op == BabbleLexer.GTE) {
+            if (op == AstExpr.BinaryOp.GTE) {
                 sizeExpr = leftAt;
                 alwaysTrue = Boolean.TRUE;
-            } else if (op == BabbleLexer.LT) {
+            } else if (op == AstExpr.BinaryOp.LT) {
                 sizeExpr = leftAt;
                 alwaysTrue = Boolean.FALSE;
             }
         } else if (isSimpleZeroLiteral(leftAt) && isContainerSizeCall(checker, rightAt, right)) {
-            if (op == BabbleLexer.LTE) {
+            if (op == AstExpr.BinaryOp.LTE) {
                 sizeExpr = rightAt;
                 alwaysTrue = Boolean.TRUE;
-            } else if (op == BabbleLexer.GT) {
+            } else if (op == AstExpr.BinaryOp.GT) {
                 sizeExpr = rightAt;
                 alwaysTrue = Boolean.FALSE;
             }
@@ -556,32 +542,34 @@ final class NumericAndBitwiseBugChecker {
         SourceSpan span = AstSpans.of(src, ctx);
         String msg =
                 alwaysTrue
-                        ? "Redundant size comparison: " + sizeExpr.getText() + " is always >= 0"
-                        : "Impossible size comparison: " + sizeExpr.getText() + " is never < 0";
+                        ? "Redundant size comparison: "
+                                + AstText.compact(sizeExpr)
+                                + " is always >= 0"
+                        : "Impossible size comparison: "
+                                + AstText.compact(sizeExpr)
+                                + " is never < 0";
         checker.diagSink.addWarning(
                 Diagnostic.warning(DiagnosticCode.W0004, msg, span)
                         .primaryLabel(alwaysTrue ? "always true" : "always false")
                         .build());
     }
 
-    private static boolean isContainerSizeCall(
-            TypeChecker checker, ParserRuleContext expr, Type exprType) {
+    private static boolean isContainerSizeCall(TypeChecker checker, AstNode expr, Type exprType) {
         if (Type.unrefined(exprType) != Type.INT || expr == null) {
             return false;
         }
-        ParserRuleContext cur = unwrapParensAndValue(expr);
-        if (!(cur instanceof BabbleParser.CallContext call)
-                || !call.callParameters().callParameter().isEmpty()
-                || !(call.nonOrExpr() instanceof BabbleParser.SelectorContext sel)
-                || sel.nonOrExpr() == null
-                || sel.safe != null) {
+        AstNode cur = unwrapParens(expr);
+        if (!(cur instanceof AstExpr.Call call)
+                || !call.args().isEmpty()
+                || !(call.callee() instanceof AstExpr.Select sel)
+                || sel.safe()) {
             return false;
         }
-        String method = ScopeAnalysis.selectorName(sel);
+        String method = sel.member();
         if (!"size".equals(method) && !"length".equals(method)) {
             return false;
         }
-        Type recv = checker.walk.types.get(sel.nonOrExpr());
+        Type recv = checker.walk.types.get(sel.target());
         if (recv == Type.STRING
                 || recv instanceof Type.Array
                 || recv instanceof Type.Slice
@@ -603,32 +591,33 @@ final class NumericAndBitwiseBugChecker {
 
     static void checkBitwiseAndXor(
             TypeChecker checker,
-            int op,
-            ParserRuleContext ctx,
-            ParserRuleContext leftAt,
+            AstExpr.BinaryOp op,
+            AstNode ctx,
+            AstNode leftAt,
             Type left,
-            ParserRuleContext rightAt,
+            AstNode rightAt,
             Type right) {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
-                || EqualityAndTestChecks.isInsideLiterally(ctx)
+                || EqualityAndTestChecks.isInsideLiterally(checker, ctx)
                 || OperatorTypes.isBool(left)
                 || OperatorTypes.isBool(right)) {
             return;
         }
         String src = checker.pass.analysis.sourceName();
-        if (op == BabbleLexer.AMP
+        if (op == AstExpr.BinaryOp.BIT_AND
                 && (isSimpleZeroLiteral(leftAt) || isSimpleZeroLiteral(rightAt))) {
-            String msg = "Bitwise AND with 0 ('" + ctx.getText() + "') always evaluates to 0";
+            String msg =
+                    "Bitwise AND with 0 ('" + AstText.compact(ctx) + "') always evaluates to 0";
             checker.diagSink.addWarning(
                     Diagnostic.warning(DiagnosticCode.W0011, msg, AstSpans.of(src, ctx))
                             .primaryLabel("always evaluates to 0")
                             .build());
             return;
         }
-        if (op == BabbleLexer.CARET) {
-            ParserRuleContext baseLeaf = rightmostArithmeticLeaf(leftAt);
-            ParserRuleContext expLeaf = leftmostArithmeticLeaf(rightAt);
+        if (op == AstExpr.BinaryOp.BIT_XOR) {
+            AstNode baseLeaf = rightmostArithmeticLeaf(leftAt);
+            AstNode expLeaf = leftmostArithmeticLeaf(rightAt);
             ConstInt base = parseDirectDecimalLiteral(baseLeaf);
             ConstInt exp = parseDirectDecimalLiteral(expLeaf);
             if (base != null
@@ -686,42 +675,28 @@ final class NumericAndBitwiseBugChecker {
         return "1e" + exp;
     }
 
-    private static ParserRuleContext rightmostArithmeticLeaf(ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapValueOnly(expr);
-        while (cur instanceof BabbleParser.BinaryOpContext bin
-                && isArithmeticToken(bin.op.getType())) {
-            cur = unwrapValueOnly(bin.right);
+    private static AstNode rightmostArithmeticLeaf(AstNode expr) {
+        AstNode cur = expr;
+        while (cur instanceof AstExpr.Binary bin && isArithmeticOp(bin.op())) {
+            cur = bin.right();
         }
         return cur;
     }
 
-    private static ParserRuleContext leftmostArithmeticLeaf(ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapValueOnly(expr);
-        while (cur instanceof BabbleParser.BinaryOpContext bin
-                && isArithmeticToken(bin.op.getType())) {
-            cur = unwrapValueOnly(bin.left);
+    private static AstNode leftmostArithmeticLeaf(AstNode expr) {
+        AstNode cur = expr;
+        while (cur instanceof AstExpr.Binary bin && isArithmeticOp(bin.op())) {
+            cur = bin.left();
         }
         return cur;
     }
 
-    private static ConstInt parseDirectDecimalLiteral(ParserRuleContext node) {
-        if (node instanceof BabbleParser.IntegerContext lit) {
-            try {
-                return new ConstInt(
-                        org.babblelang.parser.NumericLiterals.parseInt(lit.getText(), false),
-                        false);
-            } catch (NumberFormatException e) {
-                return null;
-            }
+    private static ConstInt parseDirectDecimalLiteral(AstNode node) {
+        if (node instanceof AstExpr.IntLit lit) {
+            return lit.valid() ? new ConstInt(lit.parsed(), false) : null;
         }
-        if (node instanceof BabbleParser.LongLiteralContext lit) {
-            try {
-                return new ConstInt(
-                        org.babblelang.parser.NumericLiterals.parseLong(lit.getText(), false),
-                        true);
-            } catch (NumberFormatException e) {
-                return null;
-            }
+        if (node instanceof AstExpr.LongLit lit) {
+            return lit.valid() ? new ConstInt(lit.parsed(), true) : null;
         }
         return null;
     }
@@ -729,21 +704,21 @@ final class NumericAndBitwiseBugChecker {
     // ---------------------------------------------------------------- W0010: IntLongMath
 
     static void checkIntToLongWidening(
-            TypeChecker checker, ParserRuleContext site, Type actual, Type target) {
+            TypeChecker checker, AstNode site, Type actual, Type target) {
         if (site == null
                 || Type.unrefined(actual) != Type.INT
                 || target == null
                 || Type.unrefined(Type.withoutNull(target)) != Type.LONG) {
             return;
         }
-        ParserRuleContext expr = extractCoercedValueExpr(site);
+        AstNode expr = extractCoercedValueExpr(site);
         if (expr == null
                 || !checker.inFile(expr)
                 || checker.seedingRecursion()
-                || EqualityAndTestChecks.isInsideLiterally(expr)) {
+                || EqualityAndTestChecks.isInsideLiterally(checker, expr)) {
             return;
         }
-        BabbleParser.BinaryOpContext risky = findOverflowingIntBinary(checker, expr);
+        AstExpr.Binary risky = findOverflowingIntBinary(checker, expr);
         if (risky == null) {
             return;
         }
@@ -753,90 +728,190 @@ final class NumericAndBitwiseBugChecker {
         String src = checker.pass.analysis.sourceName();
         String msg =
                 "Expression of type int ('"
-                        + risky.getText()
+                        + AstText.compact(risky)
                         + "') is evaluated in 32-bit arithmetic before widening to long and may"
                         + " overflow";
         checker.diagSink.addWarning(
                 Diagnostic.warning(DiagnosticCode.W0010, msg, AstSpans.of(src, expr))
-                        .primaryLabel("32-bit int '" + risky.op.getText() + "' widened to long")
+                        .primaryLabel("32-bit int '" + risky.op().symbol() + "' widened to long")
                         .help(
                                 "widen an operand first (e.g. 'long(x)' or an 'L' literal suffix),"
                                         + " or write 'long("
-                                        + expr.getText()
+                                        + AstText.compact(expr)
                                         + ")' if 32-bit wrap-around is intended")
                         .build());
     }
 
-    private static ParserRuleContext extractCoercedValueExpr(ParserRuleContext site) {
-        ParserRuleContext cur = ScopeAnalysis.unwrap(site);
-        if (cur instanceof BabbleParser.DefExpressionContext def) {
-            return def.value;
+    private static AstNode extractCoercedValueExpr(AstNode site) {
+        if (site instanceof AstExpr.Def def) {
+            return def.value();
         }
-        if (cur instanceof BabbleParser.AssignExpressionContext assign
-                && "=".equals(assign.op.getText())) {
-            return assign.value;
+        if (site instanceof AstExpr.Assign assign && assign.op() == AstExpr.AssignOp.ASSIGN) {
+            return assign.value();
         }
-        if (cur instanceof BabbleParser.ReturnExpressionContext ret) {
-            return ret.expression();
+        if (site instanceof AstExpr.Return ret) {
+            return ret.value();
         }
-        if (cur instanceof BabbleParser.BlockContext blk && !blk.expression().isEmpty()) {
-            return blk.expression().get(blk.expression().size() - 1);
+        if (site instanceof AstExpr.Block blk && !blk.expressions().isEmpty()) {
+            return blk.expressions().getLast();
         }
         return site;
     }
 
-    private static BabbleParser.BinaryOpContext findOverflowingIntBinary(
-            TypeChecker checker, ParserRuleContext expr) {
-        BabbleParser.BinaryOpContext found = null;
-        ParserRuleContext cur = unwrapParensAndValue(expr);
-        while (cur instanceof BabbleParser.BinaryOpContext bin) {
+    private static AstExpr.Binary findOverflowingIntBinary(TypeChecker checker, AstNode expr) {
+        AstExpr.Binary found = null;
+        AstNode cur = unwrapParens(expr);
+        while (cur instanceof AstExpr.Binary bin) {
             Type t = checker.walk.types.get(bin);
             if (t != null && Type.unrefined(t) != Type.INT) {
                 break;
             }
-            int op = bin.op.getType();
-            if (op == BabbleLexer.PLUS
-                    || op == BabbleLexer.MINUS
-                    || op == BabbleLexer.MUL
-                    || op == BabbleLexer.SHL) {
+            AstExpr.BinaryOp op = bin.op();
+            if (op == AstExpr.BinaryOp.ADD
+                    || op == AstExpr.BinaryOp.SUB
+                    || op == AstExpr.BinaryOp.MUL
+                    || op == AstExpr.BinaryOp.SHL) {
                 found = bin;
             }
-            cur = unwrapParensAndValue(bin.left);
+            cur = unwrapParens(bin.left());
         }
         return found;
     }
 
     // ---------------------------------------------------------------- W0012: OperatorPrecedence
 
+    private enum PrecOp {
+        AND("and"),
+        OR("or"),
+        BIT_AND("&"),
+        BIT_OR("|"),
+        BIT_XOR("^"),
+        SHL("<<"),
+        SHR(">>"),
+        USHR(">>>"),
+        ADD("+"),
+        SUB("-"),
+        MUL("*"),
+        DIV("/"),
+        FLOOR_DIV("//"),
+        REM("%");
+
+        final String symbol;
+
+        PrecOp(String symbol) {
+            this.symbol = symbol;
+        }
+
+        static PrecOp of(AstExpr.BinaryOp op) {
+            return switch (op) {
+                case BIT_AND -> BIT_AND;
+                case BIT_OR -> BIT_OR;
+                case BIT_XOR -> BIT_XOR;
+                case SHL -> SHL;
+                case SHR -> SHR;
+                case USHR -> USHR;
+                case ADD -> ADD;
+                case SUB -> SUB;
+                case MUL -> MUL;
+                case DIV -> DIV;
+                case FLOOR_DIV -> FLOOR_DIV;
+                case REM -> REM;
+                default -> null;
+            };
+        }
+
+        static PrecOp of(AstExpr.BoolOp op) {
+            return op == AstExpr.BoolOp.AND ? AND : OR;
+        }
+
+        static PrecOp ofSymbol(String symbol) {
+            if (symbol == null) {
+                return null;
+            }
+            return switch (symbol) {
+                case "and" -> AND;
+                case "or" -> OR;
+                case "&" -> BIT_AND;
+                case "|" -> BIT_OR;
+                case "^" -> BIT_XOR;
+                case "<<" -> SHL;
+                case ">>" -> SHR;
+                case ">>>" -> USHR;
+                case "+" -> ADD;
+                case "-" -> SUB;
+                case "*" -> MUL;
+                case "/" -> DIV;
+                case "//" -> FLOOR_DIV;
+                case "%" -> REM;
+                default -> null;
+            };
+        }
+    }
+
     static void checkOperatorPrecedence(
             TypeChecker checker,
-            int parentOp,
-            ParserRuleContext parentCtx,
-            ParserRuleContext leftChild,
-            ParserRuleContext rightChild,
+            String parentOpSymbol,
+            AstNode parentCtx,
+            AstExpr leftChild,
+            AstExpr rightChild,
+            Type leftType) {
+        PrecOp p = PrecOp.ofSymbol(parentOpSymbol);
+        if (p != null) {
+            checkOperatorPrecedenceInternal(checker, p, parentCtx, leftChild, rightChild, leftType);
+        }
+    }
+
+    static void checkOperatorPrecedence(
+            TypeChecker checker,
+            AstExpr.BinaryOp parentOp,
+            AstNode parentCtx,
+            AstExpr leftChild,
+            AstExpr rightChild,
+            Type leftType) {
+        PrecOp p = PrecOp.of(parentOp);
+        if (p != null) {
+            checkOperatorPrecedenceInternal(checker, p, parentCtx, leftChild, rightChild, leftType);
+        }
+    }
+
+    static void checkOperatorPrecedence(
+            TypeChecker checker,
+            AstExpr.BoolOp parentOp,
+            AstNode parentCtx,
+            AstExpr leftChild,
+            AstExpr rightChild,
+            Type leftType) {
+        checkOperatorPrecedenceInternal(
+                checker, PrecOp.of(parentOp), parentCtx, leftChild, rightChild, leftType);
+    }
+
+    private static void checkOperatorPrecedenceInternal(
+            TypeChecker checker,
+            PrecOp parentOp,
+            AstNode parentCtx,
+            AstExpr leftChild,
+            AstExpr rightChild,
             Type leftType) {
         if (!checker.inFile(parentCtx) || checker.seedingRecursion()) {
             return;
         }
-        if (parentOp == BabbleLexer.PLUS && leftType == Type.STRING) {
+        if (parentOp == PrecOp.ADD && leftType == Type.STRING) {
             return;
         }
         checkPrecedenceChild(checker, parentOp, leftChild);
         checkPrecedenceChild(checker, parentOp, rightChild);
     }
 
-    private static void checkPrecedenceChild(
-            TypeChecker checker, int parentOp, ParserRuleContext child) {
+    private static void checkPrecedenceChild(TypeChecker checker, PrecOp parentOp, AstExpr child) {
         if (child == null) {
             return;
         }
-        ParserRuleContext unwrapped = unwrapValueOnly(child);
-        int childOp = directBinaryOpToken(unwrapped);
-        if (childOp < 0 || childOp == parentOp) {
+        PrecOp childOp = directPrecOp(child);
+        if (childOp == null || childOp == parentOp) {
             return;
         }
-        if (childOp == BabbleLexer.PLUS && unwrapped instanceof BabbleParser.BinaryOpContext bin) {
-            if (checker.walk.types.get(bin.left) == Type.STRING) {
+        if (childOp == PrecOp.ADD && child instanceof AstExpr.Binary bin) {
+            if (checker.walk.types.get(bin.left()) == Type.STRING) {
                 return;
             }
         }
@@ -844,8 +919,8 @@ final class NumericAndBitwiseBugChecker {
             return;
         }
         String src = checker.pass.analysis.sourceName();
-        String cSym = opSymbol(childOp);
-        String pSym = opSymbol(parentOp);
+        String cSym = childOp.symbol;
+        String pSym = parentOp.symbol;
         String msg =
                 "Add explicit parentheses to clarify precedence between '"
                         + cSym
@@ -853,87 +928,79 @@ final class NumericAndBitwiseBugChecker {
                         + pSym
                         + "'";
         checker.diagSink.addWarning(
-                Diagnostic.warning(DiagnosticCode.W0012, msg, AstSpans.of(src, unwrapped))
+                Diagnostic.warning(DiagnosticCode.W0012, msg, AstSpans.of(src, child))
                         .primaryLabel("wrap in '(...)' inside '" + pSym + "'")
                         .build());
     }
 
-    private static int directBinaryOpToken(ParserRuleContext node) {
-        if (node instanceof BabbleParser.BooleanAndOpContext b) {
-            return b.op.getType();
+    private static PrecOp directPrecOp(AstNode node) {
+        if (node instanceof AstExpr.BoolOpExpr b) {
+            return PrecOp.of(b.op());
         }
-        if (node instanceof BabbleParser.BooleanOrOpContext b) {
-            return b.op.getType();
+        if (node instanceof AstExpr.Binary b) {
+            return PrecOp.of(b.op());
         }
-        if (node instanceof BabbleParser.BinaryOpContext b) {
-            return b.op.getType();
-        }
-        return -1;
+        return null;
     }
 
-    private static boolean isConfusingPrecedencePair(int parentOp, int childOp) {
+    private static boolean isConfusingPrecedencePair(PrecOp parentOp, PrecOp childOp) {
         if (isConditionalOrBitwise(parentOp) && isConditionalOrBitwise(childOp)) {
             return true;
         }
-        return (isShiftToken(parentOp) && isArithmeticToken(childOp))
-                || (isArithmeticToken(parentOp) && isShiftToken(childOp));
+        return (isShiftPrecOp(parentOp) && isArithmeticPrecOp(childOp))
+                || (isArithmeticPrecOp(parentOp) && isShiftPrecOp(childOp));
     }
 
-    private static boolean isConditionalOrBitwise(int op) {
-        return op == BabbleLexer.AND
-                || op == BabbleLexer.OR
-                || op == BabbleLexer.AMP
-                || op == BabbleLexer.PIPE
-                || op == BabbleLexer.CARET;
+    private static boolean isConditionalOrBitwise(PrecOp op) {
+        return op == PrecOp.AND
+                || op == PrecOp.OR
+                || op == PrecOp.BIT_AND
+                || op == PrecOp.BIT_OR
+                || op == PrecOp.BIT_XOR;
     }
 
-    private static boolean isShiftToken(int op) {
-        return op == BabbleLexer.SHL || op == BabbleLexer.SHR || op == BabbleLexer.USHR;
+    private static boolean isShiftPrecOp(PrecOp op) {
+        return op == PrecOp.SHL || op == PrecOp.SHR || op == PrecOp.USHR;
     }
 
-    private static boolean isArithmeticToken(int op) {
-        return op == BabbleLexer.PLUS
-                || op == BabbleLexer.MINUS
-                || op == BabbleLexer.MUL
-                || op == BabbleLexer.DIV
-                || op == BabbleLexer.FLOOR_DIV
-                || op == BabbleLexer.REM;
+    private static boolean isArithmeticPrecOp(PrecOp op) {
+        return op == PrecOp.ADD
+                || op == PrecOp.SUB
+                || op == PrecOp.MUL
+                || op == PrecOp.DIV
+                || op == PrecOp.FLOOR_DIV
+                || op == PrecOp.REM;
     }
 
-    private static String opSymbol(int op) {
-        return switch (op) {
-            case BabbleLexer.AND -> "and";
-            case BabbleLexer.OR -> "or";
-            case BabbleLexer.AMP -> "&";
-            case BabbleLexer.PIPE -> "|";
-            case BabbleLexer.CARET -> "^";
-            case BabbleLexer.SHL -> "<<";
-            case BabbleLexer.SHR -> ">>";
-            case BabbleLexer.USHR -> ">>>";
-            case BabbleLexer.PLUS -> "+";
-            case BabbleLexer.MINUS -> "-";
-            case BabbleLexer.MUL -> "*";
-            case BabbleLexer.DIV -> "/";
-            case BabbleLexer.FLOOR_DIV -> "//";
-            case BabbleLexer.REM -> "%";
-            default -> "?";
-        };
+    private static boolean isShiftOp(AstExpr.BinaryOp op) {
+        return op == AstExpr.BinaryOp.SHL
+                || op == AstExpr.BinaryOp.SHR
+                || op == AstExpr.BinaryOp.USHR;
+    }
+
+    private static boolean isArithmeticOp(AstExpr.BinaryOp op) {
+        return op == AstExpr.BinaryOp.ADD
+                || op == AstExpr.BinaryOp.SUB
+                || op == AstExpr.BinaryOp.MUL
+                || op == AstExpr.BinaryOp.DIV
+                || op == AstExpr.BinaryOp.FLOOR_DIV
+                || op == AstExpr.BinaryOp.REM;
     }
 
     // ---------------------------------------------------------------- Constant evaluation helpers
 
-    static boolean isSimpleZeroLiteral(ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapParensAndValue(expr);
-        if (cur instanceof BabbleParser.IntegerContext lit) {
-            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.getText());
+    static boolean isSimpleZeroLiteral(AstNode expr) {
+        AstNode cur = unwrapParens(expr);
+        if (cur instanceof AstExpr.IntLit lit) {
+            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.rawText());
         }
-        if (cur instanceof BabbleParser.LongLiteralContext lit) {
-            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.getText());
+        if (cur instanceof AstExpr.LongLit lit) {
+            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.rawText());
         }
         return false;
     }
 
-    static ConstInt evalConstIntegral(TypeChecker checker, ParserRuleContext expr, Type hintType) {
+    static ConstInt evalConstIntegral(TypeChecker checker, AstNode expr, Type hintType) {
         try {
             return evalConstChecked(checker, expr, hintType);
         } catch (OverflowDetectedException e) {
@@ -941,13 +1008,12 @@ final class NumericAndBitwiseBugChecker {
         }
     }
 
-    private static ConstInt evalConstChecked(
-            TypeChecker checker, ParserRuleContext expr, Type hintType)
+    private static ConstInt evalConstChecked(TypeChecker checker, AstNode expr, Type hintType)
             throws OverflowDetectedException {
         if (expr == null) {
             return null;
         }
-        ParserRuleContext cur = unwrapParensAndValue(expr);
+        AstNode cur = unwrapParens(expr);
         Type nodeType = checker.walk.types.get(cur);
         if (nodeType == null) {
             nodeType = hintType;
@@ -965,8 +1031,8 @@ final class NumericAndBitwiseBugChecker {
         if (resolved instanceof Byte b) {
             return new ConstInt(b, false);
         }
-        if (cur instanceof BabbleParser.IntegerContext lit) {
-            String raw = lit.getText();
+        if (cur instanceof AstExpr.IntLit lit) {
+            String raw = lit.rawText();
             try {
                 boolean isLongTarget = Type.unrefined(nodeType) == Type.LONG;
                 if (isLongTarget && !org.babblelang.parser.NumericLiterals.isNonDecimal(raw)) {
@@ -979,18 +1045,12 @@ final class NumericAndBitwiseBugChecker {
                 return null;
             }
         }
-        if (cur instanceof BabbleParser.LongLiteralContext lit) {
-            try {
-                return new ConstInt(
-                        org.babblelang.parser.NumericLiterals.parseLong(lit.getText(), false),
-                        true);
-            } catch (NumberFormatException e) {
-                return null;
-            }
+        if (cur instanceof AstExpr.LongLit lit) {
+            return lit.valid() ? new ConstInt(lit.parsed(), true) : null;
         }
-        if (cur instanceof BabbleParser.NegateContext neg) {
+        if (cur instanceof AstExpr.Negate neg) {
             ConstInt sub =
-                    evalConstChecked(checker, neg.operand, checker.walk.types.get(neg.operand));
+                    evalConstChecked(checker, neg.operand(), checker.walk.types.get(neg.operand()));
             if (sub == null) {
                 return null;
             }
@@ -998,9 +1058,10 @@ final class NumericAndBitwiseBugChecker {
                     ? new ConstInt(-sub.value(), true)
                     : new ConstInt(-(int) sub.value(), false);
         }
-        if (cur instanceof BabbleParser.BitNotContext bnot) {
+        if (cur instanceof AstExpr.BitNot bnot) {
             ConstInt sub =
-                    evalConstChecked(checker, bnot.operand, checker.walk.types.get(bnot.operand));
+                    evalConstChecked(
+                            checker, bnot.operand(), checker.walk.types.get(bnot.operand()));
             if (sub == null) {
                 return null;
             }
@@ -1008,25 +1069,26 @@ final class NumericAndBitwiseBugChecker {
                     ? new ConstInt(~sub.value(), true)
                     : new ConstInt(~(int) sub.value(), false);
         }
-        if (cur instanceof BabbleParser.BinaryOpContext bin) {
-            ConstInt l = evalConstChecked(checker, bin.left, checker.walk.types.get(bin.left));
-            ConstInt r = evalConstChecked(checker, bin.right, checker.walk.types.get(bin.right));
+        if (cur instanceof AstExpr.Binary bin) {
+            ConstInt l = evalConstChecked(checker, bin.left(), checker.walk.types.get(bin.left()));
+            ConstInt r =
+                    evalConstChecked(checker, bin.right(), checker.walk.types.get(bin.right()));
             if (l == null || r == null) {
                 return null;
             }
-            int op = bin.op.getType();
-            if (isShiftToken(op)) {
+            AstExpr.BinaryOp op = bin.op();
+            if (isShiftOp(op)) {
                 boolean isLong = l.isLong() || Type.unrefined(nodeType) == Type.LONG;
                 return switch (op) {
-                    case BabbleLexer.SHL ->
+                    case SHL ->
                             isLong
                                     ? new ConstInt(l.value() << r.value(), true)
                                     : new ConstInt(((int) l.value()) << ((int) r.value()), false);
-                    case BabbleLexer.SHR ->
+                    case SHR ->
                             isLong
                                     ? new ConstInt(l.value() >> r.value(), true)
                                     : new ConstInt(((int) l.value()) >> ((int) r.value()), false);
-                    case BabbleLexer.USHR ->
+                    case USHR ->
                             isLong
                                     ? new ConstInt(l.value() >>> r.value(), true)
                                     : new ConstInt(((int) l.value()) >>> ((int) r.value()), false);
@@ -1039,32 +1101,30 @@ final class NumericAndBitwiseBugChecker {
                     long lv = l.value();
                     long rv = r.value();
                     return switch (op) {
-                        case BabbleLexer.PLUS -> new ConstInt(Math.addExact(lv, rv), true);
-                        case BabbleLexer.MINUS -> new ConstInt(Math.subtractExact(lv, rv), true);
-                        case BabbleLexer.MUL -> new ConstInt(Math.multiplyExact(lv, rv), true);
-                        case BabbleLexer.FLOOR_DIV ->
+                        case ADD -> new ConstInt(Math.addExact(lv, rv), true);
+                        case SUB -> new ConstInt(Math.subtractExact(lv, rv), true);
+                        case MUL -> new ConstInt(Math.multiplyExact(lv, rv), true);
+                        case FLOOR_DIV ->
                                 rv == 0L ? null : new ConstInt(Math.floorDiv(lv, rv), true);
-                        case BabbleLexer.REM ->
-                                rv == 0L ? null : new ConstInt(Math.floorMod(lv, rv), true);
-                        case BabbleLexer.AMP -> new ConstInt(lv & rv, true);
-                        case BabbleLexer.PIPE -> new ConstInt(lv | rv, true);
-                        case BabbleLexer.CARET -> new ConstInt(lv ^ rv, true);
+                        case REM -> rv == 0L ? null : new ConstInt(Math.floorMod(lv, rv), true);
+                        case BIT_AND -> new ConstInt(lv & rv, true);
+                        case BIT_OR -> new ConstInt(lv | rv, true);
+                        case BIT_XOR -> new ConstInt(lv ^ rv, true);
                         default -> null;
                     };
                 } else {
                     int lv = (int) l.value();
                     int rv = (int) r.value();
                     return switch (op) {
-                        case BabbleLexer.PLUS -> new ConstInt(Math.addExact(lv, rv), false);
-                        case BabbleLexer.MINUS -> new ConstInt(Math.subtractExact(lv, rv), false);
-                        case BabbleLexer.MUL -> new ConstInt(Math.multiplyExact(lv, rv), false);
-                        case BabbleLexer.FLOOR_DIV ->
+                        case ADD -> new ConstInt(Math.addExact(lv, rv), false);
+                        case SUB -> new ConstInt(Math.subtractExact(lv, rv), false);
+                        case MUL -> new ConstInt(Math.multiplyExact(lv, rv), false);
+                        case FLOOR_DIV ->
                                 rv == 0 ? null : new ConstInt(Math.floorDiv(lv, rv), false);
-                        case BabbleLexer.REM ->
-                                rv == 0 ? null : new ConstInt(Math.floorMod(lv, rv), false);
-                        case BabbleLexer.AMP -> new ConstInt(lv & rv, false);
-                        case BabbleLexer.PIPE -> new ConstInt(lv | rv, false);
-                        case BabbleLexer.CARET -> new ConstInt(lv ^ rv, false);
+                        case REM -> rv == 0 ? null : new ConstInt(Math.floorMod(lv, rv), false);
+                        case BIT_AND -> new ConstInt(lv & rv, false);
+                        case BIT_OR -> new ConstInt(lv | rv, false);
+                        case BIT_XOR -> new ConstInt(lv ^ rv, false);
                         default -> null;
                     };
                 }
@@ -1075,15 +1135,10 @@ final class NumericAndBitwiseBugChecker {
         return null;
     }
 
-    private static ParserRuleContext unwrapValueOnly(ParserRuleContext expr) {
-        return ScopeAnalysis.unwrap(expr);
-    }
-
-    private static ParserRuleContext unwrapParensAndValue(ParserRuleContext expr) {
-        ParserRuleContext cur = ScopeAnalysis.unwrap(expr);
-        while (cur instanceof BabbleParser.BlockExpressionContext b
-                && b.block().expression().size() == 1) {
-            cur = ScopeAnalysis.unwrap(b.block().expression(0));
+    private static AstNode unwrapParens(AstNode expr) {
+        AstNode cur = expr;
+        while (cur instanceof AstExpr.Block b && b.expressions().size() == 1) {
+            cur = b.expressions().getFirst();
         }
         return cur;
     }

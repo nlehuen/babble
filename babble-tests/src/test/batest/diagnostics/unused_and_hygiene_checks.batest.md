@@ -815,25 +815,25 @@ assert(shadowCheck(1, 1, 1) + NotAType == 3)
 
 ```diagnostic
 warning[W0021]: Type parameter 'AliasT' shadows in-scope type 'AliasT'
-  --> <input>:4:20
+  --> <input>:4:21
    |
  1 | def AliasT = type int
    | --------------------- type 'AliasT' is declared here
  2 | def JCls = java.awt.Point
  3 | var NotAType = 1
  4 | def shadowCheck of (AliasT, JCls, NotAType) = fn (a: AliasT, b: JCls, c: NotAType): int -> (
-   |                    ^^^^^^^^^^^^^^^^^^^^^^^^ shadows type 'AliasT'
+   |                     ^^^^^^ shadows type 'AliasT'
    |
    = help: choose a distinct type parameter name
 
 warning[W0021]: Type parameter 'JCls' shadows in-scope type 'JCls'
-  --> <input>:4:20
+  --> <input>:4:29
    |
  2 | def JCls = java.awt.Point
    | ------------------------- type 'JCls' is declared here
  3 | var NotAType = 1
  4 | def shadowCheck of (AliasT, JCls, NotAType) = fn (a: AliasT, b: JCls, c: NotAType): int -> (
-   |                    ^^^^^^^^^^^^^^^^^^^^^^^^ shadows type 'JCls'
+   |                             ^^^^ shadows type 'JCls'
    |
    = help: choose a distinct type parameter name
 ```

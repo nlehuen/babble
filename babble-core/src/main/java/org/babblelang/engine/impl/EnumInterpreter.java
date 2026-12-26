@@ -4,10 +4,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.ast.AstExpr;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Arguments;
 import org.babblelang.runtime.jvm.BabbleClass;
 import org.babblelang.runtime.jvm.BabbleException;
@@ -27,9 +25,7 @@ final class EnumInterpreter {
     private EnumInterpreter() {}
 
     static BabbleClass evaluateEnum(
-            Interpreter interp,
-            BabbleParser.EnumExpressionContext ctx,
-            Map<String, BabbleClass> enumCache) {
+            Interpreter interp, AstExpr.EnumDef ctx, Map<String, BabbleClass> enumCache) {
         ClassShape shape = interp.scopes.hierarchy().shape(ctx);
         synchronized (shape) {
             BabbleClass cached = enumCache.get(shape.id());
@@ -42,10 +38,10 @@ final class EnumInterpreter {
 
     private static BabbleClass createAndCacheEnum(
             Interpreter interp,
-            BabbleParser.EnumExpressionContext ctx,
+            AstExpr.EnumDef ctx,
             ClassShape shape,
             Map<String, BabbleClass> enumCache) {
-        Object[] declaredIfaces = interp.types(ctx.typeList());
+        Object[] declaredIfaces = interp.types(ctx.implementsList());
         Object[] interfaces = new Object[declaredIfaces.length + 1];
         System.arraycopy(declaredIfaces, 0, interfaces, 0, declaredIfaces.length);
         interfaces[declaredIfaces.length] = Comparable.class;
@@ -59,16 +55,16 @@ final class EnumInterpreter {
                         interfaces,
                         InterpretedInstance::new);
 
-        boolean hasValue = ctx.valueType != null;
+        boolean hasValue = ctx.valueType() != null;
         Object[] memberTemplate = new Object[shape.memberCount()];
 
         // First evaluate user-defined instance methods (functions/overloads).
-        List<BabbleParser.DefExpressionContext> constantDefs = new ArrayList<>();
-        for (BabbleParser.ExpressionContext stmt : ctx.enumBlock.expression()) {
-            BabbleParser.DefExpressionContext def = (BabbleParser.DefExpressionContext) stmt;
-            int mIdx = shape.memberIndex(def.name.getText());
+        List<AstExpr.Def> constantDefs = new ArrayList<>();
+        for (AstExpr stmt : ctx.body().expressions()) {
+            AstExpr.Def def = (AstExpr.Def) stmt;
+            int mIdx = shape.memberIndex(def.name());
             if (mIdx >= 0) {
-                memberTemplate[mIdx] = interp.visit(def.value);
+                memberTemplate[mIdx] = interp.eval(def.value());
             } else {
                 constantDefs.add(def);
             }
@@ -80,9 +76,9 @@ final class EnumInterpreter {
         Namespace initScope = Classes.staticScope(interp.namespace(), enumClass);
 
         int ordinal = 0;
-        for (BabbleParser.DefExpressionContext def : constantDefs) {
-            String name = def.name.getText();
-            String bareTarget = bareIdentTarget(def.value);
+        for (AstExpr.Def def : constantDefs) {
+            String name = def.name();
+            String bareTarget = bareIdentTarget(def.value());
             if (bareTarget != null && byName.containsKey(bareTarget)) {
                 InterpretedEnumConstant target = byName.get(bareTarget);
                 byName.put(name, target);
@@ -95,7 +91,7 @@ final class EnumInterpreter {
                 Namespace saved = interp.namespace();
                 interp.setNamespace(initScope);
                 try {
-                    val = interp.widen(def.value, interp.visit(def.value));
+                    val = interp.widen(def.value(), interp.eval(def.value()));
                 } finally {
                     interp.setNamespace(saved);
                 }
@@ -149,8 +145,8 @@ final class EnumInterpreter {
                             });
         }
 
-        if (ctx.staticBlock != null) {
-            interp.runIn(initScope, ctx.staticBlock.expression());
+        if (ctx.staticBody() != null) {
+            interp.runIn(initScope, ctx.staticBody().expressions());
         }
         enumCache.put(shape.id(), enumClass);
         if (interp.runtime.modules() != null) {
@@ -159,14 +155,7 @@ final class EnumInterpreter {
         return enumClass;
     }
 
-    private static String bareIdentTarget(BabbleParser.ExpressionContext expr) {
-        if (expr == null) {
-            return null;
-        }
-        ParserRuleContext unwrapped = ScopeAnalysis.unwrap(expr);
-        if (unwrapped instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
-            return sel.ident().getText();
-        }
-        return null;
+    private static String bareIdentTarget(AstExpr expr) {
+        return expr instanceof AstExpr.Ident id ? id.name() : null;
     }
 }

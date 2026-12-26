@@ -6,14 +6,15 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.diagnostics.DiagnosticCode;
-import org.babblelang.parser.BabbleParser;
-import org.babblelang.parser.StringLiterals;
+import org.babblelang.parser.NumericLiterals;
 
 /**
  * ErrorProne-inspired collection and map bug checks ({@code BIP066-I1}):
@@ -38,20 +39,19 @@ final class CollectionLookupChecker {
     static void checkJavaMethodCall(
             TypeChecker checker,
             Method best,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             List<Type> argumentTypes,
-            BabbleParser.CallContext ctx) {
+            AstExpr.Call ctx) {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
                 || best == null
                 || arguments.isEmpty()) {
             return;
         }
-        if (!(ScopeAnalysis.unwrap(ctx.nonOrExpr()) instanceof BabbleParser.SelectorContext sel)
-                || sel.nonOrExpr() == null) {
+        if (!(ctx.callee() instanceof AstExpr.Select sel)) {
             return;
         }
-        ParserRuleContext receiverExpr = sel.nonOrExpr();
+        AstExpr receiverExpr = sel.target();
         Type rawReceiver = checker.walk.types.get(receiverExpr);
         if (TypeChecker.isUnresolved(rawReceiver)) {
             return;
@@ -79,19 +79,19 @@ final class CollectionLookupChecker {
 
     private static void checkCollectionMethod(
             TypeChecker checker,
-            ParserRuleContext receiverExpr,
+            AstExpr receiverExpr,
             Type receiverType,
             Method best,
             String name,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             List<Type> argumentTypes,
-            BabbleParser.CallContext ctx) {
+            AstExpr.Call ctx) {
         Type projected = checker.algebra.projectToJava(receiverType, Collection.class);
         if (!(projected instanceof Type.JavaInstance colInst)
                 || colInst.typeArguments().size() != 1) {
             return;
         }
-        Type elemType = colInst.typeArguments().get(0);
+        Type elemType = colInst.typeArguments().getFirst();
         int arity = arguments.size();
         Class<?>[] params = best.getParameterTypes();
 
@@ -103,8 +103,8 @@ final class CollectionLookupChecker {
                     receiverExpr,
                     elemType,
                     params[0],
-                    arguments.get(0).expression(),
-                    argumentTypes.get(0),
+                    arguments.getFirst().value(),
+                    argumentTypes.getFirst(),
                     ctx);
         }
 
@@ -117,13 +117,13 @@ final class CollectionLookupChecker {
                         || "lastIndexOf".equals(name)
                         || "removeFirstOccurrence".equals(name)
                         || "removeLastOccurrence".equals(name))) {
-            Type argType = argumentTypes.get(0);
+            Type argType = argumentTypes.getFirst();
             if (!TypeChecker.isUnresolved(argType)
                     && argType != Type.NULL
                     && !ValueEqualityOverlap.overlapsJavaEquality(
                             checker.algebra, argType, elemType)) {
                 reportIncompatibleLookup(
-                        checker, name, "element", elemType, argType, arguments.get(0).expression());
+                        checker, name, "element", elemType, argType, arguments.getFirst().value());
             }
             return;
         }
@@ -135,7 +135,7 @@ final class CollectionLookupChecker {
                         || "removeAll".equals(name)
                         || "retainAll".equals(name)
                         || "addAll".equals(name))) {
-            ParserRuleContext argExpr = arguments.get(0).expression();
+            AstExpr argExpr = arguments.getFirst().value();
             if (!"containsAll".equals(name)
                     && isSameReferencePath(checker, receiverExpr, argExpr)) {
                 String src = checker.pass.analysis.sourceName();
@@ -157,11 +157,11 @@ final class CollectionLookupChecker {
                 return;
             }
             if (!"addAll".equals(name)) {
-                Type argType = Type.withoutNull(argumentTypes.get(0));
+                Type argType = Type.withoutNull(argumentTypes.getFirst());
                 Type projOther = checker.algebra.projectToJava(argType, Collection.class);
                 if (projOther instanceof Type.JavaInstance otherInst
                         && otherInst.typeArguments().size() == 1) {
-                    Type otherElem = otherInst.typeArguments().get(0);
+                    Type otherElem = otherInst.typeArguments().getFirst();
                     if (!TypeChecker.isUnresolved(otherElem)
                             && !ValueEqualityOverlap.overlapsJavaEquality(
                                     checker.algebra, otherElem, elemType)) {
@@ -175,13 +175,13 @@ final class CollectionLookupChecker {
 
     private static void checkAmbiguousListRemove(
             TypeChecker checker,
-            ParserRuleContext receiverExpr,
+            AstExpr receiverExpr,
             Type elemType,
             Class<?> paramClass,
-            ParserRuleContext argExpr,
+            AstExpr argExpr,
             Type argType,
-            BabbleParser.CallContext ctx) {
-        if (EqualityAndTestChecks.isInsideLiterally(ctx)) {
+            AstExpr.Call ctx) {
+        if (EqualityAndTestChecks.isInsideLiterally(checker, ctx)) {
             return;
         }
         boolean intOrNumberList =
@@ -227,47 +227,43 @@ final class CollectionLookupChecker {
     }
 
     private static boolean referencesReceiverSize(
-            TypeChecker checker, ParserRuleContext receiverExpr, ParserRuleContext argExpr) {
-        ParserRuleContext cur = unwrapParens(argExpr);
-        if (cur instanceof BabbleParser.BinaryOpContext bin) {
-            return referencesReceiverSize(checker, receiverExpr, bin.left)
-                    || referencesReceiverSize(checker, receiverExpr, bin.right);
+            TypeChecker checker, AstExpr receiverExpr, AstExpr argExpr) {
+        AstExpr cur = CallableTyper.unwrapSingleExprBlocks(argExpr);
+        if (cur instanceof AstExpr.Binary bin) {
+            return referencesReceiverSize(checker, receiverExpr, bin.left())
+                    || referencesReceiverSize(checker, receiverExpr, bin.right());
         }
-        if (cur instanceof BabbleParser.CallContext call
-                && call.callParameters().callParameter().isEmpty()
-                && unwrapParens(call.nonOrExpr()) instanceof BabbleParser.SelectorContext sel
-                && "size".equals(ScopeAnalysis.selectorName(sel))
-                && sel.nonOrExpr() != null) {
-            return isSameReferencePath(checker, receiverExpr, sel.nonOrExpr());
+        if (cur instanceof AstExpr.Call call
+                && call.args().isEmpty()
+                && CallableTyper.unwrapSingleExprBlocks(call.callee()) instanceof AstExpr.Select sel
+                && "size".equals(sel.member())) {
+            return isSameReferencePath(checker, receiverExpr, sel.target());
         }
         return false;
     }
 
-    private static boolean isExplicitIntConversion(ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapParens(expr);
-        if (cur instanceof BabbleParser.CallContext call
-                && call.callParameters().callParameter().size() == 1) {
-            ParserRuleContext callee = unwrapParens(call.nonOrExpr());
-            if (callee instanceof BabbleParser.CoreScalarRefContext sr
-                    && "int".equals(sr.coreScalarKeyword().getText())) {
+    private static boolean isExplicitIntConversion(AstExpr expr) {
+        AstExpr cur = CallableTyper.unwrapSingleExprBlocks(expr);
+        if (cur instanceof AstExpr.Call call && call.args().size() == 1) {
+            AstExpr callee = CallableTyper.unwrapSingleExprBlocks(call.callee());
+            if (callee instanceof AstExpr.CoreScalar sr
+                    && sr.kind() == AstExpr.CoreScalarKind.INT) {
                 return true;
             }
-            if (callee instanceof BabbleParser.SelectorContext sel
-                    && "intValue".equals(ScopeAnalysis.selectorName(sel))) {
+            if (callee instanceof AstExpr.Select sel && "intValue".equals(sel.member())) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean isExplicitIntegerBox(TypeChecker checker, ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapParens(expr);
-        if (cur instanceof BabbleParser.CallContext call
-                && call.callParameters().callParameter().size() == 1
-                && unwrapParens(call.nonOrExpr()) instanceof BabbleParser.SelectorContext sel
-                && "valueOf".equals(ScopeAnalysis.selectorName(sel))
-                && sel.nonOrExpr() != null) {
-            Type recv = checker.walk.types.get(sel.nonOrExpr());
+    private static boolean isExplicitIntegerBox(TypeChecker checker, AstExpr expr) {
+        AstExpr cur = CallableTyper.unwrapSingleExprBlocks(expr);
+        if (cur instanceof AstExpr.Call call
+                && call.args().size() == 1
+                && CallableTyper.unwrapSingleExprBlocks(call.callee()) instanceof AstExpr.Select sel
+                && "valueOf".equals(sel.member())) {
+            Type recv = checker.walk.types.get(sel.target());
             return recv instanceof Type.JavaClassValue jc && jc.type() == Integer.class;
         }
         return false;
@@ -278,7 +274,7 @@ final class CollectionLookupChecker {
             Type receiverType,
             Method best,
             String name,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             List<Type> argumentTypes) {
         Type projected = checker.algebra.projectToJava(receiverType, Map.class);
         if (!(projected instanceof Type.JavaInstance mapInst)
@@ -297,26 +293,26 @@ final class CollectionLookupChecker {
                         || "containsKey".equals(name)
                         || "remove".equals(name)
                         || "getOrDefault".equals(name))) {
-            Type keyArg = argumentTypes.get(0);
+            Type keyArg = argumentTypes.getFirst();
             if (!TypeChecker.isUnresolved(keyArg)
                     && keyArg != Type.NULL
                     && !ValueEqualityOverlap.overlapsJavaEquality(
                             checker.algebra, keyArg, keyType)) {
                 reportIncompatibleLookup(
-                        checker, name, "key", keyType, keyArg, arguments.get(0).expression());
+                        checker, name, "key", keyType, keyArg, arguments.getFirst().value());
             }
         }
         if (arity == 1
                 && params.length == 1
                 && params[0] == Object.class
                 && "containsValue".equals(name)) {
-            Type valArg = argumentTypes.get(0);
+            Type valArg = argumentTypes.getFirst();
             if (!TypeChecker.isUnresolved(valArg)
                     && valArg != Type.NULL
                     && !ValueEqualityOverlap.overlapsJavaEquality(
                             checker.algebra, valArg, valType)) {
                 reportIncompatibleLookup(
-                        checker, name, "value", valType, valArg, arguments.get(0).expression());
+                        checker, name, "value", valType, valArg, arguments.getFirst().value());
             }
         }
         if (arity == 2
@@ -330,7 +326,7 @@ final class CollectionLookupChecker {
                     && !ValueEqualityOverlap.overlapsJavaEquality(
                             checker.algebra, valArg, valType)) {
                 reportIncompatibleLookup(
-                        checker, name, "value", valType, valArg, arguments.get(1).expression());
+                        checker, name, "value", valType, valArg, arguments.get(1).value());
             }
         }
     }
@@ -341,7 +337,7 @@ final class CollectionLookupChecker {
             String role,
             Type containerElemType,
             Type actualArgType,
-            ParserRuleContext at) {
+            AstNode at) {
         String src = checker.pass.analysis.sourceName();
         SourceSpan span = AstSpans.of(src, at);
         String expDisp = TypeDisplay.display(containerElemType);
@@ -362,9 +358,7 @@ final class CollectionLookupChecker {
     }
 
     static void checkDuplicateFactoryConstants(
-            TypeChecker checker,
-            CoreCollectionSpec spec,
-            List<BabbleParser.CallParameterContext> args) {
+            TypeChecker checker, CoreCollectionSpec spec, List<AstExpr.CallArg> args) {
         if (args.size() < 2 || checker.seedingRecursion()) {
             return;
         }
@@ -375,12 +369,11 @@ final class CollectionLookupChecker {
         }
         String src = checker.pass.analysis.sourceName();
         Map<ConstKey, SourceSpan> seen = new LinkedHashMap<>();
-        for (BabbleParser.CallParameterContext arg : args) {
-            if (arg.spread != null || ScopeAnalysis.callParamName(arg) != null) {
+        for (AstExpr.CallArg arg : args) {
+            if (arg.spread() || arg.label() != null) {
                 continue;
             }
-            ParserRuleContext keyExpr =
-                    isMap ? extractEntryKeyExpr(arg.expression()) : arg.expression();
+            AstExpr keyExpr = isMap ? extractEntryKeyExpr(arg.value()) : arg.value();
             if (keyExpr == null || !checker.inFile(keyExpr)) {
                 continue;
             }
@@ -404,57 +397,56 @@ final class CollectionLookupChecker {
         }
     }
 
-    private static ParserRuleContext extractEntryKeyExpr(ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapParens(expr);
-        if (!(cur instanceof BabbleParser.CallContext call)) {
+    private static AstExpr extractEntryKeyExpr(AstExpr expr) {
+        AstExpr cur = CallableTyper.unwrapSingleExprBlocks(expr);
+        if (!(cur instanceof AstExpr.Call call)) {
             return null;
         }
-        ParserRuleContext callee = unwrapParens(call.nonOrExpr());
-        if (!(callee instanceof BabbleParser.CoreCollectionContext cc)
-                || !"entry".equals(cc.coreCollectionKeyword().getText())) {
+        AstExpr callee = CallableTyper.unwrapSingleExprBlocks(call.callee());
+        if (!(callee instanceof AstExpr.CoreCollection cc)
+                || cc.kind() != AstExpr.CoreCollectionKind.ENTRY) {
             return null;
         }
-        List<BabbleParser.CallParameterContext> entryArgs = call.callParameters().callParameter();
+        List<AstExpr.CallArg> entryArgs = call.args();
         if (entryArgs.size() != 2) {
             return null;
         }
-        String n0 = ScopeAnalysis.callParamName(entryArgs.get(0));
-        if ("value".equals(n0)) {
-            return entryArgs.get(1).expression();
+        if ("value".equals(entryArgs.get(0).label())) {
+            return entryArgs.get(1).value();
         }
-        return entryArgs.get(0).expression();
+        return entryArgs.get(0).value();
     }
 
     private record ConstKey(String tag, Object value, String display) {}
 
-    private static ConstKey extractConstantKey(TypeChecker checker, ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapParens(expr);
+    private static ConstKey extractConstantKey(TypeChecker checker, AstExpr expr) {
+        AstExpr cur = CallableTyper.unwrapSingleExprBlocks(expr);
         int sign = 1;
-        if (cur instanceof BabbleParser.NegateContext neg) {
+        if (cur instanceof AstExpr.Negate neg) {
             sign = -1;
-            cur = unwrapParens(neg.operand);
+            cur = CallableTyper.unwrapSingleExprBlocks(neg.operand());
         }
         if (sign == 1) {
-            if (cur instanceof BabbleParser.NullContext) {
+            if (cur instanceof AstExpr.NullLit) {
                 return new ConstKey("null", "null", "null");
             }
-            if (cur instanceof BabbleParser.BooleanContext b) {
-                return new ConstKey("bool", Boolean.valueOf(b.getText()), b.getText());
+            if (cur instanceof AstExpr.BoolLit b) {
+                return new ConstKey("bool", b.value(), b.value() ? "true" : "false");
             }
-            if (cur instanceof BabbleParser.CharLiteralContext c) {
-                return new ConstKey("char", StringLiterals.decodeChar(c.getText()), c.getText());
+            if (cur instanceof AstExpr.CharLit c) {
+                return new ConstKey("char", c.value(), c.rawText());
             }
-            if (cur instanceof BabbleParser.StringContext s) {
-                return new ConstKey("string", StringLiterals.decode(s), s.getText());
+            if (cur instanceof AstExpr.StringLit s) {
+                return new ConstKey("string", s.value(), s.rawText());
             }
             Object resolved = checker.walk.resolvedLiterals.get(cur);
             if (resolved != null) {
-                return new ConstKey(resolved.getClass().getName(), resolved, cur.getText());
+                return new ConstKey(resolved.getClass().getName(), resolved, AstText.compact(cur));
             }
-            if (cur instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() != null) {
-                Type recv = checker.walk.types.get(sel.nonOrExpr());
+            if (cur instanceof AstExpr.Select sel) {
+                Type recv = checker.walk.types.get(sel.target());
                 if (recv instanceof Type.ClassValue cv && cv.descriptor().isEnum()) {
-                    String member = ScopeAnalysis.selectorName(sel);
+                    String member = sel.member();
                     int ord = cv.descriptor().enumOrdinal(member);
                     if (ord >= 0) {
                         return new ConstKey(
@@ -465,18 +457,18 @@ final class CollectionLookupChecker {
                 }
             }
         }
-        if (cur instanceof BabbleParser.IntegerContext lit) {
+        if (cur instanceof AstExpr.IntLit lit) {
             try {
-                int val = org.babblelang.parser.NumericLiterals.parseInt(lit.getText(), sign < 0);
-                return new ConstKey("int", val, (sign < 0 ? "-" : "") + lit.getText());
+                int val = NumericLiterals.parseInt(lit.rawText(), sign < 0);
+                return new ConstKey("int", val, (sign < 0 ? "-" : "") + lit.rawText());
             } catch (NumberFormatException ignored) {
                 return null;
             }
         }
-        if (cur instanceof BabbleParser.LongLiteralContext lit) {
-            String t = lit.getText();
+        if (cur instanceof AstExpr.LongLit lit) {
+            String t = lit.rawText();
             try {
-                long val = org.babblelang.parser.NumericLiterals.parseLong(t, sign < 0);
+                long val = NumericLiterals.parseLong(t, sign < 0);
                 return new ConstKey("long", val, (sign < 0 ? "-" : "") + t);
             } catch (NumberFormatException ignored) {
                 return null;
@@ -485,42 +477,31 @@ final class CollectionLookupChecker {
         return null;
     }
 
-    static boolean isSameReferencePath(
-            TypeChecker checker, ParserRuleContext a, ParserRuleContext b) {
+    static boolean isSameReferencePath(TypeChecker checker, AstExpr a, AstExpr b) {
         String pa = canonicalRefPath(checker, a);
         return pa != null && pa.equals(canonicalRefPath(checker, b));
     }
 
-    private static String canonicalRefPath(TypeChecker checker, ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapParens(expr);
-        if (cur instanceof BabbleParser.ThisExpressionContext) {
+    private static String canonicalRefPath(TypeChecker checker, AstExpr expr) {
+        AstExpr cur = CallableTyper.unwrapSingleExprBlocks(expr);
+        if (cur instanceof AstExpr.This) {
             return "this";
         }
-        if (cur instanceof BabbleParser.SelectorContext sel) {
-            String name = ScopeAnalysis.selectorName(sel);
-            if (sel.nonOrExpr() == null) {
-                ScopeNode scope = checker.facts.occurrenceScopes.get(sel);
-                Object decl = scope != null ? TypeChecker.resolveName(sel, name, scope) : null;
-                if (decl instanceof ParserRuleContext dCtx) {
-                    return "decl@" + System.identityHashCode(dCtx);
-                }
+        if (cur instanceof AstExpr.Ident id) {
+            ScopeNode scope = checker.facts.occurrenceScopes.get(id);
+            Object decl = scope != null ? TypeChecker.resolveName(id, id.name(), scope) : null;
+            if (decl instanceof AstNode dCtx) {
+                return "decl@" + System.identityHashCode(dCtx);
+            }
+            return null;
+        }
+        if (cur instanceof AstExpr.Select sel) {
+            if (sel.safe()) {
                 return null;
             }
-            if (sel.safe != null) {
-                return null;
-            }
-            String base = canonicalRefPath(checker, sel.nonOrExpr());
-            return base != null ? base + "." + name : null;
+            String base = canonicalRefPath(checker, sel.target());
+            return base != null ? base + "." + sel.member() : null;
         }
         return null;
-    }
-
-    private static ParserRuleContext unwrapParens(ParserRuleContext expr) {
-        ParserRuleContext cur = ScopeAnalysis.unwrap(expr);
-        while (cur instanceof BabbleParser.BlockExpressionContext b
-                && b.block().expression().size() == 1) {
-            cur = ScopeAnalysis.unwrap(b.block().expression(0));
-        }
-        return cur;
     }
 }

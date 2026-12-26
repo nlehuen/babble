@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigInteger;
-import org.antlr.v4.runtime.CommonToken;
 import org.junit.jupiter.api.Test;
 
 /** Direct Java-value unit tests for {@link NumericLiterals} and {@link StringLiterals} cores. */
@@ -87,6 +86,10 @@ public class NumericAndStringLiteralsTestCase {
         assertEquals(-0.5d, NumericLiterals.parseDouble("0.5_0d", true));
     }
 
+    private static LexToken tok(TokenKind kind, String text) {
+        return new LexToken(kind, text, 1, 0, 0, Math.max(0, text.length() - 1));
+    }
+
     @Test
     public void testStringLiteralsHexAndBracedUnicodeValidationAndUnescaping() {
         assertEquals(
@@ -98,15 +101,11 @@ public class NumericAndStringLiteralsTestCase {
                 IllegalArgumentException.class, () -> StringLiterals.decodeChar("'\\u{1F680}'"));
         assertThrows(
                 IllegalArgumentException.class,
-                () -> StringLiterals.decode(new CommonToken(BabbleLexer.INT, "42")));
+                () -> StringLiterals.decode(tok(TokenKind.INT, "42")));
 
         // Single-line validation: valid vs invalid code points & char 16-bit width
-        assertNull(
-                StringLiterals.validateSingleLine(
-                        new CommonToken(BabbleLexer.STRING, "\"\\x41\\u{10FFFF}\""), false));
-        assertNull(
-                StringLiterals.validateSingleLine(
-                        new CommonToken(BabbleLexer.CHAR_LIT, "'\\u{FFFF}'"), true));
+        assertNull(StringLiterals.validateSingleLine("\"\\x41\\u{10FFFF}\"", 1, 0, false));
+        assertNull(StringLiterals.validateSingleLine("'\\u{FFFF}'", 1, 0, true));
 
         for (String badStr :
                 new String[] {
@@ -117,46 +116,32 @@ public class NumericAndStringLiteralsTestCase {
                     "\"\\u{1234567}\""
                 }) {
             StringLiterals.LexicalError err =
-                    StringLiterals.validateSingleLine(
-                            new CommonToken(BabbleLexer.STRING, badStr), false);
+                    StringLiterals.validateSingleLine(badStr, 1, 0, false);
             assertNotNull(err, badStr);
             assertTrue(err.invalidCodePoint(), badStr);
         }
 
         StringLiterals.LexicalError astralChar =
-                StringLiterals.validateSingleLine(
-                        new CommonToken(BabbleLexer.CHAR_LIT, "'\\u{10000}'"), true);
+                StringLiterals.validateSingleLine("'\\u{10000}'", 1, 0, true);
         assertNotNull(astralChar);
         assertTrue(astralChar.invalidCodePoint());
         assertTrue(astralChar.message().contains("exceeds 16-bit char range"));
 
         // Unterminated multiline incomplete \\x and \\u{ prefixes are classified atEnd = true
         StringLiterals.LexicalError incompleteHex =
-                StringLiterals.validateUnterminated(
-                        new CommonToken(
-                                BabbleLexer.UNTERMINATED_MULTILINE_STRING, "\"\"\"\n  \\x4"),
-                        false);
+                StringLiterals.validateUnterminated("\"\"\"\n  \\x4", 1, 0, false);
         assertTrue(incompleteHex.atEnd());
 
         StringLiterals.LexicalError incompleteBrace =
-                StringLiterals.validateUnterminated(
-                        new CommonToken(
-                                BabbleLexer.UNTERMINATED_MULTILINE_STRING, "\"\"\"\n  \\u{1F6"),
-                        false);
+                StringLiterals.validateUnterminated("\"\"\"\n  \\u{1F6", 1, 0, false);
         assertTrue(incompleteBrace.atEnd());
 
         StringLiterals.LexicalError badHexInUnterm =
-                StringLiterals.validateUnterminated(
-                        new CommonToken(
-                                BabbleLexer.UNTERMINATED_MULTILINE_STRING, "\"\"\"\n  \\x4G"),
-                        false);
+                StringLiterals.validateUnterminated("\"\"\"\n  \\x4G", 1, 0, false);
         assertFalse(badHexInUnterm.atEnd());
 
         StringLiterals.LexicalError badBraceInUnterm =
-                StringLiterals.validateUnterminated(
-                        new CommonToken(
-                                BabbleLexer.UNTERMINATED_MULTILINE_STRING, "\"\"\"\n  \\u{12G"),
-                        false);
+                StringLiterals.validateUnterminated("\"\"\"\n  \\u{12G", 1, 0, false);
         assertFalse(badBraceInUnterm.atEnd());
     }
 }

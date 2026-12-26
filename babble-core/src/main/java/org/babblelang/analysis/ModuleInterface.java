@@ -9,7 +9,7 @@ import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstType;
 
 /**
  * Front-end wrapper around an AST-free {@link ModuleDescriptor}: pairs the module's export and
@@ -153,18 +153,14 @@ public final class ModuleInterface {
      * or a Java interface class.
      */
     Object resolveType(
-            List<String> path,
-            int index,
-            BabbleParser.TypeContext type,
-            boolean forInterface,
-            ClassLoader loader) {
+            List<String> path, int index, AstType type, boolean forInterface, ClassLoader loader) {
         return resolveType(path, index, type, forInterface, loader, 0);
     }
 
     private Object resolveType(
             List<String> path,
             int index,
-            BabbleParser.TypeContext type,
+            AstType type,
             boolean forInterface,
             ClassLoader loader,
             int depth) {
@@ -173,7 +169,7 @@ public final class ModuleInterface {
                     "implements needs a statically known interface: "
                             + name()
                             + " is still being analysed (an import cycle)",
-                    type.getStart().getLine());
+                    type.line());
         }
         if (depth > 16 || index >= path.size()) {
             throw TypeChecks.notStatic(type);

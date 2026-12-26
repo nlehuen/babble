@@ -9,14 +9,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * Member resolution: the type of {@code receiver.name} read or assigned, on instances (with their
@@ -97,18 +98,13 @@ final class MemberTypes {
     }
 
     /** {@code receiver.name}, read. */
-    Type member(
-            Type receiver,
-            String name,
-            boolean own,
-            ParserRuleContext at,
-            ParserRuleContext receiverExpression) {
-        return member(receiver, name, own, at, receiverExpression.getText(), receiverExpression);
+    Type member(Type receiver, String name, boolean own, AstNode at, AstNode receiverExpression) {
+        return member(
+                receiver, name, own, at, AstText.compact(receiverExpression), receiverExpression);
     }
 
     /** {@code receiver.name}, read, given the receiver's source text. */
-    Type member(
-            Type receiver, String name, boolean own, ParserRuleContext at, String receiverText) {
+    Type member(Type receiver, String name, boolean own, AstNode at, String receiverText) {
         return member(receiver, name, own, at, receiverText, null);
     }
 
@@ -116,9 +112,9 @@ final class MemberTypes {
             Type receiver,
             String name,
             boolean own,
-            ParserRuleContext at,
+            AstNode at,
             String receiverText,
-            ParserRuleContext receiverExpr) {
+            AstNode receiverExpr) {
         if (receiver == Type.NOTHING) {
             // Never evaluated: the receiver never yields a value (nothing is the bottom type).
             return Type.NOTHING;
@@ -425,7 +421,7 @@ final class MemberTypes {
     static final Set<String> RANGE_MEMBER_NAMES =
             Set.of("start", "end", "inclusive", "isEmpty", "contains", "step", "reversed");
 
-    private Type rangeMember(Type.JavaInstance range, String name, ParserRuleContext at) {
+    private Type rangeMember(Type.JavaInstance range, String name, AstNode at) {
         Type elem = range.typeArguments().isEmpty() ? Type.ANY : range.typeArguments().get(0);
         Type unrefinedElem = Type.unrefined(elem);
         boolean scalar = Type.isNumericScalar(unrefinedElem) || unrefinedElem == Type.CHAR;
@@ -514,7 +510,7 @@ final class MemberTypes {
             Type.Intersection intersection,
             String name,
             boolean own,
-            ParserRuleContext at,
+            AstNode at,
             String receiverText) {
         Type distributed = TypeAlgebra.distribute(intersection);
         if (distributed != intersection) {
@@ -663,7 +659,7 @@ final class MemberTypes {
      * What {@code receiver.name = value} must assign: the member's declared or closed type, or null
      * if inferred locally.
      */
-    Type assignedMemberType(Type receiver, String name, boolean own, ParserRuleContext at) {
+    Type assignedMemberType(Type receiver, String name, boolean own, AstNode at) {
         while (receiver instanceof Type.TypeVar tv
                 && tv.bound() != null
                 && tv.bound() != Type.ERROR) {
@@ -704,8 +700,8 @@ final class MemberTypes {
                 || receiver instanceof Type.CoreTensor
                 || TypeChecker.isUnresolved(receiver))) {
             String receiverText =
-                    at instanceof BabbleParser.AssignExpressionContext assign
-                            ? ScopeAnalysis.assignReceiver(assign).getText()
+                    at instanceof AstExpr.Assign assign
+                            ? AstText.compact(ScopeAnalysis.assignReceiver(assign))
                             : name;
             checker.warn("Not a scope: " + receiverText, at);
         }
@@ -723,7 +719,7 @@ final class MemberTypes {
         boolean allowInitWrite =
                 own
                         && ownerNode != null
-                        && at instanceof BabbleParser.AssignExpressionContext assign
+                        && at instanceof AstExpr.Assign assign
                         && BlockScopes.isInDirectInit(checker.scopeOf(assign))
                         && ownerNode.uninitializedFields.contains(name);
         if (ownerNode != null
@@ -874,12 +870,7 @@ final class MemberTypes {
     }
 
     /** A method or field of a Java class or object, through {@link JavaTypeBridge#javaMember}. */
-    Type javaMember(
-            Class<?> java,
-            List<Type> typeArgs,
-            String name,
-            boolean onClass,
-            ParserRuleContext at) {
+    Type javaMember(Class<?> java, List<Type> typeArgs, String name, boolean onClass, AstNode at) {
         JavaTypeBridge.JavaMember found =
                 JavaTypeBridge.javaMember(java, typeArgs, name, onClass, checker.algebra);
         if (found.error() != null) {
@@ -987,7 +978,7 @@ final class MemberTypes {
                 TypeNode.Member impl = type.members.get(jm.getName());
                 Type implType = null;
                 String ownerName = type.name;
-                ParserRuleContext errorSite = type.ctx;
+                AstNode errorSite = type.ctx;
                 if (impl != null && !impl.isPrivate()) {
                     implType = checker.memberType(type, impl);
                     if (impl.declaration != null) {
@@ -1122,7 +1113,7 @@ final class MemberTypes {
             Type javaRetType,
             Map<java.lang.reflect.TypeVariable<?>, org.babblelang.analysis.model.Capability>
                     javaCapEnv,
-            ParserRuleContext errorSite) {
+            AstNode errorSite) {
         if (implFn.parameters().stream().anyMatch(Type.Parameter::unique)) {
             checker.reportTypeMismatch(implFn, javaFnType, errorSite);
             return;

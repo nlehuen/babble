@@ -6,7 +6,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -16,8 +15,10 @@ import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstPattern;
 import org.babblelang.common.SourceSpan;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * Type-checking and AST-to-{@link TypedExpr} desugaring for irrefutable {@code def}-level tuple and
@@ -32,40 +33,40 @@ import org.babblelang.parser.BabbleParser;
 final class DefDestructureTyper {
     private DefDestructureTyper() {}
 
-    /** Resolved metadata for a {@link BabbleParser.DefRecordPatternContext}. */
+    /** Resolved metadata for a {@link AstPattern.DefDestrPattern.DefRecord}. */
     record RecordDestructureInfo(
             TypeDescriptor descriptor,
             List<String> fieldNames,
             List<Integer> memberIndices,
             List<Type> fieldTypes,
-            List<BabbleParser.DefRecordElemContext> elemPatterns) {}
+            List<AstPattern.DefRecordElem> elemPatterns) {}
 
-    static Type typeDefDestructure(
-            TypeChecker checker, BabbleParser.DefDestructureExpressionContext ctx) {
-        Type rhsType = checker.synth(ctx.value);
+    static Type typeDefDestructure(TypeChecker checker, AstExpr.DefDestructure ctx) {
+        Type rhsType = checker.synth(ctx.value());
         if (rhsType == Type.NOTHING) {
-            bindAllError(checker, ctx.defDestructurePattern(), Type.NOTHING);
+            bindAllError(checker, ctx.pattern(), Type.NOTHING);
             return Type.NOTHING;
         }
         if (rhsType == Type.ERROR || TypeChecker.isUnresolved(rhsType)) {
-            bindAllError(checker, ctx.defDestructurePattern(), Type.ERROR);
+            bindAllError(checker, ctx.pattern(), Type.ERROR);
             return Type.ERROR;
         }
-        checkPattern(checker, ctx.defDestructurePattern(), rhsType);
+        checkPattern(checker, ctx.pattern(), rhsType);
         return Type.NULL;
     }
 
     private static void checkPattern(
-            TypeChecker checker, BabbleParser.DefDestructurePatternContext pat, Type domain) {
-        if (pat instanceof BabbleParser.DefTuplePatternContext tupPat) {
-            checkTuplePattern(checker, tupPat, domain);
-        } else {
-            checkRecordPattern(checker, (BabbleParser.DefRecordPatternContext) pat, domain);
+            TypeChecker checker, AstPattern.DefDestrPattern pat, Type domain) {
+        switch (pat) {
+            case AstPattern.DefDestrPattern.DefTuple tupPat ->
+                    checkTuplePattern(checker, tupPat, domain);
+            case AstPattern.DefDestrPattern.DefRecord recPat ->
+                    checkRecordPattern(checker, recPat, domain);
         }
     }
 
     private static void checkTuplePattern(
-            TypeChecker checker, BabbleParser.DefTuplePatternContext pat, Type domain) {
+            TypeChecker checker, AstPattern.DefDestrPattern.DefTuple pat, Type domain) {
         if (!(domain instanceof Type.Tuple tup)) {
             checker.warn(
                     "Cannot destructure non-tuple type "
@@ -75,7 +76,7 @@ final class DefDestructureTyper {
             bindAllError(checker, pat, Type.ERROR);
             return;
         }
-        List<BabbleParser.DefTupleElemContext> elems = pat.defTupleElem();
+        List<AstPattern.DefTupleElem> elems = pat.elements();
         if (elems.size() != tup.size()) {
             checker.warn(
                     "Tuple pattern has "
@@ -91,43 +92,44 @@ final class DefDestructureTyper {
         checker.walk.types.put(pat, domain);
         for (int i = 0; i < elems.size(); i++) {
             Type elemType = tup.elements().get(i).type();
-            BabbleParser.DefTupleElemContext elem = elems.get(i);
-            if (elem instanceof BabbleParser.DefTupleNestedContext nested) {
-                checkPattern(checker, nested.defDestructurePattern(), elemType);
-            } else {
-                BabbleParser.DefTupleBindContext bind = (BabbleParser.DefTupleBindContext) elem;
-                Type boundType = elemType;
-                if (bind.type() != null) {
-                    org.babblelang.analysis.model.QualType qt =
-                            checker.annotator.qualAnnotation(
-                                    bind.type(),
-                                    checker.scopeOf(bind),
-                                    Capability.Position.ANNOTATED_LOCAL);
-                    Type declared = qt.type();
-                    checker.walk.declaredCapabilities.put(bind, qt.capability());
-                    if (declared != Type.ERROR) {
-                        if (qt.capability().isConst()) {
-                            checker.subsumesBorrow(bind, bind, elemType, declared);
+            AstPattern.DefTupleElem elem = elems.get(i);
+            switch (elem) {
+                case AstPattern.DefTupleElem.Nested nested ->
+                        checkPattern(checker, nested.pattern(), elemType);
+                case AstPattern.DefTupleElem.Bind bind -> {
+                    Type boundType = elemType;
+                    if (bind.type() != null) {
+                        org.babblelang.analysis.model.QualType qt =
+                                checker.annotator.qualAnnotation(
+                                        bind.type(),
+                                        checker.scopeOf(bind),
+                                        Capability.Position.ANNOTATED_LOCAL);
+                        Type declared = qt.type();
+                        checker.walk.declaredCapabilities.put(bind, qt.capability());
+                        if (declared != Type.ERROR) {
+                            if (qt.capability().isConst()) {
+                                checker.subsumesBorrow(bind, bind, elemType, declared);
+                            } else {
+                                checker.subsumes(bind, bind, elemType, declared);
+                            }
+                            int wRank = checker.algebra.wideningRank(elemType, declared);
+                            if (wRank >= 0) {
+                                checker.walk.widened.merge(bind, wRank, Math::max);
+                            }
+                            boundType = declared;
                         } else {
-                            checker.subsumes(bind, bind, elemType, declared);
+                            boundType = Type.ERROR;
                         }
-                        int wRank = checker.algebra.wideningRank(elemType, declared);
-                        if (wRank >= 0) {
-                            checker.walk.widened.merge(bind, wRank, Math::max);
-                        }
-                        boundType = declared;
-                    } else {
-                        boundType = Type.ERROR;
                     }
+                    checker.walk.declarationTypes.put(bind, boundType);
+                    checker.walk.types.put(bind, boundType);
                 }
-                checker.walk.declarationTypes.put(bind, boundType);
-                checker.walk.types.put(bind, boundType);
             }
         }
     }
 
     private static void checkRecordPattern(
-            TypeChecker checker, BabbleParser.DefRecordPatternContext pat, Type domain) {
+            TypeChecker checker, AstPattern.DefDestrPattern.DefRecord pat, Type domain) {
         TypeDescriptor targetDesc = resolveRecordTarget(checker, pat);
         if (targetDesc == null) {
             bindAllError(checker, pat, Type.ERROR);
@@ -153,12 +155,12 @@ final class DefDestructureTyper {
         for (TypeDescriptor.Member m : headerFields) {
             fieldByName.put(m.name, m);
         }
-        List<BabbleParser.DefRecordArgContext> args = pat.defRecordArg();
-        boolean hasRest = pat.rest != null;
+        List<AstPattern.DefRecordArg> args = pat.args();
+        boolean hasRest = pat.hasRest();
         boolean sawNamed = false;
         boolean sawPositional = false;
-        for (BabbleParser.DefRecordArgContext a : args) {
-            if (a instanceof BabbleParser.DefNamedRecordArgContext) {
+        for (AstPattern.DefRecordArg a : args) {
+            if (a.fieldName() != null) {
                 sawNamed = true;
             } else {
                 sawPositional = true;
@@ -173,7 +175,7 @@ final class DefDestructureTyper {
         List<String> fieldNames = new ArrayList<>(args.size());
         List<Integer> memberIndices = new ArrayList<>(args.size());
         List<Type> fieldTypes = new ArrayList<>(args.size());
-        List<BabbleParser.DefRecordElemContext> elemPatterns = new ArrayList<>(args.size());
+        List<AstPattern.DefRecordElem> elemPatterns = new ArrayList<>(args.size());
 
         if (sawPositional) {
             if ((!hasRest && args.size() != headerFields.size())
@@ -192,8 +194,7 @@ final class DefDestructureTyper {
             for (int i = 0; i < args.size(); i++) {
                 TypeDescriptor.Member m = headerFields.get(i);
                 Type ft = checker.algebra.substitute(checker.memberType(targetDesc, m), subst);
-                BabbleParser.DefRecordElemContext elem =
-                        ((BabbleParser.DefPositionalRecordArgContext) args.get(i)).defRecordElem();
+                AstPattern.DefRecordElem elem = args.get(i).elem();
                 fieldNames.add(m.name);
                 memberIndices.add(m.index);
                 fieldTypes.add(ft);
@@ -202,13 +203,12 @@ final class DefDestructureTyper {
             }
         } else {
             Set<String> seenFields = new HashSet<>();
-            for (BabbleParser.DefRecordArgContext a : args) {
-                BabbleParser.DefNamedRecordArgContext na =
-                        (BabbleParser.DefNamedRecordArgContext) a;
-                String fname = na.field.getText();
+            for (AstPattern.DefRecordArg na : args) {
+                String fname = na.fieldName();
                 if (!seenFields.add(fname)) {
-                    checker.warn("Duplicate field in record destructuring: " + fname, na.field);
-                    bindAllError(checker, na.defRecordElem(), Type.ERROR);
+                    checker.diag.warn(
+                            "Duplicate field in record destructuring: " + fname, na.fieldSpan());
+                    bindAllError(checker, na.elem(), Type.ERROR);
                     continue;
                 }
                 TypeDescriptor.Member m = fieldByName.get(fname);
@@ -219,17 +219,18 @@ final class DefDestructureTyper {
                     }
                 }
                 if (m == null) {
-                    checker.warn(
-                            "No such field in record " + targetDesc.name + ": " + fname, na.field);
-                    bindAllError(checker, na.defRecordElem(), Type.ERROR);
+                    checker.diag.warn(
+                            "No such field in record " + targetDesc.name + ": " + fname,
+                            na.fieldSpan());
+                    bindAllError(checker, na.elem(), Type.ERROR);
                     continue;
                 }
                 Type ft = checker.algebra.substitute(checker.memberType(targetDesc, m), subst);
                 fieldNames.add(m.name);
                 memberIndices.add(m.index);
                 fieldTypes.add(ft);
-                elemPatterns.add(na.defRecordElem());
-                checkRecordElem(checker, na.defRecordElem(), ft);
+                elemPatterns.add(na.elem());
+                checkRecordElem(checker, na.elem(), ft);
             }
             if (!hasRest) {
                 for (TypeDescriptor.Member hf : headerFields) {
@@ -274,13 +275,14 @@ final class DefDestructureTyper {
     }
 
     private static void checkRecordElem(
-            TypeChecker checker, BabbleParser.DefRecordElemContext elem, Type fieldType) {
-        if (elem instanceof BabbleParser.DefRecordNestedContext nested) {
-            checkPattern(checker, nested.defDestructurePattern(), fieldType);
-        } else {
-            BabbleParser.DefRecordBindContext bind = (BabbleParser.DefRecordBindContext) elem;
-            checker.walk.declarationTypes.put(bind, fieldType);
-            checker.walk.types.put(bind, fieldType);
+            TypeChecker checker, AstPattern.DefRecordElem elem, Type fieldType) {
+        switch (elem) {
+            case AstPattern.DefRecordElem.Nested nested ->
+                    checkPattern(checker, nested.pattern(), fieldType);
+            case AstPattern.DefRecordElem.Bind bind -> {
+                checker.walk.declarationTypes.put(bind, fieldType);
+                checker.walk.types.put(bind, fieldType);
+            }
         }
     }
 
@@ -303,22 +305,24 @@ final class DefDestructureTyper {
     }
 
     private static TypeDescriptor resolveRecordTarget(
-            TypeChecker checker, BabbleParser.DefRecordPatternContext pat) {
+            TypeChecker checker, AstPattern.DefDestrPattern.DefRecord pat) {
         ScopeNode scope = checker.occurrenceScope(pat);
         if (scope == null) {
             scope = checker.scopeOf(pat);
         }
-        String rootName = pat.target.getText();
+        List<String> path = pat.targetPath();
+        String rootName = path.getFirst();
         Type cur = resolveRootNameType(checker, pat, rootName, scope);
         if (cur == null || cur == Type.ERROR) {
             return null;
         }
-        for (BabbleParser.MemberNameContext mn : pat.memberName()) {
-            String mname = mn.getText();
+        String pathText = String.join(".", path);
+        for (int i = 1; i < path.size(); i++) {
+            String mname = path.get(i);
             if (cur instanceof Type.Module || cur instanceof Type.ClassValue) {
-                cur = checker.members.member(cur, mname, false, mn, pat);
+                cur = checker.members.member(cur, mname, false, pat, pathText);
             } else {
-                checker.warn("Not a module or type container: " + rootName, mn);
+                checker.warn("Not a module or type container: " + rootName, pat);
                 return null;
             }
             if (cur == null || cur == Type.ERROR) {
@@ -339,40 +343,41 @@ final class DefDestructureTyper {
 
     private static Type resolveRootNameType(
             TypeChecker checker,
-            BabbleParser.DefRecordPatternContext pat,
+            AstPattern.DefDestrPattern.DefRecord pat,
             String name,
             ScopeNode scope) {
         Object resolved = TypeChecker.resolveName(pat, name, scope);
-        if (resolved instanceof ParserRuleContext decl) {
+        if (resolved instanceof AstNode decl) {
             return checker.typeOfDeclaration(decl);
         }
-        checker.warn("No such name: " + name, pat.target);
+        checker.warn("No such name: " + name, pat);
         return Type.ERROR;
     }
 
-    private static void bindAllError(TypeChecker checker, ParserRuleContext ctx, Type type) {
-        if (ctx instanceof BabbleParser.DefTupleBindContext bind) {
-            checker.walk.declarationTypes.put(bind, type);
-            checker.walk.types.put(bind, type);
-        } else if (ctx instanceof BabbleParser.DefRecordBindContext bind) {
-            checker.walk.declarationTypes.put(bind, type);
-            checker.walk.types.put(bind, type);
-        } else if (ctx instanceof BabbleParser.DefTuplePatternContext tp) {
-            for (BabbleParser.DefTupleElemContext e : tp.defTupleElem()) {
-                bindAllError(checker, e, type);
+    private static void bindAllError(TypeChecker checker, AstNode ctx, Type type) {
+        switch (ctx) {
+            case AstPattern.DefTupleElem.Bind bind -> {
+                checker.walk.declarationTypes.put(bind, type);
+                checker.walk.types.put(bind, type);
             }
-        } else if (ctx instanceof BabbleParser.DefRecordPatternContext rp) {
-            for (BabbleParser.DefRecordArgContext a : rp.defRecordArg()) {
-                bindAllError(checker, a, type);
+            case AstPattern.DefRecordElem.Bind bind -> {
+                checker.walk.declarationTypes.put(bind, type);
+                checker.walk.types.put(bind, type);
             }
-        } else if (ctx instanceof BabbleParser.DefTupleNestedContext n) {
-            bindAllError(checker, n.defDestructurePattern(), type);
-        } else if (ctx instanceof BabbleParser.DefRecordNestedContext n) {
-            bindAllError(checker, n.defDestructurePattern(), type);
-        } else if (ctx instanceof BabbleParser.DefNamedRecordArgContext na) {
-            bindAllError(checker, na.defRecordElem(), type);
-        } else if (ctx instanceof BabbleParser.DefPositionalRecordArgContext pa) {
-            bindAllError(checker, pa.defRecordElem(), type);
+            case AstPattern.DefDestrPattern.DefTuple tp -> {
+                for (AstPattern.DefTupleElem e : tp.elements()) {
+                    bindAllError(checker, e, type);
+                }
+            }
+            case AstPattern.DefDestrPattern.DefRecord rp -> {
+                for (AstPattern.DefRecordArg a : rp.args()) {
+                    bindAllError(checker, a, type);
+                }
+            }
+            case AstPattern.DefTupleElem.Nested n -> bindAllError(checker, n.pattern(), type);
+            case AstPattern.DefRecordElem.Nested n -> bindAllError(checker, n.pattern(), type);
+            case AstPattern.DefRecordArg a -> bindAllError(checker, a.elem(), type);
+            default -> {}
         }
     }
 
@@ -383,15 +388,14 @@ final class DefDestructureTyper {
      * TypedExpr.Block} binding a synthetic temporary for {@code rhs} and declaring each leaf
      * variable via ordinary {@link TypedExpr.LocalDecl} reading tuple elements or record fields.
      */
-    static TypedExpr emitDefDestructure(
-            TypedTreeEmitter b, BabbleParser.DefDestructureExpressionContext ctx) {
-        TypedExpr rhsExpr = b.buildExpr(ctx.value);
+    static TypedExpr emitDefDestructure(TypedTreeEmitter b, AstExpr.DefDestructure ctx) {
+        TypedExpr rhsExpr = b.buildExpr(ctx.value());
         List<TypedExpr> stmts = new ArrayList<>();
         List<BindingId> syntheticFrameBindings = new ArrayList<>();
         SourceSpan sp = b.span(ctx);
         Object orig = b.origin(ctx);
 
-        emitPatternBindings(b, ctx.defDestructurePattern(), rhsExpr, stmts, syntheticFrameBindings);
+        emitPatternBindings(b, ctx.pattern(), rhsExpr, stmts, syntheticFrameBindings);
 
         return new TypedExpr.Block(
                 b.nextNodeId++,
@@ -409,7 +413,7 @@ final class DefDestructureTyper {
 
     private static void emitPatternBindings(
             TypedTreeEmitter b,
-            BabbleParser.DefDestructurePatternContext pat,
+            AstPattern.DefDestrPattern pat,
             TypedExpr valueExpr,
             List<TypedExpr> stmts,
             List<BindingId> syntheticFrameBindings) {
@@ -435,27 +439,22 @@ final class DefDestructureTyper {
                         patSpan,
                         null));
 
-        if (pat instanceof BabbleParser.DefTuplePatternContext tp
+        if (pat instanceof AstPattern.DefDestrPattern.DefTuple tp
                 && valType instanceof Type.Tuple tup) {
-            List<BabbleParser.DefTupleElemContext> elems = tp.defTupleElem();
+            List<AstPattern.DefTupleElem> elems = tp.elements();
             for (int i = 0; i < elems.size() && i < tup.size(); i++) {
-                BabbleParser.DefTupleElemContext elem = elems.get(i);
+                AstPattern.DefTupleElem elem = elems.get(i);
                 Type elemType = tup.elements().get(i).type();
                 SourceSpan esp = b.span(elem);
-                if (elem instanceof BabbleParser.DefTupleBindContext bind
-                        && "_".equals(bind.name.getText())) {
+                if (elem instanceof AstPattern.DefTupleElem.Bind bind && "_".equals(bind.name())) {
                     continue;
                 }
                 TypedExpr readExpr = buildTupleGetExpr(b, tmpId, valType, i, elemType, esp);
-                if (elem instanceof BabbleParser.DefTupleNestedContext nested) {
+                if (elem instanceof AstPattern.DefTupleElem.Nested nested) {
                     emitPatternBindings(
-                            b,
-                            nested.defDestructurePattern(),
-                            readExpr,
-                            stmts,
-                            syntheticFrameBindings);
-                } else if (elem instanceof BabbleParser.DefTupleBindContext bind) {
-                    String name = bind.name.getText();
+                            b, nested.pattern(), readExpr, stmts, syntheticFrameBindings);
+                } else if (elem instanceof AstPattern.DefTupleElem.Bind bind) {
+                    String name = bind.name();
                     BindingId bid =
                             b.bindings.registerBinding(bind, name, BindingId.BindingKind.LOCAL_DEF);
                     Type declared =
@@ -486,16 +485,15 @@ final class DefDestructureTyper {
                                     b.origin(bind)));
                 }
             }
-        } else if (pat instanceof BabbleParser.DefRecordPatternContext rp) {
+        } else if (pat instanceof AstPattern.DefDestrPattern.DefRecord rp) {
             RecordDestructureInfo info = b.results.defRecordInfos.get(rp);
             if (info == null) {
                 return;
             }
             int ownerTid = b.typeNodeIds.getOrDefault(info.descriptor(), -1);
             for (int i = 0; i < info.elemPatterns().size(); i++) {
-                BabbleParser.DefRecordElemContext elem = info.elemPatterns().get(i);
-                if (elem instanceof BabbleParser.DefRecordBindContext bind
-                        && "_".equals(bind.name.getText())) {
+                AstPattern.DefRecordElem elem = info.elemPatterns().get(i);
+                if (elem instanceof AstPattern.DefRecordElem.Bind bind && "_".equals(bind.name())) {
                     continue;
                 }
                 String fieldName = info.fieldNames().get(i);
@@ -521,15 +519,11 @@ final class DefDestructureTyper {
                                 fieldType,
                                 esp,
                                 null);
-                if (elem instanceof BabbleParser.DefRecordNestedContext nested) {
+                if (elem instanceof AstPattern.DefRecordElem.Nested nested) {
                     emitPatternBindings(
-                            b,
-                            nested.defDestructurePattern(),
-                            readExpr,
-                            stmts,
-                            syntheticFrameBindings);
-                } else if (elem instanceof BabbleParser.DefRecordBindContext bind) {
-                    String name = bind.name.getText();
+                            b, nested.pattern(), readExpr, stmts, syntheticFrameBindings);
+                } else if (elem instanceof AstPattern.DefRecordElem.Bind bind) {
+                    String name = bind.name();
                     BindingId bid =
                             b.bindings.registerBinding(bind, name, BindingId.BindingKind.LOCAL_DEF);
                     stmts.add(

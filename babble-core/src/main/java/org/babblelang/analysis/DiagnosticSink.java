@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.NavigableSet;
 import java.util.Set;
 import java.util.TreeSet;
-import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.ast.AstNode;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.diagnostics.Severity;
@@ -149,17 +149,8 @@ final class DiagnosticSink {
         }
     }
 
-    boolean hasDiagnosticIn(ParserRuleContext stmt) {
-        if (stmt == null || stmt.getStart() == null || stmt.getStop() == null) {
-            return false;
-        }
-        int startLine = stmt.getStart().getLine();
-        int startCol = stmt.getStart().getCharPositionInLine() + 1;
-        int endLine = stmt.getStop().getLine();
-        int endCol =
-                stmt.getStop().getCharPositionInLine()
-                        + Math.max(1, stmt.getStop().getText().length());
-        return hasDiagnosticInRange(startLine, startCol, endLine, endCol);
+    boolean hasDiagnosticIn(AstNode stmt) {
+        return stmt != null && hasDiagnosticIn(stmt.span());
     }
 
     boolean hasDiagnosticIn(SourceSpan span) {

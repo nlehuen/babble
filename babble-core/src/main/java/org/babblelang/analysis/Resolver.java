@@ -7,9 +7,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.VariableKind;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstPattern;
+import org.babblelang.ast.AstType;
 
 /**
  * Binds every name to its declaration at compile time (compiler phase 2, §7.1 of the design). It
@@ -35,7 +37,7 @@ final class Resolver {
     }
 
     Resolution run() {
-        for (ScopeNode scope : pass.scopeNodes.values()) {
+        for (ScopeNode scope : pass.orderedScopes) {
             if (isNamespace(scope)) {
                 resolution.namespaceScopes.add(scope.owner);
             } else {
@@ -49,58 +51,14 @@ final class Resolver {
             bindDimPathValue(occurrence.ctx(), occurrence.name(), occurrence.scope());
         }
         // Declarations bind to their own variable (each unnamed '_' gets a distinct frame slot).
-        for (Map.Entry<ParserRuleContext, ScopeNode> definition :
-                pass.definitionScopes.entrySet()) {
-            ScopeNode defScope = definition.getValue();
+        for (AstNode decl : pass.definitionOrder) {
+            ScopeNode defScope = pass.definitionScopes.get(decl);
             Map<String, Resolution.Variable> declaredHere = variables.get(defScope);
             if (declaredHere != null) {
-                ParserRuleContext decl = definition.getKey();
-                String name =
-                        decl instanceof BabbleParser.DefExpressionContext def
-                                ? def.name.getText()
-                                : decl instanceof BabbleParser.DefTupleBindContext tb
-                                        ? tb.name.getText()
-                                        : decl instanceof BabbleParser.DefRecordBindContext rb
-                                                ? rb.name.getText()
-                                                : decl
-                                                                instanceof
-                                                                BabbleParser.ForExpressionContext
-                                                                        forExpr
-                                                        ? forExpr.name.getText()
-                                                        : decl
-                                                                        instanceof
-                                                                        BabbleParser
-                                                                                        .CatchClauseContext
-                                                                                cc
-                                                                ? cc.name.getText()
-                                                                : decl
-                                                                                instanceof
-                                                                                BabbleParser
-                                                                                                .BindingPatternContext
-                                                                                        bp
-                                                                        ? bp.name.getText()
-                                                                        : decl
-                                                                                        instanceof
-                                                                                        BabbleParser
-                                                                                                        .RestPatternContext
-                                                                                                rp
-                                                                                ? rp.name.getText()
-                                                                                : decl
-                                                                                                instanceof
-                                                                                                BabbleParser
-                                                                                                                .ElseClauseContext
-                                                                                                        ec
-                                                                                        ? ec.name
-                                                                                                .getText()
-                                                                                        : ScopeAnalysis
-                                                                                                .paramId(
-                                                                                                        decl)
-                                                                                                .getText();
+                String name = declarationName(decl);
                 if ("_".equals(name)) {
                     VariableKind kind =
-                            (decl instanceof BabbleParser.DefExpressionContext
-                                            || decl instanceof BabbleParser.DefTupleBindContext
-                                            || decl instanceof BabbleParser.DefRecordBindContext)
+                            isDefinitionDecl(decl)
                                     ? VariableKind.DEFINITION
                                     : VariableKind.PARAMETER;
                     Resolution.Variable unnamed =
@@ -114,19 +72,19 @@ final class Resolver {
         }
         // Types in implements lists, and super calls' interfaces: their first name.
         for (TypeNode type : pass.types) {
-            for (BabbleParser.TypeContext parentType : type.parentTypes) {
+            for (AstType parentType : type.parentTypes) {
                 bind(parentType, firstName(parentType), type.scope);
             }
         }
         for (BlockScopes.PendingSuper pending : pass.supers) {
-            BabbleParser.TypeContext target = pass.analysis.hierarchy().superTarget(pending.ctx());
+            AstType target = pass.analysis.hierarchy().superTarget(pending.ctx());
             bind(pending.ctx(), firstName(target), pending.scope());
-            bind(pending.ctx().getParent(), "this", pending.scope());
+            bind(pass.analysis.parent(pending.ctx()), "this", pending.scope());
         }
         // Any outer lexical variable captured by a parameterized `init (...) -> (...)` must also be
         // carried by the enclosing class's captured array (`BabbleClass.captured()`).
         for (TypeNode type : pass.types) {
-            if (type.ctx instanceof BabbleParser.ClassExpressionContext cls) {
+            if (type.ctx instanceof AstExpr.ClassDef cls) {
                 for (TypeNode.Constructor ctor : type.constructors) {
                     if (!ctor.isPrimary && ctor.ctx != null) {
                         Set<Resolution.Variable> initCaps = resolution.captured.get(ctor.ctx);
@@ -144,8 +102,28 @@ final class Resolver {
         return resolution;
     }
 
-    private static String firstName(BabbleParser.TypeContext type) {
-        return ScopeAnalysis.simpleTypePath(ScopeAnalysis.simpleType(type)).get(0);
+    private static String declarationName(AstNode decl) {
+        return switch (decl) {
+            case AstExpr.Def def -> def.name();
+            case AstPattern.DefTupleElem.Bind tb -> tb.name();
+            case AstPattern.DefRecordElem.Bind rb -> rb.name();
+            case AstExpr.For forExpr -> forExpr.name();
+            case AstExpr.CatchClause cc -> cc.name();
+            case AstPattern.Binding bp -> bp.name();
+            case AstPattern.RestPattern rp -> rp.bindingName();
+            case AstExpr.ElseClause ec -> ec.bindingName();
+            default -> ScopeAnalysis.paramName(decl);
+        };
+    }
+
+    private static boolean isDefinitionDecl(AstNode decl) {
+        return decl instanceof AstExpr.Def
+                || decl instanceof AstPattern.DefTupleElem.Bind
+                || decl instanceof AstPattern.DefRecordElem.Bind;
+    }
+
+    private static String firstName(AstType type) {
+        return ScopeAnalysis.simpleType(type).path().getFirst();
     }
 
     // ---------------------------------------------------------------- representation
@@ -163,16 +141,12 @@ final class Resolver {
     }
 
     private void declareVariables(ScopeNode scope) {
-        ParserRuleContext method = method(scope).owner;
+        AstNode method = method(scope).owner;
         Map<String, Resolution.Variable> declaredHere = new LinkedHashMap<>();
-        for (Map.Entry<String, ParserRuleContext> name : scope.names.entrySet()) {
-            ParserRuleContext declNode = name.getValue();
+        for (Map.Entry<String, AstNode> name : scope.names.entrySet()) {
+            AstNode declNode = name.getValue();
             VariableKind kind =
-                    (declNode instanceof BabbleParser.DefExpressionContext
-                                    || declNode instanceof BabbleParser.DefTupleBindContext
-                                    || declNode instanceof BabbleParser.DefRecordBindContext)
-                            ? VariableKind.DEFINITION
-                            : VariableKind.PARAMETER;
+                    isDefinitionDecl(declNode) ? VariableKind.DEFINITION : VariableKind.PARAMETER;
             declaredHere.put(
                     name.getKey(), new Resolution.Variable(name.getKey(), kind, method, declNode));
         }
@@ -196,22 +170,18 @@ final class Resolver {
 
     // ---------------------------------------------------------------- binding
 
-    private void bindDimPathValue(ParserRuleContext occurrence, String name, ScopeNode from) {
+    private void bindDimPathValue(AstNode occurrence, String name, ScopeNode from) {
         for (ScopeNode s = from; s != null; s = s.parent) {
             Map<String, Resolution.Variable> declaredHere = variables.get(s);
             if (declaredHere != null) {
                 Resolution.Variable variable = declaredHere.get(name);
                 if (variable != null && !notBoundYet(occurrence, s, variable)) {
-                    ParserRuleContext decl = variable.declaration();
-                    if (!(decl instanceof BabbleParser.DefExpressionContext def)
-                            || !(ScopeAnalysis.unwrap(def.value)
-                                            instanceof BabbleParser.ClassExpressionContext
-                                    || ScopeAnalysis.unwrap(def.value)
-                                            instanceof BabbleParser.InterfaceExpressionContext
-                                    || ScopeAnalysis.unwrap(def.value)
-                                            instanceof BabbleParser.EnumExpressionContext
-                                    || ScopeAnalysis.unwrap(def.value)
-                                            instanceof BabbleParser.TypeAliasExpressionContext)) {
+                    AstNode decl = variable.declaration();
+                    if (!(decl instanceof AstExpr.Def def)
+                            || !(def.value() instanceof AstExpr.ClassDef
+                                    || def.value() instanceof AstExpr.InterfaceDef
+                                    || def.value() instanceof AstExpr.EnumDef
+                                    || def.value() instanceof AstExpr.TypeAlias)) {
                         use(variable, s, from);
                     }
                     return;
@@ -227,7 +197,7 @@ final class Resolver {
      * nowhere, is resolved at runtime, through the namespace chain: the same namespace a static
      * walk would find, since frame scopes in between declare nothing in any namespace.
      */
-    private void bind(ParserRuleContext occurrence, String name, ScopeNode from) {
+    private void bind(AstNode occurrence, String name, ScopeNode from) {
         for (ScopeNode s = from; s != null; s = s.parent) {
             Map<String, Resolution.Variable> declaredHere = variables.get(s);
             if (declaredHere != null) {
@@ -255,21 +225,18 @@ final class Resolver {
      * an outer scope declares, as in the interpreter. A function literal in the default runs later,
      * and sees them.
      */
-    private static boolean notBoundYet(
-            ParserRuleContext occurrence, ScopeNode scope, Resolution.Variable variable) {
+    private boolean notBoundYet(AstNode occurrence, ScopeNode scope, Resolution.Variable variable) {
         if (variable.kind() != VariableKind.PARAMETER) {
             return false;
         }
-        for (ParserRuleContext p = occurrence; p != null && p != scope.owner; p = p.getParent()) {
-            if (p instanceof BabbleParser.FunctionLiteralContext) {
+        for (AstNode p = occurrence; p != null && p != scope.owner; p = pass.analysis.parent(p)) {
+            if (p instanceof AstExpr.Fn) {
                 return false;
             }
-            if (ScopeAnalysis.isParamDecl(p) && p.getParent().getParent() == scope.owner) {
-                List<? extends ParserRuleContext> parameters =
-                        p instanceof BabbleParser.ClassParamContext
-                                ? ((BabbleParser.ClassParametersContext) p.getParent()).classParam()
-                                : ((BabbleParser.FnParametersContext) p.getParent()).fnParam();
-                return parameters.indexOf(p) <= parameters.indexOf(variable.declaration());
+            if (ScopeAnalysis.isParamDecl(p) && pass.analysis.parent(p) == scope.owner) {
+                List<? extends AstNode> parameters = ownerParams(scope.owner);
+                return indexOfIdentity(parameters, p)
+                        <= indexOfIdentity(parameters, variable.declaration());
             }
         }
         return false;
@@ -302,37 +269,32 @@ final class Resolver {
         }
     }
 
-    private static boolean canCaptureByValue(
-            Resolution.Variable variable, ScopeNode declScope, ParserRuleContext captureSite) {
+    private boolean canCaptureByValue(
+            Resolution.Variable variable, ScopeNode declScope, AstNode captureSite) {
         VariableKind kind = variable.kind();
         if (kind == VariableKind.THIS || kind == VariableKind.RECURSE) {
             return true;
         }
-        ParserRuleContext decl = variable.declaration();
+        AstNode decl = variable.declaration();
         if (decl == null || ScopeAnalysis.isVar(decl)) {
             return false;
         }
         if (kind == VariableKind.PARAMETER) {
-            if (decl instanceof BabbleParser.ForExpressionContext
-                    || decl instanceof BabbleParser.CatchClauseContext
-                    || decl instanceof BabbleParser.BindingPatternContext
-                    || decl instanceof BabbleParser.RestPatternContext
-                    || decl instanceof BabbleParser.ElseClauseContext) {
+            if (decl instanceof AstExpr.For
+                    || decl instanceof AstExpr.CatchClause
+                    || decl instanceof AstPattern.Binding
+                    || decl instanceof AstPattern.RestPattern
+                    || decl instanceof AstExpr.ElseClause) {
                 return true;
             }
             if (ScopeAnalysis.isParamDecl(decl)) {
-                for (ParserRuleContext p = captureSite;
+                for (AstNode p = captureSite;
                         p != null && p != declScope.owner;
-                        p = p.getParent()) {
+                        p = pass.analysis.parent(p)) {
                     if (ScopeAnalysis.isParamDecl(p)
-                            && p.getParent().getParent() == declScope.owner) {
-                        List<? extends ParserRuleContext> parameters =
-                                p instanceof BabbleParser.ClassParamContext
-                                        ? ((BabbleParser.ClassParametersContext) p.getParent())
-                                                .classParam()
-                                        : ((BabbleParser.FnParametersContext) p.getParent())
-                                                .fnParam();
-                        return parameters.indexOf(decl) < parameters.indexOf(p);
+                            && pass.analysis.parent(p) == declScope.owner) {
+                        List<? extends AstNode> parameters = ownerParams(declScope.owner);
+                        return indexOfIdentity(parameters, decl) < indexOfIdentity(parameters, p);
                     }
                 }
                 return true;
@@ -340,15 +302,14 @@ final class Resolver {
             return false;
         }
         if (kind == VariableKind.DEFINITION) {
-            if (decl instanceof BabbleParser.DefExpressionContext) {
+            if (decl instanceof AstExpr.Def) {
                 return strictlyPrecedesInScope(decl, captureSite, declScope);
             }
-            if (decl instanceof BabbleParser.DefTupleBindContext
-                    || decl instanceof BabbleParser.DefRecordBindContext) {
-                ParserRuleContext stmt = decl;
-                while (stmt != null
-                        && !(stmt instanceof BabbleParser.DefDestructureExpressionContext)) {
-                    stmt = stmt.getParent();
+            if (decl instanceof AstPattern.DefTupleElem.Bind
+                    || decl instanceof AstPattern.DefRecordElem.Bind) {
+                AstNode stmt = decl;
+                while (stmt != null && !(stmt instanceof AstExpr.DefDestructure)) {
+                    stmt = pass.analysis.parent(stmt);
                 }
                 return stmt != null && strictlyPrecedesInScope(stmt, captureSite, declScope);
             }
@@ -356,47 +317,53 @@ final class Resolver {
         return false;
     }
 
-    private static boolean strictlyPrecedesInScope(
-            ParserRuleContext decl, ParserRuleContext captureSite, ScopeNode declScope) {
-        List<? extends ParserRuleContext> stmts = scopeStatements(declScope.owner);
+    private boolean strictlyPrecedesInScope(
+            AstNode decl, AstNode captureSite, ScopeNode declScope) {
+        List<AstExpr> stmts = scopeStatements(declScope.owner);
         if (stmts.isEmpty()) {
             return false;
         }
-        int declIdx = -1;
-        for (int i = 0; i < stmts.size(); i++) {
-            if (stmts.get(i) == decl) {
-                declIdx = i;
-                break;
-            }
-        }
+        int declIdx = indexOfIdentity(stmts, decl);
         if (declIdx < 0) {
             return false;
         }
-        for (ParserRuleContext p = captureSite;
+        for (AstNode p = captureSite;
                 p != null && p != declScope.owner;
-                p = p.getParent()) {
-            for (int i = 0; i < stmts.size(); i++) {
-                if (stmts.get(i) == p) {
-                    return declIdx < i;
-                }
+                p = pass.analysis.parent(p)) {
+            int siteIdx = indexOfIdentity(stmts, p);
+            if (siteIdx >= 0) {
+                return declIdx < siteIdx;
             }
         }
         return false;
     }
 
-    private static List<? extends ParserRuleContext> scopeStatements(ParserRuleContext owner) {
-        if (owner instanceof BabbleParser.BlockContext b) {
-            return b.expression();
+    private static List<AstExpr> scopeStatements(AstNode owner) {
+        return switch (owner) {
+            case AstExpr.Block b -> b.expressions();
+            case AstExpr.Fn fn -> fn.body() != null ? fn.body().expressions() : List.of();
+            case AstExpr.ClassDef cls -> cls.body() != null ? cls.body().expressions() : List.of();
+            case AstExpr.Init init -> init.body() != null ? init.body().expressions() : List.of();
+            case AstExpr.EnumDef en -> en.body() != null ? en.body().expressions() : List.of();
+            default -> List.of();
+        };
+    }
+
+    private static List<? extends AstNode> ownerParams(AstNode owner) {
+        return switch (owner) {
+            case AstExpr.ClassDef cls -> cls.params();
+            case AstExpr.Fn fn -> fn.params();
+            case AstExpr.Init init -> init.params();
+            default -> List.of();
+        };
+    }
+
+    private static int indexOfIdentity(List<? extends AstNode> list, AstNode target) {
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i) == target) {
+                return i;
+            }
         }
-        if (owner instanceof BabbleParser.FunctionLiteralContext fn && fn.block() != null) {
-            return fn.block().expression();
-        }
-        if (owner instanceof BabbleParser.ClassExpressionContext cls && cls.classBlock != null) {
-            return cls.classBlock.expression();
-        }
-        if (owner instanceof BabbleParser.EnumExpressionContext en && en.enumBlock != null) {
-            return en.enumBlock.expression();
-        }
-        return List.of();
+        return -1;
     }
 }

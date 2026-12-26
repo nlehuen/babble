@@ -5,9 +5,11 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstType;
 
 /**
  * Type checking for {@code throw} and {@code try}/{@code catch}/{@code finally} expressions ({@code
@@ -21,22 +23,23 @@ final class ExceptionTyper {
         this.checker = checker;
     }
 
-    Type typeThrow(BabbleParser.ThrowExpressionContext ctx, Type expected, TypeChecker.Role role) {
-        Type valueType = checker.synth(ctx.expression());
+    Type typeThrow(AstExpr.Throw ctx, Type expected, TypeChecker.Role role) {
+        Type valueType = checker.synth(ctx.value());
         if (valueType != Type.ERROR
                 && valueType != Type.NOTHING
                 && !isThrowableType(valueType)
-                && !isUntypedCatchVar(ctx.expression())) {
-            checker.warn("Type error: cannot throw " + valueType, ctx.expression());
+                && !isUntypedCatchVar(ctx.value())) {
+            checker.warn("Type error: cannot throw " + valueType, ctx.value());
         }
         return Type.NOTHING;
     }
 
-    Type typeTry(BabbleParser.TryExpressionContext ctx, Type expected, TypeChecker.Role role) {
+    Type typeTry(AstExpr.Try ctx, Type expected, TypeChecker.Role role) {
         TypeEnv beforeTry = checker.walk.env;
-        Type tryType = checker.type(ctx.tryBlock, expected, role);
+        Type tryType = checker.type(ctx.tryBlock(), expected, role);
         TypeEnv afterTry = checker.walk.env;
-        TypeEnv catchEntryEnv = beforeTry.evictAll(checker.narrowing.assignedLocals(ctx.tryBlock));
+        TypeEnv catchEntryEnv =
+                beforeTry.evictAll(checker.narrowing.assignedLocals(ctx.tryBlock()));
 
         boolean caughtAllThrowable = false;
         String caughtAllThrowableDisplay = null;
@@ -44,15 +47,14 @@ final class ExceptionTyper {
         List<Type> priorCaughtMembers = new ArrayList<>();
 
         List<Type> branchTypes = new ArrayList<>();
-        List<ParserRuleContext> branchNodes = new ArrayList<>();
+        List<AstNode> branchNodes = new ArrayList<>();
         List<TypeEnv> branchEnvs = new ArrayList<>();
         branchTypes.add(tryType);
-        branchNodes.add(ctx.tryBlock);
+        branchNodes.add(ctx.tryBlock());
         branchEnvs.add(afterTry);
-        Set<ParserRuleContext> allCatchAssigned =
-                Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<AstNode> allCatchAssigned = Collections.newSetFromMap(new IdentityHashMap<>());
 
-        for (BabbleParser.CatchClauseContext clause : ctx.catchClause()) {
+        for (AstExpr.CatchClause clause : ctx.catches()) {
             Type boundType;
             if (clause.type() == null) {
                 if (caughtAllThrowable) {
@@ -124,17 +126,17 @@ final class ExceptionTyper {
             }
             checker.walk.declarationTypes.put(clause, boundType);
             checker.walk.env = catchEntryEnv;
-            Type catchType = checker.type(clause.catchBlock, expected, role);
+            Type catchType = checker.type(clause.body(), expected, role);
             branchTypes.add(catchType);
-            branchNodes.add(clause.catchBlock);
+            branchNodes.add(clause.body());
             branchEnvs.add(checker.walk.env);
-            allCatchAssigned.addAll(checker.narrowing.assignedLocals(clause.catchBlock));
+            allCatchAssigned.addAll(checker.narrowing.assignedLocals(clause.body()));
         }
 
         Type finallyType = null;
-        if (ctx.finallyBlock != null) {
+        if (ctx.finallyBlock() != null) {
             checker.walk.env = catchEntryEnv.evictAll(allCatchAssigned);
-            finallyType = checker.stmt(ctx.finallyBlock);
+            finallyType = checker.stmt(ctx.finallyBlock());
         }
 
         TypeEnv joinedEnv = null;
@@ -150,8 +152,8 @@ final class ExceptionTyper {
         if (joinedEnv == null) {
             joinedEnv = beforeTry;
         }
-        if (ctx.finallyBlock != null) {
-            joinedEnv = joinedEnv.evictAll(checker.narrowing.assignedLocals(ctx.finallyBlock));
+        if (ctx.finallyBlock() != null) {
+            joinedEnv = joinedEnv.evictAll(checker.narrowing.assignedLocals(ctx.finallyBlock()));
         }
         checker.walk.env = joinedEnv;
 
@@ -217,17 +219,15 @@ final class ExceptionTyper {
     // ---------------------------------------------------------------- throw / catch type
     // validation (BIP028)
 
-    private boolean isUntypedCatchVar(ParserRuleContext expr) {
-        expr = ScopeAnalysis.unwrap(expr);
-        while (expr instanceof BabbleParser.BlockExpressionContext b
-                && b.block().expression().size() == 1) {
-            expr = ScopeAnalysis.unwrap(b.block().expression(0));
+    private boolean isUntypedCatchVar(AstExpr expr) {
+        AstExpr cur = expr;
+        while (cur instanceof AstExpr.Block b && b.expressions().size() == 1) {
+            cur = b.expressions().getFirst();
         }
-        if (expr instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
+        if (cur instanceof AstExpr.Ident sel) {
             Object resolved =
-                    TypeChecker.resolveName(
-                            sel, sel.ident().getText(), checker.occurrenceScope(sel));
-            return resolved instanceof BabbleParser.CatchClauseContext cc && cc.type() == null;
+                    TypeChecker.resolveName(sel, sel.name(), checker.occurrenceScope(sel));
+            return resolved instanceof AstExpr.CatchClause cc && cc.type() == null;
         }
         return false;
     }
@@ -271,7 +271,7 @@ final class ExceptionTyper {
         return false;
     }
 
-    private Type resolveCatchTarget(BabbleParser.CatchClauseContext clause) {
+    private Type resolveCatchTarget(AstExpr.CatchClause clause) {
         ScopeNode scope = checker.scopeOf(clause);
         if (!validateCatchTypeAst(clause.type(), scope)) {
             return Type.ERROR;
@@ -333,51 +333,59 @@ final class ExceptionTyper {
         return target;
     }
 
-    private boolean validateCatchTypeAst(BabbleParser.TypeContext typeCtx, ScopeNode scope) {
-        if (typeCtx.capPrefix() != null || !typeCtx.unionType().capPrefix().isEmpty()) {
-            checker.warn("Cannot catch capability-qualified type: " + typeCtx.getText(), typeCtx);
-            return false;
-        }
-        for (BabbleParser.IntersectionTypeContext inter : typeCtx.unionType().intersectionType()) {
-            if (!inter.capPrefix().isEmpty()) {
-                checker.warn(
-                        "Cannot catch capability-qualified type: " + typeCtx.getText(), typeCtx);
-                return false;
-            }
-            for (BabbleParser.NullableTypeContext nt : inter.nullableType()) {
-                if (!validateCatchNullableAst(nt, scope)) {
-                    return false;
-                }
-            }
-        }
-        return true;
+    private boolean validateCatchTypeAst(AstType typeCtx, ScopeNode scope) {
+        return validateCatchTypeAst(typeCtx, typeCtx, scope);
     }
 
-    private boolean validateCatchNullableAst(BabbleParser.NullableTypeContext nt, ScopeNode scope) {
-        if (nt instanceof BabbleParser.ParenTypeContext pt) {
-            return validateCatchTypeAst(pt.type(), scope);
-        }
-        if (nt instanceof BabbleParser.NonParenTypeContext npt
-                && npt.nonParenNullableType()
-                        instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
-            BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
-            String typeName = ScopeAnalysis.simpleTypeNameText(simple);
-            if ("void".equals(typeName)) {
-                checker.warn("Cannot catch non-exception type: void", simple);
-                return false;
+    private boolean validateCatchTypeAst(AstType rootCtx, AstType node, ScopeNode scope) {
+        return switch (node) {
+            case AstType.Qualified ignored -> {
+                checker.warn(
+                        "Cannot catch capability-qualified type: " + AstText.compact(rootCtx),
+                        rootCtx);
+                yield false;
             }
-            if (simple.OF() != null
-                    && !"array".equals(typeName)
-                    && !checker.annotator.resolvesToArrayAlias(simple, scope)) {
-                checker.warn("Cannot catch erased type arguments: use " + typeName, simple);
-                return false;
+            case AstType.Union u -> {
+                for (AstType m : u.members()) {
+                    if (!validateCatchTypeAst(rootCtx, m, scope)) {
+                        yield false;
+                    }
+                }
+                yield true;
             }
-            if (checker.annotator.resolvesToCapabilityAlias(simple, scope)) {
-                checker.warn("Cannot catch capability-qualified type: " + simple.getText(), simple);
-                return false;
+            case AstType.Intersection inter -> {
+                for (AstType m : inter.members()) {
+                    if (!validateCatchTypeAst(rootCtx, m, scope)) {
+                        yield false;
+                    }
+                }
+                yield true;
             }
-        }
-        return true;
+            case AstType.Paren pt -> validateCatchTypeAst(pt.inner(), pt.inner(), scope);
+            case AstType.Simple simple -> {
+                String typeName = simple.name();
+                if ("void".equals(typeName)) {
+                    checker.warn("Cannot catch non-exception type: void", simple);
+                    yield false;
+                }
+                if (simple.typeArgs() != null
+                        && !"array".equals(typeName)
+                        && !checker.annotator.resolvesToArrayAlias(simple, scope)) {
+                    checker.warn("Cannot catch erased type arguments: use " + typeName, simple);
+                    yield false;
+                }
+                if (checker.annotator.resolvesToCapabilityAlias(simple, scope)) {
+                    checker.warn(
+                            "Cannot catch capability-qualified type: " + AstText.compact(simple),
+                            simple);
+                    yield false;
+                }
+                yield true;
+            }
+            case AstType.Function ignored -> true;
+            case AstType.Overload ignored -> true;
+            case AstType.Null ignored -> true;
+        };
     }
 
     private static boolean isValidCatchIntersection(Type.Intersection inter) {

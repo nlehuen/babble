@@ -3,21 +3,21 @@ package org.babblelang.analysis;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstType;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * Class, interface, {@code super}, and type-hierarchy metadata sub-view of {@link ScopeAnalysis}
- * (BIP027-D3).
+ * ({@code BIP027-D3}, {@code BIP015-D6}).
  */
 public final class HierarchyMetadata {
     private final ScopeAnalysis owner;
-    private final Map<ParserRuleContext, ClassShape> shapes = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, BabbleParser.TypeContext> superTargets =
-            new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.SuperTargetInfo> superTargetInfos =
+    private final Map<AstNode, ClassShape> shapes = new IdentityHashMap<>();
+    private final Map<AstExpr.Super, AstType> superTargets = new IdentityHashMap<>();
+    private final Map<AstExpr.Super, LoweringTargets.SuperTargetInfo> superTargetInfos =
             new IdentityHashMap<>();
     private final Map<String, LoweringTargets.TypeHierarchyInfo> typeHierarchies =
             new LinkedHashMap<>();
@@ -26,37 +26,29 @@ public final class HierarchyMetadata {
         this.owner = owner;
     }
 
-    void setShape(ParserRuleContext type, ClassShape shape) {
+    void setShape(AstNode type, ClassShape shape) {
         shapes.put(type, shape);
     }
 
-    /** The shape of a class, object or interface expression. */
-    public ClassShape shape(ParserRuleContext type) {
+    /** The shape of a class, record, enum, or interface expression. */
+    public ClassShape shape(AstNode type) {
         return shapes.get(type);
     }
 
-    void setSuperTarget(
-            BabbleParser.SuperExpressionContext superExpression, BabbleParser.TypeContext type) {
+    void setSuperTarget(AstExpr.Super superExpression, AstType type) {
         superTargets.put(superExpression, type);
     }
 
-    /**
-     * The interface a {@code super} call goes to: its qualifier, or for an unqualified call, the
-     * entry of the implements or extends list that provides the default.
-     */
-    public BabbleParser.TypeContext superTarget(
-            BabbleParser.SuperExpressionContext superExpression) {
+    /** The interface a {@code super} call goes to. */
+    public AstType superTarget(AstExpr.Super superExpression) {
         return superTargets.get(superExpression);
     }
 
-    void setSuperTargetInfo(
-            BabbleParser.SuperExpressionContext superExpression,
-            LoweringTargets.SuperTargetInfo info) {
+    void setSuperTargetInfo(AstExpr.Super superExpression, LoweringTargets.SuperTargetInfo info) {
         superTargetInfos.put(superExpression, info);
     }
 
-    public LoweringTargets.SuperTargetInfo superTargetInfo(
-            BabbleParser.SuperExpressionContext superExpression) {
+    public LoweringTargets.SuperTargetInfo superTargetInfo(AstExpr.Super superExpression) {
         return superTargetInfos.get(superExpression);
     }
 

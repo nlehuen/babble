@@ -30,10 +30,12 @@ import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
 import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
-import org.babblelang.engine.BabbleScriptEngine;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.parser.AstParser;
+import org.babblelang.parser.ParseException;
 
 /**
  * Loader and immutable query registry for Babble's curated axioms ({@code org.babblelang.axioms},
@@ -832,10 +834,10 @@ public final class BuiltinAxioms {
             String sourceName,
             boolean curated,
             Map<String, Type> babbleBuiltinsOut) {
-        BabbleParser.FileContext file;
+        AstFile file;
         try {
-            file = BabbleScriptEngine.parseSource(source, sourceName);
-        } catch (javax.script.ScriptException e) {
+            file = AstParser.parse(source);
+        } catch (ParseException e) {
             throw new IllegalStateException(
                     "Failed to parse axiom file " + sourceName + ": " + e.getMessage(), e);
         }
@@ -843,11 +845,11 @@ public final class BuiltinAxioms {
         List<String> errors = new ArrayList<>();
         AxiomParser.ErrorSink sink =
                 (msg, at) -> {
-                    int line = at != null && at.getStart() != null ? at.getStart().getLine() : 0;
+                    int line = at != null ? at.line() : 0;
                     errors.add(sourceName + ":" + line + ": " + msg);
                 };
-        for (BabbleParser.ExpressionContext expr : file.expression()) {
-            if (!(expr instanceof BabbleParser.AxiomExpressionContext ax)) {
+        for (AstExpr expr : file.expressions()) {
+            if (!(expr instanceof AstExpr.Axiom ax)) {
                 sink.report("Expected axiom declaration", expr);
                 continue;
             }

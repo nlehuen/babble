@@ -13,9 +13,10 @@ import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeMap;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
 
 /**
  * The hybrid Tarjan SCC and monotone {@code SlotCell} driver ({@code BIP010} §4.5). Every
@@ -29,10 +30,10 @@ final class SlotInference {
     static final int MEMBERS = 1;
     static final int PARAMS = 2;
 
-    record SiteKey(int tokenIndex, int line) implements Comparable<SiteKey> {
+    record SiteKey(int startOffset, int line) implements Comparable<SiteKey> {
         @Override
         public int compareTo(SiteKey other) {
-            int cmp = Integer.compare(this.tokenIndex, other.tokenIndex);
+            int cmp = Integer.compare(this.startOffset, other.startOffset);
             return cmp != 0 ? cmp : Integer.compare(this.line, other.line);
         }
     }
@@ -99,15 +100,14 @@ final class SlotInference {
     }
 
     private final TypeChecker checker;
-    private final List<Map<ParserRuleContext, SlotCell>> cells =
+    private final List<Map<AstNode, SlotCell>> cells =
             List.of(new IdentityHashMap<>(), new IdentityHashMap<>(), new IdentityHashMap<>());
-    private final Map<BabbleParser.FunctionLiteralContext, SlotCell> resultCells =
-            new IdentityHashMap<>();
-    final Set<ParserRuleContext> escapingTargets =
+    private final Map<AstExpr.Fn, SlotCell> resultCells = new IdentityHashMap<>();
+    final Set<AstNode> escapingTargets =
             java.util.Collections.newSetFromMap(new IdentityHashMap<>());
     private final Deque<Integer> activeUnitStack = new ArrayDeque<>();
     private boolean inferenceMode;
-    private Map<ParserRuleContext, Integer> topUnitIndex = new IdentityHashMap<>();
+    private Map<AstNode, Integer> topUnitIndex = new IdentityHashMap<>();
     private int[] sccRank;
     private PriorityQueue<Integer> worklist;
     private boolean[] inQueue;
@@ -118,21 +118,21 @@ final class SlotInference {
     }
 
     /** The converged inferred type of a slot, or null if unresolved / escaping parameter. */
-    Type inferredType(int kind, ParserRuleContext decl) {
+    Type inferredType(int kind, AstNode decl) {
         SlotCell cell = cells.get(kind).get(decl);
         if (cell == null || cell.value == null || cell.value == Type.NULL) {
             return null;
         }
         if (kind == PARAMS
                 && ScopeAnalysis.isParamDecl(decl)
-                && escapingTargets.contains(TypeChecker.ownerOfParam(decl))) {
+                && escapingTargets.contains(checker.parent(decl))) {
             return null;
         }
         return cell.value;
     }
 
     /** Widening provenance of a slot, or null if not widened. */
-    TypeChecker.Widening widening(int kind, ParserRuleContext decl) {
+    TypeChecker.Widening widening(int kind, AstNode decl) {
         SlotCell cell = cells.get(kind).get(decl);
         if (cell == null || cell.value == null || cell.value == Type.NULL || cell.widenedLine < 0) {
             return null;
@@ -141,9 +141,9 @@ final class SlotInference {
     }
 
     /** Snapshot map of all converged non-null slot types for {@code kind}. */
-    Map<ParserRuleContext, Type> inferredSnapshot(int kind) {
-        Map<ParserRuleContext, Type> out = new IdentityHashMap<>();
-        for (Map.Entry<ParserRuleContext, SlotCell> e : cells.get(kind).entrySet()) {
+    Map<AstNode, Type> inferredSnapshot(int kind) {
+        Map<AstNode, Type> out = new IdentityHashMap<>();
+        for (Map.Entry<AstNode, SlotCell> e : cells.get(kind).entrySet()) {
             Type t = inferredType(kind, e.getKey());
             if (t != null) {
                 out.put(e.getKey(), t);
@@ -158,8 +158,8 @@ final class SlotInference {
     }
 
     /** The converged results of the self-recursive functions, by literal. */
-    Map<BabbleParser.FunctionLiteralContext, Type> results() {
-        Map<BabbleParser.FunctionLiteralContext, Type> out = new java.util.IdentityHashMap<>();
+    Map<AstExpr.Fn, Type> results() {
+        Map<AstExpr.Fn, Type> out = new IdentityHashMap<>();
         resultCells.forEach((literal, cell) -> out.put(literal, cell.value));
         return out;
     }
@@ -168,10 +168,10 @@ final class SlotInference {
      * The self-recursive functions whose result grew by containing itself between two rounds: an
      * infinite type (Babble has no recursive types), so they have none, in every later walk.
      */
-    private final java.util.Set<BabbleParser.FunctionLiteralContext> divergent =
-            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final Set<AstExpr.Fn> divergent =
+            java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
-    boolean diverges(BabbleParser.FunctionLiteralContext literal) {
+    boolean diverges(AstExpr.Fn literal) {
         return divergent.contains(literal);
     }
 
@@ -179,7 +179,7 @@ final class SlotInference {
      * Records that a self-recursive function has no result: its cell is dropped (so no later walk
      * starts from a stale provisional result) and its readers re-evaluate.
      */
-    void markDivergent(BabbleParser.FunctionLiteralContext literal) {
+    void markDivergent(AstExpr.Fn literal) {
         divergent.add(literal);
         SlotCell cell = resultCells.remove(literal);
         if (cell != null && inferenceMode) {
@@ -205,13 +205,13 @@ final class SlotInference {
     }
 
     /** The converged result of a self-recursive function, or null. */
-    Type result(BabbleParser.FunctionLiteralContext literal) {
+    Type result(AstExpr.Fn literal) {
         SlotCell cell = resultCells.get(literal);
         return cell != null ? cell.value : null;
     }
 
     /** The unit being evaluated reads a function's result; its current value, or null. */
-    Type readResult(BabbleParser.FunctionLiteralContext literal) {
+    Type readResult(AstExpr.Fn literal) {
         SlotCell cell = resultCells.get(literal);
         if (cell != null && inferenceMode) {
             cell.addReader(activeUnitStack.peek());
@@ -220,7 +220,7 @@ final class SlotInference {
     }
 
     /** Records the result an evaluation of a self-recursive function found. */
-    void recordResult(BabbleParser.FunctionLiteralContext literal, Type candidate) {
+    void recordResult(AstExpr.Fn literal, Type candidate) {
         if (inferenceMode) {
             SlotCell existing = resultCells.get(literal);
             if (existing != null && existing.value != null && grows(existing.value, candidate)) {
@@ -229,7 +229,7 @@ final class SlotInference {
             }
             SlotCell cell = resultCells.computeIfAbsent(literal, k -> new SlotCell());
             cell.addReader(activeUnitStack.peek());
-            if (cell.record(new SiteKey(literal.getStart().getTokenIndex(), -1), candidate)) {
+            if (cell.record(new SiteKey(siteOffset(literal), -1), candidate)) {
                 wakeReaders(cell);
             }
         }
@@ -239,8 +239,8 @@ final class SlotInference {
      * Ranks the top-level units in reverse topological order of their references (Tarjan), the
      * order the worklist evaluates them in.
      */
-    void rank(BabbleParser.FileContext file) {
-        List<BabbleParser.ExpressionContext> units = file.expression();
+    void rank(AstFile file) {
+        List<AstExpr> units = file.expressions();
         int n = units.size();
         topUnitIndex = new IdentityHashMap<>(n * 2);
         for (int i = 0; i < n; i++) {
@@ -250,9 +250,8 @@ final class SlotInference {
         for (int i = 0; i < n; i++) {
             deps.add(new LinkedHashSet<>());
         }
-        for (Map.Entry<ParserRuleContext, ScopeNode> entry :
-                checker.facts.occurrenceScopes.entrySet()) {
-            ParserRuleContext occ = entry.getKey();
+        for (Map.Entry<AstNode, ScopeNode> entry : checker.facts.occurrenceScopes.entrySet()) {
+            AstNode occ = entry.getKey();
             if (!checker.inFile(occ)) {
                 continue;
             }
@@ -261,15 +260,15 @@ final class SlotInference {
                 continue;
             }
             String refName = null;
-            if (occ instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
-                refName = sel.ident().getText();
-            } else if (occ instanceof BabbleParser.AssignExpressionContext assign
+            if (occ instanceof AstExpr.Ident sel) {
+                refName = sel.name();
+            } else if (occ instanceof AstExpr.Assign assign
                     && ScopeAnalysis.assignReceiver(assign) == null) {
                 refName = ScopeAnalysis.assignName(assign);
             }
             if (refName != null
                     && TypeChecker.resolveName(null, refName, entry.getValue())
-                            instanceof ParserRuleContext decl) {
+                            instanceof AstNode decl) {
                 Integer vIdx = topUnitOf(decl);
                 if (vIdx != null && !vIdx.equals(uIdx)) {
                     deps.get(uIdx).add(vIdx);
@@ -322,8 +321,8 @@ final class SlotInference {
         }
     }
 
-    private Integer topUnitOf(ParserRuleContext ctx) {
-        for (ParserRuleContext p = ctx; p != null; p = p.getParent()) {
+    private Integer topUnitOf(AstNode ctx) {
+        for (AstNode p = ctx; p != null; p = checker.parent(p)) {
             Integer idx = topUnitIndex.get(p);
             if (idx != null) {
                 return idx;
@@ -336,8 +335,8 @@ final class SlotInference {
      * Evaluates every unit, then the units whose slots changed, until no slot changes (each at most
      * 64 times).
      */
-    void converge(BabbleParser.FileContext file) {
-        List<BabbleParser.ExpressionContext> units = file.expression();
+    void converge(AstFile file) {
+        List<AstExpr> units = file.expressions();
         int n = units.size();
         if (n == 0) {
             return;
@@ -360,7 +359,7 @@ final class SlotInference {
                 if (evalCount[uIdx]++ >= 64) {
                     continue;
                 }
-                BabbleParser.ExpressionContext unit = units.get(uIdx);
+                AstExpr unit = units.get(uIdx);
                 checker.callableTyper.clearSubtreeTypes(unit);
                 activeUnitStack.push(uIdx);
                 try {
@@ -369,7 +368,7 @@ final class SlotInference {
                     activeUnitStack.pop();
                 }
                 if (!checker.walk.nextEscapingTargets.isEmpty()) {
-                    for (ParserRuleContext target : checker.walk.nextEscapingTargets) {
+                    for (AstNode target : checker.walk.nextEscapingTargets) {
                         if (escapingTargets.add(target)) {
                             wakeParamReadersForOwner(target);
                         }
@@ -394,17 +393,17 @@ final class SlotInference {
         }
     }
 
-    private void wakeParamReadersForOwner(ParserRuleContext owner) {
-        for (Map.Entry<ParserRuleContext, SlotCell> entry : cells.get(PARAMS).entrySet()) {
+    private void wakeParamReadersForOwner(AstNode owner) {
+        for (Map.Entry<AstNode, SlotCell> entry : cells.get(PARAMS).entrySet()) {
             if (ScopeAnalysis.isParamDecl(entry.getKey())
-                    && TypeChecker.ownerOfParam(entry.getKey()) == owner) {
+                    && checker.parent(entry.getKey()) == owner) {
                 wakeReaders(entry.getValue());
             }
         }
     }
 
     /** The unit being evaluated reads the slot of {@code decl}. */
-    void read(int slots, ParserRuleContext decl) {
+    void read(int slots, AstNode decl) {
         if (inferenceMode && !activeUnitStack.isEmpty()) {
             cells.get(slots)
                     .computeIfAbsent(decl, k -> new SlotCell())
@@ -418,8 +417,8 @@ final class SlotInference {
      * slot changes); in the final walk, it is checked against the contributions that precede it in
      * the source, which must join with it.
      */
-    void contribute(int slots, ParserRuleContext decl, Type valueType, ParserRuleContext at) {
-        Map<ParserRuleContext, SlotCell> cells = this.cells.get(slots);
+    void contribute(int slots, AstNode decl, Type valueType, AstNode at) {
+        Map<AstNode, SlotCell> cells = this.cells.get(slots);
         boolean isParam = slots == PARAMS;
         if (TypeChecker.isUnresolved(valueType)) {
             checker.walk.failedDefs.add(decl);
@@ -427,28 +426,22 @@ final class SlotInference {
         }
         int widenLine = -1;
         if (isParam) {
-            ParserRuleContext site =
-                    ScopeAnalysis.parent(at) instanceof BabbleParser.CallParameterContext cp
-                                    && cp.getParent()
-                                            instanceof BabbleParser.CallParametersContext cps
-                                    && cps.getParent() instanceof BabbleParser.CallContext call
+            AstNode site =
+                    checker.parent(at) instanceof AstExpr.CallArg cp
+                                    && checker.parent(cp) instanceof AstExpr.Call call
                             ? call
                             : at;
-            widenLine = site.getStart().getLine();
+            widenLine = site.line();
         } else {
-            ParserRuleContext site =
-                    at instanceof BabbleParser.AssignExpressionContext
+            AstNode site =
+                    at instanceof AstExpr.Assign
                             ? at
-                            : ScopeAnalysis.parent(at)
-                                            instanceof BabbleParser.AssignExpressionContext assign
-                                    ? assign
-                                    : null;
+                            : checker.parent(at) instanceof AstExpr.Assign assign ? assign : null;
             if (site != null) {
-                widenLine = site.getStart().getLine();
+                widenLine = site.line();
             }
         }
-        SiteKey key =
-                new SiteKey(at.getStart() != null ? at.getStart().getTokenIndex() : 0, widenLine);
+        SiteKey key = new SiteKey(siteOffset(at), widenLine);
         if (!inferenceMode) {
             SlotCell cell = cells.get(decl);
             Type before = cell != null ? cell.foldBefore(key) : null;
@@ -462,5 +455,9 @@ final class SlotInference {
         if (changed) {
             wakeReaders(cell);
         }
+    }
+
+    private static int siteOffset(AstNode node) {
+        return node != null && node.span().hasOffsets() ? node.span().startIndex() : 0;
     }
 }

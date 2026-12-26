@@ -7,18 +7,19 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.Token;
-import org.antlr.v4.runtime.tree.ParseTree;
-import org.antlr.v4.runtime.tree.TerminalNode;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.ModuleDescriptor;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstType;
+import org.babblelang.ast.AstWalk;
+import org.babblelang.common.SourceSpan;
 
 /**
- * Root analysis record for a file: declared scope names, exports, diagnostics, session/module
- * links, and four focused sub-views ({@link #lowering()}, {@link #calls()}, {@link #hierarchy()},
- * and {@link #effects()}) (BIP027-D3).
+ * Root analysis record for a file: declared scope names, exports, diagnostics, parent index,
+ * session/module links, and four focused sub-views ({@link #lowering()}, {@link #calls()}, {@link
+ * #hierarchy()}, and {@link #effects()}) ({@code BIP027-D3}, {@code BIP015-D4}, {@code BIP015-D6}).
  */
 public final class ScopeAnalysis {
     private static final String[] NONE = new String[0];
@@ -27,8 +28,9 @@ public final class ScopeAnalysis {
     /** A warning or diagnostic, at a line, and at a column (from 1) when it has one, else -1. */
     public record Warning(String message, int line, int column) {}
 
-    private final Map<ParserRuleContext, String[]> declared = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, boolean[]> declaredFinals = new IdentityHashMap<>();
+    private final Map<AstNode, String[]> declared = new IdentityHashMap<>();
+    private final Map<AstNode, boolean[]> declaredFinals = new IdentityHashMap<>();
+    private Map<AstNode, AstNode> parents = Map.of();
     private final Set<String> exports = new LinkedHashSet<>();
     private final List<Warning> warnings = new ArrayList<>();
     private final List<Warning> typeDiagnostics = new ArrayList<>();
@@ -49,6 +51,26 @@ public final class ScopeAnalysis {
     private final CallMetadata calls = new CallMetadata();
     private final HierarchyMetadata hierarchy = new HierarchyMetadata(this);
     private final EffectMetadata effects = new EffectMetadata();
+
+    void initParents(AstFile file) {
+        this.parents = file != null ? AstWalk.indexParents(file) : Map.of();
+    }
+
+    Map<AstNode, AstNode> parentsMap() {
+        return parents;
+    }
+
+    /** Immediate semantic parent of {@code node}, checking both the current file and session. */
+    public AstNode parent(AstNode node) {
+        if (node == null) {
+            return null;
+        }
+        AstNode p = parents.get(node);
+        if (p != null) {
+            return p;
+        }
+        return session != null ? session.parents.get(node) : null;
+    }
 
     void setTypedTree(org.babblelang.analysis.typed.TypedProgramTree typedTree) {
         this.typedTree = typedTree;
@@ -132,36 +154,31 @@ public final class ScopeAnalysis {
         return exports.toArray(NONE);
     }
 
-    void setDeclared(ParserRuleContext owner, String[] names, boolean[] finals) {
+    void setDeclared(AstNode owner, String[] names, boolean[] finals) {
         declared.put(owner, names);
         declaredFinals.put(owner, finals);
     }
 
     /**
      * The names defined in the scope that {@code owner} opens, which is the file, a function
-     * literal or a block. Parameters are not included. Empty for a construct that opens no scope of
-     * its own, and for class and interface bodies, whose defs are members rather than names.
+     * literal or a block. Parameters are not included.
      */
-    public String[] declared(ParserRuleContext owner) {
+    public String[] declared(AstNode owner) {
         String[] names = declared.get(owner);
         return names != null ? names : NONE;
     }
 
     /**
-     * Parallel finality flags for {@link #declared(ParserRuleContext)} ({@code true} for {@code
-     * def}, {@code false} for {@code var}).
+     * Parallel finality flags for {@link #declared(AstNode)} ({@code true} for {@code def}, {@code
+     * false} for {@code var}).
      */
-    public boolean[] declaredFinals(ParserRuleContext owner) {
+    public boolean[] declaredFinals(AstNode owner) {
         boolean[] finals = declaredFinals.get(owner);
         return finals != null ? finals : NO_FINALS;
     }
 
-    /**
-     * Whether a block needs a namespace of its own: it is a scope, rather than the body of a
-     * function, class or object, and it defines names. A block that defines nothing behaves the
-     * same without one.
-     */
-    public boolean opensScope(BabbleParser.BlockContext block) {
+    /** Whether a block needs a namespace of its own (it defines names). */
+    public boolean opensScope(AstExpr.Block block) {
         String[] names = declared.get(block);
         return names != null && names.length > 0;
     }
@@ -218,12 +235,12 @@ public final class ScopeAnalysis {
         }
     }
 
-    /** Structured warnings carrying full {@link org.babblelang.common.SourceSpan}s and codes. */
+    /** Structured warnings carrying full {@link SourceSpan}s and codes. */
     public List<org.babblelang.diagnostics.Diagnostic> structuredWarnings() {
         return structuredWarnings;
     }
 
-    /** Structured errors carrying full {@link org.babblelang.common.SourceSpan}s and codes. */
+    /** Structured errors carrying full {@link SourceSpan}s and codes. */
     public List<org.babblelang.diagnostics.Diagnostic> structuredErrors() {
         return structuredErrors;
     }
@@ -238,7 +255,7 @@ public final class ScopeAnalysis {
         org.babblelang.diagnostics.Diagnostic normalized =
                 sourceName != null ? diagnostic.withDefaultSourceName(sourceName) : diagnostic;
         structuredErrors.add(normalized);
-        org.babblelang.common.SourceSpan sp = normalized.primarySpan();
+        SourceSpan sp = normalized.primarySpan();
         typeDiagnostics.add(
                 new Warning(
                         normalized.message(),
@@ -250,96 +267,35 @@ public final class ScopeAnalysis {
         resultType = type;
     }
 
-    /**
-     * The static type of the file's last statement, as type diagnostics show it, or null for an
-     * empty file: what {@code :type} shows in the interactive mode (BIP004 §9).
-     */
+    /** The static type of the file's last statement, or null for an empty file (BIP004 §9). */
     public String resultType() {
         return resultType;
     }
 
-    /**
-     * Unwraps transparent {@link BabbleParser.ValueExpressionContext} and {@link
-     * BabbleParser.PlainNonOrExprContext} wrappers introduced by the {@code assignOrExpr} / {@code
-     * nonOrExpr} grammar split ({@code BIP051-D21}).
-     */
-    public static ParserRuleContext unwrap(ParserRuleContext ctx) {
-        ParserRuleContext cur = ctx;
-        while (true) {
-            if (cur instanceof BabbleParser.ValueExpressionContext v) {
-                cur = v.assignOrExpr();
-            } else if (cur instanceof BabbleParser.PlainNonOrExprContext p) {
-                cur = p.nonOrExpr();
-            } else {
-                return cur;
-            }
-        }
-    }
+    // --- AST shape & predicate helpers ---
 
-    /**
-     * Semantic parent, skipping transparent {@link BabbleParser.ValueExpressionContext} and {@link
-     * BabbleParser.PlainNonOrExprContext} wrappers.
-     */
-    public static ParserRuleContext parent(ParserRuleContext ctx) {
-        if (ctx == null) {
-            return null;
-        }
-        ParserRuleContext p = ctx.getParent();
-        while (p instanceof BabbleParser.ValueExpressionContext
-                || p instanceof BabbleParser.PlainNonOrExprContext) {
-            p = p.getParent();
-        }
-        return p;
-    }
-
-    /** True when {@code expr} (ignoring {@code ValueExpressionContext}) is {@code def.value}. */
-    public static boolean isDefValue(
-            BabbleParser.DefExpressionContext def, ParserRuleContext expr) {
-        return def != null && def.value != null && unwrap(def.value) == unwrap(expr);
-    }
-
-    /** Identifier terminal of an {@code ident} ({@code ID | IO}) context. */
-    public static TerminalNode identTerminal(BabbleParser.IdentContext ctx) {
-        if (ctx == null) {
-            return null;
-        }
-        return ctx.ID() != null ? ctx.ID() : ctx.IO();
-    }
-
-    /**
-     * Name selected by a qualified ({@code expr.memberName}) or unqualified ({@code ident})
-     * selector.
-     */
-    public static String selectorName(BabbleParser.SelectorContext ctx) {
-        return ctx.memberName() != null ? ctx.memberName().getText() : ctx.ident().getText();
-    }
-
-    /** Token of the name selected by a qualified or unqualified selector. */
-    public static Token selectorToken(BabbleParser.SelectorContext ctx) {
-        return ctx.memberName() != null ? ctx.memberName().getStart() : ctx.ident().getStart();
+    public static boolean isDefValue(AstExpr.Def def, AstNode expr) {
+        return def != null && def.value() != null && def.value() == expr;
     }
 
     /**
      * Parsed components of an indexed assignment target {@code recv.at(idx)} ({@code BIP077-D4}).
      */
-    public record IndexedAssignTarget(
-            ParserRuleContext receiver, ParserRuleContext index, BabbleParser.CallContext call) {}
+    public record IndexedAssignTarget(AstExpr receiver, AstExpr index, AstExpr.Call call) {}
 
     /**
      * Extracts {@code recv.at(idx)} when the LHS of {@code ctx} is a single-argument positional
      * {@code .at(idx)} call (not safe-navigated {@code ?.at}), or {@code null} otherwise.
      */
-    public static IndexedAssignTarget assignIndexTarget(BabbleParser.AssignExpressionContext ctx) {
-        if (unwrap(ctx.lhs) instanceof BabbleParser.CallContext call
-                && call.nonOrExpr() instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() != null
-                && sel.safe == null
-                && "at".equals(selectorName(sel))) {
-            List<BabbleParser.CallParameterContext> params = call.callParameters().callParameter();
-            if (params.size() == 1
-                    && params.get(0).spread == null
-                    && params.get(0).memberName() == null) {
-                return new IndexedAssignTarget(sel.nonOrExpr(), params.get(0).expression(), call);
+    public static IndexedAssignTarget assignIndexTarget(AstExpr.Assign ctx) {
+        if (ctx.lhs() instanceof AstExpr.Call call
+                && call.callee() instanceof AstExpr.Select sel
+                && !sel.safe()
+                && "at".equals(sel.member())
+                && call.args().size() == 1) {
+            AstExpr.CallArg arg = call.args().getFirst();
+            if (!arg.spread() && arg.label() == null) {
+                return new IndexedAssignTarget(sel.target(), arg.value(), call);
             }
         }
         return null;
@@ -349,53 +305,45 @@ public final class ScopeAnalysis {
      * True when the LHS of an assignment is a valid target ({@code x}, {@code expr.member}, or
      * {@code expr.at(idx)}, not {@code expr?.member}).
      */
-    public static boolean isValidAssignTarget(BabbleParser.AssignExpressionContext ctx) {
-        return (unwrap(ctx.lhs) instanceof BabbleParser.SelectorContext sel && sel.safe == null)
+    public static boolean isValidAssignTarget(AstExpr.Assign ctx) {
+        return ctx.lhs() instanceof AstExpr.Ident
+                || (ctx.lhs() instanceof AstExpr.Select sel && !sel.safe())
                 || assignIndexTarget(ctx) != null;
     }
 
-    /**
-     * Receiver expression of a qualified assignment ({@code expr.member = v}), or {@code null} for
-     * {@code x = v}.
-     */
-    public static ParserRuleContext assignReceiver(BabbleParser.AssignExpressionContext ctx) {
-        return unwrap(ctx.lhs) instanceof BabbleParser.SelectorContext sel ? sel.nonOrExpr() : null;
+    /** Receiver expression of a qualified assignment ({@code expr.member = v}), or {@code null}. */
+    public static AstExpr assignReceiver(AstExpr.Assign ctx) {
+        return ctx.lhs() instanceof AstExpr.Select sel ? sel.target() : null;
     }
 
-    /**
-     * Target name of a qualified ({@code expr.member = v}) or unqualified ({@code x = v})
-     * assignment.
-     */
-    public static String assignName(BabbleParser.AssignExpressionContext ctx) {
-        return unwrap(ctx.lhs) instanceof BabbleParser.SelectorContext sel
-                ? selectorName(sel)
-                : null;
+    /** Target name of a qualified ({@code expr.member = v}) or unqualified ({@code x = v}) LHS. */
+    public static String assignName(AstExpr.Assign ctx) {
+        if (ctx.lhs() instanceof AstExpr.Ident id) {
+            return id.name();
+        }
+        if (ctx.lhs() instanceof AstExpr.Select sel) {
+            return sel.member();
+        }
+        return null;
     }
 
-    /** Token of the target name of an assignment. */
-    public static Token assignToken(BabbleParser.AssignExpressionContext ctx) {
-        return unwrap(ctx.lhs) instanceof BabbleParser.SelectorContext sel
-                ? selectorToken(sel)
-                : ctx.lhs.getStart();
+    /** Span of the target name of an assignment. */
+    public static SourceSpan assignSpan(AstExpr.Assign ctx) {
+        if (ctx.lhs() instanceof AstExpr.Select sel) {
+            return sel.memberSpan();
+        }
+        return ctx.lhs().span();
     }
 
-    /** True when {@code tree} is a parameter declaration in a class or function header. */
-    public static boolean isParamDecl(ParseTree tree) {
-        return tree instanceof BabbleParser.ClassParamContext
-                || tree instanceof BabbleParser.FnParamContext;
-    }
-
-    /** Parameter declarations of a class expression (empty if omitted). */
-    public static List<? extends ParserRuleContext> paramsOf(
-            BabbleParser.ClassExpressionContext ctx) {
-        return ctx.classParameters() == null ? List.of() : ctx.classParameters().classParam();
+    /** True when {@code node} is a parameter declaration in a class or function header. */
+    public static boolean isParamDecl(AstNode node) {
+        return node instanceof AstExpr.ClassParam || node instanceof AstExpr.Param;
     }
 
     /** Index of the variadic rest parameter in a function parameter list, or {@code -1}. */
-    public static int restParamIndex(BabbleParser.FnParametersContext ctx) {
-        List<BabbleParser.FnParamContext> params = ctx.fnParam();
+    public static int restParamIndex(List<AstExpr.Param> params) {
         for (int i = 0; i < params.size(); i++) {
-            if (params.get(i).rest != null) {
+            if (params.get(i).restKind() != AstType.RestKind.NONE) {
                 return i;
             }
         }
@@ -403,337 +351,260 @@ public final class ScopeAnalysis {
     }
 
     /** Index of the variadic rest parameter in a function-type parameter list, or {@code -1}. */
-    public static int restParamIndex(BabbleParser.FnTypeParametersContext ctx) {
-        List<BabbleParser.FnTypeParamContext> params = ctx.fnTypeParam();
-        for (int i = 0; i < params.size(); i++) {
-            if (params.get(i).rest != null) {
+    public static int restParamIndex(AstType.FnTypeParams params) {
+        List<AstType.FnTypeParam> list = params.params();
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).restKind() != AstType.RestKind.NONE) {
                 return i;
             }
         }
         return -1;
     }
 
-    /**
-     * Index of the first keyword-only parameter in a function parameter list (or total count if
-     * none).
-     */
-    public static int keywordOnlyStart(BabbleParser.FnParametersContext ctx) {
-        int rest = restParamIndex(ctx);
+    /** Effective first keyword-only parameter index for a function or init header. */
+    public static int keywordOnlyStart(List<AstExpr.Param> params, int explicitKwStart) {
+        int rest = restParamIndex(params);
         if (rest >= 0) {
             return rest + 1;
         }
-        int total = ctx.fnParam().size();
-        return ctx.kwSep == null ? total : total - ctx.kwParam.size();
+        return explicitKwStart >= 0 ? explicitKwStart : params.size();
     }
 
-    /**
-     * Index of the first keyword-only parameter in a class parameter list (or total count if none).
-     */
-    public static int keywordOnlyStart(BabbleParser.ClassParametersContext ctx) {
-        if (ctx == null) {
-            return 0;
-        }
-        int total = ctx.classParam().size();
-        return ctx.kwSep == null ? total : total - ctx.kwParam.size();
+    /** Effective first keyword-only parameter index for a class/record header. */
+    public static int keywordOnlyStart(AstExpr.ClassDef cls) {
+        return cls.kwOnlyStart() >= 0 ? cls.kwOnlyStart() : cls.params().size();
     }
 
-    /**
-     * Index of the first keyword-only parameter in a function-type parameter list (or total count
-     * if none).
-     */
-    public static int keywordOnlyStart(BabbleParser.FnTypeParametersContext ctx) {
-        int rest = restParamIndex(ctx);
+    /** Effective first keyword-only parameter index for a function type. */
+    public static int keywordOnlyStart(AstType.FnTypeParams params) {
+        int rest = restParamIndex(params);
         if (rest >= 0) {
             return rest + 1;
         }
-        int total = ctx.fnTypeParam().size();
-        return ctx.kwSep == null ? total : total - ctx.kwParam.size();
+        return params.kwOnlyStart() >= 0 ? params.kwOnlyStart() : params.params().size();
     }
 
     /** Whether a function or function-type parameter is variadic ({@code T...} / {@code T?...}). */
-    public static boolean isParamRest(ParserRuleContext param) {
-        if (param instanceof BabbleParser.FnParamContext fp) {
-            return fp.rest != null;
+    public static boolean isParamRest(AstNode param) {
+        if (param instanceof AstExpr.Param fp) {
+            return fp.restKind() != AstType.RestKind.NONE;
         }
-        if (param instanceof BabbleParser.FnTypeParamContext ftp) {
-            return ftp.rest != null;
-        }
-        return false;
-    }
-
-    /**
-     * Whether a variadic parameter's rest token is {@code ?...} (making the element type nullable).
-     */
-    public static boolean isParamRestNullable(ParserRuleContext param) {
-        if (param instanceof BabbleParser.FnParamContext fp) {
-            return fp.rest != null && fp.rest.getType() == BabbleLexer.Q_ELLIPSIS;
-        }
-        if (param instanceof BabbleParser.FnTypeParamContext ftp) {
-            return ftp.rest != null && ftp.rest.getType() == BabbleLexer.Q_ELLIPSIS;
+        if (param instanceof AstType.FnTypeParam ftp) {
+            return ftp.restKind() != AstType.RestKind.NONE;
         }
         return false;
     }
 
-    /** Whether a call argument is a spread ({@code ...e}). */
-    public static boolean isSpread(BabbleParser.CallParameterContext arg) {
-        return arg != null && arg.spread != null;
+    /** Whether a variadic parameter uses {@code ?...} (nullable elements). */
+    public static boolean isParamRestNullable(AstNode param) {
+        if (param instanceof AstExpr.Param fp) {
+            return fp.restKind() == AstType.RestKind.OPTIONAL_VARIADIC;
+        }
+        if (param instanceof AstType.FnTypeParam ftp) {
+            return ftp.restKind() == AstType.RestKind.OPTIONAL_VARIADIC;
+        }
+        return false;
     }
 
-    /**
-     * Identifier terminals of a {@code typeParameters} clause (either bare {@code ID} or
-     * parenthesized {@code typeParam} list).
-     */
-    public static List<BabbleParser.NamedTypeParamContext> namedTypeParams(
-            BabbleParser.TypeParametersContext ctx) {
-        if (ctx == null || ctx.ID() != null) {
+    public static List<AstType.TypeParam.Named> namedTypeParams(List<AstType.TypeParam> params) {
+        if (params == null || params.isEmpty()) {
             return List.of();
         }
-        List<BabbleParser.NamedTypeParamContext> out = new ArrayList<>();
-        for (BabbleParser.TypeParamContext tp : ctx.typeParam()) {
-            if (tp instanceof BabbleParser.NamedTypeParamContext ntp) {
+        List<AstType.TypeParam.Named> out = new ArrayList<>();
+        for (AstType.TypeParam tp : params) {
+            if (tp instanceof AstType.TypeParam.Named ntp) {
                 out.add(ntp);
             }
         }
         return out;
     }
 
-    public static List<BabbleParser.DimConstraintParamContext> dimConstraintParams(
-            BabbleParser.TypeParametersContext ctx) {
-        if (ctx == null || ctx.ID() != null) {
+    public static List<AstType.TypeParam.Constraint> dimConstraintParams(
+            List<AstType.TypeParam> params) {
+        if (params == null || params.isEmpty()) {
             return List.of();
         }
-        List<BabbleParser.DimConstraintParamContext> out = new ArrayList<>();
-        for (BabbleParser.TypeParamContext tp : ctx.typeParam()) {
-            if (tp instanceof BabbleParser.DimConstraintParamContext dcp) {
+        List<AstType.TypeParam.Constraint> out = new ArrayList<>();
+        for (AstType.TypeParam tp : params) {
+            if (tp instanceof AstType.TypeParam.Constraint dcp) {
                 out.add(dcp);
             }
         }
         return out;
     }
 
-    public static BabbleParser.TypeContext typeArgType(BabbleParser.TypeArgContext ta) {
-        return ta instanceof BabbleParser.TypeOrDimRefArgContext r ? r.type() : null;
-    }
-
-    public static boolean isTypeArgPack(BabbleParser.TypeArgContext ta) {
-        return ta instanceof BabbleParser.TypeOrDimRefArgContext r && r.pack != null;
-    }
-
-    public static List<TerminalNode> typeParamIds(BabbleParser.TypeParametersContext ctx) {
-        if (ctx == null) {
+    public static List<String> typeParamNames(List<AstType.TypeParam> params) {
+        List<AstType.TypeParam.Named> named = namedTypeParams(params);
+        if (named.isEmpty()) {
             return List.of();
         }
-        if (ctx.ID() != null) {
-            return List.of(ctx.ID());
+        List<String> names = new ArrayList<>(named.size());
+        for (AstType.TypeParam.Named tp : named) {
+            names.add(tp.name());
         }
-        List<BabbleParser.NamedTypeParamContext> params = namedTypeParams(ctx);
-        List<TerminalNode> ids = new ArrayList<>(params.size());
-        for (BabbleParser.NamedTypeParamContext tp : params) {
-            ids.add(tp.ID());
-        }
-        return ids;
+        return names;
     }
 
-    /**
-     * Optional upper-bound type context of the {@code index}-th parameter in {@code
-     * typeParameters}, or null.
-     */
-    public static BabbleParser.TypeContext typeParamBound(
-            BabbleParser.TypeParametersContext ctx, int index) {
-        if (ctx == null || ctx.ID() != null) {
-            return null;
-        }
-        List<BabbleParser.NamedTypeParamContext> params = namedTypeParams(ctx);
-        return index >= 0 && index < params.size() ? params.get(index).type() : null;
+    public static AstType typeParamBound(List<AstType.TypeParam> params, int index) {
+        List<AstType.TypeParam.Named> named = namedTypeParams(params);
+        return index >= 0 && index < named.size() ? named.get(index).bound() : null;
     }
 
-    /** Whether the {@code index}-th type parameter in {@code typeParameters} is variadic. */
-    public static boolean isTypeParamVariadic(BabbleParser.TypeParametersContext ctx, int index) {
-        if (ctx == null || ctx.ID() != null || index < 0) {
-            return false;
-        }
-        List<BabbleParser.NamedTypeParamContext> params = namedTypeParams(ctx);
-        return index < params.size() && params.get(index).rest != null;
+    public static boolean isTypeParamVariadic(List<AstType.TypeParam> params, int index) {
+        List<AstType.TypeParam.Named> named = namedTypeParams(params);
+        return index >= 0 && index < named.size() && named.get(index).variadic();
     }
 
-    /** Identifier terminal of a class, function, or function-type parameter. */
-    public static TerminalNode paramId(ParserRuleContext param) {
-        if (param instanceof BabbleParser.ClassParamContext cp) {
-            return identTerminal(cp.ident());
+    public static AstType typeArgType(AstType.TypeArg ta) {
+        return ta instanceof AstType.TypeArg.TypeOrDimRef r ? r.type() : null;
+    }
+
+    public static boolean isTypeArgPack(AstType.TypeArg ta) {
+        return ta instanceof AstType.TypeArg.TypeOrDimRef r && r.pack();
+    }
+
+    /** Name of a class, function, or function-type parameter. */
+    public static String paramName(AstNode param) {
+        if (param instanceof AstExpr.ClassParam cp) {
+            return cp.name();
         }
-        if (param instanceof BabbleParser.FnParamContext fp) {
-            return identTerminal(fp.ident());
+        if (param instanceof AstExpr.Param fp) {
+            return fp.name();
         }
-        if (param instanceof BabbleParser.FnTypeParamContext ftp) {
-            return identTerminal(ftp.ident());
+        if (param instanceof AstType.FnTypeParam ftp) {
+            return ftp.name();
         }
-        throw new IllegalArgumentException("Not a parameter context: " + param);
+        throw new IllegalArgumentException("Not a parameter node: " + param);
+    }
+
+    /** Name span of a class, function, or function-type parameter. */
+    public static SourceSpan paramNameSpan(AstNode param) {
+        if (param instanceof AstExpr.ClassParam cp) {
+            return cp.nameSpan();
+        }
+        if (param instanceof AstExpr.Param fp) {
+            return fp.nameSpan();
+        }
+        if (param instanceof AstType.FnTypeParam ftp) {
+            return ftp.nameSpan();
+        }
+        throw new IllegalArgumentException("Not a parameter node: " + param);
     }
 
     /** Optional type annotation of a class, function, or function-type parameter. */
-    public static BabbleParser.TypeContext paramType(ParserRuleContext param) {
-        if (param instanceof BabbleParser.ClassParamContext cp) {
+    public static AstType paramType(AstNode param) {
+        if (param instanceof AstExpr.ClassParam cp) {
             return cp.type();
         }
-        if (param instanceof BabbleParser.FnParamContext fp) {
+        if (param instanceof AstExpr.Param fp) {
             return fp.type();
         }
-        if (param instanceof BabbleParser.FnTypeParamContext ftp) {
+        if (param instanceof AstType.FnTypeParam ftp) {
             return ftp.type();
         }
-        throw new IllegalArgumentException("Not a parameter context: " + param);
+        throw new IllegalArgumentException("Not a parameter node: " + param);
     }
 
-    /**
-     * Optional default value expression of a class or function parameter (null for function-type
-     * parameters).
-     */
-    public static BabbleParser.ExpressionContext paramDefault(ParserRuleContext param) {
-        if (param instanceof BabbleParser.ClassParamContext cp) {
-            return cp.defaultValue;
+    /** Optional default value expression of a class or function parameter. */
+    public static AstExpr paramDefault(AstNode param) {
+        if (param instanceof AstExpr.ClassParam cp) {
+            return cp.defaultValue();
         }
-        if (param instanceof BabbleParser.FnParamContext fp) {
-            return fp.defaultValue;
+        if (param instanceof AstExpr.Param fp) {
+            return fp.defaultValue();
         }
         return null;
     }
 
-    /**
-     * Capability prefix on the type annotation of a class, function, or function-type parameter, or
-     * {@code null} if unannotated or bare ({@code BIP053-D10}).
-     */
-    public static BabbleParser.CapPrefixContext paramCapPrefix(ParserRuleContext param) {
-        BabbleParser.TypeContext tc = paramType(param);
-        return tc != null ? tc.capPrefix() : null;
+    /** Top-level {@link AstType.CapPrefix} of {@code type}, or {@code null}. */
+    public static AstType.CapPrefix capPrefixOf(AstType type) {
+        return type instanceof AstType.Qualified q ? q.cap() : null;
     }
 
-    /**
-     * Returns the resolved capability from a {@link BabbleParser.CapPrefixContext} in {@code pos}.
-     */
-    public static org.babblelang.analysis.model.Capability resolveCapPrefix(
-            BabbleParser.CapPrefixContext cap,
-            org.babblelang.analysis.model.Capability.Position pos) {
-        boolean explicitConst = cap != null && cap.CONST() != null;
-        boolean mut = cap != null && cap.MUT() != null;
-        boolean shared = cap != null && cap.SHARED() != null;
-        boolean unique = cap != null && cap.UNIQUE() != null;
-        boolean borrowed = cap != null && cap.BORROWED() != null;
-        return org.babblelang.analysis.model.Capability.resolve(
-                pos, explicitConst, mut, shared, unique, borrowed);
+    /** Strips a leading {@link AstType.Qualified} capability wrapper, if present. */
+    public static AstType stripCapPrefix(AstType type) {
+        return type instanceof AstType.Qualified q ? q.inner() : type;
+    }
+
+    /** Capability prefix on a parameter's type annotation, or {@code null}. */
+    public static AstType.CapPrefix paramCapPrefix(AstNode param) {
+        return capPrefixOf(paramType(param));
+    }
+
+    /** Resolves a {@link AstType.CapPrefix} in {@code pos}. */
+    public static Capability resolveCapPrefix(AstType.CapPrefix cap, Capability.Position pos) {
+        boolean explicitConst = cap != null && cap.isConst();
+        boolean mut = cap != null && cap.isMut();
+        boolean shared = cap != null && cap.isShared();
+        boolean unique = cap != null && cap.isUnique();
+        boolean borrowed = cap != null && cap.isBorrowed();
+        return Capability.resolve(pos, explicitConst, mut, shared, unique, borrowed);
     }
 
     /** True when a class parameter declares a member field ({@code def} or {@code var}). */
-    public static boolean paramIsMember(ParserRuleContext param) {
-        return param instanceof BabbleParser.ClassParamContext cp
-                && (cp.DEF() != null || cp.VAR() != null);
+    public static boolean paramIsMember(AstNode param) {
+        return param instanceof AstExpr.ClassParam cp && cp.hasBinding();
     }
 
     /**
-     * True when a declaration ({@code defExpression}, {@code classParam}, or {@code fnParam}) is
-     * marked {@code var}.
+     * True when a declaration ({@code Def}, {@code ClassParam}, or {@code Param}) is {@code var}.
      */
-    public static boolean isVar(ParseTree tree) {
-        if (tree instanceof BabbleParser.DefExpressionContext def) {
-            return def.VAR() != null;
+    public static boolean isVar(AstNode node) {
+        if (node instanceof AstExpr.Def def) {
+            return def.isVar();
         }
-        if (tree instanceof BabbleParser.ClassParamContext cp) {
-            return cp.VAR() != null;
+        if (node instanceof AstExpr.ClassParam cp) {
+            return cp.isVar();
         }
-        if (tree instanceof BabbleParser.FnParamContext fp) {
-            return fp.VAR() != null;
+        if (node instanceof AstExpr.Param fp) {
+            return fp.isVar();
         }
         return false;
     }
 
-    /** Named argument label on a call parameter, or {@code null} if positional. */
-    public static String callParamName(BabbleParser.CallParameterContext ctx) {
-        return ctx.memberName() != null ? ctx.memberName().getText() : null;
-    }
-
-    /** Whether {@code ctx} begins with a core type keyword rather than a user identifier path. */
-    public static boolean isCoreTypeKeyword(BabbleParser.SimpleTypeContext ctx) {
-        return ctx.scalar != null || (ctx.typeName() != null && ctx.typeName().ident() == null);
-    }
-
-    /** Raw type head text of {@code ctx} (without bounds, type arguments, or nullability). */
-    public static String simpleTypeNameText(BabbleParser.SimpleTypeContext ctx) {
-        return ctx.scalar != null ? ctx.scalar.getText() : ctx.typeName().getText();
+    /** Whether {@code simple} names a built-in core type keyword rather than a user identifier. */
+    public static boolean isCoreTypeKeyword(AstType.Simple simple) {
+        if (simple.isCoreScalar()) {
+            return true;
+        }
+        if (simple.path().size() != 1) {
+            return false;
+        }
+        return switch (simple.path().getFirst()) {
+            case "list",
+                    "set",
+                    "sortedset",
+                    "map",
+                    "sortedmap",
+                    "entry",
+                    "array",
+                    "tuple",
+                    "tensor",
+                    "range",
+                    "exception",
+                    "any",
+                    "void" ->
+                    true;
+            default -> false;
+        };
     }
 
     /**
-     * Path segments of a {@code simpleType} ({@code coreTypeKeyword} or {@code ID ('.'
-     * memberName)*}).
+     * Unwraps a type that names a single non-nullable nominal type (ignoring capability qualifiers
+     * and non-nullable grouping parentheses), or returns {@code null}.
      */
-    public static List<String> simpleTypePath(BabbleParser.SimpleTypeContext ctx) {
-        if (ctx.scalar != null) {
-            return List.of(ctx.scalar.getText());
-        }
-        BabbleParser.TypeNameContext name = ctx.typeName();
-        if (name.ident() == null) {
-            return List.of(name.getText());
-        }
-        List<String> path = new ArrayList<>();
-        path.add(name.ident().getText());
-        for (BabbleParser.MemberNameContext m : name.memberName()) {
-            path.add(m.getText());
-        }
-        return path;
-    }
-
-    /**
-     * The name a function literal or a class expression is defined with, for display, or null if it
-     * is anonymous.
-     */
-    public static String definedName(ParserRuleContext expression) {
-        if (parent(expression) instanceof BabbleParser.DefExpressionContext def
-                && isDefValue(def, expression)) {
-            return def.name.getText();
-        }
-        return null;
-    }
-
-    public static boolean isExplicitVoidReturn(BabbleParser.FunctionLiteralContext function) {
-        return CallableTyper.isExplicitVoidReturn(function);
-    }
-
-    public static String functionName(BabbleParser.FunctionLiteralContext function) {
-        ParserRuleContext cur = function;
-        while (parent(cur) instanceof BabbleParser.OverloadExpressionContext ov) {
-            cur = ov;
-        }
-        return definedName(cur);
-    }
-
-    /**
-     * Unwraps a type that names a single nominal type (with optional grouping parentheses), or
-     * returns {@code null} for unions, nullable types, function types, or {@code null}.
-     */
-    public static BabbleParser.SimpleTypeContext simpleType(BabbleParser.TypeContext type) {
-        while (type != null) {
-            if (type.unionType().intersectionType().size() != 1) {
-                return null;
-            }
-            BabbleParser.IntersectionTypeContext inter = type.unionType().intersectionType(0);
-            if (inter.nullableType().size() != 1) {
-                return null;
-            }
-            BabbleParser.NullableTypeContext nullable = inter.nullableType(0);
-            if (nullable instanceof BabbleParser.NonParenTypeContext nonParen) {
-                if (nonParen.nonParenNullableType()
-                        instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
-                    BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
-                    return simple.nullMod != null
-                                    && simple.nullMod.getType() == BabbleLexer.QUESTION
-                            ? null
-                            : simple;
-                }
-                return null;
-            }
-            if (nullable instanceof BabbleParser.ParenTypeContext paren) {
-                if (paren.nullMod != null && paren.nullMod.getType() == BabbleLexer.QUESTION) {
+    public static AstType.Simple simpleType(AstType type) {
+        AstType cur = type;
+        while (cur != null) {
+            if (cur instanceof AstType.Qualified q) {
+                cur = q.inner();
+            } else if (cur instanceof AstType.Paren p) {
+                if (p.nullMod() == AstType.NullMod.NULLABLE) {
                     return null;
                 }
-                type = paren.type();
+                cur = p.inner();
+            } else if (cur instanceof AstType.Simple s) {
+                return s.nullMod() == AstType.NullMod.NULLABLE ? null : s;
             } else {
                 return null;
             }
@@ -741,17 +612,34 @@ public final class ScopeAnalysis {
         return null;
     }
 
-    /**
-     * Resolves {@code name} at {@code occurrence} to determine whether the binding is immutable
-     * ({@code def} / prelude implicit / parameter) for {@code BIP034-I3} HIR/MIR purity.
-     */
-    public boolean isFinalName(ParserRuleContext occurrence, String name) {
+    /** The name a function literal or class expression is defined with, or null if anonymous. */
+    public String definedName(AstNode expression) {
+        if (parent(expression) instanceof AstExpr.Def def && def.value() == expression) {
+            return def.name();
+        }
+        return null;
+    }
+
+    public static boolean isExplicitVoidReturn(AstExpr.Fn function) {
+        return CallableTyper.isExplicitVoidReturn(function);
+    }
+
+    public String functionName(AstExpr.Fn function) {
+        AstNode cur = function;
+        while (parent(cur) instanceof AstExpr.Overload ov) {
+            cur = ov;
+        }
+        return definedName(cur);
+    }
+
+    /** Resolves {@code name} at {@code occurrence} to determine whether the binding is final. */
+    public boolean isFinalName(AstNode occurrence, String name) {
         if (pass == null) {
             return org.babblelang.runtime.jvm.Implicits.isImplicit(name);
         }
         ScopeNode scope = enclosingScopeOf(occurrence);
         for (ScopeNode s = scope; s != null; s = s.parent) {
-            ParserRuleContext decl = s.names.get(name);
+            AstNode decl = s.names.get(name);
             if (decl != null) {
                 return !isVar(decl);
             }
@@ -761,17 +649,15 @@ public final class ScopeAnalysis {
 
     /**
      * Whether {@code name} at {@code occurrence} is guaranteed initialized before the current file
-     * executes (either a prelude implicit or a binding from a cleanly completed earlier REPL
-     * input).
+     * executes (prelude implicit or cleanly completed earlier REPL input).
      */
-    public boolean isDefinitelyDefinedFromSessionOrPrelude(
-            ParserRuleContext occurrence, String name) {
+    public boolean isDefinitelyDefinedFromSessionOrPrelude(AstNode occurrence, String name) {
         if (pass == null) {
             return org.babblelang.runtime.jvm.Implicits.isImplicit(name);
         }
         ScopeNode scope = enclosingScopeOf(occurrence);
         for (ScopeNode s = scope; s != null; s = s.parent) {
-            ParserRuleContext decl = s.names.get(name);
+            AstNode decl = s.names.get(name);
             if (decl != null) {
                 if (s == pass.fileScope) {
                     return false;
@@ -782,17 +668,14 @@ public final class ScopeAnalysis {
         return org.babblelang.runtime.jvm.Implicits.isImplicit(name);
     }
 
-    /**
-     * Whether {@code name} at {@code occurrence} resolves directly to the current file's top-level
-     * scope.
-     */
-    public boolean resolvesToFileScope(ParserRuleContext occurrence, String name) {
+    /** Whether {@code name} at {@code occurrence} resolves directly to the current file scope. */
+    public boolean resolvesToFileScope(AstNode occurrence, String name) {
         if (pass == null) {
             return false;
         }
         ScopeNode scope = enclosingScopeOf(occurrence);
         for (ScopeNode s = scope; s != null; s = s.parent) {
-            ParserRuleContext decl = s.names.get(name);
+            AstNode decl = s.names.get(name);
             if (decl != null) {
                 return s == pass.fileScope;
             }
@@ -818,10 +701,10 @@ public final class ScopeAnalysis {
     }
 
     /**
-     * Whether {@code call} is a static {@code import("...")} that cannot transitively depend on
-     * (and therefore cannot invoke or observe callables of) the current module ({@code BIP034-D6}).
+     * Whether {@code call} is a static {@code import("...")} that cannot transitively depend on the
+     * current module ({@code BIP034-D6}).
      */
-    public boolean isNonCyclicStaticImport(BabbleParser.CallContext call) {
+    public boolean isNonCyclicStaticImport(AstExpr.Call call) {
         if (pass == null || call == null) {
             return false;
         }
@@ -829,27 +712,23 @@ public final class ScopeAnalysis {
         if (imported != null) {
             return !transitivelyDependsOn(imported, moduleInterface);
         }
-        // Static Java package import `import("java...")`: no Babble module code executes.
-        if (call.nonOrExpr() instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() == null
-                && "import".equals(selectorName(sel))
-                && call.callParameters().callParameter().size() == 1) {
-            BabbleParser.CallParameterContext arg = call.callParameters().callParameter(0);
-            if (arg.memberName() == null
-                    && arg.spread == null
-                    && unwrap(arg.expression()) instanceof BabbleParser.StringContext string
-                    && resolveLexicalDecl(sel, "import") == null) {
-                // Only treat as Java package import when it did NOT resolve to a Babble module.
-                String lit = org.babblelang.parser.StringLiterals.decode(string);
-                return !org.babblelang.runtime.jvm.Module.isBabbleModulePath(lit);
+        if (call.callee() instanceof AstExpr.Ident id
+                && "import".equals(id.name())
+                && call.args().size() == 1) {
+            AstExpr.CallArg arg = call.args().getFirst();
+            if (arg.label() == null
+                    && !arg.spread()
+                    && arg.value() instanceof AstExpr.StringLit str
+                    && resolveLexicalDecl(id, "import") == null) {
+                return !org.babblelang.runtime.jvm.Module.isBabbleModulePath(str.value());
             }
         }
         return false;
     }
 
-    private ParserRuleContext resolveLexicalDecl(ParserRuleContext occurrence, String name) {
+    private AstNode resolveLexicalDecl(AstNode occurrence, String name) {
         for (ScopeNode s = enclosingScopeOf(occurrence); s != null; s = s.parent) {
-            ParserRuleContext decl = s.names.get(name);
+            AstNode decl = s.names.get(name);
             if (decl != null) {
                 return decl;
             }
@@ -857,11 +736,11 @@ public final class ScopeAnalysis {
         return null;
     }
 
-    private ScopeNode enclosingScopeOf(ParserRuleContext ctx) {
-        for (ParserRuleContext p = ctx; p != null; p = p.getParent()) {
-            ScopeNode node = pass.scopeNodes.get(p);
-            if (node != null) {
-                return node;
+    private ScopeNode enclosingScopeOf(AstNode node) {
+        for (AstNode p = node; p != null; p = parent(p)) {
+            ScopeNode sn = pass.scopeNodes.get(p);
+            if (sn != null) {
+                return sn;
             }
         }
         return pass.fileScope;
@@ -875,8 +754,7 @@ public final class ScopeAnalysis {
             return true;
         }
         java.util.ArrayDeque<ModuleInterface> work = new java.util.ArrayDeque<>();
-        Set<ModuleInterface> visited =
-                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Set<ModuleInterface> visited = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
         work.add(start);
         visited.add(start);
         while (!work.isEmpty()) {

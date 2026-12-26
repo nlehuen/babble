@@ -2,16 +2,14 @@ package org.babblelang.tests;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.antlr.v4.runtime.BailErrorStrategy;
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.analysis.BlockScopes;
 import org.babblelang.analysis.Resolution;
 import org.babblelang.analysis.ScopeAnalysis;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstWalk;
+import org.babblelang.parser.AstParser;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -29,52 +27,47 @@ import org.junit.jupiter.api.Test;
  */
 public class ResolverTestCase {
     private static List<String> bindings(String source) {
-        BabbleParser parser =
-                new BabbleParser(
-                        new CommonTokenStream(new BabbleLexer(CharStreams.fromString(source))));
-        parser.setErrorHandler(new BailErrorStrategy());
-        BabbleParser.FileContext file = parser.file();
-        Resolution resolution = BlockScopes.analyze(file).resolution();
+        AstFile file = AstParser.parse(source);
+        ScopeAnalysis analysis = BlockScopes.analyze(file);
+        Resolution resolution = analysis.resolution();
         List<String> result = new ArrayList<>();
-        collect(file, resolution, result);
+        collect(file, analysis, resolution, result);
         return result;
     }
 
-    private static void collect(ParseTree tree, Resolution resolution, List<String> result) {
+    private static void collect(
+            AstNode tree, ScopeAnalysis analysis, Resolution resolution, List<String> result) {
         String name = null;
-        if (tree instanceof BabbleParser.SelectorContext selector && selector.nonOrExpr() == null) {
-            name = selector.ident().getText();
-        } else if (tree instanceof BabbleParser.AssignExpressionContext assign) {
-            org.antlr.v4.runtime.ParserRuleContext recv = ScopeAnalysis.assignReceiver(assign);
+        if (tree instanceof AstExpr.Ident ident) {
+            name = ident.name();
+        } else if (tree instanceof AstExpr.Assign assign) {
+            AstExpr recv = ScopeAnalysis.assignReceiver(assign);
             if (recv == null) {
                 result.add(
                         ScopeAnalysis.assignName(assign)
                                 + "= "
-                                + kind(assign, resolution.variable(assign)));
+                                + kind(assign, analysis, resolution.variable(assign)));
             } else {
-                collect(recv, resolution, result);
+                collect(recv, analysis, resolution, result);
             }
-            collect(assign.value, resolution, result);
+            collect(assign.value(), analysis, resolution, result);
             return;
-        } else if (tree instanceof BabbleParser.ThisExpressionContext) {
+        } else if (tree instanceof AstExpr.This) {
             name = "this";
-        } else if (tree instanceof BabbleParser.RecurseContext) {
+        } else if (tree instanceof AstExpr.Recurse) {
             name = "recurse";
         }
         if (name != null) {
-            ParserRuleContext ctx = (ParserRuleContext) tree;
-            result.add(name + " " + kind(ctx, resolution.variable(ctx)));
+            result.add(name + " " + kind(tree, analysis, resolution.variable(tree)));
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            collect(tree.getChild(i), resolution, result);
-        }
+        AstWalk.forEachChild(tree, child -> collect(child, analysis, resolution, result));
     }
 
-    private static String kind(ParserRuleContext use, Resolution.Variable variable) {
+    private static String kind(AstNode use, ScopeAnalysis analysis, Resolution.Variable variable) {
         if (variable == null) {
             return "DYNAMIC";
         }
-        if (variable.method() != method(use)) {
+        if (variable.method() != method(use, analysis)) {
             return "CAPTURED";
         }
         return variable.isCell() ? "CELL" : "LOCAL";
@@ -84,12 +77,11 @@ public class ResolverTestCase {
      * The method a use is compiled into: the innermost function literal, class or object body, or
      * the file.
      */
-    private static ParserRuleContext method(ParserRuleContext ctx) {
-        for (ParserRuleContext p = ctx.getParent(); p != null; p = p.getParent()) {
-            if (p instanceof BabbleParser.FunctionLiteralContext
-                    || (p instanceof BabbleParser.ClassExpressionContext
-                            && isInClassBody(ctx, (BabbleParser.ClassExpressionContext) p))
-                    || p instanceof BabbleParser.FileContext) {
+    private static AstNode method(AstNode ctx, ScopeAnalysis analysis) {
+        for (AstNode p = analysis.parent(ctx); p != null; p = analysis.parent(p)) {
+            if (p instanceof AstExpr.Fn
+                    || (p instanceof AstExpr.ClassDef c && isInClassBody(ctx, c, analysis))
+                    || p instanceof AstFile) {
                 return p;
             }
         }
@@ -97,13 +89,12 @@ public class ResolverTestCase {
     }
 
     /** A class's implements list and static block are evaluated where the class expression is. */
-    private static boolean isInClassBody(
-            ParserRuleContext ctx, BabbleParser.ClassExpressionContext c) {
-        for (ParserRuleContext p = ctx; p != null; p = p.getParent()) {
-            if (p == c.classBlock || p == c.classParameters()) {
+    private static boolean isInClassBody(AstNode ctx, AstExpr.ClassDef c, ScopeAnalysis analysis) {
+        for (AstNode p = ctx; p != null; p = analysis.parent(p)) {
+            if (p == c.body() || c.params().contains(p)) {
                 return true;
             }
-            if (p == c.staticBlock) {
+            if (p == c.staticBody()) {
                 return false;
             }
         }
@@ -150,11 +141,7 @@ public class ResolverTestCase {
         Assertions.assertEquals(
                 List.of("n LOCAL", "n LOCAL", "recurse LOCAL", "n LOCAL"),
                 bindings("def f = fn (n) -> ( if n < 2 then ( n ) else ( recurse(n - 1) ) )"));
-        BabbleParser p =
-                new BabbleParser(
-                        new CommonTokenStream(new BabbleLexer(CharStreams.fromString("recurse"))));
-        p.setErrorHandler(new BailErrorStrategy());
-        ScopeAnalysis badRecurse = BlockScopes.analyze(p.file());
+        ScopeAnalysis badRecurse = BlockScopes.analyze(AstParser.parse("recurse"));
         Assertions.assertFalse(badRecurse.typeDiagnostics().isEmpty());
         Assertions.assertEquals(
                 "recurse outside of a function", badRecurse.typeDiagnostics().get(0).message());

@@ -9,8 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.TerminalNode;
 import org.babblelang.analysis.AxiomData.ClassAxiom;
 import org.babblelang.analysis.AxiomData.MemberAxiom;
 import org.babblelang.analysis.AxiomData.MemberKind;
@@ -19,13 +17,17 @@ import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.ast.AstAxiom;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstType;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
 
 /**
- * Parser and canonical-order checker turning ANTLR {@code .ba} axiom expressions into {@link
- * AxiomData} records ({@code BIP019} §3, split from {@link AxiomData} by BIP036 and BIP054).
+ * Parser and canonical-order checker turning {@link AstExpr.Axiom} AST nodes into {@link AxiomData}
+ * records ({@code BIP019} §3, split from {@link AxiomData} by BIP036 and BIP054, migrated to
+ * pure-Java AST by {@code BIP015-P4}).
  */
 final class AxiomParser {
     private AxiomParser() {}
@@ -35,7 +37,7 @@ final class AxiomParser {
     /** Diagnostic callback for axiom parsing errors. */
     @FunctionalInterface
     interface ErrorSink {
-        void report(String message, ParserRuleContext at);
+        void report(String message, AstNode at);
     }
 
     /** Optional class resolver (for user programs with imported Java packages). */
@@ -44,7 +46,7 @@ final class AxiomParser {
         Class<?> resolve(List<String> path);
     }
 
-    /** Result of parsing one {@link BabbleParser.AxiomExpressionContext}. */
+    /** Result of parsing one {@link AstExpr.Axiom}. */
     record ParsedAxiom(
             ClassAxiom classAxiom,
             MemberAxiom memberAxiom,
@@ -56,33 +58,30 @@ final class AxiomParser {
     }
 
     /**
-     * Parses a single {@link BabbleParser.AxiomExpressionContext} into either a Java class axiom, a
-     * Java member axiom, or a Babble name axiom.
+     * Parses a single {@link AstExpr.Axiom} into either a Java class axiom, a Java member axiom, or
+     * a Babble name axiom.
      */
     static ParsedAxiom parse(
-            BabbleParser.AxiomExpressionContext ctx,
-            ClassResolver classResolver,
-            boolean curated,
-            ErrorSink errors) {
-        List<String> targetPath = targetPathOf(ctx.target);
-        BabbleParser.AxiomTypeContext typeCtx = ctx.axiomType();
-        if (typeCtx.CLASS() != null) {
+            AstExpr.Axiom ctx, ClassResolver classResolver, boolean curated, ErrorSink errors) {
+        List<String> targetPath = ctx.target().segments();
+        AstAxiom.AxiomType axiomType = ctx.axiomType();
+        if (axiomType instanceof AstAxiom.AxiomType.Class clsType) {
             Class<?> targetClass = resolveClass(targetPath, classResolver);
             if (targetClass == null) {
                 errors.report(
-                        "Unknown class in axiom: " + String.join(".", targetPath), ctx.target);
+                        "Unknown class in axiom: " + String.join(".", targetPath), ctx.target());
                 return null;
             }
             Map<String, String> classTypeVars =
-                    buildClassTypeVars(ctx.typeParameters(), targetClass, errors);
+                    buildClassTypeVars(ctx.typeParams(), targetClass, errors);
             boolean exact = false;
             boolean nullMarked = false;
             boolean immutable = false;
             boolean unordered = false;
             boolean send = false;
             boolean sync = false;
-            for (org.antlr.v4.runtime.Token w : typeCtx.classWords) {
-                String text = w.getText();
+            for (AstExpr.WordToken w : clsType.classWords()) {
+                String text = w.text();
                 switch (text) {
                     case "exact" -> {
                         if (exact) errors.report("Duplicate axiom class modifier: exact", ctx);
@@ -115,9 +114,9 @@ final class AxiomParser {
                 }
             }
             List<MemberAxiom> members = new ArrayList<>();
-            if (typeCtx.instanceMembers != null) {
+            if (clsType.instanceMembers() != null) {
                 parseMemberSection(
-                        typeCtx.instanceMembers,
+                        clsType.instanceMembers(),
                         targetClass,
                         MemberKind.INSTANCE,
                         exact,
@@ -127,9 +126,9 @@ final class AxiomParser {
                         members,
                         errors);
             }
-            if (typeCtx.staticMembers != null) {
+            if (clsType.staticMembers() != null) {
                 parseMemberSection(
-                        typeCtx.staticMembers,
+                        clsType.staticMembers(),
                         targetClass,
                         MemberKind.STATIC,
                         exact,
@@ -154,67 +153,70 @@ final class AxiomParser {
                     null);
         }
 
-        if (typeCtx.axiomValueType() != null) {
+        if (axiomType instanceof AstAxiom.AxiomType.Value) {
             if (targetPath.size() != 1) {
                 errors.report(
                         "Value axiom must target a Babble name: " + String.join(".", targetPath),
-                        ctx.target);
+                        ctx.target());
                 return null;
             }
-            if (ctx.EXPORT() != null) {
+            if (ctx.isExport()) {
                 errors.report(
-                        "Axiom about a Babble name cannot be exported: " + targetPath.get(0), ctx);
+                        "Axiom about a Babble name cannot be exported: " + targetPath.getFirst(),
+                        ctx);
                 return null;
             }
-            if (ctx.typeParameters() != null) {
+            if (!ctx.typeParams().isEmpty()) {
                 errors.report(
-                        "Value axiom cannot declare type parameters: " + targetPath.get(0),
-                        ctx.typeParameters());
+                        "Value axiom cannot declare type parameters: " + targetPath.getFirst(),
+                        ctx.typeParams().getFirst());
                 return null;
             }
-            return new ParsedAxiom(null, null, targetPath.get(0), null);
+            return new ParsedAxiom(null, null, targetPath.getFirst(), null);
         }
 
         // Function axiom: either `axiom java.pkg.Class.member: fn ...` or `axiom babbleName: fn
         // ...`
+        AstAxiom.AxiomType.Fn fnType = (AstAxiom.AxiomType.Fn) axiomType;
         if (targetPath.size() == 1) {
             // Babble name axiom (BIP019 §2.3 / P7)
-            if (ctx.EXPORT() != null) {
+            if (ctx.isExport()) {
                 errors.report(
-                        "Axiom about a Babble name cannot be exported: " + targetPath.get(0), ctx);
+                        "Axiom about a Babble name cannot be exported: " + targetPath.getFirst(),
+                        ctx);
                 return null;
             }
-            if (typeCtx.axiomEffectPrefix() != null) {
-                for (BabbleParser.AxiomEffectWordContext w :
-                        typeCtx.axiomEffectPrefix().axiomEffectWord()) {
-                    if ("...".equals(w.getText())) {
-                        errors.report("... is only valid on Java axioms: " + targetPath.get(0), w);
+            if (fnType.effectPrefix() != null) {
+                for (AstExpr.WordToken w : fnType.effectPrefix().words()) {
+                    if ("...".equals(w.text())) {
+                        errors.report(
+                                "... is only valid on Java axioms: " + targetPath.getFirst(), w);
                         return null;
                     }
                 }
             }
-            if (typeCtx.fnTypeParameters() == null) {
+            if (fnType.params() == null) {
                 errors.report(
-                        "Axiom about a Babble name requires a signature: " + targetPath.get(0),
+                        "Axiom about a Babble name requires a signature: " + targetPath.getFirst(),
                         ctx);
                 return null;
             }
-            return new ParsedAxiom(null, null, targetPath.get(0), null);
+            return new ParsedAxiom(null, null, targetPath.getFirst(), null);
         }
 
         List<String> ownerPath = targetPath.subList(0, targetPath.size() - 1);
-        String memberName = targetPath.get(targetPath.size() - 1);
+        String memberName = targetPath.getLast();
         Class<?> ownerClass = resolveClass(ownerPath, classResolver);
         if (ownerClass == null) {
-            errors.report("Unknown class in axiom: " + String.join(".", ownerPath), ctx.target);
+            errors.report("Unknown class in axiom: " + String.join(".", ownerPath), ctx.target());
             return null;
         }
         Map<String, String> classTypeVars =
-                buildClassTypeVars(ctx.typeParameters(), ownerClass, errors);
+                buildClassTypeVars(ctx.typeParams(), ownerClass, errors);
         MemberKind kind = "new".equals(memberName) ? MemberKind.STATIC : MemberKind.ANY;
         MemberAxiom member =
                 parseFnAxiom(
-                        typeCtx,
+                        fnType,
                         ownerClass,
                         memberName,
                         kind,
@@ -230,7 +232,7 @@ final class AxiomParser {
     }
 
     private static void parseMemberSection(
-            BabbleParser.AxiomMembersContext section,
+            List<AstAxiom.AxiomMember> section,
             Class<?> ownerClass,
             MemberKind kind,
             boolean exact,
@@ -239,9 +241,9 @@ final class AxiomParser {
             boolean curated,
             List<MemberAxiom> out,
             ErrorSink errors) {
-        for (BabbleParser.AxiomMemberContext mCtx : section.axiomMember()) {
-            String memberName = mCtx.memberName() != null ? mCtx.memberName().getText() : "*";
-            if (mCtx.axiomType().FN() == null) {
+        for (AstAxiom.AxiomMember mCtx : section) {
+            String memberName = mCtx.name();
+            if (!(mCtx.type() instanceof AstAxiom.AxiomType.Fn fnType)) {
                 errors.report("Axiom member must be a function type: " + memberName, mCtx);
                 continue;
             }
@@ -254,7 +256,7 @@ final class AxiomParser {
             }
             MemberAxiom member =
                     parseFnAxiom(
-                            mCtx.axiomType(),
+                            fnType,
                             ownerClass,
                             memberName,
                             kind,
@@ -270,7 +272,7 @@ final class AxiomParser {
     }
 
     static MemberAxiom parseFnAxiom(
-            BabbleParser.AxiomTypeContext typeCtx,
+            AstAxiom.AxiomType.Fn typeCtx,
             Class<?> ownerClass,
             String memberName,
             MemberKind kind,
@@ -279,9 +281,9 @@ final class AxiomParser {
             ClassResolver classResolver,
             boolean curated,
             ErrorSink errors) {
-        BabbleParser.AxiomEffectPrefixContext prefix = typeCtx.axiomEffectPrefix();
-        BabbleParser.FnTypeParametersContext fnParams = typeCtx.fnTypeParameters();
-        BabbleParser.TypeContext retTypeCtx = typeCtx.type();
+        AstAxiom.AxiomEffectPrefix prefix = typeCtx.effectPrefix();
+        AstType.FnTypeParams fnParams = typeCtx.params();
+        AstType retTypeCtx = typeCtx.returnType();
         if (prefix == null && fnParams == null && retTypeCtx == null) {
             errors.report("Empty axiom: " + ownerClass.getName() + "." + memberName, typeCtx);
             return null;
@@ -297,10 +299,8 @@ final class AxiomParser {
         boolean sharedReceiver = false;
         boolean nothrow = false;
         boolean threadsafe = false;
-        boolean uniqueReturn =
-                retTypeCtx != null
-                        && retTypeCtx.capPrefix() != null
-                        && retTypeCtx.capPrefix().UNIQUE() != null;
+        AstType.CapPrefix retCap = ScopeAnalysis.capPrefixOf(retTypeCtx);
+        boolean uniqueReturn = retCap != null && retCap.isUnique();
         boolean view = false;
         boolean shallow = false;
         boolean storesCallback = false;
@@ -311,8 +311,8 @@ final class AxiomParser {
         EnumSet<Effect> algebraic = EnumSet.noneOf(Effect.class);
 
         if (prefix != null) {
-            for (BabbleParser.AxiomEffectWordContext w : prefix.axiomEffectWord()) {
-                String text = w.getText();
+            for (AstExpr.WordToken w : prefix.words()) {
+                String text = w.text();
                 switch (text) {
                     case "io" -> io = true;
                     case "..." -> inferredEffects = true;
@@ -429,10 +429,8 @@ final class AxiomParser {
         }
 
         Map<String, String> allTypeVars = new LinkedHashMap<>(classTypeVars);
-        if (typeCtx.typeParameters() != null) {
-            for (TerminalNode id : ScopeAnalysis.typeParamIds(typeCtx.typeParameters())) {
-                allTypeVars.put(id.getText(), "Ljava/lang/Object;");
-            }
+        for (String tvName : ScopeAnalysis.typeParamNames(typeCtx.typeParams())) {
+            allTypeVars.put(tvName, "Ljava/lang/Object;");
         }
 
         boolean hasSignature = fnParams != null;
@@ -452,7 +450,7 @@ final class AxiomParser {
         boolean anyParamEffectMod = false;
 
         if (hasSignature) {
-            List<BabbleParser.FnTypeParamContext> params = fnParams.fnTypeParam();
+            List<AstType.FnTypeParam> params = fnParams.params();
             int n = params.size();
             List<String> descs = new ArrayList<>(n);
             paramNullness = new JavaNullability.Nullness[n];
@@ -463,11 +461,11 @@ final class AxiomParser {
             uniqueParams = new boolean[n];
             sharedParams = new boolean[n];
             for (int i = 0; i < n; i++) {
-                BabbleParser.FnTypeParamContext p = params.get(i);
-                BabbleParser.CapPrefixContext cap = p.type() != null ? p.type().capPrefix() : null;
-                boolean pMut = cap != null && cap.MUT() != null;
-                boolean pShared = cap != null && cap.SHARED() != null;
-                boolean pUnique = cap != null && cap.UNIQUE() != null;
+                AstType.FnTypeParam p = params.get(i);
+                AstType.CapPrefix cap = ScopeAnalysis.capPrefixOf(p.type());
+                boolean pMut = cap != null && cap.isMut();
+                boolean pShared = cap != null && cap.isShared();
+                boolean pUnique = cap != null && cap.isUnique();
                 mutParams[i] = pMut;
                 sharedParams[i] = pShared;
                 uniqueParams[i] = pUnique;
@@ -548,12 +546,11 @@ final class AxiomParser {
         Arrays.fill(readParams, true);
         Set<Integer> callingParams = Set.of();
         if (prefix != null && prefix.callingClause() != null && hasSignature) {
-            List<BabbleParser.FnTypeParamContext> ps = fnParams.fnTypeParam();
+            List<AstType.FnTypeParam> ps = fnParams.params();
             Set<Integer> idxs = new HashSet<>();
-            for (BabbleParser.IdentContext id : prefix.callingClause().ident()) {
+            for (AstExpr.WordToken id : prefix.callingClause().names()) {
                 for (int i = 0; i < ps.size(); i++) {
-                    if (ps.get(i).ident() != null
-                            && ps.get(i).ident().getText().equals(id.getText())) {
+                    if (ps.get(i).name() != null && ps.get(i).name().equals(id.text())) {
                         idxs.add(i);
                     }
                 }
@@ -598,15 +595,15 @@ final class AxiomParser {
     }
 
     static Map<String, String> buildClassTypeVars(
-            BabbleParser.TypeParametersContext tpCtx, Class<?> targetClass, ErrorSink errors) {
-        if (tpCtx == null) {
+            List<AstType.TypeParam> typeParams, Class<?> targetClass, ErrorSink errors) {
+        if (typeParams == null || typeParams.isEmpty()) {
             return Map.of();
         }
         Map<String, String> vars = new LinkedHashMap<>();
         TypeVariable<?>[] reflected = targetClass.getTypeParameters();
-        List<TerminalNode> ids = ScopeAnalysis.typeParamIds(tpCtx);
-        for (int i = 0; i < ids.size(); i++) {
-            String name = ids.get(i).getText();
+        List<AstType.TypeParam.Named> named = ScopeAnalysis.namedTypeParams(typeParams);
+        for (int i = 0; i < named.size(); i++) {
+            String name = named.get(i).name();
             String boundDesc = "Ljava/lang/Object;";
             if (i < reflected.length) {
                 java.lang.reflect.Type[] bounds = reflected[i].getBounds();
@@ -619,23 +616,10 @@ final class AxiomParser {
                 }
             }
             if (vars.put(name, boundDesc) != null) {
-                errors.report("Duplicate type parameter in axiom: " + name, tpCtx);
+                errors.report("Duplicate type parameter in axiom: " + name, named.get(i));
             }
         }
         return vars;
-    }
-
-    static List<String> targetPathOf(BabbleParser.AxiomTargetContext target) {
-        List<String> path = new ArrayList<>();
-        if (target.ident() != null) {
-            path.add(target.ident().getText());
-        } else if (target.coreScalarKeyword() != null) {
-            path.add(target.coreScalarKeyword().getText());
-        }
-        for (BabbleParser.MemberNameContext m : target.memberName()) {
-            path.add(m.getText());
-        }
-        return path;
     }
 
     private static Class<?> resolveClass(List<String> path, ClassResolver resolver) {
@@ -680,7 +664,7 @@ final class AxiomParser {
     }
 
     static TypeErasure eraseType(
-            BabbleParser.TypeContext typeCtx,
+            AstType typeCtx,
             Map<String, String> typeVars,
             ClassResolver classResolver,
             ErrorSink errors) {
@@ -688,100 +672,90 @@ final class AxiomParser {
     }
 
     private static TypeErasure eraseType(
-            BabbleParser.TypeContext typeCtx,
+            AstType typeCtx,
             Map<String, String> typeVars,
             ClassResolver classResolver,
             ErrorSink errors,
             boolean outerNullSpecified) {
-        // Group operands split by '|' (union) vs '&' (intersection).
-        BabbleParser.UnionTypeContext union = typeCtx.unionType();
-        List<List<BabbleParser.NullableTypeContext>> unionMembers =
-                new ArrayList<>(union.intersectionType().size());
-        for (BabbleParser.IntersectionTypeContext inter : union.intersectionType()) {
-            unionMembers.add(inter.nullableType());
-        }
-
-        boolean hasNull = false;
-        for (List<BabbleParser.NullableTypeContext> group : unionMembers) {
-            if (group.size() == 1
-                    && group.get(0) instanceof BabbleParser.NonParenTypeContext npt
-                    && npt.nonParenNullableType() instanceof BabbleParser.NullTypeContext) {
-                hasNull = true;
+        AstType unwrapped = ScopeAnalysis.stripCapPrefix(typeCtx);
+        if (unwrapped instanceof AstType.Union union) {
+            boolean hasNull = false;
+            for (AstType m : union.members()) {
+                if (ScopeAnalysis.stripCapPrefix(m) instanceof AstType.Null) {
+                    hasNull = true;
+                }
             }
-        }
-        boolean memberNullSpecified = outerNullSpecified || hasNull;
-
-        List<TypeErasure> nonNullMembers = new ArrayList<>();
-        for (List<BabbleParser.NullableTypeContext> group : unionMembers) {
-            if (group.size() == 1) {
-                BabbleParser.NullableTypeContext single = group.get(0);
-                if (single instanceof BabbleParser.NonParenTypeContext npt
-                        && npt.nonParenNullableType() instanceof BabbleParser.NullTypeContext) {
+            boolean memberNullSpecified = outerNullSpecified || hasNull;
+            List<TypeErasure> nonNullMembers = new ArrayList<>();
+            for (AstType m : union.members()) {
+                if (ScopeAnalysis.stripCapPrefix(m) instanceof AstType.Null) {
                     continue;
                 }
                 nonNullMembers.add(
-                        eraseNullable(
-                                single, typeVars, classResolver, errors, memberNullSpecified));
-            } else {
-                // Intersection A & B erases to its first operand (BIP022).
-                TypeErasure first =
-                        eraseNullable(
-                                group.get(0), typeVars, classResolver, errors, memberNullSpecified);
-                for (int i = 1; i < group.size(); i++) {
-                    eraseNullable(
-                            group.get(i), typeVars, classResolver, errors, memberNullSpecified);
-                }
-                nonNullMembers.add(first);
+                        eraseType(m, typeVars, classResolver, errors, memberNullSpecified));
             }
-        }
-        if (nonNullMembers.isEmpty()) {
-            return new TypeErasure(
-                    "Ljava/lang/Object;", JavaNullability.Nullness.NULLABLE, false, null, true);
-        }
-        if (nonNullMembers.size() == 1) {
-            TypeErasure only = nonNullMembers.get(0);
-            if (hasNull) {
+            if (nonNullMembers.isEmpty()) {
                 return new TypeErasure(
-                        boxDescriptor(only.descriptor()),
-                        JavaNullability.Nullness.NULLABLE,
-                        false,
-                        only.elementNullness(),
-                        only.isNull(),
-                        only.scalarBounds());
+                        "Ljava/lang/Object;", JavaNullability.Nullness.NULLABLE, false, null, true);
             }
-            return only;
+            if (nonNullMembers.size() == 1) {
+                TypeErasure only = nonNullMembers.getFirst();
+                if (hasNull) {
+                    return new TypeErasure(
+                            boxDescriptor(only.descriptor()),
+                            JavaNullability.Nullness.NULLABLE,
+                            false,
+                            only.elementNullness(),
+                            only.isNull(),
+                            only.scalarBounds());
+                }
+                return only;
+            }
+            boolean allNull = nonNullMembers.stream().allMatch(TypeErasure::isNull);
+            boolean anyNullable =
+                    hasNull
+                            || nonNullMembers.stream()
+                                    .anyMatch(
+                                            m -> m.nullness() == JavaNullability.Nullness.NULLABLE);
+            return new TypeErasure(
+                    "Ljava/lang/Object;",
+                    anyNullable
+                            ? JavaNullability.Nullness.NULLABLE
+                            : JavaNullability.Nullness.NON_NULL,
+                    false,
+                    null,
+                    allNull);
         }
-        // Multi-member union erases to Object.
-        boolean allNull = nonNullMembers.stream().allMatch(TypeErasure::isNull);
-        boolean anyNullable =
-                hasNull
-                        || nonNullMembers.stream()
-                                .anyMatch(m -> m.nullness() == JavaNullability.Nullness.NULLABLE);
-        return new TypeErasure(
-                "Ljava/lang/Object;",
-                anyNullable ? JavaNullability.Nullness.NULLABLE : JavaNullability.Nullness.NON_NULL,
-                false,
-                null,
-                allNull);
-    }
-
-    private static TypeErasure eraseNullable(
-            BabbleParser.NullableTypeContext ctx,
-            Map<String, String> typeVars,
-            ClassResolver classResolver,
-            ErrorSink errors,
-            boolean outerNullSpecified) {
-        if (ctx instanceof BabbleParser.ParenTypeContext paren) {
-            boolean hasMod = paren.nullMod != null;
+        if (unwrapped instanceof AstType.Intersection inter) {
+            // Intersection A & B erases to its first operand (BIP022).
+            TypeErasure first =
+                    eraseType(
+                            inter.members().getFirst(),
+                            typeVars,
+                            classResolver,
+                            errors,
+                            outerNullSpecified);
+            for (int i = 1; i < inter.members().size(); i++) {
+                eraseType(
+                        inter.members().get(i),
+                        typeVars,
+                        classResolver,
+                        errors,
+                        outerNullSpecified);
+            }
+            return first;
+        }
+        if (unwrapped instanceof AstType.Paren paren) {
+            boolean hasMod = paren.nullMod() != AstType.NullMod.NONE;
             TypeErasure inner =
                     eraseType(
-                            paren.type(),
+                            paren.inner(),
                             typeVars,
                             classResolver,
                             errors,
                             outerNullSpecified || hasMod);
             if (hasMod) {
-                if (paren.nullMod.getType() == BabbleLexer.QUESTION) {
+                if (paren.nullMod() == AstType.NullMod.NULLABLE) {
                     return new TypeErasure(
                             boxDescriptor(inner.descriptor()),
                             JavaNullability.Nullness.NULLABLE,
@@ -797,7 +771,8 @@ final class AxiomParser {
                 }
                 if (isPrimitiveDescriptor(inner.descriptor())) {
                     errors.report(
-                            "Primitive type does not take ! in axiom: " + paren.getText(), paren);
+                            "Primitive type does not take ! in axiom: " + AstText.compact(paren),
+                            paren);
                     return new TypeErasure(
                             inner.descriptor(), JavaNullability.Nullness.NON_NULL, false);
                 }
@@ -809,76 +784,64 @@ final class AxiomParser {
             }
             return inner;
         }
-        return eraseNonParen(
-                ((BabbleParser.NonParenTypeContext) ctx).nonParenNullableType(),
-                typeVars,
-                classResolver,
-                errors,
-                outerNullSpecified);
-    }
-
-    private static TypeErasure eraseArrayElement(
-            BabbleParser.SimpleTypeContext simple,
-            Map<String, String> typeVars,
-            ClassResolver classResolver,
-            ErrorSink errors) {
-        BabbleParser.TypeArgumentsContext ta = simple.typeArguments();
-        if (ta == null) {
-            errors.report("Missing type arguments: array", simple);
-            return new TypeErasure(
-                    "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
-        }
-        if (ta.nonParenNullableType() != null) {
-            // Wrap in a synthetic evaluation of the single non-paren type.
-            return eraseNonParen(ta.nonParenNullableType(), typeVars, classResolver, errors, false);
-        }
-        if (ta.typeArg().size() != 1) {
-            errors.report(
-                    "Wrong number of type arguments: expected 1, got " + ta.typeArg().size(),
-                    simple);
-            return new TypeErasure(
-                    "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
-        }
-        BabbleParser.TypeContext arg0 = ScopeAnalysis.typeArgType(ta.typeArg(0));
-        if (arg0 == null) {
-            errors.report("Expected type argument for array", ta.typeArg(0));
-            return new TypeErasure(
-                    "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
-        }
-        return eraseType(arg0, typeVars, classResolver, errors, false);
-    }
-
-    private static TypeErasure eraseNonParen(
-            BabbleParser.NonParenNullableTypeContext primary,
-            Map<String, String> typeVars,
-            ClassResolver classResolver,
-            ErrorSink errors,
-            boolean outerNullSpecified) {
-        if (primary instanceof BabbleParser.NullTypeContext) {
+        if (unwrapped instanceof AstType.Null) {
             return new TypeErasure(
                     "Ljava/lang/Object;", JavaNullability.Nullness.NULLABLE, false, null, true);
         }
-        if (primary instanceof BabbleParser.FunctionTypeContext) {
+        if (unwrapped instanceof AstType.Function || unwrapped instanceof AstType.Overload) {
             if (!outerNullSpecified) {
                 errors.report(
                         "Reference type in axiom must specify nullability with ! or ?: "
-                                + primary.getText(),
-                        primary);
+                                + AstText.compact(unwrapped),
+                        unwrapped);
             }
             return new TypeErasure(
                     "Lorg/babblelang/runtime/jvm/Callable;",
                     JavaNullability.Nullness.NON_NULL,
                     false);
         }
-        BabbleParser.SimpleTypeContext simple =
-                ((BabbleParser.NonParenSimpleContext) primary).simpleType();
-        boolean nullable =
-                simple.nullMod != null && simple.nullMod.getType() == BabbleLexer.QUESTION;
-        boolean nonNull = simple.nullMod != null && simple.nullMod.getType() == BabbleLexer.BANG;
+        AstType.Simple simple = (AstType.Simple) unwrapped;
+        return eraseSimple(simple, typeVars, classResolver, errors, outerNullSpecified);
+    }
+
+    private static TypeErasure eraseArrayElement(
+            AstType.Simple simple,
+            Map<String, String> typeVars,
+            ClassResolver classResolver,
+            ErrorSink errors) {
+        AstType.TypeArgs ta = simple.typeArgs();
+        if (ta == null) {
+            errors.report("Missing type arguments: array", simple);
+            return new TypeErasure(
+                    "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
+        }
+        if (ta.args().size() != 1) {
+            errors.report(
+                    "Wrong number of type arguments: expected 1, got " + ta.args().size(), simple);
+            return new TypeErasure(
+                    "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
+        }
+        AstType arg0 = ScopeAnalysis.typeArgType(ta.args().getFirst());
+        if (arg0 == null) {
+            errors.report("Expected type argument for array", ta.args().getFirst());
+            return new TypeErasure(
+                    "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
+        }
+        return eraseType(arg0, typeVars, classResolver, errors, false);
+    }
+
+    private static TypeErasure eraseSimple(
+            AstType.Simple simple,
+            Map<String, String> typeVars,
+            ClassResolver classResolver,
+            ErrorSink errors,
+            boolean outerNullSpecified) {
+        boolean nullable = simple.nullMod() == AstType.NullMod.NULLABLE;
+        boolean nonNull = simple.nullMod() == AstType.NullMod.NONNULL;
         boolean nullSpecified = nullable || nonNull || outerNullSpecified;
-        List<String> path = ScopeAnalysis.simpleTypePath(simple);
+        List<String> path = simple.path();
         if (path.size() == 1) {
-            String single = path.get(0);
+            String single = path.getFirst();
             if (typeVars.containsKey(single)) {
                 JavaNullability.Nullness tvNullness =
                         nullable
@@ -925,7 +888,7 @@ final class AxiomParser {
                             "Primitive type does not take ! in axiom: " + single + "!", simple);
                 }
                 IntBounds parsedBounds = null;
-                if (simple.scalarBounds() != null) {
+                if (simple.bounds() != null) {
                     PrimitiveKind pk =
                             switch (single) {
                                 case "byte" -> PrimitiveKind.BYTE;
@@ -937,7 +900,7 @@ final class AxiomParser {
                             };
                     IntBounds raw =
                             ScalarBoundParser.parseBounds(
-                                    pk, simple.scalarBounds(), simple, errors::report);
+                                    pk, simple.bounds(), simple, errors::report);
                     if (raw != null && !raw.isFull(pk)) {
                         parsedBounds = raw;
                     }
@@ -952,7 +915,7 @@ final class AxiomParser {
                         false,
                         parsedBounds);
             }
-            if (simple.scalarBounds() != null) {
+            if (simple.bounds() != null) {
                 errors.report(
                         "Scalar bounds require a discrete scalar type (byte, short, char, int, long), got "
                                 + single,
@@ -1009,22 +972,18 @@ final class AxiomParser {
     }
 
     private static void validateNestedTypeArgs(
-            BabbleParser.SimpleTypeContext simple,
+            AstType.Simple simple,
             Map<String, String> typeVars,
             ClassResolver classResolver,
             ErrorSink errors) {
-        BabbleParser.TypeArgumentsContext ta = simple.typeArguments();
+        AstType.TypeArgs ta = simple.typeArgs();
         if (ta == null) {
             return;
         }
-        if (ta.nonParenNullableType() != null) {
-            eraseNonParen(ta.nonParenNullableType(), typeVars, classResolver, errors, false);
-        } else {
-            for (BabbleParser.TypeArgContext arg : ta.typeArg()) {
-                BabbleParser.TypeContext at = ScopeAnalysis.typeArgType(arg);
-                if (at != null) {
-                    eraseType(at, typeVars, classResolver, errors, false);
-                }
+        for (AstType.TypeArg arg : ta.args()) {
+            AstType at = ScopeAnalysis.typeArgType(arg);
+            if (at != null) {
+                eraseType(at, typeVars, classResolver, errors, false);
             }
         }
     }
@@ -1054,7 +1013,7 @@ final class AxiomParser {
      * Whether {@code ctx} is an axiom about a single Babble name ({@code axiom foo: fn ...} or
      * {@code axiom foo: T}).
      */
-    static boolean isBabbleNameAxiom(BabbleParser.AxiomExpressionContext ctx) {
+    static boolean isBabbleNameAxiom(AstExpr.Axiom ctx) {
         return isBabbleFunctionAxiom(ctx) || isBabbleValueAxiom(ctx);
     }
 
@@ -1062,71 +1021,62 @@ final class AxiomParser {
      * Whether {@code ctx} is a function axiom about a single Babble name ({@code axiom foo: fn
      * ...}).
      */
-    static boolean isBabbleFunctionAxiom(BabbleParser.AxiomExpressionContext ctx) {
+    static boolean isBabbleFunctionAxiom(AstExpr.Axiom ctx) {
         return ctx != null
-                && ctx.axiomType() != null
-                && ctx.axiomType().FN() != null
-                && ctx.target != null
-                && ctx.target.memberName().isEmpty();
+                && ctx.axiomType() instanceof AstAxiom.AxiomType.Fn
+                && ctx.target() != null
+                && ctx.target().segments().size() == 1;
     }
 
     /** Whether {@code ctx} is a value axiom about a single Babble name ({@code axiom foo: T}). */
-    static boolean isBabbleValueAxiom(BabbleParser.AxiomExpressionContext ctx) {
+    static boolean isBabbleValueAxiom(AstExpr.Axiom ctx) {
         return ctx != null
-                && ctx.axiomType() != null
-                && ctx.axiomType().axiomValueType() != null
-                && ctx.target != null
-                && ctx.target.memberName().isEmpty();
+                && ctx.axiomType() instanceof AstAxiom.AxiomType.Value
+                && ctx.target() != null
+                && ctx.target().segments().size() == 1;
     }
 
     /**
      * Whether {@code ctx} is a WebAssembly host-import axiom ({@code axiom wasm.<mod>.<name>: fn
      * ...}, {@code BIP025-D9}).
      */
-    static boolean isWasmImportAxiom(BabbleParser.AxiomExpressionContext ctx) {
+    static boolean isWasmImportAxiom(AstExpr.Axiom ctx) {
         return ctx != null
-                && ctx.axiomType() != null
-                && ctx.axiomType().FN() != null
-                && ctx.target != null
-                && ctx.target.ident() != null
-                && "wasm".equals(ctx.target.ident().getText())
-                && ctx.target.memberName().size() == 2;
+                && ctx.axiomType() instanceof AstAxiom.AxiomType.Fn
+                && ctx.target() != null
+                && ctx.target().segments().size() == 3
+                && "wasm".equals(ctx.target().segments().getFirst());
     }
 
-    static String wasmImportModule(BabbleParser.AxiomExpressionContext ctx) {
-        return isWasmImportAxiom(ctx) ? ctx.target.memberName(0).getText() : null;
+    static String wasmImportModule(AstExpr.Axiom ctx) {
+        return isWasmImportAxiom(ctx) ? ctx.target().segments().get(1) : null;
     }
 
-    static String wasmImportName(BabbleParser.AxiomExpressionContext ctx) {
-        return isWasmImportAxiom(ctx) ? ctx.target.memberName(1).getText() : null;
+    static String wasmImportName(AstExpr.Axiom ctx) {
+        return isWasmImportAxiom(ctx) ? ctx.target().segments().get(2) : null;
     }
 
     /**
      * Returns the Babble name of a single-segment axiom target (identifier or core scalar keyword).
      */
-    static String babbleName(BabbleParser.AxiomExpressionContext ctx) {
-        if (!isBabbleNameAxiom(ctx)) {
-            return null;
-        }
-        return ctx.target.ident() != null
-                ? ctx.target.ident().getText()
-                : ctx.target.coreScalarKeyword().getText();
+    static String babbleName(AstExpr.Axiom ctx) {
+        return isBabbleNameAxiom(ctx) ? ctx.target().segments().getFirst() : null;
     }
 
     /**
      * Parses a Babble-name axiom ({@code axiom foo: fn ... (params): ret}) or Wasm host-import
      * axiom ({@code axiom wasm.<mod>.<name>: fn ...}) into a {@link Type.Function} using {@code
-     * typeResolver} to resolve each parameter/return {@link BabbleParser.TypeContext}.
+     * typeResolver} to resolve each parameter/return {@link AstType}.
      */
     static Type.Function parseBabbleAxiomFunction(
-            BabbleParser.AxiomExpressionContext ctx,
-            java.util.function.Function<BabbleParser.TypeContext, Type> typeResolver,
+            AstExpr.Axiom ctx,
+            java.util.function.Function<AstType, Type> typeResolver,
             ErrorSink errors) {
         return AxiomBuiltinParser.parseBabbleAxiomFunction(ctx, typeResolver, errors);
     }
 
     /** Standalone type resolver for {@code builtins.ba} (no {@link TypeChecker} required). */
-    static Type resolveStandaloneType(BabbleParser.TypeContext ctx, ErrorSink errors) {
+    static Type resolveStandaloneType(AstType ctx, ErrorSink errors) {
         return AxiomBuiltinParser.resolveStandaloneType(ctx, errors);
     }
 
@@ -1134,7 +1084,7 @@ final class AxiomParser {
      * Parses a {@code builtins.ba} Babble-name axiom ({@code fn ...} or {@code overload (fn ..., fn
      * ...)}) into a {@link Type.Function} or {@link Type.Overloaded}.
      */
-    static Type parseBabbleBuiltinAxiom(BabbleParser.AxiomExpressionContext ctx, ErrorSink errors) {
+    static Type parseBabbleBuiltinAxiom(AstExpr.Axiom ctx, ErrorSink errors) {
         return AxiomBuiltinParser.parseBabbleBuiltinAxiom(ctx, errors);
     }
 }

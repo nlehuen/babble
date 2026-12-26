@@ -2,17 +2,21 @@ package org.babblelang.analysis;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.antlr.v4.runtime.ParserRuleContext;
+import java.util.Set;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstType;
 
 /**
  * Call-site shape/dim unification, label-preserving generic instantiation, monomial dim solving,
@@ -199,12 +203,9 @@ final class TensorCallSolver {
             List<DimConstraint> constraints) {
         Type prev = store.lower(sv);
         if (prev instanceof Type.ShapeArg prevSa) {
-            if (!TensorTypeAlgebra.checkShapeSubtype(actual, prevSa.shape(), constraints).ok()
-                    || !TensorTypeAlgebra.checkShapeSubtype(prevSa.shape(), actual, constraints)
-                            .ok()) {
-                return false;
-            }
-            return true;
+            return TensorTypeAlgebra.checkShapeSubtype(actual, prevSa.shape(), constraints).ok()
+                    && TensorTypeAlgebra.checkShapeSubtype(prevSa.shape(), actual, constraints)
+                            .ok();
         }
         return store.setExact(sv, new Type.ShapeArg(actual));
     }
@@ -301,13 +302,13 @@ final class TensorCallSolver {
     }
 
     private static int countUnboundSolvingDims(ConstraintStore store, DimExpr expr) {
-        java.util.Set<Type.TypeVar> vars = new java.util.HashSet<>();
+        Set<Type.TypeVar> vars = new HashSet<>();
         collectUnboundSolvingDims(store, expr, vars);
         return vars.size();
     }
 
     private static void collectUnboundSolvingDims(
-            ConstraintStore store, DimExpr expr, java.util.Set<Type.TypeVar> out) {
+            ConstraintStore store, DimExpr expr, Set<Type.TypeVar> out) {
         switch (expr) {
             case DimExpr.Var v -> {
                 if (store.isSolving(v.var()) && store.lower(v.var()) == null) {
@@ -396,7 +397,7 @@ final class TensorCallSolver {
             List<DimConstraint> constraints,
             Map<Type.TypeVar, Type> env,
             ConstraintStore store,
-            ParserRuleContext site) {
+            AstNode site) {
         if (store != null && store.dynConflictName() != null) {
             checker.warn(
                     "Cannot unify distinct dyn dimensions for dim "
@@ -442,12 +443,12 @@ final class TensorCallSolver {
             TypeChecker checker,
             List<Type.TypeVar> vars,
             List<Type> args,
-            BabbleParser.TypeArgumentsContext typeArgsCtx,
-            ParserRuleContext fallbackSite) {
+            AstType.TypeArgs typeArgsCtx,
+            AstNode fallbackSite) {
         for (int i = 0; i < vars.size() && i < args.size(); i++) {
             Type.TypeVar tv = vars.get(i);
             Type arg = args.get(i);
-            ParserRuleContext errNode =
+            AstNode errNode =
                     typeArgsCtx != null
                             ? TypeAnnotations.typeArgumentNode(typeArgsCtx, i)
                             : fallbackSite;
@@ -516,11 +517,11 @@ final class TensorCallSolver {
     static Type applyFunctionTypes(
             CallSolver solver,
             TypeChecker checker,
-            BabbleParser.TypeApplyContext ctx,
+            AstExpr.TypeApply ctx,
             Type.Function fn,
             List<Type> explicitTypeArgs) {
         if (fn.typeParameters().isEmpty()) {
-            checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
+            checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
             return Type.ERROR;
         }
         if (fn.typeParameters().size() != explicitTypeArgs.size()) {
@@ -529,19 +530,19 @@ final class TensorCallSolver {
                             + fn.typeParameters().size()
                             + ", got "
                             + explicitTypeArgs.size(),
-                    ctx.typeArguments());
+                    ctx.typeArgs());
             return Type.ERROR;
         }
         List<Type> mutableArgs = new ArrayList<>(explicitTypeArgs);
         if (!validateAndNormalizeKindedArgs(
-                checker, fn.typeParameters(), mutableArgs, ctx.typeArguments(), ctx)) {
+                checker, fn.typeParameters(), mutableArgs, ctx.typeArgs(), ctx)) {
             return Type.ERROR;
         }
         Map<Type.TypeVar, Type> env = new HashMap<>();
         for (int i = 0; i < mutableArgs.size(); i++) {
             env.put(fn.typeParameters().get(i), mutableArgs.get(i));
         }
-        if (!solver.checkBabbleBoundsPublic(fn.typeParameters(), env, ctx, ctx.typeArguments())) {
+        if (!solver.checkBabbleBoundsPublic(fn.typeParameters(), env, ctx, ctx.typeArgs())) {
             return Type.ERROR;
         }
         if (!checkDimConstraints(checker, fn.dimConstraints(), env, null, ctx)) {
@@ -561,7 +562,7 @@ final class TensorCallSolver {
             int idx = badFnArr.cause() != null ? fn.typeParameters().indexOf(badFnArr.cause()) : 0;
             checker.warn(
                     badFnArr.message(),
-                    TypeAnnotations.typeArgumentNode(ctx.typeArguments(), Math.max(0, idx)));
+                    TypeAnnotations.typeArgumentNode(ctx.typeArgs(), Math.max(0, idx)));
             return Type.ERROR;
         }
         List<Type.Parameter> substitutedParams =
@@ -576,7 +577,7 @@ final class TensorCallSolver {
                         fn.effects(),
                         fn.forwardedEffectParams(),
                         fn.capturedCallings());
-        BabbleParser.FunctionLiteralContext lit = checker.walk.functionLiterals.get(fn);
+        AstExpr.Fn lit = checker.walk.functionLiterals.get(fn);
         if (lit != null) {
             checker.walk.functionLiterals.put(specialized, lit);
         }

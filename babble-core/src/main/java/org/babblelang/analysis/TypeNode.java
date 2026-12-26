@@ -5,45 +5,38 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstType;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
 
-/**
- * Front-end AST-bearing wrapper around an AST-free {@link TypeDescriptor}.
- *
- * <p>Holds parse-tree pointers ({@code ctx}, {@code scope}, {@code parentTypes}, {@code
- * objectInit}, member/constructor AST contexts) needed only during front-end resolution, type
- * checking, and {@code TypedTree} emission. All AST-free passes operate directly on {@link
- * #descriptor}.
- */
+/** Front-end AST-bearing wrapper around an AST-free {@link TypeDescriptor} ({@code BIP015-D4}). */
 final class TypeNode {
     static final class Member {
         final TypeDescriptor.Member descriptor;
         final String name;
         final int index;
-        ParserRuleContext declaration;
+        AstNode declaration;
 
         /** The function literal of a method or default, or null. */
-        BabbleParser.FunctionLiteralContext function;
+        AstExpr.Fn function;
 
         /**
-         * Direct function literal operands when this member is an {@code overload (...)} method or
-         * default.
+         * Direct function literal operands when this member is an {@code overload (...)} method.
          */
-        List<BabbleParser.FunctionLiteralContext> overloadFunctions;
+        List<AstExpr.Fn> overloadFunctions;
 
         Member(
                 String name,
                 int flags,
                 int index,
-                ParserRuleContext declaration,
-                BabbleParser.FunctionLiteralContext function,
+                AstNode declaration,
+                AstExpr.Fn function,
                 boolean isOverload,
-                List<BabbleParser.FunctionLiteralContext> overloadFunctions) {
+                List<AstExpr.Fn> overloadFunctions) {
             boolean hasFunction = function != null || isOverload;
             this.descriptor =
                     new TypeDescriptor.Member(name, flags, index, hasFunction, isOverload);
@@ -88,10 +81,7 @@ final class TypeNode {
         }
     }
 
-    /**
-     * One constructor of a class or record ({@code BIP040}): front-end AST wrapper around {@link
-     * TypeDescriptor.Constructor}.
-     */
+    /** One constructor of a class or record ({@code BIP040}). */
     static final class Constructor {
         final TypeDescriptor.Constructor descriptor;
         final int index;
@@ -103,10 +93,10 @@ final class TypeNode {
         final int keywordOnlyStart;
         final int restIndex;
         final String[] paramTypes;
-        ParserRuleContext ctx;
-        BabbleParser.InitExpressionContext initBlock;
-        List<? extends ParserRuleContext> paramDecls;
-        BabbleParser.CallContext delegateCall;
+        AstNode ctx;
+        AstExpr.Init initBlock;
+        List<? extends AstNode> paramDecls;
+        AstExpr.Call delegateCall;
 
         Constructor(
                 int index,
@@ -117,9 +107,9 @@ final class TypeNode {
                 int requiredParameters,
                 int keywordOnlyStart,
                 int restIndex,
-                ParserRuleContext ctx,
-                BabbleParser.InitExpressionContext initBlock,
-                List<? extends ParserRuleContext> paramDecls) {
+                AstNode ctx,
+                AstExpr.Init initBlock,
+                List<? extends AstNode> paramDecls) {
             this.descriptor =
                     new TypeDescriptor.Constructor(
                             index,
@@ -158,14 +148,10 @@ final class TypeNode {
     static final class EnumConstAst {
         final String name;
         final int ordinal;
-        BabbleParser.DefExpressionContext declaration;
-        BabbleParser.ExpressionContext initExpr;
+        AstExpr.Def declaration;
+        AstExpr initExpr;
 
-        EnumConstAst(
-                String name,
-                int ordinal,
-                BabbleParser.DefExpressionContext declaration,
-                BabbleParser.ExpressionContext initExpr) {
+        EnumConstAst(String name, int ordinal, AstExpr.Def declaration, AstExpr initExpr) {
             this.name = name;
             this.ordinal = ordinal;
             this.declaration = declaration;
@@ -183,12 +169,12 @@ final class TypeNode {
     }
 
     final TypeDescriptor descriptor;
-    ParserRuleContext ctx;
+    AstNode ctx;
     final String id;
     final ClassShape.Kind kind;
     final String name;
     ScopeNode scope;
-    List<BabbleParser.TypeContext> parentTypes;
+    List<AstType> parentTypes;
     final List<String> typeParameters;
 
     final Map<String, Member> members = new LinkedHashMap<>();
@@ -214,30 +200,29 @@ final class TypeNode {
     boolean resolving;
 
     /** Front-end AST pointers for {@code ClassShape.Kind.ENUM} ({@code BIP056}). */
-    BabbleParser.TypeContext enumValueTypeCtx;
+    AstType enumValueTypeCtx;
 
     final List<EnumConstAst> enumConstAsts = new ArrayList<>();
-    final Map<String, BabbleParser.DefExpressionContext> enumAliasDefs = new LinkedHashMap<>();
+    final Map<String, AstExpr.Def> enumAliasDefs = new LinkedHashMap<>();
 
     TypeNode(
-            ParserRuleContext ctx,
+            ScopeAnalysis analysis,
+            AstNode ctx,
             String id,
             ClassShape.Kind kind,
             String name,
             ScopeNode scope,
-            List<BabbleParser.TypeContext> parentTypes) {
+            List<AstType> parentTypes) {
         this.ctx = ctx;
         this.scope = scope;
         this.parentTypes = parentTypes;
-        boolean staticTopLevel = ctx == null || StaticRefs.isStaticTopLevelTypeExpr(ctx);
+        boolean staticTopLevel = ctx == null || StaticRefs.isStaticTopLevelTypeExpr(analysis, ctx);
         List<String> tps;
-        if (ScopeAnalysis.parent(ctx) instanceof BabbleParser.DefExpressionContext def
-                && ScopeAnalysis.isDefValue(def, ctx)
-                && def.typeParameters() != null) {
-            tps =
-                    ScopeAnalysis.typeParamIds(def.typeParameters()).stream()
-                            .map(Object::toString)
-                            .toList();
+        if (analysis != null
+                && analysis.parent(ctx) instanceof AstExpr.Def def
+                && def.value() == ctx
+                && !def.typeParams().isEmpty()) {
+            tps = ScopeAnalysis.typeParamNames(def.typeParams());
         } else {
             tps = List.of();
         }
@@ -324,7 +309,7 @@ final class TypeNode {
     }
 
     int line() {
-        return ctx != null ? ctx.getStart().getLine() : 0;
+        return ctx != null ? ctx.line() : 0;
     }
 
     boolean hasAnyInit() {

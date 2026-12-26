@@ -7,13 +7,15 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstWalk;
 import org.babblelang.common.ClassShape;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.MapModuleSource;
 import org.babblelang.engine.ModuleId;
 import org.babblelang.engine.ModuleText;
-import org.babblelang.parser.BabbleBaseVisitor;
-import org.babblelang.parser.BabbleParser;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -25,7 +27,7 @@ import org.junit.jupiter.api.Test;
 public class Rm003P1AnalysisTestCase {
 
     private static ScopeAnalysis analyzeSingle(String source) throws Exception {
-        BabbleParser.FileContext file = BabbleScriptEngine.parseSource(source, "test.ba");
+        AstFile file = BabbleScriptEngine.parseSource(source, "test.ba");
         return BlockScopes.analyze(file);
     }
 
@@ -40,8 +42,7 @@ public class Rm003P1AnalysisTestCase {
             throws Exception {
         ModuleId id = source.identify(key);
         ModuleText text = source.read(id);
-        BabbleParser.FileContext file =
-                BabbleScriptEngine.parseSource(text.text(), id.displayName());
+        AstFile file = BabbleScriptEngine.parseSource(text.text(), id.displayName());
         ModuleLoader loader =
                 new ModuleLoader() {
                     @Override
@@ -75,41 +76,30 @@ public class Rm003P1AnalysisTestCase {
         return analysis;
     }
 
-    private static List<BabbleParser.IsExpressionContext> isExpressions(
-            BabbleParser.FileContext file) {
-        List<BabbleParser.IsExpressionContext> result = new ArrayList<>();
-        new BabbleBaseVisitor<Void>() {
-            @Override
-            public Void visitIsExpression(BabbleParser.IsExpressionContext ctx) {
-                result.add(ctx);
-                return super.visitIsExpression(ctx);
-            }
-        }.visit(file);
+    private static <T extends AstNode> List<T> collectOfType(AstFile file, Class<T> type) {
+        List<T> result = new ArrayList<>();
+        collectWalk(file, type, result);
         return result;
     }
 
-    private static List<BabbleParser.CallContext> calls(BabbleParser.FileContext file) {
-        List<BabbleParser.CallContext> result = new ArrayList<>();
-        new BabbleBaseVisitor<Void>() {
-            @Override
-            public Void visitCall(BabbleParser.CallContext ctx) {
-                result.add(ctx);
-                return super.visitCall(ctx);
-            }
-        }.visit(file);
-        return result;
+    private static <T extends AstNode> void collectWalk(
+            AstNode node, Class<T> type, List<T> result) {
+        if (type.isInstance(node)) {
+            result.add(type.cast(node));
+        }
+        AstWalk.forEachChild(node, child -> collectWalk(child, type, result));
     }
 
-    private static List<BabbleParser.SuperExpressionContext> supers(BabbleParser.FileContext file) {
-        List<BabbleParser.SuperExpressionContext> result = new ArrayList<>();
-        new BabbleBaseVisitor<Void>() {
-            @Override
-            public Void visitSuperExpression(BabbleParser.SuperExpressionContext ctx) {
-                result.add(ctx);
-                return super.visitSuperExpression(ctx);
-            }
-        }.visit(file);
-        return result;
+    private static List<AstExpr.Is> isExpressions(AstFile file) {
+        return collectOfType(file, AstExpr.Is.class);
+    }
+
+    private static List<AstExpr.Call> calls(AstFile file) {
+        return collectOfType(file, AstExpr.Call.class);
+    }
+
+    private static List<AstExpr.Super> supers(AstFile file) {
+        return collectOfType(file, AstExpr.Super.class);
     }
 
     @Test
@@ -147,7 +137,7 @@ public class Rm003P1AnalysisTestCase {
                         + "  def run = fn () -> ( null )\n"
                         + ")\n";
 
-        BabbleParser.FileContext file = BabbleScriptEngine.parseSource(source, "hier.ba");
+        AstFile file = BabbleScriptEngine.parseSource(source, "hier.ba");
         ScopeAnalysis analysis = BlockScopes.analyze(file);
         Assertions.assertEquals(List.of(), analysis.typeDiagnostics());
 
@@ -277,7 +267,7 @@ public class Rm003P1AnalysisTestCase {
                         + "  def rev = fn shared io () -> ( super.reversed() )\n"
                         + ")\n";
 
-        BabbleParser.FileContext file = BabbleScriptEngine.parseSource(source, "super.ba");
+        AstFile file = BabbleScriptEngine.parseSource(source, "super.ba");
         ScopeAnalysis analysis = BlockScopes.analyze(file);
         Assertions.assertEquals(List.of(), analysis.typeDiagnostics());
 
@@ -288,7 +278,7 @@ public class Rm003P1AnalysisTestCase {
         LoweringTargets.TypeHierarchyInfo cls = findByName(analysis, "C");
         LoweringTargets.TypeHierarchyInfo comp = findByName(analysis, "Comp");
 
-        List<BabbleParser.SuperExpressionContext> superExprs = supers(file);
+        List<AstExpr.Super> superExprs = supers(file);
         Assertions.assertEquals(4, superExprs.size());
 
         LoweringTargets.SuperTargetInfo subSuper =
@@ -360,9 +350,8 @@ public class Rm003P1AnalysisTestCase {
         Map<String, ModuleInterface> cache = new HashMap<>();
         ScopeAnalysis analysis = analyzeModule(src, "main.ba", cache);
 
-        BabbleParser.FileContext parsedMain =
-                (BabbleParser.FileContext) analysis.pass().fileScope.owner;
-        List<BabbleParser.IsExpressionContext> isList = isExpressions(parsedMain);
+        AstFile parsedMain = (AstFile) analysis.pass().fileScope.owner;
+        List<AstExpr.Is> isList = isExpressions(parsedMain);
         Assertions.assertEquals(8, isList.size());
 
         Assertions.assertNotNull(analysis.lowering().isTarget(isList.get(0)));
@@ -403,8 +392,7 @@ public class Rm003P1AnalysisTestCase {
                         session);
         Assertions.assertEquals(1, r3.typeDiagnostics().size());
         Assertions.assertEquals("Unknown type: RA", r3.typeDiagnostics().get(0).message());
-        List<BabbleParser.IsExpressionContext> r3IsList =
-                isExpressions((BabbleParser.FileContext) r3.pass().fileScope.owner);
+        List<AstExpr.Is> r3IsList = isExpressions((AstFile) r3.pass().fileScope.owner);
         Assertions.assertNull(r3.lowering().isTarget(r3IsList.get(1)));
     }
 
@@ -441,11 +429,11 @@ public class Rm003P1AnalysisTestCase {
         ScopeAnalysis analysis = analyzeSingle(source);
         Assertions.assertEquals(
                 List.of(), analysis.typeDiagnostics(), analysis.typeDiagnostics().toString());
-        BabbleParser.FileContext file = (BabbleParser.FileContext) analysis.pass().fileScope.owner;
+        AstFile file = (AstFile) analysis.pass().fileScope.owner;
         LoweringTargets.TypeHierarchyInfo base = findByName(analysis, "Base");
         LoweringTargets.TypeHierarchyInfo box = findByName(analysis, "Box");
 
-        List<BabbleParser.CallContext> allCalls = calls(file);
+        List<AstExpr.Call> allCalls = calls(file);
         Assertions.assertEquals(10, allCalls.size());
 
         // 0: this.baseFn(a) inside Base.defSelf

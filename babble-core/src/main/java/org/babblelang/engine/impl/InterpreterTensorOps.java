@@ -11,7 +11,8 @@ import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedProgramTree;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 import org.babblelang.runtime.jvm.Namespace;
 import org.babblelang.runtime.tensor.Tensor;
 import org.babblelang.runtime.tensor.TensorBuilder;
@@ -25,8 +26,7 @@ import org.babblelang.runtime.tensor.TensorRuntimeBridge;
 final class InterpreterTensorOps {
     private InterpreterTensorOps() {}
 
-    static Object executeCall(
-            Interpreter interp, BabbleParser.CallContext ctx, TensorCallPlan plan) {
+    static Object executeCall(Interpreter interp, AstExpr.Call ctx, TensorCallPlan plan) {
         Object recv = evalReceiver(interp, ctx, plan);
         Object[] args = evalArgs(interp, ctx);
         return dispatch(interp.namespace(), plan, recv, args);
@@ -54,23 +54,22 @@ final class InterpreterTensorOps {
                 false);
     }
 
-    private static Object evalReceiver(
-            Interpreter interp, BabbleParser.CallContext ctx, TensorCallPlan plan) {
+    private static Object evalReceiver(Interpreter interp, AstExpr.Call ctx, TensorCallPlan plan) {
         if (plan.kind().name().startsWith("FACTORY_")) {
             return null;
         }
-        BabbleParser.NonOrExprContext base = ctx.nonOrExpr();
-        if (base instanceof BabbleParser.TypeApplyContext ta) {
-            base = ta.nonOrExpr();
+        AstExpr base = ctx.callee();
+        if (base instanceof AstExpr.TypeApply ta) {
+            base = ta.target();
         }
-        return interp.visit(((BabbleParser.SelectorContext) base).nonOrExpr());
+        return interp.eval(((AstExpr.Select) base).target());
     }
 
-    private static Object[] evalArgs(Interpreter interp, BabbleParser.CallContext ctx) {
-        List<BabbleParser.CallParameterContext> params = ctx.callParameters().callParameter();
+    private static Object[] evalArgs(Interpreter interp, AstExpr.Call ctx) {
+        List<AstExpr.CallArg> params = ctx.args();
         Object[] out = new Object[params.size()];
         for (int i = 0; i < params.size(); i++) {
-            out[i] = interp.visit(params.get(i).expression());
+            out[i] = interp.eval(params.get(i).value());
         }
         return out;
     }
@@ -339,7 +338,7 @@ final class InterpreterTensorOps {
             Namespace ns,
             Object value,
             org.babblelang.analysis.LoweringMetadata lowering,
-            org.antlr.v4.runtime.ParserRuleContext ctx) {
+            AstNode ctx) {
         if (!org.babblelang.runtime.jvm.Types.matches(value, lowering.checkedType(ctx))) {
             return false;
         }
@@ -358,7 +357,7 @@ final class InterpreterTensorOps {
             Namespace ns,
             Object value,
             org.babblelang.analysis.LoweringMetadata lowering,
-            org.antlr.v4.runtime.ParserRuleContext ctx) {
+            AstNode ctx) {
         String targetDesc = lowering.checkedType(ctx);
         Object checked = org.babblelang.runtime.jvm.Types.check(value, targetDesc);
         if (checked != null) {
@@ -436,10 +435,7 @@ final class InterpreterTensorOps {
      * generic function activation ({@code BIP033} §9.3).
      */
     static void bindDerivedDims(
-            Namespace ns,
-            ScopeAnalysis scopes,
-            BabbleParser.FunctionLiteralContext definition,
-            Object[] boundValues) {
+            Namespace ns, ScopeAnalysis scopes, AstExpr.Fn definition, Object[] boundValues) {
         if (boundValues.length == 0) {
             return;
         }

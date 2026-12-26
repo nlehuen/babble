@@ -19,10 +19,11 @@ import java.util.function.Function;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
 import org.babblelang.common.ClassShape;
 import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.BabbleClass;
 import org.babblelang.runtime.jvm.Callable;
 import org.babblelang.runtime.jvm.ScriptRuntime;
@@ -33,7 +34,7 @@ import org.babblelang.runtime.jvm.Slot;
  * {@code BIP007-I3}).
  *
  * <p>Activated via {@code babble.checkAxioms=true} (engine attribute or system property) or invoked
- * programmatically via {@link #check(ScopeAnalysis, BabbleParser.FileContext, ScriptRuntime)}.
+ * programmatically via {@link #check(ScopeAnalysis, AstFile, ScriptRuntime)}.
  */
 public final class AxiomChecker {
 
@@ -96,8 +97,7 @@ public final class AxiomChecker {
     }
 
     /** Fuzz-checks all top-level {@code axiom}-declared Babble functions in {@code file}. */
-    public Report check(
-            ScopeAnalysis analysis, BabbleParser.FileContext file, ScriptRuntime runtime) {
+    public Report check(ScopeAnalysis analysis, AstFile file, ScriptRuntime runtime) {
         Random rng = new Random(seed);
         int checkedFunctions = 0;
         int checkedProperties = 0;
@@ -127,10 +127,8 @@ public final class AxiomChecker {
                 candidates.add(new Candidate(def.name(), effects, rawType));
             }
         } else if (file != null) {
-            for (BabbleParser.ExpressionContext expr : file.expression()) {
-                if (!(expr instanceof BabbleParser.DefExpressionContext def)
-                        || !(ScopeAnalysis.unwrap(def.value)
-                                instanceof BabbleParser.FunctionLiteralContext fn)) {
+            for (AstExpr expr : file.expressions()) {
+                if (!(expr instanceof AstExpr.Def def) || !(def.value() instanceof AstExpr.Fn fn)) {
                     continue;
                 }
                 EffectSet effects = analysis.effects().callableEffects(fn);
@@ -138,8 +136,7 @@ public final class AxiomChecker {
                     continue;
                 }
                 candidates.add(
-                        new Candidate(
-                                def.name.getText(), effects, analysis.effects().callableType(fn)));
+                        new Candidate(def.name(), effects, analysis.effects().callableType(fn)));
             }
         }
 

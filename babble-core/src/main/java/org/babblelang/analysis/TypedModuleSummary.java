@@ -1,19 +1,18 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 import org.babblelang.common.SourceSpan;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * AST-detached, immutable type and effect summary published by a finished module (or committed REPL
@@ -37,12 +36,12 @@ final class TypedModuleSummary {
      * and parameters and of its members, its static singletons, and its effects.
      */
     record Session(
-            Map<ParserRuleContext, Type> declarationTypes,
-            Map<ParserRuleContext, Capability> declarationCapabilities,
-            Map<ParserRuleContext, Type> memberTypes,
-            Map<ParserRuleContext, Object> staticSingletons,
+            Map<AstNode, Type> declarationTypes,
+            Map<AstNode, Capability> declarationCapabilities,
+            Map<AstNode, Type> memberTypes,
+            Map<AstNode, Object> staticSingletons,
             AxiomData.AxiomTable axioms,
-            Map<ParserRuleContext, CallableSummary> callableSummaries) {}
+            Map<AstNode, CallableSummary> callableSummaries) {}
 
     /** AST-free summary of one constructor overload ({@code BIP040}). */
     record ConstructorSignature(
@@ -129,17 +128,17 @@ final class TypedModuleSummary {
         Set<String> exactOverloadExports = new LinkedHashSet<>();
         Map<String, SourceSpan> exportSpans = new LinkedHashMap<>();
         Map<String, Object> staticSingletons = new LinkedHashMap<>();
-        for (Map.Entry<String, ParserRuleContext> entry : pass.fileScope.names.entrySet()) {
+        for (Map.Entry<String, AstNode> entry : pass.fileScope.names.entrySet()) {
             String name = entry.getKey();
-            ParserRuleContext decl = entry.getValue();
+            AstNode decl = entry.getValue();
             Type t = checker.typeOfDeclaration(decl);
             if (t != null) {
                 exports.put(name, t);
             }
-            if (decl instanceof BabbleParser.DefExpressionContext def
-                    && !ScopeAnalysis.isVar(def)
-                    && def.type() == null
-                    && checker.callableTyper.isExactOverloadSetExpr(def.value)) {
+            if (decl instanceof AstExpr.Def def
+                    && !def.isVar()
+                    && def.typeAnnotation() == null
+                    && checker.callableTyper.isExactOverloadSetExpr(def.value())) {
                 exactOverloadExports.add(name);
             }
             if (decl != null) {
@@ -148,9 +147,8 @@ final class TypedModuleSummary {
                     exportSpans.put(name, sp);
                 }
             }
-            if (decl instanceof BabbleParser.DefExpressionContext def
-                    && !checker.isReassigned(def)) {
-                Object ref = refs.freeze(refs.resolve(def.value, 0));
+            if (decl instanceof AstExpr.Def def && !checker.isReassigned(def)) {
+                Object ref = refs.freeze(refs.resolve(def.value(), 0));
                 if (ref != null) {
                     staticSingletons.put(name, ref);
                 }
@@ -211,7 +209,7 @@ final class TypedModuleSummary {
             if (!mSpans.isEmpty()) {
                 memberSpans.put(desc, Map.copyOf(mSpans));
             }
-            if (node.ctx instanceof BabbleParser.ClassExpressionContext) {
+            if (node.ctx instanceof AstExpr.ClassDef) {
                 List<Type.Parameter> params = checker.constructorParameters(desc, 0);
                 if (params != null) {
                     constructorParams.put(desc, List.copyOf(params));
@@ -241,7 +239,7 @@ final class TypedModuleSummary {
         Map<Type.Function, TypedModuleSummary.CallableEffectTemplate> callableTemplates =
                 new IdentityHashMap<>();
         if (checker.effectChecker != null) {
-            for (Map.Entry<Type.Function, BabbleParser.FunctionLiteralContext> entry :
+            for (Map.Entry<Type.Function, AstExpr.Fn> entry :
                     checker.walk.functionLiterals.entrySet()) {
                 if (checker.inFile(entry.getValue())) {
                     TypedModuleSummary.CallableEffectTemplate tpl =
@@ -294,16 +292,16 @@ final class TypedModuleSummary {
                                         : Map.of()));
     }
 
-    private static Map<ParserRuleContext, Type> frozenDeclarations(TypeChecker checker) {
-        Map<ParserRuleContext, Type> frozen = new HashMap<>();
-        for (Map.Entry<ParserRuleContext, Type> entry : checker.walk.declarationTypes.entrySet()) {
+    private static Map<AstNode, Type> frozenDeclarations(TypeChecker checker) {
+        Map<AstNode, Type> frozen = new IdentityHashMap<>();
+        for (Map.Entry<AstNode, Type> entry : checker.walk.declarationTypes.entrySet()) {
             if (checker.inFile(entry.getKey())
                     && !TypeChecker.isUnresolved(entry.getValue())
                     && entry.getValue() != Type.NULL) {
                 frozen.put(entry.getKey(), entry.getValue());
             }
         }
-        for (Map.Entry<ParserRuleContext, Type> entry :
+        for (Map.Entry<AstNode, Type> entry :
                 checker.slots.inferredSnapshot(SlotInference.DEFS).entrySet()) {
             if (checker.inFile(entry.getKey())
                     && !TypeChecker.isUnresolved(entry.getValue())
@@ -314,9 +312,8 @@ final class TypedModuleSummary {
         return frozen;
     }
 
-    private static Map<ParserRuleContext, Type> frozenMembers(
-            BlockScopes pass, TypeChecker checker) {
-        Map<ParserRuleContext, Type> frozen = new HashMap<>();
+    private static Map<AstNode, Type> frozenMembers(BlockScopes pass, TypeChecker checker) {
+        Map<AstNode, Type> frozen = new IdentityHashMap<>();
         for (TypeNode node : pass.types) {
             for (TypeNode.Member member : node.members.values()) {
                 freezeMember(checker, node, member, frozen);
@@ -332,7 +329,7 @@ final class TypedModuleSummary {
             TypeChecker checker,
             TypeNode owner,
             TypeNode.Member member,
-            Map<ParserRuleContext, Type> frozen) {
+            Map<AstNode, Type> frozen) {
         if (checker.inFile(member.declaration)) {
             Type type = checker.memberType(owner.descriptor, member.descriptor);
             if (!TypeChecker.isUnresolved(type) && type != Type.NULL) {

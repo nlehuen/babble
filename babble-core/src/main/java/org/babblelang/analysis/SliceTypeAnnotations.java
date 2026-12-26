@@ -1,12 +1,13 @@
 package org.babblelang.analysis;
 
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstType;
 
 /**
- * Type annotation and capability rules for core borrowed {@code slice of T} ({@code BIP078-D2}).
+ * Type annotation and capability rules for core borrowed {@code slice of T} ({@code BIP078-D2},
+ * {@code BIP015-P4}).
  *
  * <p>A {@code slice of T} is always {@code borrowed} (never {@code unique}, never {@code shared},
  * and never stored in a class/record/object/static field or escaping collection element).
@@ -24,15 +25,15 @@ final class SliceTypeAnnotations {
      */
     static Capability resolveSliceCapability(
             TypeAnnotations annotations,
-            BabbleParser.CapPrefixContext prefix,
+            AstType.CapPrefix prefix,
             Type resolvedData,
             Capability.Position pos,
-            ParserRuleContext at) {
+            AstNode at) {
         if (!isSliceType(resolvedData)) {
             return null;
         }
-        boolean mut = prefix != null && prefix.MUT() != null;
-        if (prefix != null && (prefix.UNIQUE() != null || prefix.SHARED() != null)) {
+        boolean mut = prefix != null && prefix.isMut();
+        if (prefix != null && (prefix.isUnique() || prefix.isShared())) {
             annotations.checker.warn(
                     "slice of T is always borrowed and cannot be unique or shared: "
                             + TypeAnnotations.sourceText(at),
@@ -48,7 +49,7 @@ final class SliceTypeAnnotations {
     }
 
     /** Rejects {@code slice of T} used inside a stored type argument (fields, collections). */
-    static void checkStoredTypeArg(TypeAnnotations annotations, Type arg, ParserRuleContext at) {
+    static void checkStoredTypeArg(TypeAnnotations annotations, Type arg, AstNode at) {
         if (isSliceType(arg)) {
             annotations.checker.warn(
                     "slice of T is always borrowed and cannot be stored in a collection or array: "

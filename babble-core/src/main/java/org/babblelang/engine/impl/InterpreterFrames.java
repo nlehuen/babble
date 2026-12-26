@@ -5,12 +5,12 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.AstSpans;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 import org.babblelang.common.BabbleFrame;
 import org.babblelang.common.SourceSpan;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.InterpretedInstance;
 
 /**
@@ -167,11 +167,10 @@ final class InterpreterFrames {
         return new FailureSnapshot(innermost, List.copyOf(out));
     }
 
-    static String symbolFor(
-            BabbleParser.FunctionLiteralContext def, Object thiz, String moduleName) {
-        String name = ScopeAnalysis.functionName(def);
+    static String symbolFor(AstExpr.Fn def, Object thiz, ScopeAnalysis scopes, String moduleName) {
+        String name = scopes.functionName(def);
         if (name != null) {
-            String memberOwner = enclosingMemberOwnerName(def);
+            String memberOwner = enclosingMemberOwnerName(def, scopes);
             if (memberOwner != null) {
                 return memberOwner + "." + name;
             }
@@ -180,40 +179,40 @@ final class InterpreterFrames {
             }
             return name;
         }
-        String enclosing = enclosingSymbolName(def);
+        String enclosing = enclosingSymbolName(def, scopes);
         if (enclosing != null) {
             return enclosing + ".<fn>";
         }
-        int line = def.getStart().getLine();
+        int line = def.line();
         return "<fn at " + moduleName + ":" + line + ">";
     }
 
-    private static String enclosingMemberOwnerName(BabbleParser.FunctionLiteralContext function) {
-        ParserRuleContext cur = function;
-        while (ScopeAnalysis.parent(cur) instanceof BabbleParser.OverloadExpressionContext ov) {
+    private static String enclosingMemberOwnerName(AstExpr.Fn function, ScopeAnalysis scopes) {
+        AstNode cur = function;
+        while (scopes.parent(cur) instanceof AstExpr.Overload ov) {
             cur = ov;
         }
-        if (ScopeAnalysis.parent(cur).getParent() instanceof BabbleParser.BlockContext blk) {
-            ParserRuleContext owner = blk.getParent();
-            if (owner instanceof BabbleParser.InterfaceExpressionContext iface) {
-                return Objects.requireNonNullElse(ScopeAnalysis.definedName(iface), "interface");
+        AstNode defParent = scopes.parent(cur);
+        if (defParent != null && scopes.parent(defParent) instanceof AstExpr.Block blk) {
+            AstNode owner = scopes.parent(blk);
+            if (owner instanceof AstExpr.InterfaceDef iface) {
+                return Objects.requireNonNullElse(scopes.definedName(iface), "interface");
             }
-            if (owner instanceof BabbleParser.ClassExpressionContext cls
-                    && blk == cls.staticBlock) {
+            if (owner instanceof AstExpr.ClassDef cls && blk == cls.staticBody()) {
                 return Objects.requireNonNullElse(
-                        ScopeAnalysis.definedName(cls), cls.RECORD() != null ? "record" : "class");
+                        scopes.definedName(cls), cls.isRecord() ? "record" : "class");
             }
-            if (owner instanceof BabbleParser.EnumExpressionContext en && blk == en.staticBlock) {
-                return Objects.requireNonNullElse(ScopeAnalysis.definedName(en), "enum");
+            if (owner instanceof AstExpr.EnumDef en && blk == en.staticBody()) {
+                return Objects.requireNonNullElse(scopes.definedName(en), "enum");
             }
         }
         return null;
     }
 
-    private static String enclosingSymbolName(ParserRuleContext ctx) {
-        for (ParserRuleContext cur = ctx.getParent(); cur != null; cur = cur.getParent()) {
-            if (cur instanceof BabbleParser.FunctionLiteralContext fn) {
-                String n = ScopeAnalysis.functionName(fn);
+    private static String enclosingSymbolName(AstNode ctx, ScopeAnalysis scopes) {
+        for (AstNode cur = scopes.parent(ctx); cur != null; cur = scopes.parent(cur)) {
+            if (cur instanceof AstExpr.Fn fn) {
+                String n = scopes.functionName(fn);
                 if (n != null) {
                     return n;
                 }
@@ -222,7 +221,7 @@ final class InterpreterFrames {
         return null;
     }
 
-    private static int lineOf(ParserRuleContext ctx) {
-        return ctx == null ? -1 : ctx.getStart().getLine();
+    private static int lineOf(AstNode node) {
+        return node == null ? -1 : node.line();
     }
 }

@@ -1,21 +1,31 @@
 package org.babblelang.analysis;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.TypeVariable;
+import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
-import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.NominalRefTypes;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
+import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
  * Java reflection method, constructor, generic SAM, and varargs/spread call solver extracted from
@@ -32,11 +42,7 @@ final class JavaCallSolver {
         this.solver = solver;
     }
 
-    Type javaGenericSamCall(
-            Class<?> java,
-            BabbleParser.ExpressionContext argExpr,
-            BabbleParser.CallContext ctx,
-            Type expected) {
+    Type javaGenericSamCall(Class<?> java, AstExpr argExpr, AstExpr.Call ctx, Type expected) {
         TypeVariable<?>[] typeParams = java.getTypeParameters();
         if (typeParams.length == 0) {
             Type expectedSam = new Type.JavaInstance(java);
@@ -46,8 +52,7 @@ final class JavaCallSolver {
                 checker.coerce(argExpr, actualArg, expectedSam);
                 return expectedSam;
             }
-            return javaConstructorCall(
-                    java, ctx.callParameters().callParameter(), ctx, expected, true);
+            return javaConstructorCall(java, ctx.args(), ctx, expected, true);
         }
         List<Type.TypeVar> solvingList = new ArrayList<>(typeParams.length);
         for (int i = 0; i < typeParams.length; i++) {
@@ -66,8 +71,7 @@ final class JavaCallSolver {
             return Type.ERROR;
         }
         if (!TypeAlgebra.isCallable(actualArg)) {
-            return javaConstructorCall(
-                    java, ctx.callParameters().callParameter(), ctx, expected, true);
+            return javaConstructorCall(java, ctx.args(), ctx, expected, true);
         }
         if (actualArg instanceof Type.Function actualFn && samFn != null) {
             checker.algebra.relate(actualFn, samFn, TypeAlgebra.RelateMode.ASSIGNABLE, store);
@@ -111,7 +115,7 @@ final class JavaCallSolver {
             checker.warn(badArrSam.message(), argExpr);
             return Type.ERROR;
         }
-        List<org.babblelang.analysis.model.Capability> solvedCaps =
+        List<Capability> solvedCaps =
                 inferGenericSamTypeArgCaps(
                         java, solvingList, samFn, actualArg, solvedArgs, expected);
         Type.JavaInstance result =
@@ -123,7 +127,7 @@ final class JavaCallSolver {
         return result;
     }
 
-    private List<org.babblelang.analysis.model.Capability> inferGenericSamTypeArgCaps(
+    private List<Capability> inferGenericSamTypeArgCaps(
             Class<?> java,
             List<Type.TypeVar> solvingList,
             Type.Function samFn,
@@ -139,18 +143,17 @@ final class JavaCallSolver {
         if (!(actualArg instanceof Type.Function actualFn) || samFn == null) {
             return null;
         }
-        org.babblelang.analysis.model.Capability[] caps =
-                new org.babblelang.analysis.model.Capability[solvingList.size()];
+        Capability[] caps = new Capability[solvingList.size()];
         boolean anyNonDefault = false;
         if (Type.withoutNull(samFn.result()) instanceof Type.TypeVar rtv) {
             int idx = solvingList.indexOf(rtv);
             if (idx >= 0 && actualFn.returnCapability() != null) {
-                org.babblelang.analysis.model.Capability c =
+                Capability c =
                         actualFn.returnCapability().isMut()
-                                ? org.babblelang.analysis.model.Capability.MUT_SHARED
-                                : org.babblelang.analysis.model.Capability.CONST_SHARED;
+                                ? Capability.MUT_SHARED
+                                : Capability.CONST_SHARED;
                 caps[idx] = c;
-                if (c != org.babblelang.analysis.model.Capability.CONST_SHARED) {
+                if (c != Capability.CONST_SHARED) {
                     anyNonDefault = true;
                 }
             }
@@ -160,10 +163,9 @@ final class JavaCallSolver {
             if (Type.withoutNull(samFn.parameters().get(i).type()) instanceof Type.TypeVar ptv) {
                 int idx = solvingList.indexOf(ptv);
                 if (idx >= 0 && caps[idx] == null) {
-                    org.babblelang.analysis.model.Capability pc =
-                            actualFn.parameters().get(i).capability();
+                    Capability pc = actualFn.parameters().get(i).capability();
                     if (pc != null && pc.isMut()) {
-                        caps[idx] = org.babblelang.analysis.model.Capability.MUT_SHARED;
+                        caps[idx] = Capability.MUT_SHARED;
                         anyNonDefault = true;
                     }
                 }
@@ -172,23 +174,22 @@ final class JavaCallSolver {
         if (!anyNonDefault) {
             return null;
         }
-        List<org.babblelang.analysis.model.Capability> out = new ArrayList<>(caps.length);
+        List<Capability> out = new ArrayList<>(caps.length);
         for (int i = 0; i < caps.length; i++) {
             out.add(
                     caps[i] != null && !checker.isDeeplyImmutable(solvedArgs.get(i))
                             ? caps[i]
-                            : org.babblelang.analysis.model.Capability.CONST_SHARED);
+                            : Capability.CONST_SHARED);
         }
         return out;
     }
 
     private void checkJavaSamCallable(
-            BabbleParser.ExpressionContext argExpr, Type actualArg, Type.JavaInstance samTarget) {
+            AstExpr argExpr, Type actualArg, Type.JavaInstance samTarget) {
         if (TypeChecker.isUnresolved(actualArg)) {
             return;
         }
-        java.lang.reflect.Method sam =
-                org.babblelang.runtime.jvm.JavaTypes.functionalMethod(samTarget.type());
+        Method sam = JavaTypes.functionalMethod(samTarget.type());
         if (sam == null) {
             return;
         }
@@ -267,7 +268,7 @@ final class JavaCallSolver {
 
     private boolean samSignatureMatches(
             Type.Function implFn,
-            java.lang.reflect.Method sam,
+            Method sam,
             List<Type> javaParamTypes,
             List<Type> fallbackParamTypes,
             Type javaRetType) {
@@ -293,8 +294,8 @@ final class JavaCallSolver {
             Type.Parameter p =
                     i < params.size()
                             ? params.get(i)
-                            : (!params.isEmpty() && params.get(params.size() - 1).rest()
-                                    ? params.get(params.size() - 1)
+                            : (!params.isEmpty() && params.getLast().rest()
+                                    ? params.getLast()
                                     : null);
             if (p == null) {
                 break;
@@ -353,8 +354,8 @@ final class JavaCallSolver {
 
     Type javaConstructorCall(
             Class<?> java,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             Type expected,
             boolean recordTarget) {
         List<Type> argumentTypes = new ArrayList<>();
@@ -371,28 +372,22 @@ final class JavaCallSolver {
         if (java.getConstructors().length == 0) {
             for (Type argument : argumentTypes) {
                 if (argument == Type.NOTHING) {
-                    // An argument never yields a value: the call is never made.
                     return Type.NOTHING;
                 }
                 if (argument == Type.ERROR) {
-                    // Already reported where it failed.
                     return Type.ERROR;
                 }
             }
-            if (org.babblelang.runtime.jvm.JavaTypes.isFunctionalInterface(java)
+            if (JavaTypes.isFunctionalInterface(java)
                     && arguments.size() == 1
-                    && !ScopeAnalysis.isSpread(arguments.get(0))
-                    && TypeAlgebra.mayContainBabbleCallable(argumentTypes.get(0))) {
-                // A value that may be a callable at run time (any): the runtime converts it to
-                // the interface, or fails, so its type arguments are unknown here.
+                    && !arguments.getFirst().spread()
+                    && TypeAlgebra.mayContainBabbleCallable(argumentTypes.getFirst())) {
                 TypeVariable<?>[] params = java.getTypeParameters();
                 return params.length == 0
                         ? new Type.JavaInstance(java)
                         : new Type.JavaInstance(
                                 java, Collections.nCopies(params.length, Type.NULLABLE_ANY));
             }
-            // An interface, or a class without a public constructor: the call always fails, as
-            // the runtime reports. javaCall only reports candidates that do not apply.
             checker.warn(
                     "No applicable overload of "
                             + description
@@ -408,7 +403,7 @@ final class JavaCallSolver {
                 matching.isEmpty()
                         ? null
                         : matching.size() == 1
-                                ? matching.get(0)
+                                ? matching.getFirst()
                                 : JavaApplicability.mostSpecific(matching, varArgs);
         if (classParams.length == 0) {
             if (winner != null) {
@@ -452,11 +447,9 @@ final class JavaCallSolver {
                 && Type.withoutNull(expected) instanceof Type.JavaInstance expJi
                 && expJi.type().isAssignableFrom(java)
                 && expJi.typeArgCapabilities().size() == solvedArgs.size()) {
-            List<org.babblelang.analysis.model.Capability> caps =
-                    new ArrayList<>(solvedArgs.size());
-            for (org.babblelang.analysis.model.Capability c : expJi.typeArgCapabilities()) {
-                caps.add(
-                        c.isBorrowed() ? org.babblelang.analysis.model.Capability.CONST_SHARED : c);
+            List<Capability> caps = new ArrayList<>(solvedArgs.size());
+            for (Capability c : expJi.typeArgCapabilities()) {
+                caps.add(c.isBorrowed() ? Capability.CONST_SHARED : c);
             }
             return new Type.JavaInstance(java, solvedArgs, caps);
         }
@@ -467,8 +460,8 @@ final class JavaCallSolver {
             List<Method> candidates,
             String description,
             Map<TypeVariable<?>, Type> receiverEnv,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             Type expected,
             boolean recordTarget) {
         return javaMethodCall(
@@ -486,9 +479,9 @@ final class JavaCallSolver {
             List<Method> candidates,
             String description,
             Map<TypeVariable<?>, Type> receiverEnv,
-            Map<TypeVariable<?>, org.babblelang.analysis.model.Capability> receiverCapEnv,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            Map<TypeVariable<?>, Capability> receiverCapEnv,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             Type expected,
             boolean recordTarget) {
         List<Type> argumentTypes = new ArrayList<>();
@@ -506,7 +499,7 @@ final class JavaCallSolver {
         if (applicable.isEmpty()) {
             return Type.ERROR;
         }
-        Method best = applicable.size() == 1 ? applicable.get(0) : null;
+        Method best = applicable.size() == 1 ? applicable.getFirst() : null;
         if (best == null && argumentTypes.stream().noneMatch(TypeChecker::isUnresolved)) {
             best = JavaApplicability.mostSpecific(applicable, varArgs);
         }
@@ -517,9 +510,9 @@ final class JavaCallSolver {
                     && applicable.stream().allMatch(m -> m.getTypeParameters().length == 0)) {
                 Type r =
                         JavaTypeBridge.javaMethodResult(
-                                applicable.get(0), receiverEnv, checker.algebra);
+                                applicable.getFirst(), receiverEnv, checker.algebra);
                 return JavaCapabilityEnv.applyCaps(
-                        r, applicable.get(0).getGenericReturnType(), receiverCapEnv);
+                        r, applicable.getFirst().getGenericReturnType(), receiverCapEnv);
             }
             return Type.ERROR;
         }
@@ -568,34 +561,33 @@ final class JavaCallSolver {
                     Type actual = argumentTypes.get(i);
                     if (!TypeChecker.isUnresolved(actual)
                             && !checker.algebra.assignable(actual, cappedPt)) {
-                        checker.reportTypeMismatch(actual, cappedPt, arguments.get(i).expression());
+                        checker.reportTypeMismatch(actual, cappedPt, arguments.get(i).value());
                     }
                 }
             }
-            if (java.util.Collection.class.isAssignableFrom(best.getDeclaringClass())
+            if (Collection.class.isAssignableFrom(best.getDeclaringClass())
                     && "toArray".equals(best.getName())
                     && arguments.size() == 1
                     && !argumentTypes.isEmpty()) {
-                Type actual = Type.withoutNull(argumentTypes.get(0));
+                Type actual = Type.withoutNull(argumentTypes.getFirst());
                 if (actual instanceof Type.Array arr) {
-                    TypeVariable<?>[] colParams = java.util.Collection.class.getTypeParameters();
-                    org.babblelang.analysis.model.Capability recvElemCap =
+                    TypeVariable<?>[] colParams = Collection.class.getTypeParameters();
+                    Capability recvElemCap =
                             colParams.length > 0 ? receiverCapEnv.get(colParams[0]) : null;
                     if (recvElemCap != null
                             && recvElemCap != arr.elementCapability()
                             && !checker.isDeeplyImmutable(arr.element())) {
                         Type expectedArr = new Type.Array(arr.element(), recvElemCap);
                         checker.reportTypeMismatch(
-                                actual, expectedArr, arguments.get(0).expression());
+                                actual, expectedArr, arguments.getFirst().value());
                     }
                 }
             }
         }
-        Map<TypeVariable<?>, org.babblelang.analysis.model.Capability> resultCapEnv =
-                receiverCapEnv;
+        Map<TypeVariable<?>, Capability> resultCapEnv = receiverCapEnv;
         if (best.getTypeParameters().length > 0) {
             List<Integer> conflicts = new ArrayList<>();
-            Map<TypeVariable<?>, org.babblelang.analysis.model.Capability> methodCapEnv =
+            Map<TypeVariable<?>, Capability> methodCapEnv =
                     JavaCapabilityEnv.inferMethodCaps(best, argumentTypes, varArgs, conflicts);
             for (int conflictIdx : conflicts) {
                 if (conflictIdx < arguments.size() && conflictIdx < argumentTypes.size()) {
@@ -610,7 +602,7 @@ final class JavaCallSolver {
                     checker.reportTypeMismatch(
                             argumentTypes.get(conflictIdx),
                             expectedPt,
-                            arguments.get(conflictIdx).expression());
+                            arguments.get(conflictIdx).value());
                 }
             }
             if (!methodCapEnv.isEmpty()) {
@@ -623,13 +615,11 @@ final class JavaCallSolver {
                         JavaTypeBridge.javaMethodResult(best, env, checker.algebra),
                         best.getGenericReturnType(),
                         resultCapEnv);
-        if (java.util.Map.class.isAssignableFrom(best.getDeclaringClass())
+        if (Map.class.isAssignableFrom(best.getDeclaringClass())
                 && "entrySet".equals(best.getName())
                 && result instanceof Type.JavaInstance ji
                 && ji.typeArguments().size() == 1) {
-            result =
-                    ji.withCapabilities(
-                            List.of(org.babblelang.analysis.model.Capability.MUT_SHARED));
+            result = ji.withCapabilities(List.of(Capability.MUT_SHARED));
         }
         if (!best.getReturnType().isPrimitive() && !Type.containsNull(result)) {
             String desc = LoweringAnalyzer.descriptor(result);
@@ -654,11 +644,11 @@ final class JavaCallSolver {
             Executable executable,
             List<TypeVariable<?>> variables,
             Map<TypeVariable<?>, Type> knownEnv,
-            java.util.function.Function<Map<TypeVariable<?>, Type.TypeVar>, Type> resultPattern,
-            List<BabbleParser.CallParameterContext> arguments,
+            Function<Map<TypeVariable<?>, Type.TypeVar>, Type> resultPattern,
+            List<AstExpr.CallArg> arguments,
             List<Type> argumentTypes,
             String description,
-            BabbleParser.CallContext ctx,
+            AstExpr.Call ctx,
             Type expected,
             boolean varArgs) {
         Map<TypeVariable<?>, Type.TypeVar> synthetic = new HashMap<>();
@@ -672,13 +662,13 @@ final class JavaCallSolver {
         ConstraintStore store = checker.algebra.store(solving, true);
         int fixed = executable.getParameterCount() - 1;
         List<Type> paramPatterns = new ArrayList<>(arguments.size());
-        List<BabbleParser.ExpressionContext> argExprs = new ArrayList<>(arguments.size());
+        List<AstExpr> argExprs = new ArrayList<>(arguments.size());
         boolean spreadIntoVarArgs =
                 executable.isVarArgs()
                         && !varArgs
                         && arguments.size() == executable.getParameterCount()
                         && !arguments.isEmpty()
-                        && ScopeAnalysis.isSpread(arguments.get(arguments.size() - 1));
+                        && arguments.getLast().spread();
         boolean anyRelateFailed = false;
         for (int i = 0; i < arguments.size(); i++) {
             Type paramPat =
@@ -686,10 +676,10 @@ final class JavaCallSolver {
                             ? JavaTypeBridge.javaVarArgParamType(executable, i, patternEnv)
                             : JavaTypeBridge.javaExecutableParamType(executable, i, patternEnv);
             paramPatterns.add(paramPat);
-            argExprs.add(arguments.get(i).expression());
+            argExprs.add(arguments.get(i).value());
             int pIdx = varArgs ? Math.min(i, fixed) : i;
             boolean ok;
-            if (ScopeAnalysis.isSpread(arguments.get(i))) {
+            if (arguments.get(i).spread()) {
                 Type sourceElem = solver.extractSequenceElement(argumentTypes.get(i));
                 Type patElem = solver.sequenceTargetElement(paramPat);
                 if (sourceElem != null && patElem != null) {
@@ -790,8 +780,8 @@ final class JavaCallSolver {
         if (anyRelateFailed) {
             Set<TypeVariable<?>> solvedVarSet = Set.copyOf(variables);
             for (int i = 0; i < arguments.size() && i < argumentTypes.size(); i++) {
-                BabbleParser.CallParameterContext argCtx = arguments.get(i);
-                if (ScopeAnalysis.isSpread(argCtx)) {
+                AstExpr.CallArg argCtx = arguments.get(i);
+                if (argCtx.spread()) {
                     continue;
                 }
                 int pIdx = varArgs ? Math.min(i, fixed) : i;
@@ -813,9 +803,8 @@ final class JavaCallSolver {
                 if (TypeAlgebra.isCallable(argType)) {
                     Type unwrappedParam = Type.withoutNull(solvedParam);
                     if (unwrappedParam instanceof Type.JavaInstance ji
-                            && org.babblelang.runtime.jvm.JavaTypes.isFunctionalInterface(
-                                    ji.type())) {
-                        checkJavaSamCallable(argCtx.expression(), argType, ji);
+                            && JavaTypes.isFunctionalInterface(ji.type())) {
+                        checkJavaSamCallable(argCtx.value(), argType, ji);
                         continue;
                     }
                 }
@@ -826,7 +815,7 @@ final class JavaCallSolver {
                         null,
                         isJavaParamBorrow(executable, pIdx),
                         !isJavaParamMut(executable, pIdx))) {
-                    checker.subsumes(argCtx.expression(), argType, solvedParam);
+                    checker.subsumes(argCtx.value(), argType, solvedParam);
                     return null;
                 }
             }
@@ -840,15 +829,15 @@ final class JavaCallSolver {
         if (gt instanceof TypeVariable<?> tv) {
             return vars.contains(tv);
         }
-        if (gt instanceof java.lang.reflect.ParameterizedType pt) {
+        if (gt instanceof ParameterizedType pt) {
             for (java.lang.reflect.Type arg : pt.getActualTypeArguments()) {
                 if (javaTypeMentionsAny(arg, vars)) {
                     return true;
                 }
             }
-        } else if (gt instanceof java.lang.reflect.GenericArrayType gat) {
+        } else if (gt instanceof GenericArrayType gat) {
             return javaTypeMentionsAny(gat.getGenericComponentType(), vars);
-        } else if (gt instanceof java.lang.reflect.WildcardType wt) {
+        } else if (gt instanceof WildcardType wt) {
             for (java.lang.reflect.Type b : wt.getUpperBounds()) {
                 if (javaTypeMentionsAny(b, vars)) {
                     return true;
@@ -867,13 +856,13 @@ final class JavaCallSolver {
             List<E> candidates,
             String description,
             Map<TypeVariable<?>, Type> receiverEnv,
-            List<BabbleParser.CallParameterContext> arguments,
-            ParserRuleContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstNode ctx,
             Type expected,
             List<Type> outArgumentTypes) {
         boolean anySpread = false;
-        for (BabbleParser.CallParameterContext arg : arguments) {
-            if (ScopeAnalysis.isSpread(arg)) {
+        for (AstExpr.CallArg arg : arguments) {
+            if (arg.spread()) {
                 anySpread = true;
                 break;
             }
@@ -896,10 +885,9 @@ final class JavaCallSolver {
         Type[] argTypes = new Type[arguments.size()];
         boolean[] deferred = new boolean[arguments.size()];
         for (int i = 0; i < arguments.size(); i++) {
-            BabbleParser.CallParameterContext argCtx = arguments.get(i);
-            BabbleParser.ExpressionContext argument = argCtx.expression();
-            boolean spread = ScopeAnalysis.isSpread(argCtx);
-            if (spread) {
+            AstExpr.CallArg argCtx = arguments.get(i);
+            AstExpr argument = argCtx.value();
+            if (argCtx.spread()) {
                 Type actual = checker.check(argument, null);
                 argTypes[i] = actual;
                 final int index = i;
@@ -942,7 +930,7 @@ final class JavaCallSolver {
             if (!deferred[i]) {
                 continue;
             }
-            BabbleParser.ExpressionContext argument = arguments.get(i).expression();
+            AstExpr argument = arguments.get(i).value();
             Map<TypeVariable<?>, Type> refinedEnv =
                     refineJavaEnvFromArgs(
                             matching,
@@ -999,9 +987,7 @@ final class JavaCallSolver {
             }
         }
         outArgumentTypes.clear();
-        for (Type t : argTypes) {
-            outArgumentTypes.add(t);
-        }
+        Collections.addAll(outArgumentTypes, argTypes);
         if (matching.isEmpty() && !candidates.isEmpty()) {
             String nonSeqParam =
                     anySpread
@@ -1030,14 +1016,13 @@ final class JavaCallSolver {
         return new JavaCallMatch<>(matching, varArgs);
     }
 
-    private static String formatJavaArgTypes(
-            List<BabbleParser.CallParameterContext> arguments, List<Type> argTypes) {
+    private static String formatJavaArgTypes(List<AstExpr.CallArg> arguments, List<Type> argTypes) {
         StringBuilder sb = new StringBuilder("(");
         for (int i = 0; i < argTypes.size(); i++) {
             if (i > 0) {
                 sb.append(", ");
             }
-            if (i < arguments.size() && ScopeAnalysis.isSpread(arguments.get(i))) {
+            if (i < arguments.size() && arguments.get(i).spread()) {
                 sb.append("...");
             }
             sb.append(argTypes.get(i));
@@ -1047,15 +1032,12 @@ final class JavaCallSolver {
     }
 
     private <E extends Executable> String findNonSequenceJavaSpreadParam(
-            List<E> fixedCandidates,
-            List<BabbleParser.CallParameterContext> arguments,
-            Type[] argTypes) {
+            List<E> fixedCandidates, List<AstExpr.CallArg> arguments, Type[] argTypes) {
         if (fixedCandidates.isEmpty()) {
             return null;
         }
         for (int i = 0; i < arguments.size(); i++) {
-            if (!ScopeAnalysis.isSpread(arguments.get(i))
-                    || solver.extractSequenceElement(argTypes[i]) == null) {
+            if (!arguments.get(i).spread() || solver.extractSequenceElement(argTypes[i]) == null) {
                 continue;
             }
             boolean anySeq = false;
@@ -1067,7 +1049,7 @@ final class JavaCallSolver {
                 }
             }
             if (!anySeq) {
-                return fixedCandidates.get(0).getParameters()[i].getName();
+                return fixedCandidates.getFirst().getParameters()[i].getName();
             }
         }
         return null;
@@ -1185,8 +1167,7 @@ final class JavaCallSolver {
                     elemSam != null && TypeAlgebra.mayContainBabbleCallable(sourceElem);
             String compNominalDesc =
                     !needsSamAdapt && baseParam instanceof Type.Array dstArr
-                            ? org.babblelang.analysis.model.NominalRefTypes
-                                    .encodeArrayComponentDescriptor(dstArr.element())
+                            ? NominalRefTypes.encodeArrayComponentDescriptor(dstArr.element())
                             : null;
             Class<?> comp = rawParam.getComponentType();
             if (!needsSamAdapt && baseParam instanceof Type.Array dstArr) {
@@ -1206,13 +1187,10 @@ final class JavaCallSolver {
                                     && srcCls != null
                                     && dstCls.isAssignableFrom(srcCls)
                                     && (compNominalDesc == null
+                                            || compNominalDesc.equals(NominalRefTypes.OBJECT_DESC)
                                             || compNominalDesc.equals(
-                                                    org.babblelang.analysis.model.NominalRefTypes
-                                                            .OBJECT_DESC)
-                                            || compNominalDesc.equals(
-                                                    org.babblelang.analysis.model.NominalRefTypes
-                                                            .encodeArrayComponentDescriptor(
-                                                                    srcArr.element())));
+                                                    NominalRefTypes.encodeArrayComponentDescriptor(
+                                                            srcArr.element())));
                 }
                 if (compatibleRaw && compatibleSolved) {
                     return LoweringTargets.SpreadAdapt.AS_IS;
@@ -1227,7 +1205,7 @@ final class JavaCallSolver {
     private <E extends Executable> Map<TypeVariable<?>, Type> refineJavaEnvFromArgs(
             List<E> matching,
             Map<TypeVariable<?>, Type> receiverEnv,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             Type[] argTypes,
             boolean[] deferred,
             Type expected,
@@ -1235,7 +1213,7 @@ final class JavaCallSolver {
         if (matching.size() != 1) {
             return receiverEnv;
         }
-        E cand = matching.get(0);
+        E cand = matching.getFirst();
         Map<TypeVariable<?>, Type.TypeVar> tvToSyn = JavaApplicability.candidateSolvingVars(cand);
         if (tvToSyn.isEmpty()) {
             return receiverEnv;
@@ -1252,7 +1230,7 @@ final class JavaCallSolver {
                                 ? JavaTypeBridge.javaVarArgParamType(cand, i, patternEnv)
                                 : JavaTypeBridge.javaExecutableParamType(cand, i, patternEnv);
                 int pIdx = varArgs ? Math.min(i, fixed) : i;
-                if (ScopeAnalysis.isSpread(arguments.get(i))) {
+                if (arguments.get(i).spread()) {
                     Type sourceElem = solver.extractSequenceElement(argTypes[i]);
                     Type patElem = solver.sequenceTargetElement(paramPat);
                     if (sourceElem != null && patElem != null) {
@@ -1278,9 +1256,8 @@ final class JavaCallSolver {
                         !isJavaParamMut(cand, pIdx));
             }
         }
-        Type ctxExpected = expected;
         Map<Type.TypeVar, Type> retHints = Map.of();
-        if (ctxExpected != null && ctxExpected != Type.ERROR) {
+        if (expected != null && expected != Type.ERROR) {
             Type retPat;
             if (cand instanceof Method m) {
                 retPat =
@@ -1300,7 +1277,7 @@ final class JavaCallSolver {
                                 .toList();
                 retPat = new Type.JavaInstance(cls, clsVars);
             }
-            retHints = solver.collectReturnHints(retPat, ctxExpected, solving);
+            retHints = solver.collectReturnHints(retPat, expected, solving);
         }
         Map<TypeVariable<?>, Type> refined = new HashMap<>(receiverEnv);
         Map<Type.TypeVar, Type> finalHints = retHints;
@@ -1319,21 +1296,21 @@ final class JavaCallSolver {
     void checkJavaArgumentWidening(
             Executable candidate,
             Map<TypeVariable<?>, Type> env,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             List<Type> argumentTypes,
             boolean varArgs,
-            ParserRuleContext ctx) {
+            AstNode ctx) {
         LoweringTargets.SpreadAdapt[] adapts = null;
         for (int i = 0; i < arguments.size(); i++) {
             if (i < argumentTypes.size()) {
-                BabbleParser.CallParameterContext argCtx = arguments.get(i);
-                BabbleParser.ExpressionContext argExpr = argCtx.expression();
+                AstExpr.CallArg argCtx = arguments.get(i);
+                AstExpr argExpr = argCtx.value();
                 Type argType = argumentTypes.get(i);
                 Type paramType =
                         varArgs
                                 ? JavaTypeBridge.javaVarArgParamType(candidate, i, env)
                                 : JavaTypeBridge.javaExecutableParamType(candidate, i, env);
-                if (ScopeAnalysis.isSpread(argCtx)) {
+                if (argCtx.spread()) {
                     int pIdx = varArgs ? Math.min(i, candidate.getParameterCount() - 1) : i;
                     LoweringTargets.SpreadAdapt adapt =
                             classifyJavaSpread(
@@ -1362,8 +1339,7 @@ final class JavaCallSolver {
                 }
                 if (hasBoundedParameter(argType)
                         && Type.withoutNull(paramType) instanceof Type.JavaInstance samJi
-                        && org.babblelang.runtime.jvm.JavaTypes.isFunctionalInterface(
-                                samJi.type())) {
+                        && JavaTypes.isFunctionalInterface(samJi.type())) {
                     // Java calls the converted function with any value of the SAM's parameter
                     // types, so `fn (x: int(> 0))` cannot implement IntUnaryOperator (BIP047-I7).
                     checkJavaSamCallable(argExpr, argType, samJi);
@@ -1432,7 +1408,7 @@ final class JavaCallSolver {
         if (ec == null || exec == null) {
             return null;
         }
-        if (exec instanceof java.lang.reflect.Constructor<?> ctor) {
+        if (exec instanceof Constructor<?> ctor) {
             return ec.javaResolver().resolveJavaConstructorProfile(ctor.getDeclaringClass(), ctor);
         }
         if (exec instanceof Method m) {
@@ -1452,8 +1428,7 @@ final class JavaCallSolver {
         }
         // Abstract/unconstrained Java methods (e.g. Collection.toArray(T[])) may write into array
         // arguments even when their inferred mutParams[] array is empty.
-        return java.lang.reflect.Modifier.isAbstract(exec.getModifiers())
-                && !profile.effects().axiomatic();
+        return Modifier.isAbstract(exec.getModifiers()) && !profile.effects().axiomatic();
     }
 
     private boolean isJavaParamBorrow(Executable exec, int index) {
@@ -1462,5 +1437,82 @@ final class JavaCallSolver {
                 && index < profile.borrowParams().length
                 && profile.borrowParams()[index]
                 && (index >= profile.mutParams().length || !profile.mutParams()[index]);
+    }
+
+    Type applyJavaClassTypes(
+            AstExpr.TypeApply ctx, Type.JavaClassValue jcv, List<Type> explicitTypeArgs) {
+        if (!jcv.typeArguments().isEmpty()) {
+            checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
+            return Type.ERROR;
+        }
+        Class<?> java = jcv.type();
+        TypeVariable<?>[] classParams = java.getTypeParameters();
+        if (classParams.length != explicitTypeArgs.size()) {
+            checker.warn(
+                    "Wrong number of type arguments: expected "
+                            + classParams.length
+                            + ", got "
+                            + explicitTypeArgs.size(),
+                    ctx.typeArgs());
+            return Type.ERROR;
+        }
+        Map<TypeVariable<?>, Type> env = new HashMap<>();
+        for (int i = 0; i < classParams.length; i++) {
+            env.put(classParams[i], explicitTypeArgs.get(i));
+        }
+        for (int i = 0; i < classParams.length; i++) {
+            if (!JavaTypeBridge.satisfiesJavaBounds(
+                    explicitTypeArgs.get(i), classParams[i], env, checker.algebra)) {
+                checker.warn(
+                        "Type error: type argument "
+                                + explicitTypeArgs.get(i)
+                                + " does not satisfy bound "
+                                + classParams[i].getName()
+                                + " of "
+                                + java.getCanonicalName(),
+                        TypeAnnotations.typeArgumentNode(ctx.typeArgs(), i));
+                return Type.ERROR;
+            }
+        }
+        JavaTypeBridge.BadJavaArrayTypeArg badJavaClsArr =
+                JavaTypeBridge.checkJavaClassArrayTypeArgs(java, explicitTypeArgs, checker.algebra);
+        if (badJavaClsArr != null) {
+            checker.warn(
+                    badJavaClsArr.message(),
+                    TypeAnnotations.typeArgumentNode(ctx.typeArgs(), badJavaClsArr.index()));
+            return Type.ERROR;
+        }
+        List<Capability> explicitCaps =
+                checker.annotator.resolveTypeArgumentCapabilities(
+                        ctx.typeArgs(), checker.scopeOf(ctx));
+        return new Type.JavaClassValue(java, explicitTypeArgs, explicitCaps);
+    }
+
+    Type applyJavaMethodTypes(
+            AstExpr.TypeApply ctx, Type.JavaMethod method, List<Type> explicitTypeArgs) {
+        if (!method.methodTypeArguments().isEmpty()) {
+            checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
+            return Type.ERROR;
+        }
+        List<Method> all = JavaTypes.methods(method.owner(), method.name());
+        Map<TypeVariable<?>, Type> receiverEnv =
+                method.typeArguments().isEmpty()
+                        ? Map.of()
+                        : JavaTypeBridge.javaTypeEnv(method.owner(), method.typeArguments());
+        List<Method> candidates = matchingGenericJavaMethods(all, receiverEnv, explicitTypeArgs);
+        if (candidates.isEmpty()) {
+            JavaTypeBridge.BadJavaArrayTypeArg badM =
+                    firstJavaMethodArrayError(all, receiverEnv, explicitTypeArgs);
+            if (badM != null) {
+                checker.warn(
+                        badM.message(),
+                        TypeAnnotations.typeArgumentNode(ctx.typeArgs(), badM.index()));
+                return Type.ERROR;
+            }
+            checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
+            return Type.ERROR;
+        }
+        return new Type.JavaMethod(
+                method.owner(), method.typeArguments(), method.name(), explicitTypeArgs);
     }
 }

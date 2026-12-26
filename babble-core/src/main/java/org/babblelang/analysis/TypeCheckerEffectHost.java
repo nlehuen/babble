@@ -5,8 +5,8 @@ import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.LoweringSink;
+import org.babblelang.ast.AstExpr;
 import org.babblelang.common.SourceSpan;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * {@link EffectHost} bridge implemented on top of {@link TypeChecker} and {@link BlockScopes}
@@ -176,7 +176,7 @@ final class TypeCheckerEffectHost implements EffectHost {
         if (pass.session == null || fn == null) {
             return null;
         }
-        BabbleParser.FunctionLiteralContext lit = checker.walk.literalOf(fn);
+        AstExpr.Fn lit = checker.walk.literalOf(fn);
         return lit != null ? pass.session.callableSummaries.get(lit) : null;
     }
 

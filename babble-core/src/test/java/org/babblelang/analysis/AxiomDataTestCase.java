@@ -13,8 +13,9 @@ import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
 import org.babblelang.engine.BabbleScriptEngine;
-import org.babblelang.parser.BabbleParser;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -106,15 +107,12 @@ public class AxiomDataTestCase {
 
     private static List<AxiomParser.ParsedAxiom> parseAll(String source, List<String> errors)
             throws Exception {
-        BabbleParser.FileContext file = BabbleScriptEngine.parseSource(source, "axioms.ba");
+        AstFile file = BabbleScriptEngine.parseSource(source, "axioms.ba");
         List<AxiomParser.ParsedAxiom> out = new ArrayList<>();
-        for (BabbleParser.ExpressionContext expr : file.expression()) {
+        for (AstExpr expr : file.expressions()) {
             out.add(
                     AxiomParser.parse(
-                            (BabbleParser.AxiomExpressionContext) expr,
-                            RESOLVER,
-                            false,
-                            (m, at) -> errors.add(m)));
+                            (AstExpr.Axiom) expr, RESOLVER, false, (m, at) -> errors.add(m)));
         }
         return out;
     }

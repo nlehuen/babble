@@ -366,11 +366,11 @@ def BareThis = record (D: dim, v: shared tensor of (float, this))
 ```
 
 ```diagnostic
-error[E0010]: Syntax error: unexpected 'of'
-  --> <input>:1:49
+error[E0010]: Syntax error: unexpected 'this'
+  --> <input>:1:60
    |
  1 | def BareThis = record (D: dim, v: shared tensor of (float, this))
-   |                                                 ^^ expected ')', ',', or newline
+   |                                                            ^^^^ unexpected 'this'
 ```
 
 ## Invariant generic class escape rejected

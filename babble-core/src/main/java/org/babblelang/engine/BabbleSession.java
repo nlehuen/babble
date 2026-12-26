@@ -3,11 +3,10 @@ package org.babblelang.engine;
 import java.util.SortedSet;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
-import org.antlr.v4.runtime.CharStreams;
 import org.babblelang.analysis.AnalysisSession;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.ast.AstFile;
 import org.babblelang.compiler.CompiledJvmScript;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.parser.SourceClassifier;
 import org.babblelang.runtime.jvm.Modules;
 import org.babblelang.runtime.jvm.Namespace;
@@ -88,7 +87,7 @@ public final class BabbleSession {
         if (selfHostedSession != null) {
             return selfHostedSession.eval(source, sourceName);
         }
-        BabbleParser.FileContext file = parse(source, sourceName);
+        AstFile file = parse(source, sourceName);
         ScopeAnalysis scopes = engine.analyze(file, sourceName, context, analysis);
         BabbleScript script = engine.script(file, scopes, sourceName);
         if (analysis.commit(scopes)) {
@@ -122,7 +121,7 @@ public final class BabbleSession {
      */
     public String typeOf(String source) throws ScriptException {
         String sourceName = BabbleScriptEngine.sourceName(context);
-        BabbleParser.FileContext file = parse(source, sourceName);
+        AstFile file = parse(source, sourceName);
         return engine.analyze(file, sourceName, context, analysis).resultType();
     }
 
@@ -151,10 +150,9 @@ public final class BabbleSession {
         }
     }
 
-    private static BabbleParser.FileContext parse(String source, String sourceName)
-            throws ScriptException {
+    private static AstFile parse(String source, String sourceName) throws ScriptException {
         try {
-            return BabbleScriptEngine.parse(CharStreams.fromString(source, sourceName));
+            return BabbleScriptEngine.parse(source);
         } catch (ParseFailure e) {
             throw e.toScriptException(sourceName);
         }

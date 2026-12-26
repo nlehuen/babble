@@ -11,22 +11,22 @@ import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstType;
 
 /**
  * Parses and checks named {@code dim}-field type refinements ({@code ModelConfig of (hiddenDim =
  * 4096)}, {@code Box of (float, D = 4096)}) across annotations, subtyping, and runtime {@code
  * is}/{@code as} narrowing ({@code BIP079-D3}), plus dependent function type resolution ({@code
- * BIP079-D4}).
+ * BIP079-D4}, {@code BIP015-P4}).
  */
 final class DimRefinementAlgebra {
     private DimRefinementAlgebra() {}
 
-    /** Resolves a {@code FunctionTypeContext} with dependent parameter paths in scope. */
+    /** Resolves an {@link AstType.Function} with dependent parameter paths in scope. */
     static Type.Function resolveFunctionType(
-            TypeAnnotations ann, BabbleParser.FunctionTypeContext function, ScopeNode scope) {
+            TypeAnnotations ann, AstType.Function function, ScopeNode scope) {
         List<Type.TypeVar> tparams = ann.typeVarsOf(function, scope);
-        boolean interfaceMethod = TypeAnnotations.isDirectInterfaceMethodType(function, scope);
+        boolean interfaceMethod = ann.isDirectInterfaceMethodType(function, scope);
         EffectSet effs =
                 ann.checker.effectModifiers != null
                         ? ann.checker
@@ -39,10 +39,11 @@ final class DimRefinementAlgebra {
         List<Type.Parameter> fnParams;
         QualType retQt;
         try {
-            fnParams = ann.functionTypeParameters(function.fnTypeParameters(), scope);
+            fnParams = ann.functionTypeParameters(function.params(), scope);
             retQt =
-                    function.type() != null
-                            ? ann.qualAnnotation(function.type(), scope, Capability.Position.RETURN)
+                    function.returnType() != null
+                            ? ann.qualAnnotation(
+                                    function.returnType(), scope, Capability.Position.RETURN)
                             : new QualType(Type.NULLABLE_ANY, Capability.CONST_BORROWED);
         } finally {
             ann.checker.pathDims.popDepFnParams();
@@ -53,21 +54,21 @@ final class DimRefinementAlgebra {
                 retQt.type(),
                 retQt.capability(),
                 effs,
-                TypeAnnotations.resolveForwardedParams(function.effectPrefix(), fnParams),
-                TypeAnnotations.resolveCapturedCallings(function.effectPrefix(), fnParams).keySet(),
+                TypeAnnotations.resolveForwardedParams(function.effects(), fnParams),
+                ann.resolveCapturedCallings(function.effects(), fnParams).keySet(),
                 ann.dimConstraintsOf(function));
     }
 
     /**
      * Whether {@code simple} has an {@code of (...)} clause containing only named dim refinements.
      */
-    static boolean isPureDimRefinement(BabbleParser.SimpleTypeContext simple) {
-        BabbleParser.TypeArgumentsContext ta = simple.typeArguments();
-        if (ta == null || ta.typeArg().isEmpty()) {
+    static boolean isPureDimRefinement(AstType.Simple simple) {
+        AstType.TypeArgs ta = simple.typeArgs();
+        if (ta == null || ta.args().isEmpty()) {
             return false;
         }
-        for (BabbleParser.TypeArgContext arg : ta.typeArg()) {
-            if (!(arg instanceof BabbleParser.NamedDimRefinementArgContext)) {
+        for (AstType.TypeArg arg : ta.args()) {
+            if (!(arg instanceof AstType.TypeArg.NamedDimRefinement)) {
                 return false;
             }
         }
@@ -81,16 +82,16 @@ final class DimRefinementAlgebra {
     static Type instantiateWithRefinements(
             TypeAnnotations ann,
             TypeDescriptor node,
-            BabbleParser.SimpleTypeContext simple,
+            AstType.Simple simple,
             ScopeNode scope,
             boolean allowRaw) {
-        BabbleParser.TypeArgumentsContext ta = simple.typeArguments();
-        if (ta == null || ta.typeArg().isEmpty()) {
+        AstType.TypeArgs ta = simple.typeArgs();
+        if (ta == null || ta.args().isEmpty()) {
             return null; // Caller handles standard non-refinement path
         }
         boolean hasRefinement = false;
-        for (BabbleParser.TypeArgContext arg : ta.typeArg()) {
-            if (arg instanceof BabbleParser.NamedDimRefinementArgContext) {
+        for (AstType.TypeArg arg : ta.args()) {
+            if (arg instanceof AstType.TypeArg.NamedDimRefinement) {
                 hasRefinement = true;
                 break;
             }
@@ -102,10 +103,10 @@ final class DimRefinementAlgebra {
         List<Capability> posCaps = new ArrayList<>();
         Map<String, DimExpr> refinements = new LinkedHashMap<>();
         boolean sawRefinement = false;
-        for (BabbleParser.TypeArgContext arg : ta.typeArg()) {
-            if (arg instanceof BabbleParser.NamedDimRefinementArgContext refArg) {
+        for (AstType.TypeArg arg : ta.args()) {
+            if (arg instanceof AstType.TypeArg.NamedDimRefinement refArg) {
                 sawRefinement = true;
-                String fieldName = refArg.name.getText();
+                String fieldName = refArg.name();
                 if (refinements.containsKey(fieldName)) {
                     ann.checker.warn("Duplicate dim refinement for field: " + fieldName, refArg);
                     return Type.ERROR;
@@ -135,8 +136,7 @@ final class DimRefinementAlgebra {
                     return Type.ERROR;
                 }
                 DimExpr dim =
-                        TensorTypeAnnotations.resolveDimExpr(
-                                ann, refArg.dimExpr(), scope, List.of());
+                        TensorTypeAnnotations.resolveDimExpr(ann, refArg.dim(), scope, List.of());
                 if (dim == null) {
                     return Type.ERROR;
                 }
@@ -159,8 +159,7 @@ final class DimRefinementAlgebra {
         int expected = node.typeParameters.size();
         if (posArgs.size() != expected) {
             if (allowRaw && posArgs.isEmpty() && expected > 0) {
-                return ((Type.Instance) TypeAnnotations.rawInstance(node))
-                        .withDimRefinements(refinements);
+                return TypeAnnotations.rawInstance(node).withDimRefinements(refinements);
             }
             ann.checker.warn(
                     "Wrong number of type arguments: expected "
@@ -186,12 +185,11 @@ final class DimRefinementAlgebra {
     }
 
     private static Capability resolveArgCap(
-            TypeAnnotations ann, BabbleParser.TypeArgContext arg, ScopeNode scope) {
-        BabbleParser.TypeContext tc =
-                arg instanceof BabbleParser.TypeOrDimRefArgContext tr ? tr.type() : null;
+            TypeAnnotations ann, AstType.TypeArg arg, ScopeNode scope) {
+        AstType tc = arg instanceof AstType.TypeArg.TypeOrDimRef tr ? tr.type() : null;
         return tc != null
                 ? ann.resolvePrefixOrAliasCap(
-                        tc.capPrefix(),
+                        ScopeAnalysis.capPrefixOf(tc),
                         TypeAnnotations.singleSimpleType(tc),
                         scope,
                         Capability.Position.STORED,

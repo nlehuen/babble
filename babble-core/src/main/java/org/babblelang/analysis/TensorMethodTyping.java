@@ -1,12 +1,13 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
 import org.babblelang.analysis.model.TensorShape;
@@ -14,7 +15,8 @@ import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 
 /**
  * Instance-method typing for Babble tensors: metadata, views, readouts, updates, reductions,
@@ -29,8 +31,8 @@ final class TensorMethodTyping {
             TypeChecker checker,
             Type.Tensor t,
             Type.TensorMethod tm,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> args,
+            AstExpr.Call ctx,
             Type expected) {
         String name = tm.name();
         String dt = TensorTypes.dtypeNameOf(t.element());
@@ -116,8 +118,10 @@ final class TensorMethodTyping {
                     yield Type.ERROR;
                 }
                 Integer ax =
-                        TensorCallTyping.resolveAxis(checker, args.get(0).expression(), t.shape());
-                if (ax == null) yield Type.ERROR;
+                        TensorCallTyping.resolveAxis(checker, args.getFirst().value(), t.shape());
+                if (ax == null) {
+                    yield Type.ERROR;
+                }
                 checker.walk.tensorPlans.put(
                         ctx,
                         new TensorCallPlan(
@@ -283,18 +287,18 @@ final class TensorMethodTyping {
                 TensorCallTyping.requireArgCount(checker, "toList", args, 0, 0, ctx);
                 checker.walk.tensorPlans.put(
                         ctx, TensorCallPlan.simple(OpKind.OP_TO_LIST, dt, false));
-                yield new Type.JavaInstance(java.util.List.class, List.of(t.element()));
+                yield new Type.JavaInstance(List.class, List.of(t.element()));
             }
             case "copyTo" -> {
                 if (!TensorCallTyping.requireArgCount(checker, "copyTo", args, 1, 2, ctx)) {
                     yield Type.ERROR;
                 }
                 Type expectedArr = new Type.Array(t.element());
-                Type dstType = checker.check(args.get(0).expression(), expectedArr);
-                checker.subsumes(args.get(0).expression(), dstType, expectedArr);
+                Type dstType = checker.check(args.get(0).value(), expectedArr);
+                checker.subsumes(args.get(0).value(), dstType, expectedArr);
                 if (args.size() == 2) {
-                    Type offType = checker.check(args.get(1).expression(), Type.INT);
-                    checker.subsumes(args.get(1).expression(), offType, Type.INT);
+                    Type offType = checker.check(args.get(1).value(), Type.INT);
+                    checker.subsumes(args.get(1).value(), offType, Type.INT);
                 }
                 checker.walk.tensorPlans.put(
                         ctx, TensorCallPlan.simple(OpKind.OP_COPY_TO, dt, false));
@@ -320,7 +324,7 @@ final class TensorMethodTyping {
                         ctx,
                         new TensorCallPlan(
                                 OpKind.OP_UNARY,
-                                name.toUpperCase(java.util.Locale.ROOT),
+                                name.toUpperCase(Locale.ROOT),
                                 dt,
                                 null,
                                 t.shape(),
@@ -339,12 +343,12 @@ final class TensorMethodTyping {
                 if (!TensorCallTyping.requireArgCount(checker, "clamp", args, 2, 2, ctx)) {
                     yield Type.ERROR;
                 }
-                Type lo = checker.check(args.get(0).expression(), t.element());
-                Type hi = checker.check(args.get(1).expression(), t.element());
+                Type lo = checker.check(args.get(0).value(), t.element());
+                Type hi = checker.check(args.get(1).value(), t.element());
                 TensorCallTyping.checkScalarForTensor(
-                        checker, lo, t.element(), args.get(0).expression());
+                        checker, lo, t.element(), args.get(0).value());
                 TensorCallTyping.checkScalarForTensor(
-                        checker, hi, t.element(), args.get(1).expression());
+                        checker, hi, t.element(), args.get(1).value());
                 checker.walk.tensorPlans.put(
                         ctx, TensorCallPlan.simple(OpKind.OP_CLAMP, dt, false));
                 yield t;
@@ -354,14 +358,14 @@ final class TensorMethodTyping {
                 if (!TensorCallTyping.requireArgCount(checker, name, args, 1, 1, ctx)) {
                     yield Type.ERROR;
                 }
-                Type rhs = checker.check(args.get(0).expression(), t.element());
-                String opName = name.toUpperCase(java.util.Locale.ROOT);
+                Type rhs = checker.check(args.getFirst().value(), t.element());
+                String opName = name.toUpperCase(Locale.ROOT);
                 if (rhs instanceof Type.Tensor rt) {
                     yield TensorCallTyping.checkTensorTensorBinary(
                             checker, opName, t, rt, ctx, true);
                 }
                 TensorCallTyping.checkScalarForTensor(
-                        checker, rhs, t.element(), args.get(0).expression());
+                        checker, rhs, t.element(), args.getFirst().value());
                 checker.walk.tensorPlans.put(
                         ctx,
                         new TensorCallPlan(
@@ -385,13 +389,13 @@ final class TensorMethodTyping {
                 if (!TensorCallTyping.requireArgCount(checker, "pow", args, 1, 1, ctx)) {
                     yield Type.ERROR;
                 }
-                Type rhs = checker.check(args.get(0).expression(), t.element());
+                Type rhs = checker.check(args.getFirst().value(), t.element());
                 if (rhs instanceof Type.Tensor rt) {
                     yield TensorCallTyping.checkTensorTensorBinary(
                             checker, "POW", t, rt, ctx, false);
                 }
                 TensorCallTyping.checkScalarForTensor(
-                        checker, rhs, t.element(), args.get(0).expression());
+                        checker, rhs, t.element(), args.getFirst().value());
                 checker.walk.tensorPlans.put(
                         ctx,
                         new TensorCallPlan(
@@ -428,23 +432,25 @@ final class TensorMethodTyping {
     }
 
     private static Type callFlatten(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "flatten", args, 0, 2, ctx))
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "flatten", args, 0, 2, ctx)) {
             return Type.ERROR;
+        }
         int rank = t.shape().isFixedRank() ? t.shape().fixedRank() : -1;
         int start = 0;
         int end = rank > 0 ? rank - 1 : -1;
-        if (args.size() >= 1) {
-            Integer s = TensorCallTyping.resolveAxis(checker, args.get(0).expression(), t.shape());
-            if (s == null) return Type.ERROR;
+        if (!args.isEmpty()) {
+            Integer s = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
+            if (s == null) {
+                return Type.ERROR;
+            }
             start = s;
         }
         if (args.size() == 2) {
-            Integer e = TensorCallTyping.resolveAxis(checker, args.get(1).expression(), t.shape());
-            if (e == null) return Type.ERROR;
+            Integer e = TensorCallTyping.resolveAxis(checker, args.get(1).value(), t.shape());
+            if (e == null) {
+                return Type.ERROR;
+            }
             end = e;
         }
         TensorShape outShape = TensorShape.DYN_RANK;
@@ -457,7 +463,9 @@ final class TensorMethodTyping {
                     return Type.ERROR;
                 }
                 List<ShapeItem> items = new ArrayList<>();
-                for (int i = 0; i < start; i++) items.add(t.shape().items().get(i));
+                for (int i = 0; i < start; i++) {
+                    items.add(t.shape().items().get(i));
+                }
                 DimExpr prod = ((ShapeItem.Axis) t.shape().items().get(start)).dim();
                 for (int i = start + 1; i <= end; i++) {
                     DimExpr next = ((ShapeItem.Axis) t.shape().items().get(i)).dim();
@@ -467,7 +475,9 @@ final class TensorMethodTyping {
                                     : DimAlgebra.simplify(new DimExpr.Mul(prod, next));
                 }
                 items.add(new ShapeItem.Axis(null, prod));
-                for (int i = end + 1; i < rank; i++) items.add(t.shape().items().get(i));
+                for (int i = end + 1; i < rank; i++) {
+                    items.add(t.shape().items().get(i));
+                }
                 outShape = new TensorShape(items);
             }
         }
@@ -492,14 +502,13 @@ final class TensorMethodTyping {
     }
 
     private static Type callTranspose(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "transpose", args, 0, 2, ctx))
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "transpose", args, 0, 2, ctx)) {
             return Type.ERROR;
+        }
         int rank = t.shape().isFixedRank() ? t.shape().fixedRank() : -1;
-        int a, b;
+        int a;
+        int b;
         if (args.isEmpty()) {
             if (rank >= 0 && rank < 2) {
                 checker.warn("transpose() requires rank >= 2, got " + t.shape(), ctx);
@@ -508,9 +517,11 @@ final class TensorMethodTyping {
             a = rank >= 2 ? rank - 2 : -2;
             b = rank >= 2 ? rank - 1 : -1;
         } else if (args.size() == 2) {
-            Integer aa = TensorCallTyping.resolveAxis(checker, args.get(0).expression(), t.shape());
-            Integer bb = TensorCallTyping.resolveAxis(checker, args.get(1).expression(), t.shape());
-            if (aa == null || bb == null) return Type.ERROR;
+            Integer aa = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
+            Integer bb = TensorCallTyping.resolveAxis(checker, args.get(1).value(), t.shape());
+            if (aa == null || bb == null) {
+                return Type.ERROR;
+            }
             a = aa;
             b = bb;
         } else {
@@ -547,15 +558,14 @@ final class TensorMethodTyping {
     }
 
     private static Type callPermute(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
         int[] perm = new int[args.size()];
         Set<Integer> seen = new LinkedHashSet<>();
         for (int i = 0; i < args.size(); i++) {
-            Integer ax = TensorCallTyping.resolveAxis(checker, args.get(i).expression(), t.shape());
-            if (ax == null) return Type.ERROR;
+            Integer ax = TensorCallTyping.resolveAxis(checker, args.get(i).value(), t.shape());
+            if (ax == null) {
+                return Type.ERROR;
+            }
             if (!seen.add(ax)) {
                 checker.warn("Duplicate axis in permute: " + ax, args.get(i));
                 return Type.ERROR;
@@ -571,7 +581,9 @@ final class TensorMethodTyping {
                 return Type.ERROR;
             }
             List<ShapeItem> items = new ArrayList<>(perm.length);
-            for (int p : perm) items.add(t.shape().items().get(p));
+            for (int p : perm) {
+                items.add(t.shape().items().get(p));
+            }
             outShape = new TensorShape(items);
         }
         checker.walk.tensorPlans.put(
@@ -595,15 +607,15 @@ final class TensorMethodTyping {
     }
 
     private static Type callUnsqueeze(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "unsqueeze", args, 1, 1, ctx))
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "unsqueeze", args, 1, 1, ctx)) {
             return Type.ERROR;
+        }
         int rank = t.shape().isFixedRank() ? t.shape().fixedRank() : -1;
-        Integer ax = TensorCallTyping.resolveInsertAxis(checker, args.get(0).expression(), rank);
-        if (ax == null) return Type.ERROR;
+        Integer ax = TensorCallTyping.resolveInsertAxis(checker, args.getFirst().value(), rank);
+        if (ax == null) {
+            return Type.ERROR;
+        }
         TensorShape outShape = TensorShape.DYN_RANK;
         if (t.shape().isFixedRank()) {
             List<ShapeItem> items = new ArrayList<>(t.shape().items());
@@ -631,14 +643,14 @@ final class TensorMethodTyping {
     }
 
     private static Type callSqueeze(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "squeeze", args, 1, 1, ctx))
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "squeeze", args, 1, 1, ctx)) {
             return Type.ERROR;
-        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).expression(), t.shape());
-        if (ax == null) return Type.ERROR;
+        }
+        Integer ax = TensorCallTyping.resolveAxis(checker, args.getFirst().value(), t.shape());
+        if (ax == null) {
+            return Type.ERROR;
+        }
         TensorShape outShape = TensorShape.DYN_RANK;
         if (t.shape().isFixedRank()) {
             ShapeItem.Axis axis = (ShapeItem.Axis) t.shape().items().get(ax);
@@ -673,25 +685,26 @@ final class TensorMethodTyping {
     }
 
     private static Type callSlice(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "slice", args, 3, 4, ctx)) return Type.ERROR;
-        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).expression(), t.shape());
-        if (ax == null) return Type.ERROR;
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "slice", args, 3, 4, ctx)) {
+            return Type.ERROR;
+        }
+        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
+        if (ax == null) {
+            return Type.ERROR;
+        }
         for (int i = 1; i < args.size(); i++) {
-            Type it = checker.check(args.get(i).expression(), Type.INT);
-            checker.subsumes(args.get(i).expression(), it, Type.INT);
+            Type it = checker.check(args.get(i).value(), Type.INT);
+            checker.subsumes(args.get(i).value(), it, Type.INT);
         }
         TensorShape outShape = t.shape();
         if (t.shape().isFixedRank()) {
             ShapeItem.Axis origAx = (ShapeItem.Axis) t.shape().items().get(ax);
-            DimExpr start = TensorCallTyping.extractDimExpr(checker, args.get(1).expression());
-            DimExpr end = TensorCallTyping.extractDimExpr(checker, args.get(2).expression());
+            DimExpr start = TensorCallTyping.extractDimExpr(checker, args.get(1).value());
+            DimExpr end = TensorCallTyping.extractDimExpr(checker, args.get(2).value());
             DimExpr step =
                     args.size() == 4
-                            ? TensorCallTyping.extractDimExpr(checker, args.get(3).expression())
+                            ? TensorCallTyping.extractDimExpr(checker, args.get(3).value())
                             : new DimExpr.Const(1);
             DimExpr newDim = TensorShape.DYN_DIM;
             if (start != null && end != null && step != null) {
@@ -744,15 +757,16 @@ final class TensorMethodTyping {
     }
 
     private static Type callIndex(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "index", args, 2, 2, ctx)) return Type.ERROR;
-        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).expression(), t.shape());
-        if (ax == null) return Type.ERROR;
-        Type it = checker.check(args.get(1).expression(), Type.INT);
-        checker.subsumes(args.get(1).expression(), it, Type.INT);
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "index", args, 2, 2, ctx)) {
+            return Type.ERROR;
+        }
+        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
+        if (ax == null) {
+            return Type.ERROR;
+        }
+        Type it = checker.check(args.get(1).value(), Type.INT);
+        checker.subsumes(args.get(1).value(), it, Type.INT);
         TensorShape outShape = TensorShape.DYN_RANK;
         if (t.shape().isFixedRank()) {
             List<ShapeItem> items = new ArrayList<>(t.shape().items());
@@ -780,23 +794,23 @@ final class TensorMethodTyping {
     }
 
     private static Type callUnfold(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "unfold", args, 3, 3, ctx))
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "unfold", args, 3, 3, ctx)) {
             return Type.ERROR;
-        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).expression(), t.shape());
-        if (ax == null) return Type.ERROR;
+        }
+        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
+        if (ax == null) {
+            return Type.ERROR;
+        }
         for (int i = 1; i < 3; i++) {
-            Type it = checker.check(args.get(i).expression(), Type.INT);
-            checker.subsumes(args.get(i).expression(), it, Type.INT);
+            Type it = checker.check(args.get(i).value(), Type.INT);
+            checker.subsumes(args.get(i).value(), it, Type.INT);
         }
         TensorShape outShape = TensorShape.DYN_RANK;
         if (t.shape().isFixedRank()) {
             ShapeItem.Axis orig = (ShapeItem.Axis) t.shape().items().get(ax);
-            DimExpr winSize = TensorCallTyping.extractDimExpr(checker, args.get(1).expression());
-            DimExpr step = TensorCallTyping.extractDimExpr(checker, args.get(2).expression());
+            DimExpr winSize = TensorCallTyping.extractDimExpr(checker, args.get(1).value());
+            DimExpr step = TensorCallTyping.extractDimExpr(checker, args.get(2).value());
             DimExpr outWin = TensorShape.DYN_DIM;
             DimExpr sizeDim = winSize != null ? winSize : TensorShape.DYN_DIM;
             if (!(orig.dim() instanceof DimExpr.Dyn) && winSize != null && step != null) {
@@ -832,13 +846,10 @@ final class TensorMethodTyping {
     }
 
     private static Type callGet(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        for (BabbleParser.CallParameterContext a : args) {
-            Type it = checker.check(a.expression(), Type.INT);
-            checker.subsumes(a.expression(), it, Type.INT);
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        for (AstExpr.CallArg a : args) {
+            Type it = checker.check(a.value(), Type.INT);
+            checker.subsumes(a.value(), it, Type.INT);
         }
         if (t.shape().isFixedRank() && args.size() != t.shape().fixedRank()) {
             checker.warn(
@@ -872,20 +883,20 @@ final class TensorMethodTyping {
     }
 
     private static Type callRepeatInterleave(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "repeatInterleave", args, 2, 2, ctx))
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "repeatInterleave", args, 2, 2, ctx)) {
             return Type.ERROR;
-        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).expression(), t.shape());
-        if (ax == null) return Type.ERROR;
-        Type rt = checker.check(args.get(1).expression(), Type.INT);
-        checker.subsumes(args.get(1).expression(), rt, Type.INT);
+        }
+        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
+        if (ax == null) {
+            return Type.ERROR;
+        }
+        Type rt = checker.check(args.get(1).value(), Type.INT);
+        checker.subsumes(args.get(1).value(), rt, Type.INT);
         TensorShape outShape = t.shape();
         if (t.shape().isFixedRank()) {
             ShapeItem.Axis orig = (ShapeItem.Axis) t.shape().items().get(ax);
-            DimExpr rep = TensorCallTyping.extractDimExpr(checker, args.get(1).expression());
+            DimExpr rep = TensorCallTyping.extractDimExpr(checker, args.get(1).value());
             DimExpr newDim =
                     (!(orig.dim() instanceof DimExpr.Dyn) && rep != null)
                             ? DimAlgebra.simplify(new DimExpr.Mul(orig.dim(), rep))
@@ -915,17 +926,17 @@ final class TensorMethodTyping {
     }
 
     private static Type callSliceUpdate(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "sliceUpdate", args, 3, 3, ctx))
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "sliceUpdate", args, 3, 3, ctx)) {
             return Type.ERROR;
-        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).expression(), t.shape());
-        if (ax == null) return Type.ERROR;
-        Type st = checker.check(args.get(1).expression(), Type.INT);
-        checker.subsumes(args.get(1).expression(), st, Type.INT);
-        Type vt = checker.synth(args.get(2).expression());
+        }
+        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
+        if (ax == null) {
+            return Type.ERROR;
+        }
+        Type st = checker.check(args.get(1).value(), Type.INT);
+        checker.subsumes(args.get(1).value(), st, Type.INT);
+        Type vt = checker.synth(args.get(2).value());
         if (!(vt instanceof Type.Tensor val)) {
             checker.warn("sliceUpdate expects a tensor value, got " + vt, args.get(2));
             return Type.ERROR;
@@ -942,7 +953,9 @@ final class TensorMethodTyping {
                 return Type.ERROR;
             }
             for (int d = 0; d < t.shape().fixedRank(); d++) {
-                if (d == ax) continue;
+                if (d == ax) {
+                    continue;
+                }
                 DimExpr da = ((ShapeItem.Axis) t.shape().items().get(d)).dim();
                 DimExpr db = ((ShapeItem.Axis) val.shape().items().get(d)).dim();
                 if (!(da instanceof DimExpr.Dyn)
@@ -978,15 +991,16 @@ final class TensorMethodTyping {
     private static Type callWithDims(
             TypeChecker checker,
             Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> args,
+            AstExpr.Call ctx,
             Type expected) {
-        if (!TensorCallTyping.requireArgCount(checker, "withDims", args, 1, 1, ctx))
+        if (!TensorCallTyping.requireArgCount(checker, "withDims", args, 1, 1, ctx)) {
             return Type.ERROR;
+        }
         // Replace each `dyn` axis on `t` with a fresh existential dim TypeVar!
         List<Type.TypeVar> freshDims = new ArrayList<>();
         List<ShapeItem> freshItems = new ArrayList<>(t.shape().items().size());
-        Type.SymbolId owner = new Type.SymbolId("withDims@" + ctx.getStart().getLine());
+        Type.SymbolId owner = new Type.SymbolId("withDims@" + ctx.line());
         int idx = 0;
         for (ShapeItem item : t.shape().items()) {
             if (item instanceof ShapeItem.Axis ax && ax.dim() instanceof DimExpr.Dyn) {
@@ -1005,17 +1019,18 @@ final class TensorMethodTyping {
                 new Type.Function(
                         List.of(new Type.Parameter("x", instantiated, false)),
                         expected != null && expected != Type.ERROR ? expected : Type.ANY);
-        Type fnType = checker.check(args.get(0).expression(), expectedFn);
+        Type fnType = checker.check(args.getFirst().value(), expectedFn);
         Type rawResult = Type.ERROR;
         if (fnType instanceof Type.Function fn) {
             if (fn.parameters().size() != 1) {
                 checker.warn(
-                        "withDims callback must accept exactly 1 tensor parameter", args.get(0));
+                        "withDims callback must accept exactly 1 tensor parameter",
+                        args.getFirst());
                 return Type.ERROR;
             }
             if (fn.typeParameters().isEmpty()) {
                 checker.subsumes(
-                        args.get(0).expression(), instantiated, fn.parameters().get(0).type());
+                        args.getFirst().value(), instantiated, fn.parameters().getFirst().type());
                 rawResult = fn.result();
             } else {
                 ConstraintStore store =
@@ -1026,29 +1041,31 @@ final class TensorMethodTyping {
                                 checker.algebra,
                                 store,
                                 instantiated,
-                                (Type.Tensor) fn.parameters().get(0).type(),
+                                (Type.Tensor) fn.parameters().getFirst().type(),
                                 TypeAlgebra.RelateMode.ASSIGNABLE);
                 if (!ok) {
                     checker.warn(
                             "withDims callback parameter shape does not match " + instantiated,
-                            args.get(0));
+                            args.getFirst());
                     return Type.ERROR;
                 }
-                Map<Type.TypeVar, Type> env = new java.util.HashMap<>();
+                Map<Type.TypeVar, Type> env = new HashMap<>();
                 for (Type.TypeVar tv : fn.typeParameters()) {
                     Type sol = store.solution(tv);
-                    if (sol != null) env.put(tv, sol);
+                    if (sol != null) {
+                        env.put(tv, sol);
+                    }
                 }
                 rawResult = checker.algebra.substitute(fn.result(), env);
             }
         } else if (fnType != Type.ERROR) {
-            checker.warn("withDims expects a callback function, got " + fnType, args.get(0));
+            checker.warn("withDims expects a callback function, got " + fnType, args.getFirst());
             return Type.ERROR;
         }
         // Widen any escaping fresh existential dim vars back to `dyn` (BIP033-D4)!
         Type finalRes = rawResult;
         if (!freshDims.isEmpty() && rawResult != Type.ERROR) {
-            Map<Type.TypeVar, Type> widenEnv = new java.util.HashMap<>();
+            Map<Type.TypeVar, Type> widenEnv = new HashMap<>();
             for (Type.TypeVar fv : freshDims) {
                 widenEnv.put(fv, new Type.DimArg(TensorShape.DYN_DIM));
             }
@@ -1065,16 +1082,16 @@ final class TensorMethodTyping {
             TypeChecker checker,
             Type.Tensor t,
             String name,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
+            List<AstExpr.CallArg> args,
+            AstExpr.Call ctx) {
         // Check if max(otherTensor) / min(otherTensor) is elementwise binary
         if (("max".equals(name) || "min".equals(name))
                 && args.size() == 1
-                && ScopeAnalysis.callParamName(args.get(0)) == null) {
-            Type arg0 = checker.synth(args.get(0).expression());
+                && args.getFirst().label() == null) {
+            Type arg0 = checker.synth(args.getFirst().value());
             if (arg0 instanceof Type.Tensor other) {
                 return TensorCallTyping.checkTensorTensorBinary(
-                        checker, name.toUpperCase(java.util.Locale.ROOT), t, other, ctx, false);
+                        checker, name.toUpperCase(Locale.ROOT), t, other, ctx, false);
             }
             // Otherwise fall through to axis reduction (arg0 already synthesized!)
         }
@@ -1083,22 +1100,22 @@ final class TensorMethodTyping {
             checker.warn(name + " accepts at most 2 arguments (axis, keepDims)", ctx);
             return Type.ERROR;
         }
-        BabbleParser.ExpressionContext axisExpr = null;
-        BabbleParser.ExpressionContext keepDimsExpr = null;
-        for (BabbleParser.CallParameterContext a : args) {
-            String pn = ScopeAnalysis.callParamName(a);
+        AstExpr axisExpr = null;
+        AstExpr keepDimsExpr = null;
+        for (AstExpr.CallArg a : args) {
+            String pn = a.label();
             if ("axis".equals(pn)) {
-                axisExpr = a.expression();
+                axisExpr = a.value();
             } else if ("keepDims".equals(pn)) {
-                keepDimsExpr = a.expression();
+                keepDimsExpr = a.value();
             } else if (pn != null) {
                 TensorCallTyping.synthAll(checker, args);
                 checker.warn("Unknown parameter '" + pn + "' on tensor." + name, a);
                 return Type.ERROR;
             } else if (axisExpr == null) {
-                axisExpr = a.expression();
+                axisExpr = a.value();
             } else {
-                keepDimsExpr = a.expression();
+                keepDimsExpr = a.value();
             }
         }
         boolean keepDims = false;
@@ -1124,7 +1141,7 @@ final class TensorMethodTyping {
                     ctx,
                     new TensorCallPlan(
                             OpKind.OP_REDUCE,
-                            name.toUpperCase(java.util.Locale.ROOT),
+                            name.toUpperCase(Locale.ROOT),
                             dt,
                             null,
                             outShape,
@@ -1140,7 +1157,9 @@ final class TensorMethodTyping {
             return new Type.Tensor(resElem, outShape);
         }
         Integer ax = TensorCallTyping.resolveAxis(checker, axisExpr, t.shape());
-        if (ax == null) return Type.ERROR;
+        if (ax == null) {
+            return Type.ERROR;
+        }
         TensorShape outShape = TensorShape.DYN_RANK;
         if (t.shape().isFixedRank()) {
             List<ShapeItem> items = new ArrayList<>(t.shape().items());
@@ -1156,7 +1175,7 @@ final class TensorMethodTyping {
                 ctx,
                 new TensorCallPlan(
                         OpKind.OP_REDUCE,
-                        name.toUpperCase(java.util.Locale.ROOT),
+                        name.toUpperCase(Locale.ROOT),
                         dt,
                         null,
                         outShape,
@@ -1173,17 +1192,20 @@ final class TensorMethodTyping {
     }
 
     private static Type callTopk(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "topk", args, 2, 2, ctx)) return Type.ERROR;
-        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).expression(), t.shape());
-        if (ax == null) return Type.ERROR;
-        Type kt = checker.check(args.get(1).expression(), Type.INT);
-        checker.subsumes(args.get(1).expression(), kt, Type.INT);
-        DimExpr kDim = TensorCallTyping.extractDimExpr(checker, args.get(1).expression());
-        if (kDim == null) kDim = TensorShape.DYN_DIM;
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "topk", args, 2, 2, ctx)) {
+            return Type.ERROR;
+        }
+        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
+        if (ax == null) {
+            return Type.ERROR;
+        }
+        Type kt = checker.check(args.get(1).value(), Type.INT);
+        checker.subsumes(args.get(1).value(), kt, Type.INT);
+        DimExpr kDim = TensorCallTyping.extractDimExpr(checker, args.get(1).value());
+        if (kDim == null) {
+            kDim = TensorShape.DYN_DIM;
+        }
         TensorShape outShape = TensorShape.DYN_RANK;
         if (t.shape().isFixedRank()) {
             ShapeItem.Axis orig = (ShapeItem.Axis) t.shape().items().get(ax);
@@ -1225,15 +1247,15 @@ final class TensorMethodTyping {
     }
 
     private static Type callGather(
-            TypeChecker checker,
-            Type.Tensor t,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, "gather", args, 2, 2, ctx))
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "gather", args, 2, 2, ctx)) {
             return Type.ERROR;
-        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).expression(), t.shape());
-        if (ax == null) return Type.ERROR;
-        Type it = checker.synth(args.get(1).expression());
+        }
+        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
+        if (ax == null) {
+            return Type.ERROR;
+        }
+        Type it = checker.synth(args.get(1).value());
         if (!(it instanceof Type.Tensor idx)
                 || (idx.element() != Type.INT && idx.element() != Type.LONG)) {
             checker.warn("gather requires an int or long index tensor, got " + it, args.get(1));
@@ -1242,10 +1264,13 @@ final class TensorMethodTyping {
         TensorShape outShape = TensorShape.DYN_RANK;
         if (t.shape().isFixedRank() && idx.shape().isFixedRank()) {
             List<ShapeItem> items = new ArrayList<>();
-            for (int i = 0; i < ax; i++) items.add(t.shape().items().get(i));
-            items.addAll(idx.shape().items());
-            for (int i = ax + 1; i < t.shape().fixedRank(); i++)
+            for (int i = 0; i < ax; i++) {
                 items.add(t.shape().items().get(i));
+            }
+            items.addAll(idx.shape().items());
+            for (int i = ax + 1; i < t.shape().fixedRank(); i++) {
+                items.add(t.shape().items().get(i));
+            }
             outShape = new TensorShape(items);
         }
         checker.walk.tensorPlans.put(
@@ -1272,13 +1297,14 @@ final class TensorMethodTyping {
             TypeChecker checker,
             Type.Tensor left,
             Type.TensorMethod tm,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, tm.name(), args, 1, 1, ctx))
+            List<AstExpr.CallArg> args,
+            AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, tm.name(), args, 1, 1, ctx)) {
             return Type.ERROR;
-        Type rt = checker.synth(args.get(0).expression());
+        }
+        Type rt = checker.synth(args.getFirst().value());
         if (!(rt instanceof Type.Tensor right)) {
-            checker.warn(tm.name() + " requires a tensor operand, got " + rt, args.get(0));
+            checker.warn(tm.name() + " requires a tensor operand, got " + rt, args.getFirst());
             return Type.ERROR;
         }
         if (!left.element().equals(right.element())) {
@@ -1293,7 +1319,9 @@ final class TensorMethodTyping {
             return Type.ERROR;
         }
         TensorShape outShape = checkMatmulShape(checker, left.shape(), right.shape(), ctx);
-        if (outShape == null) return Type.ERROR;
+        if (outShape == null) {
+            return Type.ERROR;
+        }
         boolean accum = "matmulAccum".equals(tm.name());
         String accumDt =
                 accum && tm.explicitDType() != null
@@ -1323,15 +1351,16 @@ final class TensorMethodTyping {
             TypeChecker checker,
             Type.Tensor weights,
             Type.TensorMethod tm,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
-        if (!TensorCallTyping.requireArgCount(checker, tm.name(), args, 2, 2, ctx))
+            List<AstExpr.CallArg> args,
+            AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, tm.name(), args, 2, 2, ctx)) {
             return Type.ERROR;
+        }
         if (weights.element().equals(Type.BOOL)) {
             checker.warn("matmulIndexed requires a numeric tensor, got bool", ctx);
             return Type.ERROR;
         }
-        Type idsT = checker.synth(args.get(0).expression());
+        Type idsT = checker.synth(args.get(0).value());
         if (!(idsT instanceof Type.Tensor ids)) {
             checker.warn("matmulIndexed requires an integer ids tensor, got " + idsT, args.get(0));
             return Type.ERROR;
@@ -1342,7 +1371,7 @@ final class TensorMethodTyping {
                     args.get(0));
             return Type.ERROR;
         }
-        Type xT = checker.synth(args.get(1).expression());
+        Type xT = checker.synth(args.get(1).value());
         if (!(xT instanceof Type.Tensor x)) {
             checker.warn("matmulIndexed requires a tensor input, got " + xT, args.get(1));
             return Type.ERROR;
@@ -1358,7 +1387,9 @@ final class TensorMethodTyping {
         }
         TensorShape outShape =
                 checkMatmulIndexedShape(checker, weights.shape(), ids.shape(), x.shape(), ctx);
-        if (outShape == null) return Type.ERROR;
+        if (outShape == null) {
+            return Type.ERROR;
+        }
         String accumDt =
                 tm.explicitDType() != null ? TensorTypes.dtypeNameOf(tm.explicitDType()) : null;
         checker.walk.tensorPlans.put(
@@ -1382,11 +1413,7 @@ final class TensorMethodTyping {
     }
 
     private static TensorShape checkMatmulIndexedShape(
-            TypeChecker checker,
-            TensorShape w,
-            TensorShape ids,
-            TensorShape x,
-            ParserRuleContext ctx) {
+            TypeChecker checker, TensorShape w, TensorShape ids, TensorShape x, AstNode ctx) {
         if (w.isFixedRank() && w.fixedRank() != 3) {
             checker.warn(
                     "matmulIndexed requires rank-3 weights tensor (E, M, K), got rank "
@@ -1430,7 +1457,8 @@ final class TensorMethodTyping {
                 return new TensorShape(List.of(mAxis, pAxis));
             }
             checker.warn(
-                    "matmulIndexed with 1-D ids (P) requires input of rank 1 (K) or 2 (K, P), got rank "
+                    "matmulIndexed with 1-D ids (P) requires input of rank 1 (K) or 2 (K, P), got"
+                            + " rank "
                             + rx,
                     ctx);
             return null;
@@ -1455,14 +1483,15 @@ final class TensorMethodTyping {
             return new TensorShape(List.of(mAxis, tAxis, bAxis));
         }
         checker.warn(
-                "matmulIndexed with 2-D ids (T, B) requires input of rank 2 (K, B) or 3 (K, T, B), got rank "
+                "matmulIndexed with 2-D ids (T, B) requires input of rank 2 (K, B) or 3 (K, T, B),"
+                        + " got rank "
                         + rx,
                 ctx);
         return null;
     }
 
     private static TensorShape checkMatmulShape(
-            TypeChecker checker, TensorShape a, TensorShape b, ParserRuleContext ctx) {
+            TypeChecker checker, TensorShape a, TensorShape b, AstNode ctx) {
         if (a.isDynRank() || b.isDynRank()) {
             return TensorShape.DYN_RANK;
         }
@@ -1478,21 +1507,27 @@ final class TensorMethodTyping {
                 return null;
             }
             if (ra == 1 && rb == 1) {
-                ShapeItem.Axis ka = (ShapeItem.Axis) ai.get(0);
-                ShapeItem.Axis kb = (ShapeItem.Axis) bi.get(0);
-                if (!checkContractedAxes(checker, ka, kb, cons, ctx)) return null;
+                ShapeItem.Axis ka = (ShapeItem.Axis) ai.getFirst();
+                ShapeItem.Axis kb = (ShapeItem.Axis) bi.getFirst();
+                if (!checkContractedAxes(checker, ka, kb, cons, ctx)) {
+                    return null;
+                }
                 return TensorShape.SCALAR;
             }
             if (ra >= 2 && rb == 1) {
                 ShapeItem.Axis ka = (ShapeItem.Axis) ai.get(ra - 1);
-                ShapeItem.Axis kb = (ShapeItem.Axis) bi.get(0);
-                if (!checkContractedAxes(checker, ka, kb, cons, ctx)) return null;
+                ShapeItem.Axis kb = (ShapeItem.Axis) bi.getFirst();
+                if (!checkContractedAxes(checker, ka, kb, cons, ctx)) {
+                    return null;
+                }
                 return new TensorShape(ai.subList(0, ra - 1));
             }
             if (ra == 1 && rb >= 2) {
-                ShapeItem.Axis ka = (ShapeItem.Axis) ai.get(0);
+                ShapeItem.Axis ka = (ShapeItem.Axis) ai.getFirst();
                 ShapeItem.Axis kb = (ShapeItem.Axis) bi.get(rb - 2);
-                if (!checkContractedAxes(checker, ka, kb, cons, ctx)) return null;
+                if (!checkContractedAxes(checker, ka, kb, cons, ctx)) {
+                    return null;
+                }
                 List<ShapeItem> out = new ArrayList<>(bi.subList(0, rb - 2));
                 out.add(bi.get(rb - 1));
                 return new TensorShape(out);
@@ -1500,7 +1535,9 @@ final class TensorMethodTyping {
             // ra >= 2 && rb >= 2
             ShapeItem.Axis ka = (ShapeItem.Axis) ai.get(ra - 1);
             ShapeItem.Axis kb = (ShapeItem.Axis) bi.get(rb - 2);
-            if (!checkContractedAxes(checker, ka, kb, cons, ctx)) return null;
+            if (!checkContractedAxes(checker, ka, kb, cons, ctx)) {
+                return null;
+            }
             List<ShapeItem> batchA = ai.subList(0, ra - 2);
             List<ShapeItem> batchB = bi.subList(0, rb - 2);
             List<ShapeItem> outBatch;
@@ -1531,7 +1568,9 @@ final class TensorMethodTyping {
                 && bi.size() >= 2
                 && ai.get(ai.size() - 1) instanceof ShapeItem.Axis ka
                 && bi.get(bi.size() - 2) instanceof ShapeItem.Axis kb) {
-            if (!checkContractedAxes(checker, ka, kb, cons, ctx)) return null;
+            if (!checkContractedAxes(checker, ka, kb, cons, ctx)) {
+                return null;
+            }
             List<ShapeItem> out = new ArrayList<>(ai.subList(0, ai.size() - 1));
             out.add(bi.get(bi.size() - 1));
             return new TensorShape(out);
@@ -1544,7 +1583,7 @@ final class TensorMethodTyping {
             ShapeItem.Axis ka,
             ShapeItem.Axis kb,
             List<DimConstraint> cons,
-            ParserRuleContext ctx) {
+            AstNode ctx) {
         if (ka.label() != null && kb.label() != null && !ka.label().equals(kb.label())) {
             checker.warn(
                     "matmul inner axis label mismatch: '"
@@ -1568,13 +1607,15 @@ final class TensorMethodTyping {
             TypeChecker checker,
             Type.Tensor left,
             boolean scalar,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
+            List<AstExpr.CallArg> args,
+            AstExpr.Call ctx) {
         String name = scalar ? "dotScalar" : "dot";
-        if (!TensorCallTyping.requireArgCount(checker, name, args, 1, 1, ctx)) return Type.ERROR;
-        Type rt = checker.synth(args.get(0).expression());
+        if (!TensorCallTyping.requireArgCount(checker, name, args, 1, 1, ctx)) {
+            return Type.ERROR;
+        }
+        Type rt = checker.synth(args.getFirst().value());
         if (!(rt instanceof Type.Tensor right)) {
-            checker.warn(name + " requires a 1-D tensor operand, got " + rt, args.get(0));
+            checker.warn(name + " requires a 1-D tensor operand, got " + rt, args.getFirst());
             return Type.ERROR;
         }
         if (!left.element().equals(right.element())) {
@@ -1590,8 +1631,8 @@ final class TensorMethodTyping {
             return Type.ERROR;
         }
         if (left.shape().isFixedRank() && right.shape().isFixedRank()) {
-            ShapeItem.Axis ka = (ShapeItem.Axis) left.shape().items().get(0);
-            ShapeItem.Axis kb = (ShapeItem.Axis) right.shape().items().get(0);
+            ShapeItem.Axis ka = (ShapeItem.Axis) left.shape().items().getFirst();
+            ShapeItem.Axis kb = (ShapeItem.Axis) right.shape().items().getFirst();
             if (!checkContractedAxes(checker, ka, kb, checker.activeDimConstraints(), ctx)) {
                 return Type.ERROR;
             }

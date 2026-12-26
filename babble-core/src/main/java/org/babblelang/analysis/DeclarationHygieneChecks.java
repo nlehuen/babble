@@ -9,9 +9,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Queue;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
-import org.antlr.v4.runtime.tree.TerminalNode;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.TypedCallable;
@@ -19,10 +16,13 @@ import org.babblelang.analysis.typed.TypedFieldDecl;
 import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstType;
+import org.babblelang.ast.AstWalk;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.diagnostics.DiagnosticCode;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * Static visibility, type-parameter shadowing, and field-hiding checks ({@code BIP066-I5}):
@@ -70,10 +70,8 @@ final class DeclarationHygieneChecks {
     // ---------------------------------------------------------------- E0125: ExposedPrivateType
 
     private void collectExportedLocalDescriptors() {
-        for (BabbleParser.ExpressionContext expr : checker.file.expression()) {
-            if (!(expr instanceof BabbleParser.DefExpressionContext def)
-                    || def.EXPORT() == null
-                    || !checker.inFile(def)) {
+        for (AstExpr expr : checker.file.expressions()) {
+            if (!(expr instanceof AstExpr.Def def) || !def.isExport() || !checker.inFile(def)) {
                 continue;
             }
             Type declType = checker.typeOfDeclaration(def);
@@ -84,16 +82,16 @@ final class DeclarationHygieneChecks {
     }
 
     private void checkExposedPrivateTypes() {
-        for (BabbleParser.ExpressionContext expr : checker.file.expression()) {
-            if (!(expr instanceof BabbleParser.DefExpressionContext def)
-                    || def.EXPORT() == null
+        for (AstExpr expr : checker.file.expressions()) {
+            if (!(expr instanceof AstExpr.Def def)
+                    || !def.isExport()
                     || !checker.inFile(def)
                     || checker.hasDiagnosticIn(def)) {
                 continue;
             }
-            String exportName = def.name.getText();
+            String exportName = def.name();
             SourceSpan defSpan = AstSpans.of(sourceName, def);
-            if (def.value instanceof BabbleParser.TypeAliasExpressionContext) {
+            if (def.value() instanceof AstExpr.TypeAlias) {
                 Type aliasType = checker.annotator.aliasOf(def);
                 if (aliasType instanceof Type.TypeAlias alias) {
                     for (Type.TypeVar tv : alias.typeParameters()) {
@@ -237,44 +235,40 @@ final class DeclarationHygieneChecks {
     // ---------------------------------------------------------------- W0021:
     // TypeParameterShadowing
 
-    private void checkTypeParameterShadowing(ParseTree node) {
+    private void checkTypeParameterShadowing(AstNode node) {
         if (node == null) {
             return;
         }
-        if (node instanceof BabbleParser.DefExpressionContext def
-                && def.typeParameters() != null
-                && checker.inFile(def)) {
-            checkTypeParamsAt(def.typeParameters(), def.getParent(), checker.scopeOf(def), def);
-        } else if (node instanceof BabbleParser.FunctionLiteralContext fn
-                && fn.typeParameters() != null
+        if (node instanceof AstExpr.Def def && !def.typeParams().isEmpty() && checker.inFile(def)) {
+            checkTypeParamsAt(def.typeParams(), checker.parent(def), checker.scopeOf(def), def);
+        } else if (node instanceof AstExpr.Fn fn
+                && !fn.typeParams().isEmpty()
                 && checker.inFile(fn)) {
             ScopeNode fnScope = checker.scopeOf(fn);
             ScopeNode outerScope =
                     fnScope != null && fnScope.owner == fn ? fnScope.parent : fnScope;
-            checkTypeParamsAt(fn.typeParameters(), fn.getParent(), outerScope, owningDef(fn));
-        } else if (node instanceof BabbleParser.FunctionTypeContext fnType
-                && fnType.typeParameters() != null
+            checkTypeParamsAt(fn.typeParams(), checker.parent(fn), outerScope, owningDef(fn));
+        } else if (node instanceof AstType.Function fnType
+                && !fnType.typeParams().isEmpty()
                 && checker.inFile(fnType)) {
             checkTypeParamsAt(
-                    fnType.typeParameters(), fnType.getParent(), checker.scopeOf(fnType), null);
+                    fnType.typeParams(), checker.parent(fnType), checker.scopeOf(fnType), null);
         }
-        for (int i = 0; i < node.getChildCount(); i++) {
-            checkTypeParameterShadowing(node.getChild(i));
-        }
+        AstWalk.forEachChild(node, this::checkTypeParameterShadowing);
     }
 
     private void checkTypeParamsAt(
-            BabbleParser.TypeParametersContext tpCtx,
-            ParserRuleContext outerAt,
+            List<AstType.TypeParam> typeParams,
+            AstNode outerAt,
             ScopeNode outerScope,
-            BabbleParser.DefExpressionContext selfDef) {
-        List<TerminalNode> ids = ScopeAnalysis.typeParamIds(tpCtx);
-        SourceSpan span = AstSpans.of(sourceName, tpCtx);
-        for (TerminalNode id : ids) {
-            String name = id.getText();
+            AstExpr.Def selfDef) {
+        List<AstType.TypeParam.Named> named = ScopeAnalysis.namedTypeParams(typeParams);
+        for (AstType.TypeParam.Named tp : named) {
+            String name = tp.name();
             if (name == null || name.isEmpty() || name.startsWith("_")) {
                 continue;
             }
+            SourceSpan span = AstSpans.of(sourceName, tp.span());
             Type.TypeVar outerTv =
                     outerScope != null
                             ? checker.annotator.resolveTypeVar(name, outerAt, outerScope)
@@ -298,7 +292,7 @@ final class DeclarationHygieneChecks {
                 continue;
             }
             Object resolved = TypeChecker.resolveName(null, name, outerScope);
-            if (resolved instanceof BabbleParser.DefExpressionContext def
+            if (resolved instanceof AstExpr.Def def
                     && def != selfDef
                     && !checker.isReassigned(def)
                     && isTypeLikeDef(def)) {
@@ -322,8 +316,8 @@ final class DeclarationHygieneChecks {
         }
     }
 
-    private boolean isTypeLikeDef(BabbleParser.DefExpressionContext def) {
-        if (def.value instanceof BabbleParser.TypeAliasExpressionContext) {
+    private boolean isTypeLikeDef(AstExpr.Def def) {
+        if (def.value() instanceof AstExpr.TypeAlias) {
             return true;
         }
         Type t = checker.typeOfDeclaration(def);
@@ -332,14 +326,12 @@ final class DeclarationHygieneChecks {
                 || t instanceof Type.TypeAlias;
     }
 
-    private static BabbleParser.DefExpressionContext owningDef(ParserRuleContext expr) {
-        ParserRuleContext cur = expr;
-        while (ScopeAnalysis.parent(cur) instanceof BabbleParser.BlockExpressionContext blk
-                && blk.block().expression().size() == 1) {
+    private AstExpr.Def owningDef(AstNode expr) {
+        AstNode cur = expr;
+        while (checker.parent(cur) instanceof AstExpr.Block blk && blk.expressions().size() == 1) {
             cur = blk;
         }
-        if (ScopeAnalysis.parent(cur) instanceof BabbleParser.DefExpressionContext def
-                && ScopeAnalysis.isDefValue(def, cur)) {
+        if (checker.parent(cur) instanceof AstExpr.Def def && ScopeAnalysis.isDefValue(def, cur)) {
             return def;
         }
         return null;
@@ -371,11 +363,11 @@ final class DeclarationHygieneChecks {
         }
         if (node.isEnum()
                 && (m.declaration == node.ctx
-                        || (m.declaration instanceof BabbleParser.DefExpressionContext def
+                        || (m.declaration instanceof AstExpr.Def def
                                 && checker.pass.enumConstantDefs.containsKey(def)))) {
             return;
         }
-        ParserRuleContext at = m.declaration != null ? m.declaration : node.ctx;
+        AstNode at = m.declaration != null ? m.declaration : node.ctx;
         if (!checker.inFile(at)) {
             return;
         }

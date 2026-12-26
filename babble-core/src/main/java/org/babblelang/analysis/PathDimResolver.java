@@ -11,20 +11,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.DimRoot;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 import org.babblelang.parser.NumericLiterals;
 
 /**
  * Resolves, canonicalizes, injects constraints for, and variance-widens path-dependent dimension
  * expressions ({@link DimExpr.Path}) rooted at immutable {@code def} bindings, parameters, {@code
- * this}, and module {@code def}s ({@code BIP079-D1}, {@code BIP079-D4}).
+ * this}, and module {@code def}s ({@code BIP079-D1}, {@code BIP079-D4}, {@code BIP015-P4}).
  */
 final class PathDimResolver {
     private static final int MAX_ALIAS_DEPTH = 8;
@@ -33,10 +33,10 @@ final class PathDimResolver {
     private final TypeChecker checker;
 
     /** Stable AST-free symbol identity per local/param/module declaration. */
-    private final Map<ParserRuleContext, Type.SymbolId> declSymbols = new IdentityHashMap<>();
+    private final Map<AstNode, Type.SymbolId> declSymbols = new IdentityHashMap<>();
 
     /** Local declarations referenced inside type-level dimension paths (for unused-var hygiene). */
-    private final Set<ParserRuleContext> referencedDimDecls =
+    private final Set<AstNode> referencedDimDecls =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
     /**
@@ -44,7 +44,7 @@ final class PathDimResolver {
      * to {@code (paramIndex, type, paramDecl)} so later parameter types and return types can refer
      * to them via {@link DimRoot.Param}.
      */
-    record DepParamEntry(int index, String name, Type type, ParserRuleContext decl) {}
+    record DepParamEntry(int index, String name, Type type, AstNode decl) {}
 
     private final Deque<Map<String, DepParamEntry>> depFnParamStack = new ArrayDeque<>();
 
@@ -74,20 +74,20 @@ final class PathDimResolver {
         depHeaderStack.clear();
     }
 
-    Set<ParserRuleContext> referencedDimDecls() {
+    Set<AstNode> referencedDimDecls() {
         return referencedDimDecls;
     }
 
-    Type.SymbolId symbolFor(ParserRuleContext decl, String name) {
+    Type.SymbolId symbolFor(AstNode decl, String name) {
         return declSymbols.computeIfAbsent(
-                decl, d -> new Type.SymbolId("dim$" + name + "@" + d.getStart().getLine()));
+                decl, d -> new Type.SymbolId("dim$" + name + "@" + d.line()));
     }
 
     void pushDepFnParams() {
         depFnParamStack.push(new LinkedHashMap<>());
     }
 
-    void bindDepFnParam(int index, String name, Type type, ParserRuleContext decl) {
+    void bindDepFnParam(int index, String name, Type type, AstNode decl) {
         if (type != Type.ERROR) {
             depFnParamStack.peek().put(name, new DepParamEntry(index, name, type, decl));
         }
@@ -115,7 +115,7 @@ final class PathDimResolver {
         return activePathConstraints.isEmpty() ? List.of() : activePathConstraints;
     }
 
-    Map<ParserRuleContext, Type.SymbolId> declSymbols() {
+    Map<AstNode, Type.SymbolId> declSymbols() {
         return declSymbols.isEmpty() ? Map.of() : declSymbols;
     }
 
@@ -123,10 +123,10 @@ final class PathDimResolver {
      * Canonical {@link DimExpr.Path} for a declaration ({@code ModuleDef} at top-level or {@code
      * Local}).
      */
-    DimExpr.Path canonicalDeclPath(ParserRuleContext decl, String name) {
+    DimExpr.Path canonicalDeclPath(AstNode decl, String name) {
         ScopeNode declScope = checker.scopeOf(decl);
         DimRoot root;
-        if (decl instanceof BabbleParser.DefExpressionContext
+        if (decl instanceof AstExpr.Def
                 && declScope != null
                 && declScope.parent == null
                 && checker.pass.moduleKey != null) {
@@ -137,7 +137,7 @@ final class PathDimResolver {
         return new DimExpr.Path(root, List.of());
     }
 
-    void recordLocalDimEquality(ParserRuleContext decl, String name, DimExpr rhs) {
+    void recordLocalDimEquality(AstNode decl, String name, DimExpr rhs) {
         if (rhs == null || rhs.hasDyn()) {
             return;
         }
@@ -152,16 +152,16 @@ final class PathDimResolver {
      * DimRoot.Local} paths rooted at {@code fn}'s parameter AST declarations so expressions inside
      * {@code fn}'s body (and nested closures) match its signature uniformly.
      */
-    Type instantiateBodyParams(BabbleParser.FunctionLiteralContext fn, Type type) {
+    Type instantiateBodyParams(AstExpr.Fn fn, Type type) {
         if (!PathDimTransforms.hasAnyParamPath(type)) {
             return type;
         }
-        List<BabbleParser.FnParamContext> params = fn.fnParameters().fnParam();
+        List<AstExpr.Param> params = fn.params();
         Map<Integer, DimExpr.Path> paramToLocal = new HashMap<>(params.size());
         for (int i = 0; i < params.size(); i++) {
-            BabbleParser.FnParamContext p = params.get(i);
-            if (p.VAR() == null) {
-                String pName = p.ident().getText();
+            AstExpr.Param p = params.get(i);
+            if (!p.isVar()) {
+                String pName = p.name();
                 paramToLocal.put(
                         i,
                         new DimExpr.Path(new DimRoot.Local(symbolFor(p, pName), pName), List.of()));
@@ -177,12 +177,8 @@ final class PathDimResolver {
      * cfg.hiddenDim}).
      */
     void recordConstructorDefAliases(
-            BabbleParser.DefExpressionContext def,
-            String defName,
-            ParserRuleContext initExpr,
-            Type.Instance inst) {
-        ParserRuleContext unwrapped = ScopeAnalysis.unwrap(initExpr);
-        if (!(unwrapped instanceof BabbleParser.CallContext call)) {
+            AstExpr.Def def, String defName, AstExpr initExpr, Type.Instance inst) {
+        if (!(initExpr instanceof AstExpr.Call call)) {
             return;
         }
         Integer ctorIdx = checker.resolvedConstructorIndex(call);
@@ -191,11 +187,11 @@ final class PathDimResolver {
         }
         TypeDescriptor desc = inst.descriptor();
         List<Type.Parameter> params = checker.constructorParameters(desc, ctorIdx);
-        List<BabbleParser.CallParameterContext> args = call.callParameters().callParameter();
+        List<AstExpr.CallArg> args = call.args();
         DimExpr.Path defPath = canonicalDeclPath(def, defName);
         for (int i = 0; i < args.size(); i++) {
-            BabbleParser.CallParameterContext arg = args.get(i);
-            if (arg.spread != null) {
+            AstExpr.CallArg arg = args.get(i);
+            if (arg.spread()) {
                 continue;
             }
             int pIdx = resolveArgParamIndex(params, arg, i);
@@ -209,13 +205,13 @@ final class PathDimResolver {
             }
             DimExpr.Path fieldPath = defPath.append(p.name());
             if (Type.isDimCompatible(p.type())) {
-                DimExpr de = exprToDimExpr(arg.expression());
+                DimExpr de = exprToDimExpr(arg.value());
                 if (de != null && !de.hasDyn() && !fieldPath.equals(de)) {
                     activePathConstraints.add(new DimConstraint(fieldPath, de));
                 }
             } else {
-                DimExpr.Path argPath = exprToStablePath(arg.expression());
-                Type argType = checker.walk.types.get(arg.expression());
+                DimExpr.Path argPath = exprToStablePath(arg.value());
+                Type argType = checker.walk.types.get(arg.value());
                 if (argPath != null && argType instanceof Type.Instance argInst) {
                     linkRecordFieldPaths(fieldPath, argPath, argInst, 0);
                 }
@@ -337,12 +333,7 @@ final class PathDimResolver {
 
     // ---------------------------------------------------------------- Path resolution in types
 
-    /**
-     * Resolves a path {@code root.f1.f2...} in a type/dim annotation position to a {@link
-     * DimExpr.Path} (or refined constant/dim expr), emitting {@code E0244}/{@code E0245} on invalid
-     * paths.
-     */
-    private DimExpr failPath(boolean silent, String message, ParserRuleContext site) {
+    private DimExpr failPath(boolean silent, String message, AstNode site) {
         if (!silent) {
             checker.warn(message, site);
         }
@@ -350,7 +341,7 @@ final class PathDimResolver {
     }
 
     private DimExpr checkDimCompatiblePath(
-            DimExpr.Path path, Type type, String display, ParserRuleContext site, boolean silent) {
+            DimExpr.Path path, Type type, String display, AstNode site, boolean silent) {
         if (!Type.isDimCompatible(type)) {
             return failPath(
                     silent,
@@ -360,12 +351,13 @@ final class PathDimResolver {
         return path;
     }
 
+    /**
+     * Resolves a path {@code root.f1.f2...} in a type/dim annotation position to a {@link
+     * DimExpr.Path} (or refined constant/dim expr), emitting {@code E0244}/{@code E0245} on invalid
+     * paths.
+     */
     DimExpr resolveDimPath(
-            String root,
-            List<String> fields,
-            ParserRuleContext site,
-            ScopeNode scope,
-            boolean silent) {
+            String root, List<String> fields, AstNode site, ScopeNode scope, boolean silent) {
         // 1. `this` root inside record/class/interface header or body
         if ("this".equals(root)) {
             TypeDescriptor desc = currentThisDescriptor(scope);
@@ -432,13 +424,13 @@ final class PathDimResolver {
                         silent);
             }
         }
-        if (!(resolved instanceof ParserRuleContext decl)) {
+        if (!(resolved instanceof AstNode decl)) {
             String full = fields.isEmpty() ? root : root + "." + String.join(".", fields);
             return failPath(silent, "Unknown dimension in tensor shape: " + full, site);
         }
 
         // Check forward reference inside a dependent function signature (E0245)
-        if (!depFnParamStack.isEmpty() && decl instanceof BabbleParser.FnParamContext) {
+        if (!depFnParamStack.isEmpty() && decl instanceof AstExpr.Param) {
             return failPath(
                     silent, "Forward or cyclic dependent parameter reference: " + root, site);
         }
@@ -476,7 +468,7 @@ final class PathDimResolver {
 
     private record ResolvedRoot(DimExpr.Path path, Type type) {}
 
-    private ResolvedRoot resolveDeclRoot(ParserRuleContext decl, String name, int depth) {
+    private ResolvedRoot resolveDeclRoot(AstNode decl, String name, int depth) {
         if (depth > MAX_ALIAS_DEPTH) {
             return null;
         }
@@ -485,8 +477,8 @@ final class PathDimResolver {
             return null;
         }
         // Follow immutable `def alias = stablePath` (e.g., `def cfg = model.config`)
-        if (decl instanceof BabbleParser.DefExpressionContext def && !checker.isReassigned(def)) {
-            DimExpr.Path aliased = exprToStablePath(def.value, depth + 1);
+        if (decl instanceof AstExpr.Def def && !checker.isReassigned(def)) {
+            DimExpr.Path aliased = exprToStablePath(def.value(), depth + 1);
             if (aliased != null) {
                 return new ResolvedRoot(aliased, t);
             }
@@ -501,7 +493,7 @@ final class PathDimResolver {
             }
         }
         // Check if decl is a header classParam of the enclosing `this` type
-        if (decl instanceof BabbleParser.ClassParamContext cp) {
+        if (decl instanceof AstExpr.ClassParam cp) {
             ScopeNode cpScope = checker.scopeOf(cp);
             TypeDescriptor desc = currentThisDescriptor(cpScope);
             if (desc != null) {
@@ -517,7 +509,7 @@ final class PathDimResolver {
             DimExpr.Path basePath,
             Type baseType,
             List<String> fields,
-            ParserRuleContext site,
+            AstNode site,
             boolean own,
             boolean silent) {
         DimExpr.Path curPath = basePath;
@@ -595,55 +587,48 @@ final class PathDimResolver {
      * returns {@code null} if the expression is not a stable immutable path (e.g. a temporary call
      * result or mutable {@code var}).
      */
-    DimExpr.Path exprToStablePath(ParserRuleContext expr) {
+    DimExpr.Path exprToStablePath(AstNode expr) {
         return exprToStablePath(expr, 0);
     }
 
-    private DimExpr.Path exprToStablePath(ParserRuleContext expr, int depth) {
+    private DimExpr.Path exprToStablePath(AstNode expr, int depth) {
         if (expr == null || depth > MAX_ALIAS_DEPTH) {
             return null;
         }
-        expr = ScopeAnalysis.unwrap(expr);
-        if (expr instanceof BabbleParser.ThisExpressionContext thisExpr) {
+        if (expr instanceof AstExpr.This thisExpr) {
             TypeDescriptor desc = currentThisDescriptor(checker.occurrenceScope(thisExpr));
             return desc != null ? new DimExpr.Path(new DimRoot.This(desc.id), List.of()) : null;
         }
-        if (expr instanceof BabbleParser.SelectorContext sel) {
-            if (sel.safe != null) {
+        if (expr instanceof AstExpr.Ident id) {
+            ScopeNode scope = checker.occurrenceScope(id);
+            Object resolved = TypeChecker.resolveName(null, id.name(), scope);
+            if (resolved instanceof AstNode decl && !isMutableDecl(decl)) {
+                ResolvedRoot rr = resolveDeclRoot(decl, id.name(), depth + 1);
+                return rr != null ? rr.path() : null;
+            }
+            return null;
+        }
+        if (expr instanceof AstExpr.Select sel) {
+            if (sel.safe()) {
                 return null;
             }
-            String name = ScopeAnalysis.selectorName(sel);
-            if (name == null) {
-                return null;
-            }
-            if (sel.nonOrExpr() == null) {
-                ScopeNode scope = checker.occurrenceScope(sel);
-                Object resolved = TypeChecker.resolveName(null, name, scope);
-                if (resolved instanceof ParserRuleContext decl && !isMutableDecl(decl)) {
-                    ResolvedRoot rr = resolveDeclRoot(decl, name, depth + 1);
-                    return rr != null ? rr.path() : null;
-                }
-                return null;
-            }
-            DimExpr.Path base = exprToStablePath(sel.nonOrExpr(), depth + 1);
+            DimExpr.Path base = exprToStablePath(sel.target(), depth + 1);
             if (base == null) {
                 return null;
             }
-            Type recvType = checker.walk.types.get(sel.nonOrExpr());
+            Type recvType = checker.walk.types.get(sel.target());
             if (recvType == null) {
-                recvType = checker.walk.types.get(ScopeAnalysis.unwrap(sel.nonOrExpr()));
-            }
-            if (recvType == null) {
-                recvType = resolvePathTypeFromExpr(sel.nonOrExpr());
+                recvType = resolvePathTypeFromExpr(sel.target());
             }
             if (!(recvType instanceof Type.Instance inst)) {
                 return null;
             }
-            TypeDescriptor.Member m = MemberTypes.findDescriptorMember(inst.descriptor(), name);
+            TypeDescriptor.Member m =
+                    MemberTypes.findDescriptorMember(inst.descriptor(), sel.member());
             if (m == null || m.isMutable() || m.isMethod()) {
                 return null;
             }
-            return base.append(name);
+            return base.append(sel.member());
         }
         return null;
     }
@@ -653,19 +638,18 @@ final class PathDimResolver {
      * dim} paths, and {@code + - * //} arithmetic over them) from a value expression, or {@code
      * null} if the expression is arbitrary runtime code.
      */
-    DimExpr exprToDimExpr(ParserRuleContext expr) {
+    DimExpr exprToDimExpr(AstNode expr) {
         return exprToDimExpr(expr, 0);
     }
 
-    private DimExpr exprToDimExpr(ParserRuleContext expr, int depth) {
+    private DimExpr exprToDimExpr(AstNode expr, int depth) {
         if (expr == null || depth > MAX_ALIAS_DEPTH) {
             return null;
         }
-        expr = ScopeAnalysis.unwrap(expr);
-        if (expr instanceof BabbleParser.IntegerContext ic) {
+        if (expr instanceof AstExpr.IntLit ic) {
             try {
                 long v =
-                        NumericLiterals.parseExactInteger(ic.getText(), false, false)
+                        NumericLiterals.parseExactInteger(ic.rawText(), false, false)
                                 .longValueExact();
                 return v >= 0 ? new DimExpr.Const(v) : null;
             } catch (ArithmeticException | NumberFormatException e) {
@@ -682,83 +666,74 @@ final class PathDimResolver {
                 return p;
             }
         }
-        if (expr instanceof BabbleParser.CallContext call
-                && call.nonOrExpr() instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() != null
-                && sel.safe == null
-                && "dim".equals(ScopeAnalysis.selectorName(sel))
-                && call.callParameters().callParameter().size() == 1
-                && call.callParameters().callParameter(0).spread == null) {
-            Type recvType = checker.walk.types.get(sel.nonOrExpr());
+        if (expr instanceof AstExpr.Call call
+                && call.callee() instanceof AstExpr.Select sel
+                && !sel.safe()
+                && "dim".equals(sel.member())
+                && call.args().size() == 1
+                && !call.args().getFirst().spread()) {
+            Type recvType = checker.walk.types.get(sel.target());
             if (recvType instanceof Type.Tensor tensor && tensor.shape().isFixedRank()) {
-                DimExpr axisExpr =
-                        exprToDimExpr(
-                                call.callParameters().callParameter(0).expression(), depth + 1);
+                DimExpr axisExpr = exprToDimExpr(call.args().getFirst().value(), depth + 1);
                 if (axisExpr != null) {
                     var axisOpt = DimAlgebra.tryConstEval(axisExpr);
                     if (axisOpt.isPresent()) {
                         int ax = (int) axisOpt.getAsLong();
                         if (ax >= 0 && ax < tensor.shape().fixedRank()) {
-                            return ((org.babblelang.analysis.model.TensorShape.ShapeItem.Axis)
-                                            tensor.shape().items().get(ax))
+                            return ((TensorShape.ShapeItem.Axis) tensor.shape().items().get(ax))
                                     .dim();
                         }
                     }
                 }
             }
         }
-        if (expr instanceof BabbleParser.BinaryOpContext bin) {
-            int op = bin.op.getType();
-            if (op != BabbleLexer.PLUS
-                    && op != BabbleLexer.MINUS
-                    && op != BabbleLexer.MUL
-                    && op != BabbleLexer.FLOOR_DIV) {
+        if (expr instanceof AstExpr.Binary bin) {
+            AstExpr.BinaryOp op = bin.op();
+            if (op != AstExpr.BinaryOp.ADD
+                    && op != AstExpr.BinaryOp.SUB
+                    && op != AstExpr.BinaryOp.MUL
+                    && op != AstExpr.BinaryOp.FLOOR_DIV) {
                 return null;
             }
-            DimExpr l = exprToDimExpr(bin.left, depth + 1);
-            DimExpr r = exprToDimExpr(bin.right, depth + 1);
+            DimExpr l = exprToDimExpr(bin.left(), depth + 1);
+            DimExpr r = exprToDimExpr(bin.right(), depth + 1);
             if (l == null || r == null) {
                 return null;
             }
-            if (op == BabbleLexer.PLUS) {
-                return new DimExpr.Add(l, r);
-            }
-            if (op == BabbleLexer.MINUS) {
-                return new DimExpr.Sub(l, r);
-            }
-            return op == BabbleLexer.MUL ? new DimExpr.Mul(l, r) : new DimExpr.Div(l, r);
+            return switch (op) {
+                case ADD -> new DimExpr.Add(l, r);
+                case SUB -> new DimExpr.Sub(l, r);
+                case MUL -> new DimExpr.Mul(l, r);
+                case FLOOR_DIV -> new DimExpr.Div(l, r);
+                default -> null;
+            };
         }
         return null;
     }
 
-    private Type resolvePathTypeFromExpr(ParserRuleContext expr) {
-        expr = ScopeAnalysis.unwrap(expr);
+    private Type resolvePathTypeFromExpr(AstNode expr) {
         Type cached = checker.walk.types.get(expr);
         if (cached != null) {
             return cached;
         }
-        if (expr instanceof BabbleParser.ThisExpressionContext thisExpr) {
+        if (expr instanceof AstExpr.This thisExpr) {
             TypeDescriptor desc = currentThisDescriptor(checker.occurrenceScope(thisExpr));
             return desc != null ? new Type.Instance(desc) : null;
         }
-        if (expr instanceof BabbleParser.SelectorContext sel && sel.safe == null) {
-            String name = ScopeAnalysis.selectorName(sel);
-            if (name == null) {
-                return null;
+        if (expr instanceof AstExpr.Ident id) {
+            Object resolved = TypeChecker.resolveName(null, id.name(), checker.occurrenceScope(id));
+            if (resolved instanceof AstNode decl) {
+                Type narrowed = checker.narrowing.narrowedType(decl);
+                return narrowed != null ? narrowed : safeDeclType(decl);
             }
-            if (sel.nonOrExpr() == null) {
-                Object resolved = TypeChecker.resolveName(null, name, checker.occurrenceScope(sel));
-                if (resolved instanceof ParserRuleContext decl) {
-                    Type narrowed = checker.narrowing.narrowedType(decl);
-                    return narrowed != null ? narrowed : safeDeclType(decl);
-                }
-                return null;
-            }
-            Type recvType = resolvePathTypeFromExpr(sel.nonOrExpr());
+            return null;
+        }
+        if (expr instanceof AstExpr.Select sel && !sel.safe()) {
+            Type recvType = resolvePathTypeFromExpr(sel.target());
             if (!(recvType instanceof Type.Instance inst)) {
                 return null;
             }
-            MemberTypes.ResolvedMember rm = checker.members.findMember(inst, name);
+            MemberTypes.ResolvedMember rm = checker.members.findMember(inst, sel.member());
             if (rm == null) {
                 return null;
             }
@@ -779,7 +754,7 @@ final class PathDimResolver {
             Type.Instance recvInst,
             TypeDescriptor memberOwner,
             Type memberType,
-            ParserRuleContext receiverExpr) {
+            AstNode receiverExpr) {
         if (memberType == null
                 || memberType == Type.ERROR
                 || !PathDimTransforms.hasAnyPath(memberType)) {
@@ -810,9 +785,7 @@ final class PathDimResolver {
      * {@code BIP079-D4}), and widening non-path arguments safely in the return type.
      */
     Type.Function instantiateDependentFunction(
-            Type.Function fn,
-            List<BabbleParser.CallParameterContext> args,
-            ParserRuleContext callSite) {
+            Type.Function fn, List<AstExpr.CallArg> args, AstNode callSite) {
         if (!PathDimTransforms.hasAnyParamPath(fn)) {
             return fn;
         }
@@ -821,19 +794,19 @@ final class PathDimResolver {
         Map<Integer, DimExpr> argDims = new HashMap<>();
         List<Type.Parameter> params = fn.parameters();
         for (int i = 0; i < args.size() && i < params.size(); i++) {
-            BabbleParser.CallParameterContext arg = args.get(i);
-            if (arg.spread != null) {
+            AstExpr.CallArg arg = args.get(i);
+            if (arg.spread()) {
                 continue;
             }
             int paramIdx = resolveArgParamIndex(params, arg, i);
             if (paramIdx < 0) {
                 continue;
             }
-            DimExpr.Path p = exprToStablePath(arg.expression());
+            DimExpr.Path p = exprToStablePath(arg.value());
             if (p != null) {
                 argPaths.put(paramIdx, p);
             }
-            DimExpr d = exprToDimExpr(arg.expression());
+            DimExpr d = exprToDimExpr(arg.value());
             if (d != null) {
                 argDims.put(paramIdx, d);
             }
@@ -879,9 +852,8 @@ final class PathDimResolver {
                 fn.dimConstraints());
     }
 
-    static int resolveArgParamIndex(
-            List<Type.Parameter> params, BabbleParser.CallParameterContext arg, int pos) {
-        String name = ScopeAnalysis.callParamName(arg);
+    static int resolveArgParamIndex(List<Type.Parameter> params, AstExpr.CallArg arg, int pos) {
+        String name = arg.label();
         if (name == null) {
             return pos < params.size() ? pos : -1;
         }
@@ -898,8 +870,7 @@ final class PathDimResolver {
      * leaving a block or function scope ({@code BIP079-D4}). Emits {@code E0245} if a local dim
      * attempts to escape inside an invariant mutable container.
      */
-    Type widenDepartingLocals(
-            Type type, Set<ParserRuleContext> departingDecls, ParserRuleContext site) {
+    Type widenDepartingLocals(Type type, Set<AstNode> departingDecls, AstNode site) {
         if (type == null
                 || type == Type.ERROR
                 || departingDecls == null
@@ -908,7 +879,7 @@ final class PathDimResolver {
             return type;
         }
         Set<Type.SymbolId> departingSyms = new HashSet<>();
-        for (ParserRuleContext decl : departingDecls) {
+        for (AstNode decl : departingDecls) {
             Type.SymbolId sym = declSymbols.get(decl);
             if (sym != null) {
                 departingSyms.add(sym);
@@ -942,20 +913,20 @@ final class PathDimResolver {
         return null;
     }
 
-    private boolean isMutableDecl(ParserRuleContext decl) {
-        if (decl instanceof BabbleParser.DefExpressionContext def) {
-            return def.VAR() != null || checker.isReassigned(def);
+    private boolean isMutableDecl(AstNode decl) {
+        if (decl instanceof AstExpr.Def def) {
+            return def.isVar() || checker.isReassigned(def);
         }
-        if (decl instanceof BabbleParser.FnParamContext fp) {
-            return fp.VAR() != null || checker.isReassigned(fp);
+        if (decl instanceof AstExpr.Param fp) {
+            return fp.isVar() || checker.isReassigned(fp);
         }
-        if (decl instanceof BabbleParser.ClassParamContext cp) {
-            return cp.VAR() != null || checker.isReassigned(cp);
+        if (decl instanceof AstExpr.ClassParam cp) {
+            return cp.isVar() || checker.isReassigned(cp);
         }
         return checker.isReassigned(decl);
     }
 
-    private Type safeDeclType(ParserRuleContext decl) {
+    private Type safeDeclType(AstNode decl) {
         Type t = checker.walk.declarationTypes.get(decl);
         if (t != null) {
             return t;

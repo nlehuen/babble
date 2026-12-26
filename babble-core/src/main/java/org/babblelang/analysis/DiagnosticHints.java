@@ -3,15 +3,15 @@ package org.babblelang.analysis;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.diagnostics.DiagnosticCode;
 import org.babblelang.diagnostics.Levenshtein;
 import org.babblelang.diagnostics.Severity;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * Enriches front-end diagnostics with semantic {@link DiagnosticCode}s, exact expression {@link
@@ -75,9 +75,13 @@ public final class DiagnosticHints {
     private DiagnosticHints() {}
 
     /** Builds an enriched structured {@link Diagnostic} for a type-checker error at an AST node. */
-    static Diagnostic typeDiagnostic(String message, ParserRuleContext at, TypeChecker checker) {
+    static Diagnostic typeDiagnostic(String message, AstNode at, TypeChecker checker) {
         String sourceName = checker.pass.analysis.sourceName();
-        SourceSpan span = AstSpans.of(sourceName, at);
+        SourceSpan span =
+                at instanceof org.babblelang.ast.AstPattern.DefDestrPattern.DefRecord rp
+                                && message.startsWith("No such name:")
+                        ? AstSpans.of(sourceName, rp.targetSpan())
+                        : AstSpans.of(sourceName, at);
         DiagnosticCode code = classify(message, Severity.ERROR);
         Diagnostic.Builder b = Diagnostic.error(code, message, span);
 
@@ -125,22 +129,26 @@ public final class DiagnosticHints {
     }
 
     /** Builds an enriched effect/capability diagnostic at an AST node. */
-    static Diagnostic effectDiagnostic(String message, ParserRuleContext at, TypeChecker checker) {
+    static Diagnostic effectDiagnostic(String message, AstNode at, TypeChecker checker) {
         String sourceName = checker.pass.analysis.sourceName();
-        SourceSpan span = AstSpans.of(sourceName, at);
+        SourceSpan span =
+                at instanceof org.babblelang.ast.AstPattern.DefDestrPattern.DefRecord rp
+                                && message.startsWith("No such name:")
+                        ? AstSpans.of(sourceName, rp.targetSpan())
+                        : AstSpans.of(sourceName, at);
         DiagnosticCode code = classify(message, Severity.ERROR);
         Diagnostic.Builder b = Diagnostic.error(code, message, span);
         if (code == DiagnosticCode.E0301
                 || code == DiagnosticCode.E0302
                 || code == DiagnosticCode.E0303
                 || code == DiagnosticCode.E0307) {
-            attachEnclosingCallableHeader(at, sourceName, b);
+            attachEnclosingCallableHeader(at, checker, sourceName, b);
         }
         return b.build();
     }
 
     private static void suggestName(
-            String missing, ParserRuleContext at, TypeChecker checker, Diagnostic.Builder b) {
+            String missing, AstNode at, TypeChecker checker, Diagnostic.Builder b) {
         Set<String> candidates = new LinkedHashSet<>(BUILTIN_NAMES);
         ScopeNode scope = checker.occurrenceScopeOf(at);
         while (scope != null) {
@@ -152,7 +160,7 @@ public final class DiagnosticHints {
     }
 
     private static void suggestType(
-            String missing, ParserRuleContext at, TypeChecker checker, Diagnostic.Builder b) {
+            String missing, AstNode at, TypeChecker checker, Diagnostic.Builder b) {
         Set<String> candidates = new LinkedHashSet<>(BUILTIN_TYPES);
         ScopeNode scope = checker.occurrenceScopeOf(at);
         while (scope != null) {
@@ -164,11 +172,11 @@ public final class DiagnosticHints {
     }
 
     private static void suggestMember(
-            String missing, ParserRuleContext at, TypeChecker checker, Diagnostic.Builder b) {
-        if (!(at instanceof BabbleParser.SelectorContext sel) || sel.nonOrExpr() == null) {
+            String missing, AstNode at, TypeChecker checker, Diagnostic.Builder b) {
+        if (!(at instanceof AstExpr.Select sel)) {
             return;
         }
-        Type recvType = checker.walk.types.get(sel.nonOrExpr());
+        Type recvType = checker.walk.types.get(sel.target());
         Set<String> candidates = new LinkedHashSet<>();
         if (recvType instanceof Type.Instance inst && inst.descriptor() != null) {
             candidates.addAll(inst.descriptor().members.keySet());
@@ -180,26 +188,24 @@ public final class DiagnosticHints {
     }
 
     private static void attachTypeMismatchProvenance(
-            ParserRuleContext at, TypeChecker checker, String sourceName, Diagnostic.Builder b) {
-        ParserRuleContext parent = ScopeAnalysis.parent(at);
-        if (parent instanceof BabbleParser.DefExpressionContext def && def.type() != null) {
-            SourceSpan declSpan = AstSpans.of(sourceName, def.type());
+            AstNode at, TypeChecker checker, String sourceName, Diagnostic.Builder b) {
+        AstNode parent = checker.parent(at);
+        if (parent instanceof AstExpr.Def def && def.typeAnnotation() != null) {
+            SourceSpan declSpan = AstSpans.of(sourceName, def.typeAnnotation());
             if (declSpan.hasLocation() && !declSpan.equals(AstSpans.of(sourceName, at))) {
                 b.secondary(declSpan, "expected type declared here");
             }
             return;
         }
-        if (parent instanceof BabbleParser.AssignExpressionContext assign
-                && ScopeAnalysis.unwrap(at) == ScopeAnalysis.unwrap(assign.value)) {
+        if (parent instanceof AstExpr.Assign assign && at == assign.value()) {
             String name = ScopeAnalysis.assignName(assign);
             if (name != null && ScopeAnalysis.assignReceiver(assign) == null) {
                 ScopeNode scope = checker.occurrenceScopeOf(assign);
                 if (scope != null
-                        && TypeChecker.resolveName(assign, name, scope)
-                                instanceof ParserRuleContext decl
+                        && TypeChecker.resolveName(assign, name, scope) instanceof AstNode decl
                         && checker.inFile(decl)) {
                     SourceSpan declSpan = AstSpans.of(sourceName, decl);
-                    if (declSpan.hasLocation() && declSpan.line() != at.getStart().getLine()) {
+                    if (declSpan.hasLocation() && declSpan.line() != at.line()) {
                         b.secondary(declSpan, "'" + name + "' declared here");
                     }
                 }
@@ -207,18 +213,16 @@ public final class DiagnosticHints {
             return;
         }
         // Check cross-module call target provenance when argument mismatches a module export.
-        ParserRuleContext cur = parent;
-        while (cur != null && !(cur instanceof BabbleParser.CallContext)) {
-            if (cur instanceof BabbleParser.BlockContext) {
+        AstNode cur = parent;
+        while (cur != null && !(cur instanceof AstExpr.Call)) {
+            if (cur instanceof AstExpr.Block) {
                 break;
             }
-            cur = cur.getParent();
+            cur = checker.parent(cur);
         }
-        if (cur instanceof BabbleParser.CallContext call
-                && call.nonOrExpr() instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() != null) {
-            Type recvType = checker.walk.types.get(sel.nonOrExpr());
-            String memberName = ScopeAnalysis.selectorName(sel);
+        if (cur instanceof AstExpr.Call call && call.callee() instanceof AstExpr.Select sel) {
+            Type recvType = checker.walk.types.get(sel.target());
+            String memberName = sel.member();
             if (recvType instanceof Type.Module mod) {
                 for (ModuleInterface mi : checker.pass.analysis.importedModules()) {
                     if (mi != null && mi.descriptor() == mod.module() && mi.summary() != null) {
@@ -259,17 +263,18 @@ public final class DiagnosticHints {
     }
 
     private static void attachEnclosingCallableHeader(
-            ParserRuleContext at, String sourceName, Diagnostic.Builder b) {
-        ParserRuleContext cur = at.getParent();
+            AstNode at, TypeChecker checker, String sourceName, Diagnostic.Builder b) {
+        AstNode cur = checker.parent(at);
         while (cur != null) {
-            if (cur instanceof BabbleParser.FunctionLiteralContext fn) {
-                SourceSpan header = AstSpans.of(sourceName, fn.getStart());
-                if (header.hasLocation() && header.line() != at.getStart().getLine()) {
+            if (cur instanceof AstExpr.Fn fn) {
+                SourceSpan fnSpan = AstSpans.of(sourceName, fn);
+                SourceSpan header = SourceSpan.point(sourceName, fnSpan.line(), fnSpan.column());
+                if (header.hasLocation() && header.line() != at.line()) {
                     b.secondary(header, "enclosing function declared here");
                 }
                 return;
             }
-            cur = cur.getParent();
+            cur = checker.parent(cur);
         }
     }
 

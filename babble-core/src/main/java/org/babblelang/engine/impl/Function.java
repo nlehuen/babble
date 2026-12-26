@@ -2,8 +2,8 @@ package org.babblelang.engine.impl;
 
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.ast.AstExpr;
 import org.babblelang.common.CallSite;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Arguments;
 import org.babblelang.runtime.jvm.BabbleFunction;
 import org.babblelang.runtime.jvm.Faces;
@@ -14,14 +14,11 @@ import org.babblelang.runtime.jvm.Values;
 
 /** An interpreted function: a function literal and the namespace it closes over. */
 public class Function implements BabbleFunction {
-    private final BabbleParser.FunctionLiteralContext definition;
+    private final AstExpr.Fn definition;
     private final Namespace closure;
     private final Interpreter interpreter;
 
-    Function(
-            BabbleParser.FunctionLiteralContext definition,
-            Namespace namespace,
-            Interpreter interpreter) {
+    Function(AstExpr.Fn definition, Namespace namespace, Interpreter interpreter) {
         this.definition = definition;
         this.closure = namespace;
         this.interpreter = interpreter;
@@ -34,7 +31,8 @@ public class Function implements BabbleFunction {
         try {
             return InterpreterFrames.inFrame(
                     interpreter,
-                    InterpreterFrames.symbolFor(definition, thiz, interpreter.sourceName),
+                    InterpreterFrames.symbolFor(
+                            definition, thiz, interpreter.scopes(), interpreter.sourceName),
                     () -> {
                         Object[] curArgs = args;
                         String[] curNames = names;
@@ -83,16 +81,15 @@ public class Function implements BabbleFunction {
         Object[] boundValues = new Object[parameters.length];
         for (int i = 0; i < parameters.length; i++) {
             Object value = binder.take(i);
+            AstExpr.Param paramDecl = definition.params().get(i);
             if (value == Arguments.MISSING) {
-                BabbleParser.ExpressionContext defaultValue =
-                        definition.fnParameters().fnParam(i).defaultValue;
+                AstExpr defaultValue = paramDecl.defaultValue();
                 if (defaultValue == null) {
                     throw binder.missing(i);
                 }
                 // A default value belongs to the function's scope, not to the call site.
                 value = interpreter.evaluateDefault(namespace, defaultValue);
             }
-            BabbleParser.FnParamContext paramDecl = definition.fnParameters().fnParam(i);
             int paramRank = interpreter.scopes().lowering().numericWideningRank(paramDecl);
             if (paramRank >= 0) {
                 value = Values.widenNumeric(value, paramRank);
@@ -115,23 +112,22 @@ public class Function implements BabbleFunction {
                 namespace, interpreter.scopes(), definition, boundValues);
         Object result;
         try {
-            result = interpreter.evaluateIn(namespace, definition.functionBlock);
+            result = interpreter.evaluateIn(namespace, definition.body());
         } catch (ReturnException re) {
             return re.getValue();
         }
         if (result instanceof TailCall) {
             return result;
         }
-        if (org.babblelang.analysis.ScopeAnalysis.isExplicitVoidReturn(definition)) {
+        if (ScopeAnalysis.isExplicitVoidReturn(definition)) {
             return null;
         }
-        int blockRank =
-                interpreter.scopes().lowering().numericWideningRank(definition.functionBlock);
+        int blockRank = interpreter.scopes().lowering().numericWideningRank(definition.body());
         if (blockRank >= 0) {
             result = Values.widenNumeric(result, blockRank);
         }
         LoweringTargets.JavaSamTarget blockSam =
-                interpreter.scopes().lowering().javaSamTarget(definition.functionBlock);
+                interpreter.scopes().lowering().javaSamTarget(definition.body());
         if (blockSam != null) {
             result = Faces.toJavaSam(result, blockSam.samInterface(), blockSam.markers(), rt);
         }
@@ -164,11 +160,7 @@ public class Function implements BabbleFunction {
         int restIdx = restIndex();
         int limit = restIdx >= 0 ? Math.min(javaParams.length, restIdx) : javaParams.length;
         for (int i = 0; i < limit; i++) {
-            String desc =
-                    interpreter
-                            .scopes()
-                            .lowering()
-                            .checkedType(definition.fnParameters().fnParam(i));
+            String desc = interpreter.scopes().lowering().checkedType(definition.params().get(i));
             if (!org.babblelang.runtime.jvm.Types.canAcceptJavaParamClass(desc, javaParams[i])) {
                 return false;
             }
@@ -178,7 +170,7 @@ public class Function implements BabbleFunction {
 
     @Override
     public String toString() {
-        String name = ScopeAnalysis.functionName(definition);
+        String name = interpreter.scopes().functionName(definition);
         return name != null ? "function " + name : "function";
     }
 }

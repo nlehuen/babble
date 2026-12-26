@@ -5,19 +5,20 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.DimRoot;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstType;
 
 /**
  * Checks {@code where} dimension constraints on dependent {@code record}, {@code class}, and {@code
  * interface} declarations, interface conformance, and constructor sites ({@code BIP079-D2}, {@code
- * BIP079-D6}).
+ * BIP079-D6}, {@code BIP015-P4}).
  */
 final class DependentRecordChecker {
     private DependentRecordChecker() {}
@@ -26,15 +27,15 @@ final class DependentRecordChecker {
     record RuntimeWhereCheck(DimExpr left, DimExpr right, String description) {}
 
     /**
-     * Resolves a {@code whereClause} on a {@code record}, {@code class}, or {@code interface}
-     * declaration and populates {@link TypeDescriptor#dimConstraints}.
+     * Resolves {@code where} dimension constraints on a {@code record}, {@code class}, or {@code
+     * interface} declaration and populates {@link TypeDescriptor#dimConstraints}.
      */
     static void resolveWhereConstraints(
             TypeChecker checker,
             TypeDescriptor desc,
-            BabbleParser.WhereClauseContext whereCtx,
+            List<AstType.DimConstraint> whereConstraints,
             ScopeNode scope) {
-        if (whereCtx == null) {
+        if (whereConstraints == null || whereConstraints.isEmpty()) {
             return;
         }
         List<DimConstraint> resolved = new ArrayList<>();
@@ -52,13 +53,13 @@ final class DependentRecordChecker {
                     checker.pathDims.bindDepHeaderField(m.name, mt);
                 }
             }
-            for (BabbleParser.DimConstraintContext dc : whereCtx.dimConstraint()) {
+            for (AstType.DimConstraint dc : whereConstraints) {
                 DimExpr lhs =
                         TensorTypeAnnotations.resolveDimExpr(
-                                checker.annotator, dc.dimExpr(0), scope, classVars);
+                                checker.annotator, dc.left(), scope, classVars);
                 DimExpr rhs =
                         TensorTypeAnnotations.resolveDimExpr(
-                                checker.annotator, dc.dimExpr(1), scope, classVars);
+                                checker.annotator, dc.right(), scope, classVars);
                 if (lhs != null && rhs != null) {
                     resolved.add(new DimConstraint(lhs, rhs));
                 }
@@ -75,10 +76,7 @@ final class DependentRecordChecker {
      * where} dimension constraints declared on {@code parentInst} ({@code BIP079-D2}).
      */
     static void checkInterfaceWhereConformance(
-            TypeChecker checker,
-            TypeDescriptor childDesc,
-            Type.Instance parentInst,
-            ParserRuleContext site) {
+            TypeChecker checker, TypeDescriptor childDesc, Type.Instance parentInst, AstNode site) {
         if (childDesc.isInterface()) {
             return;
         }
@@ -134,8 +132,8 @@ final class DependentRecordChecker {
             TypeChecker checker,
             TypeDescriptor node,
             List<Type.Parameter> parameters,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx) {
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx) {
         boolean hasDepParams = false;
         for (Type.Parameter p : parameters) {
             if (PathDimTransforms.hasAnyPath(p.type())) {
@@ -161,8 +159,8 @@ final class DependentRecordChecker {
         Map<String, DimExpr> argDims = new HashMap<>();
         Map<String, DimExpr> refinements = new LinkedHashMap<>();
         for (int i = 0; i < arguments.size(); i++) {
-            BabbleParser.CallParameterContext arg = arguments.get(i);
-            if (arg.spread != null) {
+            AstExpr.CallArg arg = arguments.get(i);
+            if (arg.spread()) {
                 continue;
             }
             int paramIdx = PathDimResolver.resolveArgParamIndex(parameters, arg, i);
@@ -170,11 +168,11 @@ final class DependentRecordChecker {
                 continue;
             }
             Type.Parameter p = parameters.get(paramIdx);
-            DimExpr.Path sp = checker.pathDims.exprToStablePath(arg.expression());
+            DimExpr.Path sp = checker.pathDims.exprToStablePath(arg.value());
             if (sp != null) {
                 argPaths.put(p.name(), sp);
             }
-            DimExpr de = checker.pathDims.exprToDimExpr(arg.expression());
+            DimExpr de = checker.pathDims.exprToDimExpr(arg.value());
             if (de != null) {
                 argDims.put(p.name(), de);
                 TypeDescriptor.Member m = node.members.get(p.name());
@@ -198,8 +196,7 @@ final class DependentRecordChecker {
         }
 
         // Evaluate `where` constraints: static error if provably false, elided if statically
-        // proved,
-        // runtime check if dynamic (BIP079-D6).
+        // proved, runtime check if dynamic (BIP079-D6).
         List<RuntimeWhereCheck> runtimeChecks = new ArrayList<>();
         if (hasWhere) {
             List<DimConstraint> active = checker.activeDimConstraints();
@@ -253,7 +250,7 @@ final class DependentRecordChecker {
                     && p.root() instanceof DimRoot.This th
                     && th.typeId().equals(typeId)
                     && !p.fields().isEmpty()) {
-                String head = p.fields().get(0);
+                String head = p.fields().getFirst();
                 List<String> tail = p.fields().subList(1, p.fields().size());
                 if (tail.isEmpty() && argDims.containsKey(head)) {
                     return argDims.get(head);

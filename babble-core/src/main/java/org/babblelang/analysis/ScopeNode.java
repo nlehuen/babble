@@ -4,10 +4,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 
-/** A lexical scope, as the analysis sees it. */
+/** A lexical scope, as the analysis sees it ({@code BIP015-D4}). */
 final class ScopeNode {
     enum Kind {
         FILE,
@@ -27,31 +27,21 @@ final class ScopeNode {
 
     final Kind kind;
     final ScopeNode parent;
-    final ParserRuleContext owner;
+    final AstNode owner;
 
-    /** Lexical names, in declaration order: DefExpressionContext or ParameterDeclarationContext. */
-    final Map<String, ParserRuleContext> names = new LinkedHashMap<>();
+    /** Lexical names, in declaration order ({@code AstExpr.Def}, {@code Param}, etc.). */
+    final Map<String, AstNode> names = new LinkedHashMap<>();
 
-    /**
-     * Scoped Babble-name axioms ({@code axiom foo: fn ...}) applying to this scope and enclosed
-     * scopes (BIP019 §2.3).
-     */
-    final Map<String, BabbleParser.AxiomExpressionContext> babbleAxioms = new LinkedHashMap<>();
+    /** Scoped Babble-name axioms ({@code axiom foo: fn ...}) (BIP019 §2.3). */
+    final Map<String, AstExpr.Axiom> babbleAxioms = new LinkedHashMap<>();
 
-    /**
-     * Scoped WebAssembly host import axioms ({@code axiom wasm.<mod>.<name>: fn ...}) ({@code
-     * BIP025-D9}).
-     */
-    final Map<String, Map<String, BabbleParser.AxiomExpressionContext>> wasmAxioms =
-            new LinkedHashMap<>();
+    /** Scoped WebAssembly host import axioms ({@code axiom wasm.<mod>.<name>: fn ...}). */
+    final Map<String, Map<String, AstExpr.Axiom>> wasmAxioms = new LinkedHashMap<>();
 
     /** The names defined here, declared when the scope is entered (hoisting). */
     final List<String> declared = new ArrayList<>();
 
-    /**
-     * Parallel finality flags for {@link #declared} ({@code true} for {@code def}, {@code false}
-     * for {@code var}).
-     */
+    /** Parallel finality flags for {@link #declared} ({@code true} for {@code def}). */
     final List<Boolean> declaredFinals = new ArrayList<>();
 
     /** For class, interface and static bodies: the type. */
@@ -63,7 +53,7 @@ final class ScopeNode {
     boolean staticMethod;
     int whileTests = 0;
 
-    ScopeNode(Kind kind, ScopeNode parent, ParserRuleContext owner, TypeNode type) {
+    ScopeNode(Kind kind, ScopeNode parent, AstNode owner, TypeNode type) {
         this.kind = kind;
         this.parent = parent;
         this.owner = owner;

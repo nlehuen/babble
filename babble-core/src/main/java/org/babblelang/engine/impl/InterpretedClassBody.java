@@ -2,12 +2,12 @@ package org.babblelang.engine.impl;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 import org.babblelang.common.CallSite;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Arguments;
 import org.babblelang.runtime.jvm.BabbleClass;
 import org.babblelang.runtime.jvm.ClassBody;
@@ -24,21 +24,20 @@ import org.babblelang.runtime.jvm.Types;
  */
 final class InterpretedClassBody implements ClassBody {
     private final Interpreter interpreter;
-    private final ParserRuleContext ctx;
-    private final BabbleParser.InitExpressionContext primaryInit;
-    private final List<BabbleParser.InitExpressionContext> explicitInits;
+    private final AstExpr.ClassDef ctx;
+    private final AstExpr.Init primaryInit;
+    private final List<AstExpr.Init> explicitInits;
 
-    InterpretedClassBody(Interpreter interpreter, ParserRuleContext ctx) {
+    InterpretedClassBody(Interpreter interpreter, AstExpr.ClassDef ctx) {
         this.interpreter = interpreter;
         this.ctx = ctx;
-        BabbleParser.InitExpressionContext pInit = null;
-        List<BabbleParser.InitExpressionContext> eInits = new ArrayList<>();
-        BabbleParser.BlockContext bodyBlock =
-                ((BabbleParser.ClassExpressionContext) ctx).classBlock;
+        AstExpr.Init pInit = null;
+        List<AstExpr.Init> eInits = new ArrayList<>();
+        AstExpr.Block bodyBlock = ctx.body();
         if (bodyBlock != null) {
-            for (BabbleParser.ExpressionContext stmt : bodyBlock.expression()) {
-                if (stmt instanceof BabbleParser.InitExpressionContext initCtx) {
-                    if (initCtx.fnParameters() == null) {
+            for (AstExpr stmt : bodyBlock.expressions()) {
+                if (stmt instanceof AstExpr.Init initCtx) {
+                    if (!initCtx.hasParams()) {
                         pInit = initCtx;
                     } else {
                         eInits.add(initCtx);
@@ -88,11 +87,10 @@ final class InterpretedClassBody implements ClassBody {
         String ownerSym = babbleClass.shape().name();
         InterpreterFrames.push(interpreter, ownerSym + ".init");
         try {
-            BabbleParser.ClassExpressionContext cls = (BabbleParser.ClassExpressionContext) ctx;
             ClassShape shape = babbleClass.shape();
             ClassShape.ConstructorShape cs = shape.constructor(ctorIndex);
             Namespace scope = Classes.constructorScope(babbleClass, inst);
-            BabbleParser.InitExpressionContext initCtx = initContextFor(cs, ctorIndex);
+            AstExpr.Init initCtx = initContextFor(cs, ctorIndex);
             if (!cs.isPrimary()) {
                 scope.declare(
                         interpreter.scopes.declared(initCtx),
@@ -106,13 +104,9 @@ final class InterpretedClassBody implements ClassBody {
                             : Arguments.binder(parameters, cs.keywordOnlyStart(), args, names);
             for (int i = 0; i < parameters.length; i++) {
                 Object value = binder.take(i);
-                ParserRuleContext paramDecl =
-                        cs.isPrimary()
-                                ? cls.classParameters().classParam(i)
-                                : initCtx.fnParameters().fnParam(i);
+                AstNode paramDecl = cs.isPrimary() ? ctx.params().get(i) : initCtx.params().get(i);
                 if (value == Arguments.MISSING) {
-                    BabbleParser.ExpressionContext defaultValue =
-                            ScopeAnalysis.paramDefault(paramDecl);
+                    AstExpr defaultValue = ScopeAnalysis.paramDefault(paramDecl);
                     if (defaultValue == null) {
                         throw binder.missing(i);
                     }
@@ -136,9 +130,9 @@ final class InterpretedClassBody implements ClassBody {
                 }
             }
             binder.rejectLeftovers();
-            boolean delegating = initCtx != null && containsDelegatingCall(initCtx.initBlock);
+            boolean delegating = initCtx != null && containsDelegatingCall(initCtx.body());
             if (!delegating) {
-                runClassFieldAndMethodDefs(scope, cls.classBlock);
+                runClassFieldAndMethodDefs(scope, ctx.body());
             }
             if (initCtx != null) {
                 Namespace initScope =
@@ -147,7 +141,7 @@ final class InterpretedClassBody implements ClassBody {
                                         interpreter.scopes.declared(initCtx),
                                         interpreter.scopes.declaredFinals(initCtx))
                                 : scope;
-                interpreter.runIn(initScope, initCtx.initBlock.expression());
+                interpreter.runIn(initScope, initCtx.body().expressions());
             }
             return inst;
         } catch (Throwable t) {
@@ -165,22 +159,17 @@ final class InterpretedClassBody implements ClassBody {
         }
     }
 
-    private BabbleParser.InitExpressionContext initContextFor(
-            ClassShape.ConstructorShape cs, int ctorIndex) {
+    private AstExpr.Init initContextFor(ClassShape.ConstructorShape cs, int ctorIndex) {
         if (cs.isPrimary()) {
             return primaryInit;
         }
-        boolean hasParameterList =
-                !((BabbleParser.ClassExpressionContext) ctx)
-                        .classParameters()
-                        .classParam()
-                        .isEmpty();
+        boolean hasParameterList = !ctx.params().isEmpty();
         return explicitInits.get(hasParameterList ? ctorIndex - 1 : ctorIndex);
     }
 
-    private boolean containsDelegatingCall(BabbleParser.BlockContext block) {
-        for (BabbleParser.ExpressionContext stmt : block.expression()) {
-            if (ScopeAnalysis.unwrap(stmt) instanceof BabbleParser.CallContext cc
+    private boolean containsDelegatingCall(AstExpr.Block block) {
+        for (AstExpr stmt : block.expressions()) {
+            if (stmt instanceof AstExpr.Call cc
                     && interpreter.scopes.calls().isDelegatingThisCall(cc)) {
                 return true;
             }
@@ -188,18 +177,18 @@ final class InterpretedClassBody implements ClassBody {
         return false;
     }
 
-    private void runClassFieldAndMethodDefs(Namespace scope, BabbleParser.BlockContext block) {
+    private void runClassFieldAndMethodDefs(Namespace scope, AstExpr.Block block) {
         if (block == null) {
             return;
         }
         Namespace before = interpreter.namespace();
         interpreter.setNamespace(scope);
         try {
-            for (BabbleParser.ExpressionContext stmt : block.expression()) {
-                if (stmt instanceof BabbleParser.InitExpressionContext) {
+            for (AstExpr stmt : block.expressions()) {
+                if (stmt instanceof AstExpr.Init) {
                     continue;
                 }
-                interpreter.visit(stmt);
+                interpreter.eval(stmt);
             }
         } finally {
             interpreter.setNamespace(before);

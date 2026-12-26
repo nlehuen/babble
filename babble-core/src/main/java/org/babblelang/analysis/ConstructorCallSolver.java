@@ -5,11 +5,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.QualType;
+import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
 
 /**
  * Class/record constructor call typing, visibility enforcement, and delegating {@code this(...)}
@@ -29,8 +33,8 @@ final class ConstructorCallSolver {
     Type callClassConstructor(
             TypeDescriptor node,
             List<Type> explicitTypeArgs,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             Type expected,
             boolean delegating) {
         return callClassConstructor(
@@ -41,8 +45,8 @@ final class ConstructorCallSolver {
             TypeDescriptor node,
             List<Type> explicitTypeArgs,
             List<Capability> explicitTypeArgCaps,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             Type expected,
             boolean delegating) {
         int ctorCount = checker.constructorCount(node);
@@ -72,17 +76,12 @@ final class ConstructorCallSolver {
     }
 
     Type callDelegatingConstructor(
-            TypeDescriptor node,
-            List<Type.TypeVar> classVars,
-            BabbleParser.CallContext ctx,
-            Type expected) {
+            TypeDescriptor node, List<Type.TypeVar> classVars, AstExpr.Call ctx, Type expected) {
         List<Type> rigidArgs = classVars.isEmpty() ? List.of() : List.copyOf(classVars);
-        return callClassConstructor(
-                node, rigidArgs, ctx.callParameters().callParameter(), ctx, expected, true);
+        return callClassConstructor(node, rigidArgs, ctx.args(), ctx, expected, true);
     }
 
-    void checkConstructorVisibility(
-            TypeDescriptor node, int ctorIndex, BabbleParser.CallContext ctx) {
+    void checkConstructorVisibility(TypeDescriptor node, int ctorIndex, AstExpr.Call ctx) {
         if (!checker.constructorIsPrivate(node, ctorIndex)) {
             return;
         }
@@ -100,8 +99,8 @@ final class ConstructorCallSolver {
             int ctorIndex,
             List<Type.TypeVar> classVars,
             List<Type> explicitTypeArgs,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             Type expected) {
         return bindSingleConstructor(
                 node, ctorIndex, classVars, explicitTypeArgs, List.of(), arguments, ctx, expected);
@@ -113,11 +112,11 @@ final class ConstructorCallSolver {
             List<Type.TypeVar> classVars,
             List<Type> explicitTypeArgs,
             List<Capability> explicitTypeArgCaps,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             Type expected) {
         List<Type.Parameter> parameters = checker.constructorParameters(node, ctorIndex);
-        List<? extends ParserRuleContext> decls = constructorParamDecls(node, ctorIndex);
+        List<? extends AstNode> decls = constructorParamDecls(node, ctorIndex);
         Set<Integer> forwarded = constructorForwardedParams(node, ctorIndex, parameters);
         CallableSummary cs =
                 checker.effectChecker != null
@@ -142,9 +141,7 @@ final class ConstructorCallSolver {
                                     && explicitTypeArgCaps.size() == explicitTypeArgs.size()
                             ? new Type.Instance(node, explicitTypeArgs, explicitTypeArgCaps)
                             : new Type.Instance(node, explicitTypeArgs);
-            boolean frozenBorrowSafe = true;
-            solver.bind(
-                    dep.substitutedParams(), decls, arguments, ctx, frozenBorrowSafe, forwarded);
+            solver.bind(dep.substitutedParams(), decls, arguments, ctx, true, forwarded);
             return result.withDimRefinements(dep.synthesizedRefinements());
         }
         if (classVars.isEmpty()) {
@@ -153,9 +150,7 @@ final class ConstructorCallSolver {
                             checker, node, parameters, arguments, ctx);
             recordWhereChecks(ctx, dep.runtimeChecks());
             Type.Instance result = new Type.Instance(node);
-            boolean frozenBorrowSafe = true;
-            solver.bind(
-                    dep.substitutedParams(), decls, arguments, ctx, frozenBorrowSafe, forwarded);
+            solver.bind(dep.substitutedParams(), decls, arguments, ctx, true, forwarded);
             return result.withDimRefinements(dep.synthesizedRefinements());
         }
         DependentRecordChecker.DependentCtorResult dep =
@@ -192,38 +187,29 @@ final class ConstructorCallSolver {
     }
 
     private void recordWhereChecks(
-            BabbleParser.CallContext ctx, List<DependentRecordChecker.RuntimeWhereCheck> checks) {
+            AstExpr.Call ctx, List<DependentRecordChecker.RuntimeWhereCheck> checks) {
         if (checks.isEmpty()) {
             checker.pass.analysis.lowering().setCtorWhereChecks(ctx, List.of());
             return;
         }
         checker.walk.ctorWhereChecks.put(ctx, checks);
-        List<org.babblelang.analysis.model.TensorShape.DimConstraint> dcs =
-                new ArrayList<>(checks.size());
+        List<DimConstraint> dcs = new ArrayList<>(checks.size());
         for (DependentRecordChecker.RuntimeWhereCheck rc : checks) {
-            dcs.add(
-                    new org.babblelang.analysis.model.TensorShape.DimConstraint(
-                            rc.left(), rc.right()));
+            dcs.add(new DimConstraint(rc.left(), rc.right()));
         }
         checker.pass.analysis.lowering().setCtorWhereChecks(ctx, dcs);
     }
 
-    private List<? extends ParserRuleContext> constructorParamDecls(
-            TypeDescriptor desc, int ctorIndex) {
+    private List<? extends AstNode> constructorParamDecls(TypeDescriptor desc, int ctorIndex) {
         TypeNode node = checker.pass.typeNode(desc);
         if (node == null || ctorIndex < 0 || ctorIndex >= node.constructors.size()) {
             return null;
         }
         TypeNode.Constructor ctor = node.constructors.get(ctorIndex);
         if (ctor.isPrimary) {
-            return node.ctx instanceof BabbleParser.ClassExpressionContext cls
-                            && cls.classParameters() != null
-                    ? cls.classParameters().classParam()
-                    : List.of();
+            return node.ctx instanceof AstExpr.ClassDef cls ? cls.params() : List.of();
         }
-        return ctor.initBlock != null && ctor.initBlock.fnParameters() != null
-                ? ctor.initBlock.fnParameters().fnParam()
-                : List.of();
+        return ctor.initBlock != null ? ctor.initBlock.params() : List.of();
     }
 
     private Set<Integer> constructorForwardedParams(
@@ -233,9 +219,270 @@ final class ConstructorCallSolver {
             return Set.of();
         }
         TypeNode.Constructor ctor = node.constructors.get(ctorIndex);
-        if (ctor.initBlock == null || ctor.initBlock.effectPrefix() == null) {
+        if (ctor.initBlock == null || ctor.initBlock.effects() == null) {
             return Set.of();
         }
-        return TypeAnnotations.resolveForwardedParams(ctor.initBlock.effectPrefix(), parameters);
+        return TypeAnnotations.resolveForwardedParams(ctor.initBlock.effects(), parameters);
+    }
+
+    /** Parameters of constructor {@code ctorIndex} of {@code node} ({@code BIP040}). */
+    List<Type.Parameter> constructorParameters(TypeDescriptor node, int ctorIndex) {
+        if (node == null) {
+            return List.of();
+        }
+        TypeNode tn = checker.pass.typeNode(node);
+        if (tn == null || !(tn.ctx instanceof AstExpr.ClassDef cls) || !checker.isLocal(cls)) {
+            List<TypedModuleSummary.ConstructorSignature> sigs =
+                    checker.imported().constructorSignatures(node);
+            if (sigs != null && ctorIndex >= 0 && ctorIndex < sigs.size()) {
+                return sigs.get(ctorIndex).params();
+            }
+            if (ctorIndex == 0) {
+                List<Type.Parameter> importedParams = checker.imported().constructorParams(node);
+                return importedParams != null ? importedParams : List.of();
+            }
+            return List.of();
+        }
+        TypeNode.Constructor ctor =
+                ctorIndex >= 0 && ctorIndex < tn.constructors.size()
+                        ? tn.constructors.get(ctorIndex)
+                        : null;
+        if (ctor == null || ctor.isPrimary) {
+            List<AstExpr.ClassParam> decls = cls.params();
+            if (decls.isEmpty()) {
+                return List.of();
+            }
+            ScopeNode scope = checker.scopeOf(cls);
+            int kwStart = ScopeAnalysis.keywordOnlyStart(cls);
+            List<Type.Parameter> result = new ArrayList<>(decls.size());
+            checker.pathDims.pushDepHeader(node);
+            try {
+                for (int i = 0; i < decls.size(); i++) {
+                    AstExpr.ClassParam parameter = decls.get(i);
+                    boolean isFieldParam = cls.isRecord() || parameter.hasBinding();
+                    Type type;
+                    Capability cap;
+                    if (parameter.type() != null) {
+                        QualType qt =
+                                checker.annotator.qualAnnotation(
+                                        parameter.type(),
+                                        scope,
+                                        isFieldParam
+                                                ? Capability.Position.STORED
+                                                : Capability.Position.PARAM);
+                        type = qt.type();
+                        cap = qt.capability();
+                    } else {
+                        type = checker.parameterType(parameter, scope);
+                        cap = isFieldParam ? Capability.CONST_SHARED : Capability.CONST_BORROWED;
+                    }
+                    checker.walk.declaredCapabilities.put(parameter, cap);
+                    String paramName = parameter.name();
+                    TypeDescriptor.Member memberDesc = node.members.get(paramName);
+                    if (isFieldParam && memberDesc != null) {
+                        memberDesc.capability = cap;
+                    }
+                    if (isFieldParam && !parameter.isVar()) {
+                        checker.pathDims.bindDepHeaderField(paramName, type);
+                    }
+                    checkConstructorDefault(parameter.defaultValue(), type);
+                    result.add(
+                            new Type.Parameter(
+                                    paramName,
+                                    type,
+                                    parameter.defaultValue() != null,
+                                    i >= kwStart,
+                                    false,
+                                    cap));
+                }
+            } finally {
+                checker.pathDims.popDepHeader();
+            }
+            return result;
+        }
+        // Parameterized `init (params) -> (...)` constructor:
+        AstExpr.Init initCtx = ctor.initBlock;
+        ScopeNode scope = checker.scopeOf(initCtx);
+        CallableSummary cs =
+                checker.effectChecker != null
+                        ? checker.effectChecker.constructorSummary(node, ctorIndex)
+                        : null;
+        List<AstExpr.Param> decls = initCtx.params();
+        int kwStart = ScopeAnalysis.keywordOnlyStart(decls, initCtx.kwOnlyStart());
+        List<Type.Parameter> result = new ArrayList<>(decls.size());
+        for (int i = 0; i < decls.size(); i++) {
+            AstExpr.Param parameter = decls.get(i);
+            boolean rest = ScopeAnalysis.isParamRest(parameter);
+            Type type;
+            Capability cap;
+            if (!rest && parameter.type() != null) {
+                QualType qt =
+                        checker.annotator.qualAnnotation(
+                                parameter.type(), scope, Capability.Position.PARAM);
+                type = qt.type();
+                cap = qt.capability();
+                checker.walk.declaredCapabilities.put(parameter, cap);
+            } else {
+                type =
+                        rest
+                                ? checker.callableTyper.restElementType(parameter, scope)
+                                : checker.parameterType(parameter, scope);
+                EffectChecker.ParamMods pm =
+                        checker.effectModifiers != null
+                                ? checker.effectModifiers.parseParamMods(
+                                        parameter,
+                                        checker.checkingEffects && checker.inFile(initCtx))
+                                : EffectChecker.ParamMods.NONE;
+                Type.Parameter p =
+                        constructorParameter(
+                                parameter.name(),
+                                type,
+                                parameter.defaultValue() != null,
+                                i >= kwStart,
+                                rest,
+                                i,
+                                cs,
+                                pm,
+                                !pm.shared() && !pm.unique());
+                cap = p.capability();
+            }
+            checkConstructorDefault(parameter.defaultValue(), type);
+            result.add(
+                    new Type.Parameter(
+                            parameter.name(),
+                            type,
+                            parameter.defaultValue() != null,
+                            i >= kwStart,
+                            rest,
+                            cap));
+        }
+        return result;
+    }
+
+    /** Types a constructor parameter's default against the parameter, once. */
+    private void checkConstructorDefault(AstExpr defaultValue, Type type) {
+        if (defaultValue != null && !checker.walk.types.containsKey(defaultValue)) {
+            Type actual = checker.check(defaultValue, type != Type.ERROR ? type : null);
+            if (type != Type.ERROR) {
+                checker.subsumes(defaultValue, null, actual, type);
+                checker.callableTyper.coerceSam(defaultValue, actual, type);
+            }
+        }
+    }
+
+    /**
+     * Constructor parameter {@code i}: its modifiers from the constructor's inferred summary where
+     * it has one, else from its declaration ({@code borrowByDefault} when undeclared).
+     */
+    private static Type.Parameter constructorParameter(
+            String name,
+            Type type,
+            boolean optional,
+            boolean keywordOnly,
+            boolean rest,
+            int i,
+            CallableSummary cs,
+            EffectChecker.ParamMods pm,
+            boolean borrowByDefault) {
+        boolean mut = (cs != null && i < cs.mutParams().length) ? cs.mutParams()[i] : pm.mut();
+        boolean borrow =
+                (cs != null && i < cs.borrowParams().length)
+                        ? cs.borrowParams()[i]
+                        : borrowByDefault;
+        boolean unique =
+                (cs != null && i < cs.uniqueParams().length) ? cs.uniqueParams()[i] : pm.unique();
+        return new Type.Parameter(
+                name, type, optional, keywordOnly, rest, mut, borrow, pm.shared(), unique);
+    }
+
+    Type.Function constructorFunctionType(
+            TypeDescriptor node,
+            int ctorIndex,
+            List<Type.TypeVar> classVars,
+            List<Type> explicitTypeArgs) {
+        List<Type.Parameter> params = constructorParameters(node, ctorIndex);
+        Type result;
+        List<Type.TypeVar> freeVars;
+        if (explicitTypeArgs != null && !explicitTypeArgs.isEmpty()) {
+            Map<Type.TypeVar, Type> env = new HashMap<>();
+            for (int i = 0; i < explicitTypeArgs.size() && i < classVars.size(); i++) {
+                env.put(classVars.get(i), explicitTypeArgs.get(i));
+            }
+            params =
+                    TuplePackAlgebra.substituteFunctionParams(
+                            checker.algebra, new Type.Function(params, Type.ANY), env);
+            freeVars = List.of();
+            result = new Type.Instance(node, explicitTypeArgs);
+        } else if (classVars.isEmpty()) {
+            freeVars = List.of();
+            result = new Type.Instance(node);
+        } else {
+            freeVars = classVars;
+            result = new Type.Instance(node, List.copyOf(classVars));
+        }
+        CallableSummary cs =
+                checker.effectChecker != null
+                        ? checker.effectChecker.constructorSummary(node, ctorIndex)
+                        : null;
+        EffectSet effs = cs != null ? cs.effects() : EffectSet.EMPTY;
+        Set<Integer> forwarded = constructorForwardedParams(node, ctorIndex, params);
+        Capability retCap =
+                checker.isDeeplyImmutable(result) ? Capability.CONST_SHARED : Capability.MUT_UNIQUE;
+        return new Type.Function(freeVars, params, result, retCap, effs, forwarded, Set.of());
+    }
+
+    void checkConstructorOverloadConflicts(TypeNode node) {
+        if (node == null || node.constructors.size() < 2) {
+            return;
+        }
+        List<Type.TypeVar> classVars = checker.annotator.typeVarsOf(node.descriptor);
+        List<Type.Function> alts = new ArrayList<>(node.constructors.size());
+        for (int i = 0; i < node.constructors.size(); i++) {
+            alts.add(constructorFunctionType(node.descriptor, i, classVars, List.of()));
+        }
+        String err = OverloadSolver.checkWellFormed(checker.algebra, node.name, alts);
+        if (err != null) {
+            AstNode at = node.constructors.get(1).ctx;
+            checker.warn(err, at != null ? at : node.ctx);
+        }
+    }
+
+    Type applyClassValueTypes(
+            AstExpr.TypeApply ctx, Type.ClassValue cv, List<Type> explicitTypeArgs) {
+        if (!cv.typeArguments().isEmpty()) {
+            checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
+            return Type.ERROR;
+        }
+        TypeDescriptor node = cv.descriptor();
+        List<Type.TypeVar> classVars = checker.annotator.typeVarsOf(node);
+        if (classVars.size() != explicitTypeArgs.size()) {
+            checker.warn(
+                    "Wrong number of type arguments: expected "
+                            + classVars.size()
+                            + ", got "
+                            + explicitTypeArgs.size(),
+                    ctx.typeArgs());
+            return Type.ERROR;
+        }
+        Map<Type.TypeVar, Type> classEnv = new HashMap<>();
+        for (int i = 0; i < explicitTypeArgs.size(); i++) {
+            classEnv.put(classVars.get(i), explicitTypeArgs.get(i));
+        }
+        if (!solver.checkBabbleBoundsPublic(classVars, classEnv, ctx, ctx.typeArgs())) {
+            return Type.ERROR;
+        }
+        JavaTypeBridge.BadJavaArrayTypeArg badClsArr =
+                checker.annotator.checkBabbleNodeArrayTypeArgs(node, explicitTypeArgs);
+        if (badClsArr != null) {
+            checker.warn(
+                    badClsArr.message(),
+                    TypeAnnotations.typeArgumentNode(ctx.typeArgs(), badClsArr.index()));
+            return Type.ERROR;
+        }
+        return new Type.ClassValue(
+                node,
+                explicitTypeArgs,
+                checker.annotator.resolveTypeArgumentCapabilities(
+                        ctx.typeArgs(), checker.scopeOf(ctx)));
     }
 }

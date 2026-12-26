@@ -6,11 +6,10 @@ import java.util.function.IntUnaryOperator;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
-import org.antlr.v4.runtime.BailErrorStrategy;
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
 import org.babblelang.analysis.BlockScopes;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
 import org.babblelang.effects.Associative;
 import org.babblelang.effects.Commutative;
 import org.babblelang.effects.Effect;
@@ -25,8 +24,7 @@ import org.babblelang.effects.Shared;
 import org.babblelang.effects.Volatile;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.parser.AstParser;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -170,11 +168,7 @@ public class EffectsTestCase {
     // ---------------------------------------------------------------- Helpers
 
     private static List<String> diagnostics(String source) {
-        BabbleParser parser =
-                new BabbleParser(
-                        new CommonTokenStream(new BabbleLexer(CharStreams.fromString(source))));
-        parser.setErrorHandler(new BailErrorStrategy());
-        ScopeAnalysis analysis = BlockScopes.analyze(parser.file());
+        ScopeAnalysis analysis = BlockScopes.analyze(AstParser.parse(source));
         return analysis.typeDiagnostics().stream()
                 .map(w -> w.line() + ":" + w.column() + " " + w.message())
                 .toList();
@@ -1390,23 +1384,13 @@ public class EffectsTestCase {
                 )
                 assert(eval(Add(Num(2), Num(3))) == 5 and sumDown(10, 0) == 55)
                 """;
-        BabbleParser adtParser =
-                new BabbleParser(
-                        new CommonTokenStream(new BabbleLexer(CharStreams.fromString(adtSrc))));
-        adtParser.setErrorHandler(new BailErrorStrategy());
-        BabbleParser.FileContext adtFile = adtParser.file();
+        AstFile adtFile = AstParser.parse(adtSrc);
         ScopeAnalysis adtAnalysis = BlockScopes.analyze(adtFile);
         Assertions.assertTrue(
                 adtAnalysis.typeDiagnostics().isEmpty(),
                 () -> adtAnalysis.typeDiagnostics().toString());
-        BabbleParser.FunctionLiteralContext evalFn =
-                (BabbleParser.FunctionLiteralContext)
-                        ScopeAnalysis.unwrap(
-                                ((BabbleParser.DefExpressionContext) adtFile.expression(2)).value);
-        BabbleParser.FunctionLiteralContext sumDownFn =
-                (BabbleParser.FunctionLiteralContext)
-                        ScopeAnalysis.unwrap(
-                                ((BabbleParser.DefExpressionContext) adtFile.expression(3)).value);
+        AstExpr.Fn evalFn = (AstExpr.Fn) ((AstExpr.Def) adtFile.expressions().get(2)).value();
+        AstExpr.Fn sumDownFn = (AstExpr.Fn) ((AstExpr.Def) adtFile.expressions().get(3)).value();
         Assertions.assertTrue(
                 adtAnalysis.effects().callableEffects(evalFn).terminating(),
                 "Recursive ADT match eval should be certified @TERMINATING");
@@ -1499,30 +1483,14 @@ public class EffectsTestCase {
                     ys.size()
                 )
                 """;
-        BabbleParser parser =
-                new BabbleParser(
-                        new CommonTokenStream(new BabbleLexer(CharStreams.fromString(src))));
-        parser.setErrorHandler(new BailErrorStrategy());
-        BabbleParser.FileContext file = parser.file();
+        AstFile file = AstParser.parse(src);
         ScopeAnalysis analysis = BlockScopes.analyze(file);
         Assertions.assertTrue(
                 analysis.typeDiagnostics().isEmpty(), () -> analysis.typeDiagnostics().toString());
-        BabbleParser.FunctionLiteralContext loopAppendFn =
-                (BabbleParser.FunctionLiteralContext)
-                        ScopeAnalysis.unwrap(
-                                ((BabbleParser.DefExpressionContext) file.expression(2)).value);
-        BabbleParser.FunctionLiteralContext loopPairFn =
-                (BabbleParser.FunctionLiteralContext)
-                        ScopeAnalysis.unwrap(
-                                ((BabbleParser.DefExpressionContext) file.expression(3)).value);
-        BabbleParser.FunctionLiteralContext loopLeakedFn =
-                (BabbleParser.FunctionLiteralContext)
-                        ScopeAnalysis.unwrap(
-                                ((BabbleParser.DefExpressionContext) file.expression(4)).value);
-        BabbleParser.FunctionLiteralContext copyLocalFn =
-                (BabbleParser.FunctionLiteralContext)
-                        ScopeAnalysis.unwrap(
-                                ((BabbleParser.DefExpressionContext) file.expression(5)).value);
+        AstExpr.Fn loopAppendFn = (AstExpr.Fn) ((AstExpr.Def) file.expressions().get(2)).value();
+        AstExpr.Fn loopPairFn = (AstExpr.Fn) ((AstExpr.Def) file.expressions().get(3)).value();
+        AstExpr.Fn loopLeakedFn = (AstExpr.Fn) ((AstExpr.Def) file.expressions().get(4)).value();
+        AstExpr.Fn copyLocalFn = (AstExpr.Fn) ((AstExpr.Def) file.expressions().get(5)).value();
         Assertions.assertFalse(
                 analysis.effects().callableEffects(loopAppendFn).terminating(),
                 "Two list params may alias -> for loop must NOT be certified terminating");

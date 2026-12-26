@@ -7,48 +7,31 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
-import org.antlr.v4.runtime.BailErrorStrategy;
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.atn.PredictionMode;
-import org.antlr.v4.runtime.misc.ParseCancellationException;
+import org.babblelang.ast.AstAxiom;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstPattern;
+import org.babblelang.ast.AstType;
 import org.babblelang.batest.BatestFile;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.parser.AstParser;
+import org.babblelang.parser.ParseException;
+import org.babblelang.parser.TokenKind;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Verifies RM006 / BIP012 parser invariants:
+ * Verifies parser grammar invariants ({@code BIP012}, {@code BIP015}, {@code BIP069}):
  *
  * <ul>
- *   <li>Zero {@code @parser::members}, zero {@code @lexer::members}, and zero semantic predicates
- *       in {@code Babble.g4}.
- *   <li>Pure {@link PredictionMode#SLL} parsing (zero LL fallback) across all {@code .ba} and valid
- *       {@code .batest} sources.
- *   <li>{@code BIP012-D8} operator precedence for {@code as}, {@code is}, and {@code not}.
+ *   <li>Clean LL(1) / Pratt parsing across all {@code .ba} and valid {@code .batest.md} sources.
+ *   <li>AST shape and operator precedence invariants across expressions, types, patterns, and
+ *       axioms.
  * </ul>
  */
 public class ParserGrammarTestCase extends BabbleTestBase {
 
     @Test
-    public void testGrammarHasZeroParserMembersAndZeroPredicates() throws IOException {
-        Path grammarPath =
-                RepoPaths.resolve("babble-core/src/main/antlr4/org/babblelang/parser/Babble.g4");
-        String content =
-                Files.readString(grammarPath, StandardCharsets.UTF_8).replaceAll("//.*", "");
-        Assertions.assertFalse(
-                content.contains("@parser::members"),
-                "Babble.g4 must have zero @parser::members blocks");
-        Assertions.assertFalse(
-                content.contains("@lexer::members"),
-                "Babble.g4 must have zero @lexer::members blocks");
-        Assertions.assertFalse(
-                content.contains("}?"), "Babble.g4 must have zero semantic predicates");
-    }
-
-    @Test
-    public void testAllBabbleFilesAndBatestSnippetsParseInPureSll() throws IOException {
+    public void testAllBabbleFilesAndBatestSnippetsParseCleanly() throws IOException {
         List<String> failures = new ArrayList<>();
         int checked = 0;
 
@@ -72,8 +55,8 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                     String source = Files.readString(file, StandardCharsets.UTF_8);
                     try {
                         parsePureSll(source);
-                    } catch (ParseCancellationException e) {
-                        failures.add(file + " failed pure SLL parse: " + e.getMessage());
+                    } catch (ParseException e) {
+                        failures.add(file + " failed parse: " + e.getMessage());
                     }
                 }
             }
@@ -99,12 +82,12 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                     checked++;
                     try {
                         parsePureSll(mod.getValue());
-                    } catch (ParseCancellationException e) {
+                    } catch (ParseException e) {
                         failures.add(
                                 file
                                         + " module "
                                         + mod.getKey()
-                                        + " failed pure SLL parse: "
+                                        + " failed parse: "
                                         + e.getMessage());
                     }
                 }
@@ -124,14 +107,14 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         checked++;
                         try {
                             parsePureSll(mod.getValue());
-                        } catch (ParseCancellationException e) {
+                        } catch (ParseException e) {
                             failures.add(
                                     file
                                             + ":"
                                             + testCase.line()
                                             + " module "
                                             + mod.getKey()
-                                            + " failed pure SLL parse: "
+                                            + " failed parse: "
                                             + e.getMessage());
                         }
                     }
@@ -139,12 +122,12 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         checked++;
                         try {
                             parsePureSll(preamble + eq.code());
-                        } catch (ParseCancellationException e) {
+                        } catch (ParseException e) {
                             failures.add(
                                     file
                                             + ":"
                                             + eq.headerLine()
-                                            + " babble equivalent failed pure SLL parse: "
+                                            + " babble equivalent failed parse: "
                                             + e.getMessage());
                         }
                     }
@@ -153,12 +136,12 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         checked++;
                         try {
                             parsePureSll(input);
-                        } catch (ParseCancellationException e) {
+                        } catch (ParseException e) {
                             failures.add(
                                     file
                                             + ":"
                                             + testCase.line()
-                                            + " failed pure SLL parse: "
+                                            + " failed parse: "
                                             + e.getMessage());
                         }
                     }
@@ -166,10 +149,9 @@ public class ParserGrammarTestCase extends BabbleTestBase {
             }
         }
 
-        Assertions.assertTrue(
-                checked > 400, "Expected to check >400 sources in SLL mode, checked " + checked);
+        Assertions.assertTrue(checked > 400, "Expected to check >400 sources, checked " + checked);
         Assertions.assertEquals(
-                List.of(), failures, "Pure SLL failures:\n" + String.join("\n", failures));
+                List.of(), failures, "Parse failures:\n" + String.join("\n", failures));
     }
 
     @Test
@@ -253,8 +235,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         "export axiom pure on java.lang.Math",
                         "axiom pure unique on java.util.ArrayList()",
                         "def m = axiom pure on java.lang.Math.abs")) {
-            Assertions.assertThrows(
-                    ParseCancellationException.class, () -> parsePureSll(retired), retired);
+            Assertions.assertThrows(ParseException.class, () -> parsePureSll(retired), retired);
         }
         parsePureSll("def on = 1\non + 1");
     }
@@ -314,129 +295,78 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 )
                 """);
 
-        // AST shape: `x as string!` binds `!` to `SimpleType`, not outer `NonNullAssertion`.
-        BabbleParser.FileContext asBang = parsePureSll("x as string!");
-        BabbleParser.AsExpressionContext asBangExpr =
-                Assertions.assertInstanceOf(
-                        BabbleParser.AsExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(asBang.expression(0)));
-        BabbleParser.NonParenTypeContext asBangRight =
-                Assertions.assertInstanceOf(
-                        BabbleParser.NonParenTypeContext.class,
-                        asBangExpr.right.unionType().intersectionType(0).nullableType(0));
-        BabbleParser.NonParenSimpleContext asBangNonParen =
-                Assertions.assertInstanceOf(
-                        BabbleParser.NonParenSimpleContext.class,
-                        asBangRight.nonParenNullableType());
-        BabbleParser.SimpleTypeContext asBangSimple = asBangNonParen.simpleType();
-        Assertions.assertNotNull(asBangSimple.nullMod);
-        Assertions.assertEquals(BabbleLexer.BANG, asBangSimple.nullMod.getType());
+        // AST shape: `x as string!` binds `!` to `AstType.Simple`, not outer `NonNull`.
+        AstFile asBang = parsePureSll("x as string!");
+        AstExpr.As asBangExpr =
+                Assertions.assertInstanceOf(AstExpr.As.class, asBang.expressions().get(0));
+        AstType.Simple asBangSimple =
+                Assertions.assertInstanceOf(AstType.Simple.class, asBangExpr.targetType());
+        Assertions.assertEquals(AstType.NullMod.NONNULL, asBangSimple.nullMod());
 
-        // AST shape: `(x as string?)!` wraps `BlockExpression(AsExpression(..., ?))` in
-        // `NonNullAssertion`.
-        BabbleParser.FileContext parenAsBang = parsePureSll("(x as string?)!");
-        BabbleParser.NonNullAssertionContext parenAssert =
+        // AST shape: `(x as string?)!` wraps `Block(As(..., ?))` in `NonNull`.
+        AstFile parenAsBang = parsePureSll("(x as string?)!");
+        AstExpr.NonNull parenAssert =
                 Assertions.assertInstanceOf(
-                        BabbleParser.NonNullAssertionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(parenAsBang.expression(0)));
-        BabbleParser.BlockExpressionContext innerBlock =
-                Assertions.assertInstanceOf(
-                        BabbleParser.BlockExpressionContext.class, parenAssert.nonOrExpr());
-        BabbleParser.AsExpressionContext innerAs =
-                Assertions.assertInstanceOf(
-                        BabbleParser.AsExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(
-                                innerBlock.block().expression(0)));
-        BabbleParser.SimpleTypeContext innerSimple =
-                Assertions.assertInstanceOf(
-                                BabbleParser.NonParenSimpleContext.class,
-                                ((BabbleParser.NonParenTypeContext)
-                                                innerAs.right
-                                                        .unionType()
-                                                        .intersectionType(0)
-                                                        .nullableType(0))
-                                        .nonParenNullableType())
-                        .simpleType();
-        Assertions.assertEquals(BabbleLexer.QUESTION, innerSimple.nullMod.getType());
+                        AstExpr.NonNull.class, parenAsBang.expressions().get(0));
+        AstExpr.Block innerBlock =
+                Assertions.assertInstanceOf(AstExpr.Block.class, parenAssert.target());
+        AstExpr.As innerAs =
+                Assertions.assertInstanceOf(AstExpr.As.class, innerBlock.expressions().get(0));
+        AstType.Simple innerSimple =
+                Assertions.assertInstanceOf(AstType.Simple.class, innerAs.targetType());
+        Assertions.assertEquals(AstType.NullMod.NULLABLE, innerSimple.nullMod());
 
         // AST shape: `x as string?!` lexes `?` + `!`; `?` attaches to type, `!` is outer
-        // `NonNullAssertion`.
-        BabbleParser.FileContext asQBang = parsePureSll("x as string?!");
-        BabbleParser.NonNullAssertionContext qBangAssert =
-                Assertions.assertInstanceOf(
-                        BabbleParser.NonNullAssertionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(asQBang.expression(0)));
-        BabbleParser.AsExpressionContext qBangAs =
-                Assertions.assertInstanceOf(
-                        BabbleParser.AsExpressionContext.class, qBangAssert.nonOrExpr());
-        BabbleParser.SimpleTypeContext qBangSimple =
-                Assertions.assertInstanceOf(
-                                BabbleParser.NonParenSimpleContext.class,
-                                ((BabbleParser.NonParenTypeContext)
-                                                qBangAs.right
-                                                        .unionType()
-                                                        .intersectionType(0)
-                                                        .nullableType(0))
-                                        .nonParenNullableType())
-                        .simpleType();
-        Assertions.assertEquals(BabbleLexer.QUESTION, qBangSimple.nullMod.getType());
+        // `NonNull`.
+        AstFile asQBang = parsePureSll("x as string?!");
+        AstExpr.NonNull qBangAssert =
+                Assertions.assertInstanceOf(AstExpr.NonNull.class, asQBang.expressions().get(0));
+        AstExpr.As qBangAs = Assertions.assertInstanceOf(AstExpr.As.class, qBangAssert.target());
+        AstType.Simple qBangSimple =
+                Assertions.assertInstanceOf(AstType.Simple.class, qBangAs.targetType());
+        Assertions.assertEquals(AstType.NullMod.NULLABLE, qBangSimple.nullMod());
 
-        // AST shape: `x is string!` binds `!` to `SimpleType`.
-        BabbleParser.FileContext isBang = parsePureSll("x is string!");
-        BabbleParser.IsExpressionContext isBangExpr =
-                Assertions.assertInstanceOf(
-                        BabbleParser.IsExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(isBang.expression(0)));
-        BabbleParser.SimpleTypeContext isBangSimple =
-                Assertions.assertInstanceOf(
-                                BabbleParser.NonParenSimpleContext.class,
-                                ((BabbleParser.NonParenTypeContext)
-                                                isBangExpr
-                                                        .right
-                                                        .unionType()
-                                                        .intersectionType(0)
-                                                        .nullableType(0))
-                                        .nonParenNullableType())
-                        .simpleType();
-        Assertions.assertEquals(BabbleLexer.BANG, isBangSimple.nullMod.getType());
+        // AST shape: `x is string!` binds `!` to `AstType.Simple`.
+        AstFile isBang = parsePureSll("x is string!");
+        AstExpr.Is isBangExpr =
+                Assertions.assertInstanceOf(AstExpr.Is.class, isBang.expressions().get(0));
+        AstType.Simple isBangSimple =
+                Assertions.assertInstanceOf(AstType.Simple.class, isBangExpr.targetType());
+        Assertions.assertEquals(AstType.NullMod.NONNULL, isBangSimple.nullMod());
 
-        // AST shape: `fn ...: T!` has `ELLIPSIS` effect word, null `fnTypeParameters`, non-null
-        // return `type`.
-        BabbleParser.FileContext inferredAxiom =
+        // AST shape: `fn ...: T!` has `...` effect word, null params, non-null return type.
+        AstFile inferredAxiom =
                 parsePureSll(
                         "axiom java.io.StringWriter.getBuffer: fn ...: java.lang.StringBuffer!");
-        BabbleParser.AxiomExpressionContext axiomExpr =
+        AstExpr.Axiom axiomExpr =
                 Assertions.assertInstanceOf(
-                        BabbleParser.AxiomExpressionContext.class, inferredAxiom.expression(0));
-        BabbleParser.AxiomTypeContext axiomType = axiomExpr.axiomType();
-        Assertions.assertNull(axiomType.fnTypeParameters());
-        Assertions.assertNotNull(axiomType.type());
-        Assertions.assertNotNull(axiomType.axiomEffectPrefix().axiomEffectWord(0).ELLIPSIS());
+                        AstExpr.Axiom.class, inferredAxiom.expressions().get(0));
+        AstAxiom.AxiomType.Fn axiomType =
+                Assertions.assertInstanceOf(AstAxiom.AxiomType.Fn.class, axiomExpr.axiomType());
+        Assertions.assertNull(axiomType.params());
+        Assertions.assertNotNull(axiomType.returnType());
+        Assertions.assertEquals("...", axiomType.effectPrefix().words().get(0).text());
 
         // AST shape: bare return-only `fn: string!` has null prefix, null params, non-null return
         // type.
-        BabbleParser.FileContext retOnlyAxiom =
-                parsePureSll("axiom java.lang.Foo.bar: fn: string!");
-        BabbleParser.AxiomExpressionContext retOnlyExpr =
-                Assertions.assertInstanceOf(
-                        BabbleParser.AxiomExpressionContext.class, retOnlyAxiom.expression(0));
-        Assertions.assertNull(retOnlyExpr.axiomType().axiomEffectPrefix());
-        Assertions.assertNull(retOnlyExpr.axiomType().fnTypeParameters());
-        Assertions.assertNotNull(retOnlyExpr.axiomType().type());
+        AstFile retOnlyAxiom = parsePureSll("axiom java.lang.Foo.bar: fn: string!");
+        AstExpr.Axiom retOnlyExpr =
+                Assertions.assertInstanceOf(AstExpr.Axiom.class, retOnlyAxiom.expressions().get(0));
+        AstAxiom.AxiomType.Fn retOnlyFn =
+                Assertions.assertInstanceOf(AstAxiom.AxiomType.Fn.class, retOnlyExpr.axiomType());
+        Assertions.assertNull(retOnlyFn.effectPrefix());
+        Assertions.assertNull(retOnlyFn.params());
+        Assertions.assertNotNull(retOnlyFn.returnType());
 
         // Bare `null!` and stacked nullability modifiers in type position are syntax errors.
         Assertions.assertThrows(
-                ParseCancellationException.class,
-                () -> parsePureSll("def f = fn (x: null!): int -> (1)"));
+                ParseException.class, () -> parsePureSll("def f = fn (x: null!): int -> (1)"));
         Assertions.assertThrows(
-                ParseCancellationException.class,
-                () -> parsePureSll("def f = fn (x: string?!): int -> (1)"));
+                ParseException.class, () -> parsePureSll("def f = fn (x: string?!): int -> (1)"));
         Assertions.assertThrows(
-                ParseCancellationException.class,
-                () -> parsePureSll("def f = fn (x: string!!): int -> (1)"));
+                ParseException.class, () -> parsePureSll("def f = fn (x: string!!): int -> (1)"));
         Assertions.assertThrows(
-                ParseCancellationException.class,
-                () -> parsePureSll("def f = fn (): null! -> (null)"));
+                ParseException.class, () -> parsePureSll("def f = fn (): null! -> (null)"));
 
         // Runtime `is` and `as` with `T!`.
         Assertions.assertEquals(true, interpret("def x: any = \"hi\"; (x is string!) == true"));
@@ -467,67 +397,53 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 """);
 
         // Precedence: unary `-` binds tighter than `..` (`-5..5` is `(-5)..5`).
-        BabbleParser.FileContext negRange = parsePureSll("-5..5");
-        BabbleParser.RangeExpressionContext negRangeExpr =
-                Assertions.assertInstanceOf(
-                        BabbleParser.RangeExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(negRange.expression(0)));
-        Assertions.assertInstanceOf(BabbleParser.NegateContext.class, negRangeExpr.left);
-        Assertions.assertInstanceOf(BabbleParser.IntegerContext.class, negRangeExpr.right);
+        AstFile negRange = parsePureSll("-5..5");
+        AstExpr.Range negRangeExpr =
+                Assertions.assertInstanceOf(AstExpr.Range.class, negRange.expressions().get(0));
+        Assertions.assertInstanceOf(AstExpr.Negate.class, negRangeExpr.left());
+        Assertions.assertInstanceOf(AstExpr.IntLit.class, negRangeExpr.right());
 
         // Precedence: `+`/`-` bind tighter than `..` (`a + 1..b - 1` is `(a + 1)..(b - 1)`,
         // BIP069-D7).
-        BabbleParser.FileContext arithRange = parsePureSll("a + 1..b - 1");
-        BabbleParser.RangeExpressionContext outerRange =
-                Assertions.assertInstanceOf(
-                        BabbleParser.RangeExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(arithRange.expression(0)));
-        BabbleParser.BinaryOpContext leftAdd =
-                Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, outerRange.left);
-        Assertions.assertEquals("+", leftAdd.op.getText());
-        BabbleParser.BinaryOpContext rightSub =
-                Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, outerRange.right);
-        Assertions.assertEquals("-", rightSub.op.getText());
+        AstFile arithRange = parsePureSll("a + 1..b - 1");
+        AstExpr.Range outerRange =
+                Assertions.assertInstanceOf(AstExpr.Range.class, arithRange.expressions().get(0));
+        AstExpr.Binary leftAdd =
+                Assertions.assertInstanceOf(AstExpr.Binary.class, outerRange.left());
+        Assertions.assertEquals(AstExpr.BinaryOp.ADD, leftAdd.op());
+        AstExpr.Binary rightSub =
+                Assertions.assertInstanceOf(AstExpr.Binary.class, outerRange.right());
+        Assertions.assertEquals(AstExpr.BinaryOp.SUB, rightSub.op());
 
         // Precedence: `%` and `//` sit at multiplicative precedence (`1 + 5 % 3` is `1 + (5 % 3)`).
-        BabbleParser.FileContext modPrec = parsePureSll("1 + 5 % 3");
-        BabbleParser.BinaryOpContext modAdd =
-                Assertions.assertInstanceOf(
-                        BabbleParser.BinaryOpContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(modPrec.expression(0)));
-        Assertions.assertEquals("+", modAdd.op.getText());
-        BabbleParser.BinaryOpContext modRight =
-                Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, modAdd.right);
-        Assertions.assertEquals("%", modRight.op.getText());
+        AstFile modPrec = parsePureSll("1 + 5 % 3");
+        AstExpr.Binary modAdd =
+                Assertions.assertInstanceOf(AstExpr.Binary.class, modPrec.expressions().get(0));
+        Assertions.assertEquals(AstExpr.BinaryOp.ADD, modAdd.op());
+        AstExpr.Binary modRight = Assertions.assertInstanceOf(AstExpr.Binary.class, modAdd.right());
+        Assertions.assertEquals(AstExpr.BinaryOp.REM, modRight.op());
 
         // Precedence: `//` and `*` are left-associative (`7 // 2 * 2` is `(7 // 2) * 2`).
-        BabbleParser.FileContext divMul = parsePureSll("7 // 2 * 2");
-        BabbleParser.BinaryOpContext mulTop =
-                Assertions.assertInstanceOf(
-                        BabbleParser.BinaryOpContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(divMul.expression(0)));
-        Assertions.assertEquals("*", mulTop.op.getText());
-        BabbleParser.BinaryOpContext divLeft =
-                Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, mulTop.left);
-        Assertions.assertEquals("//", divLeft.op.getText());
+        AstFile divMul = parsePureSll("7 // 2 * 2");
+        AstExpr.Binary mulTop =
+                Assertions.assertInstanceOf(AstExpr.Binary.class, divMul.expressions().get(0));
+        Assertions.assertEquals(AstExpr.BinaryOp.MUL, mulTop.op());
+        AstExpr.Binary divLeft = Assertions.assertInstanceOf(AstExpr.Binary.class, mulTop.left());
+        Assertions.assertEquals(AstExpr.BinaryOp.FLOOR_DIV, divLeft.op());
 
         // Precedence: member access binds tighter than `..<` (`3..<10.step(5)` is
         // `3..<(10.step(5))`).
-        BabbleParser.FileContext unparen = parsePureSll("3..<10.step(5)");
-        BabbleParser.RangeExpressionContext unparenRange =
-                Assertions.assertInstanceOf(
-                        BabbleParser.RangeExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(unparen.expression(0)));
-        Assertions.assertInstanceOf(BabbleParser.IntegerContext.class, unparenRange.left);
-        Assertions.assertInstanceOf(BabbleParser.CallContext.class, unparenRange.right);
+        AstFile unparen = parsePureSll("3..<10.step(5)");
+        AstExpr.Range unparenRange =
+                Assertions.assertInstanceOf(AstExpr.Range.class, unparen.expressions().get(0));
+        Assertions.assertInstanceOf(AstExpr.IntLit.class, unparenRange.left());
+        Assertions.assertInstanceOf(AstExpr.Call.class, unparenRange.right());
 
         // Precedence: `1..10 is range of int` parses as `(1..10) is range of int`.
-        BabbleParser.FileContext isRange = parsePureSll("1..10 is range of int");
-        BabbleParser.IsExpressionContext isRangeExpr =
-                Assertions.assertInstanceOf(
-                        BabbleParser.IsExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(isRange.expression(0)));
-        Assertions.assertInstanceOf(BabbleParser.RangeExpressionContext.class, isRangeExpr.left);
+        AstFile isRange = parsePureSll("1..10 is range of int");
+        AstExpr.Is isRangeExpr =
+                Assertions.assertInstanceOf(AstExpr.Is.class, isRange.expressions().get(0));
+        Assertions.assertInstanceOf(AstExpr.Range.class, isRangeExpr.expr());
     }
 
     @Test
@@ -571,52 +487,38 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 def nested = 1 + match x case 1 then (2) else (3)
                 """);
 
-        // Pin SLL alternative order: `case def x if x > 0` parses as `bindingPattern`, not
-        // `valuePattern(defExpression)`.
-        BabbleParser.FileContext bindGuard =
-                parsePureSll("match n case def x if x > 0 then (x) else (0)");
-        BabbleParser.MatchExpressionContext matchExpr =
-                Assertions.assertInstanceOf(
-                        BabbleParser.MatchExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(bindGuard.expression(0)));
-        BabbleParser.CaseClauseContext firstCase = matchExpr.caseClause(0);
-        BabbleParser.BindingPatternContext bindPat =
-                Assertions.assertInstanceOf(
-                        BabbleParser.BindingPatternContext.class,
-                        firstCase.pattern().atomicPattern(0));
-        Assertions.assertEquals("x", bindPat.name.getText());
-        Assertions.assertNotNull(firstCase.guard);
+        // Pin alternative order: `case def x if x > 0` parses as `Binding`, not `Value`.
+        AstFile bindGuard = parsePureSll("match n case def x if x > 0 then (x) else (0)");
+        AstExpr.Match matchExpr =
+                Assertions.assertInstanceOf(AstExpr.Match.class, bindGuard.expressions().get(0));
+        AstExpr.CaseClause firstCase = matchExpr.cases().get(0);
+        AstPattern.Binding bindPat =
+                Assertions.assertInstanceOf(AstPattern.Binding.class, firstCase.pattern());
+        Assertions.assertEquals("x", bindPat.name());
+        Assertions.assertNotNull(firstCase.guard());
 
-        // `case is A | is B` parses as OR of two `typeOrDestructurePattern`s (not a union inside
-        // `patternType`).
-        BabbleParser.FileContext orTypes =
-                parsePureSll("match x case is A or is B then (1) else (2)");
-        BabbleParser.MatchExpressionContext orMatch =
-                Assertions.assertInstanceOf(
-                        BabbleParser.MatchExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(orTypes.expression(0)));
-        Assertions.assertEquals(2, orMatch.caseClause(0).pattern().atomicPattern().size());
+        // `case is A or is B` parses as OR of two `TypeOrDestructure`s.
+        AstFile orTypes = parsePureSll("match x case is A or is B then (1) else (2)");
+        AstExpr.Match orMatch =
+                Assertions.assertInstanceOf(AstExpr.Match.class, orTypes.expressions().get(0));
+        AstPattern.Or orPat =
+                Assertions.assertInstanceOf(AstPattern.Or.class, orMatch.cases().get(0).pattern());
+        Assertions.assertEquals(2, orPat.alternatives().size());
         Assertions.assertInstanceOf(
-                BabbleParser.TypeOrDestructurePatternContext.class,
-                orMatch.caseClause(0).pattern().atomicPattern(0));
+                AstPattern.TypeOrDestructure.class, orPat.alternatives().get(0));
         Assertions.assertInstanceOf(
-                BabbleParser.TypeOrDestructurePatternContext.class,
-                orMatch.caseClause(0).pattern().atomicPattern(1));
+                AstPattern.TypeOrDestructure.class, orPat.alternatives().get(1));
 
-        // `case def x: A | B` parses as a single `bindingPattern` with a union
-        // `patternBindingType`.
-        BabbleParser.FileContext bindUnion =
-                parsePureSll("match x case def v: A | B then (v) else (null)");
-        BabbleParser.MatchExpressionContext bindUnionMatch =
+        // `case def x: A | B` parses as a single `Binding` with a union type.
+        AstFile bindUnion = parsePureSll("match x case def v: A | B then (v) else (null)");
+        AstExpr.Match bindUnionMatch =
+                Assertions.assertInstanceOf(AstExpr.Match.class, bindUnion.expressions().get(0));
+        AstPattern.Binding unionBind =
                 Assertions.assertInstanceOf(
-                        BabbleParser.MatchExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(bindUnion.expression(0)));
-        Assertions.assertEquals(1, bindUnionMatch.caseClause(0).pattern().atomicPattern().size());
-        BabbleParser.BindingPatternContext unionBind =
-                Assertions.assertInstanceOf(
-                        BabbleParser.BindingPatternContext.class,
-                        bindUnionMatch.caseClause(0).pattern().atomicPattern(0));
-        Assertions.assertEquals(2, unionBind.type().unionType().intersectionType().size());
+                        AstPattern.Binding.class, bindUnionMatch.cases().get(0).pattern());
+        AstType.Union unionType =
+                Assertions.assertInstanceOf(AstType.Union.class, unionBind.type());
+        Assertions.assertEquals(2, unionType.members().size());
     }
 
     @Test
@@ -640,55 +542,45 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                 """);
 
         // Precedence: `a | b ^ c & d` parses as `a | (b ^ (c & d))`.
-        BabbleParser.FileContext prec = parsePureSll("a | b ^ c & d");
-        BabbleParser.BinaryOpContext topOr =
-                Assertions.assertInstanceOf(
-                        BabbleParser.BinaryOpContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(prec.expression(0)));
-        Assertions.assertEquals("|", topOr.op.getText());
-        BabbleParser.BinaryOpContext midXor =
-                Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, topOr.right);
-        Assertions.assertEquals("^", midXor.op.getText());
-        BabbleParser.BinaryOpContext lowAnd =
-                Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, midXor.right);
-        Assertions.assertEquals("&", lowAnd.op.getText());
+        AstFile prec = parsePureSll("a | b ^ c & d");
+        AstExpr.Binary topOr =
+                Assertions.assertInstanceOf(AstExpr.Binary.class, prec.expressions().get(0));
+        Assertions.assertEquals(AstExpr.BinaryOp.BIT_OR, topOr.op());
+        AstExpr.Binary midXor = Assertions.assertInstanceOf(AstExpr.Binary.class, topOr.right());
+        Assertions.assertEquals(AstExpr.BinaryOp.BIT_XOR, midXor.op());
+        AstExpr.Binary lowAnd = Assertions.assertInstanceOf(AstExpr.Binary.class, midXor.right());
+        Assertions.assertEquals(AstExpr.BinaryOp.BIT_AND, lowAnd.op());
 
         // Precedence: `1 + 2 << 3` parses as `(1 + 2) << 3`, and `~x & 1` as `(~x) & 1`.
-        BabbleParser.FileContext shiftAdd = parsePureSll("1 + 2 << 3");
-        BabbleParser.BinaryOpContext shl =
-                Assertions.assertInstanceOf(
-                        BabbleParser.BinaryOpContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(shiftAdd.expression(0)));
-        Assertions.assertEquals("<<", shl.op.getText());
-        Assertions.assertInstanceOf(BabbleParser.BinaryOpContext.class, shl.left);
+        AstFile shiftAdd = parsePureSll("1 + 2 << 3");
+        AstExpr.Binary shl =
+                Assertions.assertInstanceOf(AstExpr.Binary.class, shiftAdd.expressions().get(0));
+        Assertions.assertEquals(AstExpr.BinaryOp.SHL, shl.op());
+        Assertions.assertInstanceOf(AstExpr.Binary.class, shl.left());
 
-        BabbleParser.FileContext notAnd = parsePureSll("~x & 1");
-        BabbleParser.BinaryOpContext andNode =
-                Assertions.assertInstanceOf(
-                        BabbleParser.BinaryOpContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(notAnd.expression(0)));
-        Assertions.assertEquals("&", andNode.op.getText());
-        Assertions.assertInstanceOf(BabbleParser.BitNotContext.class, andNode.left);
+        AstFile notAnd = parsePureSll("~x & 1");
+        AstExpr.Binary andNode =
+                Assertions.assertInstanceOf(AstExpr.Binary.class, notAnd.expressions().get(0));
+        Assertions.assertEquals(AstExpr.BinaryOp.BIT_AND, andNode.op());
+        Assertions.assertInstanceOf(AstExpr.BitNot.class, andNode.left());
 
-        // Coexistence: `case 1 | 2` is an OR-pattern with 2 arms; `case (1 | 2)` is 1 valuePattern.
-        BabbleParser.FileContext orPat = parsePureSll("match x case 1 or 2 then (1) else (0)");
-        BabbleParser.MatchExpressionContext orMatch =
-                Assertions.assertInstanceOf(
-                        BabbleParser.MatchExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(orPat.expression(0)));
-        Assertions.assertEquals(2, orMatch.caseClause(0).pattern().atomicPattern().size());
+        // Coexistence: `case 1 or 2` is an OR-pattern with 2 arms; `case (1 | 2)` is 1 value.
+        AstFile orPat = parsePureSll("match x case 1 or 2 then (1) else (0)");
+        AstExpr.Match orMatch =
+                Assertions.assertInstanceOf(AstExpr.Match.class, orPat.expressions().get(0));
+        AstPattern.Or orP =
+                Assertions.assertInstanceOf(AstPattern.Or.class, orMatch.cases().get(0).pattern());
+        Assertions.assertEquals(2, orP.alternatives().size());
 
-        BabbleParser.FileContext bitOrPat = parsePureSll("match x case (1 | 2) then (1) else (0)");
-        BabbleParser.MatchExpressionContext bitOrMatch =
-                Assertions.assertInstanceOf(
-                        BabbleParser.MatchExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(bitOrPat.expression(0)));
-        Assertions.assertEquals(1, bitOrMatch.caseClause(0).pattern().atomicPattern().size());
+        AstFile bitOrPat = parsePureSll("match x case (1 | 2) then (1) else (0)");
+        AstExpr.Match bitOrMatch =
+                Assertions.assertInstanceOf(AstExpr.Match.class, bitOrPat.expressions().get(0));
+        Assertions.assertInstanceOf(AstPattern.Value.class, bitOrMatch.cases().get(0).pattern());
     }
 
     @Test
     public void testBip040ConstructorsSllGrammar() {
-        BabbleParser.FileContext file =
+        AstFile file =
                 parsePureSll(
                         """
                         def Sphere = class (def radius: double) (
@@ -738,54 +630,44 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         def mem = a.init + f(init: 1)
                         """);
 
-        // Verify AST shape: parameterless `init (...)` has null `fnParameters()`,
-        // parameterized `init (...) -> (...)` has non-null `fnParameters()`.
-        BabbleParser.DefExpressionContext sphereDef =
+        // Verify AST shape: parameterless `init (...)` has `!hasParams()`,
+        // parameterized `init (...) -> (...)` has `hasParams()`.
+        AstExpr.Def sphereDef =
+                Assertions.assertInstanceOf(AstExpr.Def.class, file.expressions().get(0));
+        AstExpr.ClassDef sphereCls =
+                Assertions.assertInstanceOf(AstExpr.ClassDef.class, sphereDef.value());
+        AstExpr.Init paramlessInit =
                 Assertions.assertInstanceOf(
-                        BabbleParser.DefExpressionContext.class, file.expression(0));
-        BabbleParser.ClassExpressionContext sphereCls =
-                Assertions.assertInstanceOf(
-                        BabbleParser.ClassExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(sphereDef.value));
-        BabbleParser.InitExpressionContext paramlessInit =
-                Assertions.assertInstanceOf(
-                        BabbleParser.InitExpressionContext.class,
-                        sphereCls.classBlock.expression(1));
-        Assertions.assertNull(paramlessInit.fnParameters());
-        Assertions.assertNull(paramlessInit.PRIVATE());
-        Assertions.assertNotNull(paramlessInit.initBlock);
+                        AstExpr.Init.class, sphereCls.body().expressions().get(1));
+        Assertions.assertFalse(paramlessInit.hasParams());
+        Assertions.assertFalse(paramlessInit.isPrivate());
+        Assertions.assertNotNull(paramlessInit.body());
 
-        BabbleParser.DefExpressionContext vecDef =
-                Assertions.assertInstanceOf(
-                        BabbleParser.DefExpressionContext.class, file.expression(1));
-        BabbleParser.ClassExpressionContext vecCls =
-                Assertions.assertInstanceOf(
-                        BabbleParser.ClassExpressionContext.class,
-                        org.babblelang.analysis.ScopeAnalysis.unwrap(vecDef.value));
-        BabbleParser.InitExpressionContext paramInit =
-                Assertions.assertInstanceOf(
-                        BabbleParser.InitExpressionContext.class, vecCls.classBlock.expression(2));
-        Assertions.assertNotNull(paramInit.fnParameters());
-        Assertions.assertEquals(2, paramInit.fnParameters().fnParam().size());
+        AstExpr.Def vecDef =
+                Assertions.assertInstanceOf(AstExpr.Def.class, file.expressions().get(1));
+        AstExpr.ClassDef vecCls =
+                Assertions.assertInstanceOf(AstExpr.ClassDef.class, vecDef.value());
+        AstExpr.Init paramInit =
+                Assertions.assertInstanceOf(AstExpr.Init.class, vecCls.body().expressions().get(2));
+        Assertions.assertTrue(paramInit.hasParams());
+        Assertions.assertEquals(2, paramInit.params().size());
 
-        BabbleParser.InitExpressionContext privIoInit =
-                Assertions.assertInstanceOf(
-                        BabbleParser.InitExpressionContext.class, vecCls.classBlock.expression(3));
-        Assertions.assertNotNull(privIoInit.PRIVATE());
-        Assertions.assertNotNull(privIoInit.effectPrefix());
-        Assertions.assertNotNull(privIoInit.fnParameters());
+        AstExpr.Init privIoInit =
+                Assertions.assertInstanceOf(AstExpr.Init.class, vecCls.body().expressions().get(3));
+        Assertions.assertTrue(privIoInit.isPrivate());
+        Assertions.assertNotNull(privIoInit.effects());
+        Assertions.assertTrue(privIoInit.hasParams());
 
         // Bare `init` in expression position is rejected as a syntax error, while `def init = 1`
         // parses via `memberName` (`BIP069-D10`, rejected locally by `BlockScopes` with `E0126`).
-        Assertions.assertThrows(ParseCancellationException.class, () -> parsePureSll("init + 1"));
-        BabbleParser.FileContext defInitFile = parsePureSll("def init = 1");
-        Assertions.assertInstanceOf(
-                BabbleParser.DefExpressionContext.class, defInitFile.expression(0));
+        Assertions.assertThrows(ParseException.class, () -> parsePureSll("init + 1"));
+        AstFile defInitFile = parsePureSll("def init = 1");
+        Assertions.assertInstanceOf(AstExpr.Def.class, defInitFile.expressions().get(0));
     }
 
     @Test
     public void testValueAxiomPureSllGrammar() {
-        BabbleParser.FileContext file =
+        AstFile file =
                 parsePureSll(
                         """
                         axiom a: int
@@ -803,21 +685,19 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                             def length: fn nothrow (): int
                         )
                         """);
-        Assertions.assertEquals(12, file.expression().size());
+        Assertions.assertEquals(12, file.expressions().size());
         for (int idx = 0; idx < 10; idx++) {
-            BabbleParser.AxiomExpressionContext ax =
-                    Assertions.assertInstanceOf(
-                            BabbleParser.AxiomExpressionContext.class, file.expression(idx));
-            Assertions.assertNotNull(ax.axiomType().axiomValueType(), "index " + idx);
+            AstExpr.Axiom ax =
+                    Assertions.assertInstanceOf(AstExpr.Axiom.class, file.expressions().get(idx));
+            Assertions.assertInstanceOf(
+                    AstAxiom.AxiomType.Value.class, ax.axiomType(), "index " + idx);
         }
-        BabbleParser.AxiomExpressionContext fnAx =
-                Assertions.assertInstanceOf(
-                        BabbleParser.AxiomExpressionContext.class, file.expression(10));
-        Assertions.assertNotNull(fnAx.axiomType().FN());
-        BabbleParser.AxiomExpressionContext clsAx =
-                Assertions.assertInstanceOf(
-                        BabbleParser.AxiomExpressionContext.class, file.expression(11));
-        Assertions.assertNotNull(clsAx.axiomType().CLASS());
+        AstExpr.Axiom fnAx =
+                Assertions.assertInstanceOf(AstExpr.Axiom.class, file.expressions().get(10));
+        Assertions.assertInstanceOf(AstAxiom.AxiomType.Fn.class, fnAx.axiomType());
+        AstExpr.Axiom clsAx =
+                Assertions.assertInstanceOf(AstExpr.Axiom.class, file.expressions().get(11));
+        Assertions.assertInstanceOf(AstAxiom.AxiomType.Class.class, clsAx.axiomType());
     }
 
     @Test
@@ -851,7 +731,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         }
 
         // 3. D5 nullable generic & type precedence (`A & B | C` == `(A & B) | C`)
-        BabbleParser.FileContext typePrec =
+        AstFile typePrec =
                 parsePureSll(
                         """
                         def u: A & B | C = x
@@ -860,21 +740,19 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         def t: tuple? of (int, string,) = null
                         def b: int(0..<100,)? = null
                         """);
-        BabbleParser.DefExpressionContext uDef =
-                Assertions.assertInstanceOf(
-                        BabbleParser.DefExpressionContext.class, typePrec.expression(0));
-        Assertions.assertEquals(2, uDef.type().unionType().intersectionType().size());
-        Assertions.assertEquals(
-                2, uDef.type().unionType().intersectionType(0).nullableType().size());
+        AstExpr.Def uDef =
+                Assertions.assertInstanceOf(AstExpr.Def.class, typePrec.expressions().get(0));
+        AstType.Union uUnion =
+                Assertions.assertInstanceOf(AstType.Union.class, uDef.typeAnnotation());
+        Assertions.assertEquals(2, uUnion.members().size());
+        AstType.Intersection uInter =
+                Assertions.assertInstanceOf(AstType.Intersection.class, uUnion.members().get(0));
+        Assertions.assertEquals(2, uInter.members().size());
 
-        // 4. D10 memberName accepts every alphabetic keyword in BabbleLexer.VOCABULARY in pure SLL
-        for (int tok = 1; tok <= BabbleLexer.VOCABULARY.getMaxTokenType(); tok++) {
-            String lit = BabbleLexer.VOCABULARY.getLiteralName(tok);
-            if (lit != null && lit.length() > 2) {
-                String word = lit.substring(1, lit.length() - 1);
-                if (word.chars().allMatch(Character::isLetter)) {
-                    parsePureSll("def r = recv." + word + " + call(" + word + ": 1)");
-                }
+        // 4. D10 memberName accepts every alphabetic keyword in TokenKind.allKeywords()
+        for (String word : TokenKind.allKeywords()) {
+            if (word.chars().allMatch(Character::isLetter)) {
+                parsePureSll("def r = recv." + word + " + call(" + word + ": 1)");
             }
         }
 
@@ -957,14 +835,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                         + ">");
     }
 
-    private static BabbleParser.FileContext parsePureSll(String source) {
-        BabbleLexer lexer = new BabbleLexer(CharStreams.fromString(source));
-        lexer.removeErrorListeners();
-        CommonTokenStream tokens = new CommonTokenStream(lexer);
-        BabbleParser parser = new BabbleParser(tokens);
-        parser.removeErrorListeners();
-        parser.setErrorHandler(new BailErrorStrategy());
-        parser.getInterpreter().setPredictionMode(PredictionMode.SLL);
-        return parser.file();
+    private static AstFile parsePureSll(String source) {
+        return AstParser.parse(source);
     }
 }

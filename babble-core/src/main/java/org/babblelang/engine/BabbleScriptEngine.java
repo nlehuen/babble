@@ -18,15 +18,6 @@ import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import javax.script.*;
-import org.antlr.v4.runtime.BailErrorStrategy;
-import org.antlr.v4.runtime.BaseErrorListener;
-import org.antlr.v4.runtime.CharStream;
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.RecognitionException;
-import org.antlr.v4.runtime.Recognizer;
-import org.antlr.v4.runtime.Token;
-import org.antlr.v4.runtime.misc.ParseCancellationException;
 import org.babblelang.analysis.AnalysisException;
 import org.babblelang.analysis.AnalysisSession;
 import org.babblelang.analysis.BlockScopes;
@@ -34,12 +25,13 @@ import org.babblelang.analysis.HostEffects;
 import org.babblelang.analysis.ModuleInterface;
 import org.babblelang.analysis.ModuleLoader;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.ast.AstFile;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.compiler.CompiledJvmScript;
 import org.babblelang.compiler.JvmScriptBackend;
 import org.babblelang.engine.impl.BabbleCompiledScript;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.parser.AstParser;
+import org.babblelang.parser.ParseException;
 import org.babblelang.runtime.jvm.BabbleException;
 import org.babblelang.runtime.jvm.Implicits;
 import org.babblelang.runtime.jvm.Module;
@@ -123,27 +115,6 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     public static final String CLASS_LOADER = "babble.classLoader";
 
     private static final String DEFAULT_SOURCE_NAME = "<input>";
-
-    private static final BaseErrorListener FAIL_ON_LEXICAL_ERROR =
-            new BaseErrorListener() {
-                @Override
-                public void syntaxError(
-                        Recognizer<?, ?> recognizer,
-                        Object offendingSymbol,
-                        int line,
-                        int charPositionInLine,
-                        String msg,
-                        RecognitionException e) {
-                    throw new ParseFailure(
-                            "Lexical error at line " + line + ":" + charPositionInLine + ": " + msg,
-                            line,
-                            charPositionInLine + 1,
-                            true,
-                            false,
-                            SyntaxDiagnostics.lexicalDiagnostic(
-                                    line, charPositionInLine, msg, false));
-                }
-            };
 
     private final BabbleScriptEngineFactory factory;
     private final Namespace implicits;
@@ -708,9 +679,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                 throw new BabbleException("Cannot import " + name + ": " + e.getMessage());
             }
             String sourceName = id.displayName();
-            BabbleParser.FileContext file;
+            AstFile file;
             try {
-                file = parse(CharStreams.fromString(text.text(), sourceName));
+                file = parse(text.text());
             } catch (ParseFailure e) {
                 throw e.toScriptException(sourceName);
             }
@@ -1049,9 +1020,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                     throw new BabbleException("Cannot import " + reqName + ": " + e.getMessage());
                 }
                 String srcName = id.displayName();
-                BabbleParser.FileContext file;
+                AstFile file;
                 try {
-                    file = parse(CharStreams.fromString(text.text(), srcName));
+                    file = parse(text.text());
                 } catch (ParseFailure e) {
                     throw e.toScriptException(srcName);
                 }
@@ -1334,7 +1305,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             String script, org.babblelang.analysis.AxiomChecker checker) throws ScriptException {
         ScriptContext context = getContext();
         String sourceName = sourceName(context);
-        BabbleParser.FileContext file = parseSource(script, sourceName);
+        AstFile file = parseSource(script, sourceName);
         ScopeAnalysis scopes = analyze(file, sourceName, context, null);
         BabbleScript compiled = script(file, scopes, sourceName);
         ScriptRuntime runtime = createRuntime(context);
@@ -1353,9 +1324,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             return compile(reader, sourceName(context), context, true).eval(context);
         }
         String sourceName = sourceName(context);
-        BabbleParser.FileContext file;
+        AstFile file;
         try {
-            file = parse(CharStreams.fromReader(reader, sourceName));
+            file = parseSource(readAll(reader), sourceName);
         } catch (IOException e) {
             throw new ScriptException(e);
         }
@@ -1387,172 +1358,24 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     }
 
     /**
-     * A lexer that fails on the first character it doesn't recognise or invalid multiline string.
-     */
-    static BabbleLexer lexer(CharStream input) {
-        SyntaxDiagnostics.checkUnicodeDirectionality(input);
-        BabbleLexer lexer =
-                new BabbleLexer(input) {
-                    @Override
-                    public Token nextToken() {
-                        Token token = super.nextToken();
-                        switch (token.getType()) {
-                            case BabbleLexer.INT, BabbleLexer.LONG_LIT -> {
-                                String err =
-                                        org.babblelang.parser.NumericLiterals.leadingZeroError(
-                                                token.getText());
-                                if (err != null) {
-                                    String msg =
-                                            "Lexical error at line "
-                                                    + token.getLine()
-                                                    + ":"
-                                                    + token.getCharPositionInLine()
-                                                    + ": "
-                                                    + err;
-                                    throw new ParseFailure(
-                                            msg,
-                                            token.getLine(),
-                                            token.getCharPositionInLine() + 1,
-                                            true,
-                                            false,
-                                            SyntaxDiagnostics.leadingZeroDiagnostic(
-                                                    token, msg, err));
-                                }
-                            }
-                            case BabbleLexer.STRING, BabbleLexer.CHAR_LIT -> {
-                                boolean isChar = token.getType() == BabbleLexer.CHAR_LIT;
-                                org.babblelang.parser.StringLiterals.LexicalError err =
-                                        org.babblelang.parser.StringLiterals.validateSingleLine(
-                                                token, isChar);
-                                if (err != null) {
-                                    throw new ParseFailure(
-                                            err.formattedMessage(),
-                                            err.line(),
-                                            err.charPositionInLine() + 1,
-                                            true,
-                                            false,
-                                            SyntaxDiagnostics.multilineLexicalDiagnostic(
-                                                    token,
-                                                    err.formattedMessage(),
-                                                    err.message(),
-                                                    false,
-                                                    err.invalidCodePoint()));
-                                }
-                            }
-                            case BabbleLexer.MULTILINE_STRING, BabbleLexer.RAW_MULTILINE_STRING -> {
-                                boolean raw = token.getType() == BabbleLexer.RAW_MULTILINE_STRING;
-                                org.babblelang.parser.StringLiterals.LexicalError err =
-                                        org.babblelang.parser.StringLiterals.validateMultiline(
-                                                token, raw);
-                                if (err != null) {
-                                    throw new ParseFailure(
-                                            err.formattedMessage(),
-                                            err.line(),
-                                            err.charPositionInLine() + 1,
-                                            true,
-                                            false,
-                                            SyntaxDiagnostics.multilineLexicalDiagnostic(
-                                                    token,
-                                                    err.formattedMessage(),
-                                                    err.message(),
-                                                    false,
-                                                    err.invalidCodePoint()));
-                                }
-                            }
-                            case BabbleLexer.UNTERMINATED_MULTILINECOMMENT -> {
-                                String msg =
-                                        "Lexical error at line "
-                                                + token.getLine()
-                                                + ":"
-                                                + token.getCharPositionInLine()
-                                                + ": unterminated multiline comment";
-                                throw new ParseFailure(
-                                        msg,
-                                        token.getLine(),
-                                        token.getCharPositionInLine() + 1,
-                                        true,
-                                        true,
-                                        SyntaxDiagnostics.unterminatedCommentDiagnostic(
-                                                token, msg));
-                            }
-                            case BabbleLexer.UNTERMINATED_MULTILINE_STRING,
-                                    BabbleLexer.UNTERMINATED_RAW_MULTILINE_STRING -> {
-                                boolean raw =
-                                        token.getType()
-                                                == BabbleLexer.UNTERMINATED_RAW_MULTILINE_STRING;
-                                org.babblelang.parser.StringLiterals.LexicalError err =
-                                        org.babblelang.parser.StringLiterals.validateUnterminated(
-                                                token, raw);
-                                throw new ParseFailure(
-                                        err.formattedMessage(),
-                                        err.line(),
-                                        err.charPositionInLine() + 1,
-                                        true,
-                                        err.atEnd(),
-                                        SyntaxDiagnostics.multilineLexicalDiagnostic(
-                                                token,
-                                                err.formattedMessage(),
-                                                err.message(),
-                                                true,
-                                                err.invalidCodePoint()));
-                            }
-                            default -> {}
-                        }
-                        return token;
-                    }
-                };
-        // An error strategy only governs the parser: without this the lexer reports to
-        // ANTLR's ConsoleErrorListener, which prints to stderr, skips the offending
-        // character and lets compilation succeed on a mangled token stream.
-        lexer.removeErrorListeners();
-        lexer.addErrorListener(FAIL_ON_LEXICAL_ERROR);
-        return lexer;
-    }
-
-    /**
      * @throws ParseFailure on a lexical or syntax error
      */
-    static BabbleParser.FileContext parse(CharStream input) {
-        CommonTokenStream tokens = new CommonTokenStream(lexer(input));
-        BabbleParser parser = new BabbleParser(tokens);
-        // BailErrorStrategy already aborts on a syntax error; dropping the default
-        // listener just stops it printing to stderr on the way out.
-        parser.removeErrorListeners();
-        parser.setErrorHandler(new BailErrorStrategy());
-        parser.getInterpreter().setPredictionMode(org.antlr.v4.runtime.atn.PredictionMode.SLL);
+    static AstFile parse(String source) {
         try {
-            BabbleParser.FileContext file = parser.file();
-            SyntaxDiagnostics.checkNonAssociativeOperators(file);
-            return file;
-        } catch (ParseCancellationException sllFailure) {
-            tokens.seek(0);
-            parser.reset();
-            parser.getInterpreter().setPredictionMode(org.antlr.v4.runtime.atn.PredictionMode.LL);
-            try {
-                BabbleParser.FileContext file = parser.file();
-                SyntaxDiagnostics.checkNonAssociativeOperators(file);
-                return file;
-            } catch (ParseCancellationException e) {
-                RecognitionException recognition =
-                        e.getCause() instanceof RecognitionException r ? r : null;
-                Token token =
-                        recognition != null && recognition.getOffendingToken() != null
-                                ? recognition.getOffendingToken()
-                                : parser.getCurrentToken();
-                String found = SyntaxDiagnostics.friendlyToken(token);
-                String legacyMsg = "Syntax error: unexpected " + found;
-                org.babblelang.diagnostics.Diagnostic diag =
-                        SyntaxDiagnostics.parseDiagnostic(
-                                tokens, parser, token, recognition, legacyMsg);
-                throw new ParseFailure(
-                        legacyMsg,
-                        token.getLine(),
-                        token.getCharPositionInLine() + 1,
-                        false,
-                        token.getType() == Token.EOF,
-                        diag);
-            }
+            return AstParser.parse(source);
+        } catch (ParseException e) {
+            throw ParseFailure.from(e);
         }
+    }
+
+    private static String readAll(Reader reader) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        char[] buf = new char[4096];
+        int n;
+        while ((n = reader.read(buf)) >= 0) {
+            sb.append(buf, 0, n);
+        }
+        return sb.toString();
     }
 
     /**
@@ -1561,10 +1384,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
      *
      * @throws ScriptException on a lexical or syntax error, worded as {@code compile} does
      */
-    public static BabbleParser.FileContext parseSource(String text, String sourceName)
-            throws ScriptException {
+    public static AstFile parseSource(String text, String sourceName) throws ScriptException {
         try {
-            return parse(CharStreams.fromString(text, sourceName));
+            return parse(text);
         } catch (ParseFailure e) {
             throw e.toScriptException(sourceName);
         }
@@ -1625,9 +1447,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         if (mode == Mode.BABBLEBABBLE) {
             return loadSelfHostedBackend().compile(this, script, sourceName, context);
         }
-        BabbleParser.FileContext file;
+        AstFile file;
         try {
-            file = parse(CharStreams.fromReader(script));
+            file = parse(readAll(script));
         } catch (ParseFailure e) {
             throw e.toScriptException(sourceName);
         } catch (Exception e) {
@@ -1646,7 +1468,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
      */
     public ScopeAnalysis analyzeForIde(String sourceText, String sourceName, ScriptContext context)
             throws ScriptException {
-        BabbleParser.FileContext file = parseSource(sourceText, sourceName);
+        AstFile file = parseSource(sourceText, sourceName);
         ModuleSource source;
         ClassLoader targetClassLoader;
         try {
@@ -1694,10 +1516,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
      * @param session the interactive session the file is an input of, or null
      */
     ScopeAnalysis analyze(
-            BabbleParser.FileContext file,
-            String sourceName,
-            ScriptContext context,
-            AnalysisSession session)
+            AstFile file, String sourceName, ScriptContext context, AnalysisSession session)
             throws ScriptException {
         return analyze(file, sourceName, context, session, null, true, false);
     }
@@ -1736,7 +1555,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
      *     {@link #allowAxioms(boolean)} and {@link #allowTopLevelIO(boolean)} say
      */
     private ScopeAnalysis analyze(
-            BabbleParser.FileContext file,
+            AstFile file,
             String sourceName,
             ScriptContext context,
             AnalysisSession session,
@@ -1820,7 +1639,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
     }
 
     /** The script of an analysed file, for the engine's mode. */
-    BabbleScript script(BabbleParser.FileContext file, ScopeAnalysis scopes, String sourceName)
+    BabbleScript script(AstFile file, ScopeAnalysis scopes, String sourceName)
             throws ScriptException {
         return script(file, scopes, sourceName, null, null);
     }
@@ -1831,7 +1650,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
      *     not one
      */
     private BabbleScript script(
-            BabbleParser.FileContext file,
+            AstFile file,
             ScopeAnalysis scopes,
             String sourceName,
             ModuleSource source,

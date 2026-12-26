@@ -1,27 +1,28 @@
 package org.babblelang.analysis;
 
 import java.util.List;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.FlagSetLayout;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstType;
 
 /**
  * Type annotation, contextual {@code flagset of E} instantiation, capability checking, and
- * type-inferred {@code flagset(...)} call checking ({@code BIP082-D1}, {@code BIP082-D2}).
+ * type-inferred {@code flagset(...)} call checking ({@code BIP082-D1}, {@code BIP082-D2}, {@code
+ * BIP015-P4}).
  */
 final class FlagSetTypeAnnotations {
     private FlagSetTypeAnnotations() {}
 
     /** Resolves {@code flagset of E} in a type annotation position. */
-    static Type instantiateFlagSetType(
-            TypeAnnotations ann, BabbleParser.SimpleTypeContext type, ScopeNode scope) {
-        if (type.OF() == null) {
+    static Type instantiateFlagSetType(TypeAnnotations ann, AstType.Simple type, ScopeNode scope) {
+        if (type.typeArgs() == null) {
             ann.checker.warn("flagset requires an enum type argument: flagset of E", type);
             return Type.ERROR;
         }
-        List<Type> args = ann.resolveTypeArguments(type.typeArguments(), scope);
+        List<Type> args = ann.resolveTypeArguments(type.typeArgs(), scope);
         if (args.contains(Type.ERROR)) {
             return Type.ERROR;
         }
@@ -31,25 +32,25 @@ final class FlagSetTypeAnnotations {
                     type);
             return Type.ERROR;
         }
-        ParserRuleContext at = TypeAnnotations.typeArgumentNode(type.typeArguments(), 0);
-        return validateFlagSetType(ann.checker, args.get(0), at);
+        AstNode at = TypeAnnotations.typeArgumentNode(type.typeArgs(), 0);
+        return validateFlagSetType(ann.checker, args.getFirst(), at);
     }
 
-    /** Resolves {@code flagset of E} in expression position ({@code TypeApplyContext}). */
-    static Type applyFlagSetTypeArgs(TypeChecker checker, BabbleParser.TypeApplyContext ctx) {
+    /** Resolves {@code flagset of E} in expression position ({@link AstExpr.TypeApply}). */
+    static Type applyFlagSetTypeArgs(TypeChecker checker, AstExpr.TypeApply ctx) {
         ScopeNode scope = checker.scopeOf(ctx);
-        List<Type> args = checker.annotator.resolveTypeArguments(ctx.typeArguments(), scope);
+        List<Type> args = checker.annotator.resolveTypeArguments(ctx.typeArgs(), scope);
         if (args.contains(Type.ERROR)) {
             return Type.ERROR;
         }
         if (args.size() != 1) {
             checker.warn(
                     "Wrong number of type arguments for flagset: expected 1, got " + args.size(),
-                    ctx.typeArguments());
+                    ctx.typeArgs());
             return Type.ERROR;
         }
-        ParserRuleContext at = TypeAnnotations.typeArgumentNode(ctx.typeArguments(), 0);
-        Type validated = validateFlagSetType(checker, args.get(0), at);
+        AstNode at = TypeAnnotations.typeArgumentNode(ctx.typeArgs(), 0);
+        Type validated = validateFlagSetType(checker, args.getFirst(), at);
         if (validated instanceof Type.FlagSet fs) {
             return new Type.CoreFlagSet(fs.enumType());
         }
@@ -59,7 +60,7 @@ final class FlagSetTypeAnnotations {
     /**
      * Validates that {@code argType} is a concrete Babble enum eligible for {@code flagset of E}.
      */
-    static Type validateFlagSetType(TypeChecker checker, Type argType, ParserRuleContext at) {
+    static Type validateFlagSetType(TypeChecker checker, Type argType, AstNode at) {
         if (TypeChecker.isUnresolved(argType)) {
             return Type.ERROR;
         }
@@ -81,9 +82,9 @@ final class FlagSetTypeAnnotations {
 
     /** Rejects {@code mut} on strictly immutable {@code flagset of E} ({@code BIP082-D1}). */
     static void checkFlagSetCapability(
-            TypeAnnotations ann, BabbleParser.CapPrefixContext prefix, Type resolvedData) {
+            TypeAnnotations ann, AstType.CapPrefix prefix, Type resolvedData) {
         if (prefix != null
-                && prefix.MUT() != null
+                && prefix.isMut()
                 && Type.withoutNull(resolvedData) instanceof Type.FlagSet) {
             ann.checker.warn("flagset is immutable and cannot be mut: " + resolvedData, prefix);
         }
@@ -94,18 +95,14 @@ final class FlagSetTypeAnnotations {
      * ({@code BIP082-D2}).
      */
     static Type callCoreFlagSet(
-            TypeChecker checker,
-            Type.CoreFlagSet callee,
-            BabbleParser.CallContext ctx,
-            Type expected) {
-        List<BabbleParser.CallParameterContext> params =
-                ctx.callParameters() == null ? List.of() : ctx.callParameters().callParameter();
-        for (BabbleParser.CallParameterContext p : params) {
-            if (p.memberName() != null) {
+            TypeChecker checker, Type.CoreFlagSet callee, AstExpr.Call ctx, Type expected) {
+        List<AstExpr.CallArg> params = ctx.args();
+        for (AstExpr.CallArg p : params) {
+            if (p.label() != null) {
                 checker.warn("flagset does not accept named arguments", p);
                 return Type.ERROR;
             }
-            if (p.spread != null) {
+            if (p.spread()) {
                 checker.warn("flagset constructor does not support spread arguments", p);
                 return Type.ERROR;
             }
@@ -122,23 +119,23 @@ final class FlagSetTypeAnnotations {
                         ctx);
                 return Type.ERROR;
             }
-            Type firstType = checker.synth(params.get(0).expression());
+            Type firstType = checker.synth(params.getFirst().value());
             if (TypeChecker.isUnresolved(firstType)) {
                 for (int i = 1; i < params.size(); i++) {
-                    checker.synth(params.get(i).expression());
+                    checker.synth(params.get(i).value());
                 }
                 return Type.ERROR;
             }
-            Type validated = validateFlagSetType(checker, firstType, params.get(0).expression());
+            Type validated = validateFlagSetType(checker, firstType, params.getFirst().value());
             if (!(validated instanceof Type.FlagSet fs)) {
                 for (int i = 1; i < params.size(); i++) {
-                    checker.synth(params.get(i).expression());
+                    checker.synth(params.get(i).value());
                 }
                 return Type.ERROR;
             }
             enumType = fs.enumType();
             for (int i = 1; i < params.size(); i++) {
-                BabbleParser.ExpressionContext argExpr = params.get(i).expression();
+                AstExpr argExpr = params.get(i).value();
                 Type argType = checker.check(argExpr, enumType);
                 if (!TypeChecker.isUnresolved(argType)) {
                     checker.subsumes(argExpr, argType, enumType);
@@ -147,8 +144,8 @@ final class FlagSetTypeAnnotations {
             return fs;
         }
         // Explicit `flagset of E (...)`: check all args against E.
-        for (BabbleParser.CallParameterContext p : params) {
-            BabbleParser.ExpressionContext argExpr = p.expression();
+        for (AstExpr.CallArg p : params) {
+            AstExpr argExpr = p.value();
             Type argType = checker.check(argExpr, enumType);
             if (!TypeChecker.isUnresolved(argType)) {
                 checker.subsumes(argExpr, argType, enumType);

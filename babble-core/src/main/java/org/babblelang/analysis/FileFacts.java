@@ -7,28 +7,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.babblelang.parser.BabbleBaseVisitor;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstWalk;
 
 /**
  * Immutable whole-file pre-pass facts collected once before type-checker slot convergence ({@code
- * BIP036-I1}): occurrence scopes, captured reassigned bindings, exported nominal type nodes, and
- * every {@code return} statement grouped by its enclosing function literal.
+ * BIP036-I1}, {@code BIP015-D6}).
  */
 final class FileFacts {
-    final Map<ParserRuleContext, ScopeNode> occurrenceScopes;
-    final Set<ParserRuleContext> capturedReassigned;
+    final Map<AstNode, ScopeNode> occurrenceScopes;
+    final Set<AstNode> capturedReassigned;
     final Set<TypeNode> exportedTypeNodes;
-    final Map<BabbleParser.FunctionLiteralContext, List<BabbleParser.ReturnExpressionContext>>
-            functionReturns;
+    final Map<AstExpr.Fn, List<AstExpr.Return>> functionReturns;
 
     private FileFacts(
-            Map<ParserRuleContext, ScopeNode> occurrenceScopes,
-            Set<ParserRuleContext> capturedReassigned,
+            Map<AstNode, ScopeNode> occurrenceScopes,
+            Set<AstNode> capturedReassigned,
             Set<TypeNode> exportedTypeNodes,
-            Map<BabbleParser.FunctionLiteralContext, List<BabbleParser.ReturnExpressionContext>>
-                    functionReturns) {
+            Map<AstExpr.Fn, List<AstExpr.Return>> functionReturns) {
         this.occurrenceScopes = occurrenceScopes;
         this.capturedReassigned = capturedReassigned;
         this.exportedTypeNodes = exportedTypeNodes;
@@ -39,8 +37,8 @@ final class FileFacts {
         return new FileFacts(Map.of(), Set.of(), Set.of(), Map.of());
     }
 
-    static FileFacts collect(BlockScopes pass, BabbleParser.FileContext file, TypeChecker checker) {
-        Map<ParserRuleContext, ScopeNode> occScopes = new IdentityHashMap<>();
+    static FileFacts collect(BlockScopes pass, AstFile file, TypeChecker checker) {
+        Map<AstNode, ScopeNode> occScopes = new IdentityHashMap<>();
         if (pass.session != null) {
             occScopes.putAll(pass.session.occurrenceScopes);
         }
@@ -48,10 +46,10 @@ final class FileFacts {
             occScopes.put(occurrence.ctx(), occurrence.scope());
         }
 
-        Set<ParserRuleContext> capReassigned = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<AstNode> capReassigned = Collections.newSetFromMap(new IdentityHashMap<>());
         for (BlockScopes.PendingAssignment assignment : pass.assignments) {
             if (TypeChecker.resolveName(null, assignment.name(), assignment.scope())
-                    instanceof ParserRuleContext declaration) {
+                    instanceof AstNode declaration) {
                 if (!Objects.equals(
                         TypeChecker.callableScope(assignment.scope()),
                         TypeChecker.callableScope(checker.scopeOf(declaration)))) {
@@ -62,24 +60,14 @@ final class FileFacts {
 
         Set<TypeNode> exported = Collections.newSetFromMap(new IdentityHashMap<>());
         for (TypeNode node : pass.types) {
-            BabbleParser.DefExpressionContext def = TypeChecker.owningDefExpr(node.ctx);
+            AstExpr.Def def = checker.owningDefExpr(node.ctx);
             if (checker.callableTyper.isExported(def)) {
                 exported.add(node);
             }
         }
 
-        Map<BabbleParser.FunctionLiteralContext, List<BabbleParser.ReturnExpressionContext>>
-                fnReturns = new IdentityHashMap<>();
-        new BabbleBaseVisitor<Void>() {
-            @Override
-            public Void visitReturnExpression(BabbleParser.ReturnExpressionContext ctx) {
-                BabbleParser.FunctionLiteralContext function = TypeChecker.enclosingFunction(ctx);
-                if (function != null) {
-                    fnReturns.computeIfAbsent(function, k -> new ArrayList<>()).add(ctx);
-                }
-                return super.visitReturnExpression(ctx);
-            }
-        }.visit(file);
+        Map<AstExpr.Fn, List<AstExpr.Return>> fnReturns = new IdentityHashMap<>();
+        collectReturns(file, null, fnReturns);
 
         return new FileFacts(
                 Collections.unmodifiableMap(occScopes),
@@ -88,11 +76,30 @@ final class FileFacts {
                 Collections.unmodifiableMap(fnReturns));
     }
 
-    ScopeNode occurrenceScope(ParserRuleContext ctx) {
+    private static void collectReturns(
+            AstNode node, AstExpr.Fn currentFn, Map<AstExpr.Fn, List<AstExpr.Return>> fnReturns) {
+        if (node instanceof AstExpr.Return ret) {
+            if (currentFn != null) {
+                fnReturns.computeIfAbsent(currentFn, k -> new ArrayList<>()).add(ret);
+            }
+        }
+        AstExpr.Fn nextFn =
+                node instanceof AstExpr.Fn fn
+                        ? fn
+                        : (node instanceof AstExpr.ClassDef
+                                        || node instanceof AstExpr.InterfaceDef
+                                        || node instanceof AstExpr.EnumDef
+                                        || node instanceof AstExpr.Init
+                                ? null
+                                : currentFn);
+        AstWalk.forEachChild(node, child -> collectReturns(child, nextFn, fnReturns));
+    }
+
+    ScopeNode occurrenceScope(AstNode ctx) {
         return occurrenceScopes.get(ctx);
     }
 
-    boolean isCapturedReassigned(ParserRuleContext decl) {
+    boolean isCapturedReassigned(AstNode decl) {
         return capturedReassigned.contains(decl);
     }
 
@@ -100,7 +107,7 @@ final class FileFacts {
         return exportedTypeNodes.contains(node);
     }
 
-    List<BabbleParser.ReturnExpressionContext> returnsOf(BabbleParser.FunctionLiteralContext fn) {
+    List<AstExpr.Return> returnsOf(AstExpr.Fn fn) {
         return functionReturns.getOrDefault(fn, List.of());
     }
 }

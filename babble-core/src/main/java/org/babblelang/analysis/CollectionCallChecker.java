@@ -1,16 +1,18 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstType;
 
 /**
  * Core collection and array factory call typing extracted from {@link CallSolver} (BIP027-I1):
@@ -28,24 +30,26 @@ final class CollectionCallChecker {
             String kind,
             List<Type> explicitArgs,
             List<Capability> explicitCaps,
-            BabbleParser.CallContext ctx,
+            AstExpr.Call ctx,
             Type expected) {
         if ("array".equals(kind)) {
             Capability explicitElemCap =
-                    explicitCaps != null && explicitCaps.size() == 1 ? explicitCaps.get(0) : null;
+                    explicitCaps != null && explicitCaps.size() == 1
+                            ? explicitCaps.getFirst()
+                            : null;
             return checkArrayCall(explicitArgs, explicitElemCap, ctx, expected);
         }
         if ("tuple".equals(kind)) {
             Type.Tuple explicitTuple =
                     explicitArgs != null
                                     && explicitArgs.size() == 1
-                                    && explicitArgs.get(0) instanceof Type.Tuple t
+                                    && explicitArgs.getFirst() instanceof Type.Tuple t
                             ? t
                             : null;
             return TupleTypeChecker.checkTupleCall(checker, explicitTuple, ctx, expected);
         }
         CoreCollectionSpec spec = CoreCollectionSpec.of(kind);
-        List<BabbleParser.CallParameterContext> args = ctx.callParameters().callParameter();
+        List<AstExpr.CallArg> args = ctx.args();
         List<Type> expectedTypeArgs =
                 extractExpectedCollectionArgs(expected, spec.backingInterface, spec.typeArity);
         List<Capability> expectedCaps =
@@ -61,10 +65,10 @@ final class CollectionCallChecker {
                 spec, args, explicitArgs, expectedTypeArgs, resolvedCaps, ctx);
     }
 
-    Type arrayOfCall(Type.ArrayOfFactory factory, BabbleParser.CallContext ctx, Type expected) {
-        List<BabbleParser.CallParameterContext> args = ctx.callParameters().callParameter();
-        for (BabbleParser.CallParameterContext arg : args) {
-            String name = ScopeAnalysis.callParamName(arg);
+    Type arrayOfCall(Type.ArrayOfFactory factory, AstExpr.Call ctx, Type expected) {
+        List<AstExpr.CallArg> args = ctx.args();
+        for (AstExpr.CallArg arg : args) {
+            String name = arg.label();
             if (name != null) {
                 synthAll(args);
                 checker.warn("No such parameter: " + name, ctx);
@@ -93,11 +97,11 @@ final class CollectionCallChecker {
                     : new Type.Array(hintElem);
         }
 
-        List<BabbleParser.ExpressionContext> exprs = new ArrayList<>(args.size());
+        List<AstExpr> exprs = new ArrayList<>(args.size());
         List<Type> actuals = new ArrayList<>(args.size());
-        for (BabbleParser.CallParameterContext arg : args) {
-            exprs.add(arg.expression());
-            actuals.add(checker.check(arg.expression(), hintElem));
+        for (AstExpr.CallArg arg : args) {
+            exprs.add(arg.value());
+            actuals.add(checker.check(arg.value(), hintElem));
         }
 
         Type elem;
@@ -112,7 +116,7 @@ final class CollectionCallChecker {
                 checker.coerce(exprs.get(i), actuals.get(i), elem);
             }
         } else {
-            elem = Type.unrefined(actuals.get(0));
+            elem = Type.unrefined(actuals.getFirst());
             for (int i = 1; i < actuals.size(); i++) {
                 elem = checker.algebra.join(elem, Type.unrefined(actuals.get(i)));
                 if (elem == null) {
@@ -136,9 +140,9 @@ final class CollectionCallChecker {
                 : new Type.Array(elem);
     }
 
-    private void synthAll(List<BabbleParser.CallParameterContext> args) {
-        for (BabbleParser.CallParameterContext arg : args) {
-            checker.synth(arg.expression());
+    private void synthAll(List<AstExpr.CallArg> args) {
+        for (AstExpr.CallArg arg : args) {
+            checker.synth(arg.value());
         }
     }
 
@@ -229,13 +233,10 @@ final class CollectionCallChecker {
     }
 
     private Type checkArrayCall(
-            List<Type> explicitArgs,
-            Capability explicitElemCap,
-            BabbleParser.CallContext ctx,
-            Type expected) {
-        List<BabbleParser.CallParameterContext> args = ctx.callParameters().callParameter();
+            List<Type> explicitArgs, Capability explicitElemCap, AstExpr.Call ctx, Type expected) {
+        List<AstExpr.CallArg> args = ctx.args();
         Type explicitElem =
-                explicitArgs != null && explicitArgs.size() == 1 ? explicitArgs.get(0) : null;
+                explicitArgs != null && explicitArgs.size() == 1 ? explicitArgs.getFirst() : null;
         Type expectedElem = explicitElem == null ? extractExpectedArrayElement(expected) : null;
         Capability elemCap =
                 explicitElemCap != null
@@ -253,29 +254,29 @@ final class CollectionCallChecker {
             return Type.ERROR;
         }
 
-        BabbleParser.CallParameterContext arg0 = args.get(0);
-        String name0 = ScopeAnalysis.callParamName(arg0);
+        AstExpr.CallArg arg0 = args.getFirst();
+        String name0 = arg0.label();
         if (args.size() == 2) {
             if (name0 != null) {
                 synthAll(args);
                 checker.warn("No such parameter: " + name0, ctx);
                 return Type.ERROR;
             }
-            Type lenType = checker.check(arg0.expression(), Type.INT);
-            checker.subsumes(arg0.expression(), lenType, Type.INT);
-            BabbleParser.CallParameterContext arg1 = args.get(1);
-            String name1 = ScopeAnalysis.callParamName(arg1);
+            Type lenType = checker.check(arg0.value(), Type.INT);
+            checker.subsumes(arg0.value(), lenType, Type.INT);
+            AstExpr.CallArg arg1 = args.get(1);
+            String name1 = arg1.label();
             if ("init".equals(name1)) {
-                Type initType = checker.check(arg1.expression(), hintElem);
+                Type initType = checker.check(arg1.value(), hintElem);
                 Type elem;
                 if (explicitElem != null) {
                     elem = explicitElem;
-                    checker.subsumes(arg1.expression(), initType, elem);
+                    checker.subsumes(arg1.value(), initType, elem);
                 } else if (expectedElem != null
                         && StaticScalarBounds.isAssignable(
-                                checker, arg1.expression(), initType, expectedElem)) {
+                                checker, arg1.value(), initType, expectedElem)) {
                     elem = expectedElem;
-                    checker.coerce(arg1.expression(), initType, elem);
+                    checker.coerce(arg1.value(), initType, elem);
                 } else {
                     if (TypeChecker.isUnresolved(initType)) {
                         return Type.ERROR;
@@ -290,7 +291,7 @@ final class CollectionCallChecker {
                     checker.warn(
                             "Cannot initialize unique elements from a single init value: "
                                     + new Type.Array(elem, elemCap),
-                            arg1.expression());
+                            arg1.value());
                     return Type.ERROR;
                 }
                 return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
@@ -303,18 +304,18 @@ final class CollectionCallChecker {
                                 : new Type.Function(
                                         List.of(new Type.Parameter("i", Type.INT, false)),
                                         Type.NULLABLE_ANY);
-                Type fnType = checker.check(arg1.expression(), expectedFn);
+                Type fnType = checker.check(arg1.value(), expectedFn);
                 if (TypeChecker.isUnresolved(fnType)) {
                     return hintElem != null ? new Type.Array(hintElem) : Type.ERROR;
                 }
-                Type retType = extractArrayInitFnReturn(fnType, arg1.expression());
+                Type retType = extractArrayInitFnReturn(fnType, arg1.value());
                 if (retType == Type.ERROR) {
                     return Type.ERROR;
                 }
                 Type elem;
                 if (explicitElem != null) {
                     elem = explicitElem;
-                    checker.subsumes(arg1.expression(), retType, elem);
+                    checker.subsumes(arg1.value(), retType, elem);
                 } else if (expectedElem != null
                         && checker.algebra.assignable(retType, expectedElem)) {
                     elem = expectedElem;
@@ -336,7 +337,7 @@ final class CollectionCallChecker {
                     hintElem != null
                             ? new Type.JavaInstance(Iterable.class, List.of(hintElem))
                             : null;
-            Type srcType = checker.check(arg0.expression(), fromHint);
+            Type srcType = checker.check(arg0.value(), fromHint);
             if (TypeChecker.isUnresolved(srcType)) {
                 return hintElem != null ? new Type.Array(hintElem) : Type.ERROR;
             }
@@ -346,8 +347,7 @@ final class CollectionCallChecker {
                             : extractIterableElement(srcType);
             if (srcElem == null) {
                 checker.warn(
-                        "Type error: expected iterable or array, got " + srcType,
-                        arg0.expression());
+                        "Type error: expected iterable or array, got " + srcType, arg0.value());
                 return Type.ERROR;
             }
             Type elem = hintElem != null ? hintElem : srcElem;
@@ -356,7 +356,7 @@ final class CollectionCallChecker {
                     && !checker.algebra.assignable(srcElem, hintElem)) {
                 checker.warn(
                         "Type error: expected " + hintElem + " elements, got " + srcElem,
-                        arg0.expression());
+                        arg0.value());
                 return Type.ERROR;
             }
             if (dependsOnTypeVar(elem)) {
@@ -377,7 +377,7 @@ final class CollectionCallChecker {
                                 + srcElemCap.display()
                                 + " "
                                 + srcElem,
-                        arg0.expression());
+                        arg0.value());
                 return Type.ERROR;
             }
             Capability outCap =
@@ -390,8 +390,8 @@ final class CollectionCallChecker {
         }
 
         if (name0 == null) {
-            Type lenType = checker.check(arg0.expression(), Type.INT);
-            checker.subsumes(arg0.expression(), lenType, Type.INT);
+            Type lenType = checker.check(arg0.value(), Type.INT);
+            checker.subsumes(arg0.value(), lenType, Type.INT);
             Type elem = hintElem;
             if (elem == null) {
                 checker.warn("Missing type: cannot infer type arguments for array", ctx);
@@ -417,7 +417,7 @@ final class CollectionCallChecker {
         return Type.ERROR;
     }
 
-    private Type extractArrayInitFnReturn(Type fnType, BabbleParser.ExpressionContext at) {
+    private Type extractArrayInitFnReturn(Type fnType, AstExpr at) {
         if (fnType instanceof Type.Function f) {
             int required = 0;
             int max = f.parameters().size();
@@ -437,7 +437,7 @@ final class CollectionCallChecker {
                         at);
                 return Type.ERROR;
             }
-            Type p0 = f.parameters().get(0).type();
+            Type p0 = f.parameters().getFirst().type();
             if (!checker.algebra.assignable(Type.INT, p0)) {
                 checker.warn(
                         "Type error: array initializer parameter must accept int, got " + p0, at);
@@ -448,8 +448,8 @@ final class CollectionCallChecker {
         if (fnType instanceof Type.Overloaded ov) {
             for (Type.Function f : ov.alternatives()) {
                 if (f.parameters().size() >= 1
-                        && !f.parameters().get(0).rest()
-                        && checker.algebra.assignable(Type.INT, f.parameters().get(0).type())) {
+                        && !f.parameters().getFirst().rest()
+                        && checker.algebra.assignable(Type.INT, f.parameters().getFirst().type())) {
                     return f.result();
                 }
             }
@@ -458,8 +458,7 @@ final class CollectionCallChecker {
         return Type.ERROR;
     }
 
-    private boolean allAssignable(
-            List<BabbleParser.ExpressionContext> exprs, List<Type> actuals, Type target) {
+    private boolean allAssignable(List<AstExpr> exprs, List<Type> actuals, Type target) {
         for (int i = 0; i < actuals.size(); i++) {
             if (!StaticScalarBounds.isAssignable(checker, exprs.get(i), actuals.get(i), target)) {
                 return false;
@@ -469,11 +468,11 @@ final class CollectionCallChecker {
     }
 
     private Type checkEntryCall(
-            List<BabbleParser.CallParameterContext> args,
+            List<AstExpr.CallArg> args,
             List<Type> explicitArgs,
             List<Type> expectedArgs,
             List<Capability> resolvedCaps,
-            BabbleParser.CallContext ctx) {
+            AstExpr.Call ctx) {
         if (args.size() != 2) {
             checker.warn(
                     args.size() < 2
@@ -483,8 +482,8 @@ final class CollectionCallChecker {
             synthAll(args);
             return Type.ERROR;
         }
-        String n0 = ScopeAnalysis.callParamName(args.get(0));
-        String n1 = ScopeAnalysis.callParamName(args.get(1));
+        String n0 = args.get(0).label();
+        String n1 = args.get(1).label();
         int keyIdx = 0;
         int valIdx = 1;
         if (n0 != null || n1 != null) {
@@ -512,11 +511,11 @@ final class CollectionCallChecker {
                 explicitArgs != null
                         ? explicitArgs.get(1)
                         : (expectedArgs != null ? expectedArgs.get(1) : null);
-        Type k = checker.check(args.get(keyIdx).expression(), expK);
-        Type v = checker.check(args.get(valIdx).expression(), expV);
+        Type k = checker.check(args.get(keyIdx).value(), expK);
+        Type v = checker.check(args.get(valIdx).value(), expV);
         if (explicitArgs != null) {
-            checker.subsumes(args.get(keyIdx).expression(), k, explicitArgs.get(0));
-            checker.subsumes(args.get(valIdx).expression(), v, explicitArgs.get(1));
+            checker.subsumes(args.get(keyIdx).value(), k, explicitArgs.get(0));
+            checker.subsumes(args.get(valIdx).value(), v, explicitArgs.get(1));
             return resolvedCaps != null
                     ? new Type.JavaInstance(Map.Entry.class, explicitArgs, resolvedCaps)
                     : new Type.JavaInstance(Map.Entry.class, explicitArgs);
@@ -533,11 +532,11 @@ final class CollectionCallChecker {
      */
     private Type checkContainerFactoryCall(
             CoreCollectionSpec spec,
-            List<BabbleParser.CallParameterContext> args,
+            List<AstExpr.CallArg> args,
             List<Type> explicitArgs,
             List<Type> expectedArgs,
             List<Capability> resolvedCaps,
-            BabbleParser.CallContext ctx) {
+            AstExpr.Call ctx) {
         String kind = spec.kind;
         Class<?> javaClass = spec.backingInterface;
         boolean isMap = spec.isMap;
@@ -553,8 +552,8 @@ final class CollectionCallChecker {
                                 : (expectedArgs != null ? expectedArgs.get(1) : null))
                         : null;
         int count = args.size();
-        String n0 = count > 0 ? ScopeAnalysis.callParamName(args.get(0)) : null;
-        String n1 = count > 1 ? ScopeAnalysis.callParamName(args.get(1)) : null;
+        String n0 = count > 0 ? args.get(0).label() : null;
+        String n1 = count > 1 ? args.get(1).label() : null;
 
         Type primaryType = null;
         Type secondaryType = null;
@@ -574,8 +573,8 @@ final class CollectionCallChecker {
                 synthAll(args);
                 return Type.ERROR;
             }
-            Type capType = checker.check(args.get(0).expression(), Type.INT);
-            checker.subsumes(args.get(0).expression(), capType, Type.INT);
+            Type capType = checker.check(args.getFirst().value(), Type.INT);
+            checker.subsumes(args.getFirst().value(), capType, Type.INT);
             primaryType = hint0;
             secondaryType = hint1;
             if (primaryType == null || (isMap && secondaryType == null)) {
@@ -589,7 +588,7 @@ final class CollectionCallChecker {
                 return Type.ERROR;
             }
             hasComparator = true;
-            primaryType = checkComparatorArg(args.get(0).expression(), hint0, kind, ctx);
+            primaryType = checkComparatorArg(args.getFirst().value(), hint0, kind, ctx);
             if (primaryType == Type.ERROR) {
                 return Type.ERROR;
             }
@@ -600,7 +599,7 @@ final class CollectionCallChecker {
                     return Type.ERROR;
                 }
             }
-            comparatorIsNull = checker.synth(args.get(0).expression()) == Type.NULL;
+            comparatorIsNull = checker.synth(args.getFirst().value()) == Type.NULL;
         } else if ((count == 1 && "from".equals(n0))
                 || (count == 2
                         && isSorted
@@ -615,7 +614,7 @@ final class CollectionCallChecker {
                             : (hint0 != null
                                     ? new Type.JavaInstance(Iterable.class, List.of(hint0))
                                     : null);
-            Type fromType = checker.check(args.get(fromIdx).expression(), expectedSource);
+            Type fromType = checker.check(args.get(fromIdx).value(), expectedSource);
             if (isMap) {
                 List<Type> fromKV = extractMapEntries(fromType);
                 primaryType = hint0 != null ? hint0 : (fromKV != null ? fromKV.get(0) : null);
@@ -626,9 +625,9 @@ final class CollectionCallChecker {
             // The copy is shallow: the elements of a frozen source stay frozen, so they must fit
             // the explicit element types (BIP032 O2).
             if (!checkFromElements(
-                    args.get(fromIdx).expression(), fromType, isMap, hint0, isMap ? hint1 : null)) {
+                    args.get(fromIdx).value(), fromType, isMap, hint0, isMap ? hint1 : null)) {
                 if (count == 2) {
-                    checker.synth(args.get(1 - fromIdx).expression());
+                    checker.synth(args.get(1 - fromIdx).value());
                 }
                 return Type.ERROR;
             }
@@ -639,10 +638,10 @@ final class CollectionCallChecker {
                                     + (isMap ? "map" : "java.lang.Iterable")
                                     + ", got "
                                     + fromType,
-                            args.get(fromIdx).expression());
+                            args.get(fromIdx).value());
                 }
                 if (count == 2) {
-                    checker.synth(args.get(1 - fromIdx).expression());
+                    checker.synth(args.get(1 - fromIdx).value());
                 }
                 return Type.ERROR;
             }
@@ -662,28 +661,27 @@ final class CollectionCallChecker {
                                     ? new Type.JavaInstance(
                                             Iterable.class, List.of(primaryType), resolvedCaps)
                                     : new Type.JavaInstance(Iterable.class, List.of(primaryType)));
-            checker.callableTyper.subsumesBorrow(
-                    args.get(fromIdx).expression(), fromType, borrowTarget);
+            checker.callableTyper.subsumesBorrow(args.get(fromIdx).value(), fromType, borrowTarget);
             if (count == 2) {
                 int compIdx = 1 - fromIdx;
                 hasComparator = true;
                 Type compPattern =
                         Type.nullable(
                                 new Type.JavaInstance(Comparator.class, List.of(primaryType)));
-                Type compType = checker.check(args.get(compIdx).expression(), compPattern);
-                checker.subsumes(args.get(compIdx).expression(), compType, compPattern);
+                Type compType = checker.check(args.get(compIdx).value(), compPattern);
+                checker.subsumes(args.get(compIdx).value(), compType, compPattern);
                 comparatorIsNull = compType == Type.NULL;
             }
         } else if (spec == CoreCollectionSpec.LIST
                 && count == 2
                 && n0 == null
                 && "init".equals(n1)) {
-            Type lenType = checker.check(args.get(0).expression(), Type.INT);
-            checker.subsumes(args.get(0).expression(), lenType, Type.INT);
-            BabbleParser.ExpressionContext initExpr = args.get(1).expression();
+            Type lenType = checker.check(args.getFirst().value(), Type.INT);
+            checker.subsumes(args.getFirst().value(), lenType, Type.INT);
+            AstExpr initExpr = args.get(1).value();
             Type initType = checker.check(initExpr, hint0);
             if (explicitArgs != null) {
-                primaryType = explicitArgs.get(0);
+                primaryType = explicitArgs.getFirst();
                 checker.subsumes(initExpr, initType, primaryType);
             } else if (hint0 != null
                     && StaticScalarBounds.isAssignable(checker, initExpr, initType, hint0)) {
@@ -696,7 +694,9 @@ final class CollectionCallChecker {
                 primaryType = Type.unrefined(initType);
             }
             Capability elemCap =
-                    resolvedCaps != null && resolvedCaps.size() == 1 ? resolvedCaps.get(0) : null;
+                    resolvedCaps != null && resolvedCaps.size() == 1
+                            ? resolvedCaps.getFirst()
+                            : null;
             if (elemCap != null && elemCap.isUnique() && !checker.isDeeplyImmutable(primaryType)) {
                 checker.warn(
                         "Cannot initialize unique elements from a single init value: "
@@ -709,10 +709,9 @@ final class CollectionCallChecker {
                 && count == 2
                 && n0 == null
                 && n1 == null
-                && isLambdaListInitCandidate(
-                        args.get(0).expression(), args.get(1).expression(), hint0)) {
-            BabbleParser.ExpressionContext arg0 = args.get(0).expression();
-            BabbleParser.ExpressionContext fnExpr = args.get(1).expression();
+                && isLambdaListInitCandidate(args.get(0).value(), args.get(1).value(), hint0)) {
+            AstExpr arg0 = args.get(0).value();
+            AstExpr fnExpr = args.get(1).value();
             Type lenType = checker.check(arg0, explicitArgs != null ? Type.INT : null);
             if (explicitArgs == null
                     && !TypeChecker.isUnresolved(lenType)
@@ -739,7 +738,7 @@ final class CollectionCallChecker {
                     return Type.ERROR;
                 }
                 if (explicitArgs != null) {
-                    primaryType = explicitArgs.get(0);
+                    primaryType = explicitArgs.getFirst();
                     checker.subsumes(fnExpr, retType, primaryType);
                 } else if (hint0 != null && checker.algebra.assignable(retType, hint0)) {
                     primaryType = hint0;
@@ -750,9 +749,8 @@ final class CollectionCallChecker {
             }
         } else {
             for (int i = 0; i < count; i++) {
-                if (ScopeAnalysis.callParamName(args.get(i)) != null) {
-                    checker.warn(
-                            "No such parameter: " + ScopeAnalysis.callParamName(args.get(i)), ctx);
+                if (args.get(i).label() != null) {
+                    checker.warn("No such parameter: " + args.get(i).label(), ctx);
                     synthAll(args);
                     return Type.ERROR;
                 }
@@ -814,42 +812,27 @@ final class CollectionCallChecker {
         return false;
     }
 
-    private static BabbleParser.NonOrExprContext unwrapNonOr(BabbleParser.ExpressionContext expr) {
-        ParserRuleContext cur = expr;
-        while (true) {
-            ParserRuleContext unwrapped = ScopeAnalysis.unwrap(cur);
-            if (unwrapped instanceof BabbleParser.BlockExpressionContext be
-                    && be.block().expression().size() == 1) {
-                cur = be.block().expression(0);
-                continue;
-            }
-            return unwrapped instanceof BabbleParser.NonOrExprContext nonOr ? nonOr : null;
-        }
-    }
-
-    private static boolean isLambdaListInitCandidate(
-            BabbleParser.ExpressionContext arg0, BabbleParser.ExpressionContext arg1, Type hint0) {
+    private static boolean isLambdaListInitCandidate(AstExpr arg0, AstExpr arg1, Type hint0) {
         if (hintAllowsFunction(hint0)) {
             return false;
         }
-        if (unwrapNonOr(arg0) instanceof BabbleParser.FunctionLiteralContext) {
+        if (CallableTyper.unwrapSingleExprBlocks(arg0) instanceof AstExpr.Fn) {
             return false;
         }
-        BabbleParser.NonOrExprContext inner = unwrapNonOr(arg1);
-        if (!(inner instanceof BabbleParser.FunctionLiteralContext flc)) {
+        if (!(CallableTyper.unwrapSingleExprBlocks(arg1) instanceof AstExpr.Fn flc)) {
             return false;
         }
-        List<BabbleParser.FnParamContext> params = flc.fnParameters().fnParam();
+        List<AstExpr.Param> params = flc.params();
         if (params.isEmpty()) {
             return false;
         }
         int required = 0;
         for (int i = 0; i < params.size(); i++) {
-            BabbleParser.FnParamContext p = params.get(i);
-            if (p.rest != null) {
+            AstExpr.Param p = params.get(i);
+            if (p.restKind() != AstType.RestKind.NONE) {
                 return i == 0;
             }
-            if (p.defaultValue == null) {
+            if (p.defaultValue() == null) {
                 required++;
             }
         }
@@ -860,16 +843,16 @@ final class CollectionCallChecker {
         if (fnType instanceof Type.Function f) {
             if (f.typeParameters().isEmpty()
                     && f.parameters().size() == 1
-                    && !f.parameters().get(0).rest()
-                    && checker.algebra.assignable(Type.INT, f.parameters().get(0).type())) {
+                    && !f.parameters().getFirst().rest()
+                    && checker.algebra.assignable(Type.INT, f.parameters().getFirst().type())) {
                 return f.result();
             }
         } else if (fnType instanceof Type.Overloaded ov) {
             for (Type.Function f : ov.alternatives()) {
                 if (f.typeParameters().isEmpty()
                         && f.parameters().size() == 1
-                        && !f.parameters().get(0).rest()
-                        && checker.algebra.assignable(Type.INT, f.parameters().get(0).type())) {
+                        && !f.parameters().getFirst().rest()
+                        && checker.algebra.assignable(Type.INT, f.parameters().getFirst().type())) {
                     return f.result();
                 }
             }
@@ -878,24 +861,21 @@ final class CollectionCallChecker {
     }
 
     private Type tryCheckNonLambdaListTabulate(
-            List<BabbleParser.CallParameterContext> args,
-            List<Type> explicitArgs,
-            Type hint0,
-            BabbleParser.CallContext ctx) {
-        BabbleParser.ExpressionContext arg0 = args.get(0).expression();
-        BabbleParser.ExpressionContext arg1 = args.get(1).expression();
+            List<AstExpr.CallArg> args, List<Type> explicitArgs, Type hint0, AstExpr.Call ctx) {
+        AstExpr arg0 = args.get(0).value();
+        AstExpr arg1 = args.get(1).value();
         // Fast skip when arg1 is obviously a scalar/string/null literal.
-        BabbleParser.NonOrExprContext inner1 = unwrapNonOr(arg1);
-        if (inner1 instanceof BabbleParser.IntegerContext
-                || inner1 instanceof BabbleParser.LongLiteralContext
-                || inner1 instanceof BabbleParser.FloatLiteralContext
-                || inner1 instanceof BabbleParser.DoubleContext
-                || inner1 instanceof BabbleParser.Float16LiteralContext
-                || inner1 instanceof BabbleParser.Bfloat16LiteralContext
-                || inner1 instanceof BabbleParser.StringContext
-                || inner1 instanceof BabbleParser.CharLiteralContext
-                || inner1 instanceof BabbleParser.BooleanContext
-                || inner1 instanceof BabbleParser.NullContext) {
+        AstExpr inner1 = CallableTyper.unwrapSingleExprBlocks(arg1);
+        if (inner1 instanceof AstExpr.IntLit
+                || inner1 instanceof AstExpr.LongLit
+                || inner1 instanceof AstExpr.FloatLit
+                || inner1 instanceof AstExpr.DoubleLit
+                || inner1 instanceof AstExpr.Float16Lit
+                || inner1 instanceof AstExpr.BFloat16Lit
+                || inner1 instanceof AstExpr.StringLit
+                || inner1 instanceof AstExpr.CharLit
+                || inner1 instanceof AstExpr.BoolLit
+                || inner1 instanceof AstExpr.NullLit) {
             return null;
         }
         Type t0 = checker.check(arg0, hint0);
@@ -904,7 +884,7 @@ final class CollectionCallChecker {
         if (retType != null) {
             // Re-check integer literal arg0 as int if hint0 narrowed/widened it (e.g. list of byte
             // (4, f)).
-            if (unwrapNonOr(arg0) instanceof BabbleParser.IntegerContext
+            if (CallableTyper.unwrapSingleExprBlocks(arg0) instanceof AstExpr.IntLit
                     && Type.unrefined(t0) != Type.INT) {
                 t0 = checker.check(arg0, Type.INT);
             }
@@ -912,7 +892,7 @@ final class CollectionCallChecker {
                 checker.subsumes(arg0, t0, Type.INT);
                 Type elem;
                 if (explicitArgs != null) {
-                    elem = explicitArgs.get(0);
+                    elem = explicitArgs.getFirst();
                     checker.subsumes(arg1, retType, elem);
                 } else if (hint0 != null && checker.algebra.assignable(retType, hint0)) {
                     elem = hint0;
@@ -928,18 +908,14 @@ final class CollectionCallChecker {
     }
 
     private Type finishTwoElementListLiteral(
-            List<BabbleParser.CallParameterContext> args,
-            List<Type> explicitArgs,
-            Type hint0,
-            Type t0,
-            Type t1) {
-        BabbleParser.ExpressionContext arg0 = args.get(0).expression();
-        BabbleParser.ExpressionContext arg1 = args.get(1).expression();
-        List<BabbleParser.ExpressionContext> exprs = List.of(arg0, arg1);
+            List<AstExpr.CallArg> args, List<Type> explicitArgs, Type hint0, Type t0, Type t1) {
+        AstExpr arg0 = args.get(0).value();
+        AstExpr arg1 = args.get(1).value();
+        List<AstExpr> exprs = List.of(arg0, arg1);
         List<Type> actuals = List.of(t0, t1);
         Type elemType;
         if (explicitArgs != null) {
-            elemType = explicitArgs.get(0);
+            elemType = explicitArgs.getFirst();
             checker.subsumes(arg0, t0, elemType);
             checker.subsumes(arg1, t1, elemType);
         } else if (hint0 != null
@@ -962,17 +938,17 @@ final class CollectionCallChecker {
     }
 
     private Type[] checkSeqPositionalElements(
-            List<BabbleParser.CallParameterContext> args, List<Type> explicitArgs, Type hintT) {
+            List<AstExpr.CallArg> args, List<Type> explicitArgs, Type hintT) {
         int count = args.size();
-        List<BabbleParser.ExpressionContext> exprs = new ArrayList<>(count);
+        List<AstExpr> exprs = new ArrayList<>(count);
         List<Type> actuals = new ArrayList<>(count);
-        for (BabbleParser.CallParameterContext arg : args) {
-            exprs.add(arg.expression());
-            actuals.add(checker.check(arg.expression(), hintT));
+        for (AstExpr.CallArg arg : args) {
+            exprs.add(arg.value());
+            actuals.add(checker.check(arg.value(), hintT));
         }
         Type elemType;
         if (explicitArgs != null) {
-            elemType = explicitArgs.get(0);
+            elemType = explicitArgs.getFirst();
             for (int i = 0; i < count; i++) {
                 checker.subsumes(exprs.get(i), actuals.get(i), elemType);
             }
@@ -986,7 +962,7 @@ final class CollectionCallChecker {
                 checker.coerce(exprs.get(i), actuals.get(i), elemType);
             }
         } else {
-            elemType = Type.unrefined(actuals.get(0));
+            elemType = Type.unrefined(actuals.getFirst());
             for (int i = 1; i < count; i++) {
                 elemType = checker.algebra.join(elemType, Type.unrefined(actuals.get(i)));
                 if (elemType == null) {
@@ -1001,20 +977,17 @@ final class CollectionCallChecker {
     }
 
     private Type[] checkMapPositionalEntries(
-            List<BabbleParser.CallParameterContext> args,
-            List<Type> explicitArgs,
-            Type hintK,
-            Type hintV) {
+            List<AstExpr.CallArg> args, List<Type> explicitArgs, Type hintK, Type hintV) {
         int count = args.size();
         Type entryHint =
                 (hintK != null && hintV != null)
                         ? new Type.JavaInstance(Map.Entry.class, List.of(hintK, hintV))
                         : null;
-        List<BabbleParser.ExpressionContext> exprs = new ArrayList<>(count);
+        List<AstExpr> exprs = new ArrayList<>(count);
         List<Type> actuals = new ArrayList<>(count);
-        for (BabbleParser.CallParameterContext arg : args) {
-            exprs.add(arg.expression());
-            actuals.add(checker.check(arg.expression(), entryHint));
+        for (AstExpr.CallArg arg : args) {
+            exprs.add(arg.value());
+            actuals.add(checker.check(arg.value(), entryHint));
         }
         if (explicitArgs != null) {
             Type expectedEntry = new Type.JavaInstance(Map.Entry.class, explicitArgs);
@@ -1052,11 +1025,7 @@ final class CollectionCallChecker {
         return new Type[] {keyType, valType};
     }
 
-    private Type checkComparatorArg(
-            BabbleParser.ExpressionContext compExpr,
-            Type hintT,
-            String kind,
-            BabbleParser.CallContext ctx) {
+    private Type checkComparatorArg(AstExpr compExpr, Type hintT, String kind, AstExpr.Call ctx) {
         if (hintT != null) {
             Type compPattern = new Type.JavaInstance(Comparator.class, List.of(hintT));
             Type compType = checker.check(compExpr, compPattern);
@@ -1092,7 +1061,7 @@ final class CollectionCallChecker {
         }
         Type projected = checker.algebra.projectToJava(type, Iterable.class);
         if (projected instanceof Type.JavaInstance ji && ji.typeArguments().size() == 1) {
-            return ji.typeArguments().get(0);
+            return ji.typeArguments().getFirst();
         }
         return null;
     }
@@ -1109,18 +1078,13 @@ final class CollectionCallChecker {
     }
 
     private boolean checkFromElements(
-            BabbleParser.ExpressionContext source,
-            Type sourceType,
-            boolean isMap,
-            Type hint0,
-            Type hint1) {
+            AstExpr source, Type sourceType, boolean isMap, Type hint0, Type hint1) {
         if (TypeChecker.isUnresolved(sourceType)) {
             return true;
         }
         List<Type> actual =
                 isMap ? extractMapEntries(sourceType) : asList(extractIterableElement(sourceType));
-        List<Type> declared =
-                isMap ? java.util.Arrays.asList(hint0, hint1) : java.util.Arrays.asList(hint0);
+        List<Type> declared = isMap ? Arrays.asList(hint0, hint1) : Arrays.asList(hint0);
         if (actual == null) {
             return true;
         }
@@ -1139,7 +1103,7 @@ final class CollectionCallChecker {
     }
 
     private static List<Type> asList(Type t) {
-        return t == null ? null : java.util.Collections.singletonList(t);
+        return t == null ? null : Collections.singletonList(t);
     }
 
     private boolean isNaturallyComparable(Type type) {
@@ -1204,10 +1168,10 @@ final class CollectionCallChecker {
             return arr.elementCapability();
         }
         if (base instanceof Type.JavaInstance ji && !ji.typeArgCapabilities().isEmpty()) {
-            return ji.typeArgCapabilities().get(0);
+            return ji.typeArgCapabilities().getFirst();
         }
         if (base instanceof Type.CoreCollection cc && !cc.typeArgCapabilities().isEmpty()) {
-            return cc.typeArgCapabilities().get(0);
+            return cc.typeArgCapabilities().getFirst();
         }
         return null;
     }

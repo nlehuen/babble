@@ -4,15 +4,16 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.QualType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstType;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
@@ -196,9 +197,9 @@ final class EnumChecker {
         }
         TypeNode node = checker.pass.typeNode(desc);
         if (node == null
-                || !(node.ctx instanceof BabbleParser.EnumExpressionContext ctx)
+                || !(node.ctx instanceof AstExpr.EnumDef ctx)
                 || !checker.isLocal(ctx)
-                || ctx.valueType == null) {
+                || ctx.valueType() == null) {
             return;
         }
         Type backingType = ensureBackingTypeResolved(checker, desc);
@@ -223,14 +224,13 @@ final class EnumChecker {
      * Validates an {@code enum} declaration's backing type, constant initializers, compile-time
      * distinctness, and {@link TypeDescriptor.ValueOrder}.
      */
-    static void checkEnum(
-            TypeChecker checker, TypeNode node, BabbleParser.EnumExpressionContext ctx) {
+    static void checkEnum(TypeChecker checker, TypeNode node, AstExpr.EnumDef ctx) {
         if (node == null) {
             return;
         }
         TypeDescriptor desc = node.descriptor;
         Type self = new Type.Instance(desc);
-        if (ctx.valueType == null) {
+        if (ctx.valueType() == null) {
             desc.enumValueType = null;
             desc.enumValueOrder = TypeDescriptor.ValueOrder.NONE;
             desc.enumNeedsRuntimeDuplicateCheck = false;
@@ -241,9 +241,10 @@ final class EnumChecker {
             return;
         }
 
-        ScopeNode scope = checker.scopeOf(ctx.valueType);
+        ScopeNode scope = checker.scopeOf(ctx.valueType());
         QualType qt =
-                checker.annotator.qualAnnotation(ctx.valueType, scope, Capability.Position.STORED);
+                checker.annotator.qualAnnotation(
+                        ctx.valueType(), scope, Capability.Position.STORED);
         Type backingType = qt.type();
         desc.enumValueType = backingType;
         TypeDescriptor.Member valMember = desc.members.get("value");
@@ -251,7 +252,7 @@ final class EnumChecker {
             valMember.capability = Capability.CONST_SHARED;
         }
 
-        boolean validBacking = validateBackingType(checker, desc, ctx.valueType, qt);
+        boolean validBacking = validateBackingType(checker, desc, ctx.valueType(), qt);
         if (!validBacking) {
             backingType = Type.ERROR;
         }
@@ -316,30 +317,26 @@ final class EnumChecker {
      * and alias up by declaration, and an alias's value ({@code def GREY = GRAY}) is never scoped
      * as an expression of its own ({@code BIP056-D2}).
      */
-    private static void bindConstant(
-            TypeChecker checker, BabbleParser.DefExpressionContext def, Type self) {
+    private static void bindConstant(TypeChecker checker, AstExpr.Def def, Type self) {
         checker.walk.types.put(def, self);
         checker.walk.declarationTypes.put(def, self);
     }
 
     private static void bindAliases(TypeChecker checker, TypeNode node, Type self) {
-        for (BabbleParser.DefExpressionContext aliasDef : node.enumAliasDefs.values()) {
+        for (AstExpr.Def aliasDef : node.enumAliasDefs.values()) {
             bindConstant(checker, aliasDef, self);
         }
     }
 
     private static boolean validateBackingType(
-            TypeChecker checker,
-            TypeDescriptor enumDesc,
-            BabbleParser.TypeContext valueTypeCtx,
-            QualType qt) {
+            TypeChecker checker, TypeDescriptor enumDesc, AstType valueTypeCtx, QualType qt) {
         Type t = qt.type();
         if (t == Type.ERROR) {
             return false;
         }
         if (qt.capability() != Capability.CONST_SHARED || hasMutableNestedCap(t)) {
             checker.warn(
-                    "Enum backing type must be const shared: " + valueTypeCtx.getText(),
+                    "Enum backing type must be const shared: " + AstText.compact(valueTypeCtx),
                     valueTypeCtx);
             return false;
         }
@@ -505,93 +502,77 @@ final class EnumChecker {
     private record ConstEval(Object value, PrimitiveKind kind, boolean isNull) {}
 
     private static ConstEval evaluateConstInit(
-            ParserRuleContext expr, Type backingType, TypeDescriptor selfDesc) {
-        ParserRuleContext unwrapped = ScopeAnalysis.unwrap(expr);
-        if (unwrapped instanceof BabbleParser.NullContext) {
+            AstExpr expr, Type backingType, TypeDescriptor selfDesc) {
+        if (expr instanceof AstExpr.NullLit) {
             return new ConstEval(null, PrimitiveKind.NONE, true);
         }
-        if (unwrapped instanceof BabbleParser.BooleanContext b) {
-            return new ConstEval(Boolean.parseBoolean(b.getText()), PrimitiveKind.BOOL, false);
+        if (expr instanceof AstExpr.BoolLit b) {
+            return new ConstEval(b.value(), PrimitiveKind.BOOL, false);
         }
-        if (unwrapped instanceof BabbleParser.IntegerContext ic) {
+        if (expr instanceof AstExpr.IntLit ic) {
             try {
-                if (org.babblelang.parser.NumericLiterals.isNonDecimal(ic.getText())) {
+                if (org.babblelang.parser.NumericLiterals.isNonDecimal(ic.rawText())) {
                     if (backingType == Type.BYTE) {
                         byte bv =
                                 org.babblelang.parser.NumericLiterals.parseByte(
-                                        ic.getText(), false);
+                                        ic.rawText(), false);
                         return new ConstEval(bv, PrimitiveKind.BYTE, false);
                     }
                     if (backingType == Type.SHORT) {
                         short sv =
                                 org.babblelang.parser.NumericLiterals.parseShort(
-                                        ic.getText(), false);
+                                        ic.rawText(), false);
                         return new ConstEval(sv, PrimitiveKind.SHORT, false);
                     }
                 }
-                int v = org.babblelang.parser.NumericLiterals.parseInt(ic.getText(), false);
+                int v = org.babblelang.parser.NumericLiterals.parseInt(ic.rawText(), false);
                 return widenIntegralConst(v, PrimitiveKind.INT, backingType);
             } catch (NumberFormatException e) {
                 return null;
             }
         }
-        if (unwrapped instanceof BabbleParser.LongLiteralContext lc) {
-            try {
-                long v = org.babblelang.parser.NumericLiterals.parseLong(lc.getText(), false);
-                return new ConstEval(v, PrimitiveKind.LONG, false);
-            } catch (NumberFormatException e) {
-                return null;
-            }
+        if (expr instanceof AstExpr.LongLit lc) {
+            return lc.valid() ? new ConstEval(lc.parsed(), PrimitiveKind.LONG, false) : null;
         }
-        if (unwrapped instanceof BabbleParser.CharLiteralContext cc) {
-            String text = cc.getText();
-            char ch = org.babblelang.parser.StringLiterals.decodeChar(text);
-            return new ConstEval(ch, PrimitiveKind.CHAR, false);
+        if (expr instanceof AstExpr.CharLit cc) {
+            return new ConstEval(cc.value(), PrimitiveKind.CHAR, false);
         }
-        if (unwrapped instanceof BabbleParser.StringContext sc) {
-            String decoded = org.babblelang.parser.StringLiterals.decode(sc.getStart());
-            return new ConstEval(decoded, PrimitiveKind.NONE, false);
+        if (expr instanceof AstExpr.StringLit sc) {
+            return new ConstEval(sc.value(), PrimitiveKind.NONE, false);
         }
-        if (unwrapped instanceof BabbleParser.NegateContext neg) {
-            ParserRuleContext op = ScopeAnalysis.unwrap(neg.operand);
-            if (op instanceof BabbleParser.IntegerContext ic) {
+        if (expr instanceof AstExpr.Negate neg) {
+            AstExpr op = neg.operand();
+            if (op instanceof AstExpr.IntLit ic) {
                 try {
-                    int iv = org.babblelang.parser.NumericLiterals.parseInt(ic.getText(), true);
+                    int iv = org.babblelang.parser.NumericLiterals.parseInt(ic.rawText(), true);
                     return widenIntegralConst(iv, PrimitiveKind.INT, backingType);
                 } catch (NumberFormatException e) {
                     return null;
                 }
-            } else if (op instanceof BabbleParser.LongLiteralContext lc) {
+            } else if (op instanceof AstExpr.LongLit lc) {
                 try {
-                    long lv = org.babblelang.parser.NumericLiterals.parseLong(lc.getText(), true);
+                    long lv = org.babblelang.parser.NumericLiterals.parseLong(lc.rawText(), true);
                     return new ConstEval(lv, PrimitiveKind.LONG, false);
                 } catch (NumberFormatException e) {
                     return null;
                 }
             }
         }
-        if (unwrapped instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() != null
-                && "value".equals(ScopeAnalysis.selectorName(sel))) {
-            ParserRuleContext recv = ScopeAnalysis.unwrap(sel.nonOrExpr());
-            if (recv instanceof BabbleParser.SelectorContext rsel
-                    && rsel.nonOrExpr() == null
-                    && rsel.ident() != null) {
-                TypeDescriptor.EnumConstant earlier =
-                        selfDesc.enumConstantByName(rsel.ident().getText());
-                if (earlier != null && earlier.hasConstValue()) {
-                    return new ConstEval(
-                            earlier.constScalarValue(),
-                            earlier.constScalarKind(),
-                            earlier.hasConstNull());
-                }
+        if (expr instanceof AstExpr.Select sel
+                && !sel.safe()
+                && "value".equals(sel.member())
+                && sel.target() instanceof AstExpr.Ident rsel) {
+            TypeDescriptor.EnumConstant earlier = selfDesc.enumConstantByName(rsel.name());
+            if (earlier != null && earlier.hasConstValue()) {
+                return new ConstEval(
+                        earlier.constScalarValue(),
+                        earlier.constScalarKind(),
+                        earlier.hasConstNull());
             }
         }
-        if (unwrapped instanceof BabbleParser.BinaryOpContext bin
-                && bin.op != null
-                && bin.op.getType() == org.babblelang.parser.BabbleLexer.SHL) {
-            ConstEval lv = evaluateConstInit(bin.left, backingType, selfDesc);
-            ConstEval rv = evaluateConstInit(bin.right, Type.INT, selfDesc);
+        if (expr instanceof AstExpr.Binary bin && bin.op() == AstExpr.BinaryOp.SHL) {
+            ConstEval lv = evaluateConstInit(bin.left(), backingType, selfDesc);
+            ConstEval rv = evaluateConstInit(bin.right(), Type.INT, selfDesc);
             if (lv != null
                     && rv != null
                     && !lv.isNull()

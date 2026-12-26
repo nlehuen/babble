@@ -2,9 +2,9 @@ package org.babblelang.engine.impl;
 
 import java.util.List;
 import java.util.Objects;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.LoweringTargets;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 import org.babblelang.runtime.jvm.BabbleFlagSet;
 import org.babblelang.runtime.jvm.Types;
 
@@ -15,30 +15,30 @@ import org.babblelang.runtime.jvm.Types;
 final class InterpreterFlagSetOps {
     private InterpreterFlagSetOps() {}
 
-    /** Resolves unshadowed bare {@code flagset} in {@link Interpreter#visitSelector}. */
-    static Object resolveBareSelector(
-            Interpreter interp, BabbleParser.SelectorContext ctx, String name) {
+    /** Resolves unshadowed bare {@code flagset} in {@link Interpreter}. */
+    static Object resolveBareSelector(Interpreter interp, AstExpr.Ident ctx, String name) {
         if (!"flagset".equals(name) || interp.namespace().isDeclared(name)) {
             return null;
         }
         return BabbleFlagSet.BARE_FACTORY;
     }
 
-    /** Handles {@code flagset of E} type application in {@link Interpreter#visitTypeApply}. */
-    static Object applyType(Interpreter interp, BabbleParser.TypeApplyContext ctx, Object target) {
+    /** Handles {@code flagset of E} type application in {@link Interpreter}. */
+    static Object applyType(Interpreter interp, AstExpr.TypeApply ctx, Object target) {
         if (target != BabbleFlagSet.BARE_FACTORY) {
             return target;
         }
         LoweringTargets.FlagSetTarget fsTarget = interp.scopes.lowering().flagSetTarget(ctx);
-        for (ParserRuleContext p = ctx.getParent(); fsTarget == null; p = p.getParent()) {
+        for (AstNode p = interp.scopes.parent(ctx);
+                fsTarget == null && p != null;
+                p = interp.scopes.parent(p)) {
             fsTarget = interp.scopes.lowering().flagSetTarget(p);
         }
         return new BabbleFlagSet.Factory(schemaFor(interp, fsTarget));
     }
 
     /** Executes a bare {@code flagset(...)} call (empty via expected type, or from enum args). */
-    static Object executeBareFactoryCall(
-            Interpreter interp, BabbleParser.CallContext ctx, Object[] args) {
+    static Object executeBareFactoryCall(Interpreter interp, AstExpr.Call ctx, Object[] args) {
         Object result =
                 args.length == 0
                         ? BabbleFlagSet.empty(

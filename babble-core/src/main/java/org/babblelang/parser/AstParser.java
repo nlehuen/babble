@@ -17,6 +17,7 @@ import org.babblelang.common.SourceSpan;
 public final class AstParser {
     private static final int MAX_NESTING_DEPTH = 512;
 
+    private final String source;
     private final List<LexToken> tokens;
     private final int count;
     private int pos;
@@ -24,7 +25,8 @@ public final class AstParser {
     private final TypeParser types;
     private final PatternParser patterns;
 
-    private AstParser(List<LexToken> tokens) {
+    private AstParser(String source, List<LexToken> tokens) {
+        this.source = source != null ? source : "";
         this.tokens = tokens;
         this.count = tokens.size();
         this.types = new TypeParser(this);
@@ -33,12 +35,12 @@ public final class AstParser {
 
     /** Lexes and parses {@code source} into an {@link AstFile}. */
     public static AstFile parse(String source) {
-        return parse(AstLexer.lex(source));
+        return new AstParser(source, AstLexer.lex(source)).parseFile();
     }
 
     /** Parses a pre-lexed token stream into an {@link AstFile}. */
     public static AstFile parse(List<LexToken> tokens) {
-        return new AstParser(tokens).parseFile();
+        return new AstParser("", tokens).parseFile();
     }
 
     // --- Cursor helpers (package-private for TypeParser & PatternParser) ---
@@ -159,7 +161,7 @@ public final class AstParser {
             throw fail("end of input, ';', or newline");
         }
         LexToken end = prev();
-        return new AstFile(List.copyOf(exprs), LexToken.spanBetween(first, end));
+        return new AstFile(List.copyOf(exprs), LexToken.spanBetween(first, end), source);
     }
 
     private AstExpr.Block parseBlock() {
@@ -274,10 +276,11 @@ public final class AstParser {
 
     private AstExpr.Def parseDef(AstExpr.Visibility vis, LexToken start) {
         boolean isVar = curKind() == TokenKind.VAR;
+        LexToken kwTok;
         if (isVar) {
-            advance();
+            kwTok = advance();
         } else if (curKind() == TokenKind.DEF) {
-            advance();
+            kwTok = advance();
         } else {
             throw fail(null);
         }
@@ -302,9 +305,15 @@ public final class AstParser {
             value = parseExpr();
             endSpan = value.span();
         }
+        SourceSpan visSpan =
+                (vis == AstExpr.Visibility.EXPORT || vis == AstExpr.Visibility.PRIVATE)
+                        ? start.span()
+                        : null;
         return new AstExpr.Def(
                 vis,
+                visSpan,
                 isVar,
+                kwTok.span(),
                 name.text(),
                 name.span(),
                 tparams,

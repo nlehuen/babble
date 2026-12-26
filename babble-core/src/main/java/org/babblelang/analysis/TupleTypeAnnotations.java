@@ -4,15 +4,17 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstType;
 
 /**
  * Type-annotation resolution and validation for {@link Type.Tuple} and variadic type parameter
- * packs ({@code BIP059-D2}, {@code BIP059-D3}, {@code BIP059-D4}, {@code BIP059-D6}).
+ * packs ({@code BIP059-D2}, {@code BIP059-D3}, {@code BIP059-D4}, {@code BIP059-D6}, {@code
+ * BIP015-P4}).
  */
 final class TupleTypeAnnotations {
     private TupleTypeAnnotations() {}
@@ -23,93 +25,74 @@ final class TupleTypeAnnotations {
      * {@code typeArg} with trailing {@code ...} ({@code tuple of (Args...)}, {@code Memo of
      * (Args..., R)}).
      */
-    static boolean isPackExpansionPosition(BabbleParser.SimpleTypeContext simple) {
-        if (simple.nullMod != null) {
+    static boolean isPackExpansionPosition(TypeAnnotations ann, AstType.Simple simple) {
+        if (simple.nullMod() != AstType.NullMod.NONE) {
             return false;
         }
-        ParserRuleContext p = simple.getParent();
-        if (!(p instanceof BabbleParser.NonParenSimpleContext)) {
-            return false;
+        AstNode p = ann.checker.parent(simple);
+        if (p instanceof AstType.Qualified) {
+            p = ann.checker.parent(p);
         }
-        p = p.getParent();
-        if (!(p instanceof BabbleParser.NonParenTypeContext)) {
-            return false;
+        if (p instanceof AstType.TypeArg.TypeOrDimRef td) {
+            return td.pack();
         }
-        p = p.getParent();
-        if (!(p instanceof BabbleParser.IntersectionTypeContext inter)
-                || inter.nullableType().size() != 1) {
-            return false;
+        if (p instanceof AstExpr.Param fp) {
+            return fp.restKind() != AstType.RestKind.NONE;
         }
-        p = inter.getParent();
-        if (!(p instanceof BabbleParser.UnionTypeContext union)
-                || union.intersectionType().size() != 1) {
-            return false;
-        }
-        p = union.getParent();
-        if (!(p instanceof BabbleParser.TypeContext)) {
-            return false;
-        }
-        ParserRuleContext owner = p.getParent();
-        if (owner instanceof BabbleParser.TypeArgContext ta) {
-            return ScopeAnalysis.isTypeArgPack(ta);
-        }
-        if (owner instanceof BabbleParser.FnParamContext fp) {
-            return fp.rest != null;
-        }
-        if (owner instanceof BabbleParser.FnTypeParamContext ftp) {
-            return ftp.rest != null;
+        if (p instanceof AstType.FnTypeParam ftp) {
+            return ftp.restKind() != AstType.RestKind.NONE;
         }
         return false;
     }
 
     /** Resolves {@code tuple} or {@code tuple of (...)} in a type annotation. */
     static Type instantiateTupleType(
-            TypeAnnotations ann,
-            BabbleParser.SimpleTypeContext simple,
-            ScopeNode scope,
-            boolean allowRaw) {
-        if (simple.OF() == null) {
+            TypeAnnotations ann, AstType.Simple simple, ScopeNode scope, boolean allowRaw) {
+        if (simple.typeArgs() == null) {
             if (allowRaw) {
                 return new Type.JavaInstance(org.babblelang.runtime.jvm.Tuple.class);
             }
             ann.checker.warn("Missing type arguments: tuple", simple);
             return Type.ERROR;
         }
-        BabbleParser.TypeArgumentsContext targCtx = simple.typeArguments();
-        if (targCtx.nonParenNullableType() != null) {
-            Type elem = ann.nonParenAnnotation(targCtx.nonParenNullableType(), scope, false);
+        AstType.TypeArgs targCtx = simple.typeArgs();
+        if (!targCtx.parenthesized()
+                && targCtx.args().size() == 1
+                && targCtx.args().getFirst() instanceof AstType.TypeArg.TypeOrDimRef singleRef) {
+            AstType inner = ScopeAnalysis.stripCapPrefix(singleRef.type());
+            Type elem = ann.annotation(inner, scope, false);
             if (elem == Type.ERROR) {
                 return Type.ERROR;
             }
             Capability cap =
                     resolveSingleStoredCap(
                             ann,
-                            targCtx.capPrefix(),
-                            TypeAnnotations.extractSimpleType(targCtx.nonParenNullableType()),
-                            targCtx.nonParenNullableType(),
+                            ScopeAnalysis.capPrefixOf(singleRef.type()),
+                            TypeAnnotations.singleSimpleType(inner),
+                            inner,
                             elem,
                             scope);
             return new Type.Tuple(List.of(new Type.TupleElem(elem, cap, false)));
         }
-        List<BabbleParser.TypeArgContext> typeArgs = targCtx.typeArg();
+        List<AstType.TypeArg> typeArgs = targCtx.args();
         if (typeArgs.isEmpty()) {
             return Type.Tuple.EMPTY;
         }
         List<Type.TupleElem> elems = new ArrayList<>(typeArgs.size());
-        for (BabbleParser.TypeArgContext ta : typeArgs) {
-            BabbleParser.TypeContext tc = ScopeAnalysis.typeArgType(ta);
+        for (AstType.TypeArg ta : typeArgs) {
+            AstType tc = ScopeAnalysis.typeArgType(ta);
             if (tc == null) {
                 ann.checker.warn("Expected type argument, got dimension expression", ta);
                 return Type.ERROR;
             }
             String bare = TensorTypeAnnotations.bareUnqualifiedId(tc);
             if (ScopeAnalysis.isTypeArgPack(ta) && "dyn".equals(bare)) {
-                return new Type.ShapeArg(org.babblelang.analysis.model.TensorShape.DYN_RANK);
+                return new Type.ShapeArg(TensorShape.DYN_RANK);
             }
             if ("dyn".equals(bare)
                     && ann.resolveTypeVar("dyn", ta, scope) == null
                     && TypeChecker.resolveName(null, "dyn", scope) == null) {
-                return new Type.DimArg(org.babblelang.analysis.model.TensorShape.DYN_DIM, null);
+                return new Type.DimArg(TensorShape.DYN_DIM, null);
             }
             Type resolved = ann.annotation(tc, scope, false);
             if (resolved == Type.ERROR) {
@@ -118,7 +101,7 @@ final class TupleTypeAnnotations {
             Capability cap =
                     resolveSingleStoredCap(
                             ann,
-                            tc.capPrefix(),
+                            ScopeAnalysis.capPrefixOf(tc),
                             TypeAnnotations.singleSimpleType(tc),
                             tc,
                             resolved,
@@ -152,13 +135,13 @@ final class TupleTypeAnnotations {
 
     private static Capability resolveSingleStoredCap(
             TypeAnnotations ann,
-            BabbleParser.CapPrefixContext cp,
-            BabbleParser.SimpleTypeContext argSimple,
-            ParserRuleContext at,
+            AstType.CapPrefix cp,
+            AstType.Simple argSimple,
+            AstNode at,
             Type elemType,
             ScopeNode scope) {
         Capability cap;
-        if (cp != null && cp.BORROWED() != null && cp.MUT() == null) {
+        if (cp != null && cp.isBorrowed() && !cp.isMut()) {
             cap = Capability.CONST_BORROWED;
         } else if (cp == null) {
             Capability aliasCap = ann.aliasCapability(argSimple, scope);
@@ -180,20 +163,19 @@ final class TupleTypeAnnotations {
      * Resolves parenthesized {@code typeArg}s on a non-tuple generic type (or {@code expr of
      * (...)}); pack arguments {@code Args...} wrap into {@code tuple of (Args...)}.
      */
-    static Type resolveTypeArg(
-            TypeAnnotations ann, BabbleParser.TypeArgContext ta, ScopeNode scope) {
-        BabbleParser.TypeContext tc = ScopeAnalysis.typeArgType(ta);
+    static Type resolveTypeArg(TypeAnnotations ann, AstType.TypeArg ta, ScopeNode scope) {
+        AstType tc = ScopeAnalysis.typeArgType(ta);
         if (tc == null) {
             return TensorTypeAnnotations.resolveDimOrLabelTypeArg(ann, ta, scope);
         }
         String bare = TensorTypeAnnotations.bareUnqualifiedId(tc);
         if (ScopeAnalysis.isTypeArgPack(ta) && "dyn".equals(bare)) {
-            return new Type.ShapeArg(org.babblelang.analysis.model.TensorShape.DYN_RANK);
+            return new Type.ShapeArg(TensorShape.DYN_RANK);
         }
         if ("dyn".equals(bare)
                 && ann.resolveTypeVar("dyn", ta, scope) == null
                 && TypeChecker.resolveName(null, "dyn", scope) == null) {
-            return new Type.DimArg(org.babblelang.analysis.model.TensorShape.DYN_DIM, null);
+            return new Type.DimArg(TensorShape.DYN_DIM, null);
         }
         Type resolved = ann.annotation(tc, scope, false);
         if (resolved == Type.ERROR) {
@@ -206,10 +188,7 @@ final class TupleTypeAnnotations {
             }
             if (resolved instanceof Type.TypeVar tv && tv.isShape()) {
                 return new Type.ShapeArg(
-                        new org.babblelang.analysis.model.TensorShape(
-                                List.of(
-                                        new org.babblelang.analysis.model.TensorShape.ShapeItem
-                                                .Spread(tv))));
+                        new TensorShape(List.of(new TensorShape.ShapeItem.Spread(tv))));
             }
             if (resolved instanceof Type.Tuple) {
                 return resolved;
@@ -223,12 +202,10 @@ final class TupleTypeAnnotations {
         return resolved;
     }
 
-    private static boolean isSyntaxAligned(BabbleParser.SimpleTypeContext simple, Type.Tuple tup) {
+    private static boolean isSyntaxAligned(AstType.Simple simple, Type.Tuple tup) {
         return simple != null
-                && simple.typeArguments() != null
-                && (simple.typeArguments().nonParenNullableType() != null
-                        ? tup.size() == 1
-                        : simple.typeArguments().typeArg().size() == tup.size());
+                && simple.typeArgs() != null
+                && simple.typeArgs().args().size() == tup.size();
     }
 
     /**
@@ -236,10 +213,7 @@ final class TupleTypeAnnotations {
      * param.
      */
     static Type.Tuple applyBorrowedViewTuple(
-            TypeAnnotations ann,
-            BabbleParser.SimpleTypeContext simple,
-            Type.Tuple tup,
-            ScopeNode scope) {
+            TypeAnnotations ann, AstType.Simple simple, Type.Tuple tup, ScopeNode scope) {
         if (tup.elements().isEmpty()) {
             return tup;
         }
@@ -248,10 +222,9 @@ final class TupleTypeAnnotations {
         boolean changed = false;
         for (int i = 0; i < tup.size(); i++) {
             Type.TupleElem elem = tup.elements().get(i);
-            BabbleParser.CapPrefixContext argCap =
+            AstType.CapPrefix argCap =
                     syntaxAligned ? TypeAnnotations.simpleTypeArgCapPrefix(simple, i) : null;
-            ParserRuleContext argNode =
-                    syntaxAligned ? TypeAnnotations.simpleTypeArgNode(simple, i) : simple;
+            AstNode argNode = syntaxAligned ? TypeAnnotations.simpleTypeArgNode(simple, i) : simple;
             if (argNode != null) {
                 ann.rejectBorrowedStoredTypeArgs(argNode, elem.type());
             }
@@ -275,15 +248,11 @@ final class TupleTypeAnnotations {
 
     /** Rejects {@code borrowed} elements inside a stored {@link Type.Tuple}. */
     static void rejectBorrowedStoredTuple(
-            TypeAnnotations ann,
-            BabbleParser.SimpleTypeContext simple,
-            ParserRuleContext atFallback,
-            Type.Tuple tup) {
+            TypeAnnotations ann, AstType.Simple simple, AstNode atFallback, Type.Tuple tup) {
         boolean aligned = isSyntaxAligned(simple, tup);
         for (int i = 0; i < tup.size(); i++) {
             Type.TupleElem elem = tup.elements().get(i);
-            ParserRuleContext at =
-                    aligned ? TypeAnnotations.simpleTypeArgNode(simple, i) : atFallback;
+            AstNode at = aligned ? TypeAnnotations.simpleTypeArgNode(simple, i) : atFallback;
             if (elem.capability().isBorrowed()) {
                 ann.checker.warn(
                         "Stored position cannot be borrowed: " + TypeAnnotations.sourceText(at),
@@ -299,22 +268,18 @@ final class TupleTypeAnnotations {
      * checks both ordinary and per-element pack bounds ({@code BIP059-D6}).
      */
     static boolean checkTypeParamBounds(
-            TypeAnnotations ann,
-            List<Type.TypeVar> vars,
-            List<Type> args,
-            BabbleParser.SimpleTypeContext simple) {
+            TypeAnnotations ann, List<Type.TypeVar> vars, List<Type> args, AstType.Simple simple) {
         if (!TensorCallSolver.validateAndNormalizeKindedArgs(
-                ann.checker, vars, args, simple.typeArguments(), simple)) {
+                ann.checker, vars, args, simple.typeArgs(), simple)) {
             return false;
         }
         for (int i = 0; i < vars.size(); i++) {
             Type.TypeVar tv = vars.get(i);
             Type arg = args.get(i);
             boolean hasPackEllipsis =
-                    simple.typeArguments() != null
-                            && simple.typeArguments().nonParenNullableType() == null
-                            && simple.typeArguments().INT() == null
-                            && ScopeAnalysis.isTypeArgPack(simple.typeArguments().typeArg(i));
+                    simple.typeArgs() != null
+                            && i < simple.typeArgs().args().size()
+                            && ScopeAnalysis.isTypeArgPack(simple.typeArgs().args().get(i));
             if (hasPackEllipsis && !tv.isVariadic()) {
                 ann.checker.warn(
                         "Type error: cannot expand pack into non-variadic type parameter "
@@ -373,7 +338,7 @@ final class TupleTypeAnnotations {
     }
 
     /**
-     * Classifies a function/function-type parameter with {@code rest != null} as either a
+     * Classifies a function/function-type parameter with {@code restKind != NONE} as either a
      * heterogeneous pack rest ({@code packRest = true}) or a homogeneous {@code BIP021} rest
      * ({@code rest = true}), validating {@code BIP059-D4} trailing placement and rejecting {@code
      * ?...} on packs.
@@ -381,14 +346,14 @@ final class TupleTypeAnnotations {
     static boolean isPackRestParam(
             TypeAnnotations ann,
             Type paramType,
-            org.antlr.v4.runtime.Token restToken,
+            AstType.RestKind restKind,
             boolean isLastParam,
-            ParserRuleContext at) {
-        if (restToken == null) {
+            AstNode at) {
+        if (restKind == null || restKind == AstType.RestKind.NONE) {
             return false;
         }
         if (paramType instanceof Type.TypeVar tv && tv.isVariadic()) {
-            if (restToken.getType() == BabbleLexer.Q_ELLIPSIS) {
+            if (restKind == AstType.RestKind.OPTIONAL_VARIADIC) {
                 ann.checker.warn("Type error: variadic pack parameter cannot use ?...", at);
             }
             if (!isLastParam) {
@@ -400,44 +365,51 @@ final class TupleTypeAnnotations {
     }
 
     static List<Type> resolveTypeArguments(
-            TypeAnnotations ann, BabbleParser.TypeArgumentsContext ta, ScopeNode scope) {
-        if (ta.INT() != null) {
-            return List.of(TensorTypeAnnotations.resolveSingleIntTypeArg(ann, ta));
+            TypeAnnotations ann, AstType.TypeArgs ta, ScopeNode scope) {
+        if (ta == null) {
+            return List.of();
         }
-        if (ta.nonParenNullableType() != null) {
-            return List.of(ann.nonParenAnnotation(ta.nonParenNullableType(), scope, false));
+        if (!ta.parenthesized()
+                && ta.args().size() == 1
+                && ta.args().getFirst() instanceof AstType.TypeArg.TypeOrDimRef ref) {
+            return List.of(ann.annotation(ScopeAnalysis.stripCapPrefix(ref.type()), scope, false));
         }
-        List<Type> args = new ArrayList<>(ta.typeArg().size());
-        for (BabbleParser.TypeArgContext arg : ta.typeArg()) {
+        List<Type> args = new ArrayList<>(ta.args().size());
+        for (AstType.TypeArg arg : ta.args()) {
             args.add(resolveTypeArg(ann, arg, scope));
         }
         return args;
     }
 
     static List<Capability> resolveTypeArgumentCapabilities(
-            TypeAnnotations ann, BabbleParser.TypeArgumentsContext ta, ScopeNode scope) {
-        if (ta.INT() != null) {
+            TypeAnnotations ann, AstType.TypeArgs ta, ScopeNode scope) {
+        if (ta == null) {
+            return List.of();
+        }
+        if (!ta.parenthesized() && ta.args().size() == 1) {
+            AstType.TypeArg only = ta.args().getFirst();
+            if (only instanceof AstType.TypeArg.TypeOrDimRef ref) {
+                AstType inner = ScopeAnalysis.stripCapPrefix(ref.type());
+                return List.of(
+                        ann.resolvePrefixOrAliasCap(
+                                ScopeAnalysis.capPrefixOf(ref.type()),
+                                TypeAnnotations.singleSimpleType(inner),
+                                scope,
+                                Capability.Position.STORED,
+                                inner));
+            }
             return List.of(Capability.CONST_SHARED);
         }
-        if (ta.nonParenNullableType() != null) {
-            return List.of(
-                    ann.resolvePrefixOrAliasCap(
-                            ta.capPrefix(),
-                            TypeAnnotations.extractSimpleType(ta.nonParenNullableType()),
-                            scope,
-                            Capability.Position.STORED,
-                            ta.nonParenNullableType()));
-        }
-        List<Capability> caps = new ArrayList<>(ta.typeArg().size());
-        for (BabbleParser.TypeArgContext arg : ta.typeArg()) {
-            BabbleParser.TypeContext tc = ScopeAnalysis.typeArgType(arg);
+        List<Capability> caps = new ArrayList<>(ta.args().size());
+        for (AstType.TypeArg arg : ta.args()) {
+            AstType tc = ScopeAnalysis.typeArgType(arg);
             if (tc == null) {
                 caps.add(Capability.CONST_SHARED);
                 continue;
             }
             caps.add(
                     ann.resolvePrefixOrAliasCap(
-                            tc.capPrefix(),
+                            ScopeAnalysis.capPrefixOf(tc),
                             TypeAnnotations.singleSimpleType(tc),
                             scope,
                             Capability.Position.STORED,
@@ -447,14 +419,11 @@ final class TupleTypeAnnotations {
     }
 
     static List<Capability> resolveStoredTypeArgCaps(
-            TypeAnnotations ann,
-            BabbleParser.SimpleTypeContext simple,
-            List<Type> args,
-            ScopeNode scope) {
+            TypeAnnotations ann, AstType.Simple simple, List<Type> args, ScopeNode scope) {
         List<Capability> caps = new ArrayList<>(args.size());
         for (int i = 0; i < args.size(); i++) {
-            BabbleParser.CapPrefixContext cp = TypeAnnotations.simpleTypeArgCapPrefix(simple, i);
-            ParserRuleContext at = TypeAnnotations.simpleTypeArgNode(simple, i);
+            AstType.CapPrefix cp = TypeAnnotations.simpleTypeArgCapPrefix(simple, i);
+            AstNode at = TypeAnnotations.simpleTypeArgNode(simple, i);
             caps.add(
                     resolveSingleStoredCap(
                             ann,

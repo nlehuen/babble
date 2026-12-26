@@ -8,15 +8,16 @@ import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstPattern;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstType;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
-import org.babblelang.parser.StringLiterals;
 
 /**
  * Type-checking, narrowing, and lowering fact collection for {@code match} expressions ({@code
@@ -55,21 +56,19 @@ final class MatchTyper {
 
     private final TypeChecker checker;
     private final MatchDestructureTyper destructurer;
-    private final Map<ParserRuleContext, Type> patternTargetTypes = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, String> patternBuiltins = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.PatternConst> patternConsts =
+    private final Map<AstNode, Type> patternTargetTypes = new IdentityHashMap<>();
+    private final Map<AstNode, String> patternBuiltins = new IdentityHashMap<>();
+    private final Map<AstNode, LoweringTargets.PatternConst> patternConsts =
             new IdentityHashMap<>();
-    private final Map<BabbleParser.ValuePatternContext, LoweringMetadata.RangePatternSource>
-            rangePatterns = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.MembershipTarget> membershipTargets =
+    private final Map<AstPattern.Value, LoweringMetadata.RangePatternSource> rangePatterns =
             new IdentityHashMap<>();
-    private final Map<BabbleParser.RelationalPatternContext, PrimitiveKind> relationalKinds =
+    private final Map<AstNode, LoweringTargets.MembershipTarget> membershipTargets =
             new IdentityHashMap<>();
-    private final Map<BabbleParser.MatchExpressionContext, Boolean> matchExhaustive =
+    private final Map<AstPattern.Relational, PrimitiveKind> relationalKinds =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, RecordDestructureInfo> recordDestructures =
-            new IdentityHashMap<>();
-    private final Map<ParserRuleContext, SequenceDestructureInfo> sequenceDestructures =
+    private final Map<AstExpr.Match, Boolean> matchExhaustive = new IdentityHashMap<>();
+    private final Map<AstNode, RecordDestructureInfo> recordDestructures = new IdentityHashMap<>();
+    private final Map<AstNode, SequenceDestructureInfo> sequenceDestructures =
             new IdentityHashMap<>();
 
     MatchTyper(TypeChecker checker) {
@@ -89,80 +88,79 @@ final class MatchTyper {
         sequenceDestructures.clear();
     }
 
-    void clearSubtree(ParserRuleContext ctx) {
+    void clearSubtree(AstNode ctx) {
         patternTargetTypes.remove(ctx);
         patternBuiltins.remove(ctx);
         patternConsts.remove(ctx);
         recordDestructures.remove(ctx);
         sequenceDestructures.remove(ctx);
-        if (ctx instanceof BabbleParser.ValuePatternContext vp) {
+        if (ctx instanceof AstPattern.Value vp) {
             rangePatterns.remove(vp);
         }
         membershipTargets.remove(ctx);
-        if (ctx instanceof BabbleParser.RelationalPatternContext rp) {
+        if (ctx instanceof AstPattern.Relational rp) {
             relationalKinds.remove(rp);
         }
-        if (ctx instanceof BabbleParser.MatchExpressionContext m) {
+        if (ctx instanceof AstExpr.Match m) {
             matchExhaustive.remove(m);
         }
     }
 
-    Map<ParserRuleContext, Type> patternTargetTypes() {
+    Map<AstNode, Type> patternTargetTypes() {
         return patternTargetTypes;
     }
 
-    Map<ParserRuleContext, String> patternBuiltins() {
+    Map<AstNode, String> patternBuiltins() {
         return patternBuiltins;
     }
 
-    Map<ParserRuleContext, LoweringTargets.PatternConst> patternConsts() {
+    Map<AstNode, LoweringTargets.PatternConst> patternConsts() {
         return patternConsts;
     }
 
-    Map<BabbleParser.ValuePatternContext, LoweringMetadata.RangePatternSource> rangePatterns() {
+    Map<AstPattern.Value, LoweringMetadata.RangePatternSource> rangePatterns() {
         return rangePatterns;
     }
 
-    Map<ParserRuleContext, LoweringTargets.MembershipTarget> membershipTargets() {
+    Map<AstNode, LoweringTargets.MembershipTarget> membershipTargets() {
         return membershipTargets;
     }
 
-    Map<BabbleParser.RelationalPatternContext, PrimitiveKind> relationalKinds() {
+    Map<AstPattern.Relational, PrimitiveKind> relationalKinds() {
         return relationalKinds;
     }
 
-    Map<BabbleParser.MatchExpressionContext, Boolean> matchExhaustive() {
+    Map<AstExpr.Match, Boolean> matchExhaustive() {
         return matchExhaustive;
     }
 
-    Map<ParserRuleContext, RecordDestructureInfo> recordDestructures() {
+    Map<AstNode, RecordDestructureInfo> recordDestructures() {
         return recordDestructures;
     }
 
-    Map<ParserRuleContext, SequenceDestructureInfo> sequenceDestructures() {
+    Map<AstNode, SequenceDestructureInfo> sequenceDestructures() {
         return sequenceDestructures;
     }
 
     record PatternTyping(Type matchedType, Type subtractedType) {}
 
-    Type typeMatch(BabbleParser.MatchExpressionContext ctx, Type expected, TypeChecker.Role role) {
-        Type scrutineeType = checker.synth(ctx.scrutinee);
-        TypeEnv.PathKey scrutineePath = checker.narrowing.narrowablePath(ctx.scrutinee);
+    Type typeMatch(AstExpr.Match ctx, Type expected, TypeChecker.Role role) {
+        Type scrutineeType = checker.synth(ctx.scrutinee());
+        TypeEnv.PathKey scrutineePath = checker.narrowing.narrowablePath(ctx.scrutinee());
         TypeEnv baseEnv = checker.walk.env;
         TypeEnv fallthroughEnv = baseEnv;
         Type remaining = scrutineeType;
 
         List<Type> branchTypes = new ArrayList<>();
-        List<ParserRuleContext> branchNodes = new ArrayList<>();
+        List<AstNode> branchNodes = new ArrayList<>();
         List<TypeEnv> branchEnvs = new ArrayList<>();
-        List<BabbleParser.CaseClauseContext> clauses = ctx.caseClause();
+        List<AstExpr.CaseClause> clauses = ctx.cases();
         boolean[] armHadError = new boolean[clauses.size()];
         boolean anyPatternError = false;
-        Map<TypeDescriptor, java.util.BitSet> coveredEnumOrdinals =
-                new java.util.IdentityHashMap<>();
+        Map<TypeDescriptor, java.util.BitSet> coveredEnumOrdinals = new IdentityHashMap<>();
 
         for (int ci = 0; ci < clauses.size(); ci++) {
-            BabbleParser.CaseClauseContext clause = clauses.get(ci);
+            AstExpr.CaseClause clause = clauses.get(ci);
             checker.setEnv(fallthroughEnv);
             PatternTyping pt = typePattern(clause.pattern(), scrutineeType, remaining);
             if (pt.matchedType() == Type.ERROR) {
@@ -178,18 +176,18 @@ final class MatchTyper {
                 armEnv = armEnv.apply(Map.of(scrutineePath, pt.matchedType()));
             }
             checker.setEnv(armEnv);
-            if (clause.guard != null) {
-                checker.synth(clause.guard);
-                TypeEnv.Refinement guardRef = checker.narrowing.extractRefinement(clause.guard);
+            if (clause.guard() != null) {
+                checker.synth(clause.guard());
+                TypeEnv.Refinement guardRef = checker.narrowing.extractRefinement(clause.guard());
                 armEnv = checker.walk.env.apply(guardRef.whenTrue());
                 checker.setEnv(armEnv);
             }
-            Type armType = checker.type(clause.armBlock, expected, role);
+            Type armType = checker.type(clause.body(), expected, role);
             branchTypes.add(armType);
-            branchNodes.add(clause.armBlock);
+            branchNodes.add(clause.body());
             branchEnvs.add(checker.walk.env);
 
-            if (clause.guard == null && pt.subtractedType() != null) {
+            if (clause.guard() == null && pt.subtractedType() != null) {
                 Type nextRemaining = pt.subtractedType();
                 if (!armHadError[ci]) {
                     MatchExhaustiveness.Pat armPat = toExhaustivenessPat(clause.pattern());
@@ -209,8 +207,8 @@ final class MatchTyper {
 
         boolean hasElse = ctx.elseClause() != null;
         if (hasElse) {
-            BabbleParser.ElseClauseContext ec = ctx.elseClause();
-            if (ec.name != null) {
+            AstExpr.ElseClause ec = ctx.elseClause();
+            if (ec.bindingName() != null) {
                 Type elseBindingType =
                         (remaining == Type.NOTHING || remaining == Type.ERROR)
                                 ? scrutineeType
@@ -218,9 +216,9 @@ final class MatchTyper {
                 checker.walk.declarationTypes.put(ec, elseBindingType);
             }
             checker.setEnv(fallthroughEnv);
-            Type elseType = checker.type(ec.elseBlock, expected, role);
+            Type elseType = checker.type(ec.body(), expected, role);
             branchTypes.add(elseType);
-            branchNodes.add(ec.elseBlock);
+            branchNodes.add(ec.body());
             branchEnvs.add(checker.walk.env);
         }
 
@@ -229,12 +227,12 @@ final class MatchTyper {
         if (scrutineeType != Type.ERROR && !TypeChecker.isUnresolved(scrutineeType)) {
             List<MatchExhaustiveness.Arm> exArms = new ArrayList<>(clauses.size());
             for (int ci = 0; ci < clauses.size(); ci++) {
-                BabbleParser.CaseClauseContext clause = clauses.get(ci);
+                AstExpr.CaseClause clause = clauses.get(ci);
                 MatchExhaustiveness.Pat pat =
                         armHadError[ci]
                                 ? MatchExhaustiveness.Pat.Opaque.INSTANCE
                                 : toExhaustivenessPat(clause.pattern());
-                exArms.add(new MatchExhaustiveness.Arm(pat, clause.guard != null));
+                exArms.add(new MatchExhaustiveness.Arm(pat, clause.guard() != null));
             }
             MatchExhaustiveness.Result res =
                     MatchExhaustiveness.check(
@@ -342,55 +340,45 @@ final class MatchTyper {
         return joined;
     }
 
-    PatternTyping typePattern(BabbleParser.PatternContext pat, Type domain, Type remaining) {
-        List<BabbleParser.AtomicPatternContext> atoms = pat.atomicPattern();
-        if (atoms.size() == 1) {
-            return typeAtomicPattern(atoms.get(0), domain, remaining);
-        }
-        List<Type> matched = new ArrayList<>(atoms.size());
-        Type curRem = remaining;
-        boolean hadError = false;
-        for (BabbleParser.AtomicPatternContext atom : atoms) {
-            PatternTyping pt = typeAtomicPattern(atom, domain, curRem);
-            if (pt.matchedType() == Type.ERROR) {
-                hadError = true;
-            } else if (pt.matchedType() != Type.NOTHING) {
-                matched.add(pt.matchedType());
+    PatternTyping typePattern(AstPattern pat, Type domain, Type remaining) {
+        return switch (pat) {
+            case AstPattern.Or orPat -> {
+                List<AstPattern> atoms = orPat.alternatives();
+                List<Type> matched = new ArrayList<>(atoms.size());
+                Type curRem = remaining;
+                boolean hadError = false;
+                for (AstPattern atom : atoms) {
+                    PatternTyping pt = typePattern(atom, domain, curRem);
+                    if (pt.matchedType() == Type.ERROR) {
+                        hadError = true;
+                    } else if (pt.matchedType() != Type.NOTHING) {
+                        matched.add(pt.matchedType());
+                    }
+                    if (pt.subtractedType() != null) {
+                        curRem = pt.subtractedType();
+                    }
+                }
+                if (hadError) {
+                    yield new PatternTyping(Type.ERROR, curRem);
+                }
+                Type unionMatched = matched.isEmpty() ? remaining : Type.union(matched);
+                yield new PatternTyping(unionMatched, curRem);
             }
-            if (pt.subtractedType() != null) {
-                curRem = pt.subtractedType();
-            }
-        }
-        if (hadError) {
-            return new PatternTyping(Type.ERROR, curRem);
-        }
-        Type unionMatched = matched.isEmpty() ? remaining : Type.union(matched);
-        return new PatternTyping(unionMatched, curRem);
-    }
-
-    private PatternTyping typeAtomicPattern(
-            BabbleParser.AtomicPatternContext atom, Type domain, Type remaining) {
-        return switch (atom) {
-            case BabbleParser.ValuePatternContext vp -> typeValuePattern(vp, domain, remaining);
-            case BabbleParser.RelationalPatternContext rp ->
-                    typeRelationalPattern(rp, domain, remaining);
-            case BabbleParser.MembershipPatternContext mp ->
-                    typeMembershipPattern(mp, domain, remaining);
-            case BabbleParser.TypeOrDestructurePatternContext tp ->
-                    typeIsPattern(tp, domain, remaining);
-            case BabbleParser.BindingPatternContext bp -> typeBindingPattern(bp, domain, remaining);
-            default -> new PatternTyping(remaining, remaining);
+            case AstPattern.Value vp -> typeValuePattern(vp, domain, remaining);
+            case AstPattern.Relational rp -> typeRelationalPattern(rp, domain, remaining);
+            case AstPattern.Membership mp -> typeMembershipPattern(mp, domain, remaining);
+            case AstPattern.TypeOrDestructure tp -> typeIsPattern(tp, domain, remaining);
+            case AstPattern.Binding bp -> typeBindingPattern(bp, domain, remaining);
         };
     }
 
     // ---------------------------------------------------------------- value & range patterns
 
-    private PatternTyping typeValuePattern(
-            BabbleParser.ValuePatternContext vp, Type domain, Type remaining) {
-        if (BlockScopes.isWildcardExpr(vp.expr)) {
+    private PatternTyping typeValuePattern(AstPattern.Value vp, Type domain, Type remaining) {
+        if (isWildcardExpr(vp.expr())) {
             return new PatternTyping(remaining, Type.NOTHING);
         }
-        SteppedRange extracted = extractRangePattern(vp.expr);
+        SteppedRange extracted = extractRangePattern(vp.expr());
         if (extracted != null) {
             return typeRangeOrRangeEqPattern(vp, extracted, domain, remaining);
         }
@@ -398,16 +386,18 @@ final class MatchTyper {
                 expectedForValuePattern(remaining != Type.NOTHING ? remaining : domain);
         Type patType =
                 valueExpected != null
-                        ? checker.check(vp.expr, valueExpected)
-                        : checker.synth(vp.expr);
+                        ? checker.check(vp.expr(), valueExpected)
+                        : checker.synth(vp.expr());
         if (patType == Type.ERROR || TypeChecker.isUnresolved(domain) || domain == Type.ERROR) {
             return new PatternTyping(remaining, remaining);
         }
         if (!overlapsValue(domain, patType)) {
-            checker.warn("Impossible pattern: " + domain + " cannot match " + vp.getText(), vp);
+            checker.warn(
+                    "Impossible pattern: " + domain + " cannot match " + AstText.compact(vp.expr()),
+                    vp);
             return new PatternTyping(Type.ERROR, remaining);
         }
-        LoweringTargets.PatternConst constant = resolvePatternConst(vp.expr, patType);
+        LoweringTargets.PatternConst constant = resolvePatternConst(vp.expr(), patType);
         if (constant != null) {
             patternConsts.put(vp, constant);
             if (constant.isNull()) {
@@ -429,6 +419,10 @@ final class MatchTyper {
         return new PatternTyping(matched, remaining);
     }
 
+    private static boolean isWildcardExpr(AstExpr expr) {
+        return expr instanceof AstExpr.Ident id && "_".equals(id.name());
+    }
+
     /**
      * Value patterns test {@code Operators.equal} ({@code .equals()}), not {@code instanceof}.
      * Narrowing the scrutinee to {@code patType} is only sound when {@code .equals()} implies exact
@@ -445,46 +439,39 @@ final class MatchTyper {
                         && inst.typeArguments().isEmpty());
     }
 
-    private record SteppedRange(
-            BabbleParser.RangeExpressionContext range, ParserRuleContext step) {}
+    record SteppedRange(AstExpr.Range range, AstExpr step) {}
 
-    private static SteppedRange extractRangePattern(ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapSingleParen(expr);
-        if (cur instanceof BabbleParser.RangeExpressionContext r) {
+    static SteppedRange extractRangePattern(AstExpr expr) {
+        AstExpr cur = unwrapSingleParen(expr);
+        if (cur instanceof AstExpr.Range r) {
             return new SteppedRange(r, null);
         }
-        if (cur instanceof BabbleParser.CallContext call
-                && call.nonOrExpr() instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() != null
-                && sel.safe == null
-                && "step".equals(ScopeAnalysis.selectorName(sel))
-                && call.callParameters().callParameter().size() == 1
-                && call.callParameters().callParameter(0).spread == null) {
-            ParserRuleContext recv = unwrapSingleParen(sel.nonOrExpr());
-            if (recv instanceof BabbleParser.RangeExpressionContext r) {
-                return new SteppedRange(r, call.callParameters().callParameter(0).expression());
+        if (cur instanceof AstExpr.Call call
+                && call.callee() instanceof AstExpr.Select sel
+                && !sel.safe()
+                && "step".equals(sel.member())
+                && call.args().size() == 1
+                && !call.args().getFirst().spread()) {
+            AstExpr recv = unwrapSingleParen(sel.target());
+            if (recv instanceof AstExpr.Range r) {
+                return new SteppedRange(r, call.args().getFirst().value());
             }
         }
         return null;
     }
 
-    private static ParserRuleContext unwrapSingleParen(ParserRuleContext expr) {
-        expr = ScopeAnalysis.unwrap(expr);
-        while (expr instanceof BabbleParser.BlockExpressionContext b
-                && b.block().expression().size() == 1) {
-            expr = ScopeAnalysis.unwrap(b.block().expression(0));
+    private static AstExpr unwrapSingleParen(AstExpr expr) {
+        while (expr instanceof AstExpr.Block b && b.expressions().size() == 1) {
+            expr = b.expressions().getFirst();
         }
         return expr;
     }
 
     private PatternTyping typeRangeOrRangeEqPattern(
-            BabbleParser.ValuePatternContext vp,
-            SteppedRange extracted,
-            Type domain,
-            Type remaining) {
+            AstPattern.Value vp, SteppedRange extracted, Type domain, Type remaining) {
         Type active = remaining != Type.NOTHING ? remaining : domain;
         if (active == Type.ERROR || active == Type.NOTHING) {
-            checker.synth(vp.expr);
+            checker.synth(vp.expr());
             return new PatternTyping(remaining, remaining);
         }
         Type nonNullRem = Type.withoutNull(active);
@@ -504,48 +491,55 @@ final class MatchTyper {
                             + active
                             + ". Use case in lo..hi or case == (lo..hi)",
                     vp);
-            checker.synth(vp.expr);
+            checker.synth(vp.expr());
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (hasRange) {
             // Pure range scrutinee: bare range pattern is range equality `v == (lo..hi)`.
-            Type patType = checker.synth(vp.expr);
+            Type patType = checker.synth(vp.expr());
             if (!overlapsValue(domain, patType)) {
-                checker.warn("Impossible pattern: " + domain + " cannot match " + vp.getText(), vp);
+                checker.warn(
+                        "Impossible pattern: "
+                                + domain
+                                + " cannot match "
+                                + AstText.compact(vp.expr()),
+                        vp);
             }
             return new PatternTyping(nonNullRem, remaining);
         }
         // Ordered element scrutinee: zero-allocation range-membership pattern!
-        BabbleParser.RangeExpressionContext r = extracted.range();
+        AstExpr.Range r = extracted.range();
         Type expectedBound = expectedForValuePattern(nonNullRem);
         Type loType =
                 expectedBound != null
-                        ? checker.check(r.left, expectedBound)
-                        : checker.synth(r.left);
+                        ? checker.check(r.left(), expectedBound)
+                        : checker.synth(r.left());
         Type hiType =
                 expectedBound != null
-                        ? checker.check(r.right, expectedBound)
-                        : checker.synth(r.right);
+                        ? checker.check(r.right(), expectedBound)
+                        : checker.synth(r.right());
         Type stepType = extracted.step() != null ? checker.synth(extracted.step()) : null;
 
         if (loType == Type.ERROR || hiType == Type.ERROR || stepType == Type.ERROR) {
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (Type.containsNull(loType)) {
-            checker.warn("Range bound cannot be null: " + loType, r.left);
+            checker.warn("Range bound cannot be null: " + loType, r.left());
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (Type.containsNull(hiType)) {
-            checker.warn("Range bound cannot be null: " + hiType, r.right);
+            checker.warn("Range bound cannot be null: " + hiType, r.right());
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (nonNullRem == Type.NOTHING
                 || !OperatorTypes.comparable(nonNullRem, loType, checker.algebra)
                 || !OperatorTypes.comparable(nonNullRem, hiType, checker.algebra)) {
-            checker.warn("Impossible pattern: " + active + " cannot match " + vp.getText(), vp);
+            checker.warn(
+                    "Impossible pattern: " + active + " cannot match " + AstText.compact(vp.expr()),
+                    vp);
             return new PatternTyping(Type.ERROR, remaining);
         }
-        boolean inclusive = r.op.getType() == BabbleLexer.RANGE;
+        boolean inclusive = r.inclusive();
         PrimitiveKind elemKind = PrimitiveKind.NONE;
         boolean stringElem = false;
         Type effectiveElem = nonNullRem;
@@ -556,8 +550,8 @@ final class MatchTyper {
                     HalfFloatTypes.commonRangeNumeric(
                             nonNullRem, HalfFloatTypes.commonRangeNumeric(loType, hiType));
             effectiveElem = promoted;
-            checker.coerce(r.left, loType, promoted);
-            checker.coerce(r.right, hiType, promoted);
+            checker.coerce(r.left(), loType, promoted);
+            checker.coerce(r.right(), hiType, promoted);
             elemKind = PrimitiveKind.of(promoted);
         } else if (Type.unrefined(nonNullRem) == Type.CHAR
                 && Type.unrefined(loType) == Type.CHAR
@@ -572,7 +566,8 @@ final class MatchTyper {
         }
         if (extracted.step() != null) {
             if (!OperatorTypes.isIntegral(stepType)) {
-                checker.warn("Not an integer: " + extracted.step().getText(), extracted.step());
+                checker.warn(
+                        "Not an integer: " + AstText.compact(extracted.step()), extracted.step());
                 return new PatternTyping(Type.ERROR, remaining);
             }
             if (enumTypeId != null && Type.unrefined(stepType) == Type.LONG) {
@@ -586,8 +581,8 @@ final class MatchTyper {
         }
         LoweringMetadata.RangePatternSource rps =
                 new LoweringMetadata.RangePatternSource(
-                        r.left,
-                        r.right,
+                        r.left(),
+                        r.right(),
                         extracted.step(),
                         inclusive,
                         elemKind,
@@ -596,7 +591,12 @@ final class MatchTyper {
         if (enumTypeId != null) {
             List<Integer> enumOrds = resolveEnumRangeOrdinals(rps);
             if (enumOrds != null && enumOrds.isEmpty()) {
-                checker.warn("Impossible pattern: " + active + " cannot match " + vp.getText(), vp);
+                checker.warn(
+                        "Impossible pattern: "
+                                + active
+                                + " cannot match "
+                                + AstText.compact(vp.expr()),
+                        vp);
                 return new PatternTyping(Type.ERROR, remaining);
             }
         }
@@ -612,63 +612,65 @@ final class MatchTyper {
     // ---------------------------------------------------------------- relational patterns
 
     private PatternTyping typeRelationalPattern(
-            BabbleParser.RelationalPatternContext rp, Type domain, Type remaining) {
+            AstPattern.Relational rp, Type domain, Type remaining) {
         Type active = remaining != Type.NOTHING ? remaining : domain;
-        int opType = rp.op.getType();
+        AstType.RelOp op = rp.op();
         Type expectedRhs = expectedForValuePattern(active);
         Type rhsType =
-                expectedRhs != null ? checker.check(rp.rhs, expectedRhs) : checker.synth(rp.rhs);
+                expectedRhs != null
+                        ? checker.check(rp.rhs(), expectedRhs)
+                        : checker.synth(rp.rhs());
         if (rhsType == Type.ERROR || TypeChecker.isUnresolved(domain) || domain == Type.ERROR) {
             return new PatternTyping(remaining, remaining);
         }
-        if (opType == BabbleLexer.EQ || opType == BabbleLexer.NEQ) {
+        String patText = op.symbol() + AstText.compact(rp.rhs());
+        if (op == AstType.RelOp.EQ || op == AstType.RelOp.NEQ) {
             if (!overlapsValue(domain, rhsType)) {
-                checker.warn("Impossible pattern: " + domain + " cannot match " + rp.getText(), rp);
+                checker.warn("Impossible pattern: " + domain + " cannot match " + patText, rp);
                 return new PatternTyping(Type.ERROR, remaining);
             }
             relationalKinds.put(rp, PrimitiveKind.of(active));
             PatternTyping relScalar =
-                    narrowDiscreteRelationalPattern(rp, opType, domain, remaining, active);
+                    narrowDiscreteRelationalPattern(rp, op, domain, remaining, active);
             return relScalar != null ? relScalar : new PatternTyping(active, remaining);
         }
         Type nonNullActive = Type.withoutNull(active);
         if (nonNullActive == Type.NOTHING
                 || Type.containsNull(rhsType)
                 || !OperatorTypes.comparable(nonNullActive, rhsType, checker.algebra)) {
-            checker.warn("Impossible pattern: " + active + " cannot match " + rp.getText(), rp);
+            checker.warn("Impossible pattern: " + active + " cannot match " + patText, rp);
             return new PatternTyping(Type.ERROR, remaining);
         }
         if (nonNullActive instanceof Type.Instance ei && ei.descriptor().isEnum()) {
-            LoweringTargets.PatternConst rhsConst = resolvePatternConst(rp.rhs, rhsType);
+            LoweringTargets.PatternConst rhsConst = resolvePatternConst(rp.rhs(), rhsType);
             if (rhsConst != null
                     && rhsConst.isBabbleEnum()
                     && ei.descriptor().id.equals(rhsConst.babbleEnumTypeId())) {
                 List<Integer> ords =
                         enumRelationalOrdinals(
-                                opType,
+                                op,
                                 rhsConst.babbleEnumOrdinal(),
                                 ei.descriptor().enumConstants.size());
                 if (ords.isEmpty()) {
-                    checker.warn(
-                            "Impossible pattern: " + active + " cannot match " + rp.getText(), rp);
+                    checker.warn("Impossible pattern: " + active + " cannot match " + patText, rp);
                     return new PatternTyping(Type.ERROR, remaining);
                 }
             }
         }
         relationalKinds.put(rp, PrimitiveKind.of(active));
         PatternTyping relScalar =
-                narrowDiscreteRelationalPattern(rp, opType, domain, remaining, nonNullActive);
+                narrowDiscreteRelationalPattern(rp, op, domain, remaining, nonNullActive);
         return relScalar != null ? relScalar : new PatternTyping(nonNullActive, remaining);
     }
 
     // ---------------------------------------------------------------- membership (`in`) patterns
 
     private PatternTyping typeMembershipPattern(
-            BabbleParser.MembershipPatternContext mp, Type domain, Type remaining) {
+            AstPattern.Membership mp, Type domain, Type remaining) {
         Boolean ok =
                 typeMembership(
                         mp,
-                        mp.container,
+                        mp.container(),
                         domain,
                         "Impossible pattern: %s cannot match in %s of %s");
         if (ok == null) {
@@ -687,9 +689,9 @@ final class MatchTyper {
      * Types {@code x in c} and {@code x not in c} as {@code match x case in c}: the same
      * containers, membership target and impossible-test diagnostic ({@code BIP038}).
      */
-    Type typeInExpression(BabbleParser.InExpressionContext ctx) {
-        Type domain = checker.synth(ctx.left);
-        typeMembership(ctx, ctx.right, domain, "Impossible membership: %s is never in %s of %s");
+    Type typeInExpression(AstExpr.In ctx) {
+        Type domain = checker.synth(ctx.left());
+        typeMembership(ctx, ctx.right(), domain, "Impossible membership: %s is never in %s of %s");
         return Type.BOOL;
     }
 
@@ -699,7 +701,7 @@ final class MatchTyper {
      * null} when the container's type is unresolved, {@code false} after reporting an error.
      */
     private Boolean typeMembership(
-            ParserRuleContext site, ParserRuleContext container, Type domain, String impossible) {
+            AstNode site, AstExpr container, Type domain, String impossible) {
         Type containerType = checker.synth(container);
         if (TypeChecker.isUnresolved(containerType)) {
             return null;
@@ -757,7 +759,8 @@ final class MatchTyper {
                 && !(javaEquality
                         ? overlapsByJavaEquality(domain, elemType)
                         : overlapsValue(domain, elemType))) {
-            checker.warn(String.format(impossible, domain, container.getText(), elemType), site);
+            checker.warn(
+                    String.format(impossible, domain, AstText.compact(container), elemType), site);
             return false;
         }
         return true;
@@ -766,23 +769,21 @@ final class MatchTyper {
     // ---------------------------------------------------------------- type & binding patterns
 
     private PatternTyping typeIsPattern(
-            BabbleParser.TypeOrDestructurePatternContext tp, Type domain, Type remaining) {
+            AstPattern.TypeOrDestructure tp, Type domain, Type remaining) {
         ScopeNode scope = checker.scopeOf(tp);
-        if (tp.patternArgs() != null && isRawArrayPatternType(tp.type(), scope)) {
-            return destructurer.typeArrayDestructure(
-                    tp, null, tp.patternArgs(), domain, remaining, null);
+        if (tp.args() != null && isRawArrayPatternType(tp.type(), scope)) {
+            return destructurer.typeArrayDestructure(tp, null, tp.args(), domain, remaining, null);
         }
-        if (tp.patternArgs() != null && isRawTuplePatternType(tp.type(), scope)) {
-            return destructurer.typeTupleDestructure(
-                    tp, null, tp.patternArgs(), domain, remaining, null);
+        if (tp.args() != null && isRawTuplePatternType(tp.type(), scope)) {
+            return destructurer.typeTupleDestructure(tp, null, tp.args(), domain, remaining, null);
         }
         Type target = resolveBindingType(tp.type(), scope, tp);
         if (target == Type.ERROR) {
             return new PatternTyping(Type.ERROR, remaining);
         }
-        if (tp.patternArgs() != null) {
+        if (tp.args() != null) {
             return destructurer.typeDestructurePattern(
-                    tp, target, tp.patternArgs(), domain, remaining, null);
+                    tp, target, tp.args(), domain, remaining, null);
         }
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
@@ -807,31 +808,28 @@ final class MatchTyper {
         return new PatternTyping(matched, subtracted);
     }
 
-    private PatternTyping typeBindingPattern(
-            BabbleParser.BindingPatternContext bp, Type domain, Type remaining) {
+    private PatternTyping typeBindingPattern(AstPattern.Binding bp, Type domain, Type remaining) {
         if (bp.type() == null) {
             Type bindType = remaining != Type.NOTHING ? remaining : domain;
             checker.walk.declarationTypes.put(bp, bindType);
             return new PatternTyping(bindType, Type.NOTHING);
         }
         ScopeNode scope = checker.scopeOf(bp);
-        BabbleParser.TypeContext typeCtx = bp.type();
-        if (bp.patternArgs() != null && isRawArrayPatternType(typeCtx, scope)) {
-            return destructurer.typeArrayDestructure(
-                    bp, null, bp.patternArgs(), domain, remaining, bp);
+        AstType typeCtx = bp.type();
+        if (bp.args() != null && isRawArrayPatternType(typeCtx, scope)) {
+            return destructurer.typeArrayDestructure(bp, null, bp.args(), domain, remaining, bp);
         }
-        if (bp.patternArgs() != null && isRawTuplePatternType(typeCtx, scope)) {
-            return destructurer.typeTupleDestructure(
-                    bp, null, bp.patternArgs(), domain, remaining, bp);
+        if (bp.args() != null && isRawTuplePatternType(typeCtx, scope)) {
+            return destructurer.typeTupleDestructure(bp, null, bp.args(), domain, remaining, bp);
         }
         Type target = resolveBindingType(typeCtx, scope, bp);
         if (target == Type.ERROR) {
             checker.walk.declarationTypes.put(bp, Type.ERROR);
             return new PatternTyping(Type.ERROR, remaining);
         }
-        if (bp.patternArgs() != null) {
+        if (bp.args() != null) {
             return destructurer.typeDestructurePattern(
-                    bp, target, bp.patternArgs(), domain, remaining, bp);
+                    bp, target, bp.args(), domain, remaining, bp);
         }
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
@@ -840,7 +838,7 @@ final class MatchTyper {
                     "Impossible pattern: "
                             + domain
                             + " cannot match def "
-                            + bp.name.getText()
+                            + bp.name()
                             + ": "
                             + target,
                     bp);
@@ -866,7 +864,7 @@ final class MatchTyper {
     }
 
     /** A type pattern narrowing to an element-erased array is unchecked, as {@code is} (BIP032). */
-    private void warnUncheckedArrayPattern(Type source, Type target, ParserRuleContext at) {
+    private void warnUncheckedArrayPattern(Type source, Type target, AstNode at) {
         if (!TypeChecker.isUnresolved(source)
                 && source != Type.ERROR
                 && checker.diag.isUncheckedArrayCheck(source, target)) {
@@ -877,78 +875,45 @@ final class MatchTyper {
     // ---------------------------------------------------------------- record & sequence
     // destructuring (BIP038-I3)
 
-    private static boolean isRawArrayPatternType(
-            BabbleParser.TypeContext typeCtx, ScopeNode scope) {
+    private static boolean isRawArrayPatternType(AstType typeCtx, ScopeNode scope) {
         return isRawCorePatternType(typeCtx, scope, "array");
     }
 
-    private static boolean isRawTuplePatternType(
-            BabbleParser.TypeContext typeCtx, ScopeNode scope) {
+    private static boolean isRawTuplePatternType(AstType typeCtx, ScopeNode scope) {
         return isRawCorePatternType(typeCtx, scope, "tuple");
     }
 
-    private static boolean isRawCorePatternType(
-            BabbleParser.TypeContext typeCtx, ScopeNode scope, String keyword) {
-        if (typeCtx == null
-                || typeCtx.capPrefix() != null
-                || typeCtx.unionType().intersectionType().size() != 1) {
+    private static boolean isRawCorePatternType(AstType typeCtx, ScopeNode scope, String keyword) {
+        if (!(typeCtx instanceof AstType.Simple simple)
+                || simple.typeArgs() != null
+                || simple.nullMod() != AstType.NullMod.NONE) {
             return false;
         }
-        List<BabbleParser.NullableTypeContext> parts =
-                typeCtx.unionType().intersectionType(0).nullableType();
-        if (parts.size() != 1) {
-            return false;
-        }
-        if (!(parts.get(0) instanceof BabbleParser.NonParenTypeContext nonParen)
-                || !(nonParen.nonParenNullableType()
-                        instanceof BabbleParser.NonParenSimpleContext nonParenSimple)) {
-            return false;
-        }
-        BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
-        if (simple.OF() != null || simple.nullMod != null) {
-            return false;
-        }
-        List<String> path = ScopeAnalysis.simpleTypePath(simple);
+        List<String> path = simple.path();
         return path.size() == 1
-                && keyword.equals(path.get(0))
+                && keyword.equals(path.getFirst())
                 && TypeChecker.resolveName(null, keyword, scope) == null;
     }
 
-    private static boolean hasAnyCapPrefix(BabbleParser.TypeContext typeCtx) {
-        if (typeCtx == null) {
-            return false;
-        }
-        if (typeCtx.capPrefix() != null || !typeCtx.unionType().capPrefix().isEmpty()) {
-            return true;
-        }
-        for (BabbleParser.IntersectionTypeContext inter : typeCtx.unionType().intersectionType()) {
-            if (!inter.capPrefix().isEmpty()) {
-                return true;
-            }
-        }
-        return false;
+    private static boolean hasAnyCapPrefix(AstType typeCtx) {
+        return switch (typeCtx) {
+            case null -> false;
+            case AstType.Qualified ignored -> true;
+            case AstType.Union u -> u.members().stream().anyMatch(MatchTyper::hasAnyCapPrefix);
+            case AstType.Intersection inter ->
+                    inter.members().stream().anyMatch(MatchTyper::hasAnyCapPrefix);
+            default -> false;
+        };
     }
 
-    private Type resolveBindingType(
-            BabbleParser.TypeContext typeCtx, ScopeNode scope, ParserRuleContext owner) {
+    private Type resolveBindingType(AstType typeCtx, ScopeNode scope, AstNode owner) {
         if (hasAnyCapPrefix(typeCtx)) {
             checker.warn("Cannot test capability with 'is'", typeCtx);
             return Type.ERROR;
         }
-        BabbleParser.SimpleTypeContext singleSimple = null;
-        if (typeCtx.unionType().intersectionType().size() == 1) {
-            List<BabbleParser.NullableTypeContext> parts =
-                    typeCtx.unionType().intersectionType(0).nullableType();
-            if (parts.size() == 1
-                    && parts.get(0) instanceof BabbleParser.NonParenTypeContext nonParen
-                    && nonParen.nonParenNullableType()
-                            instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
-                BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
-                singleSimple = simple;
-                if (!checkSingleSimpleType(simple, scope)) {
-                    return Type.ERROR;
-                }
-            }
+        AstType.Simple singleSimple = typeCtx instanceof AstType.Simple s ? s : null;
+        if (singleSimple != null && !checkSingleSimpleType(singleSimple, scope)) {
+            return Type.ERROR;
         }
         Type target = checker.annotator.annotation(typeCtx, scope, true);
         if (!validateIsTargetType(target, typeCtx)) {
@@ -958,13 +923,13 @@ final class MatchTyper {
         return target;
     }
 
-    private boolean checkSingleSimpleType(BabbleParser.SimpleTypeContext simple, ScopeNode scope) {
-        String name = ScopeAnalysis.simpleTypeNameText(simple);
+    private boolean checkSingleSimpleType(AstType.Simple simple, ScopeNode scope) {
+        String name = simple.name();
         if ("void".equals(name)) {
             checker.warn("Type error: cannot test 'is void'", simple);
             return false;
         }
-        if (simple.OF() != null
+        if (simple.typeArgs() != null
                 && !"array".equals(name)
                 && !"slice".equals(name)
                 && !"flagset".equals(name)
@@ -977,7 +942,7 @@ final class MatchTyper {
         return true;
     }
 
-    private boolean validateIsTargetType(Type target, ParserRuleContext at) {
+    private boolean validateIsTargetType(Type target, AstNode at) {
         if (target == Type.ERROR) {
             return false;
         }
@@ -1003,14 +968,13 @@ final class MatchTyper {
         return true;
     }
 
-    private void recordBuiltinIfSimple(
-            ParserRuleContext owner, BabbleParser.SimpleTypeContext simple) {
+    private void recordBuiltinIfSimple(AstNode owner, AstType.Simple simple) {
         if (simple != null
                 && ScopeAnalysis.isCoreTypeKeyword(simple)
-                && simple.scalarBounds() == null
-                && (simple.nullMod == null || simple.nullMod.getType() != BabbleLexer.QUESTION)
-                && simple.OF() == null) {
-            patternBuiltins.put(owner, ScopeAnalysis.simpleTypeNameText(simple));
+                && simple.bounds() == null
+                && simple.nullMod() != AstType.NullMod.NULLABLE
+                && simple.typeArgs() == null) {
+            patternBuiltins.put(owner, simple.name());
         }
     }
 
@@ -1039,101 +1003,62 @@ final class MatchTyper {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private LoweringTargets.PatternConst resolvePatternConst(ParserRuleContext expr, Type patType) {
-        ParserRuleContext cur = unwrapSingleParen(expr);
+    private LoweringTargets.PatternConst resolvePatternConst(AstExpr expr, Type patType) {
+        AstExpr cur = unwrapSingleParen(expr);
         Object resolved = checker.walk.resolvedLiterals.get(cur);
         if (resolved != null) {
             return new LoweringTargets.PatternConst(
                     resolved, null, null, PrimitiveKind.of(patType));
         }
-        if (cur instanceof BabbleParser.NullContext) {
+        if (cur instanceof AstExpr.NullLit) {
             return new LoweringTargets.PatternConst(null, null, null, PrimitiveKind.NONE);
         }
-        if (cur instanceof BabbleParser.BooleanContext b) {
+        if (cur instanceof AstExpr.BoolLit b) {
+            return new LoweringTargets.PatternConst(b.value(), null, null, PrimitiveKind.BOOL);
+        }
+        if (cur instanceof AstExpr.IntLit lit) {
+            return lit.valid()
+                    ? new LoweringTargets.PatternConst(lit.parsed(), null, null, PrimitiveKind.INT)
+                    : null;
+        }
+        if (cur instanceof AstExpr.LongLit lit) {
+            return lit.valid()
+                    ? new LoweringTargets.PatternConst(lit.parsed(), null, null, PrimitiveKind.LONG)
+                    : null;
+        }
+        if (cur instanceof AstExpr.Float16Lit lit) {
             return new LoweringTargets.PatternConst(
-                    Boolean.valueOf(b.getText()), null, null, PrimitiveKind.BOOL);
+                    org.babblelang.runtime.jvm.Float16.fromBits(lit.bits()),
+                    null,
+                    null,
+                    PrimitiveKind.FLOAT16);
         }
-        if (cur instanceof BabbleParser.IntegerContext lit) {
-            try {
-                return new LoweringTargets.PatternConst(
-                        org.babblelang.parser.NumericLiterals.parseInt(lit.getText(), false),
-                        null,
-                        null,
-                        PrimitiveKind.INT);
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        if (cur instanceof BabbleParser.LongLiteralContext lit) {
-            try {
-                return new LoweringTargets.PatternConst(
-                        org.babblelang.parser.NumericLiterals.parseLong(lit.getText(), false),
-                        null,
-                        null,
-                        PrimitiveKind.LONG);
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        if (cur instanceof BabbleParser.Float16LiteralContext lit) {
-            try {
-                return new LoweringTargets.PatternConst(
-                        org.babblelang.parser.NumericLiterals.parseFloat16(lit.getText(), false),
-                        null,
-                        null,
-                        PrimitiveKind.FLOAT16);
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        if (cur instanceof BabbleParser.Bfloat16LiteralContext lit) {
-            try {
-                return new LoweringTargets.PatternConst(
-                        org.babblelang.parser.NumericLiterals.parseBFloat16(lit.getText(), false),
-                        null,
-                        null,
-                        PrimitiveKind.BFLOAT16);
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        if (cur instanceof BabbleParser.FloatLiteralContext lit) {
-            try {
-                return new LoweringTargets.PatternConst(
-                        org.babblelang.parser.NumericLiterals.parseFloat(lit.getText(), false),
-                        null,
-                        null,
-                        PrimitiveKind.FLOAT);
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        if (cur instanceof BabbleParser.DoubleContext lit) {
-            try {
-                return new LoweringTargets.PatternConst(
-                        org.babblelang.parser.NumericLiterals.parseDouble(lit.getText(), false),
-                        null,
-                        null,
-                        PrimitiveKind.DOUBLE);
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        if (cur instanceof BabbleParser.CharLiteralContext lit) {
+        if (cur instanceof AstExpr.BFloat16Lit lit) {
             return new LoweringTargets.PatternConst(
-                    StringLiterals.decodeChar(lit.getText()), null, null, PrimitiveKind.CHAR);
+                    org.babblelang.runtime.jvm.BFloat16.fromBits(lit.bits()),
+                    null,
+                    null,
+                    PrimitiveKind.BFLOAT16);
         }
-        if (cur instanceof BabbleParser.StringContext lit) {
-            return new LoweringTargets.PatternConst(
-                    StringLiterals.decode(lit), null, null, PrimitiveKind.NONE);
+        if (cur instanceof AstExpr.FloatLit lit) {
+            return new LoweringTargets.PatternConst(lit.parsed(), null, null, PrimitiveKind.FLOAT);
         }
-        if (cur instanceof BabbleParser.NegateContext neg) {
+        if (cur instanceof AstExpr.DoubleLit lit) {
+            return new LoweringTargets.PatternConst(lit.parsed(), null, null, PrimitiveKind.DOUBLE);
+        }
+        if (cur instanceof AstExpr.CharLit lit) {
+            return new LoweringTargets.PatternConst(lit.value(), null, null, PrimitiveKind.CHAR);
+        }
+        if (cur instanceof AstExpr.StringLit lit) {
+            return new LoweringTargets.PatternConst(lit.value(), null, null, PrimitiveKind.NONE);
+        }
+        if (cur instanceof AstExpr.Negate neg) {
             Object negResolved = checker.walk.resolvedLiterals.get(neg);
             if (negResolved != null) {
                 return new LoweringTargets.PatternConst(
                         negResolved, null, null, PrimitiveKind.of(patType));
             }
-            LoweringTargets.PatternConst inner = resolvePatternConst(neg.operand, patType);
+            LoweringTargets.PatternConst inner = resolvePatternConst(neg.operand(), patType);
             if (inner != null && inner.value() instanceof Number n) {
                 Object negated =
                         switch (n) {
@@ -1151,8 +1076,8 @@ final class MatchTyper {
             }
             return null;
         }
-        if (cur instanceof BabbleParser.BitNotContext bn) {
-            LoweringTargets.PatternConst inner = resolvePatternConst(bn.operand, patType);
+        if (cur instanceof AstExpr.BitNot bn) {
+            LoweringTargets.PatternConst inner = resolvePatternConst(bn.operand(), patType);
             if (inner != null && inner.value() instanceof Number n) {
                 Object inverted =
                         switch (n) {
@@ -1170,12 +1095,10 @@ final class MatchTyper {
             }
             return null;
         }
-        if (cur instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() != null
-                && sel.safe == null) {
-            Type recvType = checker.walk.types.get(sel.nonOrExpr());
+        if (cur instanceof AstExpr.Select sel && !sel.safe()) {
+            Type recvType = checker.walk.types.get(sel.target());
             if (recvType instanceof Type.JavaClassValue jcv && jcv.type().isEnum()) {
-                String constName = ScopeAnalysis.selectorName(sel);
+                String constName = sel.member();
                 try {
                     Enum<?> enumVal = Enum.valueOf((Class<Enum>) jcv.type(), constName);
                     return new LoweringTargets.PatternConst(
@@ -1185,7 +1108,7 @@ final class MatchTyper {
                 }
             }
             if (recvType instanceof Type.ClassValue cv && cv.descriptor().isEnum()) {
-                String constName = ScopeAnalysis.selectorName(sel);
+                String constName = sel.member();
                 TypeDescriptor.EnumConstant ec = cv.descriptor().enumConstantByName(constName);
                 if (ec != null) {
                     return LoweringTargets.PatternConst.babbleEnum(
@@ -1193,13 +1116,10 @@ final class MatchTyper {
                 }
             }
         }
-        if (cur instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() == null
-                && sel.ident() != null) {
+        if (cur instanceof AstExpr.Ident sel) {
             ScopeNode scope = checker.occurrenceScopeOf(sel);
             if (scope != null
-                    && TypeChecker.resolveName(sel, sel.ident().getText(), scope)
-                            instanceof BabbleParser.DefExpressionContext def) {
+                    && TypeChecker.resolveName(sel, sel.name(), scope) instanceof AstExpr.Def def) {
                 EnumScopes.EnumConstBinding ecb = checker.pass.enumConstantDefs.get(def);
                 if (ecb != null) {
                     TypeDescriptor ed = ecb.owner().descriptor;
@@ -1261,22 +1181,18 @@ final class MatchTyper {
         return List.of();
     }
 
-    private MatchExhaustiveness.Pat toExhaustivenessPat(BabbleParser.PatternContext pat) {
-        List<BabbleParser.AtomicPatternContext> atoms = pat.atomicPattern();
-        if (atoms.size() == 1) {
-            return toExhaustivenessAtom(atoms.get(0));
-        }
-        List<MatchExhaustiveness.Pat> alts = new ArrayList<>(atoms.size());
-        for (BabbleParser.AtomicPatternContext a : atoms) {
-            alts.add(toExhaustivenessAtom(a));
-        }
-        return new MatchExhaustiveness.Pat.Or(List.copyOf(alts));
-    }
-
-    private MatchExhaustiveness.Pat toExhaustivenessAtom(BabbleParser.AtomicPatternContext atom) {
-        return switch (atom) {
-            case BabbleParser.ValuePatternContext vp -> {
-                if (BlockScopes.isWildcardExpr(vp.expr)) {
+    private MatchExhaustiveness.Pat toExhaustivenessPat(AstPattern pat) {
+        return switch (pat) {
+            case AstPattern.Or orPat -> {
+                List<AstPattern> atoms = orPat.alternatives();
+                List<MatchExhaustiveness.Pat> alts = new ArrayList<>(atoms.size());
+                for (AstPattern a : atoms) {
+                    alts.add(toExhaustivenessPat(a));
+                }
+                yield new MatchExhaustiveness.Pat.Or(List.copyOf(alts));
+            }
+            case AstPattern.Value vp -> {
+                if (isWildcardExpr(vp.expr())) {
                     yield MatchExhaustiveness.Pat.Wildcard.INSTANCE;
                 }
                 LoweringMetadata.RangePatternSource rps = rangePatterns.get(vp);
@@ -1294,7 +1210,7 @@ final class MatchTyper {
                     }
                     if (c.isBabbleEnum()) {
                         TypeDescriptor ed =
-                                resolveBabbleEnumDescriptor(vp.expr, c.babbleEnumTypeId());
+                                resolveBabbleEnumDescriptor(vp.expr(), c.babbleEnumTypeId());
                         if (ed != null) {
                             yield new MatchExhaustiveness.Pat.BabbleEnumConst(
                                     ed, c.enumConstantName(), c.babbleEnumOrdinal());
@@ -1309,22 +1225,21 @@ final class MatchTyper {
                 }
                 yield MatchExhaustiveness.Pat.Opaque.INSTANCE;
             }
-            case BabbleParser.RelationalPatternContext rp -> toExhaustivenessRelational(rp);
-            case BabbleParser.MembershipPatternContext mp -> toExhaustivenessMembership(mp);
-            case BabbleParser.TypeOrDestructurePatternContext tp ->
-                    toExhaustivenessTypedOrDestructure(tp, tp.patternArgs());
-            case BabbleParser.BindingPatternContext bp -> {
+            case AstPattern.Relational rp -> toExhaustivenessRelational(rp);
+            case AstPattern.Membership mp -> toExhaustivenessMembership(mp);
+            case AstPattern.TypeOrDestructure tp ->
+                    toExhaustivenessTypedOrDestructure(tp, tp.args());
+            case AstPattern.Binding bp -> {
                 if (bp.type() == null) {
                     yield MatchExhaustiveness.Pat.Wildcard.INSTANCE;
                 }
-                yield toExhaustivenessTypedOrDestructure(bp, bp.patternArgs());
+                yield toExhaustivenessTypedOrDestructure(bp, bp.args());
             }
-            default -> MatchExhaustiveness.Pat.Opaque.INSTANCE;
         };
     }
 
     private MatchExhaustiveness.Pat toExhaustivenessTypedOrDestructure(
-            ParserRuleContext owner, BabbleParser.PatternArgsContext args) {
+            AstNode owner, AstPattern.PatternArgs args) {
         RecordDestructureInfo rec = recordDestructures.get(owner);
         if (rec != null && args != null) {
             int arity =
@@ -1333,7 +1248,7 @@ final class MatchTyper {
                             : rec.babbleNode().parameters.size();
             MatchExhaustiveness.Pat[] canonical = new MatchExhaustiveness.Pat[arity];
             java.util.Arrays.fill(canonical, MatchExhaustiveness.Pat.Wildcard.INSTANCE);
-            List<BabbleParser.PatternArgContext> argList = args.patternArg();
+            List<AstPattern.PatternArg> argList = args.args();
             if (argList.size() == rec.fieldNames().size()) {
                 for (int i = 0; i < argList.size(); i++) {
                     String fn = rec.fieldNames().get(i);
@@ -1363,8 +1278,8 @@ final class MatchTyper {
         }
         SequenceDestructureInfo seq = sequenceDestructures.get(owner);
         if (seq != null && args != null) {
-            List<MatchExhaustiveness.Pat> elems = new ArrayList<>(args.patternArg().size());
-            for (BabbleParser.PatternArgContext arg : args.patternArg()) {
+            List<MatchExhaustiveness.Pat> elems = new ArrayList<>(args.args().size());
+            for (AstPattern.PatternArg arg : args.args()) {
                 elems.add(toExhaustivenessPat(arg.pattern()));
             }
             if (seq.isTuple()
@@ -1444,21 +1359,20 @@ final class MatchTyper {
         return MatchExhaustiveness.Pat.Opaque.INSTANCE;
     }
 
-    private MatchExhaustiveness.Pat toExhaustivenessRelational(
-            BabbleParser.RelationalPatternContext rp) {
-        Type rhsType = checker.walk.types.get(rp.rhs);
+    private MatchExhaustiveness.Pat toExhaustivenessRelational(AstPattern.Relational rp) {
+        Type rhsType = checker.walk.types.get(rp.rhs());
         if (rhsType == null) {
             return MatchExhaustiveness.Pat.Opaque.INSTANCE;
         }
-        LoweringTargets.PatternConst rhsConst = resolvePatternConst(rp.rhs, rhsType);
+        LoweringTargets.PatternConst rhsConst = resolvePatternConst(rp.rhs(), rhsType);
         if (rhsConst != null && rhsConst.isBabbleEnum()) {
-            TypeDescriptor ed = resolveBabbleEnumDescriptor(rp.rhs, rhsConst.babbleEnumTypeId());
+            TypeDescriptor ed = resolveBabbleEnumDescriptor(rp.rhs(), rhsConst.babbleEnumTypeId());
             if (ed == null || ed.enumConstants.isEmpty()) {
                 return MatchExhaustiveness.Pat.Opaque.INSTANCE;
             }
             List<Integer> ords =
                     enumRelationalOrdinals(
-                            rp.op.getType(), rhsConst.babbleEnumOrdinal(), ed.enumConstants.size());
+                            rp.op(), rhsConst.babbleEnumOrdinal(), ed.enumConstants.size());
             return ords.isEmpty()
                     ? MatchExhaustiveness.Pat.Opaque.INSTANCE
                     : enumOrdinalsToPat(ed, ords);
@@ -1467,10 +1381,9 @@ final class MatchTyper {
         return discrete != null ? discrete : MatchExhaustiveness.Pat.Opaque.INSTANCE;
     }
 
-    private MatchExhaustiveness.Pat discreteRelationalPat(
-            BabbleParser.RelationalPatternContext rp) {
+    private MatchExhaustiveness.Pat discreteRelationalPat(AstPattern.Relational rp) {
         PrimitiveKind sk = relationalKinds.get(rp);
-        Type rhsType = checker.walk.types.get(rp.rhs);
+        Type rhsType = checker.walk.types.get(rp.rhs());
         PrimitiveKind kind =
                 org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(sk)
                         ? sk
@@ -1479,11 +1392,11 @@ final class MatchTyper {
             return null;
         }
         org.babblelang.analysis.model.IntBounds rhsB =
-                StaticScalarBounds.evalBounds(checker, rp.rhs, kind);
+                StaticScalarBounds.evalBounds(checker, rp.rhs(), kind);
         if (!rhsB.isConstant()) {
             return null;
         }
-        org.babblelang.analysis.model.IntBounds.CmpOp cmpOp = relationalCmpOp(rp.op.getType());
+        org.babblelang.analysis.model.IntBounds.CmpOp cmpOp = relationalCmpOp(rp.op());
         org.babblelang.analysis.model.IntBounds matched =
                 org.babblelang.analysis.model.IntBounds.refineLeft(
                         cmpOp,
@@ -1500,9 +1413,8 @@ final class MatchTyper {
         return new MatchExhaustiveness.Pat.DiscreteBounds(kind, matched);
     }
 
-    private MatchExhaustiveness.Pat toExhaustivenessMembership(
-            BabbleParser.MembershipPatternContext mp) {
-        Type ct = checker.walk.types.get(mp.container);
+    private MatchExhaustiveness.Pat toExhaustivenessMembership(AstPattern.Membership mp) {
+        Type ct = checker.walk.types.get(mp.container());
         Type rangeElem = ct != null ? Type.rangeElement(ct) : null;
         if (rangeElem == null) {
             return MatchExhaustiveness.Pat.Opaque.INSTANCE;
@@ -1511,7 +1423,7 @@ final class MatchTyper {
         if (!org.babblelang.analysis.model.IntBounds.isDiscreteIntegral(kind)) {
             return MatchExhaustiveness.Pat.Opaque.INSTANCE;
         }
-        long[] exact = StaticScalarBounds.exactUnsteppedRange(checker, mp.container, kind);
+        long[] exact = StaticScalarBounds.exactUnsteppedRange(checker, mp.container(), kind);
         if (exact != null) {
             return new MatchExhaustiveness.Pat.ConstRange(
                     exact[0], exact[1], true, 1L, kind == PrimitiveKind.CHAR, false, 0, 0);
@@ -1519,16 +1431,14 @@ final class MatchTyper {
         return MatchExhaustiveness.Pat.Opaque.INSTANCE;
     }
 
-    private static org.babblelang.analysis.model.IntBounds.CmpOp relationalCmpOp(int opType) {
-        return switch (opType) {
-            case BabbleLexer.LT -> org.babblelang.analysis.model.IntBounds.CmpOp.LT;
-            case BabbleLexer.LTE -> org.babblelang.analysis.model.IntBounds.CmpOp.LTE;
-            case BabbleLexer.GT -> org.babblelang.analysis.model.IntBounds.CmpOp.GT;
-            case BabbleLexer.GTE -> org.babblelang.analysis.model.IntBounds.CmpOp.GTE;
-            case BabbleLexer.EQ -> org.babblelang.analysis.model.IntBounds.CmpOp.EQ;
-            case BabbleLexer.NEQ -> org.babblelang.analysis.model.IntBounds.CmpOp.NEQ;
-            // The grammar's relational patterns use exactly the six operators above.
-            default -> throw new IllegalStateException("Not a relational pattern operator");
+    private static org.babblelang.analysis.model.IntBounds.CmpOp relationalCmpOp(AstType.RelOp op) {
+        return switch (op) {
+            case LT -> org.babblelang.analysis.model.IntBounds.CmpOp.LT;
+            case LTE -> org.babblelang.analysis.model.IntBounds.CmpOp.LTE;
+            case GT -> org.babblelang.analysis.model.IntBounds.CmpOp.GT;
+            case GTE -> org.babblelang.analysis.model.IntBounds.CmpOp.GTE;
+            case EQ -> org.babblelang.analysis.model.IntBounds.CmpOp.EQ;
+            case NEQ -> org.babblelang.analysis.model.IntBounds.CmpOp.NEQ;
         };
     }
 
@@ -1599,7 +1509,7 @@ final class MatchTyper {
     }
 
     private PatternTyping narrowDiscreteRangePattern(
-            ParserRuleContext patSite,
+            AstPattern.Value patSite,
             Type domain,
             Type remaining,
             Type nonNullRem,
@@ -1626,7 +1536,7 @@ final class MatchTyper {
                 org.babblelang.analysis.model.IntBounds.forDiscreteRange(
                         loB, hiB, rps.inclusive(), stepB, kind);
         if (rangeB == null) {
-            checker.warn("Empty discrete range: " + patSite.getText(), patSite);
+            checker.warn("Empty discrete range: " + AstText.compact(patSite.expr()), patSite);
             return new PatternTyping(Type.ERROR, remaining);
         }
         org.babblelang.analysis.model.IntBounds domB = Type.effectiveIntBounds(domain);
@@ -1664,12 +1574,8 @@ final class MatchTyper {
     }
 
     private PatternTyping narrowDiscreteRelationalPattern(
-            BabbleParser.RelationalPatternContext rp,
-            int opType,
-            Type domain,
-            Type remaining,
-            Type active) {
-        org.babblelang.analysis.model.IntBounds.CmpOp cmpOp = relationalCmpOp(opType);
+            AstPattern.Relational rp, AstType.RelOp op, Type domain, Type remaining, Type active) {
+        org.babblelang.analysis.model.IntBounds.CmpOp cmpOp = relationalCmpOp(op);
         Type nonNullActive = Type.withoutNull(active);
         Type base = Type.unrefined(nonNullActive);
         PrimitiveKind kind = PrimitiveKind.of(base);
@@ -1678,11 +1584,11 @@ final class MatchTyper {
             return null;
         }
         org.babblelang.analysis.model.IntBounds rhsB =
-                StaticScalarBounds.evalBounds(checker, rp.rhs, kind);
+                StaticScalarBounds.evalBounds(checker, rp.rhs(), kind);
         org.babblelang.analysis.model.IntBounds domB = Type.effectiveIntBounds(domain);
         if (domB != null
                 && PrimitiveKind.of(domain) == kind
-                && !(opType == BabbleLexer.NEQ && Type.containsNull(domain))) {
+                && !(op == AstType.RelOp.NEQ && Type.containsNull(domain))) {
             org.babblelang.analysis.model.IntBounds domMatch =
                     org.babblelang.analysis.model.IntBounds.refineLeft(
                             cmpOp, domB, rhsB, true, kind);
@@ -1698,7 +1604,7 @@ final class MatchTyper {
         org.babblelang.analysis.model.IntBounds trueB =
                 org.babblelang.analysis.model.IntBounds.refineLeft(cmpOp, actB, rhsB, true, kind);
         Type matched = trueB != null ? Type.bounded(simpleBase, trueB) : nonNullActive;
-        if (opType == BabbleLexer.NEQ && Type.containsNull(active)) {
+        if (op == AstType.RelOp.NEQ && Type.containsNull(active)) {
             matched = Type.nullable(matched);
         }
         Type subtracted = remaining;
@@ -1715,8 +1621,8 @@ final class MatchTyper {
     }
 
     private PatternTyping narrowDiscreteMembershipPattern(
-            BabbleParser.MembershipPatternContext mp, Type remaining, Type domain) {
-        Type ct = checker.walk.types.get(mp.container);
+            AstPattern.Membership mp, Type remaining, Type domain) {
+        Type ct = checker.walk.types.get(mp.container());
         Type rangeElem = ct != null ? Type.rangeElement(ct) : null;
         if (rangeElem == null) {
             return null;
@@ -1739,7 +1645,7 @@ final class MatchTyper {
                 org.babblelang.analysis.model.IntBounds.meet(actB, elemB);
         Type matched = met != null ? Type.bounded(simpleBase, met) : nonNullActive;
         Type subtracted = remaining;
-        long[] exact = StaticScalarBounds.exactUnsteppedRange(checker, mp.container, kind);
+        long[] exact = StaticScalarBounds.exactUnsteppedRange(checker, mp.container(), kind);
         if (exact != null && !Type.containsNull(remaining)) {
             org.babblelang.analysis.model.IntBounds remB = Type.effectiveIntBounds(remaining);
             if (remB != null) {
@@ -1751,7 +1657,7 @@ final class MatchTyper {
         return new PatternTyping(matched, subtracted);
     }
 
-    private TypeDescriptor resolveBabbleEnumDescriptor(ParserRuleContext expr, String typeId) {
+    private TypeDescriptor resolveBabbleEnumDescriptor(AstExpr expr, String typeId) {
         Type t = checker.walk.types.get(expr);
         if (t instanceof Type.Instance inst && inst.descriptor().id.equals(typeId)) {
             return inst.descriptor();
@@ -1764,18 +1670,17 @@ final class MatchTyper {
         return null;
     }
 
-    private static List<Integer> enumRelationalOrdinals(int opType, int k, int count) {
+    private static List<Integer> enumRelationalOrdinals(AstType.RelOp op, int k, int count) {
         List<Integer> out = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             boolean ok =
-                    switch (opType) {
-                        case BabbleLexer.LT -> i < k;
-                        case BabbleLexer.LTE -> i <= k;
-                        case BabbleLexer.GT -> i > k;
-                        case BabbleLexer.GTE -> i >= k;
-                        case BabbleLexer.EQ -> i == k;
-                        case BabbleLexer.NEQ -> i != k;
-                        default -> false;
+                    switch (op) {
+                        case LT -> i < k;
+                        case LTE -> i <= k;
+                        case GT -> i > k;
+                        case GTE -> i >= k;
+                        case EQ -> i == k;
+                        case NEQ -> i != k;
                     };
             if (ok) {
                 out.add(i);

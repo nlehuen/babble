@@ -5,6 +5,7 @@ import javax.script.ScriptException;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.diagnostics.DiagnosticCode;
+import org.babblelang.parser.ParseException;
 import org.babblelang.runtime.jvm.BabbleException;
 
 /** A source text the lexer or the parser rejected, carrying a structured {@link Diagnostic}. */
@@ -37,6 +38,11 @@ final class ParseFailure extends RuntimeException {
         this.lexical = lexical;
         this.atEnd = atEnd;
         this.diagnostic = diagnostic;
+    }
+
+    static ParseFailure from(ParseException e) {
+        return new ParseFailure(
+                e.getMessage(), e.line(), e.column(), e.lexical(), e.atEnd(), e.diagnostic());
     }
 
     boolean atEnd() {

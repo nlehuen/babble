@@ -6,9 +6,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.ast.AstNode;
 
 /**
  * Persistent lexical occurrence-typing environment ({@code BIP010} §4.4, {@code BIP077-D2}, {@code
@@ -25,12 +25,12 @@ final class TypeEnv {
      * {@code def} field chain {@code root.f1.f2...} ({@code BIP077-D2}). Uses identity equality on
      * {@code root} and value equality on {@code fields}.
      */
-    record PathKey(ParserRuleContext root, List<String> fields) {
-        static PathKey ofDecl(ParserRuleContext root) {
+    record PathKey(AstNode root, List<String> fields) {
+        static PathKey ofDecl(AstNode root) {
             return new PathKey(root, List.of());
         }
 
-        static PathKey ofFields(ParserRuleContext root, List<String> fields) {
+        static PathKey ofFields(AstNode root, List<String> fields) {
             return new PathKey(root, fields.isEmpty() ? List.of() : List.copyOf(fields));
         }
 
@@ -90,7 +90,7 @@ final class TypeEnv {
                     concat(whenFalseDims, other.whenFalseDims));
         }
 
-        Refinement without(Set<ParserRuleContext> excluded) {
+        Refinement without(Set<AstNode> excluded) {
             if (excluded == null
                     || excluded.isEmpty()
                     || (whenTrue.isEmpty() && whenFalse.isEmpty())) {
@@ -117,8 +117,7 @@ final class TypeEnv {
             return Collections.unmodifiableList(out);
         }
 
-        private static Map<PathKey, Type> strip(
-                Map<PathKey, Type> map, Set<ParserRuleContext> excluded) {
+        private static Map<PathKey, Type> strip(Map<PathKey, Type> map, Set<AstNode> excluded) {
             if (map.isEmpty()) {
                 return map;
             }
@@ -171,7 +170,7 @@ final class TypeEnv {
         return dimConstraints;
     }
 
-    Type lookup(ParserRuleContext declaration) {
+    Type lookup(AstNode declaration) {
         return narrowings.isEmpty() ? null : narrowings.get(PathKey.ofDecl(declaration));
     }
 
@@ -205,7 +204,7 @@ final class TypeEnv {
         return new TypeEnv(nextTypes, nextDims);
     }
 
-    TypeEnv evict(ParserRuleContext declaration) {
+    TypeEnv evict(AstNode declaration) {
         if (declaration == null || narrowings.isEmpty()) {
             return this;
         }
@@ -228,7 +227,7 @@ final class TypeEnv {
                 : new TypeEnv(Collections.unmodifiableMap(next), dimConstraints);
     }
 
-    TypeEnv evictAll(Set<ParserRuleContext> declarations) {
+    TypeEnv evictAll(Set<AstNode> declarations) {
         if (narrowings.isEmpty() || declarations == null || declarations.isEmpty()) {
             return this;
         }
