@@ -834,7 +834,7 @@ final class TensorO2Optimizer {
                             interveningVarIds.add(idDef.var().id());
                             continue;
                         }
-                        if (xImmutable && canScanPastStatement(sj, xVarId)) {
+                        if (xImmutable && canScanPastStatement(sj)) {
                             collectAssignedAndDeclaredVars(sj, interveningVarIds);
                             crossedEffectful = true;
                             continue;
@@ -867,10 +867,7 @@ final class TensorO2Optimizer {
         return out != null ? out : stmts;
     }
 
-    private static boolean canScanPastStatement(HirExpr stmt, int xVarId) {
-        if (stmt == null) {
-            return true;
-        }
+    private static boolean canScanPastStatement(HirExpr stmt) {
         if (stmt instanceof HirExpr.Return
                 || stmt instanceof HirExpr.Throw
                 || stmt instanceof HirExpr.Break
@@ -880,15 +877,9 @@ final class TensorO2Optimizer {
                 || stmt instanceof HirExpr.Literally) {
             return false;
         }
-        if (stmt instanceof HirExpr.VarAssign a && a.var() != null && a.var().id() == xVarId) {
-            return false;
-        }
-        if (stmt instanceof HirExpr.Def d && d.var() != null && d.var().id() == xVarId) {
-            return false;
-        }
         boolean[] ok = {true};
         stmt.forEachChild(c -> {
-            if (ok[0] && !canScanPastStatement(c, xVarId)) {
+            if (ok[0] && !canScanPastStatement(c)) {
                 ok[0] = false;
             }
         });
@@ -896,14 +887,11 @@ final class TensorO2Optimizer {
     }
 
     private static void collectAssignedAndDeclaredVars(HirExpr expr, Set<Integer> out) {
-        if (expr == null) {
-            return;
-        }
-        if (expr instanceof HirExpr.Def d && d.var() != null) {
+        if (expr instanceof HirExpr.Def d) {
             out.add(d.var().id());
-        } else if (expr instanceof HirExpr.VarAssign a && a.var() != null) {
+        } else if (expr instanceof HirExpr.VarAssign a) {
             out.add(a.var().id());
-        } else if (expr instanceof HirExpr.For f && f.loopVar() != null) {
+        } else if (expr instanceof HirExpr.For f) {
             out.add(f.loopVar().id());
         }
         expr.forEachChild(c -> collectAssignedAndDeclaredVars(c, out));
@@ -920,28 +908,15 @@ final class TensorO2Optimizer {
         org.babblelang.ir.egraph.TensorInfo xInfo = varInfos.get(xVarId);
         org.babblelang.ir.egraph.TensorInfo wInfo =
                 HirTensorInfoInference.inferTensorInfo(cand.op.receiver(), varInfos, module);
-        if (xInfo == null
-                || wInfo == null
-                || xInfo.dtype() == null
-                || !xInfo.dtype().equals(wInfo.dtype())) {
+        if (xInfo == null || wInfo == null || !Objects.equals(xInfo.dtype(), wInfo.dtype())) {
             return false;
-        }
-        List<Integer> wDims = wInfo.dims();
-        List<Integer> xDims = xInfo.dims();
-        if (wDims == null
-                || xDims == null
-                || wDims.size() != 2
-                || (xDims.size() != 1 && xDims.size() != 2)) {
-            return false;
-        }
-        int wk = wDims.get(1);
-        int xk = xDims.get(0);
-        if (wk > 0 && xk > 0) {
-            return wk == xk;
         }
         List<org.babblelang.analysis.model.TensorShape.DimExpr> wSym = wInfo.effectiveSymDims();
         List<org.babblelang.analysis.model.TensorShape.DimExpr> xSym = xInfo.effectiveSymDims();
-        if (wSym == null || xSym == null || wSym.size() != 2 || xSym.isEmpty()) {
+        if (wSym == null
+                || xSym == null
+                || wSym.size() != 2
+                || (xSym.size() != 1 && xSym.size() != 2)) {
             return false;
         }
         var wkSym = wSym.get(1);

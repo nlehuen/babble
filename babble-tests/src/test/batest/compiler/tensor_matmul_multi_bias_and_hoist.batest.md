@@ -276,3 +276,229 @@ fn noHoistMutX (w0:obj, w1:obj, x0:obj) -> float {pure unique}
   (def b (tensor-op OP_MATMUL var(w1) var(x)))
   (+:float (tensor-op OP_GET var(a) 0:int) (tensor-op OP_GET var(b) 1:int))
 ```
+
+## Dynamic shape, bias, mutated weight, and early return block sibling hoisting at -O2
+
+```babble
+def noHoistDyn = fn (w0: tensor of (float, dyn, dyn), w1: tensor of (float, dyn, dyn), x: tensor of (float, dyn), buf: mut array of float): float -> (
+    def a = w0.matmul(x)
+    buf.set(0, a.get(0))
+    def b = w1.matmul(x)
+    buf.get(0) + b.get(1)
+)
+def w = (tensor of (float, 2, 3)).full(1f)
+print(int(noHoistDyn(w, w * 2f, tensor.of(1f, 2f, 3f), array of float (1))))
+```
+
+```stdout
+18
+```
+
+```hir
+;; hir -O0 fn=noHoistDyn
+fn noHoistDyn (w0:obj, w1:obj, x:obj, buf:obj) -> float {unique}
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (array-op SET var(buf) 0:int (tensor-op OP_GET var(a) 0:int))
+  (def b (tensor-op OP_MATMUL var(w1) var(x)))
+  (+:float (array-op GET var(buf) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+```hir
+;; hir -O1 fn=noHoistDyn
+fn noHoistDyn (w0:obj, w1:obj, x:obj, buf:obj) -> float {unique}
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (array-op SET var(buf) 0:int (tensor-op OP_GET var(a) 0:int))
+  (def b (tensor-op OP_MATMUL var(w1) var(x)))
+  (+:float (array-op GET var(buf) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+```hir
+;; hir -O2 fn=noHoistDyn
+fn noHoistDyn (w0:obj, w1:obj, x:obj, buf:obj) -> float {unique}
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (array-op SET var(buf) 0:int (tensor-op OP_GET var(a) 0:int))
+  (def b (tensor-op OP_MATMUL var(w1) var(x)))
+  (+:float (array-op GET var(buf) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+## Biased sibling matmul does not hoist over effectful statement at -O2
+
+```babble
+def noHoistBias = fn (w0, w1, b1, x, buf: mut array of float) -> (
+    def a = w0.matmul(x)
+    buf.set(0, a.get(0))
+    def b = w1.matmul(x) + b1
+    buf.get(0) + b.get(1)
+)
+def w = (tensor of (float, 2, 3)).full(1f)
+print(int(noHoistBias(w, w * 2f, tensor.of(1f, 2f), tensor.of(1f, 2f, 3f), array of float (1))))
+```
+
+```stdout
+20
+```
+
+```hir
+;; hir -O0 fn=noHoistBias
+fn noHoistBias (w0:obj, w1:obj, b1:obj, x:obj, buf:obj) -> float {unique}
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (array-op SET var(buf) 0:int (tensor-op OP_GET var(a) 0:int))
+  (def b (tensor-op OP_BINARY:ADD (tensor-op OP_MATMUL var(w1) var(x)) var(b1)))
+  (+:float (array-op GET var(buf) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+```hir
+;; hir -O1 fn=noHoistBias
+fn noHoistBias (w0:obj, w1:obj, b1:obj, x:obj, buf:obj) -> float {unique}
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (array-op SET var(buf) 0:int (tensor-op OP_GET var(a) 0:int))
+  (def b (tensor-op OP_BINARY:ADD :reuse (tensor-op OP_MATMUL var(w1) var(x)) var(b1)))
+  (+:float (array-op GET var(buf) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+```hir
+;; hir -O2 fn=noHoistBias
+fn noHoistBias (w0:obj, w1:obj, b1:obj, x:obj, buf:obj) -> float {unique}
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (array-op SET var(buf) 0:int (tensor-op OP_GET var(a) 0:int))
+  (def b (tensor-op OP_MATMUL_BIAS var(w1) var(x) var(b1)))
+  (+:float (array-op GET var(buf) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+## Intervening weight mutation blocks sibling hoisting at -O2
+
+```babble
+def noHoistMutW = fn (w0, w1, x, flag: bool) -> (
+    var w = w0
+    def a = w0.matmul(x)
+    if flag then (w = w1)
+    def b = w.matmul(x)
+    a.get(0) + b.get(1)
+)
+def w = (tensor of (float, 2, 3)).full(1f)
+print(int(noHoistMutW(w, w * 2f, tensor.of(1f, 2f, 3f), true)))
+```
+
+```stdout
+18
+```
+
+```hir
+;; hir -O0 fn=noHoistMutW
+fn noHoistMutW (w0:obj, w1:obj, x:obj, flag:bool) -> float {pure unique}
+  (def w var(w0))
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (if var(flag) (block (set w var(w1))))
+  (def b (tensor-op OP_MATMUL var(w) var(x)))
+  (+:float (tensor-op OP_GET var(a) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+```hir
+;; hir -O1 fn=noHoistMutW
+fn noHoistMutW (w0:obj, w1:obj, x:obj, flag:bool) -> float {pure unique}
+  (def w var(w0))
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (if var(flag) (set w var(w1)))
+  (def b (tensor-op OP_MATMUL var(w) var(x)))
+  (+:float (tensor-op OP_GET var(a) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+```hir
+;; hir -O2 fn=noHoistMutW
+fn noHoistMutW (w0:obj, w1:obj, x:obj, flag:bool) -> float {pure unique}
+  (def w var(w0))
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (if var(flag) (set w var(w1)))
+  (def b (tensor-op OP_MATMUL var(w) var(x)))
+  (+:float (tensor-op OP_GET var(a) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+## Early return blocks sibling hoisting at -O2
+
+```babble
+def noHoistRet = fn (w0, w1, x, flag: bool) -> (
+    def a = w0.matmul(x)
+    if flag then (return a.get(0))
+    def b = w1.matmul(x)
+    a.get(0) + b.get(1)
+)
+def w = (tensor of (float, 2, 3)).full(1f)
+print(int(noHoistRet(w, w * 2f, tensor.of(1f, 2f, 3f), false)))
+```
+
+```stdout
+18
+```
+
+```hir
+;; hir -O0 fn=noHoistRet
+fn noHoistRet (w0:obj, w1:obj, x:obj, flag:bool) -> float {pure unique}
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (if var(flag) (block (return (tensor-op OP_GET var(a) 0:int))))
+  (def b (tensor-op OP_MATMUL var(w1) var(x)))
+  (+:float (tensor-op OP_GET var(a) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+```hir
+;; hir -O1 fn=noHoistRet
+fn noHoistRet (w0:obj, w1:obj, x:obj, flag:bool) -> float {pure unique}
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (if var(flag) (return (tensor-op OP_GET var(a) 0:int)))
+  (def b (tensor-op OP_MATMUL var(w1) var(x)))
+  (+:float (tensor-op OP_GET var(a) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+```hir
+;; hir -O2 fn=noHoistRet
+fn noHoistRet (w0:obj, w1:obj, x:obj, flag:bool) -> float {pure unique}
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (if var(flag) (return (tensor-op OP_GET var(a) 0:int)))
+  (def b (tensor-op OP_MATMUL var(w1) var(x)))
+  (+:float (tensor-op OP_GET var(a) 0:int) (tensor-op OP_GET var(b) 1:int))
+```
+
+## Symbolic dim sibling matmul hoists over effectful statement at -O2
+
+```babble
+def hoistSym = fn of (D: dim) (w0: tensor of (float, 2, D), w1: tensor of (float, 2, D), x: tensor of (float, D, 2), buf: mut array of float): float -> (
+    def a = w0.matmul(x)
+    buf.set(0, a.get(0, 0))
+    def b = w1.matmul(x)
+    buf.get(0) + b.get(1, 1)
+)
+def w = (tensor of (float, 2, 3)).full(1f)
+print(int(hoistSym(w, w * 2f, w.transpose(0, 1), array of float (1))))
+```
+
+```stdout
+9
+```
+
+```hir
+;; hir -O0 fn=hoistSym
+fn hoistSym (w0:obj, w1:obj, x:obj, buf:obj) -> float {unique}
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (array-op SET var(buf) 0:int (tensor-op OP_GET var(a) 0:int 0:int))
+  (def b (tensor-op OP_MATMUL var(w1) var(x)))
+  (+:float (array-op GET var(buf) 0:int) (tensor-op OP_GET var(b) 1:int 1:int))
+```
+
+```hir
+;; hir -O1 fn=hoistSym
+fn hoistSym (w0:obj, w1:obj, x:obj, buf:obj) -> float {unique}
+  (def a (tensor-op OP_MATMUL var(w0) var(x)))
+  (array-op SET var(buf) 0:int (tensor-op OP_GET var(a) 0:int 0:int))
+  (def b (tensor-op OP_MATMUL var(w1) var(x)))
+  (+:float (array-op GET var(buf) 0:int) (tensor-op OP_GET var(b) 1:int 1:int))
+```
+
+```hir
+;; hir -O2 fn=hoistSym
+fn hoistSym (w0:obj, w1:obj, x:obj, buf:obj) -> float {unique}
+  (block
+    (def $mmMulti#15 (tensor-op OP_MATMUL_MULTI var(x) var(w0) var(w1)))
+    (def a (tensor-op OP_MATMUL_MULTI_GET var($mmMulti#15) 0:int))
+    (array-op SET var(buf) 0:int (tensor-op OP_GET var(a) 0:int 0:int))
+    (def b (tensor-op OP_MATMUL_MULTI_GET var($mmMulti#15) 1:int)))
+  (+:float (array-op GET var(buf) 0:int) (tensor-op OP_GET var(b) 1:int 1:int))
+```
