@@ -161,8 +161,7 @@ public final class CoverageScopes {
         if (qualifiedClass.startsWith("babble.std.")) {
             return Scope.STDLIB;
         }
-        if (qualifiedClass.startsWith("org.babblelang.parser.")
-                || qualifiedClass.startsWith("org.babblelang.format.")
+        if (qualifiedClass.startsWith("org.babblelang.format.")
                 || qualifiedClass.startsWith("org.babblelang.diagnostics.")
                 || qualifiedClass.startsWith("org.babblelang.batest.")
                 || qualifiedClass.startsWith("org.babblelang.crib.")
@@ -197,7 +196,9 @@ public final class CoverageScopes {
                 || qualifiedClass.startsWith("org.babblelang.ir.")) {
             return Scope.COMPILER;
         }
-        if (qualifiedClass.startsWith("org.babblelang.analysis.")
+        if (qualifiedClass.startsWith("org.babblelang.parser.")
+                || qualifiedClass.startsWith("org.babblelang.ast.")
+                || qualifiedClass.startsWith("org.babblelang.analysis.")
                 || qualifiedClass.startsWith("org.babblelang.effects.")
                 || qualifiedClass.startsWith("org.babblelang.engine.")) {
             return Scope.FRONT_END;

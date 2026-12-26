@@ -145,13 +145,6 @@ public sealed interface AstExpr extends AstNode
         public String symbol() {
             return symbol;
         }
-
-        public boolean isComparison() {
-            return switch (this) {
-                case LT, LTE, EQ, NEQ, GTE, GT -> true;
-                default -> false;
-            };
-        }
     }
 
     enum AssignOp {
@@ -221,19 +214,7 @@ public sealed interface AstExpr extends AstNode
             List<WordToken> algebraicMods,
             CallingClause callingClause,
             SourceSpan span)
-            implements AstNode {
-        public boolean hasAxiom() {
-            return axiomToken != null;
-        }
-
-        public boolean isNothrow() {
-            return nothrowToken != null;
-        }
-
-        public boolean isThreadsafe() {
-            return threadsafeToken != null;
-        }
-    }
+            implements AstNode {}
 
     record Param(
             boolean isVar,

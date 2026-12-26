@@ -19,7 +19,7 @@ import org.babblelang.ast.AstNode;
 
 /**
  * Binding registration, capture resolution, and operator-dispatch emitter for {@link TypingPass} /
- * {@link TypedTreeEmitter} ({@code BIP053-I1}, {@code BIP015-P4}).
+ * {@link TypedTreeEmitter} ({@code BIP053-I1}, {@code BIP015-I4}).
  */
 final class TypedBindingEmitter {
     private final TypedTreeEmitter b;

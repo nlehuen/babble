@@ -116,7 +116,6 @@
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.format.*</exclude>
                                         <exclude>org.babblelang.syntax.*</exclude>
                                     </excludes>

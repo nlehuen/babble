@@ -187,7 +187,6 @@
                                     </includes>
                                     <excludes>
                                         <exclude>org.babblelang.generated.*</exclude>
-                                        <exclude>org.babblelang.parser.*</exclude>
                                         <exclude>org.babblelang.devserver.*</exclude>
                                     </excludes>
                                 </configuration>

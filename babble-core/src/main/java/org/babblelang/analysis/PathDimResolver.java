@@ -24,7 +24,7 @@ import org.babblelang.parser.NumericLiterals;
 /**
  * Resolves, canonicalizes, injects constraints for, and variance-widens path-dependent dimension
  * expressions ({@link DimExpr.Path}) rooted at immutable {@code def} bindings, parameters, {@code
- * this}, and module {@code def}s ({@code BIP079-D1}, {@code BIP079-D4}, {@code BIP015-P4}).
+ * this}, and module {@code def}s ({@code BIP079-D1}, {@code BIP079-D4}, {@code BIP015-I4}).
  */
 final class PathDimResolver {
     private static final int MAX_ALIAS_DEPTH = 8;

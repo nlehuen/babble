@@ -18,7 +18,7 @@ import org.babblelang.ast.AstType;
 /**
  * Checks {@code where} dimension constraints on dependent {@code record}, {@code class}, and {@code
  * interface} declarations, interface conformance, and constructor sites ({@code BIP079-D2}, {@code
- * BIP079-D6}, {@code BIP015-P4}).
+ * BIP079-D6}, {@code BIP015-I4}).
  */
 final class DependentRecordChecker {
     private DependentRecordChecker() {}

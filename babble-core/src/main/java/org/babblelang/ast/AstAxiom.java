@@ -10,11 +10,7 @@ import org.babblelang.common.SourceSpan;
 public final class AstAxiom {
     private AstAxiom() {}
 
-    public record Target(List<String> segments, SourceSpan span) implements AstNode {
-        public String dotted() {
-            return String.join(".", segments);
-        }
-    }
+    public record Target(List<String> segments, SourceSpan span) implements AstNode {}
 
     public record AxiomEffectPrefix(
             List<AstExpr.WordToken> words, AstExpr.CallingClause callingClause, SourceSpan span)

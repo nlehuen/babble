@@ -11,7 +11,7 @@ import org.babblelang.ast.AstType;
 /**
  * Type annotation, contextual {@code flagset of E} instantiation, capability checking, and
  * type-inferred {@code flagset(...)} call checking ({@code BIP082-D1}, {@code BIP082-D2}, {@code
- * BIP015-P4}).
+ * BIP015-I4}).
  */
 final class FlagSetTypeAnnotations {
     private FlagSetTypeAnnotations() {}

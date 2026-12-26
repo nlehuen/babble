@@ -148,7 +148,7 @@ error[E0214]: java.lang.NoSuchClassHere is not callable
 ```babble
 # skip wasm: not portable: Java package import: org
 def org = import("org")
-def fac = org.antlr.v4.runtime.CharStreams.fromString("x")
+def fac = org.xml.sax.InputSource("x")
 def Demo = org.babblelang.tests.JavaClassDemo
 def demo = Demo()
 assert(not same(fac, null))

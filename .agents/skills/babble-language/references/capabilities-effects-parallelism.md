@@ -43,7 +43,7 @@ def index: shared map of (string, int) = buildIndex()  # deeply immutable, freel
 
 ## 2. Function Effects, Algebraic Laws & `calling` (`BIP017`, `BIP052`)
 
-**Exact grammar order for `fn`/`init` modifiers (`Babble.g4`—out-of-order modifiers fail parse):**
+**Exact grammar order for `fn`/`init` modifiers (`docs/GRAMMAR.md`—out-of-order modifiers fail parse):**
 
 ```text
 fn [of TypeParams] [axiom] [const|mut] [borrowed|shared] [pure|volatile|io] [nothrow] [threadsafe]

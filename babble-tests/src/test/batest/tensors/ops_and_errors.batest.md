@@ -892,3 +892,14 @@ def f = fn (x: tensor of (float, 2, 2)) -> (
 )
 assert(f((tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f)) == 22.0f)
 ```
+
+## Compound tensor assignment through indexed array `.at(i)`
+
+```babble
+def a = (array of shared tensor of (float, 2)).of(
+    tensor.of(1.0f, 2.0f),
+    tensor.of(3.0f, 4.0f)
+)
+a.at(0) += tensor.of(10.0f, 20.0f)
+assert(a.get(0).get(0) == 11.0f and a.get(0).get(1) == 22.0f)
+```

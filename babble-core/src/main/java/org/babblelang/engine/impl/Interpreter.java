@@ -186,7 +186,8 @@ public class Interpreter {
                         setLast(e);
                         yield InterpreterDestructure.execute(this, e);
                     }
-                    case AstExpr.Init ignored -> null;
+                    case AstExpr.Init _, AstExpr.Super _ ->
+                            throw new IllegalStateException("unexpected direct eval: " + expr);
                     case AstExpr.Axiom e -> {
                         setLast(e);
                         yield null;
@@ -195,13 +196,19 @@ public class Interpreter {
                         setLast(e);
                         yield null;
                     }
-                    case AstExpr.Return e -> evalReturn(e);
-                    case AstExpr.Break e -> evalBreak(e);
+                    case AstExpr.Return e -> throw evalReturn(e);
+                    case AstExpr.Break e -> throw evalBreak(e);
                     case AstExpr.Continue e -> {
                         setLast(e);
                         throw ContinueException.INSTANCE;
                     }
-                    case AstExpr.Throw e -> evalThrow(e);
+                    case AstExpr.Throw e -> {
+                        setLast(e);
+                        Object thrown = eval(e.value());
+                        setLast(e);
+                        throw org.babblelang.runtime.jvm.Throwables.sneakyThrow(
+                                org.babblelang.runtime.jvm.Throwables.toThrowable(thrown));
+                    }
                     case AstExpr.Assign e -> evalAssign(e);
                     case AstExpr.BoolOpExpr e -> evalBoolOp(e);
                     case AstExpr.If e -> evalIf(e);
@@ -230,8 +237,6 @@ public class Interpreter {
                         setLast(e);
                         yield namespace().lookup("this");
                     }
-                    case AstExpr.Super ignored ->
-                            throw new IllegalStateException("super must be called directly");
                     case AstExpr.Ident e -> evalIdent(e);
                     case AstExpr.Select e -> evalSelect(e);
                     case AstExpr.NonNull e -> evalNonNull(e);
@@ -401,7 +406,7 @@ public class Interpreter {
     }
 
     Object[] types(List<AstType> typeList) {
-        if (typeList == null || typeList.isEmpty()) {
+        if (typeList.isEmpty()) {
             return new Object[0];
         }
         java.util.List<Object> result = new java.util.ArrayList<>(typeList.size());
@@ -535,26 +540,18 @@ public class Interpreter {
         private ContinueException() {}
     }
 
-    private Object evalReturn(AstExpr.Return ctx) {
+    private ReturnException evalReturn(AstExpr.Return ctx) {
         setLast(ctx);
         Object value = ctx.value() != null ? eval(ctx.value()) : null;
         setLast(ctx);
         value = widen(ctx, value);
-        throw new ReturnException(value);
+        return new ReturnException(value);
     }
 
-    private Object evalBreak(AstExpr.Break ctx) {
+    private BreakException evalBreak(AstExpr.Break ctx) {
         setLast(ctx);
         Object value = ctx.value() != null ? widen(ctx.value(), eval(ctx.value())) : null;
-        throw new BreakException(value);
-    }
-
-    private Object evalThrow(AstExpr.Throw ctx) {
-        setLast(ctx);
-        Object value = eval(ctx.value());
-        setLast(ctx);
-        throw org.babblelang.runtime.jvm.Throwables.sneakyThrow(
-                org.babblelang.runtime.jvm.Throwables.toThrowable(value));
+        return new BreakException(value);
     }
 
     private Object evalParallel(AstExpr.Parallel ctx) {
@@ -1122,10 +1119,6 @@ public class Interpreter {
     private Object evalBitNot(AstExpr.BitNot ctx) {
         Object value = eval(ctx.operand());
         setLast(ctx);
-        org.babblelang.analysis.model.TensorCallPlan tPlan = scopes.lowering().tensorPlan(ctx);
-        if (tPlan != null) {
-            return InterpreterTensorOps.executeUnary(tPlan, value);
-        }
         if (BabbleObjects.isInstance(value)) {
             return operatorCall(
                     value, Operators.BIT_NOT, AstText.compact(ctx.operand()), null, null, ctx);
@@ -1438,9 +1431,6 @@ public class Interpreter {
 
     private Object evalLongLit(AstExpr.LongLit ctx) {
         setLast(ctx);
-        if (!ctx.valid()) {
-            return org.babblelang.parser.NumericLiterals.parseLong(ctx.rawText(), false);
-        }
         return ctx.parsed();
     }
 
@@ -1449,9 +1439,6 @@ public class Interpreter {
         Object resolved = scopes.lowering().resolvedLiteral(ctx);
         if (resolved != null) {
             return resolved;
-        }
-        if (!ctx.valid()) {
-            return org.babblelang.parser.NumericLiterals.parseInt(ctx.rawText(), false);
         }
         return ctx.parsed();
     }
@@ -1518,8 +1505,7 @@ public class Interpreter {
                         || (arrOpTarget != null
                                 && arrOpTarget.kind()
                                         == LoweringTargets.ArrayOpKind.COPY_OF_STRICT))
-                && ctx.callee() instanceof AstExpr.Select selector
-                && !selector.safe()) {
+                && ctx.callee() instanceof AstExpr.Select selector) {
             Object receiver = eval(selector.target());
             setLast(selector);
             Object[] args = arguments(ctx);
@@ -1587,7 +1573,6 @@ public class Interpreter {
             return Types.check(Values.fromJava(result), scopes.lowering().checkedType(ctx));
         }
         if (javaCall != null
-                && !javaCall.isStatic()
                 && javaCall.unwrapReceiver()
                 && javaCall.method().getDeclaringClass().isInterface()) {
             // An instance Java method is always called on a receiver: recv.m(...).

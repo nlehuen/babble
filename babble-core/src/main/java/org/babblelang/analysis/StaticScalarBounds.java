@@ -16,7 +16,7 @@ import org.babblelang.parser.NumericLiterals;
 
 /**
  * Compile-time scalar bound derivation for Layer 2 bounded scalar types ({@code BIP047-D4}, {@code
- * BIP047-D5}, {@code BIP047-D10}, {@code BIP047-D15}, {@code BIP015-P4}): evaluates expression
+ * BIP047-D5}, {@code BIP047-D10}, {@code BIP047-D15}, {@code BIP015-I4}): evaluates expression
  * {@link IntBounds} when checking against a {@link Type.BoundedScalar}-containing target, derives
  * refined {@code range of T(...)} types for discrete range literals and {@code .step(k)}, and
  * extracts flow-sensitive scalar refinements for {@link Narrowing}.

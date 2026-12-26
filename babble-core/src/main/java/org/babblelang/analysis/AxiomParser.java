@@ -27,7 +27,7 @@ import org.babblelang.effects.Effect;
 /**
  * Parser and canonical-order checker turning {@link AstExpr.Axiom} AST nodes into {@link AxiomData}
  * records ({@code BIP019} §3, split from {@link AxiomData} by BIP036 and BIP054, migrated to
- * pure-Java AST by {@code BIP015-P4}).
+ * pure-Java AST by {@code BIP015-I4}).
  */
 final class AxiomParser {
     private AxiomParser() {}
