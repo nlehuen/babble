@@ -29,32 +29,32 @@ public final class AnalysisSession {
     /** The file scope of the last input that defined names: the next input's is nested in it. */
     ScopeNode scope;
 
-    final Map<ParserRuleContext, TypeNode> typeNodes = new HashMap<>();
-    final Map<ParserRuleContext, ScopeNode> definitionScopes = new HashMap<>();
-    final Map<ParserRuleContext, ScopeNode> scopeNodes = new HashMap<>();
-    final Map<ParserRuleContext, ScopeNode> occurrenceScopes = new HashMap<>();
+    final Map<ParserRuleContext, TypeNode> typeNodes = new IdentityHashMap<>();
+    final Map<ParserRuleContext, ScopeNode> definitionScopes = new IdentityHashMap<>();
+    final Map<ParserRuleContext, ScopeNode> scopeNodes = new IdentityHashMap<>();
+    final Map<ParserRuleContext, ScopeNode> occurrenceScopes = new IdentityHashMap<>();
 
     /** The interfaces of the files earlier inputs imported statically, by import call. */
     final Map<org.babblelang.parser.BabbleParser.CallContext, ModuleInterface> modules =
-            new LinkedHashMap<>();
+            new IdentityHashMap<>();
 
     /** The implicit {@code std/atoms} module interface if any earlier input referenced it. */
     ModuleInterface preludeAtoms;
 
     /** Frozen inferred declaration types from earlier inputs (§6, Q5). */
-    final Map<ParserRuleContext, Type> declarationTypes = new HashMap<>();
+    final Map<ParserRuleContext, Type> declarationTypes = new IdentityHashMap<>();
 
     /** Frozen inferred declaration capabilities from earlier inputs (BIP053-I3). */
-    final Map<ParserRuleContext, Capability> declarationCapabilities = new HashMap<>();
+    final Map<ParserRuleContext, Capability> declarationCapabilities = new IdentityHashMap<>();
 
     /** Frozen inferred member and static types from earlier inputs (§6, Q5). */
-    final Map<ParserRuleContext, Type> memberTypes = new HashMap<>();
+    final Map<ParserRuleContext, Type> memberTypes = new IdentityHashMap<>();
 
     /** Committed BIP019 {@code axiom X: ...} tables from earlier inputs. */
     AxiomData.AxiomTable axioms = AxiomData.AxiomTable.EMPTY;
 
     /** Converged caller-visible summaries of functions and constructors from earlier inputs. */
-    final Map<ParserRuleContext, CallableSummary> callableSummaries = new HashMap<>();
+    final Map<ParserRuleContext, CallableSummary> callableSummaries = new IdentityHashMap<>();
 
     /**
      * Detached type-node and HOF effect summaries from earlier inputs and their imports
@@ -70,7 +70,7 @@ public final class AnalysisSession {
             new HashMap<>();
     final Map<Type.Function, TypedModuleSummary.CallableEffectTemplate> callableTemplates =
             new IdentityHashMap<>();
-    final Map<ParserRuleContext, Object> staticSingletons = new HashMap<>();
+    final Map<ParserRuleContext, Object> staticSingletons = new IdentityHashMap<>();
     private final List<ClassLoader> classLoaders = new ArrayList<>();
     private final Map<String, String> interfaceJvmNames = new LinkedHashMap<>();
     private final Map<String, String> classJvmNames = new LinkedHashMap<>();

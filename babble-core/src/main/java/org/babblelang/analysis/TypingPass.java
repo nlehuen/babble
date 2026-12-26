@@ -4,8 +4,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,8 +22,8 @@ import org.babblelang.parser.BabbleParser;
  * convergence and verification walks.
  */
 final class TypingPass {
-    final Map<ParserRuleContext, Type> types = new HashMap<>();
-    final Map<ParserRuleContext, Type> declarationTypes = new HashMap<>();
+    final Map<ParserRuleContext, Type> types = new IdentityHashMap<>();
+    final Map<ParserRuleContext, Type> declarationTypes = new IdentityHashMap<>();
     final Map<ParserRuleContext, org.babblelang.analysis.model.Capability> declaredCapabilities =
             new IdentityHashMap<>();
     final Map<ParserRuleContext, Integer> widened = new IdentityHashMap<>();
@@ -54,7 +52,7 @@ final class TypingPass {
     final Map<BabbleParser.AsExpressionContext, LoweringTargets.JavaSamTarget> asSamTargets =
             new IdentityHashMap<>();
 
-    final Set<ParserRuleContext> inProgress = new HashSet<>();
+    final Set<ParserRuleContext> inProgress = Collections.newSetFromMap(new IdentityHashMap<>());
     final Set<BabbleParser.FunctionLiteralContext> functions = new LinkedHashSet<>();
     final Deque<TypeChecker.LoopContext> loopStack = new ArrayDeque<>();
     final Map<BabbleParser.FunctionLiteralContext, Type> contextualReturnTypes =

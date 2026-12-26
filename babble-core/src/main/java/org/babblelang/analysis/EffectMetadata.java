@@ -1,6 +1,6 @@
 package org.babblelang.analysis;
 
-import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.EffectSet;
@@ -9,12 +9,13 @@ import org.babblelang.parser.BabbleParser;
 
 /** Effect summary sub-view of {@link ScopeAnalysis} (BIP027-D3). */
 public final class EffectMetadata {
-    private final Map<ParserRuleContext, EffectSet> callableEffects = new HashMap<>();
-    private final Map<ParserRuleContext, Type> callableTypes = new HashMap<>();
-    private final Map<BabbleParser.CallContext, EffectSet> callEffects = new HashMap<>();
-    private final Map<BabbleParser.ForExpressionContext, EffectSet> forEffects = new HashMap<>();
+    private final Map<ParserRuleContext, EffectSet> callableEffects = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, Type> callableTypes = new IdentityHashMap<>();
+    private final Map<BabbleParser.CallContext, EffectSet> callEffects = new IdentityHashMap<>();
+    private final Map<BabbleParser.ForExpressionContext, EffectSet> forEffects =
+            new IdentityHashMap<>();
     private final Map<BabbleParser.TryExpressionContext, Boolean> tryFinallyNothrow =
-            new java.util.IdentityHashMap<>();
+            new IdentityHashMap<>();
 
     EffectMetadata() {}
 

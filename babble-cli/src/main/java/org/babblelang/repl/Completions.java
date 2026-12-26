@@ -13,7 +13,7 @@ import java.util.SortedSet;
 import java.util.TreeSet;
 import org.babblelang.common.ClassShape;
 import org.babblelang.engine.BabbleSession;
-import org.babblelang.parser.BabbleLexer;
+import org.babblelang.parser.TokenKind;
 import org.babblelang.runtime.jvm.BabbleClass;
 import org.babblelang.runtime.jvm.BabbleObjects;
 import org.babblelang.runtime.jvm.BabbleType;
@@ -248,16 +248,6 @@ public final class Completions {
 
     /** The lexer's words: {@code def}, {@code fn}, {@code if}... */
     private static SortedSet<String> keywords() {
-        SortedSet<String> keywords = new TreeSet<>();
-        for (int type = 0; type <= BabbleLexer.VOCABULARY.getMaxTokenType(); type++) {
-            String literal = BabbleLexer.VOCABULARY.getLiteralName(type);
-            if (literal != null && literal.length() > 2) {
-                String word = literal.substring(1, literal.length() - 1);
-                if (word.chars().allMatch(Character::isLetter)) {
-                    keywords.add(word);
-                }
-            }
-        }
-        return keywords;
+        return TokenKind.allKeywords();
     }
 }
