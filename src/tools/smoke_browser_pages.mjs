@@ -528,6 +528,7 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
         const navRect = document.getElementById('navPanel').getBoundingClientRect();
         const midRect = document.querySelector('.middle-col').getBoundingClientRect();
         const rightRect = document.querySelector('.right-col').getBoundingClientRect();
+        const gh = document.getElementById('githubLink');
         return {
           status: document.getElementById('status').textContent,
           output: document.getElementById('output').textContent,
@@ -538,8 +539,18 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
           navW: navRect.width,
           midW: midRect.width,
           rightW: rightRect.width,
+          githubHref: gh?.getAttribute('href'),
+          githubRel: gh?.getAttribute('rel'),
+          githubTarget: gh?.getAttribute('target'),
         };
       `);
+      if (
+        initState.githubHref !== 'https://github.com/nlehuen/babble' ||
+        initState.githubTarget !== '_blank' ||
+        !String(initState.githubRel || '').includes('noopener')
+      ) {
+        throw new Error('Unexpected GitHub header link attributes: ' + JSON.stringify(initState));
+      }
       if (!initState.status.startsWith('Ready (')) {
         throw new Error('Unexpected initial status: ' + initState.status);
       }
@@ -624,6 +635,42 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
         throw new Error('Column splitter double-click did not reset 1:2:3 proportions');
       }
 
+      // Verify maximize / restore on editor and console panes
+      const paneMaxCheck = await cdp.evalJs(`
+        const gridW = document.getElementById('workspaceGrid').getBoundingClientRect().width;
+        document.getElementById('maximizeEditorBtn').click();
+        const editorMaxW = document.getElementById('middleCol').getBoundingClientRect().width;
+        const navHiddenInEditorMax = document.getElementById('navPanel').getBoundingClientRect().width === 0;
+        const rightHiddenInEditorMax = document.getElementById('rightCol').getBoundingClientRect().width === 0;
+        document.getElementById('maximizeEditorBtn').click();
+
+        document.getElementById('maximizeConsoleBtn').click();
+        const consoleMaxW = document.getElementById('consolePanel').getBoundingClientRect().width;
+        const midHiddenInConsoleMax = document.getElementById('middleCol').getBoundingClientRect().width === 0;
+        document.getElementById('maximizeConsoleBtn').click();
+
+        const restoredMidW = document.getElementById('middleCol').getBoundingClientRect().width;
+        return {
+          gridW,
+          editorMaxW,
+          navHiddenInEditorMax,
+          rightHiddenInEditorMax,
+          consoleMaxW,
+          midHiddenInConsoleMax,
+          restoredMidW,
+        };
+      `);
+      if (
+        !paneMaxCheck.navHiddenInEditorMax ||
+        !paneMaxCheck.rightHiddenInEditorMax ||
+        paneMaxCheck.editorMaxW < paneMaxCheck.gridW - 40 ||
+        !paneMaxCheck.midHiddenInConsoleMax ||
+        paneMaxCheck.consoleMaxW < paneMaxCheck.gridW - 40 ||
+        Math.abs(paneMaxCheck.restoredMidW - initState.midW) > 5
+      ) {
+        throw new Error('Editor/Console maximize/restore check failed: ' + JSON.stringify(paneMaxCheck));
+      }
+
       // Shrink render dimensions so CI runs stay under ~2s while still exercising the full Wasm pipeline.
       await cdp.evalJs(`
         const ed = document.getElementById('editor');
@@ -676,6 +723,47 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
         );
       }
       await cdp.doubleClickMouse(rowAfter.x, rowAfter.y);
+
+      // Verify screen pane maximize enlarges the canvas and fullscreen button + CSS rules are wired cleanly
+      const screenMaxCheck = await cdp.evalJs(`
+        const normalCanvasW = document.getElementById('canvas').getBoundingClientRect().width;
+        const gridW = document.getElementById('workspaceGrid').getBoundingClientRect().width;
+        document.getElementById('maximizeScreenBtn').click();
+        const maxScreenW = document.getElementById('screenPanel').getBoundingClientRect().width;
+        const maxCanvasRect = document.getElementById('canvas').getBoundingClientRect();
+        const consoleHiddenInScreenMax = document.getElementById('consolePanel').getBoundingClientRect().height === 0;
+        const fsBtnVisible = !document.getElementById('fullscreenScreenBtn').hidden;
+        let hasFullscreenCss = false;
+        for (const sheet of document.styleSheets) {
+          for (const rule of sheet.cssRules || []) {
+            const txt = rule.cssText || '';
+            if (txt.includes('fullscreen') && txt.includes('100vw') && txt.includes('100vh')) {
+              hasFullscreenCss = true;
+            }
+          }
+        }
+        document.getElementById('maximizeScreenBtn').click();
+        return {
+          gridW,
+          normalCanvasW,
+          maxScreenW,
+          maxCanvasW: maxCanvasRect.width,
+          maxCanvasH: maxCanvasRect.height,
+          consoleHiddenInScreenMax,
+          fsBtnVisible,
+          hasFullscreenCss,
+        };
+      `);
+      if (
+        !screenMaxCheck.consoleHiddenInScreenMax ||
+        screenMaxCheck.maxScreenW < screenMaxCheck.gridW - 40 ||
+        screenMaxCheck.maxCanvasW <= screenMaxCheck.normalCanvasW ||
+        screenMaxCheck.maxCanvasH <= 0 ||
+        !screenMaxCheck.fsBtnVisible ||
+        !screenMaxCheck.hasFullscreenCss
+      ) {
+        throw new Error('Screen maximize/fullscreen check failed: ' + JSON.stringify(screenMaxCheck));
+      }
 
       const renderState = await cdp.evalJs(`
         const c = document.getElementById('canvas');

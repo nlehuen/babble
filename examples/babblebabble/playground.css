@@ -39,6 +39,19 @@ body {
   display: none !important;
 }
 
+.svg-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+:where(a:any-link, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Compact top header bar */
 .app-header {
   flex: 0 0 auto;
@@ -86,13 +99,52 @@ body {
   white-space: nowrap;
 }
 
+.header-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+  max-width: 58%;
+  flex: 0 1 auto;
+}
+
 .status-text {
   font-size: 0.82rem;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 52%;
+  min-width: 0;
+}
+
+.github-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.github-link:hover {
+  background: var(--panel-hover);
+  border-color: var(--accent);
+}
+
+.github-icon {
+  display: block;
+  flex: 0 0 auto;
 }
 
 body.is-resizing-col {
@@ -134,6 +186,43 @@ body.is-resizing-row {
 
 .workspace-grid.nav-collapsed > .middle-col {
   margin-left: 10px;
+}
+
+.workspace-grid.maximized-editor,
+.workspace-grid.maximized-console,
+.workspace-grid.maximized-screen {
+  grid-template-columns: 1fr;
+}
+
+.workspace-grid.maximized-editor > .middle-col {
+  margin-left: 0;
+}
+
+.workspace-grid.maximized-editor > .nav-panel,
+.workspace-grid.maximized-editor > .splitter,
+.workspace-grid.maximized-editor > .right-col {
+  display: none;
+}
+
+.workspace-grid.maximized-console > .nav-panel,
+.workspace-grid.maximized-console > .splitter,
+.workspace-grid.maximized-console > .middle-col,
+.workspace-grid.maximized-console .splitter-row,
+.workspace-grid.maximized-console .screen-panel {
+  display: none;
+}
+
+.workspace-grid.maximized-screen > .nav-panel,
+.workspace-grid.maximized-screen > .splitter,
+.workspace-grid.maximized-screen > .middle-col,
+.workspace-grid.maximized-screen .console-panel,
+.workspace-grid.maximized-screen .splitter-row {
+  display: none;
+}
+
+.workspace-grid.maximized-console .console-panel,
+.workspace-grid.maximized-screen .screen-panel {
+  flex: 1 1 auto;
 }
 
 /* Interactive resize splitters */
@@ -500,6 +589,54 @@ button.icon-btn {
   border: 1px solid var(--border);
 }
 
+.toolbar-end-btn {
+  margin-left: auto;
+}
+
+.panel-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.pane-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 28px;
+  min-height: 28px;
+}
+
+.pane-toggle-btn:hover:not(:disabled) {
+  background: var(--panel-hover);
+  border-color: var(--accent);
+}
+
+.pane-toggle-btn[aria-pressed="true"] {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.pane-toggle-btn .btn-icon {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.pane-toggle-btn .icon-collapse {
+  display: none;
+}
+
+.pane-toggle-btn[aria-pressed="true"] .icon-expand {
+  display: none;
+}
+
+.pane-toggle-btn[aria-pressed="true"] .icon-collapse {
+  display: block;
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -651,6 +788,41 @@ canvas.doom-canvas {
   outline: none;
 }
 
+.workspace-grid.maximized-screen .screen-stage {
+  container-type: size;
+  overflow: hidden;
+}
+
+.workspace-grid.maximized-screen .screen-stage canvas {
+  width: min(100cqw, calc(100cqh * var(--canvas-aspect, 1.777778))) !important;
+  height: min(100cqh, calc(100cqw / var(--canvas-aspect, 1.777778))) !important;
+}
+
+.workspace-grid.maximized-screen .screen-stage canvas.doom-canvas {
+  width: min(100cqw, calc(100cqh * 4 / 3)) !important;
+  height: min(100cqh, calc(100cqw * 3 / 4)) !important;
+}
+
+canvas:fullscreen {
+  width: min(100vw, calc(100vh * var(--canvas-aspect, 1.777778))) !important;
+  height: min(100vh, calc(100vw / var(--canvas-aspect, 1.777778))) !important;
+  max-width: 100vw;
+  max-height: 100vh;
+  margin: auto;
+  border: none;
+  border-radius: 0;
+  background: #000;
+}
+
+canvas.doom-canvas:fullscreen {
+  width: min(100vw, calc(100vh * 4 / 3)) !important;
+  height: min(100vh, calc(100vw * 3 / 4)) !important;
+}
+
+canvas::backdrop {
+  background: #000;
+}
+
 /* Confirmation dialog modal */
 .modal-backdrop {
   position: fixed;
@@ -707,8 +879,12 @@ canvas.doom-canvas {
     overflow: auto;
   }
 
-  .status-text {
-    max-width: 45%;
+  .header-right {
+    max-width: 50%;
+  }
+
+  .github-link-text {
+    display: none;
   }
 
   .workspace-grid,
@@ -716,6 +892,12 @@ canvas.doom-canvas {
     grid-template-columns: 1fr;
     gap: 10px;
     flex: none;
+  }
+
+  .workspace-grid.maximized-editor,
+  .workspace-grid.maximized-console,
+  .workspace-grid.maximized-screen {
+    height: calc(100dvh - 42px);
   }
 
   .workspace-grid.nav-collapsed > .middle-col {

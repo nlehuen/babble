@@ -484,13 +484,19 @@ public class BabbleBabbleWasmTestCase {
 
             for (String requiredId :
                     List.of(
+                            "id=\"githubLink\"",
+                            "https://github.com/nlehuen/babble",
                             "id=\"workspaceGrid\"",
                             "id=\"navPanel\"",
                             "id=\"newFileBtn\"",
                             "id=\"examplesList\"",
                             "id=\"userFilesList\"",
                             "id=\"resetBtn\"",
+                            "id=\"maximizeEditorBtn\"",
+                            "id=\"maximizeConsoleBtn\"",
                             "id=\"screenPanel\"",
+                            "id=\"fullscreenScreenBtn\"",
+                            "id=\"maximizeScreenBtn\"",
                             "/workspace/examples/weekend_cover.ba")) {
                 Assertions.assertTrue(
                         resp.body().contains(requiredId),
@@ -873,6 +879,25 @@ public class BabbleBabbleWasmTestCase {
                   assert.equal(els.navContent.hidden, false);
                   assert.equal(els.navRail.hidden, true);
 
+                  // Maximize / restore editor and console panes
+                  els.maximizeEditorBtn.dispatch('click');
+                  assert.equal(els.workspaceGrid.classList.contains('maximized-editor'), true);
+                  assert.equal(els.maximizeEditorBtn.attrs['aria-pressed'], 'true');
+                  els.maximizeEditorBtn.dispatch('click');
+                  assert.equal(els.workspaceGrid.classList.contains('maximized-editor'), false);
+                  assert.equal(els.maximizeEditorBtn.attrs['aria-pressed'], 'false');
+
+                  els.maximizeConsoleBtn.dispatch('click');
+                  assert.equal(els.workspaceGrid.classList.contains('maximized-console'), true);
+                  assert.equal(els.maximizeConsoleBtn.attrs['aria-pressed'], 'true');
+                  els.maximizeConsoleBtn.dispatch('click');
+                  assert.equal(els.workspaceGrid.classList.contains('maximized-console'), false);
+                  assert.equal(els.maximizeConsoleBtn.attrs['aria-pressed'], 'false');
+
+                  // Maximizing screen while screen is hidden is a no-op
+                  els.maximizeScreenBtn.dispatch('click');
+                  assert.equal(els.workspaceGrid.classList.contains('maximized-screen'), false);
+
                   els.runBtn.dispatch('click');
                   await waitFor(
                     () => !els.runBtn.disabled,
@@ -886,7 +911,34 @@ public class BabbleBabbleWasmTestCase {
                   assert.equal(els.canvas.hidden, false);
                   assert.equal(els.canvas.width, 4);
                   assert.equal(els.canvas.height, 2);
+                  assert.equal(els.canvas.style['--canvas-aspect'], '2');
                   assert.ok(els.output.textContent.includes('=> 4x2'), els.output.textContent);
+
+                  // Screen maximize & fullscreen toggle
+                  els.maximizeScreenBtn.dispatch('click');
+                  assert.equal(els.workspaceGrid.classList.contains('maximized-screen'), true);
+                  assert.equal(els.maximizeScreenBtn.attrs['aria-pressed'], 'true');
+
+                  let fsRequests = 0;
+                  let fsExits = 0;
+                  els.canvas.requestFullscreen = () => {
+                    fsRequests++;
+                    globalThis.document.fullscreenElement = els.canvas;
+                    return Promise.resolve();
+                  };
+                  globalThis.document.exitFullscreen = () => {
+                    fsExits++;
+                    globalThis.document.fullscreenElement = null;
+                    return Promise.resolve();
+                  };
+                  els.fullscreenScreenBtn.dispatch('click');
+                  assert.equal(fsRequests, 1);
+                  els.fullscreenScreenBtn.dispatch('click');
+                  assert.equal(fsExits, 1);
+
+                  els.maximizeScreenBtn.dispatch('click');
+                  assert.equal(els.workspaceGrid.classList.contains('maximized-screen'), false);
+                  assert.equal(els.maximizeScreenBtn.attrs['aria-pressed'], 'false');
                   assert.ok(
                     els.status.textContent.includes('drag the image to orbit, Shift+drag to pan, wheel to zoom'),
                     els.status.textContent,
@@ -979,6 +1031,10 @@ public class BabbleBabbleWasmTestCase {
                   );
                   assert.ok(els.editor.value.includes('import("raytracer.ba")'));
 
+                  // Switching to console-only script while screen is maximized auto-restores layout
+                  els.maximizeScreenBtn.dispatch('click');
+                  assert.equal(els.workspaceGrid.classList.contains('maximized-screen'), true);
+
                   const helloBtn = findTreeButton(els.examplesList, 'examples/hello.ba');
                   assert.ok(helloBtn, 'Missing examples/hello.ba nav button');
                   helloBtn.dispatch('click');
@@ -997,6 +1053,8 @@ public class BabbleBabbleWasmTestCase {
                   );
                   assert.equal(els.screenPanel.hidden, true);
                   assert.equal(els.canvas.hidden, true);
+                  assert.equal(els.workspaceGrid.classList.contains('maximized-screen'), false);
+                  assert.equal(els.maximizeScreenBtn.attrs['aria-pressed'], 'false');
                   assert.ok(
                     els.output.textContent.includes('Point=Point(3, 4)'),
                     els.output.textContent,

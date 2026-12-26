@@ -219,10 +219,14 @@ const formatBtn = document.getElementById('formatBtn');
 const resetBtn = document.getElementById('resetBtn');
 const wadBtn = document.getElementById('wadBtn');
 const wadFile = document.getElementById('wadFile');
+const maximizeEditorBtn = document.getElementById('maximizeEditorBtn');
 const editor = document.getElementById('editor');
 const clearOutputBtn = document.getElementById('clearOutputBtn');
+const maximizeConsoleBtn = document.getElementById('maximizeConsoleBtn');
 const output = document.getElementById('output');
 const screenPanel = document.getElementById('screenPanel');
+const fullscreenScreenBtn = document.getElementById('fullscreenScreenBtn');
+const maximizeScreenBtn = document.getElementById('maximizeScreenBtn');
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const confirmModal = document.getElementById('confirmModal');
@@ -233,6 +237,11 @@ const confirmCancelBtn = document.getElementById('confirmCancelBtn');
 
 const WHEEL_SETTLE_MS = 150;
 const SAVE_DEBOUNCE_MS = 220;
+const MAXIMIZE_CLASS_BY_PANE = {
+  editor: 'maximized-editor',
+  console: 'maximized-console',
+  screen: 'maximized-screen',
+};
 
 const state = {
   mjsUrl: null,
@@ -254,6 +263,7 @@ const state = {
   workspaceFiles: new Map(),
   activePath: DEFAULT_EXAMPLE_PATH,
   navCollapsed: false,
+  maximizedPane: null, // null | 'editor' | 'console' | 'screen'
   colWeights: [1, 2, 3],
   rowWeights: [1, 1.35],
   splitterDrag: null,
@@ -388,6 +398,90 @@ function restoreSavedLayoutWeights() {
   }
 }
 
+function getFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function updateFullscreenButton() {
+  if (!fullscreenScreenBtn) return;
+  const isFs = getFullscreenElement() === canvas;
+  if (typeof fullscreenScreenBtn.setAttribute === 'function') {
+    fullscreenScreenBtn.setAttribute('aria-pressed', isFs ? 'true' : 'false');
+  }
+  fullscreenScreenBtn.title = isFs ? 'Exit full screen' : 'Enter full screen';
+}
+
+function exitScreenFullscreen() {
+  if (getFullscreenElement() !== canvas) return;
+  if (typeof document.exitFullscreen === 'function') {
+    const p = document.exitFullscreen();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } else if (typeof document.webkitExitFullscreen === 'function') {
+    document.webkitExitFullscreen();
+  }
+}
+
+function toggleScreenFullscreen() {
+  if (getFullscreenElement() === canvas) {
+    exitScreenFullscreen();
+    return;
+  }
+  if (typeof canvas.requestFullscreen === 'function') {
+    const p = canvas.requestFullscreen();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } else if (typeof canvas.webkitRequestFullscreen === 'function') {
+    canvas.webkitRequestFullscreen();
+  }
+  if (state.doomActive && typeof canvas.focus === 'function') {
+    canvas.focus();
+  }
+}
+
+function updateMaximizeButtons() {
+  const entries = [
+    ['editor', maximizeEditorBtn, 'editor'],
+    ['console', maximizeConsoleBtn, 'console'],
+    ['screen', maximizeScreenBtn, 'screen'],
+  ];
+  for (const [pane, btn, label] of entries) {
+    if (!btn) continue;
+    const active = state.maximizedPane === pane;
+    if (typeof btn.setAttribute === 'function') {
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    btn.title = (active ? 'Restore ' : 'Maximize ') + label;
+  }
+}
+
+function setMaximizedPane(pane) {
+  const next = pane && Object.hasOwn(MAXIMIZE_CLASS_BY_PANE, pane) ? pane : null;
+  if (next === 'screen' && screenPanel && screenPanel.hidden) {
+    return;
+  }
+  state.maximizedPane = next;
+  if (workspaceGrid && workspaceGrid.classList) {
+    for (const [key, cls] of Object.entries(MAXIMIZE_CLASS_BY_PANE)) {
+      if (key === next) {
+        workspaceGrid.classList.add(cls);
+      } else {
+        workspaceGrid.classList.remove(cls);
+      }
+    }
+  }
+  updateMaximizeButtons();
+  if (
+    state.cmEditor &&
+    state.cmEditor.view &&
+    typeof state.cmEditor.view.requestMeasure === 'function'
+  ) {
+    state.cmEditor.view.requestMeasure();
+  }
+}
+
+function toggleMaximizedPane(pane) {
+  setMaximizedPane(state.maximizedPane === pane ? null : pane);
+}
+
 function setScreenVisible(visible) {
   canvas.hidden = !visible;
   if (screenPanel) {
@@ -395,6 +489,12 @@ function setScreenVisible(visible) {
   }
   if (splitterConsole) {
     splitterConsole.hidden = !visible;
+  }
+  if (!visible) {
+    if (state.maximizedPane === 'screen') {
+      setMaximizedPane(null);
+    }
+    exitScreenFullscreen();
   }
 }
 
@@ -1632,6 +1732,9 @@ function ensureWorker() {
     if (id !== state.activeRunId) return;
     if (type === 'begin') {
       const { width, height } = data;
+      if (width > 0 && height > 0) {
+        setCssVar(canvas, '--canvas-aspect', String(width / height));
+      }
       if (canvas.width !== width || canvas.height !== height || !state.imageData) {
         canvas.width = width;
         canvas.height = height;
@@ -2020,6 +2123,23 @@ function wireEvents() {
       output.textContent = '';
     });
   }
+  if (maximizeEditorBtn) {
+    maximizeEditorBtn.addEventListener('click', () => toggleMaximizedPane('editor'));
+  }
+  if (maximizeConsoleBtn) {
+    maximizeConsoleBtn.addEventListener('click', () => toggleMaximizedPane('console'));
+  }
+  if (maximizeScreenBtn) {
+    maximizeScreenBtn.addEventListener('click', () => toggleMaximizedPane('screen'));
+  }
+  if (fullscreenScreenBtn) {
+    const fsExplicitlyDisabled =
+      document.fullscreenEnabled === false && document.webkitFullscreenEnabled !== true;
+    if (fsExplicitlyDisabled) {
+      fullscreenScreenBtn.hidden = true;
+    }
+    fullscreenScreenBtn.addEventListener('click', toggleScreenFullscreen);
+  }
 
   if (confirmOkBtn) {
     confirmOkBtn.addEventListener('click', () => {
@@ -2125,6 +2245,17 @@ function wireEvents() {
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement !== canvas) releaseDoomInputs();
     });
+    document.addEventListener('fullscreenchange', () => {
+      updateFullscreenButton();
+      if (
+        state.doomActive &&
+        getFullscreenElement() === canvas &&
+        typeof canvas.focus === 'function'
+      ) {
+        canvas.focus();
+      }
+    });
+    document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
   }
 
   if (typeof window.addEventListener === 'function') {
