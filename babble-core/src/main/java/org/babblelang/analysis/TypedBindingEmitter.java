@@ -2,9 +2,10 @@ package org.babblelang.analysis;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
+import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -13,11 +14,12 @@ import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.TypedExpr;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 
 /**
  * Binding registration, capture resolution, and operator-dispatch emitter for {@link TypingPass} /
- * {@link TypedTreeEmitter} ({@code BIP053-I1}).
+ * {@link TypedTreeEmitter} ({@code BIP053-I1}, {@code BIP015-P4}).
  */
 final class TypedBindingEmitter {
     private final TypedTreeEmitter b;
@@ -28,7 +30,7 @@ final class TypedBindingEmitter {
 
     // ---------------------------------------------------------------- bindings & helpers
 
-    BindingId registerBinding(ParserRuleContext declCtx, String name, BindingId.BindingKind kind) {
+    BindingId registerBinding(AstNode declCtx, String name, BindingId.BindingKind kind) {
         if (declCtx == null) {
             return null;
         }
@@ -48,13 +50,10 @@ final class TypedBindingEmitter {
             Type dt = b.declTypeOf(declCtx);
             Type declared = b.declaredAnnotationType(declCtx);
             boolean isExport =
-                    declCtx instanceof BabbleParser.DefExpressionContext def
-                            && b.checker.callableTyper.isExported(def);
+                    declCtx instanceof AstExpr.Def def && b.checker.callableTyper.isExported(def);
             boolean isPrivate =
-                    (declCtx instanceof BabbleParser.DefExpressionContext def
-                                    && def.PRIVATE() != null)
-                            || (declCtx instanceof BabbleParser.ClassParamContext cp
-                                    && cp.PRIVATE() != null);
+                    (declCtx instanceof AstExpr.Def def && def.isPrivate())
+                            || (declCtx instanceof AstExpr.ClassParam cp && cp.isPrivate());
             int ownerTid =
                     v != null && v.method() != null
                             ? b.typeDeclIds.getOrDefault(v.method(), -1)
@@ -68,8 +67,7 @@ final class TypedBindingEmitter {
             ScopeNode defScope = b.pass.definitionScopes.get(declCtx);
             int enclosingFnCid = 0;
             for (ScopeNode s = defScope; s != null; s = s.parent) {
-                if (s.kind == ScopeNode.Kind.FUNCTION
-                        && s.owner instanceof BabbleParser.FunctionLiteralContext fn) {
+                if (s.kind == ScopeNode.Kind.FUNCTION && s.owner instanceof AstExpr.Fn fn) {
                     enclosingFnCid = b.callableIds.getOrDefault(fn, 0);
                     break;
                 }
@@ -80,7 +78,7 @@ final class TypedBindingEmitter {
                 }
             }
             boolean isMemberOrStatic =
-                    declCtx instanceof BabbleParser.DefExpressionContext def
+                    declCtx instanceof AstExpr.Def def
                             && (b.pass.analysis.lowering().defTarget(def).kind()
                                             == LoweringTargets.DefKind.MEMBER
                                     || b.pass.analysis.lowering().defTarget(def).kind()
@@ -122,7 +120,7 @@ final class TypedBindingEmitter {
         return id;
     }
 
-    BindingId resolveRefBinding(ParserRuleContext occurrence, String name) {
+    BindingId resolveRefBinding(AstNode occurrence, String name) {
         if (b.resolution != null) {
             Resolution.Variable v = b.resolution.variable(occurrence);
             if (v != null) {
@@ -131,19 +129,18 @@ final class TypedBindingEmitter {
         }
         ScopeNode scope = b.checker.occurrenceScopeOf(occurrence);
         Object resolved = scope != null ? TypeChecker.resolveName(occurrence, name, scope) : null;
-        if (resolved instanceof ParserRuleContext declCtx) {
+        if (resolved instanceof AstNode declCtx) {
             return registerBinding(
                     declCtx,
                     name,
-                    (declCtx instanceof BabbleParser.FnParamContext
-                                    || declCtx instanceof BabbleParser.ClassParamContext)
+                    (declCtx instanceof AstExpr.Param || declCtx instanceof AstExpr.ClassParam)
                             ? BindingId.BindingKind.PARAM
                             : BindingId.BindingKind.GLOBAL_DEF);
         }
         return null;
     }
 
-    BindingId resolveResolutionVar(Resolution.Variable v, ParserRuleContext occurrence) {
+    BindingId resolveResolutionVar(Resolution.Variable v, AstNode occurrence) {
         if (v == null) {
             return null;
         }
@@ -208,8 +205,7 @@ final class TypedBindingEmitter {
         return bi != null && bi.isFrameVar();
     }
 
-    TypedExpr.VarRefKind classifyVarRef(
-            BabbleParser.SelectorContext ctx, String name, BindingId binding) {
+    TypedExpr.VarRefKind classifyVarRef(AstExpr.Ident ctx, String name, BindingId binding) {
         if (binding != null) {
             return switch (binding.kind()) {
                 case PARAM -> TypedExpr.VarRefKind.PARAM;
@@ -232,13 +228,13 @@ final class TypedBindingEmitter {
         return TypedExpr.VarRefKind.IMPLICIT;
     }
 
-    List<BindingId> resolveFrameBindings(ParserRuleContext owner) {
+    List<BindingId> resolveFrameBindings(AstNode owner) {
         return b.resolution == null || owner == null
                 ? List.of()
                 : mapResolutionVars(b.resolution.declared(owner));
     }
 
-    List<BindingId> resolveCapturedBindings(ParserRuleContext owner) {
+    List<BindingId> resolveCapturedBindings(AstNode owner) {
         return b.resolution == null || owner == null
                 ? List.of()
                 : mapResolutionVars(b.resolution.captured(owner));
@@ -259,7 +255,7 @@ final class TypedBindingEmitter {
     }
 
     TypedExpr.ResolvedOperator resolveOperatorDispatch(
-            ParserRuleContext ctx, String methodName, Type... candidateLhsTypes) {
+            AstNode ctx, String methodName, Type... candidateLhsTypes) {
         if (methodName == null) {
             return null;
         }
@@ -277,7 +273,7 @@ final class TypedBindingEmitter {
         if (jm != null) {
             return new TypedExpr.ResolvedOperator(jm.getName(), -1, List.of(), false, -1, null, jm);
         }
-        java.util.LinkedHashSet<Integer> cids = new java.util.LinkedHashSet<>();
+        Set<Integer> cids = new LinkedHashSet<>();
         TypeDescriptor singleOwner = null;
         int ownerCount = 0;
         if (candidateLhsTypes != null) {
@@ -306,8 +302,7 @@ final class TypedBindingEmitter {
                                     cids.add(cid);
                                 }
                             }
-                            for (BabbleParser.FunctionLiteralContext alt :
-                                    astMem.overloadFunctions) {
+                            for (AstExpr.Fn alt : astMem.overloadFunctions) {
                                 int cid = b.callableIds.getOrDefault(alt, -1);
                                 if (cid > 0) {
                                     cids.add(cid);
@@ -316,8 +311,7 @@ final class TypedBindingEmitter {
                         }
                         Type mt = b.checker.memberType(inst.descriptor(), mem);
                         if (mt instanceof Type.Function tf) {
-                            BabbleParser.FunctionLiteralContext lit =
-                                    b.results.functionLiterals.get(tf);
+                            AstExpr.Fn lit = b.results.functionLiterals.get(tf);
                             if (lit != null) {
                                 int cid = b.callableIds.getOrDefault(lit, -1);
                                 if (cid > 0) {
@@ -326,8 +320,7 @@ final class TypedBindingEmitter {
                             }
                         } else if (mt instanceof Type.Overloaded ovt) {
                             for (Type.Function tf : ovt.alternatives()) {
-                                BabbleParser.FunctionLiteralContext lit =
-                                        b.results.functionLiterals.get(tf);
+                                AstExpr.Fn lit = b.results.functionLiterals.get(tf);
                                 if (lit != null) {
                                     int cid = b.callableIds.getOrDefault(lit, -1);
                                     if (cid > 0) {

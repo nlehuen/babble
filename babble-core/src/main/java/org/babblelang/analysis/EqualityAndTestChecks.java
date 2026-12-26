@@ -1,12 +1,12 @@
 package org.babblelang.analysis;
 
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.diagnostics.DiagnosticCode;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * Static bug checks on equality ({@code ==} / {@code !=}) and runtime type tests ({@code is})
@@ -25,9 +25,9 @@ import org.babblelang.parser.BabbleParser;
 final class EqualityAndTestChecks {
     private EqualityAndTestChecks() {}
 
-    static boolean isInsideLiterally(ParserRuleContext ctx) {
-        for (ParserRuleContext p = ctx; p != null; p = p.getParent()) {
-            if (p instanceof BabbleParser.LiterallyExpressionContext) {
+    static boolean isInsideLiterally(TypeChecker checker, AstNode ctx) {
+        for (AstNode p = ctx; p != null; p = checker.parent(p)) {
+            if (p instanceof AstExpr.Literally) {
                 return true;
             }
         }
@@ -37,10 +37,10 @@ final class EqualityAndTestChecks {
     static void checkEquality(
             TypeChecker checker,
             String operator,
-            ParserRuleContext ctx,
-            ParserRuleContext leftAt,
+            AstNode ctx,
+            AstNode leftAt,
             Type left,
-            ParserRuleContext rightAt,
+            AstNode rightAt,
             Type right) {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
@@ -115,11 +115,10 @@ final class EqualityAndTestChecks {
                         .build());
     }
 
-    static void checkIsTest(
-            TypeChecker checker, BabbleParser.IsExpressionContext ctx, Type source, Type target) {
+    static void checkIsTest(TypeChecker checker, AstExpr.Is ctx, Type source, Type target) {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
-                || isInsideLiterally(ctx)
+                || isInsideLiterally(checker, ctx)
                 || TypeChecker.isUnresolved(source)
                 || target == null
                 || target == Type.ERROR
@@ -157,8 +156,7 @@ final class EqualityAndTestChecks {
         return algebra.overlapsErased(srcNonNull, tgtNonNull);
     }
 
-    private static boolean isExplicitNaNConstant(
-            TypeChecker checker, ParserRuleContext expr, Type type) {
+    private static boolean isExplicitNaNConstant(TypeChecker checker, AstNode expr, Type type) {
         if (expr == null) {
             return false;
         }
@@ -170,7 +168,7 @@ final class EqualityAndTestChecks {
                                 || ji.type() == org.babblelang.runtime.jvm.BFloat16.class))) {
             return false;
         }
-        ParserRuleContext cur = unwrapParens(expr);
+        AstNode cur = unwrapParens(expr);
         Object lit = checker.walk.resolvedLiterals.get(cur);
         if (lit instanceof Double d && Double.isNaN(d)) {
             return true;
@@ -184,10 +182,10 @@ final class EqualityAndTestChecks {
         if (lit instanceof org.babblelang.runtime.jvm.BFloat16 bf16 && bf16.isNaN()) {
             return true;
         }
-        if (cur instanceof BabbleParser.SelectorContext sel) {
-            String member = ScopeAnalysis.selectorName(sel);
-            if ("NaN".equals(member) && sel.nonOrExpr() != null) {
-                Type recv = checker.walk.types.get(sel.nonOrExpr());
+        if (cur instanceof AstExpr.Select sel) {
+            String member = sel.member();
+            if ("NaN".equals(member)) {
+                Type recv = checker.walk.types.get(sel.target());
                 if (recv instanceof Type.JavaClassValue jc
                         && (jc.type() == Double.class
                                 || jc.type() == Float.class
@@ -196,8 +194,8 @@ final class EqualityAndTestChecks {
                     return true;
                 }
             }
-            if ("NAN".equals(member) && sel.nonOrExpr() != null) {
-                Type recv = checker.walk.types.get(sel.nonOrExpr());
+            if ("NAN".equals(member)) {
+                Type recv = checker.walk.types.get(sel.target());
                 if (recv instanceof Type.Module mod) {
                     ModuleDescriptor desc = mod.module();
                     if (desc != null
@@ -212,11 +210,10 @@ final class EqualityAndTestChecks {
         return false;
     }
 
-    private static ParserRuleContext unwrapParens(ParserRuleContext expr) {
-        ParserRuleContext cur = ScopeAnalysis.unwrap(expr);
-        while (cur instanceof BabbleParser.BlockExpressionContext b
-                && b.block().expression().size() == 1) {
-            cur = ScopeAnalysis.unwrap(b.block().expression(0));
+    private static AstNode unwrapParens(AstNode expr) {
+        AstNode cur = expr;
+        while (cur instanceof AstExpr.Block b && b.expressions().size() == 1) {
+            cur = b.expressions().getFirst();
         }
         return cur;
     }

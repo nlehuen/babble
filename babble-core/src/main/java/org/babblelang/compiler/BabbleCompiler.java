@@ -6,6 +6,7 @@ import org.babblelang.analysis.AxiomDumper;
 import org.babblelang.analysis.BuiltinAxioms;
 import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.ast.AstFile;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.ir.CliIrDumper;
 import org.babblelang.ir.IrObserver;
@@ -14,12 +15,11 @@ import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.opt.PassContext;
 import org.babblelang.opt.PassManager;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * Target-neutral compiler driver: resolves shared compilation switches ({@code babble.opt}, {@code
  * babble.verify}, {@code babble.dumpIr}, {@code babble.irObserver}) and lowers an analysed Babble
- * parse tree into an optimized target-neutral {@link HirModule}.
+ * AST into an optimized target-neutral {@link HirModule}.
  *
  * <p>Backend-specific code generation lives in {@code org.babblelang.backend.jvm} ({@code
  * JvmCompiler}, {@code JvmAotCompiler}) and {@code org.babblelang.backend.wasm} ({@code
@@ -134,7 +134,7 @@ public final class BabbleCompiler {
     /** Lowers {@code file} to HIR and runs {@link PassManager} for {@code target}. */
     public static HirModule buildAndOptimizeHir(
             BabbleScriptEngine engine,
-            BabbleParser.FileContext file,
+            AstFile file,
             ScopeAnalysis scopes,
             String sourceName,
             String internalName,
@@ -163,7 +163,7 @@ public final class BabbleCompiler {
      */
     public static HirPipelineResult buildAndOptimizeHirWithContext(
             BabbleScriptEngine engine,
-            BabbleParser.FileContext file,
+            AstFile file,
             ScopeAnalysis scopes,
             String sourceName,
             String internalName,

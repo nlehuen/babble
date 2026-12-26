@@ -6,91 +6,87 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.analysis.model.TensorCallPlan;
+import org.babblelang.analysis.model.TensorShape;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstPattern;
 
 /**
- * AST-keyed lowering metadata sub-view of {@link ScopeAnalysis} (BIP027-D3, {@code BIP053-I1}):
- * retains only the metadata read by the AST-based {@code Interpreter}, {@code Function}, front-end
- * emission, and AST-level unit tests; compiler lowering reads {@code TypedLoweringData} instead.
+ * AST-keyed lowering metadata sub-view of {@link ScopeAnalysis} ({@code BIP027-D3}, {@code
+ * BIP053-I1}, {@code BIP015-D6}): retains only the metadata read by the AST-based {@code
+ * Interpreter}, {@code Function}, front-end emission, and AST-level unit tests; compiler lowering
+ * reads {@code TypedLoweringData} instead.
  */
 public final class LoweringMetadata {
-    private final Map<ParserRuleContext, LoweringTargets.ForLoopTarget> forLoopTargets =
+    private final Map<AstNode, LoweringTargets.ForLoopTarget> forLoopTargets =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.DefTarget> defTargets =
+    private final Map<AstNode, LoweringTargets.DefTarget> defTargets = new IdentityHashMap<>();
+    private final Map<AstNode, LoweringTargets.IsTarget> isTargets = new IdentityHashMap<>();
+    private final Map<AstNode, LoweringTargets.JavaSamTarget> javaSamTargets =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.IsTarget> isTargets =
+    private final Map<AstExpr.For, LoweringTargets.JavaSamTarget> forElemSamTargets =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.JavaSamTarget> javaSamTargets =
+    private final Map<AstNode, LoweringTargets.JavaSamTarget> asSamTargets =
             new IdentityHashMap<>();
-    private final Map<BabbleParser.ForExpressionContext, LoweringTargets.JavaSamTarget>
-            forElemSamTargets = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.JavaSamTarget> asSamTargets =
+    private final Map<AstNode, LoweringTargets.InterfaceCallTarget> interfaceCallTargets =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.InterfaceCallTarget> interfaceCallTargets =
+    private final Map<AstNode, String> checkedTypes = new IdentityHashMap<>();
+    private final Map<AstNode, String> isBuiltins = new IdentityHashMap<>();
+    private final Map<AstNode, Integer> numericWidenings = new IdentityHashMap<>();
+    private final Map<AstNode, Object> resolvedLiterals = new IdentityHashMap<>();
+    private final Map<AstNode, LoweringTargets.JavaCallTarget> javaCallTargets =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, String> checkedTypes = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, String> isBuiltins = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, Integer> numericWidenings = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, Object> resolvedLiterals = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.JavaCallTarget> javaCallTargets =
+    private final Map<AstNode, LoweringTargets.ArrayCreationTarget> arrayCreationTargets =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.ArrayCreationTarget> arrayCreationTargets =
+    private final Map<AstNode, LoweringTargets.ArrayOpTarget> arrayOpTargets =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.ArrayOpTarget> arrayOpTargets =
+    private final Map<AstNode, LoweringTargets.SliceOpTarget> sliceOpTargets =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.SliceOpTarget> sliceOpTargets =
+    private final Map<AstExpr.NonNull, String> nonNullAssertionTargets = new IdentityHashMap<>();
+    private final Map<AstExpr.CatchClause, LoweringTargets.CatchTarget> catchTargets =
             new IdentityHashMap<>();
-    private final Map<BabbleParser.NonNullAssertionContext, String> nonNullAssertionTargets =
-            new IdentityHashMap<>();
-    private final Map<BabbleParser.CatchClauseContext, LoweringTargets.CatchTarget> catchTargets =
-            new IdentityHashMap<>();
-    private final Set<ParserRuleContext> logicRightNarrowed =
+    private final Set<AstNode> logicRightNarrowed =
             Collections.newSetFromMap(new IdentityHashMap<>());
-    private final Map<BabbleParser.RangeExpressionContext, LoweringTargets.RangeTarget>
-            rangeTargets = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.PatternTypeTarget> patternTypeTargets =
+    private final Map<AstExpr.Range, LoweringTargets.RangeTarget> rangeTargets =
             new IdentityHashMap<>();
-    private final Map<BabbleParser.ValuePatternContext, RangePatternSource> rangePatternSources =
+    private final Map<AstNode, LoweringTargets.PatternTypeTarget> patternTypeTargets =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.RecordDestructureTarget>
-            recordDestructureTargets = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.SequenceDestructureTarget>
+    private final Map<AstPattern.Value, RangePatternSource> rangePatternSources =
+            new IdentityHashMap<>();
+    private final Map<AstNode, LoweringTargets.RecordDestructureTarget> recordDestructureTargets =
+            new IdentityHashMap<>();
+    private final Map<AstNode, LoweringTargets.SequenceDestructureTarget>
             sequenceDestructureTargets = new IdentityHashMap<>();
     private final Map<String, LoweringTargets.WasmImportSpec> wasmImports = new LinkedHashMap<>();
-    private final Map<ParserRuleContext, org.babblelang.analysis.model.TensorCallPlan> tensorPlans =
+    private final Map<AstNode, TensorCallPlan> tensorPlans = new IdentityHashMap<>();
+    private final Map<AstExpr.Call, List<TensorShape.DimConstraint>> ctorWhereChecks =
             new IdentityHashMap<>();
-    private final Map<
-                    BabbleParser.CallContext,
-                    List<org.babblelang.analysis.model.TensorShape.DimConstraint>>
-            ctorWhereChecks = new IdentityHashMap<>();
-    private final Map<
-                    ParserRuleContext,
-                    Map<String, org.babblelang.analysis.model.TensorShape.DimExpr>>
-            dimRefinements = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, org.babblelang.analysis.model.TensorShape>
-            tensorCheckShapes = new IdentityHashMap<>();
-    private final Set<ParserRuleContext> listInitFnCalls =
-            Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<AstNode, Map<String, TensorShape.DimExpr>> dimRefinements =
+            new IdentityHashMap<>();
+    private final Map<AstNode, TensorShape> tensorCheckShapes = new IdentityHashMap<>();
+    private final Set<AstNode> listInitFnCalls = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<AstNode, LoweringTargets.FlagSetTarget> flagSetTargets =
+            new IdentityHashMap<>();
 
     /**
      * AST-level range-membership pattern decomposition for {@code case lo..hi} / {@code
      * (lo..<hi).step(k)} ({@code BIP038}).
      */
     public record RangePatternSource(
-            ParserRuleContext lo,
-            ParserRuleContext hi,
-            ParserRuleContext step,
+            AstExpr lo,
+            AstExpr hi,
+            AstExpr step,
             boolean inclusive,
             PrimitiveKind elemKind,
             boolean stringElement,
             String enumTypeId) {
         public RangePatternSource(
-                ParserRuleContext lo,
-                ParserRuleContext hi,
-                ParserRuleContext step,
+                AstExpr lo,
+                AstExpr hi,
+                AstExpr step,
                 boolean inclusive,
                 PrimitiveKind elemKind,
                 boolean stringElement) {
@@ -104,110 +100,103 @@ public final class LoweringMetadata {
 
     LoweringMetadata() {}
 
-    void setRangeTarget(
-            BabbleParser.RangeExpressionContext ctx, LoweringTargets.RangeTarget target) {
+    void setRangeTarget(AstExpr.Range ctx, LoweringTargets.RangeTarget target) {
         rangeTargets.put(ctx, target);
     }
 
-    public LoweringTargets.RangeTarget rangeTarget(BabbleParser.RangeExpressionContext ctx) {
+    public LoweringTargets.RangeTarget rangeTarget(AstExpr.Range ctx) {
         return rangeTargets.get(ctx);
     }
 
-    void setPatternTypeTarget(ParserRuleContext ctx, LoweringTargets.PatternTypeTarget target) {
+    void setPatternTypeTarget(AstNode ctx, LoweringTargets.PatternTypeTarget target) {
         patternTypeTargets.put(ctx, target);
     }
 
-    public LoweringTargets.PatternTypeTarget patternTypeTarget(ParserRuleContext ctx) {
+    public LoweringTargets.PatternTypeTarget patternTypeTarget(AstNode ctx) {
         return patternTypeTargets.get(ctx);
     }
 
-    void setRangePatternSource(BabbleParser.ValuePatternContext ctx, RangePatternSource source) {
+    void setRangePatternSource(AstPattern.Value ctx, RangePatternSource source) {
         rangePatternSources.put(ctx, source);
     }
 
-    public RangePatternSource rangePatternSource(BabbleParser.ValuePatternContext ctx) {
+    public RangePatternSource rangePatternSource(AstPattern.Value ctx) {
         return rangePatternSources.get(ctx);
     }
 
-    void setRecordDestructureTarget(
-            ParserRuleContext ctx, LoweringTargets.RecordDestructureTarget target) {
+    void setRecordDestructureTarget(AstNode ctx, LoweringTargets.RecordDestructureTarget target) {
         recordDestructureTargets.put(ctx, target);
     }
 
-    public LoweringTargets.RecordDestructureTarget recordDestructureTarget(ParserRuleContext ctx) {
+    public LoweringTargets.RecordDestructureTarget recordDestructureTarget(AstNode ctx) {
         return recordDestructureTargets.get(ctx);
     }
 
     void setSequenceDestructureTarget(
-            ParserRuleContext ctx, LoweringTargets.SequenceDestructureTarget target) {
+            AstNode ctx, LoweringTargets.SequenceDestructureTarget target) {
         sequenceDestructureTargets.put(ctx, target);
     }
 
-    public LoweringTargets.SequenceDestructureTarget sequenceDestructureTarget(
-            ParserRuleContext ctx) {
+    public LoweringTargets.SequenceDestructureTarget sequenceDestructureTarget(AstNode ctx) {
         return sequenceDestructureTargets.get(ctx);
     }
 
-    void setDefTarget(BabbleParser.DefExpressionContext def, LoweringTargets.DefTarget target) {
+    void setDefTarget(AstExpr.Def def, LoweringTargets.DefTarget target) {
         defTargets.put(def, target);
     }
 
-    public LoweringTargets.DefTarget defTarget(BabbleParser.DefExpressionContext def) {
+    public LoweringTargets.DefTarget defTarget(AstExpr.Def def) {
         LoweringTargets.DefTarget target = defTargets.get(def);
         return target != null
                 ? target
                 : new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1);
     }
 
-    void setIsTarget(BabbleParser.IsExpressionContext ctx, LoweringTargets.IsTarget target) {
+    void setIsTarget(AstExpr.Is ctx, LoweringTargets.IsTarget target) {
         isTargets.put(ctx, target);
     }
 
-    public LoweringTargets.IsTarget isTarget(BabbleParser.IsExpressionContext ctx) {
+    public LoweringTargets.IsTarget isTarget(AstExpr.Is ctx) {
         return isTargets.get(ctx);
     }
 
-    void setJavaSamTarget(ParserRuleContext ctx, LoweringTargets.JavaSamTarget target) {
+    void setJavaSamTarget(AstNode ctx, LoweringTargets.JavaSamTarget target) {
         javaSamTargets.put(ctx, target);
     }
 
-    public LoweringTargets.JavaSamTarget javaSamTarget(ParserRuleContext ctx) {
+    public LoweringTargets.JavaSamTarget javaSamTarget(AstNode ctx) {
         return javaSamTargets.get(ctx);
     }
 
-    void setForElemSamTarget(
-            BabbleParser.ForExpressionContext ctx, LoweringTargets.JavaSamTarget target) {
+    void setForElemSamTarget(AstExpr.For ctx, LoweringTargets.JavaSamTarget target) {
         forElemSamTargets.put(ctx, target);
     }
 
-    public LoweringTargets.JavaSamTarget forElemSamTarget(BabbleParser.ForExpressionContext ctx) {
+    public LoweringTargets.JavaSamTarget forElemSamTarget(AstExpr.For ctx) {
         return forElemSamTargets.get(ctx);
     }
 
-    void setAsSamTarget(ParserRuleContext ctx, LoweringTargets.JavaSamTarget target) {
+    void setAsSamTarget(AstNode ctx, LoweringTargets.JavaSamTarget target) {
         asSamTargets.put(ctx, target);
     }
 
-    public LoweringTargets.JavaSamTarget asSamTarget(ParserRuleContext ctx) {
+    public LoweringTargets.JavaSamTarget asSamTarget(AstNode ctx) {
         return asSamTargets.get(ctx);
     }
 
-    void setInterfaceCallTarget(
-            BabbleParser.CallContext ctx, LoweringTargets.InterfaceCallTarget target) {
+    void setInterfaceCallTarget(AstExpr.Call ctx, LoweringTargets.InterfaceCallTarget target) {
         interfaceCallTargets.put(ctx, target);
     }
 
-    public LoweringTargets.InterfaceCallTarget interfaceCallTarget(BabbleParser.CallContext ctx) {
+    public LoweringTargets.InterfaceCallTarget interfaceCallTarget(AstExpr.Call ctx) {
         return interfaceCallTargets.get(ctx);
     }
 
-    void setCheckedType(ParserRuleContext ctx, String descriptor) {
+    void setCheckedType(AstNode ctx, String descriptor) {
         checkedTypes.put(ctx, descriptor);
     }
 
-    void setCtorWhereChecks(
-            BabbleParser.CallContext ctx,
-            List<org.babblelang.analysis.model.TensorShape.DimConstraint> checks) {
+    void setCtorWhereChecks(AstExpr.Call ctx, List<TensorShape.DimConstraint> checks) {
         if (checks == null || checks.isEmpty()) {
             ctorWhereChecks.remove(ctx);
         } else {
@@ -215,14 +204,11 @@ public final class LoweringMetadata {
         }
     }
 
-    public List<org.babblelang.analysis.model.TensorShape.DimConstraint> ctorWhereChecks(
-            BabbleParser.CallContext ctx) {
+    public List<TensorShape.DimConstraint> ctorWhereChecks(AstExpr.Call ctx) {
         return ctorWhereChecks.getOrDefault(ctx, List.of());
     }
 
-    void setDimRefinements(
-            ParserRuleContext ctx,
-            Map<String, org.babblelang.analysis.model.TensorShape.DimExpr> refs) {
+    void setDimRefinements(AstNode ctx, Map<String, TensorShape.DimExpr> refs) {
         if (refs == null || refs.isEmpty()) {
             dimRefinements.remove(ctx);
         } else {
@@ -230,13 +216,11 @@ public final class LoweringMetadata {
         }
     }
 
-    public Map<String, org.babblelang.analysis.model.TensorShape.DimExpr> dimRefinements(
-            ParserRuleContext ctx) {
+    public Map<String, TensorShape.DimExpr> dimRefinements(AstNode ctx) {
         return dimRefinements.getOrDefault(ctx, Map.of());
     }
 
-    void setTensorCheckShape(
-            ParserRuleContext ctx, org.babblelang.analysis.model.TensorShape shape) {
+    void setTensorCheckShape(AstNode ctx, TensorShape shape) {
         if (shape == null) {
             tensorCheckShapes.remove(ctx);
         } else {
@@ -244,117 +228,99 @@ public final class LoweringMetadata {
         }
     }
 
-    public org.babblelang.analysis.model.TensorShape tensorCheckShape(ParserRuleContext ctx) {
+    public TensorShape tensorCheckShape(AstNode ctx) {
         return tensorCheckShapes.get(ctx);
     }
 
-    /**
-     * The target type to check at runtime (a {@code Types} descriptor) for an {@code as} cast, or
-     * null when no cast check applies.
-     */
-    public String checkedType(ParserRuleContext ctx) {
+    public String checkedType(AstNode ctx) {
         return checkedTypes.get(ctx);
     }
 
-    void setForLoopTarget(
-            BabbleParser.ForExpressionContext ctx, LoweringTargets.ForLoopTarget target) {
+    void setForLoopTarget(AstExpr.For ctx, LoweringTargets.ForLoopTarget target) {
         forLoopTargets.put(ctx, target);
     }
 
-    public LoweringTargets.ForLoopTarget forLoopTarget(BabbleParser.ForExpressionContext ctx) {
+    public LoweringTargets.ForLoopTarget forLoopTarget(AstExpr.For ctx) {
         return forLoopTargets.get(ctx);
     }
 
-    void setIsBuiltin(BabbleParser.IsExpressionContext ctx, String type) {
+    void setIsBuiltin(AstExpr.Is ctx, String type) {
         isBuiltins.put(ctx, type);
     }
 
-    /**
-     * The built-in type name a {@code value is T} test checks, or null for a normal type
-     * expression.
-     */
-    public String isBuiltin(BabbleParser.IsExpressionContext ctx) {
+    public String isBuiltin(AstExpr.Is ctx) {
         return isBuiltins.get(ctx);
     }
 
-    void widenNumeric(ParserRuleContext ctx, int targetRank) {
+    void widenNumeric(AstNode ctx, int targetRank) {
         numericWidenings.merge(ctx, targetRank, Math::max);
     }
 
-    /**
-     * Target numeric rank (1=short, 2=int, 3=long, 4=float, 5=double) if this construct widens
-     * numerically, else -1.
-     */
-    public int numericWideningRank(ParserRuleContext ctx) {
+    public int numericWideningRank(AstNode ctx) {
         return numericWidenings.getOrDefault(ctx, -1);
     }
 
-    void setResolvedLiteral(ParserRuleContext ctx, Object value) {
+    void setResolvedLiteral(AstNode ctx, Object value) {
         resolvedLiterals.put(ctx, value);
     }
 
-    /** Contextually typed or range-folded literal value, or null to use default literal parsing. */
-    public Object resolvedLiteral(ParserRuleContext ctx) {
+    public Object resolvedLiteral(AstNode ctx) {
         return resolvedLiterals.get(ctx);
     }
 
-    void setJavaCallTarget(ParserRuleContext ctx, LoweringTargets.JavaCallTarget target) {
+    void setJavaCallTarget(AstNode ctx, LoweringTargets.JavaCallTarget target) {
         javaCallTargets.put(ctx, target);
     }
 
-    public LoweringTargets.JavaCallTarget javaCallTarget(ParserRuleContext ctx) {
+    public LoweringTargets.JavaCallTarget javaCallTarget(AstNode ctx) {
         return javaCallTargets.get(ctx);
     }
 
-    void setArrayCreationTarget(ParserRuleContext ctx, LoweringTargets.ArrayCreationTarget target) {
+    void setArrayCreationTarget(AstNode ctx, LoweringTargets.ArrayCreationTarget target) {
         arrayCreationTargets.put(ctx, target);
     }
 
-    public LoweringTargets.ArrayCreationTarget arrayCreationTarget(ParserRuleContext ctx) {
+    public LoweringTargets.ArrayCreationTarget arrayCreationTarget(AstNode ctx) {
         return arrayCreationTargets.get(ctx);
     }
 
-    public void setArrayOpTarget(ParserRuleContext ctx, LoweringTargets.ArrayOpTarget target) {
+    public void setArrayOpTarget(AstNode ctx, LoweringTargets.ArrayOpTarget target) {
         arrayOpTargets.put(ctx, target);
     }
 
-    public LoweringTargets.ArrayOpTarget arrayOpTarget(ParserRuleContext ctx) {
+    public LoweringTargets.ArrayOpTarget arrayOpTarget(AstNode ctx) {
         return arrayOpTargets.get(ctx);
     }
 
-    public void setSliceOpTarget(ParserRuleContext ctx, LoweringTargets.SliceOpTarget target) {
+    public void setSliceOpTarget(AstNode ctx, LoweringTargets.SliceOpTarget target) {
         sliceOpTargets.put(ctx, target);
     }
 
-    public LoweringTargets.SliceOpTarget sliceOpTarget(ParserRuleContext ctx) {
+    public LoweringTargets.SliceOpTarget sliceOpTarget(AstNode ctx) {
         return sliceOpTargets.get(ctx);
     }
 
-    void setNonNullAssertionTarget(BabbleParser.NonNullAssertionContext ctx, String expectedType) {
+    void setNonNullAssertionTarget(AstExpr.NonNull ctx, String expectedType) {
         nonNullAssertionTargets.put(ctx, expectedType);
     }
 
-    /**
-     * The non-null target type name for {@code e!}, or {@code null} if {@code e} is statically
-     * non-null.
-     */
-    public String nonNullAssertionTarget(BabbleParser.NonNullAssertionContext ctx) {
+    public String nonNullAssertionTarget(AstExpr.NonNull ctx) {
         return nonNullAssertionTargets.get(ctx);
     }
 
-    void setCatchTarget(BabbleParser.CatchClauseContext ctx, LoweringTargets.CatchTarget target) {
+    void setCatchTarget(AstExpr.CatchClause ctx, LoweringTargets.CatchTarget target) {
         catchTargets.put(ctx, target);
     }
 
-    public LoweringTargets.CatchTarget catchTarget(BabbleParser.CatchClauseContext ctx) {
+    public LoweringTargets.CatchTarget catchTarget(AstExpr.CatchClause ctx) {
         return catchTargets.get(ctx);
     }
 
-    void markLogicRightNarrowed(ParserRuleContext ctx) {
+    void markLogicRightNarrowed(AstNode ctx) {
         logicRightNarrowed.add(ctx);
     }
 
-    public boolean isLogicRightNarrowed(ParserRuleContext ctx) {
+    public boolean isLogicRightNarrowed(AstNode ctx) {
         return logicRightNarrowed.contains(ctx);
     }
 
@@ -370,36 +336,31 @@ public final class LoweringMetadata {
         return List.copyOf(wasmImports.values());
     }
 
-    void setTensorPlan(ParserRuleContext ctx, org.babblelang.analysis.model.TensorCallPlan plan) {
+    void setTensorPlan(AstNode ctx, TensorCallPlan plan) {
         if (plan != null) {
             tensorPlans.put(ctx, plan);
         }
     }
 
-    public org.babblelang.analysis.model.TensorCallPlan tensorPlan(ParserRuleContext ctx) {
+    public TensorCallPlan tensorPlan(AstNode ctx) {
         return tensorPlans.get(ctx);
     }
 
-    private final Map<ParserRuleContext, LoweringTargets.FlagSetTarget> flagSetTargets =
-            new java.util.IdentityHashMap<>();
-
-    void setFlagSetTarget(ParserRuleContext ctx, LoweringTargets.FlagSetTarget target) {
+    void setFlagSetTarget(AstNode ctx, LoweringTargets.FlagSetTarget target) {
         if (target != null) {
             flagSetTargets.put(ctx, target);
         }
     }
 
-    public LoweringTargets.FlagSetTarget flagSetTarget(ParserRuleContext ctx) {
+    public LoweringTargets.FlagSetTarget flagSetTarget(AstNode ctx) {
         return flagSetTargets.get(ctx);
     }
 
-    void markListInitFn(ParserRuleContext ctx) {
-        if (ctx != null) {
-            listInitFnCalls.add(ctx);
-        }
+    void markListInitFnCall(AstNode ctx) {
+        listInitFnCalls.add(ctx);
     }
 
-    public boolean isListInitFn(ParserRuleContext ctx) {
+    public boolean isListInitFnCall(AstNode ctx) {
         return listInitFnCalls.contains(ctx);
     }
 }

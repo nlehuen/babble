@@ -1,7 +1,9 @@
 package org.babblelang.engine.impl;
 
+import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ast.AstExpr;
 import org.babblelang.common.CallSite;
 import org.babblelang.runtime.jvm.ArraySupport;
 import org.babblelang.runtime.jvm.Calls;
@@ -17,11 +19,8 @@ final class InterpreterArrayOps {
     static final Object NOT_HANDLED = new Object();
 
     static Object tryExecuteSpecialCall(
-            Interpreter interp,
-            org.babblelang.parser.BabbleParser.CallContext ctx,
-            org.babblelang.analysis.ScopeAnalysis scopes,
-            ScriptRuntime runtime) {
-        if (scopes.lowering().isListInitFn(ctx)) {
+            Interpreter interp, AstExpr.Call ctx, ScopeAnalysis scopes, ScriptRuntime runtime) {
+        if (scopes.lowering().isListInitFnCall(ctx)) {
             Object[] args = interp.arguments(ctx);
             interp.setLast(ctx);
             int len = ((Number) args[0]).intValue();
@@ -33,9 +32,9 @@ final class InterpreterArrayOps {
         if (arrCreate != null) {
             Object[] args;
             if (arrCreate.kind() == LoweringTargets.ArrayCreationKind.FROM
-                    && ctx.callParameters().callParameter().isEmpty()) {
-                var selector = (org.babblelang.parser.BabbleParser.SelectorContext) ctx.nonOrExpr();
-                args = new Object[] {interp.visit(selector.nonOrExpr())};
+                    && ctx.args().isEmpty()) {
+                AstExpr.Select selector = (AstExpr.Select) ctx.callee();
+                args = new Object[] {interp.eval(selector.target())};
             } else {
                 args = interp.arguments(ctx);
             }

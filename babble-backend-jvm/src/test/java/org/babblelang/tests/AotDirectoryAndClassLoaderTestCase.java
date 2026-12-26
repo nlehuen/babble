@@ -200,7 +200,7 @@ public class AotDirectoryAndClassLoaderTestCase {
                             null);
             Assertions.assertEquals(1, res.moduleCount(), errs.toString());
 
-            // Verify compiler internals (ANTLR) are hidden from babble.classLoader.
+            // Verify compiler internals (parser) are hidden from babble.classLoader.
             BabbleScriptEngine isolatedEngine =
                     (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
             ScriptContext badCtx = new SimpleScriptContext();
@@ -211,8 +211,8 @@ public class AotDirectoryAndClassLoaderTestCase {
                     ScriptException.class,
                     () ->
                             isolatedEngine.compile(
-                                    "def antlr = import(\"org.antlr.v4.runtime\")\n"
-                                            + "def x: antlr.CharStream? = null\n"));
+                                    "def parser = import(\"org.babblelang.parser\")\n"
+                                            + "def x: parser.AstParser? = null\n"));
         }
 
         // Load compiled Babble class together with compiled Java classes and invoke via Java

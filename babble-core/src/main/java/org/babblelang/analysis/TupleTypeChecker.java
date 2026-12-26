@@ -6,18 +6,22 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstType;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.parser.NumericLiterals;
 
 /**
  * Type checking for {@code tuple(...)} literals, {@code t.get(i)} literal narrowing, {@code
  * t.size()} / {@code Iterable} / {@code Comparable} members, {@code f(...t)} tuple spreads, and
- * calls to {@code packRest} functions ({@code BIP059-D1}, {@code BIP059-D4}–{@code D8}).
+ * calls to {@code packRest} functions ({@code BIP059-D1}, {@code BIP059-D4}–{@code D8}, {@code
+ * BIP015-P4}).
  */
 final class TupleTypeChecker {
     static final EffectSet TUPLE_SIZE_EFFECTS = OperatorTypes.PURE_DET_NOTHROW;
@@ -48,32 +52,35 @@ final class TupleTypeChecker {
 
     private TupleTypeChecker() {}
 
-    /** Resolves {@code tuple of (...)} in expression position ({@code TypeApplyContext}). */
-    static Type applyTypesForTuple(TypeChecker checker, BabbleParser.TypeApplyContext ctx) {
-        BabbleParser.TypeArgumentsContext ta = ctx.typeArguments();
+    /** Resolves {@code tuple of (...)} in expression position ({@link AstExpr.TypeApply}). */
+    static Type applyTypesForTuple(TypeChecker checker, AstExpr.TypeApply ctx) {
+        AstType.TypeArgs ta = ctx.typeArgs();
         ScopeNode scope = checker.scopeOf(ctx);
-        if (ta.nonParenNullableType() != null) {
+        if (!ta.parenthesized()
+                && ta.args().size() == 1
+                && ta.args().getFirst() instanceof AstType.TypeArg.TypeOrDimRef ref) {
             Type elem =
-                    checker.annotator.nonParenAnnotation(ta.nonParenNullableType(), scope, false);
+                    checker.annotator.annotation(
+                            ScopeAnalysis.stripCapPrefix(ref.type()), scope, false);
             if (elem == Type.ERROR) {
                 return Type.ERROR;
             }
             List<Capability> caps = checker.annotator.resolveTypeArgumentCapabilities(ta, scope);
             Capability cap =
-                    checker.isDeeplyImmutable(elem) ? Capability.CONST_SHARED : caps.get(0);
+                    checker.isDeeplyImmutable(elem) ? Capability.CONST_SHARED : caps.getFirst();
             return new Type.CoreCollection(
                     "tuple",
                     List.of(new Type.Tuple(List.of(new Type.TupleElem(elem, cap, false)))));
         }
-        List<BabbleParser.TypeArgContext> typeArgs = ta.typeArg();
+        List<AstType.TypeArg> typeArgs = ta.args();
         if (typeArgs.isEmpty()) {
             return new Type.CoreCollection("tuple", List.of(Type.Tuple.EMPTY));
         }
         List<Type.TupleElem> elems = new ArrayList<>(typeArgs.size());
         List<Capability> caps = checker.annotator.resolveTypeArgumentCapabilities(ta, scope);
         for (int i = 0; i < typeArgs.size(); i++) {
-            BabbleParser.TypeArgContext arg = typeArgs.get(i);
-            BabbleParser.TypeContext argType = ScopeAnalysis.typeArgType(arg);
+            AstType.TypeArg arg = typeArgs.get(i);
+            AstType argType = ScopeAnalysis.typeArgType(arg);
             if (argType == null) {
                 checker.warn("Expected type argument for tuple, got dimension expression", arg);
                 return Type.ERROR;
@@ -113,16 +120,13 @@ final class TupleTypeChecker {
 
     /** Types {@code tuple(...)} and {@code tuple of (...) (...)}. */
     static Type checkTupleCall(
-            TypeChecker checker,
-            Type.Tuple explicitType,
-            BabbleParser.CallContext ctx,
-            Type expected) {
-        List<BabbleParser.CallParameterContext> args = ctx.callParameters().callParameter();
-        for (BabbleParser.CallParameterContext arg : args) {
-            String name = ScopeAnalysis.callParamName(arg);
+            TypeChecker checker, Type.Tuple explicitType, AstExpr.Call ctx, Type expected) {
+        List<AstExpr.CallArg> args = ctx.args();
+        for (AstExpr.CallArg arg : args) {
+            String name = arg.label();
             if (name != null) {
-                for (BabbleParser.CallParameterContext a : args) {
-                    checker.synth(a.expression());
+                for (AstExpr.CallArg a : args) {
+                    checker.synth(a.value());
                 }
                 checker.warn("No such parameter: " + name, ctx);
                 return Type.ERROR;
@@ -134,10 +138,10 @@ final class TupleTypeChecker {
         boolean sawError = false;
         boolean sawSpread = false;
         int outSlot = 0;
-        for (BabbleParser.CallParameterContext arg : args) {
-            if (ScopeAnalysis.isSpread(arg)) {
+        for (AstExpr.CallArg arg : args) {
+            if (arg.spread()) {
                 sawSpread = true;
-                Type actual = checker.check(arg.expression(), null);
+                Type actual = checker.check(arg.value(), null);
                 if (actual == Type.NOTHING) {
                     return Type.NOTHING;
                 }
@@ -151,7 +155,7 @@ final class TupleTypeChecker {
                 } else {
                     checker.warn(
                             "Type error: tuple spread ... requires a tuple, got " + actual,
-                            arg.expression());
+                            arg.value());
                     sawError = true;
                 }
             } else {
@@ -164,7 +168,7 @@ final class TupleTypeChecker {
                     expElem = te.type();
                     expCap = te.capability();
                 }
-                Type actual = checker.check(arg.expression(), expElem);
+                Type actual = checker.check(arg.value(), expElem);
                 if (actual == Type.NOTHING) {
                     return Type.NOTHING;
                 }
@@ -172,8 +176,8 @@ final class TupleTypeChecker {
                     sawError = true;
                 } else {
                     if (explicitType != null && expElem != null) {
-                        checker.subsumes(arg.expression(), actual, expElem);
-                        checker.callableTyper.coerceSam(arg.expression(), actual, expElem);
+                        checker.subsumes(arg.value(), actual, expElem);
+                        checker.callableTyper.coerceSam(arg.value(), actual, expElem);
                     }
                     Type elemType = (explicitType != null && expElem != null) ? expElem : actual;
                     Capability cap =
@@ -241,8 +245,7 @@ final class TupleTypeChecker {
     }
 
     /** Member lookup on a {@link Type.Tuple} ({@code BIP059-D1}, {@code BIP059-D7}). */
-    static Type tupleMember(
-            TypeChecker checker, Type.Tuple tup, String name, ParserRuleContext at) {
+    static Type tupleMember(TypeChecker checker, Type.Tuple tup, String name, AstNode at) {
         switch (name) {
             case "size":
                 return new Type.Function(List.of(), Type.INT, TUPLE_SIZE_EFFECTS);
@@ -298,28 +301,24 @@ final class TupleTypeChecker {
      * BIP059-D1}): compile-time empty check, literal bounds check, and literal-index narrowing.
      * Returns {@code null} if {@code ctx} is not a direct tuple {@code .get(...)} call.
      */
-    static Type tryCheckDirectTupleGet(TypeChecker checker, BabbleParser.CallContext ctx) {
-        if (!(ctx.nonOrExpr() instanceof BabbleParser.SelectorContext sel)
-                || sel.nonOrExpr() == null
-                || !"get".equals(ScopeAnalysis.selectorName(sel))) {
+    static Type tryCheckDirectTupleGet(TypeChecker checker, AstExpr.Call ctx) {
+        if (!(ctx.callee() instanceof AstExpr.Select sel) || !"get".equals(sel.member())) {
             return null;
         }
-        Type recvType = checker.walk.types.get(sel.nonOrExpr());
+        Type recvType = checker.walk.types.get(sel.target());
         if (recvType == null) {
             return null;
         }
-        boolean safe = sel.safe != null;
+        boolean safe = sel.safe();
         Type baseRecv = safe ? Type.withoutNull(recvType) : recvType;
         if (!(baseRecv instanceof Type.Tuple tup)) {
             return null;
         }
-        List<BabbleParser.CallParameterContext> args = ctx.callParameters().callParameter();
-        if (args.size() != 1
-                || ScopeAnalysis.callParamName(args.get(0)) != null
-                || ScopeAnalysis.isSpread(args.get(0))) {
+        List<AstExpr.CallArg> args = ctx.args();
+        if (args.size() != 1 || args.getFirst().label() != null || args.getFirst().spread()) {
             return null;
         }
-        BabbleParser.ExpressionContext idxExpr = args.get(0).expression();
+        AstExpr idxExpr = args.getFirst().value();
         Type idxType = checker.check(idxExpr, Type.INT);
         if (idxType == Type.NOTHING) {
             return Type.NOTHING;
@@ -350,23 +349,19 @@ final class TupleTypeChecker {
     }
 
     /** Extracts a compile-time constant integer literal (including unary {@code -N}), or null. */
-    static Integer constantIntLiteral(BabbleParser.ExpressionContext expr) {
-        ParserRuleContext unwrapped = ScopeAnalysis.unwrap(expr);
-        if (unwrapped instanceof BabbleParser.IntegerContext ic) {
+    static Integer constantIntLiteral(AstExpr expr) {
+        if (expr instanceof AstExpr.IntLit ic) {
             try {
-                return org.babblelang.parser.NumericLiterals.parseInt(ic.getText(), false);
+                return NumericLiterals.parseInt(ic.rawText(), false);
             } catch (NumberFormatException e) {
                 return null;
             }
         }
-        if (unwrapped instanceof BabbleParser.NegateContext nc) {
-            ParserRuleContext inner = ScopeAnalysis.unwrap(nc.operand);
-            if (inner instanceof BabbleParser.IntegerContext ic) {
-                try {
-                    return org.babblelang.parser.NumericLiterals.parseInt(ic.getText(), true);
-                } catch (NumberFormatException e) {
-                    return null;
-                }
+        if (expr instanceof AstExpr.Negate nc && nc.operand() instanceof AstExpr.IntLit ic) {
+            try {
+                return NumericLiterals.parseInt(ic.rawText(), true);
+            } catch (NumberFormatException e) {
+                return null;
             }
         }
         return null;
@@ -375,7 +370,7 @@ final class TupleTypeChecker {
     /** A logical positional argument produced by expanding concrete or symbolic tuple spreads. */
     private record LogicalArg(
             int astArgIndex,
-            BabbleParser.ExpressionContext expr,
+            AstExpr expr,
             Type type,
             boolean fromTupleSpread,
             boolean packSpread) {}
@@ -389,9 +384,9 @@ final class TupleTypeChecker {
             TypeChecker checker,
             CallSolver solver,
             List<Type.Parameter> parameters,
-            List<? extends ParserRuleContext> declarations,
-            List<BabbleParser.CallParameterContext> arguments,
-            ParserRuleContext ctx,
+            List<? extends AstNode> declarations,
+            List<AstExpr.CallArg> arguments,
+            AstNode ctx,
             boolean frozenBorrowSafe,
             Set<Integer> forwardedEffectParams) {
         int packIdx = -1;
@@ -404,8 +399,8 @@ final class TupleTypeChecker {
             }
         }
         boolean hasSpread = false;
-        for (BabbleParser.CallParameterContext arg : arguments) {
-            if (ScopeAnalysis.isSpread(arg)) {
+        for (AstExpr.CallArg arg : arguments) {
+            if (arg.spread()) {
                 hasSpread = true;
                 break;
             }
@@ -417,11 +412,11 @@ final class TupleTypeChecker {
         boolean hasTupleSpread = false;
         Type[] spreadTypes = new Type[arguments.size()];
         for (int i = 0; i < arguments.size(); i++) {
-            BabbleParser.CallParameterContext arg = arguments.get(i);
-            if (ScopeAnalysis.isSpread(arg)) {
-                Type t = checker.walk.types.get(arg.expression());
+            AstExpr.CallArg arg = arguments.get(i);
+            if (arg.spread()) {
+                Type t = checker.walk.types.get(arg.value());
                 if (t == null) {
-                    t = checker.check(arg.expression(), null);
+                    t = checker.check(arg.value(), null);
                 }
                 spreadTypes[i] = t;
                 if (t instanceof Type.Tuple) {
@@ -438,10 +433,10 @@ final class TupleTypeChecker {
                 && restIdx < 0
                 && parameters.size() == 1
                 && arguments.size() == 1
-                && ScopeAnalysis.isSpread(arguments.get(0))
+                && arguments.getFirst().spread()
                 && spreadTypes[0] instanceof Type.Tuple tup
                 && (!tup.isConcrete() || tup.size() != 1)
-                && solver.sequenceTargetElement(parameters.get(0).type()) != null) {
+                && solver.sequenceTargetElement(parameters.getFirst().type()) != null) {
             return false;
         }
 
@@ -450,11 +445,11 @@ final class TupleTypeChecker {
         Map<String, Integer> namedArgs = new HashMap<>();
         boolean sawNamed = false;
         for (int i = 0; i < arguments.size(); i++) {
-            BabbleParser.CallParameterContext arg = arguments.get(i);
-            String name = ScopeAnalysis.callParamName(arg);
+            AstExpr.CallArg arg = arguments.get(i);
+            String name = arg.label();
             if (name != null) {
                 sawNamed = true;
-                if (ScopeAnalysis.isSpread(arg)) {
+                if (arg.spread()) {
                     checker.warn("Spread argument cannot be named: " + name, arg);
                     continue;
                 }
@@ -464,30 +459,33 @@ final class TupleTypeChecker {
                 continue;
             }
             if (sawNamed) {
-                checker.warn("Named argument out of position: " + arg.getText(), ctx);
-                checker.synth(arg.expression());
+                checker.warn(
+                        "Named argument out of position: "
+                                + (arg.spread() ? "..." : "")
+                                + AstText.compact(arg.value()),
+                        ctx);
+                checker.synth(arg.value());
                 continue;
             }
-            if (ScopeAnalysis.isSpread(arg)) {
+            if (arg.spread()) {
                 Type st = spreadTypes[i];
                 if (st instanceof Type.Tuple tup) {
                     for (Type.TupleElem elem : tup.elements()) {
                         positional.add(
-                                new LogicalArg(
-                                        i, arg.expression(), elem.type(), true, elem.spread()));
+                                new LogicalArg(i, arg.value(), elem.type(), true, elem.spread()));
                     }
                 } else {
                     if (packIdx >= 0) {
                         checker.warn(
                                 "Type error: expected tuple for pack spread, got " + st,
-                                arg.expression());
+                                arg.value());
                     } else {
                         // Homogeneous spread alongside a tuple spread in a rest call: pass through
-                        positional.add(new LogicalArg(i, arg.expression(), st, false, false));
+                        positional.add(new LogicalArg(i, arg.value(), st, false, false));
                     }
                 }
             } else {
-                positional.add(new LogicalArg(i, arg.expression(), null, false, false));
+                positional.add(new LogicalArg(i, arg.value(), null, false, false));
             }
         }
 
@@ -525,17 +523,17 @@ final class TupleTypeChecker {
             TypeChecker checker,
             CallSolver solver,
             List<Type.Parameter> parameters,
-            List<? extends ParserRuleContext> declarations,
+            List<? extends AstNode> declarations,
             int packIdx,
             List<LogicalArg> positional,
             Map<String, Integer> namedArgs,
-            List<BabbleParser.CallParameterContext> arguments,
-            ParserRuleContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstNode ctx,
             boolean frozenBorrowSafe,
             Set<Integer> forwardedEffectParams) {
         if (!namedArgs.isEmpty()) {
             for (Map.Entry<String, Integer> e : namedArgs.entrySet()) {
-                checker.synth(arguments.get(e.getValue()).expression());
+                checker.synth(arguments.get(e.getValue()).value());
                 checker.warn("No such parameter: " + e.getKey(), ctx);
             }
         }
@@ -557,7 +555,7 @@ final class TupleTypeChecker {
             Type expectedParam = relaxedCallback(param.type(), p, forwardedEffectParams);
             Type actual =
                     la.fromTupleSpread() ? la.type() : checker.check(la.expr(), expectedParam);
-            ParserRuleContext decl =
+            AstNode decl =
                     declarations != null && p < declarations.size() ? declarations.get(p) : null;
             solver.bindArgument(
                     la.fromTupleSpread() ? null : decl,
@@ -594,12 +592,12 @@ final class TupleTypeChecker {
             TypeChecker checker,
             CallSolver solver,
             List<Type.Parameter> parameters,
-            List<? extends ParserRuleContext> declarations,
+            List<? extends AstNode> declarations,
             int restIdx,
             List<LogicalArg> positional,
             Map<String, Integer> namedArgs,
-            List<BabbleParser.CallParameterContext> arguments,
-            ParserRuleContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstNode ctx,
             boolean frozenBorrowSafe,
             Set<Integer> forwardedEffectParams) {
         for (LogicalArg la : positional) {
@@ -644,7 +642,7 @@ final class TupleTypeChecker {
             Type expectedParam = relaxedCallback(param.type(), pIdx, forwardedEffectParams);
             Type actual =
                     la.fromTupleSpread() ? la.type() : checker.check(la.expr(), expectedParam);
-            ParserRuleContext decl =
+            AstNode decl =
                     !la.fromTupleSpread() && declarations != null && pIdx < declarations.size()
                             ? declarations.get(pIdx)
                             : null;
@@ -674,7 +672,7 @@ final class TupleTypeChecker {
                     break;
                 }
             }
-            BabbleParser.ExpressionContext argExpr = arguments.get(argIdx).expression();
+            AstExpr argExpr = arguments.get(argIdx).value();
             if (pIdx < 0) {
                 checker.synth(argExpr);
                 checker.warn("No such parameter: " + name, ctx);
@@ -691,7 +689,7 @@ final class TupleTypeChecker {
             Type.Parameter param = parameters.get(pIdx);
             Type expectedParam = relaxedCallback(param.type(), pIdx, forwardedEffectParams);
             Type actual = checker.check(argExpr, expectedParam);
-            ParserRuleContext decl =
+            AstNode decl =
                     declarations != null && pIdx < declarations.size()
                             ? declarations.get(pIdx)
                             : null;
@@ -710,7 +708,7 @@ final class TupleTypeChecker {
 
     /**
      * Spread tuple elements bind as they are: no backend widens them, so an element reaching its
-     * parameter only through a numeric conversion is rejected (BIP032).
+     * parameter only through a numeric conversion is rejected ({@code BIP032}).
      */
     private static boolean spreadElementNeedsConversion(
             TypeChecker checker, Type element, Type expected) {
@@ -745,12 +743,12 @@ final class TupleTypeChecker {
             CallSolver solver,
             List<Type.TypeVar> solvingList,
             List<Type.Parameter> parameters,
-            List<? extends ParserRuleContext> declarations,
+            List<? extends AstNode> declarations,
             Type resultPattern,
             Set<Integer> forwardedEffectParams,
             TypeDescriptor ctorNode,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             String description,
             Type expected) {
         int packIdx = -1;
@@ -763,8 +761,8 @@ final class TupleTypeChecker {
         boolean hasTupleSpread = false;
         Type[] preSpreadTypes = new Type[arguments.size()];
         for (int i = 0; i < arguments.size(); i++) {
-            if (ScopeAnalysis.isSpread(arguments.get(i))) {
-                Type st = checker.check(arguments.get(i).expression(), null);
+            if (arguments.get(i).spread()) {
+                Type st = checker.check(arguments.get(i).value(), null);
                 preSpreadTypes[i] = st;
                 if (st instanceof Type.Tuple) {
                     hasTupleSpread = true;
@@ -781,17 +779,16 @@ final class TupleTypeChecker {
 
         List<LogicalArg> positional = new ArrayList<>();
         for (int i = 0; i < arguments.size(); i++) {
-            BabbleParser.CallParameterContext arg = arguments.get(i);
-            if (ScopeAnalysis.callParamName(arg) != null) {
+            AstExpr.CallArg arg = arguments.get(i);
+            if (arg.label() != null) {
                 continue;
             }
-            if (ScopeAnalysis.isSpread(arg)) {
+            if (arg.spread()) {
                 Type st = preSpreadTypes[i];
                 if (st instanceof Type.Tuple tup) {
                     for (Type.TupleElem elem : tup.elements()) {
                         positional.add(
-                                new LogicalArg(
-                                        i, arg.expression(), elem.type(), true, elem.spread()));
+                                new LogicalArg(i, arg.value(), elem.type(), true, elem.spread()));
                     }
                 } else if (packIdx >= 0) {
                     if (!TypeChecker.isUnresolved(st)) {
@@ -799,14 +796,14 @@ final class TupleTypeChecker {
                                 "Type error: cannot spread non-tuple value of type "
                                         + st
                                         + " into variadic pack parameter",
-                                arg.expression());
+                                arg.value());
                     }
                     return Type.ERROR;
                 } else {
-                    positional.add(new LogicalArg(i, arg.expression(), st, false, false));
+                    positional.add(new LogicalArg(i, arg.value(), st, false, false));
                 }
             } else {
-                positional.add(new LogicalArg(i, arg.expression(), null, false, false));
+                positional.add(new LogicalArg(i, arg.value(), null, false, false));
             }
         }
         int fixedCount = packIdx >= 0 ? packIdx : parameters.size();

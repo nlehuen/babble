@@ -4,12 +4,12 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
@@ -24,18 +24,18 @@ final class OperatorTypes {
         this.checker = checker;
     }
 
-    Type binaryOp(BabbleParser.BinaryOpContext ctx, Type left, Type right) {
+    Type binaryOp(AstExpr.Binary ctx, Type left, Type right) {
         NumericAndBitwiseBugChecker.checkOperatorPrecedence(
-                checker, ctx.op.getType(), ctx, ctx.left, ctx.right, left);
+                checker, ctx.op(), ctx, ctx.left(), ctx.right(), left);
         return binaryOp(
-                ctx.op.getType(),
-                ctx.op.getText(),
+                ctx.op(),
+                ctx.op().symbol(),
                 ctx,
-                ctx.left.getText(),
-                ctx.left,
+                AstText.compact(ctx.left()),
+                ctx.left(),
                 left,
-                ctx.right.getText(),
-                ctx.right,
+                AstText.compact(ctx.right()),
+                ctx.right(),
                 right);
     }
 
@@ -44,16 +44,16 @@ final class OperatorTypes {
      * operands of a binary expression, or the target and the value of a compound assignment.
      */
     Type binaryOp(
-            int op,
+            AstExpr.BinaryOp op,
             String operator,
-            ParserRuleContext ctx,
+            AstNode ctx,
             String leftText,
-            ParserRuleContext leftAt,
+            AstNode leftAt,
             Type left,
             String rightText,
-            ParserRuleContext rightAt,
+            AstNode rightAt,
             Type right) {
-        if (op == BabbleLexer.EQ || op == BabbleLexer.NEQ) {
+        if (op == AstExpr.BinaryOp.EQ || op == AstExpr.BinaryOp.NEQ) {
             if (!seeding(checker)) {
                 EqualityAndTestChecks.checkEquality(
                         checker, operator, ctx, leftAt, left, rightAt, right);
@@ -69,9 +69,9 @@ final class OperatorTypes {
         String method = Operators.method(operator);
         boolean enumOpFlagSet =
                 right instanceof Type.FlagSet
-                        && (op == BabbleLexer.AMP
-                                || op == BabbleLexer.PIPE
-                                || op == BabbleLexer.CARET);
+                        && (op == AstExpr.BinaryOp.BIT_AND
+                                || op == AstExpr.BinaryOp.BIT_OR
+                                || op == AstExpr.BinaryOp.BIT_XOR);
         if (method != null && left instanceof Type.Instance && !enumOpFlagSet) {
             return operatorCall(left, method, rightAt, right, ctx, leftText);
         }
@@ -90,7 +90,7 @@ final class OperatorTypes {
             return Type.union(results);
         }
         switch (op) {
-            case BabbleLexer.PLUS:
+            case ADD:
                 if (left == Type.STRING) {
                     return Type.STRING;
                 }
@@ -99,9 +99,9 @@ final class OperatorTypes {
                     return left;
                 }
             // Fall through: anything but a string on the left adds numbers.
-            case BabbleLexer.MINUS:
-            case BabbleLexer.MUL:
-            case BabbleLexer.DIV:
+            case SUB:
+            case MUL:
+            case DIV:
                 if (left == Type.ERROR) {
                     // Already failed: suppress cascading operator errors.
                     return Type.ERROR;
@@ -120,7 +120,7 @@ final class OperatorTypes {
                     checker.warn(HalfFloatTypes.MIXED_HALF_FLOAT_ERROR, ctx);
                     return Type.ERROR;
                 }
-                if (op == BabbleLexer.DIV) {
+                if (op == AstExpr.BinaryOp.DIV) {
                     if (!numbers
                             || TypeChecker.isUnresolved(left)
                             || TypeChecker.isUnresolved(right)) {
@@ -142,8 +142,8 @@ final class OperatorTypes {
                 Type arithRes = arithmeticResult(left, right);
                 NumericAndBitwiseBugChecker.checkConstantOverflow(checker, op, ctx, arithRes);
                 return arithRes;
-            case BabbleLexer.REM:
-            case BabbleLexer.FLOOR_DIV:
+            case REM:
+            case FLOOR_DIV:
                 if (left == Type.ERROR) {
                     return Type.ERROR;
                 }
@@ -165,16 +165,16 @@ final class OperatorTypes {
                 }
                 if (isLiteralZero(rightAt)) {
                     checker.analysisWarn(
-                            (op == BabbleLexer.REM ? "Modulo" : "Division")
+                            (op == AstExpr.BinaryOp.REM ? "Modulo" : "Division")
                                     + " by zero: always throws java.lang.ArithmeticException",
                             ctx);
                 }
                 Type divRes = integralDivisionResult(left, right);
                 NumericAndBitwiseBugChecker.checkConstantOverflow(checker, op, ctx, divRes);
                 return divRes;
-            case BabbleLexer.AMP:
-            case BabbleLexer.PIPE:
-            case BabbleLexer.CARET:
+            case BIT_AND:
+            case BIT_OR:
+            case BIT_XOR:
                 if (left == Type.ERROR) {
                     return Type.ERROR;
                 }
@@ -208,9 +208,9 @@ final class OperatorTypes {
                 Type bitRes = integralDivisionResult(left, right);
                 NumericAndBitwiseBugChecker.checkConstantOverflow(checker, op, ctx, bitRes);
                 return bitRes;
-            case BabbleLexer.SHL:
-            case BabbleLexer.SHR:
-            case BabbleLexer.USHR:
+            case SHL:
+            case SHR:
+            case USHR:
                 if (left == Type.ERROR) {
                     return Type.ERROR;
                 }
@@ -265,8 +265,7 @@ final class OperatorTypes {
         return Type.rangeElement(type) != null;
     }
 
-    private void reportRangeArithmeticError(
-            String operator, ParserRuleContext ctx, Type left, Type right) {
+    private void reportRangeArithmeticError(String operator, AstNode ctx, Type left, Type right) {
         checker.warn(
                 "Operator "
                         + operator
@@ -277,20 +276,18 @@ final class OperatorTypes {
                 ctx);
     }
 
-    static boolean isLiteralZero(ParserRuleContext expr) {
-        expr = ScopeAnalysis.unwrap(expr);
-        while (expr instanceof BabbleParser.BlockExpressionContext b
-                && b.block().expression().size() == 1) {
-            expr = ScopeAnalysis.unwrap(b.block().expression(0));
+    static boolean isLiteralZero(AstNode expr) {
+        while (expr instanceof AstExpr.Block b && b.expressions().size() == 1) {
+            expr = b.expressions().getFirst();
         }
-        if (expr instanceof BabbleParser.NegateContext neg) {
-            return isLiteralZero(neg.operand);
+        if (expr instanceof AstExpr.Negate neg) {
+            return isLiteralZero(neg.operand());
         }
-        if (expr instanceof BabbleParser.IntegerContext lit) {
-            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.getText());
+        if (expr instanceof AstExpr.IntLit lit) {
+            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.rawText());
         }
-        if (expr instanceof BabbleParser.LongLiteralContext lit) {
-            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.getText());
+        if (expr instanceof AstExpr.LongLit lit) {
+            return org.babblelang.parser.NumericLiterals.isZeroInteger(lit.rawText());
         }
         return false;
     }
@@ -469,21 +466,21 @@ final class OperatorTypes {
         };
     }
 
-    /** The lexer's token for an arithmetic or bitwise operator. */
-    static int arithmeticToken(String operator) {
+    /** The AST binary operator for an arithmetic or bitwise operator symbol. */
+    static AstExpr.BinaryOp arithmeticOp(String operator) {
         return switch (operator) {
-            case "+" -> BabbleLexer.PLUS;
-            case "-" -> BabbleLexer.MINUS;
-            case "*" -> BabbleLexer.MUL;
-            case "/" -> BabbleLexer.DIV;
-            case "//" -> BabbleLexer.FLOOR_DIV;
-            case "%" -> BabbleLexer.REM;
-            case "&" -> BabbleLexer.AMP;
-            case "|" -> BabbleLexer.PIPE;
-            case "^" -> BabbleLexer.CARET;
-            case "<<" -> BabbleLexer.SHL;
-            case ">>" -> BabbleLexer.SHR;
-            case ">>>" -> BabbleLexer.USHR;
+            case "+" -> AstExpr.BinaryOp.ADD;
+            case "-" -> AstExpr.BinaryOp.SUB;
+            case "*" -> AstExpr.BinaryOp.MUL;
+            case "/" -> AstExpr.BinaryOp.DIV;
+            case "//" -> AstExpr.BinaryOp.FLOOR_DIV;
+            case "%" -> AstExpr.BinaryOp.REM;
+            case "&" -> AstExpr.BinaryOp.BIT_AND;
+            case "|" -> AstExpr.BinaryOp.BIT_OR;
+            case "^" -> AstExpr.BinaryOp.BIT_XOR;
+            case "<<" -> AstExpr.BinaryOp.SHL;
+            case ">>" -> AstExpr.BinaryOp.SHR;
+            case ">>>" -> AstExpr.BinaryOp.USHR;
             default -> throw new IllegalArgumentException(operator);
         };
     }
@@ -496,8 +493,8 @@ final class OperatorTypes {
     }
 
     /** Whether an operand can be a number, reporting it when it can't. */
-    boolean number(Type type, ParserRuleContext operand) {
-        return number(type, operand.getText(), operand);
+    boolean number(Type type, AstNode operand) {
+        return number(type, AstText.compact(operand), operand);
     }
 
     static boolean isNumeric(Type type) {
@@ -509,7 +506,7 @@ final class OperatorTypes {
                         && Number.class.isAssignableFrom(instance.type()));
     }
 
-    boolean number(Type type, String text, ParserRuleContext at) {
+    boolean number(Type type, String text, AstNode at) {
         if (TypeChecker.isUnresolved(type) || isNumeric(type)) {
             return true;
         }
@@ -531,7 +528,7 @@ final class OperatorTypes {
         return false;
     }
 
-    boolean integer(Type type, String text, ParserRuleContext at) {
+    boolean integer(Type type, String text, AstNode at) {
         if (TypeChecker.isUnresolved(type) || isIntegral(type)) {
             return true;
         }
@@ -640,9 +637,9 @@ final class OperatorTypes {
     Type operatorCall(
             Type receiver,
             String method,
-            ParserRuleContext argument,
+            AstNode argument,
             Type argumentType,
-            ParserRuleContext at,
+            AstNode at,
             String receiverText) {
         return checker.callSolver.operatorCall(
                 receiver, method, argument, argumentType, at, receiverText);

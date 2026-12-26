@@ -5,11 +5,14 @@ import java.util.List;
 import org.babblelang.analysis.BlockScopes;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstWalk;
 import org.babblelang.effects.Pure;
 import org.babblelang.effects.Unique;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
-import org.babblelang.parser.BabbleParser;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -32,11 +35,11 @@ public class OwnershipTestCase {
         }
     }
 
-    private record Analyzed(BabbleParser.FileContext file, ScopeAnalysis analysis) {}
+    private record Analyzed(AstFile file, ScopeAnalysis analysis) {}
 
     private static Analyzed analyzeFull(String source) {
         try {
-            BabbleParser.FileContext file = BabbleScriptEngine.parseSource(source, "<input>");
+            AstFile file = BabbleScriptEngine.parseSource(source, "<input>");
             return new Analyzed(file, BlockScopes.analyze(file));
         } catch (Exception e) {
             throw new RuntimeException(e);
@@ -85,27 +88,23 @@ public class OwnershipTestCase {
         return rInterp;
     }
 
-    private static BabbleParser.FunctionLiteralContext findFn(
-            BabbleParser.FileContext file, String name) {
-        return findFnInTree(file, name);
+    private static AstExpr.Fn findFn(AstFile file, String name) {
+        AstExpr.Fn[] found = new AstExpr.Fn[1];
+        findFnInTree(file, name, found);
+        return found[0];
     }
 
-    private static BabbleParser.FunctionLiteralContext findFnInTree(
-            org.antlr.v4.runtime.tree.ParseTree tree, String name) {
-        if (tree instanceof BabbleParser.DefExpressionContext def
-                && def.name != null
-                && name.equals(def.name.getText())
-                && org.babblelang.analysis.ScopeAnalysis.unwrap(def.value)
-                        instanceof BabbleParser.FunctionLiteralContext fn) {
-            return fn;
+    private static void findFnInTree(AstNode tree, String name, AstExpr.Fn[] found) {
+        if (found[0] != null) {
+            return;
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            BabbleParser.FunctionLiteralContext found = findFnInTree(tree.getChild(i), name);
-            if (found != null) {
-                return found;
-            }
+        if (tree instanceof AstExpr.Def def
+                && name.equals(def.name())
+                && def.value() instanceof AstExpr.Fn fn) {
+            found[0] = fn;
+            return;
         }
-        return null;
+        AstWalk.forEachChild(tree, child -> findFnInTree(child, name, found));
     }
 
     @Test
@@ -248,7 +247,7 @@ public class OwnershipTestCase {
         Analyzed analyzed = analyzeFull(stats);
         ScopeAnalysis analysis = analyzed.analysis();
         Assertions.assertEquals(List.of(), analysis.typeDiagnostics());
-        BabbleParser.FunctionLiteralContext fn = findFn(analyzed.file(), "buildStats");
+        AstExpr.Fn fn = findFn(analyzed.file(), "buildStats");
         EffectSet eff = analysis.effects().callableEffects(fn);
         Assertions.assertTrue(eff.isPure(), "buildStats should infer pure");
         Assertions.assertTrue(eff.isDeterministic(), "buildStats should infer deterministic");
@@ -843,7 +842,7 @@ public class OwnershipTestCase {
                         """);
         ScopeAnalysis analysis = analyzed.analysis();
         Assertions.assertEquals(List.of(), analysis.typeDiagnostics());
-        BabbleParser.FileContext file = analyzed.file();
+        AstFile file = analyzed.file();
         Assertions.assertTrue(
                 analysis.effects().callableEffects(findFn(file, "straight")).terminating());
         Assertions.assertFalse(

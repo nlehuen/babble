@@ -9,10 +9,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstPattern;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstType;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.common.SourceSpan;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
@@ -25,7 +29,7 @@ import org.babblelang.runtime.jvm.JavaTypes;
 final class TypeChecks {
     /**
      * A default method: a Babble one, or a Java one. Two providers are the same default when owner
-     * and name match. Holds no AST references so detached {@link TypeNode}s never pin parse trees.
+     * and name match. Holds no AST references so detached {@link TypeNode}s never pin ASTs.
      */
     record Provider(
             Object owner,
@@ -75,7 +79,7 @@ final class TypeChecks {
         this.analysis = pass.analysis;
     }
 
-    private void recordError(String message, ParserRuleContext ctx) {
+    private void recordError(String message, AstNode ctx) {
         String src = analysis.sourceName();
         analysis.recordError(
                 DiagnosticHints.spanDiagnostic(
@@ -90,49 +94,49 @@ final class TypeChecks {
         analysis.recordError(
                 DiagnosticHints.spanDiagnostic(
                         message,
-                        org.babblelang.common.SourceSpan.lineOnly(src, line),
+                        SourceSpan.lineOnly(src, line),
                         org.babblelang.diagnostics.Severity.ERROR,
                         src));
     }
 
     void run() {
         for (BlockScopes.PendingAssignment assignment : pass.assignments) {
-            ParserRuleContext definition = resolveName(assignment.name(), assignment.scope());
+            AstNode definition = resolveName(assignment.name(), assignment.scope());
             if (definition == null && isEnclosingDimParam(assignment.name(), assignment.scope())) {
                 recordError(
                         "Cannot reassign dim parameter: " + assignment.name(),
-                        assignment.ctx().lhs);
+                        assignment.ctx().lhs());
                 continue;
             }
-            if (definition instanceof BabbleParser.ForExpressionContext) {
+            if (definition instanceof AstExpr.For) {
                 recordError(
                         "Cannot assign to loop variable: " + assignment.name(),
-                        assignment.ctx().lhs);
+                        assignment.ctx().lhs());
                 continue;
             }
-            if (definition instanceof BabbleParser.CatchClauseContext) {
+            if (definition instanceof AstExpr.CatchClause) {
                 recordError(
                         "Cannot assign to catch parameter: " + assignment.name(),
-                        assignment.ctx().lhs);
+                        assignment.ctx().lhs());
                 continue;
             }
-            if (definition instanceof BabbleParser.BindingPatternContext
-                    || definition instanceof BabbleParser.RestPatternContext
-                    || definition instanceof BabbleParser.ElseClauseContext) {
+            if (definition instanceof AstPattern.Binding
+                    || definition instanceof AstPattern.RestPattern
+                    || definition instanceof AstExpr.ElseClause) {
                 recordError(
                         "Cannot assign to pattern variable: " + assignment.name(),
-                        assignment.ctx().lhs);
+                        assignment.ctx().lhs());
                 continue;
             }
-            if ((definition instanceof BabbleParser.DefExpressionContext def && def.VAR() == null)
-                    || definition instanceof BabbleParser.DefTupleBindContext
-                    || definition instanceof BabbleParser.DefRecordBindContext) {
-                recordError("Cannot assign to def: " + assignment.name(), assignment.ctx().lhs);
+            if ((definition instanceof AstExpr.Def def && !def.isVar())
+                    || definition instanceof AstPattern.DefTupleElem.Bind
+                    || definition instanceof AstPattern.DefRecordElem.Bind) {
+                recordError("Cannot assign to def: " + assignment.name(), assignment.ctx().lhs());
                 continue;
             }
             if (ScopeAnalysis.isParamDecl(definition) && !ScopeAnalysis.isVar(definition)) {
                 recordError(
-                        "Cannot assign to parameter: " + assignment.name(), assignment.ctx().lhs);
+                        "Cannot assign to parameter: " + assignment.name(), assignment.ctx().lhs());
             }
         }
         for (TypeNode type : pass.types) {
@@ -170,9 +174,9 @@ final class TypeChecks {
     // ---------------------------------------------------------------- name resolution
 
     /** The definition a name refers to from a scope: a def or a parameter, or null. */
-    static ParserRuleContext resolveName(String name, ScopeNode scope) {
+    static AstNode resolveName(String name, ScopeNode scope) {
         for (ScopeNode s = scope; s != null; s = s.parent) {
-            ParserRuleContext definition = s.names.get(name);
+            AstNode definition = s.names.get(name);
             if (definition != null) {
                 return definition;
             }
@@ -185,28 +189,27 @@ final class TypeChecks {
      * qualifier: a def initialised with an interface literal and never reassigned, or a Java
      * interface.
      */
-    private Object resolveType(
-            BabbleParser.TypeContext type, ScopeNode scope, boolean forInterface) {
-        BabbleParser.SimpleTypeContext simple = ScopeAnalysis.simpleType(type);
+    private Object resolveType(AstType type, ScopeNode scope, boolean forInterface) {
+        AstType.Simple simple = ScopeAnalysis.simpleType(type);
         if (simple == null) {
             throw notStatic(type);
         }
-        List<String> path = ScopeAnalysis.simpleTypePath(simple);
-        ParserRuleContext definition = resolveName(path.get(0), scope);
+        List<String> path = simple.path();
+        AstNode definition = resolveName(path.getFirst(), scope);
         if (definition != null) {
             return resolveDefinition(definition, path, 1, type, forInterface, 0);
         }
         if (path.size() == 1) {
-            Class<?> preludeJava = BlockScopes.preludeProtocolClass(path.get(0));
+            Class<?> preludeJava = BlockScopes.preludeProtocolClass(path.getFirst());
             if (preludeJava != null) {
                 return loadJava(preludeJava.getName(), type, forInterface);
             }
-            if (pass.preludeAtoms != null && BlockScopes.isPreludeAtomType(path.get(0))) {
+            if (pass.preludeAtoms != null && BlockScopes.isPreludeAtomType(path.getFirst())) {
                 return pass.preludeAtoms.resolveType(
                         path, 0, type, forInterface, pass.hostEffects.classLoader());
             }
         }
-        if (path.get(0).equals("java") || path.get(0).equals("javax")) {
+        if (path.getFirst().equals("java") || path.getFirst().equals("javax")) {
             return loadJava(String.join(".", path), type, forInterface);
         }
         throw notStatic(type);
@@ -217,21 +220,20 @@ final class TypeChecks {
      * itself when the path ends there, else a member of a Java package or of a module it holds.
      */
     private Object resolveDefinition(
-            ParserRuleContext definition,
+            AstNode definition,
             List<String> path,
             int index,
-            BabbleParser.TypeContext type,
+            AstType type,
             boolean forInterface,
             int depth) {
-        if (!(definition instanceof BabbleParser.DefExpressionContext def)
-                || ScopeAnalysis.isVar(def)
-                || def.value == null
+        if (!(definition instanceof AstExpr.Def def)
+                || def.isVar()
+                || def.value() == null
                 || depth > 16) {
             throw notStatic(type);
         }
-        ParserRuleContext value = ScopeAnalysis.unwrap(def.value);
-        if (index == path.size()
-                && value instanceof BabbleParser.InterfaceExpressionContext iface) {
+        AstExpr value = def.value();
+        if (index == path.size() && value instanceof AstExpr.InterfaceDef iface) {
             return pass.typeNodes.get(iface);
         }
         String imported = importedPackage(value);
@@ -243,20 +245,19 @@ final class TypeChecks {
         }
         ScopeNode scope = pass.definitionScopes.get(def);
         // def Shape = shapes.Shape, or import("shapes.ba").Shape: an export of a module.
-        if (value instanceof BabbleParser.SelectorContext selector
-                && selector.nonOrExpr() != null) {
-            ModuleInterface module = moduleOf(selector.nonOrExpr(), scope, depth + 1);
+        if (value instanceof AstExpr.Select selector) {
+            ModuleInterface module = moduleOf(selector.target(), scope, depth + 1);
             if (module != null) {
                 List<String> rest = new ArrayList<>();
-                rest.add(ScopeAnalysis.selectorName(selector));
+                rest.add(selector.member());
                 rest.addAll(path.subList(index, path.size()));
                 return module.resolveType(
                         rest, 0, type, forInterface, pass.hostEffects.classLoader());
             }
         }
         // def Shape = Other, an immutable alias.
-        if (value instanceof BabbleParser.SelectorContext alias && alias.nonOrExpr() == null) {
-            ParserRuleContext target = resolveName(alias.ident().getText(), scope);
+        if (value instanceof AstExpr.Ident alias) {
+            AstNode target = resolveName(alias.name(), scope);
             if (target != null) {
                 return resolveDefinition(target, path, index, type, forInterface, depth + 1);
             }
@@ -272,12 +273,12 @@ final class TypeChecks {
     /**
      * Builds an AST-free {@link ModuleInterface.ExportTable} capturing every statically exported
      * interface, Java package, module, or module-member alias so {@link ModuleInterface} can
-     * release this {@link TypeChecks} instance and the parse tree.
+     * release this {@link TypeChecks} instance and the AST.
      */
     ModuleInterface.ExportTable exportTable() {
         Map<String, ModuleInterface.ExportTarget> targets = new LinkedHashMap<>();
         for (String export : analysis.exports()) {
-            ParserRuleContext definition = pass.fileScope.names.get(export);
+            AstNode definition = pass.fileScope.names.get(export);
             ModuleInterface.ExportTarget target = classifyExport(definition, 0);
             if (target != null) {
                 targets.put(export, target);
@@ -286,15 +287,15 @@ final class TypeChecks {
         return new ModuleInterface.ExportTable(targets);
     }
 
-    private ModuleInterface.ExportTarget classifyExport(ParserRuleContext definition, int depth) {
-        if (!(definition instanceof BabbleParser.DefExpressionContext def)
-                || ScopeAnalysis.isVar(def)
-                || def.value == null
+    private ModuleInterface.ExportTarget classifyExport(AstNode definition, int depth) {
+        if (!(definition instanceof AstExpr.Def def)
+                || def.isVar()
+                || def.value() == null
                 || depth > 16) {
             return null;
         }
-        ParserRuleContext value = ScopeAnalysis.unwrap(def.value);
-        if (value instanceof BabbleParser.InterfaceExpressionContext iface) {
+        AstExpr value = def.value();
+        if (value instanceof AstExpr.InterfaceDef iface) {
             TypeNode node = pass.typeNodes.get(iface);
             return node != null ? new ModuleInterface.ExportTarget.Interface(node) : null;
         }
@@ -303,16 +304,14 @@ final class TypeChecks {
             return new ModuleInterface.ExportTarget.JavaPackage(imported);
         }
         ScopeNode scope = pass.definitionScopes.get(def);
-        if (value instanceof BabbleParser.SelectorContext selector
-                && selector.nonOrExpr() != null) {
-            ModuleInterface module = moduleOf(selector.nonOrExpr(), scope, depth + 1);
+        if (value instanceof AstExpr.Select selector) {
+            ModuleInterface module = moduleOf(selector.target(), scope, depth + 1);
             if (module != null) {
-                return new ModuleInterface.ExportTarget.ModuleMember(
-                        module, ScopeAnalysis.selectorName(selector));
+                return new ModuleInterface.ExportTarget.ModuleMember(module, selector.member());
             }
         }
-        if (value instanceof BabbleParser.SelectorContext alias && alias.nonOrExpr() == null) {
-            ParserRuleContext target = resolveName(alias.ident().getText(), scope);
+        if (value instanceof AstExpr.Ident alias) {
+            AstNode target = resolveName(alias.name(), scope);
             if (target != null) {
                 return classifyExport(target, depth + 1);
             }
@@ -328,55 +327,48 @@ final class TypeChecks {
      * The module an expression holds, when it is known statically: a static import, a {@code def}
      * holding one, or an export of a module that is one.
      */
-    private ModuleInterface moduleOf(ParserRuleContext expression, ScopeNode scope, int depth) {
+    private ModuleInterface moduleOf(AstExpr expression, ScopeNode scope, int depth) {
         if (depth > 16 || expression == null) {
             return null;
         }
-        expression = ScopeAnalysis.unwrap(expression);
-        if (expression instanceof BabbleParser.CallContext call) {
+        if (expression instanceof AstExpr.Call call) {
             return pass.modules.get(call);
         }
-        if (expression instanceof BabbleParser.SelectorContext selector) {
-            if (selector.nonOrExpr() != null) {
-                ModuleInterface module = moduleOf(selector.nonOrExpr(), scope, depth + 1);
-                return module != null
-                        ? module.exportedModule(ScopeAnalysis.selectorName(selector), depth + 1)
-                        : null;
-            }
-            BabbleParser.DefExpressionContext def = definitionOf(selector, scope);
+        if (expression instanceof AstExpr.Select selector) {
+            ModuleInterface module = moduleOf(selector.target(), scope, depth + 1);
+            return module != null ? module.exportedModule(selector.member(), depth + 1) : null;
+        }
+        if (expression instanceof AstExpr.Ident) {
+            AstExpr.Def def = definitionOf(expression, scope);
             if (def != null) {
-                return moduleOf(def.value, pass.definitionScopes.get(def), depth + 1);
+                return moduleOf(def.value(), pass.definitionScopes.get(def), depth + 1);
             }
         }
         return null;
     }
 
     /** The literal argument of {@code import("…")}, or null. */
-    private static String importedPackage(ParserRuleContext value) {
-        value = ScopeAnalysis.unwrap(value);
-        if (value instanceof BabbleParser.CallContext call
-                && call.nonOrExpr() instanceof BabbleParser.SelectorContext callee
-                && callee.nonOrExpr() == null
-                && callee.ident().getText().equals("import")
-                && call.callParameters().callParameter().size() == 1
-                && ScopeAnalysis.unwrap(call.callParameters().callParameter(0).expression())
-                        instanceof BabbleParser.StringContext string) {
-            String name = org.babblelang.parser.StringLiterals.decode(string);
-            // A file name imports a Babble module, whose members are not known statically.
-            return org.babblelang.runtime.jvm.Module.isBabbleModulePath(name) ? null : name;
+    private static String importedPackage(AstExpr value) {
+        if (value instanceof AstExpr.Call call
+                && call.callee() instanceof AstExpr.Ident callee
+                && "import".equals(callee.name())
+                && call.args().size() == 1) {
+            AstExpr.CallArg arg = call.args().getFirst();
+            if (!arg.spread() && arg.value() instanceof AstExpr.StringLit str) {
+                String name = str.value();
+                // A file name imports a Babble module, whose members are not known statically.
+                return org.babblelang.runtime.jvm.Module.isBabbleModulePath(name) ? null : name;
+            }
         }
         return null;
     }
 
-    private Class<?> loadJava(String name, BabbleParser.TypeContext type, boolean forInterface) {
+    private Class<?> loadJava(String name, AstType type, boolean forInterface) {
         return loadJava(name, type, forInterface, pass.hostEffects.classLoader());
     }
 
     static Class<?> loadJava(
-            String name,
-            BabbleParser.TypeContext type,
-            boolean forInterface,
-            ClassLoader configured) {
+            String name, AstType type, boolean forInterface, ClassLoader configured) {
         ClassLoader loader = configured != null ? configured : TypeChecks.class.getClassLoader();
         String candidate = name;
         while (true) {
@@ -387,7 +379,7 @@ final class TypeChecks {
                             forInterface
                                     ? "Babble interfaces can only extend Java interfaces"
                                     : "Babble classes can only implement Java interfaces",
-                            type.getStart().getLine());
+                            type.line());
                 }
                 return java;
             } catch (ClassNotFoundException e) {
@@ -401,21 +393,20 @@ final class TypeChecks {
         }
     }
 
-    static AnalysisException notStatic(BabbleParser.TypeContext type) {
-        return new AnalysisException(
-                "implements needs a statically known interface", type.getStart().getLine());
+    static AnalysisException notStatic(AstType type) {
+        return new AnalysisException("implements needs a statically known interface", type.line());
     }
 
     private void resolveParents(TypeNode type) {
-        List<BabbleParser.TypeContext> runtimeParents = new ArrayList<>(type.parentTypes.size());
-        for (BabbleParser.TypeContext parentType : type.parentTypes) {
+        List<AstType> runtimeParents = new ArrayList<>(type.parentTypes.size());
+        for (AstType parentType : type.parentTypes) {
             String marker = parallelMarkerName(parentType, type.scope);
             if (marker != null) {
-                BabbleParser.SimpleTypeContext simple = ScopeAnalysis.simpleType(parentType);
-                if (simple != null && simple.OF() != null) {
+                AstType.Simple simple = ScopeAnalysis.simpleType(parentType);
+                if (simple != null && simple.typeArgs() != null) {
                     throw new AnalysisException(
                             "Wrong number of type arguments: " + marker + " takes 0",
-                            parentType.getStart().getLine());
+                            parentType.line());
                 }
                 if ("Send".equals(marker)) {
                     type.descriptor.requiresSend = true;
@@ -441,16 +432,16 @@ final class TypeChecks {
      * Returns {@code "Send"} or {@code "Sync"} when {@code type} names an unshadowed erased
      * parallelism marker ({@code BIP043}), otherwise {@code null}.
      */
-    String parallelMarkerName(BabbleParser.TypeContext type, ScopeNode scope) {
-        BabbleParser.SimpleTypeContext simple = ScopeAnalysis.simpleType(type);
+    String parallelMarkerName(AstType type, ScopeNode scope) {
+        AstType.Simple simple = ScopeAnalysis.simpleType(type);
         if (simple == null) {
             return null;
         }
-        List<String> path = ScopeAnalysis.simpleTypePath(simple);
+        List<String> path = simple.path();
         if (path.size() != 1) {
             return null;
         }
-        String name = path.get(0);
+        String name = path.getFirst();
         if (!"Send".equals(name) && !"Sync".equals(name)) {
             return null;
         }
@@ -475,13 +466,7 @@ final class TypeChecks {
                 int min = analysis.calls().requiredParameters(member.function);
                 result.put(
                         member.name,
-                        new Provider(
-                                iface,
-                                member.name,
-                                true,
-                                min,
-                                max,
-                                member.function.getStart().getLine()));
+                        new Provider(iface, member.name, true, min, max, member.function.line()));
             } else if (member.isOverload()) {
                 result.put(
                         member.name,
@@ -491,7 +476,7 @@ final class TypeChecks {
                                 true,
                                 0,
                                 Integer.MAX_VALUE,
-                                member.declaration.getStart().getLine(),
+                                member.declaration.line(),
                                 true));
             }
         }
@@ -533,7 +518,7 @@ final class TypeChecks {
                                         + provider.ownerName()
                                         + " provides a public "
                                         + own.name,
-                                own.declaration.getStart().getLine());
+                                own.declaration.line());
                     }
                     continue;
                 }
@@ -632,7 +617,7 @@ final class TypeChecks {
             recordError(type.name + " does not implement " + required, type.ctx);
         }
 
-        Map<String, BabbleParser.FunctionLiteralContext> methods = new LinkedHashMap<>();
+        Map<String, AstExpr.Fn> methods = new LinkedHashMap<>();
         Set<String> overloadedMethods = new HashSet<>();
         for (TypeNode.Member member : type.members.values()) {
             if (member.function != null) {
@@ -651,16 +636,14 @@ final class TypeChecks {
      * MemberTypes} (BIP021-D13).
      */
     private void checkJavaArity(
-            TypeNode type,
-            Map<String, Provider> defaults,
-            Map<String, BabbleParser.FunctionLiteralContext> methods) {
+            TypeNode type, Map<String, Provider> defaults, Map<String, AstExpr.Fn> methods) {
         checkJavaArity(type, defaults, methods, Set.of());
     }
 
     private void checkJavaArity(
             TypeNode type,
             Map<String, Provider> defaults,
-            Map<String, BabbleParser.FunctionLiteralContext> methods,
+            Map<String, AstExpr.Fn> methods,
             Set<String> overloadedMethods) {
         Set<Class<?>> java = new LinkedHashSet<>();
         for (Object parent : type.parents) {
@@ -676,7 +659,7 @@ final class TypeChecks {
                 if (overloadedMethods.contains(method.getName())) {
                     continue;
                 }
-                BabbleParser.FunctionLiteralContext function = methods.get(method.getName());
+                AstExpr.Fn function = methods.get(method.getName());
                 String owner = type.name;
                 int max;
                 int min;
@@ -696,7 +679,7 @@ final class TypeChecks {
                                     ? Integer.MAX_VALUE
                                     : analysis.calls().parameters(function).length;
                     min = analysis.calls().requiredParameters(function);
-                    line = function.getStart().getLine();
+                    line = function.line();
                 }
                 int passed = method.getParameterCount();
                 if (passed < min || passed > max) {
@@ -725,7 +708,7 @@ final class TypeChecks {
     private void resolveSuper(BlockScopes.PendingSuper pending) {
         TypeNode owner = pending.owner();
         String member = pending.member();
-        BabbleParser.TypeContext qualifier = pending.ctx().qualifier;
+        AstType qualifier = pending.ctx().qualifier();
         String relation = owner.isInterface() ? "extended" : "implemented";
 
         if (qualifier != null) {
@@ -770,7 +753,7 @@ final class TypeChecks {
         if (providers.size() > 1) {
             List<String> names = new ArrayList<>();
             for (int index : providers.values()) {
-                names.add(owner.parentTypes.get(index).getText());
+                names.add(AstText.compact(owner.parentTypes.get(index)));
             }
             recordError(
                     "Ambiguous super."
@@ -778,7 +761,7 @@ final class TypeChecks {
                             + ": "
                             + String.join(", ", names)
                             + ". Write super("
-                            + names.get(0)
+                            + names.getFirst()
                             + ")."
                             + member
                             + "()",
@@ -836,7 +819,7 @@ final class TypeChecks {
      * runtime reports it with the same message.
      */
     private void checkAccess(BlockScopes.PendingAccess access) {
-        if (ScopeAnalysis.unwrap(access.receiver()) instanceof BabbleParser.ThisExpressionContext) {
+        if (access.receiver() instanceof AstExpr.This) {
             ScopeNode thisScope = BlockScopes.thisScope(access.scope());
             if (thisScope.kind == ScopeNode.Kind.INTERFACE_BODY) {
                 if (!isInterfaceMember(thisScope.type, access.member())) {
@@ -890,8 +873,7 @@ final class TypeChecks {
         }
         ModuleInterface module = moduleOf(access.receiver(), access.scope(), 0);
         if (module != null) {
-            if (access.ctx() instanceof BabbleParser.SelectorContext selector
-                    && selector.safe != null) {
+            if (access.ctx() instanceof AstExpr.Select selector && selector.safe()) {
                 return;
             }
             checkExport(access, module);
@@ -935,12 +917,12 @@ final class TypeChecks {
         } else {
             return;
         }
-        org.antlr.v4.runtime.Token token =
-                access.ctx() instanceof BabbleParser.SelectorContext selector
-                        ? ScopeAnalysis.selectorToken(selector)
-                        : ScopeAnalysis.assignToken(
-                                (BabbleParser.AssignExpressionContext) access.ctx());
-        org.babblelang.common.SourceSpan span = AstSpans.of(analysis.sourceName(), token);
+        SourceSpan span =
+                AstSpans.of(
+                        analysis.sourceName(),
+                        access.ctx() instanceof AstExpr.Select selector
+                                ? selector.memberSpan()
+                                : ScopeAnalysis.assignSpan((AstExpr.Assign) access.ctx()));
         org.babblelang.diagnostics.Diagnostic.Builder diag =
                 org.babblelang.diagnostics.Diagnostic.error(
                         org.babblelang.diagnostics.DiagnosticCode.E0111, message, span);
@@ -983,55 +965,46 @@ final class TypeChecks {
      * construction through a name bound to a class literal, or a name bound to one of these, none
      * of them mutable.
      */
-    private TypeNode staticClassOf(ParserRuleContext expression, ScopeNode scope, int depth) {
+    private TypeNode staticClassOf(AstExpr expression, ScopeNode scope, int depth) {
         if (depth > 8) {
             return null;
         }
-        expression = ScopeAnalysis.unwrap(expression);
-        if (expression instanceof BabbleParser.CallContext call) {
-            ParserRuleContext callee = call.nonOrExpr();
-            if (callee instanceof BabbleParser.ClassExpressionContext) {
+        if (expression instanceof AstExpr.Call call) {
+            AstExpr callee = call.callee();
+            if (callee instanceof AstExpr.ClassDef) {
                 return pass.typeNodes.get(callee);
             }
-            BabbleParser.DefExpressionContext def = definitionOf(callee, scope);
-            if (def != null
-                    && ScopeAnalysis.unwrap(def.value)
-                            instanceof BabbleParser.ClassExpressionContext cls) {
+            AstExpr.Def def = definitionOf(callee, scope);
+            if (def != null && def.value() instanceof AstExpr.ClassDef cls) {
                 return pass.typeNodes.get(cls);
             }
             return null;
         }
-        BabbleParser.DefExpressionContext def = definitionOf(expression, scope);
-        if (def != null && def.value != null) {
-            return staticClassOf(def.value, pass.definitionScopes.get(def), depth + 1);
+        AstExpr.Def def = definitionOf(expression, scope);
+        if (def != null && def.value() != null) {
+            return staticClassOf(def.value(), pass.definitionScopes.get(def), depth + 1);
         }
         return null;
     }
 
-    private static boolean isEnclosingDimParam(String name, ScopeNode scope) {
+    private boolean isEnclosingDimParam(String name, ScopeNode scope) {
         for (ScopeNode s = scope; s != null; s = s.parent) {
-            BabbleParser.TypeParametersContext tpCtx = null;
-            if (s.owner instanceof BabbleParser.FunctionLiteralContext lit) {
-                tpCtx = lit.typeParameters();
-                if (tpCtx == null
-                        && ScopeAnalysis.parent(lit)
-                                instanceof BabbleParser.DefExpressionContext def
+            List<AstType.TypeParam> tparams = List.of();
+            if (s.owner instanceof AstExpr.Fn lit) {
+                tparams = lit.typeParams();
+                if (tparams.isEmpty()
+                        && analysis.parent(lit) instanceof AstExpr.Def def
                         && ScopeAnalysis.isDefValue(def, lit)) {
-                    tpCtx = def.typeParameters();
+                    tparams = def.typeParams();
                 }
             } else if (s.type != null
-                    && ScopeAnalysis.parent(s.type.ctx)
-                            instanceof BabbleParser.DefExpressionContext def
+                    && analysis.parent(s.type.ctx) instanceof AstExpr.Def def
                     && ScopeAnalysis.isDefValue(def, s.type.ctx)) {
-                tpCtx = def.typeParameters();
+                tparams = def.typeParams();
             }
-            if (tpCtx != null) {
-                List<BabbleParser.NamedTypeParamContext> named =
-                        ScopeAnalysis.namedTypeParams(tpCtx);
-                for (int i = 0; i < named.size(); i++) {
-                    if (name.equals(named.get(i).ID().getText())
-                            && TensorTypeAnnotations.typeParamKind(tpCtx, i)
-                                    == org.babblelang.analysis.model.Type.TypeVar.Kind.DIM) {
+            if (!tparams.isEmpty()) {
+                for (AstType.TypeParam.Named ntp : ScopeAnalysis.namedTypeParams(tparams)) {
+                    if (name.equals(ntp.name()) && isDimBound(ntp.bound())) {
                         return true;
                     }
                 }
@@ -1040,15 +1013,20 @@ final class TypeChecks {
         return false;
     }
 
+    private static boolean isDimBound(AstType bound) {
+        return bound instanceof AstType.Simple st
+                && st.nullMod() == AstType.NullMod.NONE
+                && st.typeArgs() == null
+                && st.bounds() == null
+                && st.path().size() == 1
+                && "dim".equals(st.path().getFirst());
+    }
+
     /** The immutable lexical {@code def} a plain name refers to, or null. */
-    private BabbleParser.DefExpressionContext definitionOf(
-            ParserRuleContext expression, ScopeNode scope) {
-        expression = ScopeAnalysis.unwrap(expression);
-        if (expression instanceof BabbleParser.SelectorContext selector
-                && selector.nonOrExpr() == null) {
-            ParserRuleContext definition = resolveName(selector.ident().getText(), scope);
-            if (definition instanceof BabbleParser.DefExpressionContext def
-                    && !ScopeAnalysis.isVar(def)) {
+    private AstExpr.Def definitionOf(AstExpr expression, ScopeNode scope) {
+        if (expression instanceof AstExpr.Ident id) {
+            AstNode definition = resolveName(id.name(), scope);
+            if (definition instanceof AstExpr.Def def && !def.isVar()) {
                 return def;
             }
         }

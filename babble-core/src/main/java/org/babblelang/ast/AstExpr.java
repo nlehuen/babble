@@ -277,7 +277,9 @@ public sealed interface AstExpr extends AstNode
 
     record Def(
             Visibility visibility,
+            SourceSpan visibilitySpan,
             boolean isVar,
+            SourceSpan keywordSpan,
             String name,
             SourceSpan nameSpan,
             List<AstType.TypeParam> typeParams,

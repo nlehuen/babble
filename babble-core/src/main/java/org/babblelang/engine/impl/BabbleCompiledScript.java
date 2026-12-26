@@ -3,27 +3,24 @@ package org.babblelang.engine.impl;
 import java.util.List;
 import javax.script.ScriptException;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.ast.AstFile;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.engine.BabbleScript;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.DiagnosticScriptException;
 import org.babblelang.engine.EngineDiagnostics;
-import org.babblelang.parser.BabbleParser;
 import org.babblelang.runtime.jvm.ArraySupport;
 import org.babblelang.runtime.jvm.ScriptRuntime;
 
 /** A script run by the interpreter. */
 public class BabbleCompiledScript extends BabbleScript {
-    private final BabbleParser.FileContext file;
+    private final AstFile file;
     private final ScopeAnalysis scopes;
     private final String sourceName;
 
     public BabbleCompiledScript(
-            BabbleScriptEngine engine,
-            BabbleParser.FileContext file,
-            ScopeAnalysis scopes,
-            String sourceName) {
+            BabbleScriptEngine engine, AstFile file, ScopeAnalysis scopes, String sourceName) {
         super(engine);
         this.file = file;
         this.scopes = scopes;
@@ -46,7 +43,7 @@ public class BabbleCompiledScript extends BabbleScript {
                         InterpreterFrames prevFrames = InterpreterFrames.enter(true);
                         InterpreterFrames.push(interpreter, "<module>");
                         try {
-                            return interpreter.visitFile(file);
+                            return interpreter.evalFile(file);
                         } catch (Error e) {
                             InterpreterFrames.recordFailure(e);
                             throw e;

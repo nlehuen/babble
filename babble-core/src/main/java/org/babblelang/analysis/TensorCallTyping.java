@@ -3,7 +3,6 @@ package org.babblelang.analysis;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
 import org.babblelang.analysis.model.TensorShape;
@@ -11,8 +10,8 @@ import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 
 /**
  * Complete call-site and operator typing for Babble tensors ({@code BIP033-I3} & {@code P4}).
@@ -24,12 +23,8 @@ import org.babblelang.parser.BabbleParser;
 final class TensorCallTyping {
     private TensorCallTyping() {}
 
-    static Type call(
-            TypeChecker checker,
-            Type.TensorMethod tm,
-            BabbleParser.CallContext ctx,
-            Type expected) {
-        List<BabbleParser.CallParameterContext> args = ctx.callParameters().callParameter();
+    static Type call(TypeChecker checker, Type.TensorMethod tm, AstExpr.Call ctx, Type expected) {
+        List<AstExpr.CallArg> args = ctx.args();
         if (tm.receiver() instanceof Type.CoreTensor ct) {
             return callCoreTensorFactory(checker, ct.element(), ct.shape(), tm.name(), args, ctx);
         }
@@ -48,46 +43,43 @@ final class TensorCallTyping {
 
     // ---------------------------------------------------------------- unary & binary operators
 
-    static Type unaryOp(TypeChecker checker, int op, ParserRuleContext ctx, Type operand) {
+    static Type unaryOp(TypeChecker checker, AstExpr.Negate ctx, Type operand) {
         if (!(operand instanceof Type.Tensor t)) {
             return null;
         }
-        if (op == BabbleLexer.MINUS) {
-            if (t.element() == Type.BOOL) {
-                checker.warn("Cannot negate bool tensor: " + t, ctx);
-                return Type.ERROR;
-            }
-            String dt = TensorTypes.dtypeNameOf(t.element());
-            checker.walk.tensorPlans.put(
-                    ctx,
-                    new TensorCallPlan(
-                            OpKind.OP_UNARY,
-                            "NEG",
-                            dt,
-                            null,
-                            t.shape(),
-                            null,
-                            null,
-                            null,
-                            false,
-                            false,
-                            false,
-                            false,
-                            false,
-                            false));
-            return t;
+        if (t.element() == Type.BOOL) {
+            checker.warn("Cannot negate bool tensor: " + t, ctx);
+            return Type.ERROR;
         }
-        return null;
+        String dt = TensorTypes.dtypeNameOf(t.element());
+        checker.walk.tensorPlans.put(
+                ctx,
+                new TensorCallPlan(
+                        OpKind.OP_UNARY,
+                        "NEG",
+                        dt,
+                        null,
+                        t.shape(),
+                        null,
+                        null,
+                        null,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false));
+        return t;
     }
 
     static Type binaryOp(
             TypeChecker checker,
-            int op,
+            AstExpr.BinaryOp op,
             String opText,
-            ParserRuleContext ctx,
-            ParserRuleContext leftAt,
+            AstNode ctx,
+            AstNode leftAt,
             Type left,
-            ParserRuleContext rightAt,
+            AstNode rightAt,
             Type right) {
         boolean leftIsTensor = left instanceof Type.Tensor;
         boolean rightIsTensor = right instanceof Type.Tensor;
@@ -96,10 +88,10 @@ final class TensorCallTyping {
         }
         String binKind =
                 switch (op) {
-                    case BabbleLexer.PLUS -> "ADD";
-                    case BabbleLexer.MINUS -> "SUB";
-                    case BabbleLexer.MUL -> "MUL";
-                    case BabbleLexer.DIV -> "DIV";
+                    case ADD -> "ADD";
+                    case SUB -> "SUB";
+                    case MUL -> "MUL";
+                    case DIV -> "DIV";
                     default -> null;
                 };
         if (binKind == null) {
@@ -113,7 +105,7 @@ final class TensorCallTyping {
         // Tensor op scalar or scalar op Tensor: contextual literal adaptation + matching scalar
         Type.Tensor tensor = leftIsTensor ? (Type.Tensor) left : (Type.Tensor) right;
         Type scalar = leftIsTensor ? right : left;
-        ParserRuleContext scalarAt = leftIsTensor ? rightAt : leftAt;
+        AstNode scalarAt = leftIsTensor ? rightAt : leftAt;
         if (tensor.element() == Type.BOOL) {
             checker.warn("Arithmetic operator '" + opText + "' not allowed on bool tensor", ctx);
             return Type.ERROR;
@@ -147,7 +139,7 @@ final class TensorCallTyping {
             String binKind,
             Type.Tensor left,
             Type.Tensor right,
-            ParserRuleContext ctx,
+            AstNode ctx,
             boolean returnsBool) {
         if (!returnsBool && left.element() == Type.BOOL) {
             checker.warn("Arithmetic operator not allowed on bool tensor", ctx);
@@ -200,7 +192,7 @@ final class TensorCallTyping {
     }
 
     static boolean checkScalarForTensor(
-            TypeChecker checker, Type scalar, Type elemType, ParserRuleContext scalarAt) {
+            TypeChecker checker, Type scalar, Type elemType, AstNode scalarAt) {
         if (scalar == Type.ERROR || scalar == Type.NOTHING) {
             return false;
         }
@@ -208,8 +200,7 @@ final class TensorCallTyping {
             return true;
         }
         // Contextual numeric literal adaptation (e.g., `t * 0.5` where t is bfloat16/float/float16)
-        if (scalarAt instanceof BabbleParser.ExpressionContext exprCtx
-                && isNumericLiteralExpr(exprCtx)) {
+        if (scalarAt instanceof AstExpr exprCtx && isNumericLiteralExpr(exprCtx)) {
             Type rechecked = checker.check(exprCtx, elemType);
             if (rechecked != Type.ERROR && checker.algebra.assignable(rechecked, elemType)) {
                 return true;
@@ -226,7 +217,7 @@ final class TensorCallTyping {
                 return true;
             }
             // Contextual numeric literal like 0.5 (double) with float/bfloat16/float16 tensor
-            if (isNumericLiteralExpr(scalarAt)) {
+            if (scalarAt instanceof AstExpr exprCtx && isNumericLiteralExpr(exprCtx)) {
                 return true;
             }
         }
@@ -239,8 +230,8 @@ final class TensorCallTyping {
     static Type callUnappliedStatic(
             TypeChecker checker,
             String name,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> args,
+            AstExpr.Call ctx,
             Type expected) {
         return switch (name) {
             case "zeros", "ones", "eye", "full", "rand", "fromMmap", "builder" -> {
@@ -278,8 +269,8 @@ final class TensorCallTyping {
             Type elem,
             TensorShape shape,
             String name,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
+            List<AstExpr.CallArg> args,
+            AstExpr.Call ctx) {
         String dt = TensorTypes.dtypeNameOf(elem);
         Type.Tensor res = new Type.Tensor(elem, shape);
         return switch (name) {
@@ -309,8 +300,8 @@ final class TensorCallTyping {
                 if (!requireArgCount(checker, "full", args, 1, 1, ctx)) {
                     yield Type.ERROR;
                 }
-                Type vt = checker.check(args.get(0).expression(), elem);
-                checkScalarForTensor(checker, vt, elem, args.get(0).expression());
+                Type vt = checker.check(args.getFirst().value(), elem);
+                checkScalarForTensor(checker, vt, elem, args.getFirst().value());
                 checker.walk.tensorPlans.put(
                         ctx, TensorCallPlan.factory(OpKind.FACTORY_FULL, dt, shape));
                 yield res;
@@ -320,17 +311,17 @@ final class TensorCallTyping {
                     yield Type.ERROR;
                 }
                 if (args.size() == 1) {
-                    Type st = checker.check(args.get(0).expression(), Type.LONG);
-                    checker.subsumes(args.get(0).expression(), st, Type.LONG);
+                    Type st = checker.check(args.getFirst().value(), Type.LONG);
+                    checker.subsumes(args.getFirst().value(), st, Type.LONG);
                 }
                 checker.walk.tensorPlans.put(
                         ctx, TensorCallPlan.factory(OpKind.FACTORY_RAND, dt, shape));
                 yield res;
             }
             case "of" -> {
-                for (BabbleParser.CallParameterContext a : args) {
-                    Type at = checker.check(a.expression(), elem);
-                    checkScalarForTensor(checker, at, elem, a.expression());
+                for (AstExpr.CallArg a : args) {
+                    Type at = checker.check(a.value(), elem);
+                    checkScalarForTensor(checker, at, elem, a.value());
                 }
                 OptionalLong staticCount = staticElementCount(shape);
                 if (staticCount.isPresent() && staticCount.getAsLong() != args.size()) {
@@ -354,8 +345,8 @@ final class TensorCallTyping {
                     yield Type.ERROR;
                 }
                 Type expectedArr = new Type.Array(elem);
-                Type at = checker.check(args.get(0).expression(), expectedArr);
-                checker.subsumes(args.get(0).expression(), at, expectedArr);
+                Type at = checker.check(args.getFirst().value(), expectedArr);
+                checker.subsumes(args.getFirst().value(), at, expectedArr);
                 if (args.size() == 1) {
                     boolean hasDyn = false;
                     if (shape.isFixedRank() && shape.fixedRank() > 1) {
@@ -391,8 +382,8 @@ final class TensorCallTyping {
                         yield Type.ERROR;
                     }
                     for (int i = 1; i < args.size(); i++) {
-                        Type dtArg = checker.check(args.get(i).expression(), Type.INT);
-                        checker.subsumes(args.get(i).expression(), dtArg, Type.INT);
+                        Type dtArg = checker.check(args.get(i).value(), Type.INT);
+                        checker.subsumes(args.get(i).value(), dtArg, Type.INT);
                     }
                 }
                 OpKind k =
@@ -407,14 +398,13 @@ final class TensorCallTyping {
                 if (!requireArgCount(checker, "fromMmap", args, 3, maxArgs, ctx)) {
                     yield Type.ERROR;
                 }
-                checker.synth(
-                        args.get(0).expression()); // MappedRegion / MappedFile / array of byte
-                Type offType = checker.check(args.get(1).expression(), Type.LONG);
-                checker.subsumes(args.get(1).expression(), offType, Type.LONG);
-                checker.synth(args.get(2).expression()); // StorageFormat or string name
+                checker.synth(args.get(0).value()); // MappedRegion / MappedFile / array of byte
+                Type offType = checker.check(args.get(1).value(), Type.LONG);
+                checker.subsumes(args.get(1).value(), offType, Type.LONG);
+                checker.synth(args.get(2).value()); // StorageFormat or string name
                 for (int i = 3; i < args.size(); i++) {
-                    Type dtArg = checker.check(args.get(i).expression(), Type.INT);
-                    checker.subsumes(args.get(i).expression(), dtArg, Type.INT);
+                    Type dtArg = checker.check(args.get(i).value(), Type.INT);
+                    checker.subsumes(args.get(i).value(), dtArg, Type.INT);
                 }
                 checker.walk.tensorPlans.put(
                         ctx, TensorCallPlan.factory(OpKind.FACTORY_FROM_MMAP, dt, shape));
@@ -435,10 +425,7 @@ final class TensorCallTyping {
     }
 
     static Type callUnappliedOf(
-            TypeChecker checker,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx,
-            Type expected) {
+            TypeChecker checker, List<AstExpr.CallArg> args, AstExpr.Call ctx, Type expected) {
         Type.Tensor exp = TensorTypes.extractExpectedTensor(expected);
         if (args.isEmpty()) {
             if (exp != null) {
@@ -449,11 +436,11 @@ final class TensorCallTyping {
             return Type.ERROR;
         }
         Type hint = exp != null ? exp.element() : null;
-        Type first = checker.check(args.get(0).expression(), hint);
+        Type first = checker.check(args.getFirst().value(), hint);
         if (first instanceof Type.Tensor firstTensor) {
             // Nested tensor.of(row1, row2, ...)
             for (int i = 1; i < args.size(); i++) {
-                Type next = checker.synth(args.get(i).expression());
+                Type next = checker.synth(args.get(i).value());
                 if (!(next instanceof Type.Tensor nt)) {
                     checker.warn(
                             "Nested tensor.of() requires all arguments to be tensors", args.get(i));
@@ -499,7 +486,7 @@ final class TensorCallTyping {
         // Flat 1-D tensor.of(e0, e1, ...)
         Type elem = Type.unrefined(first);
         for (int i = 1; i < args.size(); i++) {
-            Type at = checker.check(args.get(i).expression(), hint != null ? hint : elem);
+            Type at = checker.check(args.get(i).value(), hint != null ? hint : elem);
             if (elem != Type.ERROR && at != Type.ERROR && !elem.equals(Type.unrefined(at))) {
                 Type joined = checker.algebra.join(elem, Type.unrefined(at));
                 if (joined != null && TensorShape.isValidTensorDType(joined)) {
@@ -524,24 +511,23 @@ final class TensorCallTyping {
         return new Type.Tensor(elem, outShape);
     }
 
-    static Type callArange(
-            TypeChecker checker,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
+    static Type callArange(TypeChecker checker, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
         if (!requireArgCount(checker, "arange", args, 1, 3, ctx)) {
             return Type.ERROR;
         }
-        for (BabbleParser.CallParameterContext a : args) {
-            Type t = checker.check(a.expression(), Type.INT);
-            checker.subsumes(a.expression(), t, Type.INT);
+        for (AstExpr.CallArg a : args) {
+            Type t = checker.check(a.value(), Type.INT);
+            checker.subsumes(a.value(), t, Type.INT);
         }
         DimExpr lenDim = TensorShape.DYN_DIM;
         if (args.size() == 1) {
-            DimExpr end = extractDimExpr(checker, args.get(0).expression());
-            if (end != null) lenDim = end;
+            DimExpr end = extractDimExpr(checker, args.getFirst().value());
+            if (end != null) {
+                lenDim = end;
+            }
         } else if (args.size() == 2) {
-            DimExpr start = extractDimExpr(checker, args.get(0).expression());
-            DimExpr end = extractDimExpr(checker, args.get(1).expression());
+            DimExpr start = extractDimExpr(checker, args.get(0).value());
+            DimExpr end = extractDimExpr(checker, args.get(1).value());
             if (start != null && end != null) {
                 OptionalLong sc = DimAlgebra.tryConstEval(start);
                 if (sc.isPresent() && sc.getAsLong() == 0L) {
@@ -556,9 +542,9 @@ final class TensorCallTyping {
                 }
             }
         } else {
-            DimExpr start = extractDimExpr(checker, args.get(0).expression());
-            DimExpr end = extractDimExpr(checker, args.get(1).expression());
-            DimExpr step = extractDimExpr(checker, args.get(2).expression());
+            DimExpr start = extractDimExpr(checker, args.get(0).value());
+            DimExpr end = extractDimExpr(checker, args.get(1).value());
+            DimExpr step = extractDimExpr(checker, args.get(2).value());
             OptionalLong sc = start != null ? DimAlgebra.tryConstEval(start) : OptionalLong.empty();
             OptionalLong ec = end != null ? DimAlgebra.tryConstEval(end) : OptionalLong.empty();
             OptionalLong stc = step != null ? DimAlgebra.tryConstEval(step) : OptionalLong.empty();
@@ -577,8 +563,8 @@ final class TensorCallTyping {
     static Type callUnappliedFromArray(
             TypeChecker checker,
             String name,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> args,
+            AstExpr.Call ctx,
             Type expected) {
         Type.Tensor exp = TensorTypes.extractExpectedTensor(expected);
         if (exp != null) {
@@ -587,7 +573,7 @@ final class TensorCallTyping {
         if (!requireArgCount(checker, name, args, 1, 1, ctx)) {
             return Type.ERROR;
         }
-        Type at = checker.synth(args.get(0).expression());
+        Type at = checker.synth(args.getFirst().value());
         if (!(at instanceof Type.Array arr) || !TensorShape.isValidTensorDType(arr.element())) {
             checker.warn(name + " expects an array of valid tensor dtype, got " + at, ctx);
             return Type.ERROR;
@@ -601,27 +587,24 @@ final class TensorCallTyping {
     }
 
     static Type callConcatOrStack(
-            TypeChecker checker,
-            boolean isStack,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
+            TypeChecker checker, boolean isStack, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
         String name = isStack ? "stack" : "concat";
         if (args.size() < 2) {
             synthAll(checker, args);
             checker.warn("tensor." + name + " requires an axis and at least one tensor", ctx);
             return Type.ERROR;
         }
-        checker.synth(args.get(0).expression());
+        checker.synth(args.getFirst().value());
         List<Type.Tensor> tensors = new ArrayList<>(args.size() - 1);
         for (int i = 1; i < args.size(); i++) {
-            Type t = checker.synth(args.get(i).expression());
+            Type t = checker.synth(args.get(i).value());
             if (!(t instanceof Type.Tensor tt)) {
                 checker.warn("tensor." + name + " requires tensor operands, got " + t, args.get(i));
                 return Type.ERROR;
             }
             tensors.add(tt);
         }
-        Type.Tensor first = tensors.get(0);
+        Type.Tensor first = tensors.getFirst();
         for (int i = 1; i < tensors.size(); i++) {
             if (!tensors.get(i).element().equals(first.element())) {
                 checker.warn("tensor." + name + " dtype mismatch", args.get(i + 1));
@@ -631,8 +614,8 @@ final class TensorCallTyping {
         int rank = first.shape().isFixedRank() ? first.shape().fixedRank() : -1;
         Integer axis =
                 isStack
-                        ? resolveInsertAxis(checker, args.get(0).expression(), rank)
-                        : resolveAxis(checker, args.get(0).expression(), first.shape());
+                        ? resolveInsertAxis(checker, args.getFirst().value(), rank)
+                        : resolveAxis(checker, args.getFirst().value(), first.shape());
         if (axis == null) {
             return Type.ERROR;
         }
@@ -663,7 +646,9 @@ final class TensorCallTyping {
                         return Type.ERROR;
                     }
                     for (int d = 0; d < rank; d++) {
-                        if (d == axis) continue;
+                        if (d == axis) {
+                            continue;
+                        }
                         DimExpr da = ((ShapeItem.Axis) first.shape().items().get(d)).dim();
                         DimExpr db = ((ShapeItem.Axis) ts.items().get(d)).dim();
                         if (!(da instanceof DimExpr.Dyn)
@@ -714,16 +699,13 @@ final class TensorCallTyping {
         return new Type.Tensor(first.element(), outShape);
     }
 
-    static Type callWhere(
-            TypeChecker checker,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
+    static Type callWhere(TypeChecker checker, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
         if (!requireArgCount(checker, "where", args, 3, 3, ctx)) {
             return Type.ERROR;
         }
-        Type ct = checker.synth(args.get(0).expression());
-        Type xt = checker.synth(args.get(1).expression());
-        Type yt = checker.synth(args.get(2).expression());
+        Type ct = checker.synth(args.get(0).value());
+        Type xt = checker.synth(args.get(1).value());
+        Type yt = checker.synth(args.get(2).value());
         if (!(ct instanceof Type.Tensor cond) || cond.element() != Type.BOOL) {
             checker.warn("tensor.where expects a bool tensor condition, got " + ct, args.get(0));
             return Type.ERROR;
@@ -757,20 +739,17 @@ final class TensorCallTyping {
         return new Type.Tensor(x.element(), bc2.shape());
     }
 
-    static Type callEinsum(
-            TypeChecker checker,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
+    static Type callEinsum(TypeChecker checker, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
         if (args.size() < 2) {
             synthAll(checker, args);
             checker.warn(
                     "tensor.einsum requires a constant spec string and at least one tensor", ctx);
             return Type.ERROR;
         }
-        String spec = extractConstString(args.get(0).expression());
+        String spec = extractConstString(args.getFirst().value());
         List<Type.Tensor> inputs = new ArrayList<>(args.size() - 1);
         for (int i = 1; i < args.size(); i++) {
-            Type t = checker.synth(args.get(i).expression());
+            Type t = checker.synth(args.get(i).value());
             if (!(t instanceof Type.Tensor tt)) {
                 checker.warn("tensor.einsum expects tensor operands, got " + t, args.get(i));
                 return Type.ERROR;
@@ -778,10 +757,11 @@ final class TensorCallTyping {
             inputs.add(tt);
         }
         if (spec == null) {
-            checker.warn("tensor.einsum spec must be a compile-time constant string", args.get(0));
+            checker.warn(
+                    "tensor.einsum spec must be a compile-time constant string", args.getFirst());
             return Type.ERROR;
         }
-        Type elem = inputs.get(0).element();
+        Type elem = inputs.getFirst().element();
         for (int i = 1; i < inputs.size(); i++) {
             if (!inputs.get(i).element().equals(elem)) {
                 checker.warn(
@@ -817,10 +797,7 @@ final class TensorCallTyping {
         return new Type.Tensor(elem, res.outShape());
     }
 
-    static Type callContract(
-            TypeChecker checker,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
+    static Type callContract(TypeChecker checker, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
         if (args.size() < 3) {
             synthAll(checker, args);
             checker.warn(
@@ -828,11 +805,11 @@ final class TensorCallTyping {
                     ctx);
             return Type.ERROR;
         }
-        Type ta = checker.synth(args.get(0).expression());
-        Type tb = checker.synth(args.get(1).expression());
+        Type ta = checker.synth(args.get(0).value());
+        Type tb = checker.synth(args.get(1).value());
         List<String> labels = new ArrayList<>(args.size() - 2);
         for (int i = 2; i < args.size(); i++) {
-            String lbl = extractConstString(args.get(i).expression());
+            String lbl = extractConstString(args.get(i).value());
             if (lbl == null) {
                 checker.warn(
                         "tensor.contract axis label must be a compile-time constant string",
@@ -883,16 +860,16 @@ final class TensorCallTyping {
             TypeChecker checker,
             Type.TensorBuilder tb,
             String name,
-            List<BabbleParser.CallParameterContext> args,
-            BabbleParser.CallContext ctx) {
+            List<AstExpr.CallArg> args,
+            AstExpr.Call ctx) {
         String dt = TensorTypes.dtypeNameOf(tb.element());
         return switch (name) {
             case "fill" -> {
                 if (!requireArgCount(checker, "fill", args, 1, 1, ctx)) {
                     yield Type.ERROR;
                 }
-                Type vt = checker.check(args.get(0).expression(), tb.element());
-                checkScalarForTensor(checker, vt, tb.element(), args.get(0).expression());
+                Type vt = checker.check(args.getFirst().value(), tb.element());
+                checkScalarForTensor(checker, vt, tb.element(), args.getFirst().value());
                 checker.walk.tensorPlans.put(
                         ctx, TensorCallPlan.simple(OpKind.BUILDER_FILL, dt, false));
                 yield tb;
@@ -914,10 +891,10 @@ final class TensorCallTyping {
                     yield Type.ERROR;
                 }
                 for (int i = 0; i < args.size() - 1; i++) {
-                    Type it = checker.check(args.get(i).expression(), Type.INT);
-                    checker.subsumes(args.get(i).expression(), it, Type.INT);
+                    Type it = checker.check(args.get(i).value(), Type.INT);
+                    checker.subsumes(args.get(i).value(), it, Type.INT);
                 }
-                BabbleParser.ExpressionContext valExpr = args.get(args.size() - 1).expression();
+                AstExpr valExpr = args.getLast().value();
                 Type vt = checker.check(valExpr, tb.element());
                 checkScalarForTensor(checker, vt, tb.element(), valExpr);
                 checker.walk.tensorPlans.put(
@@ -945,8 +922,7 @@ final class TensorCallTyping {
 
     // ---------------------------------------------------------------- axis & constant helpers
 
-    static Integer resolveAxis(
-            TypeChecker checker, BabbleParser.ExpressionContext expr, TensorShape shape) {
+    static Integer resolveAxis(TypeChecker checker, AstExpr expr, TensorShape shape) {
         Type t = checker.synth(expr);
         if (t == Type.STRING) {
             String lbl = extractConstString(expr);
@@ -992,8 +968,7 @@ final class TensorCallTyping {
         return raw;
     }
 
-    static Integer resolveInsertAxis(
-            TypeChecker checker, BabbleParser.ExpressionContext expr, int rank) {
+    static Integer resolveInsertAxis(TypeChecker checker, AstExpr expr, int rank) {
         Type t = checker.check(expr, Type.INT);
         checker.subsumes(expr, t, Type.INT);
         OptionalLong c = extractConstInt(expr);
@@ -1013,45 +988,43 @@ final class TensorCallTyping {
         return raw;
     }
 
-    static OptionalLong extractConstInt(ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapParens(expr);
-        if (cur instanceof BabbleParser.IntegerContext ic) {
+    static OptionalLong extractConstInt(AstExpr expr) {
+        AstExpr cur = CallableTyper.unwrapSingleExprBlocks(expr);
+        if (cur instanceof AstExpr.IntLit ic) {
             try {
-                return OptionalLong.of(Long.parseLong(ic.getText().replace("_", "")));
+                return OptionalLong.of(Long.parseLong(ic.rawText().replace("_", "")));
             } catch (NumberFormatException ignored) {
                 return OptionalLong.empty();
             }
         }
-        if (cur instanceof BabbleParser.NegateContext neg) {
-            OptionalLong inner = extractConstInt(neg.operand);
+        if (cur instanceof AstExpr.Negate neg) {
+            OptionalLong inner = extractConstInt(neg.operand());
             return inner.isPresent() ? OptionalLong.of(-inner.getAsLong()) : OptionalLong.empty();
         }
         return OptionalLong.empty();
     }
 
-    static DimExpr extractDimExpr(TypeChecker checker, ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapParens(expr);
+    static DimExpr extractDimExpr(TypeChecker checker, AstExpr expr) {
+        AstExpr cur = CallableTyper.unwrapSingleExprBlocks(expr);
         OptionalLong ci = extractConstInt(cur);
         if (ci.isPresent()) {
             return new DimExpr.Const(ci.getAsLong());
         }
-        if (cur instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
-            String name = ScopeAnalysis.selectorName(sel);
-            Type.TypeVar dv = checker.annotator.resolveTypeVar(name, sel, checker.scopeOf(sel));
+        if (cur instanceof AstExpr.Ident id) {
+            Type.TypeVar dv = checker.annotator.resolveTypeVar(id.name(), id, checker.scopeOf(id));
             if (dv != null && dv.isDim()) {
                 return new DimExpr.Var(dv);
             }
         }
-        if (cur instanceof BabbleParser.BinaryOpContext bin) {
-            DimExpr l = extractDimExpr(checker, bin.left);
-            DimExpr r = extractDimExpr(checker, bin.right);
+        if (cur instanceof AstExpr.Binary bin) {
+            DimExpr l = extractDimExpr(checker, bin.left());
+            DimExpr r = extractDimExpr(checker, bin.right());
             if (l != null && r != null) {
-                return switch (bin.op.getType()) {
-                    case BabbleLexer.PLUS -> DimAlgebra.simplify(new DimExpr.Add(l, r));
-                    case BabbleLexer.MINUS -> DimAlgebra.simplify(new DimExpr.Sub(l, r));
-                    case BabbleLexer.MUL -> DimAlgebra.simplify(new DimExpr.Mul(l, r));
-                    case BabbleLexer.DIV, BabbleLexer.FLOOR_DIV ->
-                            DimAlgebra.simplify(new DimExpr.Div(l, r));
+                return switch (bin.op()) {
+                    case ADD -> DimAlgebra.simplify(new DimExpr.Add(l, r));
+                    case SUB -> DimAlgebra.simplify(new DimExpr.Sub(l, r));
+                    case MUL -> DimAlgebra.simplify(new DimExpr.Mul(l, r));
+                    case DIV, FLOOR_DIV -> DimAlgebra.simplify(new DimExpr.Div(l, r));
                     default -> null;
                 };
             }
@@ -1059,34 +1032,14 @@ final class TensorCallTyping {
         return null;
     }
 
-    static String extractConstString(ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapParens(expr);
-        if (cur instanceof BabbleParser.StringContext sc) {
-            String text = sc.getText();
-            if (text.length() >= 2
-                    && text.charAt(0) == '"'
-                    && text.charAt(text.length() - 1) == '"') {
-                return text.substring(1, text.length() - 1);
-            }
-        }
-        return null;
+    static String extractConstString(AstExpr expr) {
+        AstExpr cur = CallableTyper.unwrapSingleExprBlocks(expr);
+        return cur instanceof AstExpr.StringLit sc ? sc.value() : null;
     }
 
-    static Boolean extractConstBool(ParserRuleContext expr) {
-        ParserRuleContext cur = unwrapParens(expr);
-        if (cur instanceof BabbleParser.BooleanContext bc) {
-            return Boolean.parseBoolean(bc.getText());
-        }
-        return null;
-    }
-
-    static ParserRuleContext unwrapParens(ParserRuleContext ctx) {
-        ParserRuleContext cur = ScopeAnalysis.unwrap(ctx);
-        while (cur instanceof BabbleParser.BlockExpressionContext be
-                && be.block().expression().size() == 1) {
-            cur = ScopeAnalysis.unwrap(be.block().expression(0));
-        }
-        return cur;
+    static Boolean extractConstBool(AstExpr expr) {
+        AstExpr cur = CallableTyper.unwrapSingleExprBlocks(expr);
+        return cur instanceof AstExpr.BoolLit bc ? bc.value() : null;
     }
 
     static OptionalLong staticElementCount(TensorShape shape) {
@@ -1097,23 +1050,25 @@ final class TensorCallTyping {
         for (ShapeItem item : shape.items()) {
             ShapeItem.Axis ax = (ShapeItem.Axis) item;
             OptionalLong c = DimAlgebra.tryConstEval(ax.dim());
-            if (c.isEmpty()) return OptionalLong.empty();
+            if (c.isEmpty()) {
+                return OptionalLong.empty();
+            }
             prod *= c.getAsLong();
         }
         return OptionalLong.of(prod);
     }
 
-    static boolean isNumericLiteralExpr(ParserRuleContext ctx) {
-        ParserRuleContext cur = unwrapParens(ctx);
-        if (cur instanceof BabbleParser.NegateContext neg) {
-            cur = unwrapParens(neg.operand);
+    static boolean isNumericLiteralExpr(AstExpr ctx) {
+        AstExpr cur = CallableTyper.unwrapSingleExprBlocks(ctx);
+        if (cur instanceof AstExpr.Negate neg) {
+            cur = CallableTyper.unwrapSingleExprBlocks(neg.operand());
         }
-        return cur instanceof BabbleParser.IntegerContext
-                || cur instanceof BabbleParser.LongLiteralContext
-                || cur instanceof BabbleParser.Float16LiteralContext
-                || cur instanceof BabbleParser.Bfloat16LiteralContext
-                || cur instanceof BabbleParser.FloatLiteralContext
-                || cur instanceof BabbleParser.DoubleContext;
+        return cur instanceof AstExpr.IntLit
+                || cur instanceof AstExpr.LongLit
+                || cur instanceof AstExpr.Float16Lit
+                || cur instanceof AstExpr.BFloat16Lit
+                || cur instanceof AstExpr.FloatLit
+                || cur instanceof AstExpr.DoubleLit;
     }
 
     static boolean isNumericScalar(Type t) {
@@ -1140,10 +1095,10 @@ final class TensorCallTyping {
     static boolean requireArgCount(
             TypeChecker checker,
             String name,
-            List<BabbleParser.CallParameterContext> args,
+            List<AstExpr.CallArg> args,
             int min,
             int max,
-            ParserRuleContext ctx) {
+            AstNode ctx) {
         if (args.size() < min || args.size() > max) {
             synthAll(checker, args);
             String expected = min == max ? String.valueOf(min) : min + ".." + max;
@@ -1160,9 +1115,9 @@ final class TensorCallTyping {
         return true;
     }
 
-    static void synthAll(TypeChecker checker, List<BabbleParser.CallParameterContext> args) {
-        for (BabbleParser.CallParameterContext a : args) {
-            checker.synth(a.expression());
+    static void synthAll(TypeChecker checker, List<AstExpr.CallArg> args) {
+        for (AstExpr.CallArg a : args) {
+            checker.synth(a.value());
         }
     }
 }

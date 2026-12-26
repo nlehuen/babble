@@ -311,10 +311,10 @@ axiom java.util.Map of (K, K): class ()
 
 ```diagnostic
 error[E0102]: Duplicate type parameter in axiom: K
-  --> <input>:1:24
+  --> <input>:1:28
    |
  1 | axiom java.util.Map of (K, K): class ()
-   |                        ^^^^^^
+   |                            ^
 ```
 
 ## Error: Axiom member must be a function type: inner

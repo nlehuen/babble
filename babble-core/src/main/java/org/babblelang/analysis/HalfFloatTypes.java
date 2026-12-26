@@ -1,8 +1,8 @@
 package org.babblelang.analysis;
 
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.ast.AstNode;
 import org.babblelang.parser.NumericLiterals;
 import org.babblelang.runtime.jvm.BFloat16;
 import org.babblelang.runtime.jvm.Float16;
@@ -138,8 +138,7 @@ final class HalfFloatTypes {
         return Type.numericOfRank(Math.max(Type.numericRank(ua), Type.numericRank(ub)));
     }
 
-    static Type checkFloat16Literal(
-            TypeChecker checker, ParserRuleContext ctx, String raw, boolean negated) {
+    static Type checkFloat16Literal(TypeChecker checker, AstNode ctx, String raw, boolean negated) {
         String clean = NumericLiterals.stripUnderscores(raw.substring(0, raw.length() - 3));
         double d = Double.parseDouble(negated ? "-" + clean : clean);
         if (!NumericLiterals.fitsInFloat16(d) || Double.isInfinite(d)) {
@@ -155,7 +154,7 @@ final class HalfFloatTypes {
     }
 
     static Type checkBFloat16Literal(
-            TypeChecker checker, ParserRuleContext ctx, String raw, boolean negated) {
+            TypeChecker checker, AstNode ctx, String raw, boolean negated) {
         String clean = NumericLiterals.stripUnderscores(raw.substring(0, raw.length() - 4));
         double d = Double.parseDouble(negated ? "-" + clean : clean);
         short bits = BFloat16.fromDoubleBits(d);
@@ -169,11 +168,7 @@ final class HalfFloatTypes {
 
     /** Contextually adapts an integer literal to {@code float16} or {@code bfloat16}. */
     static Type adaptIntLiteral(
-            TypeChecker checker,
-            ParserRuleContext ctx,
-            String digits,
-            boolean negated,
-            Type target) {
+            TypeChecker checker, AstNode ctx, String digits, boolean negated, Type target) {
         String full = negated ? "-" + digits : digits;
         double d = NumericLiterals.parseExactInteger(digits, false, negated).doubleValue();
         if (target == Type.FLOAT16) {
@@ -196,7 +191,7 @@ final class HalfFloatTypes {
 
     /** Contextually adapts an unsuffixed double literal to {@code float16} or {@code bfloat16}. */
     static Type adaptDoubleLiteral(
-            TypeChecker checker, ParserRuleContext ctx, String raw, boolean negated, Type target) {
+            TypeChecker checker, AstNode ctx, String raw, boolean negated, Type target) {
         String full = (negated ? "-" : "") + raw;
         double d = NumericLiterals.parseDouble(raw, negated);
         if (target == Type.FLOAT16) {

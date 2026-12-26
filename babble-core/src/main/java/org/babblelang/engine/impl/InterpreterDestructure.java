@@ -2,7 +2,8 @@ package org.babblelang.engine.impl;
 
 import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstPattern;
 import org.babblelang.runtime.jvm.Members;
 import org.babblelang.runtime.jvm.Tuple;
 
@@ -13,61 +14,57 @@ import org.babblelang.runtime.jvm.Tuple;
 final class InterpreterDestructure {
     private InterpreterDestructure() {}
 
-    static Object execute(Interpreter interp, BabbleParser.DefDestructureExpressionContext ctx) {
-        Object val = interp.visit(ctx.value);
-        bindPattern(interp, ctx.defDestructurePattern(), val);
+    static Object execute(Interpreter interp, AstExpr.DefDestructure ctx) {
+        Object val = interp.eval(ctx.value());
+        bindPattern(interp, ctx.pattern(), val);
         return null;
     }
 
     private static void bindPattern(
-            Interpreter interp, BabbleParser.DefDestructurePatternContext pat, Object value) {
-        if (pat instanceof BabbleParser.DefTuplePatternContext tp) {
-            Tuple tup = (Tuple) value;
-            List<BabbleParser.DefTupleElemContext> elems = tp.defTupleElem();
-            for (int i = 0; i < elems.size(); i++) {
-                BabbleParser.DefTupleElemContext elem = elems.get(i);
-                Object ev = tup.get(i);
-                if (elem instanceof BabbleParser.DefTupleNestedContext nested) {
-                    bindPattern(interp, nested.defDestructurePattern(), ev);
-                } else {
-                    BabbleParser.DefTupleBindContext bind = (BabbleParser.DefTupleBindContext) elem;
-                    String name = bind.name.getText();
-                    if (!"_".equals(name)) {
-                        Object widened = interp.widenBind(bind, ev);
-                        interp.defineLocal(name, widened);
+            Interpreter interp, AstPattern.DefDestrPattern pat, Object value) {
+        switch (pat) {
+            case AstPattern.DefDestrPattern.DefTuple tp -> {
+                Tuple tup = (Tuple) value;
+                List<AstPattern.DefTupleElem> elems = tp.elements();
+                for (int i = 0; i < elems.size(); i++) {
+                    Object ev = tup.get(i);
+                    switch (elems.get(i)) {
+                        case AstPattern.DefTupleElem.Nested nested ->
+                                bindPattern(interp, nested.pattern(), ev);
+                        case AstPattern.DefTupleElem.Bind bind -> {
+                            String name = bind.name();
+                            if (!"_".equals(name)) {
+                                Object widened = interp.widenBind(bind, ev);
+                                interp.defineLocal(name, widened);
+                            }
+                        }
                     }
                 }
             }
-        } else {
-            BabbleParser.DefRecordPatternContext rp = (BabbleParser.DefRecordPatternContext) pat;
-            LoweringTargets.RecordDestructureTarget rd = interp.recordDestructureTarget(rp);
-            List<BabbleParser.DefRecordArgContext> args = rp.defRecordArg();
-            for (int i = 0; i < args.size(); i++) {
-                BabbleParser.DefRecordArgContext a = args.get(i);
-                String fieldName;
-                BabbleParser.DefRecordElemContext elem;
-                if (a instanceof BabbleParser.DefNamedRecordArgContext na) {
-                    fieldName = na.field.getText();
-                    elem = na.defRecordElem();
-                } else {
-                    fieldName = rd.fieldNames()[i];
-                    elem = ((BabbleParser.DefPositionalRecordArgContext) a).defRecordElem();
+            case AstPattern.DefDestrPattern.DefRecord rp -> {
+                LoweringTargets.RecordDestructureTarget rd = interp.recordDestructureTarget(rp);
+                String targetText = String.join(".", rp.targetPath());
+                List<AstPattern.DefRecordArg> args = rp.args();
+                for (int i = 0; i < args.size(); i++) {
+                    AstPattern.DefRecordArg a = args.get(i);
+                    String fieldName = a.fieldName() != null ? a.fieldName() : rd.fieldNames()[i];
+                    Object fv = Members.select(value, fieldName, targetText);
+                    bindRecordElem(interp, a.elem(), fv);
                 }
-                Object fv = Members.select(value, fieldName, rp.target.getText());
-                bindRecordElem(interp, elem, fv);
             }
         }
     }
 
     private static void bindRecordElem(
-            Interpreter interp, BabbleParser.DefRecordElemContext elem, Object fv) {
-        if (elem instanceof BabbleParser.DefRecordNestedContext nested) {
-            bindPattern(interp, nested.defDestructurePattern(), fv);
-        } else {
-            BabbleParser.DefRecordBindContext bind = (BabbleParser.DefRecordBindContext) elem;
-            String name = bind.name.getText();
-            if (!"_".equals(name)) {
-                interp.defineLocal(name, fv);
+            Interpreter interp, AstPattern.DefRecordElem elem, Object fv) {
+        switch (elem) {
+            case AstPattern.DefRecordElem.Nested nested ->
+                    bindPattern(interp, nested.pattern(), fv);
+            case AstPattern.DefRecordElem.Bind bind -> {
+                String name = bind.name();
+                if (!"_".equals(name)) {
+                    interp.defineLocal(name, fv);
+                }
             }
         }
     }

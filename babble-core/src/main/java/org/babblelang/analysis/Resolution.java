@@ -1,42 +1,30 @@
 package org.babblelang.analysis;
 
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.VariableKind;
+import org.babblelang.ast.AstNode;
 
 /**
- * What the compiler needs to resolve names statically (compiler phase 2): the variable each name
- * refers to, how each scope is represented, and what each method captures.
- *
- * <p>A scope is either a <em>frame</em> scope, whose variables are JVM locals of the method it is
- * compiled into, or a <em>namespace</em> scope, whose names stay in a runtime {@code Namespace} as
- * in phase 1: the file and interface bodies.
- *
- * <p>The methods of the generated class are the file's {@code run}, one per function literal, and
- * one per class or object body (its constructor). Everything else is compiled inline into the
- * method that encloses it.
+ * Static lexical name resolution ({@code BIP015-D6}): the variable each name refers to, how each
+ * scope is represented, and what each method captures.
  */
 public final class Resolution {
     /** A variable of a frame scope. */
     public static final class Variable {
         private final String name;
         private final VariableKind kind;
-        private final ParserRuleContext method;
-        private final ParserRuleContext declaration;
+        private final AstNode method;
+        private final AstNode declaration;
         private boolean cell;
         private boolean capturedByValue;
         private boolean used;
 
-        Variable(
-                String name,
-                VariableKind kind,
-                ParserRuleContext method,
-                ParserRuleContext declaration) {
+        Variable(String name, VariableKind kind, AstNode method, AstNode declaration) {
             this.name = name;
             this.kind = kind;
             this.method = method;
@@ -44,7 +32,7 @@ public final class Resolution {
         }
 
         /** The def or parameter declaration, or null for this and recurse. */
-        public ParserRuleContext declaration() {
+        public AstNode declaration() {
             return declaration;
         }
 
@@ -57,46 +45,28 @@ public final class Resolution {
         }
 
         /**
-         * The function literal, class or object expression, or file whose method holds the
-         * variable.
+         * The function literal, class/record expression, or file whose method holds the variable.
          */
-        public ParserRuleContext method() {
+        public AstNode method() {
             return method;
         }
 
-        /**
-         * Whether a nested method captures it via a heap {@code Cell} (mutable or non-dominating
-         * capture).
-         */
         public boolean isCell() {
             return cell;
         }
 
-        /**
-         * Whether a nested method captures this immutable, definitely-initialized variable by value
-         * ({@code BIP034-I5}).
-         */
         public boolean isCapturedByValue() {
             return capturedByValue;
         }
 
-        /**
-         * Whether any nested method captures this variable (either via {@code Cell} or by value).
-         */
         public boolean isCaptured() {
             return cell || capturedByValue;
         }
 
-        /** Whether anything reads or assigns it. */
         public boolean isUsed() {
             return used;
         }
 
-        /**
-         * Hoisted definitions exist before their def has run. So does the cell of a captured
-         * parameter, created before any default value runs, so that a function literal in an
-         * earlier default can capture it. This and recurse are always defined.
-         */
         public boolean mayBeUndefined() {
             return kind == VariableKind.DEFINITION || (kind == VariableKind.PARAMETER && cell);
         }
@@ -122,38 +92,30 @@ public final class Resolution {
         }
     }
 
-    final Map<ParserRuleContext, Variable> bindings = new HashMap<>();
-    final Map<ParserRuleContext, List<Variable>> declared = new HashMap<>();
-    final Map<ParserRuleContext, LinkedHashSet<Variable>> captured = new HashMap<>();
-    final Set<ParserRuleContext> namespaceScopes = new HashSet<>();
+    final Map<AstNode, Variable> bindings = new IdentityHashMap<>();
+    final Map<AstNode, List<Variable>> declared = new IdentityHashMap<>();
+    final Map<AstNode, LinkedHashSet<Variable>> captured = new IdentityHashMap<>();
+    final Set<AstNode> namespaceScopes = Collections.newSetFromMap(new IdentityHashMap<>());
 
     Resolution() {}
 
-    /**
-     * The variable a name occurrence refers to: a plain name, an unqualified assignment, {@code
-     * this}, {@code recurse}, a lexical def, a parameter declaration, the first name of a type in
-     * an implements list, or a super call's interface. Null when the name is resolved dynamically,
-     * in a namespace.
-     */
-    public Variable variable(ParserRuleContext occurrence) {
+    /** The variable a name occurrence refers to, or null when resolved dynamically. */
+    public Variable variable(AstNode occurrence) {
         return bindings.get(occurrence);
     }
 
     /** The variables a frame scope declares, to create when it is entered. */
-    public List<Variable> declared(ParserRuleContext scopeOwner) {
+    public List<Variable> declared(AstNode scopeOwner) {
         return declared.getOrDefault(scopeOwner, List.of());
     }
 
     /** Whether a scope keeps a runtime namespace rather than JVM locals. */
-    public boolean isNamespaceScope(ParserRuleContext scopeOwner) {
+    public boolean isNamespaceScope(AstNode scopeOwner) {
         return namespaceScopes.contains(scopeOwner);
     }
 
-    /**
-     * The variables of enclosing methods that a method uses, directly or through methods nested in
-     * it, in a fixed order: the index of each is its place in the method's captured array.
-     */
-    public List<Variable> captured(ParserRuleContext method) {
+    /** The variables of enclosing methods that {@code method} captures, in fixed order. */
+    public List<Variable> captured(AstNode method) {
         LinkedHashSet<Variable> variables = captured.get(method);
         return variables == null ? List.of() : List.copyOf(variables);
     }

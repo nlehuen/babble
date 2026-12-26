@@ -385,17 +385,11 @@ public class TensorAlgebraTestCase {
         assertFalse(HalfFloatTypes.mixesFloat16AndBFloat16(Type.FLOAT16, Type.FLOAT16));
 
         // Interpreter null-scopes fallback & getLast outside active evaluation
-        var lexer =
-                new org.babblelang.parser.BabbleLexer(
-                        org.antlr.v4.runtime.CharStreams.fromString("1 + 2\n"));
-        var parser =
-                new org.babblelang.parser.BabbleParser(
-                        new org.antlr.v4.runtime.CommonTokenStream(lexer));
-        var fileCtx = parser.file();
+        var fileCtx = org.babblelang.parser.AstParser.parse("1 + 2\n");
         var interp =
                 new org.babblelang.engine.impl.Interpreter(
                         new org.babblelang.runtime.jvm.Namespace());
         assertNull(interp.getLast());
-        assertEquals(3, interp.visitFile(fileCtx));
+        assertEquals(3, interp.evalFile(fileCtx));
     }
 }

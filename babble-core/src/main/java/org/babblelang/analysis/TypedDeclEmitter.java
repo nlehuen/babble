@@ -2,10 +2,12 @@ package org.babblelang.analysis;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
@@ -16,14 +18,19 @@ import org.babblelang.analysis.typed.TypedOverloadResolution;
 import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.analysis.typed.TypedTypeRef;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstType;
 import org.babblelang.common.ClassShape;
 import org.babblelang.common.SourceSpan;
-import org.babblelang.parser.BabbleParser;
-import org.babblelang.parser.StringLiterals;
+import org.babblelang.runtime.jvm.BFloat16;
+import org.babblelang.runtime.jvm.Float16;
 
 /**
  * Declaration, callable, and effect-prefix emitter for {@link TypingPass} / {@link
- * TypedTreeEmitter} ({@code BIP053-I1}).
+ * TypedTreeEmitter} ({@code BIP053-I1}, {@code BIP015-P4}).
  */
 final class TypedDeclEmitter {
     private final TypedTreeEmitter b;
@@ -56,24 +63,23 @@ final class TypedDeclEmitter {
             inits.add(buildConstructorCallable(node, tid, ctor));
         }
 
-        BabbleParser.BlockContext bodyBlock = null;
-        BabbleParser.BlockContext staticBlock = null;
-        BabbleParser.TypeListContext typeList = null;
+        AstExpr.Block bodyBlock = null;
+        AstExpr.Block staticBlock = null;
+        List<AstType> parentTypes = List.of();
         boolean hasPrimaryHeader = false;
         List<TypedTypeDecl.TypedEnumConstant> enumConstants = List.of();
-        if (node.ctx instanceof BabbleParser.ClassExpressionContext cls) {
-            bodyBlock = cls.classBlock;
-            staticBlock = cls.staticBlock;
-            typeList = cls.typeList();
-            hasPrimaryHeader =
-                    cls.classParameters() != null && !cls.classParameters().classParam().isEmpty();
-        } else if (node.ctx instanceof BabbleParser.InterfaceExpressionContext iface) {
-            bodyBlock = iface.interfaceBlock;
-            staticBlock = iface.staticBlock;
-            typeList = iface.typeList();
-        } else if (node.ctx instanceof BabbleParser.EnumExpressionContext en) {
-            staticBlock = en.staticBlock;
-            typeList = en.typeList();
+        if (node.ctx instanceof AstExpr.ClassDef cls) {
+            bodyBlock = cls.body();
+            staticBlock = cls.staticBody();
+            parentTypes = cls.implementsList();
+            hasPrimaryHeader = !cls.params().isEmpty();
+        } else if (node.ctx instanceof AstExpr.InterfaceDef iface) {
+            bodyBlock = iface.body();
+            staticBlock = iface.staticBody();
+            parentTypes = iface.extendsList();
+        } else if (node.ctx instanceof AstExpr.EnumDef en) {
+            staticBlock = en.staticBody();
+            parentTypes = en.implementsList();
             // Build enum constant initializers outside instance `this` scope.
             b.typeDeclStack.push(-1);
             List<TypedTypeDecl.TypedEnumConstant> consts =
@@ -86,10 +92,9 @@ final class TypedDeclEmitter {
             }
             b.typeDeclStack.pop();
             enumConstants = consts;
-            if (en.enumBlock != null) {
-                for (BabbleParser.ExpressionContext e : en.enumBlock.expression()) {
-                    if (e instanceof BabbleParser.DefExpressionContext def
-                            && b.pass.enumConstantDefs.containsKey(def)) {
+            if (en.body() != null) {
+                for (AstExpr e : en.body().expressions()) {
+                    if (e instanceof AstExpr.Def def && b.pass.enumConstantDefs.containsKey(def)) {
                         continue;
                     }
                     bodyStmts.add(b.buildExpr(e));
@@ -97,7 +102,7 @@ final class TypedDeclEmitter {
             }
         }
         if (bodyBlock != null) {
-            for (BabbleParser.ExpressionContext e : bodyBlock.expression()) {
+            for (AstExpr e : bodyBlock.expressions()) {
                 bodyStmts.add(b.buildExpr(e));
             }
         }
@@ -106,7 +111,7 @@ final class TypedDeclEmitter {
         b.typeDeclStack.push(-1);
         buildMembers(node, tid, node.statics.values(), true, staticFields, staticMethods);
         if (staticBlock != null) {
-            for (BabbleParser.ExpressionContext e : staticBlock.expression()) {
+            for (AstExpr e : staticBlock.expressions()) {
                 staticStmts.add(b.buildExpr(e));
             }
         }
@@ -116,7 +121,7 @@ final class TypedDeclEmitter {
         List<BindingId> captures = b.bindings.resolveCapturedBindings(node.ctx);
         b.typeDeclStack.pop();
 
-        List<TypedTypeRef> parentTypeRefs = buildTypeList(typeList);
+        List<TypedTypeRef> parentTypeRefs = buildTypeList(parentTypes);
         boolean hasStaticBlock = staticBlock != null;
         boolean staticNs =
                 staticBlock != null
@@ -126,7 +131,7 @@ final class TypedDeclEmitter {
                 staticBlock != null ? b.bindings.resolveFrameBindings(staticBlock) : List.of();
         boolean inFile = node.ctx != null && b.checker.inFile(node.ctx);
         boolean isStaticTopLevel = isStaticTopLevelTypeExpr(node.ctx);
-        String declName = node.ctx != null ? ScopeAnalysis.definedName(node.ctx) : node.name;
+        String declName = node.ctx != null ? b.pass.analysis.definedName(node.ctx) : node.name;
 
         TypedTypeDecl decl =
                 new TypedTypeDecl(
@@ -162,24 +167,21 @@ final class TypedDeclEmitter {
         return tid;
     }
 
-    boolean isStaticTopLevelTypeExpr(ParserRuleContext typeExpr) {
-        ParserRuleContext cur = typeExpr;
+    boolean isStaticTopLevelTypeExpr(AstNode typeExpr) {
+        AstNode cur = typeExpr;
         while (cur != null) {
-            ParserRuleContext parent = ScopeAnalysis.parent(cur);
-            if (parent instanceof BabbleParser.FileContext) {
+            AstNode parent = b.checker.parent(cur);
+            if (parent instanceof AstFile) {
                 return true;
             }
-            if (parent instanceof BabbleParser.DefExpressionContext def
-                    && ScopeAnalysis.isDefValue(def, cur)) {
+            if (parent instanceof AstExpr.Def def && ScopeAnalysis.isDefValue(def, cur)) {
                 cur = def;
-            } else if (parent instanceof BabbleParser.CallContext call && call.nonOrExpr() == cur) {
+            } else if (parent instanceof AstExpr.Call call && call.callee() == cur) {
                 cur = call;
-            } else if (parent instanceof BabbleParser.BlockContext block
-                    && block.getParent() instanceof BabbleParser.BlockExpressionContext blockExpr
-                    && blockExpr.block() == block
-                    && block.expression().size() == 1
+            } else if (parent instanceof AstExpr.Block block
+                    && block.expressions().size() == 1
                     && !b.pass.analysis.opensScope(block)) {
-                cur = blockExpr;
+                cur = block;
             } else {
                 return false;
             }
@@ -187,12 +189,12 @@ final class TypedDeclEmitter {
         return false;
     }
 
-    List<TypedTypeRef> buildTypeList(BabbleParser.TypeListContext typeList) {
-        if (typeList == null || typeList.type().isEmpty()) {
+    List<TypedTypeRef> buildTypeList(List<AstType> typeList) {
+        if (typeList == null || typeList.isEmpty()) {
             return List.of();
         }
-        List<TypedTypeRef> out = new ArrayList<>(typeList.type().size());
-        for (BabbleParser.TypeContext t : typeList.type()) {
+        List<TypedTypeRef> out = new ArrayList<>(typeList.size());
+        for (AstType t : typeList) {
             TypedTypeRef ref = buildTypeRef(t, t);
             if (ref != null
                     && ref.rootBinding() == null
@@ -205,11 +207,12 @@ final class TypedDeclEmitter {
         return out;
     }
 
-    TypedTypeRef buildTypeRef(BabbleParser.TypeContext type, ParserRuleContext occurrence) {
+    TypedTypeRef buildTypeRef(AstType type, AstNode occurrence) {
         if (type == null) {
             return null;
         }
-        List<String> path = ScopeAnalysis.simpleTypePath(ScopeAnalysis.simpleType(type));
+        AstType.Simple simple = ScopeAnalysis.simpleType(type);
+        List<String> path = simple != null ? simple.path() : List.of();
         BindingId root = null;
         if (b.resolution != null && occurrence != null) {
             Resolution.Variable v = b.resolution.variable(occurrence);
@@ -217,7 +220,7 @@ final class TypedDeclEmitter {
                 root = b.bindings.resolveResolutionVar(v, occurrence);
             }
         }
-        return new TypedTypeRef(type.getStart().getLine(), type.getText(), path, root);
+        return new TypedTypeRef(type.line(), AstText.compact(type), path, root);
     }
 
     private void buildMembers(
@@ -230,7 +233,7 @@ final class TypedDeclEmitter {
         for (TypeNode.Member m : members) {
             if (node.isEnum()
                     && (m.declaration == node.ctx
-                            || (m.declaration instanceof BabbleParser.DefExpressionContext def
+                            || (m.declaration instanceof AstExpr.Def def
                                     && b.pass.enumConstantDefs.containsKey(def)))) {
                 continue;
             }
@@ -242,7 +245,7 @@ final class TypedDeclEmitter {
                 outMethods.add(mc);
             } else if (m.isOverload() && m.overloadFunctions != null) {
                 List<Integer> ids = new ArrayList<>(m.overloadFunctions.size());
-                for (BabbleParser.FunctionLiteralContext ovFn : m.overloadFunctions) {
+                for (AstExpr.Fn ovFn : m.overloadFunctions) {
                     TypedCallable mc = buildFunctionCallable(ovFn, tid, m.name, isStatic);
                     ids.add(mc.id());
                     outMethods.add(mc);
@@ -259,9 +262,8 @@ final class TypedDeclEmitter {
                                             : BindingId.BindingKind.FIELD)
                             : null;
             TypedExpr initExpr =
-                    m.declaration instanceof BabbleParser.DefExpressionContext def
-                                    && def.value != null
-                            ? b.buildExpr(def.value)
+                    m.declaration instanceof AstExpr.Def def && def.value() != null
+                            ? b.buildExpr(def.value())
                             : null;
             Type ft = b.checker.memberType(node, m);
             outFields.add(
@@ -286,10 +288,7 @@ final class TypedDeclEmitter {
     }
 
     TypedCallable buildFunctionCallable(
-            BabbleParser.FunctionLiteralContext fn,
-            int ownerTypeDeclId,
-            String memberName,
-            boolean isStatic) {
+            AstExpr.Fn fn, int ownerTypeDeclId, String memberName, boolean isStatic) {
         int cid = b.callableIds.computeIfAbsent(fn, k -> b.nextCallableId++);
         TypedCallable existing = b.callablesById.get(cid);
         if (existing != null) {
@@ -301,17 +300,17 @@ final class TypedDeclEmitter {
         Type rawType = b.typeOf(fn);
         Type.Function sig = rawType instanceof Type.Function f ? f : null;
         Type declaredReturn =
-                fn.type() != null
+                fn.returnType() != null
                         ? b.checker
                                 .annotator
                                 .qualAnnotation(
-                                        fn.type(),
+                                        fn.returnType(),
                                         b.checker.scopeOf(fn),
-                                        org.babblelang.analysis.model.Capability.Position.RETURN)
+                                        Capability.Position.RETURN)
                                 .type()
                         : null;
         boolean inFile = b.checker.inFile(fn);
-        List<BabbleParser.FnParamContext> rawParams = fn.fnParameters().fnParam();
+        List<AstExpr.Param> rawParams = fn.params();
         int kwStart = b.pass.analysis.calls().keywordOnlyStart(fn);
         int restIdx = b.pass.analysis.calls().restIndex(fn);
         int reqParams =
@@ -326,20 +325,20 @@ final class TypedDeclEmitter {
         }
         List<TypedParam> params = new ArrayList<>(rawParams.size());
         for (int i = 0; i < rawParams.size(); i++) {
-            BabbleParser.FnParamContext p = rawParams.get(i);
-            String pName = ScopeAnalysis.paramId(p).getText();
+            AstExpr.Param p = rawParams.get(i);
+            String pName = p.name();
             BindingId pb = b.bindings.registerBinding(p, pName, BindingId.BindingKind.PARAM);
             Type pt = b.declTypeOf(p);
             Type declaredPt = b.declaredAnnotationType(p);
-            org.babblelang.analysis.model.Capability cap = b.results.declaredCapabilities.get(p);
+            Capability cap = b.results.declaredCapabilities.get(p);
             if (cap == null) {
                 EffectChecker.ParamMods pm =
                         b.checker.effectChecker != null
                                 ? b.checker.effectModifiers.parseParamMods(p, false)
                                 : new EffectChecker.ParamMods(false, false, false);
-                cap = pm.toCapability(org.babblelang.analysis.model.Capability.Position.PARAM);
+                cap = pm.toCapability(Capability.Position.PARAM);
             }
-            TypedExpr defVal = p.defaultValue != null ? b.buildExpr(p.defaultValue) : null;
+            TypedExpr defVal = p.defaultValue() != null ? b.buildExpr(p.defaultValue()) : null;
             params.add(
                     new TypedParam(
                             i,
@@ -347,12 +346,12 @@ final class TypedDeclEmitter {
                             pName,
                             pt,
                             declaredPt,
-                            ScopeAnalysis.isVar(p),
+                            p.isVar(),
                             false,
                             false,
                             -1,
-                            p.rest != null && i != packRestIdx,
-                            p.rest != null && p.rest.getText().equals("?..."),
+                            p.restKind() != AstType.RestKind.NONE && i != packRestIdx,
+                            p.restKind() == AstType.RestKind.OPTIONAL_VARIADIC,
                             i >= kwStart,
                             cap,
                             EffectModifiers.inCallingClause(fn, pName),
@@ -364,7 +363,7 @@ final class TypedDeclEmitter {
                             b.origin(p)));
         }
 
-        TypedExpr body = b.buildBlock(fn.functionBlock, null);
+        TypedExpr body = b.buildBlock(fn.body(), false);
         if (CallableTyper.isExplicitVoidReturn(fn)) {
             body = discardTailForVoid(body);
         } else if (!(body instanceof TypedExpr.Widen)
@@ -372,7 +371,7 @@ final class TypedDeclEmitter {
                 && declaredReturn != Type.ERROR) {
             int retWiden = b.checker.algebra.wideningRank(body.type(), declaredReturn);
             if (retWiden > 0) {
-                body = b.maybeWrapWiden(body, retWiden, fn.functionBlock);
+                body = b.maybeWrapWiden(body, retWiden, fn.body());
             }
         }
         b.insideFunctionDepth--;
@@ -391,8 +390,8 @@ final class TypedDeclEmitter {
         boolean[] declFinals = b.pass.analysis.declaredFinals(fn);
 
         int enclosingCid = 0;
-        for (ParserRuleContext p = fn.getParent(); p != null; p = p.getParent()) {
-            if (p instanceof BabbleParser.FunctionLiteralContext enclosingFn) {
+        for (AstNode p = b.checker.parent(fn); p != null; p = b.checker.parent(p)) {
+            if (p instanceof AstExpr.Fn enclosingFn) {
                 enclosingCid = b.callableIds.getOrDefault(enclosingFn, 0);
                 break;
             }
@@ -401,32 +400,15 @@ final class TypedDeclEmitter {
                 b.checker.effectChecker != null
                         && b.checker.effectModifiers.isCompletelyUntyped(fn);
         Set<Integer> forwardedParams = EffectModifiers.resolveForwardedParamIndices(fn);
-        java.util.Map<BindingId, Integer> pseudoForwarded = new java.util.LinkedHashMap<>();
-        java.util.Map<Integer, String> pseudoForwardedNames = new java.util.LinkedHashMap<>();
-        if (EffectModifiers.capturesCallbacks(fn)) {
-            int pCount = params.size();
-            for (BabbleParser.IdentContext id : fn.effectPrefix().callingClause().ident()) {
-                ParserRuleContext captured =
-                        TypeAnnotations.enclosingParameter(fn.effectPrefix(), id.getText());
-                if (captured instanceof BabbleParser.FnParamContext param
-                        && EffectModifiers.capturesCallback(fn, param)) {
-                    BindingId pb =
-                            b.bindings.registerBinding(
-                                    param, param.ident().getText(), BindingId.BindingKind.PARAM);
-                    if (pb != null && !pseudoForwarded.containsKey(pb)) {
-                        int bit = pCount + pseudoForwarded.size();
-                        pseudoForwarded.put(pb, bit);
-                        pseudoForwardedNames.put(bit, param.ident().getText());
-                    }
-                }
-            }
-        }
+        Map<BindingId, Integer> pseudoForwarded = new LinkedHashMap<>();
+        Map<Integer, String> pseudoForwardedNames = new LinkedHashMap<>();
+        collectPseudoForwarded(fn, rawParams, params.size(), pseudoForwarded, pseudoForwardedNames);
 
         TypedCallable callable =
                 new TypedCallable(
                         cid,
                         TypedCallable.CallableKind.FUNCTION,
-                        ScopeAnalysis.functionName(fn),
+                        b.pass.analysis.functionName(fn),
                         sig,
                         declaredReturn,
                         inFile,
@@ -441,7 +423,7 @@ final class TypedDeclEmitter {
                         isStatic,
                         ownerTypeDeclId >= 0 && b.bindings.isInterfaceOwner(ownerTypeDeclId),
                         isIfaceDefault,
-                        ScopeAnalysis.parent(fn) instanceof BabbleParser.OverloadExpressionContext,
+                        b.checker.parent(fn) instanceof AstExpr.Overload,
                         isExported,
                         false,
                         isCompletelyUntyped,
@@ -466,13 +448,78 @@ final class TypedDeclEmitter {
         return callable;
     }
 
+    private void collectPseudoForwarded(
+            AstExpr.Fn fn,
+            List<AstExpr.Param> ownParams,
+            int paramCount,
+            Map<BindingId, Integer> pseudoForwarded,
+            Map<Integer, String> pseudoForwardedNames) {
+        if (fn.effects() == null || fn.effects().callingClause() == null) {
+            return;
+        }
+        for (AstExpr.WordToken id : fn.effects().callingClause().names()) {
+            String name = id.text();
+            boolean isOwn = false;
+            for (AstExpr.Param own : ownParams) {
+                if (name.equals(own.name())) {
+                    isOwn = true;
+                    break;
+                }
+            }
+            if (isOwn) {
+                continue;
+            }
+            AstNode captured = enclosingParameter(fn.effects(), name);
+            if (captured instanceof AstExpr.Param param) {
+                BindingId pb =
+                        b.bindings.registerBinding(
+                                param, param.name(), BindingId.BindingKind.PARAM);
+                if (pb != null && !pseudoForwarded.containsKey(pb)) {
+                    int bit = paramCount + pseudoForwarded.size();
+                    pseudoForwarded.put(pb, bit);
+                    pseudoForwardedNames.put(bit, param.name());
+                }
+            }
+        }
+    }
+
+    private AstNode enclosingParameter(AstExpr.EffectPrefix prefix, String name) {
+        AstNode child = prefix;
+        AstNode parent = b.checker.parent(prefix);
+        while (parent != null) {
+            if (parent instanceof AstExpr.Fn enclosing && child != enclosing.effects()) {
+                if (child instanceof AstExpr.Param) {
+                    return null;
+                }
+                for (AstExpr.Param param : enclosing.params()) {
+                    if (name.equals(param.name())) {
+                        return param;
+                    }
+                }
+            }
+            if (parent instanceof AstType.Function enclosing && child != enclosing.effects()) {
+                if (child == enclosing.params()) {
+                    return null;
+                }
+                if (enclosing.params() != null) {
+                    for (AstType.FnTypeParam param : enclosing.params().params()) {
+                        if (name.equals(param.name())) {
+                            return param;
+                        }
+                    }
+                }
+            }
+            child = parent;
+            parent = b.checker.parent(parent);
+        }
+        return null;
+    }
+
     private TypedCallable buildConstructorCallable(
             TypeNode node, int ownerTid, TypeNode.Constructor ctor) {
-        ParserRuleContext key = ctor.isPrimary ? node.ctx : ctor.initBlock;
+        AstNode key = ctor.isPrimary ? node.ctx : ctor.initBlock;
         int cid = b.callableIds.computeIfAbsent(key, k -> b.nextCallableId++);
-        if (ctor.isPrimary && ctor.initBlock != null) {
-            b.initBlockCallableIds.put(ctor.initBlock, cid);
-        } else if (ctor.initBlock != null) {
+        if (ctor.initBlock != null) {
             b.initBlockCallableIds.put(ctor.initBlock, cid);
         }
         TypedCallable existing = b.callablesById.get(cid);
@@ -483,7 +530,7 @@ final class TypedDeclEmitter {
 
         List<TypedParam> params = new ArrayList<>(ctor.paramDecls.size());
         for (int i = 0; i < ctor.paramDecls.size(); i++) {
-            ParserRuleContext p = ctor.paramDecls.get(i);
+            AstNode p = ctor.paramDecls.get(i);
             String pName = ctor.parameters.get(i);
             BindingId pb = b.bindings.registerBinding(p, pName, BindingId.BindingKind.PARAM);
             Type pt = b.declTypeOf(p);
@@ -492,20 +539,17 @@ final class TypedDeclEmitter {
                     b.checker.effectChecker != null
                             ? b.checker.effectModifiers.parseParamMods(p, false)
                             : new EffectChecker.ParamMods(false, false, false);
-            BabbleParser.ExpressionContext defCtx = ScopeAnalysis.paramDefault(p);
+            AstExpr defCtx = ScopeAnalysis.paramDefault(p);
             TypedExpr defVal = defCtx != null ? b.buildExpr(defCtx) : null;
             int memberIdx = i < ctor.parameterMembers.size() ? ctor.parameterMembers.get(i) : -1;
             boolean inCalling =
                     ctor.initBlock != null
                             && EffectModifiers.inCallingClause(ctor.initBlock, pName);
-            boolean isPrivate =
-                    p instanceof BabbleParser.ClassParamContext cp && cp.PRIVATE() != null;
-            org.babblelang.analysis.model.Capability cap = b.results.declaredCapabilities.get(p);
+            boolean isPrivate = p instanceof AstExpr.ClassParam cp && cp.isPrivate();
+            Capability cap = b.results.declaredCapabilities.get(p);
             if (cap == null) {
-                org.babblelang.analysis.model.Capability.Position pos =
-                        memberIdx >= 0
-                                ? org.babblelang.analysis.model.Capability.Position.STORED
-                                : org.babblelang.analysis.model.Capability.Position.PARAM;
+                Capability.Position pos =
+                        memberIdx >= 0 ? Capability.Position.STORED : Capability.Position.PARAM;
                 cap = pm.toCapability(pos);
             }
             params.add(
@@ -532,8 +576,7 @@ final class TypedDeclEmitter {
                             b.origin(p)));
         }
 
-        TypedExpr body =
-                ctor.initBlock != null ? b.buildBlock(ctor.initBlock.initBlock, null) : null;
+        TypedExpr body = ctor.initBlock != null ? b.buildBlock(ctor.initBlock.body(), false) : null;
         b.callableStack.pop();
 
         boolean isValue = node.kind == ClassShape.Kind.VALUE_CLASS;
@@ -544,8 +587,7 @@ final class TypedDeclEmitter {
         String[] declNames = key != null ? b.pass.analysis.declared(key) : new String[0];
         boolean[] declFinals = key != null ? b.pass.analysis.declaredFinals(key) : new boolean[0];
         boolean inFile = key != null && b.checker.inFile(key);
-        int initLine =
-                ctor.initBlock != null ? ctor.initBlock.getStart().getLine() : b.span(key).line();
+        int initLine = ctor.initBlock != null ? ctor.initBlock.line() : b.span(key).line();
         SourceSpan initSpan = ctor.initBlock != null ? b.span(ctor.initBlock) : b.span(key);
         List<BindingId> initDeclared = collectInitDeclaredBindings(ctor.initBlock);
 
@@ -585,8 +627,8 @@ final class TypedDeclEmitter {
                         initDeclared,
                         prefix,
                         forwarded,
-                        java.util.Map.of(),
-                        java.util.Map.of(),
+                        Map.of(),
+                        Map.of(),
                         b.bindings.resolveFrameBindings(key),
                         b.bindings.resolveCapturedBindings(key),
                         b.resolution != null && key != null && b.resolution.isNamespaceScope(key),
@@ -600,19 +642,18 @@ final class TypedDeclEmitter {
         return callable;
     }
 
-    private List<BindingId> collectInitDeclaredBindings(
-            BabbleParser.InitExpressionContext initCtx) {
+    private List<BindingId> collectInitDeclaredBindings(AstExpr.Init initCtx) {
         if (initCtx == null) {
             return List.of();
         }
         Set<BindingId> seen = new LinkedHashSet<>(b.bindings.resolveFrameBindings(initCtx));
-        if (initCtx.initBlock != null) {
-            seen.addAll(b.bindings.resolveFrameBindings(initCtx.initBlock));
+        if (initCtx.body() != null) {
+            seen.addAll(b.bindings.resolveFrameBindings(initCtx.body()));
         }
         return List.copyOf(seen);
     }
 
-    private ParsedEffectPrefix buildParsedPrefix(BabbleParser.FunctionLiteralContext fn) {
+    private ParsedEffectPrefix buildParsedPrefix(AstExpr.Fn fn) {
         if (b.checker.effectChecker == null) {
             return ParsedEffectPrefix.EMPTY;
         }
@@ -632,8 +673,7 @@ final class TypedDeclEmitter {
                 fwd);
     }
 
-    private ParsedEffectPrefix buildInitParsedPrefix(
-            BabbleParser.InitExpressionContext init, boolean isValue) {
+    private ParsedEffectPrefix buildInitParsedPrefix(AstExpr.Init init, boolean isValue) {
         if (b.checker.effectChecker == null) {
             return ParsedEffectPrefix.EMPTY;
         }
@@ -693,88 +733,60 @@ final class TypedDeclEmitter {
                 branches);
     }
 
-    Object parseIntLit(BabbleParser.IntegerContext ctx) {
+    Object parseIntLit(AstExpr.IntLit ctx) {
         Object v = b.results.resolvedLiterals.get(ctx);
         if (v != null) {
             return v;
         }
-        try {
-            return org.babblelang.parser.NumericLiterals.parseInt(ctx.getText(), false);
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return ctx.valid() ? ctx.parsed() : null;
     }
 
-    Object parseLongLit(BabbleParser.LongLiteralContext ctx) {
+    Object parseLongLit(AstExpr.LongLit ctx) {
         Object v = b.results.resolvedLiterals.get(ctx);
         if (v != null) {
             return v;
         }
-        try {
-            return org.babblelang.parser.NumericLiterals.parseLong(ctx.getText(), false);
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return ctx.valid() ? ctx.parsed() : null;
     }
 
-    Object parseFloat16Lit(BabbleParser.Float16LiteralContext ctx) {
+    Object parseFloat16Lit(AstExpr.Float16Lit ctx) {
         Object v = b.results.resolvedLiterals.get(ctx);
         if (v != null) {
             return v;
         }
-        try {
-            return org.babblelang.parser.NumericLiterals.parseFloat16(ctx.getText(), false);
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return Float16.fromBits(ctx.bits());
     }
 
-    Object parseBFloat16Lit(BabbleParser.Bfloat16LiteralContext ctx) {
+    Object parseBFloat16Lit(AstExpr.BFloat16Lit ctx) {
         Object v = b.results.resolvedLiterals.get(ctx);
         if (v != null) {
             return v;
         }
-        try {
-            return org.babblelang.parser.NumericLiterals.parseBFloat16(ctx.getText(), false);
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return BFloat16.fromBits(ctx.bits());
     }
 
-    Object parseFloatLit(BabbleParser.FloatLiteralContext ctx) {
+    Object parseFloatLit(AstExpr.FloatLit ctx) {
         Object v = b.results.resolvedLiterals.get(ctx);
         if (v != null) {
             return v;
         }
-        try {
-            return org.babblelang.parser.NumericLiterals.parseFloat(ctx.getText(), false);
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return ctx.parsed();
     }
 
-    Object parseDoubleLit(BabbleParser.DoubleContext ctx) {
+    Object parseDoubleLit(AstExpr.DoubleLit ctx) {
         Object v = b.results.resolvedLiterals.get(ctx);
         if (v != null) {
             return v;
         }
-        try {
-            return org.babblelang.parser.NumericLiterals.parseDouble(ctx.getText(), false);
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
+        return ctx.parsed();
     }
 
-    Object parseCharLit(BabbleParser.CharLiteralContext ctx) {
+    Object parseCharLit(AstExpr.CharLit ctx) {
         Object v = b.results.resolvedLiterals.get(ctx);
         if (v != null) {
             return v;
         }
-        try {
-            return StringLiterals.decodeChar(ctx.getText());
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
+        return ctx.value();
     }
 
     static TypedExpr.LiteralKind literalKindForValue(Object val) {

@@ -5,21 +5,23 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.Token;
-import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstType;
+import org.babblelang.ast.AstWalk;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * AST syntax adapter for effect prefixes, parameter modifiers, {@code calling(...)} clauses, and
  * {@code axiom} declarations owned by {@link TypeChecker} ({@code BIP027-I3}, decoupled from {@link
- * EffectChecker} in {@code BIP053-I1}).
+ * EffectChecker} in {@code BIP053-I1}, {@code BIP015-P4}).
  */
 final class EffectModifiers {
     enum ParseContext {
@@ -41,18 +43,16 @@ final class EffectModifiers {
     /** Exported BIP019 axioms published on {@link ModuleInterface}. */
     private AxiomData.AxiomTable exportedAxioms = AxiomData.AxiomTable.EMPTY;
 
-    private record PendingAxiomDiag(String message, ParserRuleContext at) {}
+    private record PendingAxiomDiag(String message, AstNode at) {}
 
     /** Diagnostics recorded while pre-parsing {@code axiomExpressions} before inference. */
     private final List<PendingAxiomDiag> pendingAxiomDiags = new ArrayList<>();
 
-    private final Map<BabbleParser.FunctionLiteralContext, EffectChecker.ParsedPrefix> fnPrefixes =
+    private final Map<AstExpr.Fn, EffectChecker.ParsedPrefix> fnPrefixes = new IdentityHashMap<>();
+    private final Map<AstExpr.Init, EffectChecker.ParsedPrefix> initPrefixes =
             new IdentityHashMap<>();
-    private final Map<BabbleParser.InitExpressionContext, EffectChecker.ParsedPrefix> initPrefixes =
-            new IdentityHashMap<>();
-    private final Map<ParserRuleContext, EffectChecker.ParamMods> paramModsMap =
-            new IdentityHashMap<>();
-    private final Set<ParseTree> validatedTypeTrees =
+    private final Map<AstNode, EffectChecker.ParamMods> paramModsMap = new IdentityHashMap<>();
+    private final Set<AstNode> validatedTypeTrees =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
     EffectModifiers(BlockScopes pass, TypeChecker checker) {
@@ -84,39 +84,36 @@ final class EffectModifiers {
 
     // ================================================================ 1. Parsing Modifiers
 
-    boolean isCompletelyUntyped(BabbleParser.FunctionLiteralContext fn) {
-        if (fn.effectPrefix() != null || fn.type() != null) {
+    boolean isCompletelyUntyped(AstExpr.Fn fn) {
+        if (fn.effects() != null || fn.returnType() != null) {
             return false;
         }
         if (isExportOrInterfaceMethod(fn)) {
             return false;
         }
-        List<BabbleParser.FnParamContext> params = fn.fnParameters().fnParam();
-        for (BabbleParser.FnParamContext param : params) {
+        List<AstExpr.Param> params = fn.params();
+        for (AstExpr.Param param : params) {
             if (param.type() != null) {
                 return false;
             }
         }
         // A named `def f = fn () -> (...)` has zero untyped parameters (it simply omits the
-        // void/null return type);
-        // treat it as a normal typed function (pure by default per BIP016-D3), while anonymous
-        // inline lambdas and
-        // functions with untyped parameters infer effects.
+        // void/null return type); treat it as a normal typed function (pure by default per
+        // BIP016-D3), while anonymous inline lambdas and functions with untyped parameters infer
+        // effects.
         if (params.isEmpty() && isNamedDefRhs(fn)) {
             return false;
         }
         return true;
     }
 
-    private static ParserRuleContext climbDefValueWrappers(ParserRuleContext fn) {
-        ParserRuleContext cur = fn;
+    private AstNode climbDefValueWrappers(AstNode fn) {
+        AstNode cur = fn;
         while (true) {
-            ParserRuleContext p = ScopeAnalysis.parent(cur);
-            if (p instanceof BabbleParser.BlockContext blk
-                    && blk.expression().size() == 1
-                    && blk.getParent() instanceof BabbleParser.BlockExpressionContext be) {
-                cur = be;
-            } else if (p instanceof BabbleParser.OverloadExpressionContext ov) {
+            AstNode p = checker.parent(cur);
+            if (p instanceof AstExpr.Block blk && blk.expressions().size() == 1) {
+                cur = blk;
+            } else if (p instanceof AstExpr.Overload ov) {
                 cur = ov;
             } else {
                 return cur;
@@ -124,34 +121,31 @@ final class EffectModifiers {
         }
     }
 
-    static boolean isNamedDefRhs(BabbleParser.FunctionLiteralContext fn) {
-        ParserRuleContext cur = climbDefValueWrappers(fn);
-        return ScopeAnalysis.parent(cur) instanceof BabbleParser.DefExpressionContext def
-                && ScopeAnalysis.isDefValue(def, cur);
+    boolean isNamedDefRhs(AstExpr.Fn fn) {
+        AstNode cur = climbDefValueWrappers(fn);
+        return checker.parent(cur) instanceof AstExpr.Def def && ScopeAnalysis.isDefValue(def, cur);
     }
 
-    boolean isInterfaceDefault(BabbleParser.FunctionLiteralContext fn) {
-        ParserRuleContext cur = climbDefValueWrappers(fn);
-        if (ScopeAnalysis.parent(cur) instanceof BabbleParser.DefExpressionContext def
-                && ScopeAnalysis.isDefValue(def, cur)) {
+    boolean isInterfaceDefault(AstExpr.Fn fn) {
+        AstNode cur = climbDefValueWrappers(fn);
+        if (checker.parent(cur) instanceof AstExpr.Def def && ScopeAnalysis.isDefValue(def, cur)) {
             LoweringTargets.DefTarget target = pass.analysis.lowering().defTarget(def);
             return target != null && target.kind() == LoweringTargets.DefKind.DEFAULT;
         }
         return false;
     }
 
-    boolean isExportOrInterfaceMethod(BabbleParser.FunctionLiteralContext fn) {
+    boolean isExportOrInterfaceMethod(AstExpr.Fn fn) {
         if (isInterfaceDefault(fn)) {
             return true;
         }
-        ParserRuleContext cur = climbDefValueWrappers(fn);
-        return ScopeAnalysis.parent(cur) instanceof BabbleParser.DefExpressionContext def
+        AstNode cur = climbDefValueWrappers(fn);
+        return checker.parent(cur) instanceof AstExpr.Def def
                 && ScopeAnalysis.isDefValue(def, cur)
                 && checker.callableTyper.isExported(def);
     }
 
-    EffectChecker.ParsedPrefix parseFunctionPrefix(
-            BabbleParser.FunctionLiteralContext ctx, boolean reportErrors) {
+    EffectChecker.ParsedPrefix parseFunctionPrefix(AstExpr.Fn ctx, boolean reportErrors) {
         if (!reportErrors) {
             EffectChecker.ParsedPrefix cached = fnPrefixes.get(ctx);
             if (cached != null) {
@@ -162,7 +156,7 @@ final class EffectModifiers {
         boolean hasThis = canReferenceThis(checker.scopeOf(ctx));
         boolean hasMutParam = false;
         boolean hasAnyParamMod = false;
-        for (BabbleParser.FnParamContext param : ctx.fnParameters().fnParam()) {
+        for (AstExpr.Param param : ctx.params()) {
             EffectChecker.ParamMods pm = parseParamMods(param, reportErrors);
             hasMutParam |= pm.mut();
             hasAnyParamMod |= pm.mut() || pm.shared() || pm.unique();
@@ -173,18 +167,15 @@ final class EffectModifiers {
             }
             return EffectChecker.ParsedPrefix.EMPTY;
         }
+        AstType.CapPrefix retCap = ScopeAnalysis.capPrefixOf(ctx.returnType());
         EffectChecker.ParsedPrefix parsed =
                 parseWords(
-                        ctx.effectPrefix() != null
-                                ? effectPrefixTokens(ctx.effectPrefix())
-                                : List.of(),
+                        ctx.effects() != null ? effectPrefixTokens(ctx.effects()) : List.of(),
                         ParseContext.FUNCTION_LITERAL,
                         hasThis,
                         hasMutParam,
                         hasAnyParamMod,
-                        ctx.type() != null
-                                && ctx.type().capPrefix() != null
-                                && ctx.type().capPrefix().UNIQUE() != null,
+                        retCap != null && retCap.isUnique(),
                         ctx,
                         reportErrors);
         if (reportErrors) {
@@ -199,7 +190,7 @@ final class EffectModifiers {
     }
 
     EffectChecker.ParsedPrefix parseInitPrefix(
-            BabbleParser.InitExpressionContext ctx, boolean isValue, boolean reportErrors) {
+            AstExpr.Init ctx, boolean isValue, boolean reportErrors) {
         if (!reportErrors) {
             EffectChecker.ParsedPrefix cached = initPrefixes.get(ctx);
             if (cached != null) {
@@ -208,15 +199,15 @@ final class EffectModifiers {
         }
         boolean hasMutParam = false;
         boolean hasAnyParamMod = false;
-        if (ctx.fnParameters() != null) {
-            for (BabbleParser.FnParamContext param : ctx.fnParameters().fnParam()) {
+        if (ctx.hasParams()) {
+            for (AstExpr.Param param : ctx.params()) {
                 EffectChecker.ParamMods pm = parseParamMods(param, reportErrors);
                 hasMutParam |= pm.mut();
                 hasAnyParamMod |= pm.mut() || pm.shared() || pm.unique();
             }
         }
-        List<Token> words =
-                ctx.effectPrefix() != null ? effectPrefixTokens(ctx.effectPrefix()) : List.of();
+        List<AstExpr.WordToken> words =
+                ctx.effects() != null ? effectPrefixTokens(ctx.effects()) : List.of();
         EffectChecker.ParsedPrefix parsed =
                 parseWords(
                         words,
@@ -245,73 +236,68 @@ final class EffectModifiers {
         return parsed;
     }
 
-    static List<Token> effectPrefixTokens(BabbleParser.EffectPrefixContext prefix) {
+    static List<AstExpr.WordToken> effectPrefixTokens(AstExpr.EffectPrefix prefix) {
         if (prefix == null) {
             return List.of();
         }
-        List<Token> tokens = new ArrayList<>();
-        if (prefix.AXIOM() != null) {
-            tokens.add(prefix.AXIOM().getSymbol());
+        List<AstExpr.WordToken> tokens = new ArrayList<>();
+        if (prefix.axiomToken() != null) {
+            tokens.add(prefix.axiomToken());
         }
-        if (prefix.receiverCap() != null) {
-            for (int i = 0; i < prefix.receiverCap().getChildCount(); i++) {
-                if (prefix.receiverCap().getChild(i)
-                        instanceof org.antlr.v4.runtime.tree.TerminalNode tn) {
-                    tokens.add(tn.getSymbol());
-                }
-            }
+        if (prefix.mutability() != null) {
+            tokens.add(prefix.mutability());
         }
-        if (prefix.purityMod() != null) {
-            tokens.add(prefix.purityMod().getStart());
+        if (prefix.sharing() != null) {
+            tokens.add(prefix.sharing());
         }
-        if (prefix.NOTHROW() != null) {
-            tokens.add(prefix.NOTHROW().getSymbol());
+        if (prefix.purity() != null) {
+            tokens.add(prefix.purity());
         }
-        if (prefix.THREADSAFE() != null) {
-            tokens.add(prefix.THREADSAFE().getSymbol());
+        if (prefix.nothrowToken() != null) {
+            tokens.add(prefix.nothrowToken());
         }
-        for (BabbleParser.AlgebraicModContext alg : prefix.algebraicMod()) {
-            tokens.add(alg.getStart());
+        if (prefix.threadsafeToken() != null) {
+            tokens.add(prefix.threadsafeToken());
         }
+        tokens.addAll(prefix.algebraicMods());
         return List.copyOf(tokens);
     }
 
     EffectChecker.ParsedPrefix parseFunctionTypePrefix(
-            BabbleParser.FunctionTypeContext ctx, boolean interfaceMethod, boolean reportErrors) {
+            AstType.Function ctx, boolean interfaceMethod, boolean reportErrors) {
         boolean report = reportErrors && validatedTypeTrees.add(ctx);
-        List<Token> words =
-                ctx.effectPrefix() != null ? effectPrefixTokens(ctx.effectPrefix()) : List.of();
+        List<AstExpr.WordToken> words =
+                ctx.effects() != null ? effectPrefixTokens(ctx.effects()) : List.of();
         boolean hasMutParam = false;
         boolean hasAnyParamMod = false;
-        for (BabbleParser.FnTypeParamContext param : ctx.fnTypeParameters().fnTypeParam()) {
+        for (AstType.FnTypeParam param : ctx.params().params()) {
             EffectChecker.ParamMods pm = parseParamMods(param, report);
             hasMutParam |= pm.mut();
             hasAnyParamMod |= pm.mut() || pm.shared() || pm.unique();
         }
+        AstType.CapPrefix retCap = ScopeAnalysis.capPrefixOf(ctx.returnType());
         return parseWords(
                 words,
                 interfaceMethod ? ParseContext.INTERFACE_METHOD : ParseContext.FUNCTION_TYPE,
                 interfaceMethod,
                 hasMutParam,
                 hasAnyParamMod,
-                ctx.type() != null
-                        && ctx.type().capPrefix() != null
-                        && ctx.type().capPrefix().UNIQUE() != null,
+                retCap != null && retCap.isUnique(),
                 ctx,
                 report);
     }
 
-    EffectChecker.ParamMods parseParamMods(ParserRuleContext param, boolean reportErrors) {
+    EffectChecker.ParamMods parseParamMods(AstNode param, boolean reportErrors) {
         if (!reportErrors) {
             EffectChecker.ParamMods cached = paramModsMap.get(param);
             if (cached != null) {
                 return cached;
             }
         }
-        BabbleParser.CapPrefixContext cap = ScopeAnalysis.paramCapPrefix(param);
-        boolean mut = cap != null && cap.MUT() != null;
-        boolean shared = cap != null && cap.SHARED() != null;
-        boolean unique = cap != null && cap.UNIQUE() != null;
+        AstType.CapPrefix cap = ScopeAnalysis.paramCapPrefix(param);
+        boolean mut = cap != null && cap.isMut();
+        boolean shared = cap != null && cap.isShared();
+        boolean unique = cap != null && cap.isUnique();
         EffectChecker.ParamMods mods =
                 (mut || shared || unique)
                         ? new EffectChecker.ParamMods(mut, shared, unique)
@@ -323,13 +309,13 @@ final class EffectModifiers {
     }
 
     private EffectChecker.ParsedPrefix parseWords(
-            List<Token> tokens,
+            List<AstExpr.WordToken> tokens,
             ParseContext kind,
             boolean hasThis,
             boolean hasMutParam,
             boolean hasAnyParamMod,
             boolean hasUniqueReturnType,
-            ParserRuleContext owner,
+            AstNode owner,
             boolean reportErrors) {
         boolean inFunctionType =
                 kind == ParseContext.FUNCTION_TYPE || kind == ParseContext.INTERFACE_METHOD;
@@ -345,8 +331,7 @@ final class EffectModifiers {
         boolean axiom = false;
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < tokens.size(); i++) {
-            Token tok = tokens.get(i);
-            String word = tok.getText();
+            String word = tokens.get(i).text();
             if (!seen.add(word) && reportErrors) {
                 checker.effectDiagnostic("Duplicate effect modifier: " + word, owner);
             }
@@ -499,7 +484,7 @@ final class EffectModifiers {
                 effects.add(Effect.PURE);
                 if ((kind == ParseContext.INTERFACE_METHOD
                                 || (kind == ParseContext.FUNCTION_LITERAL
-                                        && owner instanceof BabbleParser.FunctionLiteralContext fl
+                                        && owner instanceof AstExpr.Fn fl
                                         && isInterfaceDefault(fl)))
                         && isParallelInterfaceMethod(owner)) {
                     effects.add(Effect.THREADSAFE);
@@ -519,7 +504,7 @@ final class EffectModifiers {
                 hasExplicitWords);
     }
 
-    private boolean isParallelInterfaceMethod(ParserRuleContext owner) {
+    private boolean isParallelInterfaceMethod(AstNode owner) {
         for (ScopeNode s = checker.scopeOf(owner); s != null; s = s.parent) {
             if (s.kind == ScopeNode.Kind.INTERFACE_BODY && s.type != null) {
                 return s.type.descriptor.requiresSendTransitive()
@@ -564,7 +549,7 @@ final class EffectModifiers {
                 (msg, at) -> pendingAxiomDiags.add(new PendingAxiomDiag(msg, at));
 
         for (BlockScopes.PendingAxiomExpr pending : pass.axiomExpressions) {
-            BabbleParser.AxiomExpressionContext ctx = pending.ctx();
+            AstExpr.Axiom ctx = pending.ctx();
             ScopeNode scope = pending.scope();
             if (!pass.hostEffects.allowAxioms()) {
                 sink.report("axiom declarations are disabled on this engine", ctx);
@@ -608,7 +593,7 @@ final class EffectModifiers {
                 if (scope.kind == ScopeNode.Kind.FILE) {
                     committedBuilder.addClassAxiom(parsed.classAxiom());
                 }
-                if (ctx.EXPORT() != null) {
+                if (ctx.isExport()) {
                     exportedBuilder.addClassAxiom(parsed.classAxiom());
                 }
             } else if (parsed.memberAxiom() != null) {
@@ -626,7 +611,7 @@ final class EffectModifiers {
                 if (scope.kind == ScopeNode.Kind.FILE) {
                     committedBuilder.addMemberAxiom(m);
                 }
-                if (ctx.EXPORT() != null) {
+                if (ctx.isExport()) {
                     exportedBuilder.addMemberAxiom(m);
                 }
             }
@@ -645,9 +630,9 @@ final class EffectModifiers {
         if (direct != null) {
             return direct;
         }
-        Object resolved = TypeChecker.resolveName(null, path.get(0), scope);
-        if (resolved instanceof BabbleParser.DefExpressionContext def && def.value != null) {
-            String pkg = importedJavaPackageName(def.value);
+        Object resolved = TypeChecker.resolveName(null, path.getFirst(), scope);
+        if (resolved instanceof AstExpr.Def def && def.value() != null) {
+            String pkg = importedJavaPackageName(def.value());
             if (pkg != null) {
                 String joined =
                         path.size() == 1
@@ -655,7 +640,7 @@ final class EffectModifiers {
                                 : pkg + "." + String.join(".", path.subList(1, path.size()));
                 return JavaTypeBridge.loadClass(joined, loader);
             }
-            List<String> selectorPath = staticSelectorPath(def.value);
+            List<String> selectorPath = staticSelectorPath(def.value());
             if (selectorPath != null) {
                 List<String> full = new ArrayList<>(selectorPath);
                 full.addAll(path.subList(1, path.size()));
@@ -665,40 +650,35 @@ final class EffectModifiers {
         return null;
     }
 
-    private static String importedJavaPackageName(ParserRuleContext expr) {
-        expr = ScopeAnalysis.unwrap(expr);
-        if (expr instanceof BabbleParser.CallContext call
-                && call.nonOrExpr() instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() == null
-                && ("import".equals(sel.ident().getText())
-                        || "importe".equals(sel.ident().getText()))
-                && call.callParameters().callParameter().size() == 1
-                && ScopeAnalysis.unwrap(call.callParameters().callParameter(0).expression())
-                        instanceof BabbleParser.StringContext str) {
-            String name = org.babblelang.parser.StringLiterals.decode(str);
+    private static String importedJavaPackageName(AstExpr expr) {
+        if (expr instanceof AstExpr.Call call
+                && call.callee() instanceof AstExpr.Ident id
+                && ("import".equals(id.name()) || "importe".equals(id.name()))
+                && call.args().size() == 1
+                && call.args().getFirst().value() instanceof AstExpr.StringLit str) {
+            String name = str.value();
             return org.babblelang.runtime.jvm.Module.isBabbleModulePath(name) ? null : name;
         }
         return null;
     }
 
-    private static List<String> staticSelectorPath(ParserRuleContext expr) {
-        expr = ScopeAnalysis.unwrap(expr);
-        if (expr instanceof BabbleParser.SelectorContext sel) {
-            if (sel.nonOrExpr() == null) {
-                return List.of(sel.ident().getText());
-            }
-            List<String> prefix = staticSelectorPath(sel.nonOrExpr());
+    private static List<String> staticSelectorPath(AstExpr expr) {
+        if (expr instanceof AstExpr.Ident id) {
+            return List.of(id.name());
+        }
+        if (expr instanceof AstExpr.Select sel) {
+            List<String> prefix = staticSelectorPath(sel.target());
             if (prefix == null) {
                 return null;
             }
             List<String> out = new ArrayList<>(prefix);
-            out.add(sel.memberName().getText());
+            out.add(sel.member());
             return out;
         }
         return null;
     }
 
-    void collectDeclarations(BabbleParser.FileContext file) {
+    void collectDeclarations(AstFile file) {
         // 0. Report any diagnostics discovered while parsing BIP019 axiomExpressions.
         for (PendingAxiomDiag diag : pendingAxiomDiags) {
             checker.effectDiagnostic(diag.message(), diag.at());
@@ -716,42 +696,36 @@ final class EffectModifiers {
         validateCallablePrefixes(file);
     }
 
-    private void validateCallablePrefixes(ParseTree tree) {
-        if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
+    private void validateCallablePrefixes(AstNode tree) {
+        if (tree instanceof AstExpr.Fn fn) {
             parseFunctionPrefix(fn, true);
-        } else if (tree instanceof BabbleParser.ClassExpressionContext cls) {
+        } else if (tree instanceof AstExpr.ClassDef cls) {
             TypeNode clsNode = pass.typeNodes.get(cls);
             boolean isValue =
                     clsNode != null
                             && clsNode.kind == org.babblelang.common.ClassShape.Kind.VALUE_CLASS;
             if (clsNode != null
                     && !clsNode.constructors.isEmpty()
-                    && clsNode.constructors.get(0).isPrimary
-                    && clsNode.constructors.get(0).initBlock != null) {
-                parseInitPrefix(clsNode.constructors.get(0).initBlock, isValue, true);
+                    && clsNode.constructors.getFirst().isPrimary
+                    && clsNode.constructors.getFirst().initBlock != null) {
+                parseInitPrefix(clsNode.constructors.getFirst().initBlock, isValue, true);
             }
-            if (cls.classParameters() != null) {
-                for (BabbleParser.ClassParamContext p : cls.classParameters().classParam()) {
-                    parseParamMods(p, true);
-                }
+            for (AstExpr.ClassParam p : cls.params()) {
+                parseParamMods(p, true);
             }
-        } else if (tree instanceof BabbleParser.InitExpressionContext init
-                && init.fnParameters() != null) {
+        } else if (tree instanceof AstExpr.Init init && init.hasParams()) {
             ScopeNode ts = BlockScopes.thisScope(checker.scopeOf(init));
             TypeNode node = ts != null ? ts.type : null;
             boolean isValue =
                     node != null && node.kind == org.babblelang.common.ClassShape.Kind.VALUE_CLASS;
             parseInitPrefix(init, isValue, true);
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            validateCallablePrefixes(tree.getChild(i));
-        }
+        AstWalk.forEachChild(tree, this::validateCallablePrefixes);
     }
 
-    private void checkDeclarationPlacement(ScopeNode scope, ParserRuleContext ctx) {
+    private void checkDeclarationPlacement(ScopeNode scope, AstNode ctx) {
         for (ScopeNode s = scope; s != null; s = s.parent) {
-            if (s.kind == ScopeNode.Kind.FUNCTION
-                    && s.owner instanceof BabbleParser.FunctionLiteralContext fn) {
+            if (s.kind == ScopeNode.Kind.FUNCTION && s.owner instanceof AstExpr.Fn fn) {
                 EffectChecker.ParsedPrefix p = parseFunctionPrefix(fn, false);
                 if (!p.axiom()
                         && !p.io()
@@ -767,19 +741,18 @@ final class EffectModifiers {
         }
     }
 
-    void validateForVerify(BabbleParser.FileContext file, AlgebraicTermExtractor algebraic) {
+    void validateForVerify(AstFile file, AlgebraicTermExtractor algebraic) {
         validateAllFunctionTypes(file, algebraic);
         validateCallingClauses(file);
     }
 
-    private void validateCallingClauses(ParseTree tree) {
-        if (tree instanceof BabbleParser.FunctionLiteralContext fn) {
+    private void validateCallingClauses(AstNode tree) {
+        if (tree instanceof AstExpr.Fn fn) {
             Type rawType = rawTypeOf(fn);
             if (rawType instanceof Type.Function tf) {
-                validateCallingClause(fn.effectPrefix(), declaredBorrows(fn, tf.parameters()));
+                validateCallingClause(fn.effects(), declaredBorrows(fn, tf.parameters()));
             }
-        } else if (tree instanceof BabbleParser.InitExpressionContext init
-                && init.fnParameters() != null) {
+        } else if (tree instanceof AstExpr.Init init && init.hasParams()) {
             ScopeNode ts = BlockScopes.thisScope(checker.scopeOf(init));
             TypeNode node = ts != null ? ts.type : null;
             if (node != null) {
@@ -794,22 +767,20 @@ final class EffectModifiers {
                     List<Type.Parameter> params =
                             checker.constructorParameters(node.descriptor, ctorIdx);
                     if (params != null) {
-                        validateCallingClause(init.effectPrefix(), declaredBorrows(init, params));
+                        validateCallingClause(init.effects(), declaredBorrows(init, params));
                     }
                 }
             }
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            validateCallingClauses(tree.getChild(i));
-        }
+        AstWalk.forEachChild(tree, this::validateCallingClauses);
     }
 
-    void validateAllFunctionTypes(ParseTree tree, AlgebraicTermExtractor algebraic) {
-        if (tree instanceof BabbleParser.AxiomExpressionContext) {
+    void validateAllFunctionTypes(AstNode tree, AlgebraicTermExtractor algebraic) {
+        if (tree instanceof AstExpr.Axiom) {
             return;
         }
-        if (tree instanceof BabbleParser.FunctionTypeContext ft) {
-            Type t = checker.annotator.nonParenAnnotation(ft, checker.scopeOf(ft), false);
+        if (tree instanceof AstType.Function ft) {
+            Type t = checker.annotator.annotation(ft, checker.scopeOf(ft), false);
             if (t instanceof Type.Function fn) {
                 EffectChecker.ParsedPrefix prefix =
                         parseFunctionTypePrefix(
@@ -822,23 +793,20 @@ final class EffectModifiers {
                         fn.result(),
                         prefix.mutThis(),
                         false,
-                        TypedTreeEmitter.spanOf(ft));
-                validateCallingClause(ft.effectPrefix(), fn.parameters());
+                        AstSpans.of(ft));
+                validateCallingClause(ft.effects(), fn.parameters());
             }
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            validateAllFunctionTypes(tree.getChild(i), algebraic);
-        }
+        AstWalk.forEachChild(tree, child -> validateAllFunctionTypes(child, algebraic));
     }
 
-    void validateCallingClause(
-            BabbleParser.EffectPrefixContext effectPrefix, List<Type.Parameter> params) {
+    void validateCallingClause(AstExpr.EffectPrefix effectPrefix, List<Type.Parameter> params) {
         if (effectPrefix == null || effectPrefix.callingClause() == null) {
             return;
         }
         Set<String> seen = new HashSet<>();
-        for (BabbleParser.IdentContext id : effectPrefix.callingClause().ident()) {
-            String name = id.getText();
+        for (AstExpr.WordToken id : effectPrefix.callingClause().names()) {
+            String name = id.text();
             if (!seen.add(name)) {
                 checker.effectDiagnostic(
                         "Duplicate parameter in calling clause: " + name,
@@ -855,7 +823,8 @@ final class EffectModifiers {
             if (matched == null) {
                 // A callback of an enclosing function this one captures (BIP017-D5): no borrow
                 // requirement, since capturing it is what the clause is for.
-                ParserRuleContext captured = TypeAnnotations.enclosingParameter(effectPrefix, name);
+                AstNode captured =
+                        TypeAnnotations.enclosingParameter(pass.analysis, effectPrefix, name);
                 if (captured == null) {
                     checker.effectDiagnostic(
                             "Unknown parameter in calling clause: " + name,
@@ -900,9 +869,8 @@ final class EffectModifiers {
      * {@code unique}) rather than as inferred, so that a callback of a {@code calling} clause that
      * escapes is reported once, as escaping, and not also as not borrowed.
      */
-    List<Type.Parameter> declaredBorrows(
-            BabbleParser.FunctionLiteralContext fn, List<Type.Parameter> params) {
-        List<BabbleParser.FnParamContext> decls = fn.fnParameters().fnParam();
+    List<Type.Parameter> declaredBorrows(AstExpr.Fn fn, List<Type.Parameter> params) {
+        List<AstExpr.Param> decls = fn.params();
         if (decls.size() != params.size()) {
             return params;
         }
@@ -917,13 +885,20 @@ final class EffectModifiers {
     }
 
     /** The declared type of a parameter of a function literal or of a function type. */
-    Type capturedParameterType(ParserRuleContext param) {
-        if (param instanceof BabbleParser.FnTypeParamContext typeParam
-                && typeParam.getParent() instanceof BabbleParser.FnTypeParametersContext list
-                && list.getParent() instanceof BabbleParser.FunctionTypeContext ft
-                && checker.annotator.nonParenAnnotation(ft, checker.scopeOf(ft), false)
+    Type capturedParameterType(AstNode param) {
+        if (param instanceof AstType.FnTypeParam typeParam
+                && checker.parent(typeParam) instanceof AstType.FnTypeParams list
+                && checker.parent(list) instanceof AstType.Function ft
+                && checker.annotator.annotation(ft, checker.scopeOf(ft), false)
                         instanceof Type.Function fn) {
-            int index = list.fnTypeParam().indexOf(typeParam);
+            int index = -1;
+            List<AstType.FnTypeParam> ps = list.params();
+            for (int i = 0; i < ps.size(); i++) {
+                if (ps.get(i) == typeParam) {
+                    index = i;
+                    break;
+                }
+            }
             return index >= 0 && index < fn.parameters().size()
                     ? fn.parameters().get(index).type()
                     : Type.ERROR;
@@ -933,83 +908,83 @@ final class EffectModifiers {
 
     /**
      * Whether {@code fn}'s calling clause names {@code param}, a callback of an enclosing function
-     * (BIP017-D5).
+     * ({@code BIP017-D5}).
      */
-    static boolean capturesCallback(
-            BabbleParser.FunctionLiteralContext fn, BabbleParser.FnParamContext param) {
-        if (fn.effectPrefix() == null
-                || fn.effectPrefix().callingClause() == null
-                || param.ident() == null) {
+    static boolean capturesCallback(ScopeAnalysis analysis, AstExpr.Fn fn, AstExpr.Param param) {
+        if (fn.effects() == null || fn.effects().callingClause() == null || param == null) {
             return false;
         }
-        String name = param.ident().getText();
-        return inCallingClause(fn, name)
-                && !fn.fnParameters().fnParam().contains(param)
-                && TypeAnnotations.enclosingParameter(fn.effectPrefix(), name) == param;
+        String name = param.name();
+        if (!inCallingClause(fn, name)) {
+            return false;
+        }
+        for (AstExpr.Param own : fn.params()) {
+            if (own == param) {
+                return false;
+            }
+        }
+        return TypeAnnotations.enclosingParameter(analysis, fn.effects(), name) == param;
     }
 
     /**
-     * Whether {@code fn}'s calling clause names a callback of an enclosing function (BIP017-D5).
+     * Whether {@code fn}'s calling clause names a callback of an enclosing function ({@code
+     * BIP017-D5}).
      */
-    static boolean capturesCallbacks(BabbleParser.FunctionLiteralContext fn) {
-        if (fn.effectPrefix() == null || fn.effectPrefix().callingClause() == null) {
+    static boolean capturesCallbacks(ScopeAnalysis analysis, AstExpr.Fn fn) {
+        if (fn.effects() == null || fn.effects().callingClause() == null) {
             return false;
         }
-        for (BabbleParser.IdentContext id : fn.effectPrefix().callingClause().ident()) {
-            String name = id.getText();
-            boolean own =
-                    fn.fnParameters().fnParam().stream()
-                            .anyMatch(p -> p.ident() != null && name.equals(p.ident().getText()));
-            if (!own && TypeAnnotations.enclosingParameter(fn.effectPrefix(), name) != null) {
+        for (AstExpr.WordToken id : fn.effects().callingClause().names()) {
+            String name = id.text();
+            boolean own = fn.params().stream().anyMatch(p -> name.equals(p.name()));
+            if (!own && TypeAnnotations.enclosingParameter(analysis, fn.effects(), name) != null) {
                 return true;
             }
         }
         return false;
     }
 
-    static boolean inCallingClause(BabbleParser.FunctionLiteralContext fn, String name) {
-        return inCallingClause(fn.effectPrefix(), name);
+    static boolean inCallingClause(AstExpr.Fn fn, String name) {
+        return inCallingClause(fn.effects(), name);
     }
 
-    static boolean inCallingClause(BabbleParser.InitExpressionContext init, String name) {
-        return inCallingClause(init.effectPrefix(), name);
+    static boolean inCallingClause(AstExpr.Init init, String name) {
+        return inCallingClause(init.effects(), name);
     }
 
-    static boolean inCallingClause(BabbleParser.EffectPrefixContext prefix, String name) {
+    static boolean inCallingClause(AstExpr.EffectPrefix prefix, String name) {
         if (prefix == null || prefix.callingClause() == null) {
             return false;
         }
-        for (BabbleParser.IdentContext id : prefix.callingClause().ident()) {
-            if (name.equals(id.getText())) {
+        for (AstExpr.WordToken id : prefix.callingClause().names()) {
+            if (name.equals(id.text())) {
                 return true;
             }
         }
         return false;
     }
 
-    static Set<Integer> resolveForwardedParamIndices(BabbleParser.FunctionLiteralContext fn) {
-        if (fn.effectPrefix() == null || fn.effectPrefix().callingClause() == null) {
+    static Set<Integer> resolveForwardedParamIndices(AstExpr.Fn fn) {
+        if (fn.effects() == null || fn.effects().callingClause() == null) {
             return Set.of();
         }
-        return resolveForwardedParamIndices(fn.effectPrefix(), fn.fnParameters().fnParam());
+        return resolveForwardedParamIndices(fn.effects(), fn.params());
     }
 
-    static Set<Integer> resolveForwardedParamIndices(BabbleParser.InitExpressionContext init) {
-        if (init.effectPrefix() == null
-                || init.effectPrefix().callingClause() == null
-                || init.fnParameters() == null) {
+    static Set<Integer> resolveForwardedParamIndices(AstExpr.Init init) {
+        if (init.effects() == null || init.effects().callingClause() == null || !init.hasParams()) {
             return Set.of();
         }
-        return resolveForwardedParamIndices(init.effectPrefix(), init.fnParameters().fnParam());
+        return resolveForwardedParamIndices(init.effects(), init.params());
     }
 
     private static Set<Integer> resolveForwardedParamIndices(
-            BabbleParser.EffectPrefixContext prefix, List<BabbleParser.FnParamContext> fnParams) {
-        Set<Integer> indices = new java.util.LinkedHashSet<>();
-        for (BabbleParser.IdentContext id : prefix.callingClause().ident()) {
-            String name = id.getText();
+            AstExpr.EffectPrefix prefix, List<AstExpr.Param> fnParams) {
+        Set<Integer> indices = new LinkedHashSet<>();
+        for (AstExpr.WordToken id : prefix.callingClause().names()) {
+            String name = id.text();
             for (int i = 0; i < fnParams.size(); i++) {
-                if (name.equals(fnParams.get(i).ident().getText())) {
+                if (name.equals(fnParams.get(i).name())) {
                     indices.add(i);
                     break;
                 }
@@ -1018,12 +993,11 @@ final class EffectModifiers {
         return indices.isEmpty() ? Set.of() : Set.copyOf(indices);
     }
 
-    List<Type.Parameter> declaredBorrows(
-            BabbleParser.InitExpressionContext init, List<Type.Parameter> params) {
-        if (init.fnParameters() == null) {
+    List<Type.Parameter> declaredBorrows(AstExpr.Init init, List<Type.Parameter> params) {
+        if (!init.hasParams()) {
             return params;
         }
-        List<BabbleParser.FnParamContext> decls = init.fnParameters().fnParam();
+        List<AstExpr.Param> decls = init.params();
         if (decls.size() != params.size()) {
             return params;
         }
@@ -1037,7 +1011,7 @@ final class EffectModifiers {
         return result;
     }
 
-    private Type rawTypeOf(ParserRuleContext ctx) {
+    private Type rawTypeOf(AstExpr ctx) {
         if (ctx == null) {
             return Type.ERROR;
         }

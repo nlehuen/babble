@@ -2,16 +2,16 @@ package org.babblelang.analysis;
 
 import java.util.List;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.FlagSetLayout;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleLexer;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 
 /**
  * Built-in static and instance member types, operator rules, and effect signatures for {@code
- * flagset of E} ({@code BIP082-D2}, {@code BIP082-D3}, {@code BIP082-D4}).
+ * flagset of E} ({@code BIP082-D2}, {@code BIP082-D3}, {@code BIP082-D4}, {@code BIP015-P4}).
  */
 final class FlagSetMemberTypes {
     private FlagSetMemberTypes() {}
@@ -23,7 +23,7 @@ final class FlagSetMemberTypes {
      * {@code fromBits}, {@code fromBitsTruncating}.
      */
     static Type coreFlagSetMember(
-            Type.CoreFlagSet cf, String name, TypeChecker checker, ParserRuleContext at) {
+            Type.CoreFlagSet cf, String name, TypeChecker checker, AstNode at) {
         if (cf.enumType() == null) {
             checker.warn(
                     "flagset requires an enum type argument: write (flagset of E)." + name, at);
@@ -213,8 +213,10 @@ final class FlagSetMemberTypes {
      * {@code null} when neither operand involves flagsets or bare enums.
      */
     static Type binaryBitwiseResult(
-            TypeChecker checker, int op, Type left, Type right, ParserRuleContext ctx) {
-        if (op != BabbleLexer.PIPE && op != BabbleLexer.AMP && op != BabbleLexer.CARET) {
+            TypeChecker checker, AstExpr.BinaryOp op, Type left, Type right, AstNode ctx) {
+        if (op != AstExpr.BinaryOp.BIT_OR
+                && op != AstExpr.BinaryOp.BIT_AND
+                && op != AstExpr.BinaryOp.BIT_XOR) {
             return null;
         }
         if (left instanceof Type.FlagSet lf) {

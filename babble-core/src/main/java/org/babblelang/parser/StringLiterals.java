@@ -1,7 +1,5 @@
 package org.babblelang.parser;
 
-import org.antlr.v4.runtime.Token;
-
 /**
  * Compile-time validation, JEP 378 dedenting, and escape translation for Babble string and
  * character literals ({@code BIP026-D1}–{@code D3}).
@@ -28,25 +26,8 @@ public final class StringLiterals {
         }
     }
 
-    public static String decode(BabbleParser.StringContext ctx) {
-        return decode(ctx.getStart());
-    }
-
-    public static String decode(Token token) {
-        String text = token.getText();
-        return switch (token.getType()) {
-            case BabbleLexer.STRING -> unescape(text);
-            case BabbleLexer.RAW_STRING -> text.substring(2, text.length() - 1);
-            case BabbleLexer.MULTILINE_STRING -> decodeMultiline(text, false);
-            case BabbleLexer.RAW_MULTILINE_STRING -> decodeMultiline(text, true);
-            default -> throw new IllegalArgumentException("Not a string literal token: " + text);
-        };
-    }
-
-    /**
-     * Decodes a pure-Java {@link org.babblelang.parser.LexToken} string literal ({@code BIP015}).
-     */
-    public static String decode(org.babblelang.parser.LexToken token) {
+    /** Decodes a pure-Java {@link LexToken} string literal ({@code BIP015}). */
+    public static String decode(LexToken token) {
         String text = token.text();
         return switch (token.kind()) {
             case STRING -> unescape(text);
@@ -75,14 +56,9 @@ public final class StringLiterals {
 
     /**
      * Validates a closed single-line {@code STRING} or {@code CHAR_LIT} token for braced Unicode
-     * scalar range and 16-bit {@code char} width ({@code BIP069-D11}, {@code E0008}).
+     * scalar range and 16-bit {@code char} width ({@code BIP069-D11}, {@code E0008}, {@code
+     * BIP015}).
      */
-    public static LexicalError validateSingleLine(Token token, boolean isChar) {
-        return validateSingleLine(
-                token.getText(), token.getLine(), token.getCharPositionInLine(), isChar);
-    }
-
-    /** Validates a closed single-line {@code STRING} or {@code CHAR_LIT} token ({@code BIP015}). */
     public static LexicalError validateSingleLine(
             String text, int line, int charPosInLine, boolean isChar) {
         String body = text.substring(1, text.length() - 1);
@@ -95,15 +71,10 @@ public final class StringLiterals {
     }
 
     /**
-     * Validates a closed {@code MULTILINE_STRING} or {@code RAW_MULTILINE_STRING} token, returning
-     * {@code null} if valid or a {@link LexicalError} with {@code atEnd = false} otherwise.
+     * Validates a closed {@code MULTILINE_STRING} or {@code RAW_MULTILINE_STRING} literal,
+     * returning {@code null} if valid or a {@link LexicalError} with {@code atEnd = false}
+     * otherwise ({@code BIP015}).
      */
-    public static LexicalError validateMultiline(Token token, boolean raw) {
-        return validateMultiline(
-                token.getText(), token.getLine(), token.getCharPositionInLine(), raw);
-    }
-
-    /** Validates a closed multiline string literal ({@code BIP015}). */
     public static LexicalError validateMultiline(
             String rawText, int line, int charPosInLine, boolean raw) {
         String text = normalizeNewlines(rawText);
@@ -143,17 +114,10 @@ public final class StringLiterals {
     }
 
     /**
-     * Validates an {@code UNTERMINATED_MULTILINE_STRING} or {@code
-     * UNTERMINATED_RAW_MULTILINE_STRING} token. Always returns a non-null {@link LexicalError};
-     * {@code atEnd} is {@code true} only when the prefix typed so far is lexically valid and awaits
-     * more input (used by {@code BabbleSession.classify}).
+     * Validates an unterminated multiline string literal. Always returns a non-null {@link
+     * LexicalError}; {@code atEnd} is {@code true} only when the prefix typed so far is lexically
+     * valid and awaits more input (used by {@code SourceClassifier.classify}) ({@code BIP015}).
      */
-    public static LexicalError validateUnterminated(Token token, boolean raw) {
-        return validateUnterminated(
-                token.getText(), token.getLine(), token.getCharPositionInLine(), raw);
-    }
-
-    /** Validates an unterminated multiline string literal ({@code BIP015}). */
     public static LexicalError validateUnterminated(
             String rawText, int line, int charPosInLine, boolean raw) {
         String text = normalizeNewlines(rawText);

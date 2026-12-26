@@ -1,11 +1,8 @@
 package org.babblelang.tests;
 
-import org.antlr.v4.runtime.BailErrorStrategy;
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
+import org.babblelang.ast.AstFile;
 import org.babblelang.engine.impl.Interpreter;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.parser.AstParser;
 import org.babblelang.runtime.jvm.BabbleException;
 import org.babblelang.runtime.jvm.Namespace;
 import org.junit.jupiter.api.Assertions;
@@ -20,11 +17,8 @@ import org.junit.jupiter.api.Test;
  * and aborts on the first error, so a leaked scope is invisible from javax.script.
  */
 public class InterpreterNamespaceTest {
-    private BabbleParser.FileContext parse(String code) {
-        BabbleLexer lexer = new BabbleLexer(CharStreams.fromString(code));
-        BabbleParser parser = new BabbleParser(new CommonTokenStream(lexer));
-        parser.setErrorHandler(new BailErrorStrategy());
-        return parser.file();
+    private AstFile parse(String code) {
+        return AstParser.parse(code);
     }
 
     /**
@@ -38,10 +32,10 @@ public class InterpreterNamespaceTest {
 
         Assertions.assertThrows(
                 BabbleException.class,
-                () -> interpreter.visit(parse(failing)),
+                () -> interpreter.evalFile(parse(failing)),
                 "expected this snippet to fail: " + failing);
 
-        interpreter.visit(parse("def marker = 1"));
+        interpreter.evalFile(parse("def marker = 1"));
         Assertions.assertTrue(
                 root.isDeclared("marker"),
                 "after the failure the interpreter was still inside an inner scope");

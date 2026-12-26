@@ -1,18 +1,21 @@
 package org.babblelang.analysis;
 
+import java.util.List;
 import java.util.function.BiConsumer;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstType;
+import org.babblelang.parser.NumericLiterals;
 import org.babblelang.parser.StringLiterals;
 
 /**
  * Parses and validates Layer 2 {@code scalarBounds} AST clauses ({@code int(> 0, != 5)}, {@code
  * char('a'..'z')}, {@code int(!= 0..100)}) into canonical {@link IntBounds} and {@link Type}
- * instances ({@code BIP047-D9}, {@code BIP047-D10}).
+ * instances ({@code BIP047-D9}, {@code BIP047-D10}, {@code BIP015-P4}).
  */
 final class ScalarBoundParser {
 
@@ -25,9 +28,9 @@ final class ScalarBoundParser {
      */
     static Type parseType(
             Type base,
-            BabbleParser.ScalarBoundsContext boundsCtx,
-            ParserRuleContext wholeTypeCtx,
-            BiConsumer<String, ParserRuleContext> errorSink) {
+            AstType.ScalarBounds boundsCtx,
+            AstNode wholeTypeCtx,
+            BiConsumer<String, AstNode> errorSink) {
         if (boundsCtx == null) {
             return base;
         }
@@ -54,9 +57,9 @@ final class ScalarBoundParser {
      */
     static IntBounds parseBounds(
             PrimitiveKind kind,
-            BabbleParser.ScalarBoundsContext boundsCtx,
-            ParserRuleContext wholeTypeCtx,
-            BiConsumer<String, ParserRuleContext> errorSink) {
+            AstType.ScalarBounds boundsCtx,
+            AstNode wholeTypeCtx,
+            BiConsumer<String, AstNode> errorSink) {
         if (!IntBounds.isDiscreteIntegral(kind)) {
             errorSink.accept(
                     "Scalar bounds require a discrete scalar type (byte, short, char, int, long)",
@@ -64,7 +67,7 @@ final class ScalarBoundParser {
             return null;
         }
         IntBounds current = IntBounds.full(kind);
-        for (BabbleParser.ScalarConstraintContext c : boundsCtx.scalarConstraint()) {
+        for (AstType.ScalarConstraint c : boundsCtx.constraints()) {
             IntBounds clause = evalConstraint(kind, c, errorSink);
             if (clause == null) {
                 return null;
@@ -81,83 +84,82 @@ final class ScalarBoundParser {
     }
 
     private static IntBounds evalConstraint(
-            PrimitiveKind kind,
-            BabbleParser.ScalarConstraintContext c,
-            BiConsumer<String, ParserRuleContext> errorSink) {
+            PrimitiveKind kind, AstType.ScalarConstraint c, BiConsumer<String, AstNode> errorSink) {
         long kMin = IntBounds.minValue(kind);
         long kMax = IntBounds.maxValue(kind);
-        if (c.NEQ() != null) {
-            Long lo = evalLiteral(kind, c.lo, errorSink);
-            if (lo == null) {
-                return null;
-            }
-            if (c.rangeOp == null) {
-                IntBounds res = IntBounds.full(kind).excluding(lo);
-                if (res == null) {
-                    errorSink.accept("Empty scalar bound: " + TypeAnnotations.sourceText(c), c);
+        return switch (c) {
+            case AstType.ScalarConstraint.Neq n -> {
+                Long lo = evalLiteral(kind, n.lo(), false, errorSink);
+                if (lo == null) {
+                    yield null;
                 }
-                return res;
+                if (n.hi() == null) {
+                    IntBounds res = IntBounds.full(kind).excluding(lo);
+                    if (res == null) {
+                        errorSink.accept("Empty scalar bound: " + TypeAnnotations.sourceText(n), n);
+                    }
+                    yield res;
+                }
+                boolean inclusive = Boolean.TRUE.equals(n.inclusive());
+                Long hi = evalLiteral(kind, n.hi(), !inclusive, errorSink);
+                if (hi == null) {
+                    yield null;
+                }
+                if (inclusive ? lo > hi : lo >= hi) {
+                    errorSink.accept(
+                            "Invalid scalar bound: empty excluded range "
+                                    + TypeAnnotations.sourceText(n),
+                            n);
+                    yield null;
+                }
+                long effHi = inclusive ? hi : hi - 1L;
+                IntBounds res = IntBounds.full(kind).excludingRange(lo, effHi);
+                if (res == null) {
+                    errorSink.accept("Empty scalar bound: " + TypeAnnotations.sourceText(n), n);
+                }
+                yield res;
             }
-            Long hi = evalLiteral(kind, c.hi, errorSink);
-            if (hi == null) {
-                return null;
+            case AstType.ScalarConstraint.Rel r -> {
+                Long bound = evalLiteral(kind, r.bound(), false, errorSink);
+                if (bound == null) {
+                    yield null;
+                }
+                IntBounds res =
+                        switch (r.op()) {
+                            case LT -> bound <= kMin ? null : IntBounds.of(kMin, bound - 1L);
+                            case LTE -> IntBounds.of(kMin, bound);
+                            case GT -> bound >= kMax ? null : IntBounds.of(bound + 1L, kMax);
+                            case GTE -> IntBounds.of(bound, kMax);
+                            case EQ -> IntBounds.exact(bound);
+                            case NEQ -> IntBounds.full(kind).excluding(bound);
+                        };
+                if (res == null) {
+                    errorSink.accept("Empty scalar bound: " + TypeAnnotations.sourceText(r), r);
+                }
+                yield res;
             }
-            boolean inclusive = c.rangeOp.getType() == BabbleLexer.RANGE;
-            if (inclusive ? lo > hi : lo >= hi) {
-                errorSink.accept(
-                        "Invalid scalar bound: empty excluded range "
-                                + TypeAnnotations.sourceText(c),
-                        c);
-                return null;
+            case AstType.ScalarConstraint.Range r -> {
+                Long lo = evalLiteral(kind, r.lo(), false, errorSink);
+                Long hi = evalLiteral(kind, r.hi(), !r.inclusive(), errorSink);
+                if (lo == null || hi == null) {
+                    yield null;
+                }
+                if (r.inclusive() ? lo > hi : lo >= hi) {
+                    errorSink.accept("Empty scalar bound: " + TypeAnnotations.sourceText(r), r);
+                    yield null;
+                }
+                yield IntBounds.of(lo, r.inclusive() ? hi : hi - 1L);
             }
-            long effHi = inclusive ? hi : hi - 1L;
-            IntBounds res = IntBounds.full(kind).excludingRange(lo, effHi);
-            if (res == null) {
-                errorSink.accept("Empty scalar bound: " + TypeAnnotations.sourceText(c), c);
-            }
-            return res;
-        }
-        if (c.op != null) {
-            Long bound = evalLiteral(kind, c.bound, errorSink);
-            if (bound == null) {
-                return null;
-            }
-            IntBounds res =
-                    switch (c.op.getType()) {
-                        case BabbleLexer.LT ->
-                                bound <= kMin ? null : IntBounds.of(kMin, bound - 1L);
-                        case BabbleLexer.LTE -> IntBounds.of(kMin, bound);
-                        case BabbleLexer.GT ->
-                                bound >= kMax ? null : IntBounds.of(bound + 1L, kMax);
-                        case BabbleLexer.GTE -> IntBounds.of(bound, kMax);
-                        case BabbleLexer.EQ -> IntBounds.exact(bound);
-                        default -> null;
-                    };
-            if (res == null) {
-                errorSink.accept("Empty scalar bound: " + TypeAnnotations.sourceText(c), c);
-            }
-            return res;
-        }
-        // Positive range constraint: lo..hi or lo..<hi
-        Long lo = evalLiteral(kind, c.lo, errorSink);
-        Long hi = evalLiteral(kind, c.hi, errorSink);
-        if (lo == null || hi == null) {
-            return null;
-        }
-        boolean inclusive = c.rangeOp.getType() == BabbleLexer.RANGE;
-        if (inclusive ? lo > hi : lo >= hi) {
-            errorSink.accept("Empty scalar bound: " + TypeAnnotations.sourceText(c), c);
-            return null;
-        }
-        return IntBounds.of(lo, inclusive ? hi : hi - 1L);
+        };
     }
 
     private static Long evalLiteral(
             PrimitiveKind kind,
-            BabbleParser.ConstScalarLitContext lit,
-            BiConsumer<String, ParserRuleContext> errorSink) {
+            AstType.ConstScalarLit lit,
+            boolean allowExclPlusOne,
+            BiConsumer<String, AstNode> errorSink) {
         String raw = TypeAnnotations.sourceText(lit);
-        if (lit.CHAR_LIT() != null) {
+        if (lit.isChar()) {
             if (kind != PrimitiveKind.CHAR) {
                 errorSink.accept(
                         "Invalid scalar bound: character literal "
@@ -167,7 +169,7 @@ final class ScalarBoundParser {
                         lit);
                 return null;
             }
-            char ch = StringLiterals.decodeChar(lit.CHAR_LIT().getText());
+            char ch = StringLiterals.decodeChar(lit.rawText());
             return (long) ch;
         }
         if (kind == PrimitiveKind.CHAR) {
@@ -176,8 +178,8 @@ final class ScalarBoundParser {
                     lit);
             return null;
         }
-        boolean neg = lit.MINUS() != null;
-        if (lit.LONG_LIT() != null) {
+        boolean neg = lit.negated();
+        if (lit.isLong()) {
             if (kind != PrimitiveKind.LONG) {
                 errorSink.accept(
                         "Invalid scalar bound: long literal "
@@ -188,34 +190,29 @@ final class ScalarBoundParser {
                 return null;
             }
             try {
-                return org.babblelang.parser.NumericLiterals.parseLong(
-                        lit.LONG_LIT().getText(), neg);
+                return NumericLiterals.parseLong(lit.rawText(), neg);
             } catch (NumberFormatException e) {
                 errorSink.accept("Invalid scalar bound: literal " + raw + " overflows long", lit);
                 return null;
             }
         }
-        String digits = lit.INT().getText();
+        String digits = lit.rawText();
         long kMin = IntBounds.minValue(kind);
         long kMax = IntBounds.maxValue(kind);
         long value;
-        if (org.babblelang.parser.NumericLiterals.isNonDecimal(digits)) {
+        if (NumericLiterals.isNonDecimal(digits)) {
             try {
                 if (!neg) {
-                    long unsignedMag =
-                            org.babblelang.parser.NumericLiterals.parseUnsignedIntMagnitude(digits);
-                    if (isExclusiveUpperPlusOne(kind, unsignedMag, lit)) {
+                    long unsignedMag = NumericLiterals.parseUnsignedIntMagnitude(digits);
+                    if (isExclusiveUpperPlusOne(kind, unsignedMag, allowExclPlusOne)) {
                         return unsignedMag;
                     }
                 }
                 value =
                         switch (kind) {
-                            case BYTE ->
-                                    org.babblelang.parser.NumericLiterals.parseByte(digits, neg);
-                            case SHORT ->
-                                    org.babblelang.parser.NumericLiterals.parseShort(digits, neg);
-                            case INT, LONG ->
-                                    org.babblelang.parser.NumericLiterals.parseInt(digits, neg);
+                            case BYTE -> NumericLiterals.parseByte(digits, neg);
+                            case SHORT -> NumericLiterals.parseShort(digits, neg);
+                            case INT, LONG -> NumericLiterals.parseInt(digits, neg);
                             default -> throw new NumberFormatException();
                         };
             } catch (NumberFormatException e) {
@@ -234,7 +231,7 @@ final class ScalarBoundParser {
             }
         } else {
             try {
-                value = org.babblelang.parser.NumericLiterals.parseLong(digits, neg);
+                value = NumericLiterals.parseLong(digits, neg);
             } catch (NumberFormatException e) {
                 errorSink.accept(
                         "Invalid scalar bound: literal "
@@ -248,7 +245,7 @@ final class ScalarBoundParser {
         // The exclusive upper bound of `..<` may be one past the base maximum: byte(0..<128),
         // short(0..<32768), int(0..<2147483648).
         if (value < kMin || value > kMax) {
-            if (isExclusiveUpperPlusOne(kind, value, lit)) {
+            if (isExclusiveUpperPlusOne(kind, value, allowExclPlusOne)) {
                 return value;
             }
             errorSink.accept(
@@ -268,16 +265,144 @@ final class ScalarBoundParser {
     }
 
     private static boolean isExclusiveUpperPlusOne(
-            PrimitiveKind kind, long value, BabbleParser.ConstScalarLitContext lit) {
-        if (kind == PrimitiveKind.LONG) {
-            return false;
+            PrimitiveKind kind, long value, boolean allowExclPlusOne) {
+        return allowExclPlusOne
+                && kind != PrimitiveKind.LONG
+                && value == IntBounds.maxValue(kind) + 1L;
+    }
+
+    /** Human-readable surface text of an AST node for diagnostics (preserves canonical spacing). */
+    static String formatSourceText(AstNode node) {
+        if (node == null) {
+            return "";
         }
-        if (lit.getParent() instanceof BabbleParser.ScalarConstraintContext sc
-                && sc.hi == lit
-                && sc.rangeOp != null
-                && sc.rangeOp.getType() == BabbleLexer.RANGE_EXCL) {
-            return value == IntBounds.maxValue(kind) + 1L;
+        StringBuilder sb = new StringBuilder();
+        appendSourceText(node, sb);
+        return sb.toString();
+    }
+
+    private static void appendSourceText(AstNode node, StringBuilder sb) {
+        switch (node) {
+            case AstType.CapPrefix cp -> {
+                if (cp.mutability() != null) {
+                    sb.append(cp.mutability().text());
+                    if (cp.sharing() != null) {
+                        sb.append(' ');
+                    }
+                }
+                if (cp.sharing() != null) {
+                    sb.append(cp.sharing().text());
+                }
+            }
+            case AstType.Qualified q -> {
+                appendSourceText(q.cap(), sb);
+                sb.append(' ');
+                appendSourceText(q.inner(), sb);
+            }
+            case AstType.Union u -> appendJoined(u.members(), " | ", sb);
+            case AstType.Intersection inter -> appendJoined(inter.members(), " & ", sb);
+            case AstType.Paren p -> {
+                sb.append('(');
+                appendSourceText(p.inner(), sb);
+                sb.append(')');
+                appendNullMod(p.nullMod(), sb);
+            }
+            case AstType.Simple s -> {
+                sb.append(s.name());
+                if (s.bounds() != null) {
+                    sb.append('(');
+                    appendJoined(s.bounds().constraints(), ", ", sb);
+                    sb.append(')');
+                }
+                appendNullMod(s.nullMod(), sb);
+                if (s.typeArgs() != null) {
+                    sb.append(" of ");
+                    appendSourceText(s.typeArgs(), sb);
+                }
+            }
+            case AstType.Null ignored -> sb.append("null");
+            case AstType.TypeArgs ta -> {
+                if (ta.parenthesized()) {
+                    sb.append('(');
+                    appendJoined(ta.args(), ", ", sb);
+                    sb.append(')');
+                } else if (!ta.args().isEmpty()) {
+                    appendSourceText(ta.args().getFirst(), sb);
+                }
+            }
+            case AstType.TypeArg.LabeledDim ld -> {
+                sb.append(ld.label()).append(": ");
+                appendSourceText(ld.dim(), sb);
+            }
+            case AstType.TypeArg.NamedDimRefinement nd -> {
+                sb.append(nd.name()).append(" = ");
+                appendSourceText(nd.dim(), sb);
+            }
+            case AstType.TypeArg.DimExprArg de -> appendSourceText(de.dim(), sb);
+            case AstType.TypeArg.TypeOrDimRef td -> {
+                appendSourceText(td.type(), sb);
+                if (td.pack()) {
+                    sb.append("...");
+                }
+            }
+            case AstType.ScalarConstraint.Neq n -> {
+                sb.append("!= ");
+                appendSourceText(n.lo(), sb);
+                if (n.hi() != null) {
+                    sb.append(Boolean.TRUE.equals(n.inclusive()) ? ".." : "..<");
+                    appendSourceText(n.hi(), sb);
+                }
+            }
+            case AstType.ScalarConstraint.Rel r -> {
+                sb.append(r.op().symbol()).append(' ');
+                appendSourceText(r.bound(), sb);
+            }
+            case AstType.ScalarConstraint.Range r -> {
+                appendSourceText(r.lo(), sb);
+                sb.append(r.inclusive() ? ".." : "..<");
+                appendSourceText(r.hi(), sb);
+            }
+            case AstType.ConstScalarLit lit -> {
+                if (lit.negated()) {
+                    sb.append('-');
+                }
+                sb.append(lit.rawText());
+            }
+            case AstType.DimExpr.IntConst ic -> sb.append(ic.rawText());
+            case AstType.DimExpr.Path p -> sb.append(String.join(".", p.segments()));
+            case AstType.DimExpr.Binary b -> {
+                appendSourceText(b.left(), sb);
+                sb.append(' ').append(b.op().symbol()).append(' ');
+                appendSourceText(b.right(), sb);
+            }
+            case AstType.DimExpr.Paren p -> {
+                sb.append('(');
+                appendSourceText(p.inner(), sb);
+                sb.append(')');
+            }
+            case AstExpr.Range r -> {
+                appendSourceText(r.left(), sb);
+                sb.append(r.inclusive() ? ".." : "..<");
+                appendSourceText(r.right(), sb);
+            }
+            default -> sb.append(AstText.compact(node));
         }
-        return false;
+    }
+
+    private static void appendJoined(List<? extends AstNode> nodes, String sep, StringBuilder sb) {
+        for (int i = 0; i < nodes.size(); i++) {
+            if (i > 0) {
+                sb.append(sep);
+            }
+            appendSourceText(nodes.get(i), sb);
+        }
+    }
+
+    private static void appendNullMod(AstType.NullMod mod, StringBuilder sb) {
+        if (mod == AstType.NullMod.NULLABLE) {
+            sb.append('?');
+        } else if (mod == AstType.NullMod.NONNULL) {
+            sb.append('!');
+        }
     }
 }

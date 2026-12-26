@@ -2,14 +2,14 @@ package org.babblelang.tests;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.antlr.v4.runtime.BailErrorStrategy;
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.analysis.BlockScopes;
 import org.babblelang.analysis.ScopeAnalysis;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstWalk;
+import org.babblelang.parser.AstParser;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -20,11 +20,7 @@ import org.junit.jupiter.api.Test;
  */
 public class TailCallsTestCase {
     private static List<String> tailCalls(String source) {
-        BabbleParser parser =
-                new BabbleParser(
-                        new CommonTokenStream(new BabbleLexer(CharStreams.fromString(source))));
-        parser.setErrorHandler(new BailErrorStrategy());
-        BabbleParser.FileContext file = parser.file();
+        AstFile file = AstParser.parse(source);
         ScopeAnalysis analysis = BlockScopes.analyze(file);
         Assertions.assertEquals(
                 List.of(),
@@ -35,14 +31,11 @@ public class TailCallsTestCase {
         return result;
     }
 
-    private static void collect(ParseTree tree, ScopeAnalysis analysis, List<String> result) {
-        if (tree instanceof BabbleParser.CallContext call
-                && analysis.calls().isSelfTailCall(call)) {
-            result.add(call.getText());
+    private static void collect(AstNode tree, ScopeAnalysis analysis, List<String> result) {
+        if (tree instanceof AstExpr.Call call && analysis.calls().isSelfTailCall(call)) {
+            result.add(AstText.compact(call));
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            collect(tree.getChild(i), analysis, result);
-        }
+        AstWalk.forEachChild(tree, child -> collect(child, analysis, result));
     }
 
     @Test

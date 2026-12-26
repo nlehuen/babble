@@ -3,17 +3,18 @@ package org.babblelang.analysis;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstPattern;
+import org.babblelang.ast.AstType;
+import org.babblelang.ast.AstWalk;
 import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.diagnostics.DiagnosticCode;
-import org.babblelang.parser.BabbleBaseVisitor;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * Diagnostics, widening provenance notes, missing-type verification, and {@code is}-target /
@@ -26,7 +27,7 @@ final class TypeCheckDiagnostics {
         this.checker = checker;
     }
 
-    void warn(String message, ParserRuleContext at) {
+    void warn(String message, AstNode at) {
         if (!inFile(at)) {
             // In a session, typing a name can lead into an earlier input, reported when it was one.
             return;
@@ -54,17 +55,16 @@ final class TypeCheckDiagnostics {
                         checker.pass.analysis.sourceName()));
     }
 
-    private String wideningNote(ParserRuleContext at) {
-        int line = at.getStart().getLine();
+    private String wideningNote(AstNode at) {
+        int line = at.line();
         String note = findWideningNote(at, line);
         if (note != null) {
             return note;
         }
-        if (ScopeAnalysis.parent(at) instanceof BabbleParser.AssignExpressionContext assign
-                && ScopeAnalysis.unwrap(at) == ScopeAnalysis.unwrap(assign.value)) {
+        if (checker.parent(at) instanceof AstExpr.Assign assign && at == assign.value()) {
             return assignmentWideningNote(assign, line);
         }
-        if (at instanceof BabbleParser.AssignExpressionContext assign) {
+        if (at instanceof AstExpr.Assign assign) {
             return assignmentWideningNote(assign, line);
         }
         return null;
@@ -74,37 +74,42 @@ final class TypeCheckDiagnostics {
      * The first note found in {@code tree}, innermost names first, then the parameters of a call's
      * function.
      */
-    private String findWideningNote(ParseTree tree, int diagnosticLine) {
-        if (tree instanceof BabbleParser.SelectorContext selector) {
-            String note =
-                    noteForName(
-                            selector,
-                            ScopeAnalysis.selectorName(selector),
-                            selector.nonOrExpr(),
-                            diagnosticLine);
+    private String findWideningNote(AstNode tree, int diagnosticLine) {
+        if (tree instanceof AstExpr.Ident id) {
+            String note = noteForName(id, id.name(), null, diagnosticLine);
             if (note != null) {
                 return note;
             }
-        } else if (tree instanceof BabbleParser.AssignExpressionContext assign) {
+        } else if (tree instanceof AstExpr.Select sel) {
+            String note = noteForName(sel, sel.member(), sel.target(), diagnosticLine);
+            if (note != null) {
+                return note;
+            }
+        } else if (tree instanceof AstExpr.Assign assign) {
             String note = assignmentWideningNote(assign, diagnosticLine);
             if (note != null) {
                 return note;
             }
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            String found = findWideningNote(tree.getChild(i), diagnosticLine);
-            if (found != null) {
-                return found;
-            }
+        String[] found = {null};
+        AstWalk.forEachChild(
+                tree,
+                child -> {
+                    if (found[0] == null) {
+                        found[0] = findWideningNote(child, diagnosticLine);
+                    }
+                });
+        if (found[0] != null) {
+            return found[0];
         }
-        if (tree instanceof BabbleParser.CallContext call
-                && checker.walk.types.get(call.nonOrExpr()) instanceof Type.Function fn) {
-            BabbleParser.FunctionLiteralContext lit = checker.walk.functionLiterals.get(fn);
+        if (tree instanceof AstExpr.Call call
+                && checker.walk.types.get(call.callee()) instanceof Type.Function fn) {
+            AstExpr.Fn lit = checker.walk.functionLiterals.get(fn);
             if (lit != null) {
-                for (BabbleParser.FnParamContext param : lit.fnParameters().fnParam()) {
+                for (AstExpr.Param param : lit.params()) {
                     String note =
                             wideningNote(
-                                    param.ident().getText(),
+                                    param.name(),
                                     checker.slots.widening(SlotInference.PARAMS, param),
                                     null,
                                     diagnosticLine);
@@ -117,8 +122,7 @@ final class TypeCheckDiagnostics {
         return null;
     }
 
-    private String assignmentWideningNote(
-            BabbleParser.AssignExpressionContext assign, int diagnosticLine) {
+    private String assignmentWideningNote(AstExpr.Assign assign, int diagnosticLine) {
         if (ScopeAnalysis.assignIndexTarget(assign) != null) {
             return null;
         }
@@ -134,18 +138,15 @@ final class TypeCheckDiagnostics {
      * of the diagnostic: a later call widened the parameter, or a later assignment the slot.
      */
     private String noteForName(
-            ParserRuleContext occurrence,
-            String name,
-            ParserRuleContext receiver,
-            int diagnosticLine) {
-        ParserRuleContext declaration;
+            AstNode occurrence, String name, AstNode receiver, int diagnosticLine) {
+        AstNode declaration;
         int slotKind;
         if (receiver == null) {
             ScopeNode scope = checker.facts.occurrenceScopes.get(occurrence);
             declaration =
                     scope != null
                                     && TypeChecker.resolveName(occurrence, name, scope)
-                                            instanceof ParserRuleContext decl
+                                            instanceof AstNode decl
                             ? decl
                             : null;
             slotKind = SlotInference.DEFS;
@@ -191,7 +192,7 @@ final class TypeCheckDiagnostics {
         return null;
     }
 
-    void analysisWarn(String message, ParserRuleContext at) {
+    void analysisWarn(String message, AstNode at) {
         if (!inFile(at)) {
             return;
         }
@@ -204,56 +205,75 @@ final class TypeCheckDiagnostics {
                         src));
     }
 
-    boolean inFile(ParserRuleContext ctx) {
-        ParserRuleContext root = ctx;
-        while (root.getParent() != null) {
-            root = root.getParent();
+    boolean inFile(AstNode ctx) {
+        if (ctx == null) {
+            return false;
+        }
+        AstNode root = ctx;
+        AstNode p;
+        while ((p = checker.parent(root)) != null) {
+            root = p;
         }
         return root == checker.file;
     }
 
     /** Types every expression and block, and resolves every annotation, in source order. */
-    void walk(ParseTree tree) {
-        if (tree instanceof BabbleParser.AxiomExpressionContext axiom) {
+    void walk(AstNode tree) {
+        if (tree instanceof AstExpr.Axiom axiom) {
             checker.synth(axiom);
             return;
         }
-        if (tree instanceof BabbleParser.ValuePatternContext vp
-                && BlockScopes.isWildcardExpr(vp.expr)) {
+        if (tree instanceof AstPattern.Value vp) {
+            if (vp.expr() instanceof AstExpr.Ident id && "_".equals(id.name())) {
+                return;
+            }
+            MatchTyper.SteppedRange sr = MatchTyper.extractRangePattern(vp.expr());
+            if (sr != null) {
+                walk(sr.range().left());
+                walk(sr.range().right());
+                if (sr.step() != null) {
+                    walk(sr.step());
+                }
+                return;
+            }
+        }
+        if (tree instanceof AstExpr.TypeApply ta) {
+            checker.synth(ta);
+            if (ta.target() instanceof AstExpr.Select sel
+                    && !sel.safe()
+                    && checker.walk.types.get(sel.target())
+                            instanceof org.babblelang.analysis.model.Type.Tensor) {
+                walk(sel.target());
+            } else {
+                walk(ta.target());
+            }
             return;
         }
-        if (tree instanceof BabbleParser.TypeContext type) {
-            // Only annotations are walked to: implements lists, super qualifiers, and is/as
+        AstNode parent = checker.parent(tree);
+        if (tree instanceof AstType type) {
+            // Only annotations are walked to: super qualifiers and is/as/pattern/type-param
             // targets are handled elsewhere.
-            if ((type.getParent() instanceof BabbleParser.AsExpressionContext asCtx
-                            && asCtx.right == type)
-                    || (type.getParent() instanceof BabbleParser.IsExpressionContext isCtx
-                            && isCtx.right == type)
-                    || type.getParent() instanceof BabbleParser.BindingPatternContext
-                    || type.getParent() instanceof BabbleParser.DefTupleBindContext
-                    || type.getParent() instanceof BabbleParser.TypeOrDestructurePatternContext
-                    || type.getParent() instanceof BabbleParser.NamedTypeParamContext
-                    || type.getParent() instanceof BabbleParser.TypeOrDimRefArgContext) {
+            if ((parent instanceof AstExpr.As asCtx && asCtx.targetType() == type)
+                    || (parent instanceof AstExpr.Is isCtx && isCtx.targetType() == type)
+                    || parent instanceof AstPattern.Binding
+                    || parent instanceof AstPattern.DefTupleElem.Bind
+                    || parent instanceof AstPattern.TypeOrDestructure
+                    || parent instanceof AstType.TypeParam.Named
+                    || parent instanceof AstType.TypeArg.TypeOrDimRef) {
                 return;
             }
             checker.annotator.annotation(type, checker.scopeOf(type));
             return;
         }
-        if (tree instanceof BabbleParser.TypeListContext list) {
-            for (BabbleParser.TypeContext parentType : list.type()) {
-                checker.annotator.annotation(parentType, checker.scopeOf(parentType));
+        if (tree instanceof AstExpr.Super sup) {
+            if (sup.qualifier() != null) {
+                checker.annotator.annotation(sup.qualifier(), checker.scopeOf(sup), true);
             }
             return;
         }
-        if (tree instanceof BabbleParser.SuperExpressionContext sup) {
-            if (sup.qualifier != null) {
-                checker.annotator.annotation(sup.qualifier, checker.scopeOf(sup), true);
-            }
-            return;
-        }
-        if (tree instanceof BabbleParser.BlockContext block
-                && block.getParent() instanceof BabbleParser.FunctionLiteralContext fn
-                && fn.functionBlock == block) {
+        if (tree instanceof AstExpr.Block block
+                && parent instanceof AstExpr.Fn fn
+                && fn.body() == block) {
             TypeEnv saved = checker.walk.env;
             checker.walk.env = saved.enterCallable();
             List<org.babblelang.analysis.model.TensorShape.DimConstraint> dimCons =
@@ -269,9 +289,9 @@ final class TypeCheckDiagnostics {
                 }
                 checker.walk.env = saved;
             }
-        } else if (tree instanceof BabbleParser.BlockContext block
-                && block.getParent() instanceof BabbleParser.InitExpressionContext initCtx
-                && initCtx.initBlock == block) {
+        } else if (tree instanceof AstExpr.Block block
+                && parent instanceof AstExpr.Init initCtx
+                && initCtx.body() == block) {
             TypeEnv saved = checker.walk.env;
             checker.walk.env = saved.enterCallable();
             try {
@@ -279,43 +299,42 @@ final class TypeCheckDiagnostics {
             } finally {
                 checker.walk.env = saved;
             }
-        } else if (tree instanceof BabbleParser.ExpressionContext expr
-                && expr.getParent() instanceof BabbleParser.FileContext) {
+        } else if (tree instanceof AstExpr expr && parent instanceof AstFile) {
             checker.stmt(expr);
-        } else if (tree instanceof BabbleParser.EnumExpressionContext enumCtx) {
+        } else if (tree instanceof AstExpr.EnumDef enumCtx) {
             checker.synth(enumCtx);
-            if (enumCtx.typeList() != null) {
-                walk(enumCtx.typeList());
+            for (AstType implType : enumCtx.implementsList()) {
+                walk(implType);
             }
-            for (BabbleParser.ExpressionContext stmt : enumCtx.enumBlock.expression()) {
-                if (stmt instanceof BabbleParser.DefExpressionContext def
+            for (AstExpr stmt : enumCtx.body().expressions()) {
+                if (stmt instanceof AstExpr.Def def
                         && checker.pass.enumConstantDefs.containsKey(def)) {
-                    if (def.value != null && !checker.pass.enumConstantDefs.get(def).isAlias()) {
-                        walk(def.value);
+                    if (def.value() != null && !checker.pass.enumConstantDefs.get(def).isAlias()) {
+                        walk(def.value());
                     }
                 } else {
                     walk(stmt);
                 }
             }
-            if (enumCtx.staticBlock != null) {
-                checker.stmt(enumCtx.staticBlock);
-                walk(enumCtx.staticBlock);
+            if (enumCtx.staticBody() != null) {
+                checker.stmt(enumCtx.staticBody());
+                walk(enumCtx.staticBody());
             }
             return;
-        } else if (tree instanceof BabbleParser.BlockContext block
-                && (block.getParent() instanceof BabbleParser.ClassExpressionContext
-                        || block.getParent() instanceof BabbleParser.InterfaceExpressionContext)) {
-            ParserRuleContext parent = (ParserRuleContext) block.getParent();
+        } else if (tree instanceof AstExpr.Block block
+                && (parent instanceof AstExpr.ClassDef || parent instanceof AstExpr.InterfaceDef)) {
             TypeNode tn = checker.pass.typeNodes.get(parent);
             if (tn != null) {
-                if (parent instanceof BabbleParser.ClassExpressionContext cls
-                        && cls.whereClause() != null) {
+                if (parent instanceof AstExpr.ClassDef cls && !cls.whereConstraints().isEmpty()) {
                     DependentRecordChecker.resolveWhereConstraints(
-                            checker, tn.descriptor, cls.whereClause(), checker.scopeOf(cls));
-                } else if (parent instanceof BabbleParser.InterfaceExpressionContext iface
-                        && iface.whereClause() != null) {
+                            checker, tn.descriptor, cls.whereConstraints(), checker.scopeOf(cls));
+                } else if (parent instanceof AstExpr.InterfaceDef iface
+                        && !iface.whereConstraints().isEmpty()) {
                     DependentRecordChecker.resolveWhereConstraints(
-                            checker, tn.descriptor, iface.whereClause(), checker.scopeOf(iface));
+                            checker,
+                            tn.descriptor,
+                            iface.whereConstraints(),
+                            checker.scopeOf(iface));
                 }
             }
             List<org.babblelang.analysis.model.TensorShape.DimConstraint> typeCons =
@@ -327,170 +346,143 @@ final class TypeCheckDiagnostics {
             }
             try {
                 checker.stmt(block);
-                for (int i = 0; i < tree.getChildCount(); i++) {
-                    walk(tree.getChild(i));
-                }
+                AstWalk.forEachChild(block, this::walk);
             } finally {
                 if (!typeCons.isEmpty()) {
                     checker.dimConstraintStack.pop();
                 }
             }
             return;
-        } else if (tree instanceof BabbleParser.ExpressionContext
-                || tree instanceof BabbleParser.BlockContext) {
-            checker.synth((ParserRuleContext) tree);
+        } else if (tree instanceof AstExpr) {
+            checker.synth(tree);
         }
-        if (tree instanceof ParserRuleContext parameter
-                && ScopeAnalysis.isParamDecl(parameter)
-                && ScopeAnalysis.paramDefault(parameter) != null
-                && ScopeAnalysis.paramType(parameter) != null) {
+        if (ScopeAnalysis.isParamDecl(tree)
+                && ScopeAnalysis.paramDefault(tree) != null
+                && ScopeAnalysis.paramType(tree) != null) {
             Type declared =
                     checker.annotator.annotation(
-                            ScopeAnalysis.paramType(parameter), checker.scopeOf(parameter));
-            BabbleParser.ExpressionContext defVal = ScopeAnalysis.paramDefault(parameter);
+                            ScopeAnalysis.paramType(tree), checker.scopeOf(tree));
+            AstExpr defVal = ScopeAnalysis.paramDefault(tree);
             Type actual = checker.check(defVal, declared);
             checker.subsumes(defVal, null, actual, declared);
             checker.callableTyper.coerceSam(defVal, actual, declared);
         }
-        if (tree instanceof BabbleParser.AssignExpressionContext assign) {
+        if (tree instanceof AstExpr.Assign assign) {
             ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(assign);
             if (idxTarget != null) {
                 walk(idxTarget.receiver());
                 walk(idxTarget.index());
             } else {
-                ParserRuleContext receiver = ScopeAnalysis.assignReceiver(assign);
+                AstExpr receiver = ScopeAnalysis.assignReceiver(assign);
                 if (receiver != null) {
                     walk(receiver);
                 }
             }
-            if (assign.value != null) {
-                walk(assign.value);
+            if (assign.value() != null) {
+                walk(assign.value());
             }
             return;
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            walk(tree.getChild(i));
+        AstWalk.forEachChild(tree, this::walk);
+    }
+
+    void checkMissingTypes(AstFile file) {
+        checkMissingTypesNode(file);
+    }
+
+    private void checkMissingTypesNode(AstNode node) {
+        if (node == null || node instanceof AstType) {
+            return;
         }
+        if (node instanceof AstExpr.Def def) {
+            if (!checker.pass.enumConstantDefs.containsKey(def)
+                    && def.typeAnnotation() == null
+                    && !checker.walk.failedDefs.contains(def)) {
+                LoweringTargets.DefKind kind =
+                        checker.pass.analysis.lowering().defTarget(def).kind();
+                Type inferred =
+                        (kind == LoweringTargets.DefKind.MEMBER
+                                        || kind == LoweringTargets.DefKind.STATIC)
+                                ? checker.slots.inferredType(SlotInference.MEMBERS, def)
+                                : checker.slots.inferredType(SlotInference.DEFS, def);
+                if (inferred == null
+                        || TypeChecker.isUnresolved(inferred)
+                        || inferred == Type.NULL) {
+                    warn("Missing type: " + def.name(), def);
+                }
+            }
+        } else if (ScopeAnalysis.isParamDecl(node)) {
+            Type type = checker.walk.declarationTypes.get(node);
+            if (ScopeAnalysis.paramType(node) == null
+                    && (type == null || TypeChecker.isUnresolved(type))
+                    && !checker.walk.failedDefs.contains(node)) {
+                warn("Missing type: " + ScopeAnalysis.paramName(node), node);
+            }
+        }
+        AstWalk.forEachChild(node, this::checkMissingTypesNode);
     }
 
-    void checkMissingTypes(BabbleParser.FileContext file) {
-        new BabbleBaseVisitor<Void>() {
-            @Override
-            public Void visitType(BabbleParser.TypeContext ctx) {
-                return null;
-            }
-
-            @Override
-            public Void visitDefExpression(BabbleParser.DefExpressionContext def) {
-                if (checker.pass.enumConstantDefs.containsKey(def)) {
-                    return super.visitDefExpression(def);
-                }
-                if (def.type() == null && !checker.walk.failedDefs.contains(def)) {
-                    LoweringTargets.DefKind kind =
-                            checker.pass.analysis.lowering().defTarget(def).kind();
-                    Type inferred =
-                            (kind == LoweringTargets.DefKind.MEMBER
-                                            || kind == LoweringTargets.DefKind.STATIC)
-                                    ? checker.slots.inferredType(SlotInference.MEMBERS, def)
-                                    : checker.slots.inferredType(SlotInference.DEFS, def);
-                    if (inferred == null
-                            || TypeChecker.isUnresolved(inferred)
-                            || inferred == Type.NULL) {
-                        warn("Missing type: " + def.name.getText(), def);
-                    }
-                }
-                return super.visitDefExpression(def);
-            }
-
-            private void checkParam(ParserRuleContext parameter) {
-                Type type = checker.walk.declarationTypes.get(parameter);
-                if (ScopeAnalysis.paramType(parameter) == null
-                        && (type == null || TypeChecker.isUnresolved(type))
-                        && !checker.walk.failedDefs.contains(parameter)) {
-                    warn("Missing type: " + ScopeAnalysis.paramId(parameter).getText(), parameter);
-                }
-            }
-
-            @Override
-            public Void visitClassParam(BabbleParser.ClassParamContext parameter) {
-                checkParam(parameter);
-                return super.visitClassParam(parameter);
-            }
-
-            @Override
-            public Void visitFnParam(BabbleParser.FnParamContext parameter) {
-                checkParam(parameter);
-                return super.visitFnParam(parameter);
-            }
-        }.visit(file);
-    }
-
-    Type isTargetType(BabbleParser.IsExpressionContext ctx) {
+    Type isTargetType(AstExpr.Is ctx) {
         return checker.walk.isTargetTypes.get(ctx);
     }
 
-    Type resolveIsTarget(BabbleParser.IsExpressionContext ctx) {
+    Type resolveIsTarget(AstExpr.Is ctx) {
         if (checker.walk.isTargetTypes.containsKey(ctx)) {
             return checker.walk.isTargetTypes.get(ctx);
         }
-        if (ctx.right.capPrefix() != null) {
-            warn("Cannot test capability with 'is'", ctx.right);
+        AstType targetAst = ctx.targetType();
+        if (targetAst instanceof AstType.Qualified) {
+            warn("Cannot test capability with 'is'", targetAst);
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
-        BabbleParser.SimpleTypeContext singleSimple = null;
-        if (ctx.right.unionType().intersectionType().size() == 1
-                && ctx.right.unionType().intersectionType(0).nullableType().size() == 1
-                && ctx.right.unionType().intersectionType(0).nullableType(0)
-                        instanceof BabbleParser.NonParenTypeContext nonParen
-                && nonParen.nonParenNullableType()
-                        instanceof BabbleParser.NonParenSimpleContext nonParenSimple) {
-            BabbleParser.SimpleTypeContext simple = nonParenSimple.simpleType();
-            singleSimple = simple;
-            String simpleName = ScopeAnalysis.simpleTypeNameText(simple);
+        AstType.Simple singleSimple = targetAst instanceof AstType.Simple s ? s : null;
+        if (singleSimple != null) {
+            String simpleName = singleSimple.name();
             if ("void".equals(simpleName)) {
-                warn("Type error: cannot test 'is void'", simple);
+                warn("Type error: cannot test 'is void'", singleSimple);
                 checker.walk.isTargetTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
             }
-            if (simple.OF() != null
+            if (singleSimple.typeArgs() != null
                     && !"array".equals(simpleName)
                     && !"slice".equals(simpleName)
                     && !"flagset".equals(simpleName)
                     && !"tuple".equals(simpleName)
                     && !"tensor".equals(simpleName)
-                    && !DimRefinementAlgebra.isPureDimRefinement(simple)
-                    && !checker.annotator.resolvesToArrayAlias(simple, checker.scopeOf(ctx))) {
+                    && !DimRefinementAlgebra.isPureDimRefinement(singleSimple)
+                    && !checker.annotator.resolvesToArrayAlias(
+                            singleSimple, checker.scopeOf(ctx))) {
                 warn(
                         "Cannot test erased type arguments with 'is': use 'is " + simpleName + "'",
-                        simple);
+                        singleSimple);
                 checker.walk.isTargetTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
             }
-            if (checker.annotator.resolvesToCapabilityAlias(simple, checker.scopeOf(ctx))) {
-                warn("Cannot test capability with 'is'", ctx.right);
+            if (checker.annotator.resolvesToCapabilityAlias(singleSimple, checker.scopeOf(ctx))) {
+                warn("Cannot test capability with 'is'", targetAst);
                 checker.walk.isTargetTypes.put(ctx, Type.ERROR);
                 return Type.ERROR;
             }
         }
-        Type target = checker.annotator.annotation(ctx.right, checker.scopeOf(ctx), true);
+        Type target = checker.annotator.annotation(targetAst, checker.scopeOf(ctx), true);
         if (target == Type.ERROR) {
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
         if (Type.anyMatch(
                 target, t -> t instanceof Type.TypeVar tv && tv.kind() == Type.TypeVar.Kind.TYPE)) {
-            warn("Cannot test type parameter with 'is': " + target, ctx.right);
+            warn("Cannot test type parameter with 'is': " + target, targetAst);
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
         if (Type.containsParallelMarker(target)) {
-            warn("Cannot test erased parallelism marker with 'is': " + target, ctx.right);
+            warn("Cannot test erased parallelism marker with 'is': " + target, targetAst);
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
         if (TypeAlgebra.containsFunction(target)) {
-            warn("Cannot test a function type with 'is'", ctx.right);
+            warn("Cannot test a function type with 'is'", targetAst);
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
@@ -498,20 +490,16 @@ final class TypeCheckDiagnostics {
         if (erasedGeneric != null) {
             warn(
                     "Cannot test erased type arguments with 'is': use 'is " + erasedGeneric + "'",
-                    ctx.right);
+                    targetAst);
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
         if (singleSimple != null
                 && ScopeAnalysis.isCoreTypeKeyword(singleSimple)
-                && singleSimple.scalarBounds() == null
-                && (singleSimple.nullMod == null
-                        || singleSimple.nullMod.getType() != BabbleLexer.QUESTION)
-                && singleSimple.OF() == null) {
-            checker.pass
-                    .analysis
-                    .lowering()
-                    .setIsBuiltin(ctx, ScopeAnalysis.simpleTypeNameText(singleSimple));
+                && singleSimple.bounds() == null
+                && singleSimple.nullMod() != AstType.NullMod.NULLABLE
+                && singleSimple.typeArgs() == null) {
+            checker.pass.analysis.lowering().setIsBuiltin(ctx, singleSimple.name());
         }
         checker.pass.analysis.lowering().setCheckedType(ctx, LoweringAnalyzer.descriptor(target));
         Type targetBase = Type.withoutNull(target);
@@ -686,13 +674,13 @@ final class TypeCheckDiagnostics {
                 CallArgumentBugAnalyzer.analyze(
                         finalTree, sourceName, checker.diagSink::addPostTypingWarning);
         Set<BindingId> typeRefs = new HashSet<>();
-        for (BabbleParser.DefExpressionContext def : checker.annotator.referencedTypeDefs()) {
+        for (AstExpr.Def def : checker.annotator.referencedTypeDefs()) {
             BindingId bid = checker.walk.declBindings.get(def);
             if (bid != null) {
                 typeRefs.add(bid);
             }
         }
-        for (ParserRuleContext dimDecl : checker.pathDims.referencedDimDecls()) {
+        for (AstNode dimDecl : checker.pathDims.referencedDimDecls()) {
             BindingId bid = checker.walk.declBindings.get(dimDecl);
             if (bid != null) {
                 typeRefs.add(bid);
@@ -715,13 +703,13 @@ final class TypeCheckDiagnostics {
         checkTypeAliasTypeParameters(checker.file, sourceName);
     }
 
-    private void checkTypeAliasTypeParameters(ParseTree node, String sourceName) {
+    private void checkTypeAliasTypeParameters(AstNode node, String sourceName) {
         if (node == null) {
             return;
         }
-        if (node instanceof BabbleParser.DefExpressionContext def
+        if (node instanceof AstExpr.Def def
                 && inFile(def)
-                && def.value instanceof BabbleParser.TypeAliasExpressionContext) {
+                && def.value() instanceof AstExpr.TypeAlias) {
             List<Type.TypeVar> vars = checker.annotator.typeVarsOf(def);
             if (!vars.isEmpty()) {
                 Type resolved = checker.annotator.aliasOf(def);
@@ -745,7 +733,7 @@ final class TypeCheckDiagnostics {
                                                     "Unused type parameter '"
                                                             + n
                                                             + "' on type alias '"
-                                                            + def.name.getText()
+                                                            + def.name()
                                                             + "'",
                                                     AstSpans.of(sourceName, def))
                                             .primaryLabel(
@@ -758,8 +746,6 @@ final class TypeCheckDiagnostics {
                 }
             }
         }
-        for (int i = 0; i < node.getChildCount(); i++) {
-            checkTypeAliasTypeParameters(node.getChild(i), sourceName);
-        }
+        AstWalk.forEachChild(node, child -> checkTypeAliasTypeParameters(child, sourceName));
     }
 }

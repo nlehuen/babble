@@ -1,6 +1,6 @@
 package org.babblelang.engine.impl;
 
-import org.antlr.v4.runtime.ParserRuleContext;
+import org.babblelang.ast.AstNode;
 import org.babblelang.runtime.jvm.BabbleClass;
 import org.babblelang.runtime.jvm.InterpretedInstance;
 import org.babblelang.runtime.jvm.Namespace;
@@ -16,7 +16,7 @@ final class InterpreterState {
     final Interpreter owner;
     final InterpreterState parent;
     Namespace namespace;
-    ParserRuleContext last;
+    AstNode last;
     BabbleClass activeCtorClass;
     InterpretedClassBody activeCtorBody;
     InterpretedInstance activeCtorInstance;

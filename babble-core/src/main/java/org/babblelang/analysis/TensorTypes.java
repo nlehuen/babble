@@ -2,7 +2,6 @@ package org.babblelang.analysis;
 
 import java.util.List;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.TensorShape;
@@ -10,13 +9,15 @@ import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstType;
 import org.babblelang.effects.Effect;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * Member lookup and explicit {@code of (...)} method type application for {@link Type.Tensor},
  * {@link Type.CoreTensor}, unapplied {@code tensor}, and {@link Type.TensorBuilder} ({@code
- * BIP033-I2}–{@code P4}).
+ * BIP033-I2}–{@code P4}, {@code BIP015-P4}).
  */
 final class TensorTypes {
     static final EffectSet PURE_NOTHROW =
@@ -192,8 +193,8 @@ final class TensorTypes {
             TypeChecker checker,
             Type.Tensor receiver,
             String methodName,
-            BabbleParser.TypeArgumentsContext ta,
-            ParserRuleContext site) {
+            AstType.TypeArgs ta,
+            AstNode site) {
         ScopeNode scope = checker.scopeOf(site);
         if ("cast".equals(methodName)
                 || "matmulAccum".equals(methodName)
@@ -208,7 +209,7 @@ final class TensorTypes {
                         ta);
                 return Type.ERROR;
             }
-            Type targetDType = args.get(0);
+            Type targetDType = args.getFirst();
             if (targetDType == Type.ERROR) {
                 return Type.ERROR;
             }
@@ -270,42 +271,45 @@ final class TensorTypes {
     }
 
     static TensorShape parseMethodShapeArgs(
-            TypeAnnotations ann,
-            BabbleParser.TypeArgumentsContext ta,
-            ScopeNode scope,
-            ParserRuleContext site) {
-        if (ta.INT() != null) {
-            Type single = TensorTypeAnnotations.resolveSingleIntTypeArg(ann, ta);
-            if (single instanceof Type.DimArg da) {
-                return new TensorShape(List.of(new ShapeItem.Axis(null, da.dim())));
+            TypeAnnotations ann, AstType.TypeArgs ta, ScopeNode scope, AstNode site) {
+        if (!ta.parenthesized() && ta.args().size() == 1) {
+            AstType.TypeArg only = ta.args().getFirst();
+            if (only instanceof AstType.TypeArg.DimExprArg dea) {
+                DimExpr d = TensorTypeAnnotations.resolveDimExpr(ann, dea.dim(), scope, List.of());
+                return d != null ? new TensorShape(List.of(new ShapeItem.Axis(null, d))) : null;
             }
-            return null;
-        }
-        if (ta.nonParenNullableType() != null) {
-            if (ta.nonParenNullableType() instanceof BabbleParser.NonParenSimpleContext nps
-                    && nps.simpleType().OF() == null
-                    && nps.simpleType().nullMod == null
-                    && nps.simpleType().typeName() != null
-                    && !nps.simpleType().typeName().ident().isEmpty()) {
-                List<String> path = ScopeAnalysis.simpleTypePath(nps.simpleType());
-                String root = path.get(0);
-                if (path.size() > 1
-                        || "dyn".equals(root)
-                        || ann.resolveTypeVar(root, ta, scope) != null
-                        || TypeChecker.resolveName(null, root, scope) != null) {
-                    DimExpr d =
-                            TensorTypeAnnotations.resolveDimPathParts(
-                                    ann, root, path.subList(1, path.size()), ta, scope, List.of());
-                    if (d == null) {
-                        return null;
+            if (only instanceof AstType.TypeArg.TypeOrDimRef ref) {
+                AstType inner = ScopeAnalysis.stripCapPrefix(ref.type());
+                if (inner instanceof AstType.Simple s
+                        && s.typeArgs() == null
+                        && s.nullMod() == AstType.NullMod.NONE
+                        && !ScopeAnalysis.isCoreTypeKeyword(s)
+                        && !s.path().isEmpty()) {
+                    List<String> path = s.path();
+                    String root = path.getFirst();
+                    if (path.size() > 1
+                            || "dyn".equals(root)
+                            || ann.resolveTypeVar(root, ta, scope) != null
+                            || TypeChecker.resolveName(null, root, scope) != null) {
+                        DimExpr d =
+                                TensorTypeAnnotations.resolveDimPathParts(
+                                        ann,
+                                        root,
+                                        path.subList(1, path.size()),
+                                        ta,
+                                        scope,
+                                        List.of());
+                        if (d == null) {
+                            return null;
+                        }
+                        return new TensorShape(List.of(new ShapeItem.Axis(null, d)));
                     }
-                    return new TensorShape(List.of(new ShapeItem.Axis(null, d)));
                 }
             }
-            ann.checker.warn("Unknown dimension in tensor shape: " + ta.getText(), ta);
+            ann.checker.warn("Unknown dimension in tensor shape: " + AstText.compact(ta), ta);
             return null;
         }
-        return TensorTypeAnnotations.parseShapeArgs(ann, ta.typeArg(), scope, site);
+        return TensorTypeAnnotations.parseShapeArgs(ann, ta.args(), scope, site);
     }
 
     static boolean canBroadcast(

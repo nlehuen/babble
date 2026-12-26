@@ -7,12 +7,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstPattern;
+import org.babblelang.ast.AstWalk;
 
 /**
  * Flow-sensitive narrowing ({@code BIP010} §4.4): the {@link TypeEnv.Refinement} a test implies
@@ -22,48 +22,42 @@ import org.babblelang.parser.BabbleParser;
  */
 final class Narrowing {
     private final TypeChecker checker;
-    private final Map<ParserRuleContext, Set<ParserRuleContext>> assignedLoopLocals =
-            new IdentityHashMap<>();
+    private final Map<AstNode, Set<AstNode>> assignedLoopLocals = new IdentityHashMap<>();
 
     Narrowing(TypeChecker checker) {
         this.checker = checker;
     }
 
-    Set<ParserRuleContext> assignedLocals(ParserRuleContext ctx) {
+    Set<AstNode> assignedLocals(AstNode ctx) {
         return assignedLoopLocals.computeIfAbsent(
                 ctx,
                 node -> {
-                    Set<ParserRuleContext> assigned =
-                            Collections.newSetFromMap(new IdentityHashMap<>());
+                    Set<AstNode> assigned = Collections.newSetFromMap(new IdentityHashMap<>());
                     collectAssignedLocals(node, assigned);
                     return Collections.unmodifiableSet(assigned);
                 });
     }
 
-    private void collectAssignedLocals(ParseTree tree, Set<ParserRuleContext> assigned) {
-        if (tree instanceof BabbleParser.FunctionLiteralContext
-                || tree instanceof BabbleParser.ClassExpressionContext
-                || tree instanceof BabbleParser.InterfaceExpressionContext
-                || tree instanceof BabbleParser.EnumExpressionContext) {
+    private void collectAssignedLocals(AstNode tree, Set<AstNode> assigned) {
+        if (tree instanceof AstExpr.Fn
+                || tree instanceof AstExpr.ClassDef
+                || tree instanceof AstExpr.InterfaceDef
+                || tree instanceof AstExpr.EnumDef) {
             return;
         }
-        if (tree instanceof BabbleParser.AssignExpressionContext assign
-                && ScopeAnalysis.assignReceiver(assign) == null) {
+        if (tree instanceof AstExpr.Assign assign && ScopeAnalysis.assignReceiver(assign) == null) {
             ScopeNode scope = checker.occurrenceScope(assign);
             String name = ScopeAnalysis.assignName(assign);
             if (scope != null
                     && name != null
-                    && TypeChecker.resolveName(assign, name, scope)
-                            instanceof ParserRuleContext decl) {
+                    && TypeChecker.resolveName(assign, name, scope) instanceof AstNode decl) {
                 assigned.add(decl);
             }
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            collectAssignedLocals(tree.getChild(i), assigned);
-        }
+        AstWalk.forEachChild(tree, child -> collectAssignedLocals(child, assigned));
     }
 
-    Type narrowedType(ParserRuleContext declaration) {
+    Type narrowedType(AstNode declaration) {
         if (checker.isCapturedReassigned(declaration)) {
             return null;
         }
@@ -74,8 +68,8 @@ final class Narrowing {
      * Looks up a narrowed type for an immutable {@code def} field chain {@code a.f1.f2...} ({@code
      * BIP077-D2}). Fast-returns {@code null} when the narrowing environment is empty.
      */
-    Type narrowedFieldChain(BabbleParser.SelectorContext selector) {
-        if (checker.walk.env.isEmpty() || selector.nonOrExpr() == null || selector.safe != null) {
+    Type narrowedFieldChain(AstExpr.Select selector) {
+        if (checker.walk.env.isEmpty() || selector.safe()) {
             return null;
         }
         TypeEnv.PathKey key = narrowablePath(selector);
@@ -106,41 +100,31 @@ final class Narrowing {
                 : b;
     }
 
-    TypeEnv.Refinement extractRefinement(ParserRuleContext expr) {
-        expr = ScopeAnalysis.unwrap(expr);
-        if (expr instanceof BabbleParser.BlockExpressionContext block
-                && block.block().expression().size() == 1) {
-            return extractRefinement(block.block().expression(0));
+    TypeEnv.Refinement extractRefinement(AstNode expr) {
+        if (expr instanceof AstExpr.Block block && block.expressions().size() == 1) {
+            return extractRefinement(block.expressions().getFirst());
         }
-        if (expr instanceof BabbleParser.BooleanNotContext notCtx) {
-            return extractRefinement(notCtx.nonOrExpr()).invert();
+        if (expr instanceof AstExpr.Not notCtx) {
+            return extractRefinement(notCtx.operand()).invert();
         }
-        if (expr instanceof BabbleParser.BooleanAndOpContext opCtx) {
-            TypeEnv.Refinement left = extractRefinement(opCtx.left);
-            TypeEnv.Refinement right = extractRefinement(opCtx.right);
-            Set<ParserRuleContext> rightAssigned = assignedLocals(opCtx.right);
+        if (expr instanceof AstExpr.BoolOpExpr opCtx) {
+            TypeEnv.Refinement left = extractRefinement(opCtx.left());
+            TypeEnv.Refinement right = extractRefinement(opCtx.right());
+            Set<AstNode> rightAssigned = assignedLocals(opCtx.right());
             if (!rightAssigned.isEmpty()) {
                 left = left.without(rightAssigned);
             }
-            return left.and(right, this::preferMoreSpecific);
+            return opCtx.op() == AstExpr.BoolOp.AND
+                    ? left.and(right, this::preferMoreSpecific)
+                    : left.or(right, this::preferMoreSpecific);
         }
-        if (expr instanceof BabbleParser.BooleanOrOpContext opCtx) {
-            TypeEnv.Refinement left = extractRefinement(opCtx.left);
-            TypeEnv.Refinement right = extractRefinement(opCtx.right);
-            Set<ParserRuleContext> rightAssigned = assignedLocals(opCtx.right);
-            if (!rightAssigned.isEmpty()) {
-                left = left.without(rightAssigned);
-            }
-            return left.or(right, this::preferMoreSpecific);
-        }
-        if (expr instanceof BabbleParser.BinaryOpContext opCtx
-                && (opCtx.op.getType() == BabbleLexer.EQ
-                        || opCtx.op.getType() == BabbleLexer.NEQ)) {
-            ParserRuleContext other = null;
-            if (isNullLiteral(opCtx.right)) {
-                other = opCtx.left;
-            } else if (isNullLiteral(opCtx.left)) {
-                other = opCtx.right;
+        if (expr instanceof AstExpr.Binary opCtx
+                && (opCtx.op() == AstExpr.BinaryOp.EQ || opCtx.op() == AstExpr.BinaryOp.NEQ)) {
+            AstExpr other = null;
+            if (isNullLiteral(opCtx.right())) {
+                other = opCtx.left();
+            } else if (isNullLiteral(opCtx.left())) {
+                other = opCtx.right();
             }
             if (other != null) {
                 TypeEnv.PathKey path = narrowablePath(other);
@@ -152,55 +136,52 @@ final class Narrowing {
                                 nonNull != Type.NOTHING ? Map.of(path, nonNull) : Map.of();
                         TypeEnv.Refinement eqNull =
                                 new TypeEnv.Refinement(Map.of(path, Type.NULL), whenNotNull);
-                        return opCtx.op.getType() == BabbleLexer.EQ ? eqNull : eqNull.invert();
+                        return opCtx.op() == AstExpr.BinaryOp.EQ ? eqNull : eqNull.invert();
                     }
                 }
             }
             TypeEnv.Refinement scalarRef =
                     StaticScalarBounds.extractComparisonRefinement(checker, opCtx);
             org.babblelang.analysis.model.TensorShape.DimExpr lDim =
-                    checker.pathDims.exprToDimExpr(opCtx.left);
+                    checker.pathDims.exprToDimExpr(opCtx.left());
             org.babblelang.analysis.model.TensorShape.DimExpr rDim =
-                    checker.pathDims.exprToDimExpr(opCtx.right);
+                    checker.pathDims.exprToDimExpr(opCtx.right());
             if (lDim != null && rDim != null && !lDim.hasDyn() && !rDim.hasDyn()) {
                 var dc =
                         List.of(
                                 new org.babblelang.analysis.model.TensorShape.DimConstraint(
                                         lDim, rDim));
-                return opCtx.op.getType() == BabbleLexer.EQ
+                return opCtx.op() == AstExpr.BinaryOp.EQ
                         ? scalarRef.withDims(dc, List.of())
                         : scalarRef.withDims(List.of(), dc);
             }
             return scalarRef;
         }
-        if (expr instanceof BabbleParser.BinaryOpContext opCtx) {
+        if (expr instanceof AstExpr.Binary opCtx) {
             return StaticScalarBounds.extractComparisonRefinement(checker, opCtx);
         }
-        if (expr instanceof BabbleParser.InExpressionContext inCtx) {
+        if (expr instanceof AstExpr.In inCtx) {
             TypeEnv.Refinement ref =
                     StaticScalarBounds.extractRangeMembershipRefinement(
-                            checker, inCtx.left, inCtx.right);
-            return inCtx.negated != null ? ref.invert() : ref;
+                            checker, inCtx.left(), inCtx.right());
+            return inCtx.negated() ? ref.invert() : ref;
         }
-        if (expr instanceof BabbleParser.CallContext callCtx
-                && callCtx.nonOrExpr() instanceof BabbleParser.SelectorContext sel
-                && sel.nonOrExpr() != null
-                && sel.safe == null
-                && "contains".equals(ScopeAnalysis.selectorName(sel))
-                && callCtx.callParameters().callParameter().size() == 1
-                && callCtx.callParameters().callParameter(0).spread == null) {
+        if (expr instanceof AstExpr.Call callCtx
+                && callCtx.callee() instanceof AstExpr.Select sel
+                && !sel.safe()
+                && "contains".equals(sel.member())
+                && callCtx.args().size() == 1
+                && !callCtx.args().getFirst().spread()) {
             return StaticScalarBounds.extractRangeMembershipRefinement(
-                    checker,
-                    callCtx.callParameters().callParameter(0).expression(),
-                    sel.nonOrExpr());
+                    checker, callCtx.args().getFirst().value(), sel.target());
         }
-        if (expr instanceof BabbleParser.IsExpressionContext isCtx) {
-            TypeEnv.PathKey path = narrowablePath(isCtx.left);
+        if (expr instanceof AstExpr.Is isCtx) {
+            TypeEnv.PathKey path = narrowablePath(isCtx.expr());
             if (path == null) {
                 return TypeEnv.Refinement.EMPTY;
             }
             Type target = checker.diag.resolveIsTarget(isCtx);
-            Type current = checker.synth(isCtx.left);
+            Type current = checker.synth(isCtx.expr());
             if (target == null
                     || target == Type.ERROR
                     || (!TypeChecker.isUnresolved(current)
@@ -234,13 +215,8 @@ final class Narrowing {
         return TypeEnv.Refinement.EMPTY;
     }
 
-    private static boolean isNullLiteral(ParserRuleContext expr) {
-        expr = ScopeAnalysis.unwrap(expr);
-        while (expr instanceof BabbleParser.BlockExpressionContext block
-                && block.block().expression().size() == 1) {
-            expr = ScopeAnalysis.unwrap(block.block().expression(0));
-        }
-        return expr instanceof BabbleParser.NullContext;
+    private static boolean isNullLiteral(AstNode expr) {
+        return unwrapExpr(expr) instanceof AstExpr.NullLit;
     }
 
     /**
@@ -250,23 +226,19 @@ final class Narrowing {
      * field on a concrete Babble {@code record}, {@code class}, {@code object}, or {@code enum}
      * (never a {@code var} field, interface getter, or Java field).
      */
-    TypeEnv.PathKey narrowablePath(ParserRuleContext expr) {
+    TypeEnv.PathKey narrowablePath(AstNode expr) {
         expr = unwrapExpr(expr);
-        if (expr instanceof BabbleParser.SelectorContext sel && sel.nonOrExpr() == null) {
-            ParserRuleContext decl = narrowableDeclaration(sel);
+        if (expr instanceof AstExpr.Ident id) {
+            AstNode decl = narrowableDeclaration(id);
             return decl != null ? TypeEnv.PathKey.ofDecl(decl) : null;
         }
-        if (!(expr instanceof BabbleParser.SelectorContext sel)
-                || sel.nonOrExpr() == null
-                || sel.safe != null) {
+        if (!(expr instanceof AstExpr.Select sel) || sel.safe()) {
             return null;
         }
         List<String> reversedFields = new ArrayList<>(4);
-        ParserRuleContext cur = sel;
-        while (cur instanceof BabbleParser.SelectorContext step
-                && step.nonOrExpr() != null
-                && step.safe == null) {
-            ParserRuleContext recvExpr = step.nonOrExpr();
+        AstNode cur = sel;
+        while (cur instanceof AstExpr.Select step && !step.safe()) {
+            AstExpr recvExpr = step.target();
             Type recvType = checker.walk.types.get(recvExpr);
             if (!(recvType instanceof Type.Instance inst)) {
                 return null;
@@ -275,7 +247,7 @@ final class Narrowing {
             if (desc.isInterface()) {
                 return null;
             }
-            String fieldName = ScopeAnalysis.selectorName(step);
+            String fieldName = step.member();
             TypeDescriptor.Member member = desc.members.get(fieldName);
             if (member == null || member.isMutable() || member.isMethod() || member.hasFunction) {
                 return null;
@@ -286,8 +258,8 @@ final class Narrowing {
         if (reversedFields.isEmpty()) {
             return null;
         }
-        ParserRuleContext rootDecl;
-        if (cur instanceof BabbleParser.ThisExpressionContext thisExpr) {
+        AstNode rootDecl;
+        if (cur instanceof AstExpr.This thisExpr) {
             ScopeNode scope = checker.occurrenceScope(thisExpr);
             TypeNode owner = null;
             for (ScopeNode s = scope; s != null; s = s.parent) {
@@ -339,36 +311,31 @@ final class Narrowing {
         return cur;
     }
 
-    private static ParserRuleContext unwrapExpr(ParserRuleContext expr) {
-        expr = ScopeAnalysis.unwrap(expr);
-        while (expr instanceof BabbleParser.BlockExpressionContext block
-                && block.block().expression().size() == 1) {
-            expr = ScopeAnalysis.unwrap(block.block().expression(0));
+    private static AstNode unwrapExpr(AstNode expr) {
+        while (expr instanceof AstExpr.Block block && block.expressions().size() == 1) {
+            expr = block.expressions().getFirst();
         }
         return expr;
     }
 
-    ParserRuleContext narrowableDeclaration(ParserRuleContext expr) {
+    AstNode narrowableDeclaration(AstNode expr) {
         expr = unwrapExpr(expr);
-        if (expr instanceof BabbleParser.SelectorContext selector && selector.nonOrExpr() == null) {
+        if (expr instanceof AstExpr.Ident selector) {
             Object resolved =
                     TypeChecker.resolveName(
-                            selector,
-                            selector.ident().getText(),
-                            checker.occurrenceScope(selector));
+                            selector, selector.name(), checker.occurrenceScope(selector));
             // A for loop's variable, catch clause variable, or match pattern variable is a fresh
             // read-only binding: narrowable too.
-            if (resolved instanceof BabbleParser.DefExpressionContext
-                    || resolved instanceof BabbleParser.DefTupleBindContext
-                    || resolved instanceof BabbleParser.DefRecordBindContext
-                    || resolved instanceof BabbleParser.ForExpressionContext
-                    || resolved instanceof BabbleParser.CatchClauseContext
-                    || resolved instanceof BabbleParser.BindingPatternContext
-                    || resolved instanceof BabbleParser.RestPatternContext
-                    || resolved instanceof BabbleParser.ElseClauseContext
-                    || (resolved instanceof ParserRuleContext prc
-                            && ScopeAnalysis.isParamDecl(prc))) {
-                ParserRuleContext decl = (ParserRuleContext) resolved;
+            if (resolved instanceof AstExpr.Def
+                    || resolved instanceof AstPattern.DefTupleElem.Bind
+                    || resolved instanceof AstPattern.DefRecordElem.Bind
+                    || resolved instanceof AstExpr.For
+                    || resolved instanceof AstExpr.CatchClause
+                    || resolved instanceof AstPattern.Binding
+                    || resolved instanceof AstPattern.RestPattern
+                    || resolved instanceof AstExpr.ElseClause
+                    || (resolved instanceof AstNode node && ScopeAnalysis.isParamDecl(node))) {
+                AstNode decl = (AstNode) resolved;
                 if (!checker.isCapturedReassigned(decl)
                         && (!checker.isReassigned(decl)
                                 || Objects.equals(

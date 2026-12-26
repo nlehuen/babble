@@ -6,18 +6,27 @@ import java.lang.reflect.Method;
 import java.lang.reflect.TypeVariable;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
+import java.util.TreeSet;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.NominalRefTypes;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
+import org.babblelang.ast.AstType;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
@@ -30,14 +39,13 @@ import org.babblelang.runtime.jvm.JavaTypes;
  * (BIP027-I1).
  */
 final class CallSolver {
-    private List<org.babblelang.analysis.model.TensorShape.DimConstraint> callDimConstraints =
-            List.of();
+    private List<DimConstraint> callDimConstraints = List.of();
 
     private static final Method LIST_TO_ARRAY_METHOD;
 
     static {
         try {
-            LIST_TO_ARRAY_METHOD = java.util.List.class.getMethod("toArray");
+            LIST_TO_ARRAY_METHOD = List.class.getMethod("toArray");
         } catch (NoSuchMethodException e) {
             throw new AssertionError(e);
         }
@@ -50,17 +58,13 @@ final class CallSolver {
     private final ConstructorCallSolver constructors;
 
     /** The Java method or constructor each call resolved to (for effects and lowering). */
-    private final Map<ParserRuleContext, Method> resolvedMethods =
-            new java.util.IdentityHashMap<>();
+    private final Map<AstNode, Method> resolvedMethods = new IdentityHashMap<>();
 
-    private final Map<ParserRuleContext, Constructor<?>> resolvedConstructors =
-            new java.util.IdentityHashMap<>();
-    private final Set<ParserRuleContext> resolvedVarArgs =
-            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-    private final Map<ParserRuleContext, LoweringTargets.SpreadAdapt[]> resolvedSpreadAdapts =
-            new java.util.IdentityHashMap<>();
-    private final Map<ParserRuleContext, PrimitiveKind> resolvedRestKinds =
-            new java.util.IdentityHashMap<>();
+    private final Map<AstNode, Constructor<?>> resolvedConstructors = new IdentityHashMap<>();
+    private final Set<AstNode> resolvedVarArgs = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<AstNode, LoweringTargets.SpreadAdapt[]> resolvedSpreadAdapts =
+            new IdentityHashMap<>();
+    private final Map<AstNode, PrimitiveKind> resolvedRestKinds = new IdentityHashMap<>();
 
     CallSolver(TypeChecker checker) {
         this.checker = checker;
@@ -68,6 +72,10 @@ final class CallSolver {
         this.javaCalls = new JavaCallSolver(checker, this);
         this.overloads = new OverloadCallResolver(checker, this);
         this.constructors = new ConstructorCallSolver(checker, this, this.overloads);
+    }
+
+    ConstructorCallSolver constructors() {
+        return constructors;
     }
 
     /** Forgets what a walk resolved, before the next one. */
@@ -79,7 +87,7 @@ final class CallSolver {
         resolvedRestKinds.clear();
     }
 
-    void recordConstructor(Executable winner, boolean varArgs, ParserRuleContext ctx) {
+    void recordConstructor(Executable winner, boolean varArgs, AstNode ctx) {
         if (winner instanceof Constructor<?> constructor) {
             resolvedConstructors.put(ctx, constructor);
             if (varArgs) {
@@ -88,34 +96,34 @@ final class CallSolver {
         }
     }
 
-    void recordMethod(Method winner, boolean varArgs, ParserRuleContext ctx) {
+    void recordMethod(Method winner, boolean varArgs, AstNode ctx) {
         resolvedMethods.put(ctx, winner);
         if (varArgs) {
             resolvedVarArgs.add(ctx);
         }
     }
 
-    void recordSpreadAdapts(ParserRuleContext ctx, LoweringTargets.SpreadAdapt[] adapts) {
+    void recordSpreadAdapts(AstNode ctx, LoweringTargets.SpreadAdapt[] adapts) {
         resolvedSpreadAdapts.put(ctx, adapts);
     }
 
-    Method resolvedMethod(ParserRuleContext call) {
+    Method resolvedMethod(AstNode call) {
         return resolvedMethods.get(call);
     }
 
-    Constructor<?> resolvedConstructor(ParserRuleContext call) {
+    Constructor<?> resolvedConstructor(AstNode call) {
         return resolvedConstructors.get(call);
     }
 
-    boolean isResolvedVarArgs(ParserRuleContext call) {
+    boolean isResolvedVarArgs(AstNode call) {
         return resolvedVarArgs.contains(call);
     }
 
-    LoweringTargets.SpreadAdapt[] resolvedSpreadAdapts(ParserRuleContext call) {
+    LoweringTargets.SpreadAdapt[] resolvedSpreadAdapts(AstNode call) {
         return resolvedSpreadAdapts.get(call);
     }
 
-    PrimitiveKind resolvedRestKind(ParserRuleContext call) {
+    PrimitiveKind resolvedRestKind(AstNode call) {
         return resolvedRestKinds.get(call);
     }
 
@@ -123,7 +131,7 @@ final class CallSolver {
      * The type of a call of {@code callee}; {@code recordTarget} records the Java executable it
      * resolves to (not for a union member).
      */
-    Type call(Type callee, BabbleParser.CallContext ctx, Type expected, boolean recordTarget) {
+    Type call(Type callee, AstExpr.Call ctx, Type expected, boolean recordTarget) {
         Type result = callInner(callee, ctx, expected, recordTarget);
         if (result == Type.ERROR && hasNothingArgument(ctx)) {
             // An argument never yields a value: the call is never made.
@@ -132,18 +140,17 @@ final class CallSolver {
         return result;
     }
 
-    private boolean hasNothingArgument(BabbleParser.CallContext ctx) {
-        for (BabbleParser.CallParameterContext argument : ctx.callParameters().callParameter()) {
-            if (checker.walk.types.get(argument.expression()) == Type.NOTHING) {
+    private boolean hasNothingArgument(AstExpr.Call ctx) {
+        for (AstExpr.CallArg argument : ctx.args()) {
+            if (checker.walk.types.get(argument.value()) == Type.NOTHING) {
                 return true;
             }
         }
         return false;
     }
 
-    private Type callInner(
-            Type callee, BabbleParser.CallContext ctx, Type expected, boolean recordTarget) {
-        List<BabbleParser.CallParameterContext> arguments = ctx.callParameters().callParameter();
+    private Type callInner(Type callee, AstExpr.Call ctx, Type expected, boolean recordTarget) {
+        List<AstExpr.CallArg> arguments = ctx.args();
         if (callee == Type.NOTHING) {
             // A callee that never yields a value: the call is never made.
             return Type.NOTHING;
@@ -153,12 +160,12 @@ final class CallSolver {
         }
         if (callee instanceof Type.Union union) {
             if (Type.containsNull(union)) {
-                checker.warn(ctx.nonOrExpr().getText() + " is not callable", ctx);
+                checker.warn(AstText.compact(ctx.callee()) + " is not callable", ctx);
                 return Type.ERROR;
             }
             for (Type member : union.members()) {
                 if (!TypeAlgebra.isCallable(member)) {
-                    checker.warn(ctx.nonOrExpr().getText() + " is not callable", ctx);
+                    checker.warn(AstText.compact(ctx.callee()) + " is not callable", ctx);
                     return Type.ERROR;
                 }
             }
@@ -194,22 +201,20 @@ final class CallSolver {
         }
         if (callee instanceof Type.Function function) {
             function = checker.pathDims.instantiateDependentFunction(function, arguments, ctx);
-            List<? extends ParserRuleContext> decls = checker.parameterDecls(function);
+            List<? extends AstNode> decls = checker.parameterDecls(function);
             // Under BIP053 §4.3.2, every const-borrowed parameter enables read-only covariance
             // (TypeVariance + Capability.view) regardless of return type.
-            boolean frozenBorrowSafe = true;
             Set<Integer> relaxed =
                     withCapturedCallbacks(
                             function.forwardedEffectParams(),
                             function.parameters(),
                             function.result());
             if (function.typeParameters().isEmpty()) {
-                bind(function.parameters(), decls, arguments, ctx, frozenBorrowSafe, relaxed);
+                bind(function.parameters(), decls, arguments, ctx, true, relaxed);
                 return instantiateCapturedCallings(
                         function.result(), function.parameters(), arguments);
             }
-            List<org.babblelang.analysis.model.TensorShape.DimConstraint> prevCons =
-                    callDimConstraints;
+            List<DimConstraint> prevCons = callDimConstraints;
             callDimConstraints = function.dimConstraints();
             Type result;
             try {
@@ -223,7 +228,7 @@ final class CallSolver {
                                 relaxed,
                                 arguments,
                                 ctx,
-                                ctx.nonOrExpr().getText(),
+                                AstText.compact(ctx.callee()),
                                 expected);
             } finally {
                 callDimConstraints = prevCons;
@@ -257,13 +262,14 @@ final class CallSolver {
                 List<Type> explicitTypeArgs = value.typeArguments();
                 if (java.isInterface()
                         && arguments.size() == 1
-                        && ScopeAnalysis.callParamName(arguments.get(0)) == null
+                        && arguments.getFirst().label() == null
                         && JavaTypes.isFunctionalInterface(java)) {
                     Type.JavaInstance samTarget =
                             new Type.JavaInstance(
                                     java, explicitTypeArgs, value.typeArgCapabilities());
-                    Type actualArg = checker.check(arguments.get(0).expression(), samTarget);
-                    checker.subsumes(arguments.get(0).expression(), actualArg, samTarget);
+                    AstExpr argExpr = arguments.getFirst().value();
+                    Type actualArg = checker.check(argExpr, samTarget);
+                    checker.subsumes(argExpr, actualArg, samTarget);
                     return samTarget;
                 }
                 TypeVariable<?>[] classParams = java.getTypeParameters();
@@ -286,7 +292,7 @@ final class CallSolver {
                         matching.isEmpty()
                                 ? null
                                 : matching.size() == 1
-                                        ? matching.get(0)
+                                        ? matching.getFirst()
                                         : JavaApplicability.mostSpecific(matching, match.varArgs());
                 if (winner != null) {
                     if (recordTarget) {
@@ -299,10 +305,10 @@ final class CallSolver {
             }
             if (java.isInterface()
                     && arguments.size() == 1
-                    && ScopeAnalysis.callParamName(arguments.get(0)) == null
+                    && arguments.getFirst().label() == null
                     && JavaTypes.isFunctionalInterface(java)) {
                 return javaCalls.javaGenericSamCall(
-                        java, arguments.get(0).expression(), ctx, expected);
+                        java, arguments.getFirst().value(), ctx, expected);
             }
             return javaCalls.javaConstructorCall(java, arguments, ctx, expected, recordTarget);
         }
@@ -310,16 +316,16 @@ final class CallSolver {
             if ("toArray".equals(method.name())
                     && arguments.isEmpty()
                     && method.methodTypeArguments().isEmpty()
-                    && java.util.List.class.isAssignableFrom(method.owner())
+                    && List.class.isAssignableFrom(method.owner())
                     && method.typeArguments().size() == 1
-                    && !CollectionCallChecker.dependsOnTypeVar(method.typeArguments().get(0))) {
+                    && !CollectionCallChecker.dependsOnTypeVar(method.typeArguments().getFirst())) {
                 if (recordTarget) {
                     recordMethod(LIST_TO_ARRAY_METHOD, false, ctx);
                 }
-                Type elem = method.typeArguments().get(0);
-                org.babblelang.analysis.model.Capability elemCap =
+                Type elem = method.typeArguments().getFirst();
+                Capability elemCap =
                         method.typeArgCapabilities().size() == 1
-                                ? method.typeArgCapabilities().get(0)
+                                ? method.typeArgCapabilities().getFirst()
                                 : null;
                 return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
             }
@@ -333,7 +339,7 @@ final class CallSolver {
                 List<Method> candidates =
                         javaCalls.matchingGenericJavaMethods(all, receiverEnv, explicitTypeArgs);
                 if (candidates.isEmpty()) {
-                    checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx);
+                    checker.warn(AstText.compact(ctx.callee()) + " is not generic", ctx);
                     synthAll(arguments);
                     return Type.ERROR;
                 }
@@ -360,7 +366,7 @@ final class CallSolver {
                 }
                 Method best =
                         applicable.size() == 1
-                                ? applicable.get(0)
+                                ? applicable.getFirst()
                                 : JavaApplicability.mostSpecific(applicable, match.varArgs());
                 if (best == null) {
                     return Type.ERROR;
@@ -379,7 +385,7 @@ final class CallSolver {
                         checker, best, arguments, argumentTypes, ctx);
                 return JavaTypeBridge.javaMethodResult(best, bestEnv, checker.algebra);
             }
-            Map<TypeVariable<?>, org.babblelang.analysis.model.Capability> receiverCapEnv =
+            Map<TypeVariable<?>, Capability> receiverCapEnv =
                     method.typeArgCapabilities().isEmpty()
                             ? Map.of()
                             : JavaCapabilityEnv.build(method.owner(), method.typeArgCapabilities());
@@ -393,31 +399,16 @@ final class CallSolver {
                     expected,
                     recordTarget);
         }
-        checker.warn(ctx.nonOrExpr().getText() + " is not callable", ctx);
+        checker.warn(AstText.compact(ctx.callee()) + " is not callable", ctx);
         return Type.ERROR;
     }
 
-    Type callClassConstructor(
-            TypeDescriptor node,
-            List<Type> explicitTypeArgs,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
-            Type expected,
-            boolean delegating) {
-        return constructors.callClassConstructor(
-                node, explicitTypeArgs, arguments, ctx, expected, delegating);
-    }
-
     Type callDelegatingConstructor(
-            TypeDescriptor node,
-            List<Type.TypeVar> classVars,
-            BabbleParser.CallContext ctx,
-            Type expected) {
+            TypeDescriptor node, List<Type.TypeVar> classVars, AstExpr.Call ctx, Type expected) {
         return constructors.callDelegatingConstructor(node, classVars, ctx, expected);
     }
 
-    void checkConstructorVisibility(
-            TypeDescriptor node, int ctorIndex, BabbleParser.CallContext ctx) {
+    void checkConstructorVisibility(TypeDescriptor node, int ctorIndex, AstExpr.Call ctx) {
         constructors.checkConstructorVisibility(node, ctorIndex, ctx);
     }
 
@@ -426,8 +417,8 @@ final class CallSolver {
             int ctorIndex,
             List<Type.TypeVar> classVars,
             List<Type> explicitTypeArgs,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             Type expected) {
         return constructors.bindSingleConstructor(
                 node, ctorIndex, classVars, explicitTypeArgs, arguments, ctx, expected);
@@ -438,8 +429,7 @@ final class CallSolver {
      * Java SAM {@code expected}, or preserves {@code fn} polymorphically otherwise ({@code
      * BIP021-D20}).
      */
-    Type instantiateFunctionValue(
-            Type.Function fn, BabbleParser.SelectorContext ctx, Type expected) {
+    Type instantiateFunctionValue(Type.Function fn, AstExpr ctx, String name, Type expected) {
         if (expected == null
                 || expected == Type.ERROR
                 || expected == Type.ANY
@@ -470,7 +460,7 @@ final class CallSolver {
                         fn.effects(),
                         fn.forwardedEffectParams(),
                         fn.capturedCallings());
-        BabbleParser.FunctionLiteralContext lit = checker.walk.functionLiterals.get(fn);
+        AstExpr.Fn lit = checker.walk.functionLiterals.get(fn);
         if (lit != null) {
             checker.walk.functionLiterals.put(unparameterized, lit);
         }
@@ -482,10 +472,7 @@ final class CallSolver {
         Map<Type.TypeVar, Type> inferred =
                 solveAll(fn.typeParameters(), store, Map.of(), List.of(), List.of());
         if (inferred == null) {
-            checker.warn(
-                    "Missing type: cannot infer type arguments for "
-                            + ScopeAnalysis.selectorName(ctx),
-                    ctx);
+            checker.warn("Missing type: cannot infer type arguments for " + name, ctx);
             return Type.ERROR;
         }
         if (!checkBabbleBounds(fn.typeParameters(), inferred, ctx, null)) {
@@ -500,8 +487,8 @@ final class CallSolver {
     boolean checkBabbleBoundsPublic(
             List<Type.TypeVar> vars,
             Map<Type.TypeVar, Type> env,
-            ParserRuleContext ctx,
-            BabbleParser.TypeArgumentsContext typeArgsCtx) {
+            AstNode ctx,
+            AstType.TypeArgs typeArgsCtx) {
         return checkBabbleBounds(vars, env, ctx, typeArgsCtx);
     }
 
@@ -509,8 +496,8 @@ final class CallSolver {
     private boolean checkBabbleBounds(
             List<Type.TypeVar> vars,
             Map<Type.TypeVar, Type> env,
-            ParserRuleContext ctx,
-            BabbleParser.TypeArgumentsContext typeArgsCtx) {
+            AstNode ctx,
+            AstType.TypeArgs typeArgsCtx) {
         for (int i = 0; i < vars.size(); i++) {
             Type.TypeVar tv = vars.get(i);
             Type arg = env.get(tv);
@@ -519,7 +506,7 @@ final class CallSolver {
                     && !TypeChecker.isUnresolved(arg)
                     && !(arg instanceof Type.Tuple)
                     && !(arg instanceof Type.TypeVar av && av.isVariadic())) {
-                ParserRuleContext errNode =
+                AstNode errNode =
                         typeArgsCtx != null
                                 ? TypeAnnotations.typeArgumentNode(typeArgsCtx, i)
                                 : ctx;
@@ -542,7 +529,7 @@ final class CallSolver {
                                                 checker.algebra, tv, arg, subBound)
                                         : checker.algebra.assignable(arg, subBound));
                 if (!ok) {
-                    ParserRuleContext errNode =
+                    AstNode errNode =
                             typeArgsCtx != null
                                     ? TypeAnnotations.typeArgumentNode(typeArgsCtx, i)
                                     : ctx;
@@ -608,9 +595,7 @@ final class CallSolver {
      * {@code io h} is an {@code io} function. A callback the call doesn't give stays captured.
      */
     Type instantiateCapturedCallings(
-            Type result,
-            List<Type.Parameter> parameters,
-            List<BabbleParser.CallParameterContext> arguments) {
+            Type result, List<Type.Parameter> parameters, List<AstExpr.CallArg> arguments) {
         if (result == Type.ERROR || Type.Function.capturedCallingsOf(result).isEmpty()) {
             return result;
         }
@@ -618,7 +603,7 @@ final class CallSolver {
         Type.Parameter[] argParams = mapArgumentsToParameters(parameters, arguments);
         for (int i = 0; i < arguments.size(); i++) {
             if (argParams[i] != null) {
-                given.put(argParams[i].name(), checker.synth(arguments.get(i).expression()));
+                given.put(argParams[i].name(), checker.synth(arguments.get(i).value()));
             }
         }
         return instantiateCapturedCallings(result, given);
@@ -637,7 +622,7 @@ final class CallSolver {
         }
         Type result = instantiateCapturedCallings(fn.result(), given);
         EffectSet effects = fn.effects();
-        Set<String> remaining = new java.util.TreeSet<>();
+        Set<String> remaining = new TreeSet<>();
         for (String name : fn.capturedCallings()) {
             Type callback = given.get(name);
             if (callback == null) {
@@ -668,9 +653,9 @@ final class CallSolver {
 
     void bind(
             List<Type.Parameter> parameters,
-            List<? extends ParserRuleContext> declarations,
-            List<BabbleParser.CallParameterContext> arguments,
-            ParserRuleContext ctx,
+            List<? extends AstNode> declarations,
+            List<AstExpr.CallArg> arguments,
+            AstNode ctx,
             boolean frozenBorrowSafe,
             Set<Integer> forwardedEffectParams) {
         if (TupleTypeChecker.tryBindWithTupleSpreadOrPack(
@@ -727,9 +712,9 @@ final class CallSolver {
                 }
                 for (int argIdx : res.restArgs()) {
                     checked[argIdx] = true;
-                    BabbleParser.CallParameterContext argCtx = arguments.get(argIdx);
-                    BabbleParser.ExpressionContext argument = argCtx.expression();
-                    if (ScopeAnalysis.isSpread(argCtx)) {
+                    AstExpr.CallArg argCtx = arguments.get(argIdx);
+                    AstExpr argument = argCtx.value();
+                    if (argCtx.spread()) {
                         Type actual = checker.check(argument, null);
                         if (!TypeChecker.isUnresolved(actual)) {
                             Type elem = extractSequenceElement(actual);
@@ -795,9 +780,9 @@ final class CallSolver {
                 continue;
             }
             checked[found] = true;
-            BabbleParser.CallParameterContext argCtx = arguments.get(found);
-            BabbleParser.ExpressionContext argument = argCtx.expression();
-            ParserRuleContext decl =
+            AstExpr.CallArg argCtx = arguments.get(found);
+            AstExpr argument = argCtx.value();
+            AstNode decl =
                     declarations != null && index < declarations.size()
                             ? declarations.get(index)
                             : null;
@@ -806,7 +791,7 @@ final class CallSolver {
                     && expectedParam instanceof Type.Function cbType) {
                 expectedParam = cbType.withEffects(cbType.effects().relaxedForForwardedCallback());
             }
-            if (ScopeAnalysis.isSpread(argCtx)) {
+            if (argCtx.spread()) {
                 Type actual = checker.check(argument, null);
                 boolean borrowReadOnly = frozenBorrowSafe && !parameter.mut();
                 LoweringTargets.SpreadAdapt adapt =
@@ -839,7 +824,7 @@ final class CallSolver {
         }
         for (int i = 0; i < arguments.size(); i++) {
             if (!checked[i]) {
-                checker.synth(arguments.get(i).expression());
+                checker.synth(arguments.get(i).value());
             }
         }
     }
@@ -883,7 +868,7 @@ final class CallSolver {
         if (base instanceof Type.JavaInstance ji
                 && ji.typeArguments().size() == 1
                 && (ji.type() == Iterable.class || ji.type() == List.class)) {
-            return ji.typeArguments().get(0);
+            return ji.typeArguments().getFirst();
         }
         return null;
     }
@@ -943,10 +928,8 @@ final class CallSolver {
                 targetElem != null ? samTargetForElement(targetElem) : null;
         boolean needsSamAdapt = elemSam != null && TypeAlgebra.mayContainBabbleCallable(sourceElem);
         if (!needsSamAdapt) {
-            org.babblelang.analysis.model.Capability srcElemCap =
-                    sequenceElementCapability(sourceType);
-            org.babblelang.analysis.model.Capability dstElemCap =
-                    sequenceElementCapability(targetParamType);
+            Capability srcElemCap = sequenceElementCapability(sourceType);
+            Capability dstElemCap = sequenceElementCapability(targetParamType);
             if (dstElemCap != null
                     && dstElemCap.isMut()
                     && srcElemCap != null
@@ -1014,8 +997,7 @@ final class CallSolver {
                 Class<?> arrCls = JavaTypeBridge.checkedArrayClass(arr);
                 Class<?> comp = arrCls != null ? arrCls.getComponentType() : Object.class;
                 String compNominalDesc =
-                        org.babblelang.analysis.model.NominalRefTypes
-                                .encodeArrayComponentDescriptor(arr.element());
+                        NominalRefTypes.encodeArrayComponentDescriptor(arr.element());
                 return LoweringTargets.SpreadAdapt.toArray(
                         comp, needsSamAdapt ? elemSam : null, compNominalDesc);
             }
@@ -1029,7 +1011,7 @@ final class CallSolver {
      * failure.
      */
     private LoweringTargets.SpreadAdapt checkSpreadIntoParam(
-            BabbleParser.ExpressionContext argument,
+            AstExpr argument,
             Type actual,
             String paramName,
             Type expectedParam,
@@ -1055,8 +1037,7 @@ final class CallSolver {
         }
         Type targetElem = sequenceTargetElement(expectedParam);
         if (targetElem != null) {
-            org.babblelang.analysis.model.Capability dstElemCap =
-                    sequenceElementCapability(expectedParam);
+            Capability dstElemCap = sequenceElementCapability(expectedParam);
             String expectedStr =
                     (dstElemCap != null
                                     && dstElemCap.isMut()
@@ -1072,36 +1053,33 @@ final class CallSolver {
         return null;
     }
 
-    private org.babblelang.analysis.model.Capability sequenceElementCapability(Type seqType) {
+    private Capability sequenceElementCapability(Type seqType) {
         if (seqType == null || TypeChecker.isUnresolved(seqType)) {
             return null;
         }
-        org.babblelang.analysis.model.Capability joined = null;
+        Capability joined = null;
         for (Type m : Type.membersOf(Type.withoutNull(seqType))) {
-            org.babblelang.analysis.model.Capability c = null;
+            Capability c = null;
             if (m instanceof Type.Array arr) {
                 c = arr.elementCapability();
             } else if (m instanceof Type.JavaInstance ji && !ji.typeArgCapabilities().isEmpty()) {
-                c = ji.typeArgCapabilities().get(0);
+                c = ji.typeArgCapabilities().getFirst();
             } else if (m instanceof Type.CoreCollection cc && !cc.typeArgCapabilities().isEmpty()) {
-                c = cc.typeArgCapabilities().get(0);
+                c = cc.typeArgCapabilities().getFirst();
             }
             if (c != null) {
-                joined =
-                        joined == null
-                                ? c
-                                : org.babblelang.analysis.model.Capability.join(joined, c);
+                joined = joined == null ? c : Capability.join(joined, c);
             }
         }
         return joined;
     }
 
     void bindArgument(
-            ParserRuleContext decl,
+            AstNode decl,
             Type actual,
             Type expectedParam,
             boolean borrowReadOnly,
-            ParserRuleContext argument) {
+            AstNode argument) {
         if (decl != null && checker.walk.p7Params.contains(decl)) {
             Type inferredParam = checker.slots.inferredType(SlotInference.PARAMS, decl);
             boolean substitutedClassTypeVar =
@@ -1135,9 +1113,9 @@ final class CallSolver {
     Type operatorCall(
             Type receiver,
             String method,
-            ParserRuleContext argument,
+            AstNode argument,
             Type argumentType,
-            ParserRuleContext at,
+            AstNode at,
             String receiverText) {
         Type callee = checker.members.member(receiver, method, false, at, receiverText);
         if (callee instanceof Type.Overloaded set) {
@@ -1163,13 +1141,13 @@ final class CallSolver {
             return function.result();
         }
         Type resultType = function.result();
-        Type expectedParam = argument != null ? parameters.get(0).type() : null;
+        Type expectedParam = argument != null ? parameters.getFirst().type() : null;
         if (!function.typeParameters().isEmpty()) {
-            Map<Type.TypeVar, Type> env = new java.util.LinkedHashMap<>();
+            Map<Type.TypeVar, Type> env = new LinkedHashMap<>();
             if (argument != null) {
                 ConstraintStore store =
                         checker.algebra.store(Set.copyOf(function.typeParameters()), true);
-                boolean borrowReadOnly = !parameters.get(0).mut();
+                boolean borrowReadOnly = !parameters.getFirst().mut();
                 checker.algebra.relate(
                         argumentType,
                         expectedParam,
@@ -1216,15 +1194,9 @@ final class CallSolver {
             }
         }
         if (argument != null) {
-            List<? extends ParserRuleContext> decls = checker.parameterDecls(function);
-            ParserRuleContext decl = decls != null && !decls.isEmpty() ? decls.get(0) : null;
-            boolean frozenBorrowSafe = true;
-            bindArgument(
-                    decl,
-                    argumentType,
-                    expectedParam,
-                    frozenBorrowSafe && !parameters.get(0).mut(),
-                    argument);
+            List<? extends AstNode> decls = checker.parameterDecls(function);
+            AstNode decl = decls != null && !decls.isEmpty() ? decls.getFirst() : null;
+            bindArgument(decl, argumentType, expectedParam, !parameters.getFirst().mut(), argument);
         }
         return resultType;
     }
@@ -1232,12 +1204,12 @@ final class CallSolver {
     Type genericBabbleCall(
             List<Type.TypeVar> solvingList,
             List<Type.Parameter> parameters,
-            List<? extends ParserRuleContext> declarations,
+            List<? extends AstNode> declarations,
             Type resultPattern,
             boolean uniqueResult,
             Set<Integer> forwardedEffectParams,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             String description,
             Type expected) {
         return genericBabbleCall(
@@ -1257,13 +1229,13 @@ final class CallSolver {
     Type genericBabbleCall(
             List<Type.TypeVar> solvingList,
             List<Type.Parameter> parameters,
-            List<? extends ParserRuleContext> declarations,
+            List<? extends AstNode> declarations,
             Type resultPattern,
             boolean uniqueResult,
             Set<Integer> forwardedEffectParams,
             TypeDescriptor ctorNode,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             String description,
             Type expected) {
         Type packHandled =
@@ -1289,7 +1261,7 @@ final class CallSolver {
         Map<Type.TypeVar, Type> retHints = collectReturnHints(resultPattern, expected, solving);
 
         List<Type> paramPatterns = new ArrayList<>(arguments.size());
-        List<BabbleParser.ExpressionContext> argExprs = new ArrayList<>(arguments.size());
+        List<AstExpr> argExprs = new ArrayList<>(arguments.size());
         for (int i = 0; i < arguments.size(); i++) {
             Type pattern = argParams[i] != null ? argParams[i].type() : null;
             if (pattern instanceof Type.Function cbPattern && !forwardedEffectParams.isEmpty()) {
@@ -1301,7 +1273,7 @@ final class CallSolver {
                 }
             }
             paramPatterns.add(pattern);
-            argExprs.add(arguments.get(i).expression());
+            argExprs.add(arguments.get(i).value());
         }
         Type[] argTypes = new Type[arguments.size()];
         boolean[] argFailedRelate = new boolean[arguments.size()];
@@ -1314,13 +1286,13 @@ final class CallSolver {
                 }
                 Map<Type.TypeVar, Type> env = placeholderEnvWithHints(solving, store, retHints);
                 Type paramPattern = paramPatterns.get(i);
-                boolean spread = ScopeAnalysis.isSpread(arguments.get(i));
+                boolean spread = arguments.get(i).spread();
                 Type expectedArg =
                         !spread && paramPattern != null
                                 ? checker.algebra.substitute(paramPattern, env)
                                 : null;
                 if (!needsDeferredLambdaTyping(argExprs.get(i), expectedArg)) {
-                    Type actual = checker.check(argExprs.get(i), expectedArg);
+                    Type actual = checker.synthWithHint(argExprs.get(i), expectedArg);
                     argTypes[i] = actual;
                     if (paramPattern != null) {
                         boolean borrowReadOnly =
@@ -1347,12 +1319,12 @@ final class CallSolver {
         for (int i = 0; i < arguments.size(); i++) {
             if (argTypes[i] == null) {
                 Type paramPattern = paramPatterns.get(i);
-                boolean spread = ScopeAnalysis.isSpread(arguments.get(i));
+                boolean spread = arguments.get(i).spread();
                 Type expectedArg =
                         !spread && paramPattern != null
                                 ? checker.algebra.substitute(paramPattern, finalHintEnv)
                                 : null;
-                Type actual = checker.check(argExprs.get(i), expectedArg);
+                Type actual = checker.synthWithHint(argExprs.get(i), expectedArg);
                 argTypes[i] = actual;
                 if (paramPattern != null) {
                     boolean borrowReadOnly = argParams[i] != null && !argParams[i].mut();
@@ -1434,17 +1406,10 @@ final class CallSolver {
             return Type.ERROR;
         }
         Type substitutedResult = checker.algebra.substitute(resultPattern, inferred);
-        boolean frozenBorrowSafe = true;
         List<Type.Parameter> substitutedParams =
                 TuplePackAlgebra.substituteFunctionParams(
                         checker.algebra, new Type.Function(parameters, resultPattern), inferred);
-        bind(
-                substitutedParams,
-                declarations,
-                arguments,
-                ctx,
-                frozenBorrowSafe,
-                forwardedEffectParams);
+        bind(substitutedParams, declarations, arguments, ctx, true, forwardedEffectParams);
         return substitutedResult;
     }
 
@@ -1601,7 +1566,7 @@ final class CallSolver {
             ConstraintStore store,
             Map<Type.TypeVar, Type> retHints,
             List<Type> paramPatterns,
-            List<BabbleParser.ExpressionContext> argExprs) {
+            List<AstExpr> argExprs) {
         if (!TensorCallSolver.resolveDeferredDimEqs(store, checker.activeDimConstraints())) {
             return null;
         }
@@ -1615,7 +1580,7 @@ final class CallSolver {
             ConstraintStore store,
             Map<Type.TypeVar, Type> retHints,
             List<Type> paramPatterns,
-            List<BabbleParser.ExpressionContext> argExprs) {
+            List<AstExpr> argExprs) {
         Map<Type.TypeVar, Type> inferred = new HashMap<>();
         for (Type.TypeVar tv : solvingList) {
             Type resolved = store.solution(tv);
@@ -1642,9 +1607,7 @@ final class CallSolver {
     }
 
     private boolean canWidenTypeVarToDouble(
-            Type.TypeVar tv,
-            List<Type> paramPatterns,
-            List<BabbleParser.ExpressionContext> argExprs) {
+            Type.TypeVar tv, List<Type> paramPatterns, List<AstExpr> argExprs) {
         for (int i = 0; i < paramPatterns.size(); i++) {
             Type pat = paramPatterns.get(i);
             if (pat == null) {
@@ -1657,9 +1620,8 @@ final class CallSolver {
                     && Type.withoutNull(fn.result()).equals(tv)
                     && fn.parameters().stream().noneMatch(p -> Type.anyMatch(p.type(), tv::equals))
                     && i < argExprs.size()) {
-                BabbleParser.FunctionLiteralContext lit =
-                        CallableTyper.unwrapFunctionLiteral(argExprs.get(i));
-                if (lit != null && lit.type() == null) {
+                AstExpr.Fn lit = CallableTyper.unwrapFunctionLiteral(argExprs.get(i));
+                if (lit != null && lit.returnType() == null) {
                     continue;
                 }
             }
@@ -1675,10 +1637,10 @@ final class CallSolver {
         return base == Type.INT || base == Type.DOUBLE;
     }
 
-    private static String[] argumentNames(List<BabbleParser.CallParameterContext> arguments) {
+    private static String[] argumentNames(List<AstExpr.CallArg> arguments) {
         String[] names = new String[arguments.size()];
         for (int i = 0; i < names.length; i++) {
-            names[i] = ScopeAnalysis.callParamName(arguments.get(i));
+            names[i] = arguments.get(i).label();
         }
         return names;
     }
@@ -1698,7 +1660,7 @@ final class CallSolver {
 
     static LoweringTargets.ArgumentBinding computeArgumentBinding(
             List<Type.Parameter> parameters,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             PrimitiveKind restElementKind,
             LoweringTargets.SpreadAdapt[] argAdapts) {
         ArgumentBinder.BindResult res = bindArguments(parameters, argumentNames(arguments));
@@ -1711,14 +1673,14 @@ final class CallSolver {
         }
         boolean[] spreads = new boolean[arguments.size()];
         for (int i = 0; i < spreads.length; i++) {
-            spreads[i] = ScopeAnalysis.isSpread(arguments.get(i));
+            spreads[i] = arguments.get(i).spread();
         }
         return res.toArgumentBinding(arguments.size(), spreads, rk, argAdapts);
     }
 
     /** The parameter each argument binds to, or null. */
     static Type.Parameter[] mapArgumentsToParameters(
-            List<Type.Parameter> parameters, List<BabbleParser.CallParameterContext> arguments) {
+            List<Type.Parameter> parameters, List<AstExpr.CallArg> arguments) {
         Type.Parameter[] mapping = new Type.Parameter[arguments.size()];
         ArgumentBinder.BindResult res = bindArguments(parameters, argumentNames(arguments));
         int[] matched = res.paramToArg();
@@ -1751,12 +1713,12 @@ final class CallSolver {
         return env;
     }
 
-    boolean needsDeferredLambdaTyping(BabbleParser.ExpressionContext argExpr, Type expectedArg) {
-        BabbleParser.FunctionLiteralContext literal = CallableTyper.unwrapFunctionLiteral(argExpr);
+    boolean needsDeferredLambdaTyping(AstExpr argExpr, Type expectedArg) {
+        AstExpr.Fn literal = CallableTyper.unwrapFunctionLiteral(argExpr);
         if (literal != null) {
             boolean hasUnannotated = false;
-            for (BabbleParser.FnParamContext p : literal.fnParameters().fnParam()) {
-                if (p.type() == null && p.defaultValue == null) {
+            for (AstExpr.Param p : literal.params()) {
+                if (p.type() == null && p.defaultValue() == null) {
                     hasUnannotated = true;
                     break;
                 }
@@ -1769,13 +1731,9 @@ final class CallSolver {
             }
             return paramInputHasSyntheticTypeVar(Type.withoutNull(expectedArg));
         }
-        ParserRuleContext unwrapped = ScopeAnalysis.unwrap(argExpr);
-        while (unwrapped instanceof BabbleParser.BlockExpressionContext block
-                && block.block().expression().size() == 1) {
-            unwrapped = ScopeAnalysis.unwrap(block.block().expression(0));
-        }
-        if (unwrapped instanceof BabbleParser.SelectorContext selector
-                && checker.callableTyper.isGenericFunctionSelector(selector)
+        AstExpr unwrapped = CallableTyper.unwrapSingleExprBlocks(argExpr);
+        if ((unwrapped instanceof AstExpr.Ident || unwrapped instanceof AstExpr.Select)
+                && checker.callableTyper.isGenericFunctionSelector(unwrapped)
                 && (expectedArg == null
                         || paramInputHasSyntheticTypeVar(Type.withoutNull(expectedArg)))) {
             return true;
@@ -1803,43 +1761,44 @@ final class CallSolver {
         return expectedBase != null && Type.hasSyntheticTypeVar(expectedBase);
     }
 
-    private void synthAll(List<BabbleParser.CallParameterContext> args) {
-        for (BabbleParser.CallParameterContext arg : args) {
-            checker.synth(arg.expression());
+    private void synthAll(List<AstExpr.CallArg> args) {
+        for (AstExpr.CallArg arg : args) {
+            checker.synth(arg.value());
         }
     }
 
     /** First-class generic type application {@code expr of typeArguments} (BIP012-D4). */
-    Type applyTypes(BabbleParser.TypeApplyContext ctx, Type target) {
+    Type applyTypes(AstExpr.TypeApply ctx, Type target) {
         if (target instanceof Type.CoreCollection cc && "tensor".equals(cc.kind())) {
             if (!cc.typeArguments().isEmpty()) {
-                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
+                checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
                 return Type.ERROR;
             }
             return TensorTypeAnnotations.applyTypesForTensor(checker, ctx);
         }
         if (target instanceof Type.CoreFlagSet cf) {
             if (cf.enumType() != null) {
-                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
+                checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
                 return Type.ERROR;
             }
             return FlagSetTypeAnnotations.applyFlagSetTypeArgs(checker, ctx);
         }
         List<Type> explicitTypeArgs =
-                checker.annotator.resolveTypeArguments(ctx.typeArguments(), checker.scopeOf(ctx));
+                checker.annotator.resolveTypeArguments(ctx.typeArgs(), checker.scopeOf(ctx));
         boolean badTypeArg = explicitTypeArgs.contains(Type.ERROR);
         if (badTypeArg || target == Type.ERROR || target == Type.NOTHING) {
             return Type.ERROR;
         }
         if (target instanceof Type.Overloaded) {
             checker.warn(
-                    "Cannot apply type arguments to an overload set: " + ctx.nonOrExpr().getText(),
-                    ctx.typeArguments());
+                    "Cannot apply type arguments to an overload set: "
+                            + AstText.compact(ctx.target()),
+                    ctx.typeArgs());
             return Type.ERROR;
         }
         if (target instanceof Type.CoreCollection cc) {
             if (!cc.typeArguments().isEmpty()) {
-                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
+                checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
                 return Type.ERROR;
             }
             if ("tuple".equals(cc.kind())) {
@@ -1857,132 +1816,28 @@ final class CallSolver {
                                 + expectedArity
                                 + ", got "
                                 + explicitTypeArgs.size(),
-                        ctx.typeArguments());
+                        ctx.typeArgs());
                 return Type.ERROR;
             }
             return new Type.CoreCollection(
                     cc.kind(),
                     explicitTypeArgs,
                     checker.annotator.resolveTypeArgumentCapabilities(
-                            ctx.typeArguments(), checker.scopeOf(ctx)));
+                            ctx.typeArgs(), checker.scopeOf(ctx)));
         }
         if (target instanceof Type.Function fn) {
             return TensorCallSolver.applyFunctionTypes(this, checker, ctx, fn, explicitTypeArgs);
         }
         if (target instanceof Type.ClassValue cv && !cv.descriptor().isInterface()) {
-            if (!cv.typeArguments().isEmpty()) {
-                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
-                return Type.ERROR;
-            }
-            TypeDescriptor node = cv.descriptor();
-            List<Type.TypeVar> classVars = checker.annotator.typeVarsOf(node);
-            if (classVars.size() != explicitTypeArgs.size()) {
-                checker.warn(
-                        "Wrong number of type arguments: expected "
-                                + classVars.size()
-                                + ", got "
-                                + explicitTypeArgs.size(),
-                        ctx.typeArguments());
-                return Type.ERROR;
-            }
-            Map<Type.TypeVar, Type> classEnv = new HashMap<>();
-            for (int i = 0; i < explicitTypeArgs.size(); i++) {
-                classEnv.put(classVars.get(i), explicitTypeArgs.get(i));
-            }
-            if (!checkBabbleBounds(classVars, classEnv, ctx, ctx.typeArguments())) {
-                return Type.ERROR;
-            }
-            JavaTypeBridge.BadJavaArrayTypeArg badClsArr =
-                    checker.annotator.checkBabbleNodeArrayTypeArgs(node, explicitTypeArgs);
-            if (badClsArr != null) {
-                checker.warn(
-                        badClsArr.message(),
-                        TypeAnnotations.typeArgumentNode(ctx.typeArguments(), badClsArr.index()));
-                return Type.ERROR;
-            }
-            return new Type.ClassValue(
-                    node,
-                    explicitTypeArgs,
-                    checker.annotator.resolveTypeArgumentCapabilities(
-                            ctx.typeArguments(), checker.scopeOf(ctx)));
+            return constructors.applyClassValueTypes(ctx, cv, explicitTypeArgs);
         }
         if (target instanceof Type.JavaClassValue jcv) {
-            if (!jcv.typeArguments().isEmpty()) {
-                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
-                return Type.ERROR;
-            }
-            Class<?> java = jcv.type();
-            TypeVariable<?>[] classParams = java.getTypeParameters();
-            if (classParams.length != explicitTypeArgs.size()) {
-                checker.warn(
-                        "Wrong number of type arguments: expected "
-                                + classParams.length
-                                + ", got "
-                                + explicitTypeArgs.size(),
-                        ctx.typeArguments());
-                return Type.ERROR;
-            }
-            Map<TypeVariable<?>, Type> env = new HashMap<>();
-            for (int i = 0; i < classParams.length; i++) {
-                env.put(classParams[i], explicitTypeArgs.get(i));
-            }
-            for (int i = 0; i < classParams.length; i++) {
-                if (!JavaTypeBridge.satisfiesJavaBounds(
-                        explicitTypeArgs.get(i), classParams[i], env, checker.algebra)) {
-                    checker.warn(
-                            "Type error: type argument "
-                                    + explicitTypeArgs.get(i)
-                                    + " does not satisfy bound "
-                                    + classParams[i].getName()
-                                    + " of "
-                                    + java.getCanonicalName(),
-                            TypeAnnotations.typeArgumentNode(ctx.typeArguments(), i));
-                    return Type.ERROR;
-                }
-            }
-            JavaTypeBridge.BadJavaArrayTypeArg badJavaClsArr =
-                    JavaTypeBridge.checkJavaClassArrayTypeArgs(
-                            java, explicitTypeArgs, checker.algebra);
-            if (badJavaClsArr != null) {
-                checker.warn(
-                        badJavaClsArr.message(),
-                        TypeAnnotations.typeArgumentNode(
-                                ctx.typeArguments(), badJavaClsArr.index()));
-                return Type.ERROR;
-            }
-            List<org.babblelang.analysis.model.Capability> explicitCaps =
-                    checker.annotator.resolveTypeArgumentCapabilities(
-                            ctx.typeArguments(), checker.scopeOf(ctx));
-            return new Type.JavaClassValue(java, explicitTypeArgs, explicitCaps);
+            return javaCalls.applyJavaClassTypes(ctx, jcv, explicitTypeArgs);
         }
         if (target instanceof Type.JavaMethod method) {
-            if (!method.methodTypeArguments().isEmpty()) {
-                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
-                return Type.ERROR;
-            }
-            List<Method> all = JavaTypes.methods(method.owner(), method.name());
-            Map<TypeVariable<?>, Type> receiverEnv =
-                    method.typeArguments().isEmpty()
-                            ? Map.of()
-                            : JavaTypeBridge.javaTypeEnv(method.owner(), method.typeArguments());
-            List<Method> candidates =
-                    javaCalls.matchingGenericJavaMethods(all, receiverEnv, explicitTypeArgs);
-            if (candidates.isEmpty()) {
-                JavaTypeBridge.BadJavaArrayTypeArg badM =
-                        javaCalls.firstJavaMethodArrayError(all, receiverEnv, explicitTypeArgs);
-                if (badM != null) {
-                    checker.warn(
-                            badM.message(),
-                            TypeAnnotations.typeArgumentNode(ctx.typeArguments(), badM.index()));
-                    return Type.ERROR;
-                }
-                checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
-                return Type.ERROR;
-            }
-            return new Type.JavaMethod(
-                    method.owner(), method.typeArguments(), method.name(), explicitTypeArgs);
+            return javaCalls.applyJavaMethodTypes(ctx, method, explicitTypeArgs);
         }
-        checker.warn(ctx.nonOrExpr().getText() + " is not generic", ctx.typeArguments());
+        checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
         return Type.ERROR;
     }
 }

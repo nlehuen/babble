@@ -23,9 +23,9 @@ import java.util.jar.JarFile;
 import javax.script.CompiledScript;
 import javax.script.ScriptException;
 import javax.script.SimpleBindings;
-import org.antlr.v4.runtime.CharStreams;
 import org.babblelang.analysis.BlockScopes;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.ast.AstFile;
 import org.babblelang.backend.jvm.CompiledBabbleScript;
 import org.babblelang.backend.jvm.Debugging;
 import org.babblelang.compiler.BabbleCompiler;
@@ -38,7 +38,7 @@ import org.babblelang.ir.hir.HirPrinter;
 import org.babblelang.ir.hir.HirVerifier;
 import org.babblelang.opt.PassContext;
 import org.babblelang.opt.PassManager;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.parser.AstParser;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -59,11 +59,7 @@ public class OptimizerTestCase {
     }
 
     private static HirModule optimizeHir(String source, int optLevel) {
-        var lexer = new org.babblelang.parser.BabbleLexer(CharStreams.fromString(source, "<test>"));
-        var parser = new BabbleParser(new org.antlr.v4.runtime.CommonTokenStream(lexer));
-        BabbleParser.FileContext file = parser.file();
-        Assertions.assertEquals(
-                0, parser.getNumberOfSyntaxErrors(), "Syntax error in test snippet");
+        AstFile file = AstParser.parse(source);
         ScopeAnalysis scopes = BlockScopes.analyze(file);
         HirModule hir =
                 HirBuilder.build(

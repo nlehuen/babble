@@ -5,13 +5,14 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
 
 /**
- * Call, parameter, overload, and tail-call metadata sub-view of {@link ScopeAnalysis} (BIP027-D3).
+ * Call, parameter, overload, and tail-call metadata sub-view of {@link ScopeAnalysis} ({@code
+ * BIP027-D3}, {@code BIP015-D6}).
  */
 public final class CallMetadata {
     /** One statically resolved alternative of an overload set call (BIP021-D11, BIP021-D16). */
@@ -19,7 +20,7 @@ public final class CallMetadata {
             int altIndex,
             String signatureKey,
             boolean exactSet,
-            BabbleParser.FunctionLiteralContext directTarget,
+            AstExpr.Fn directTarget,
             LoweringTargets.FunctionSignature signature,
             LoweringTargets.ArgumentBinding binding) {}
 
@@ -42,34 +43,29 @@ public final class CallMetadata {
         }
     }
 
-    private final Map<ParserRuleContext, String[]> parameters = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, Integer> requiredParameters = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, Integer> keywordOnlyStarts = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, Integer> restIndices = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, Integer> packRestIndices = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.ArgumentBinding> argumentBindings =
+    private final Map<AstNode, String[]> parameters = new IdentityHashMap<>();
+    private final Map<AstNode, Integer> requiredParameters = new IdentityHashMap<>();
+    private final Map<AstNode, Integer> keywordOnlyStarts = new IdentityHashMap<>();
+    private final Map<AstNode, Integer> restIndices = new IdentityHashMap<>();
+    private final Map<AstNode, Integer> packRestIndices = new IdentityHashMap<>();
+    private final Map<AstNode, LoweringTargets.ArgumentBinding> argumentBindings =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.SpreadAdapt[]> callSpreadAdapts =
+    private final Map<AstNode, LoweringTargets.SpreadAdapt[]> callSpreadAdapts =
             new IdentityHashMap<>();
-    private final Map<
-                    BabbleParser.OverloadExpressionContext,
-                    List<LoweringTargets.OverloadAltMetaInfo>>
-            overloadMetas = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, LoweringTargets.OverloadSelection> overloadSelections =
+    private final Map<AstExpr.Overload, List<LoweringTargets.OverloadAltMetaInfo>> overloadMetas =
             new IdentityHashMap<>();
-    private final Map<ParserRuleContext, OverloadDispatchTarget> overloadDispatches =
+    private final Map<AstNode, LoweringTargets.OverloadSelection> overloadSelections =
             new IdentityHashMap<>();
-    private final Set<BabbleParser.CallContext> selfTailCalls =
+    private final Map<AstNode, OverloadDispatchTarget> overloadDispatches = new IdentityHashMap<>();
+    private final Set<AstExpr.Call> selfTailCalls =
             Collections.newSetFromMap(new IdentityHashMap<>());
-    private final Map<BabbleParser.CallContext, Integer> constructorIndices =
-            new IdentityHashMap<>();
-    private final Map<BabbleParser.CallContext, Boolean> delegatingThisCalls =
-            new IdentityHashMap<>();
+    private final Map<AstExpr.Call, Integer> constructorIndices = new IdentityHashMap<>();
+    private final Map<AstExpr.Call, Boolean> delegatingThisCalls = new IdentityHashMap<>();
 
     CallMetadata() {}
 
     void setParameters(
-            BabbleParser.FunctionLiteralContext function,
+            AstExpr.Fn function,
             String[] names,
             int required,
             int keywordOnlyStart,
@@ -80,32 +76,29 @@ public final class CallMetadata {
         restIndices.put(function, restIndex);
     }
 
-    public String[] parameters(BabbleParser.FunctionLiteralContext function) {
+    public String[] parameters(AstExpr.Fn function) {
         return parameters.get(function);
     }
 
     /** The number of parameters without a default value. */
-    public int requiredParameters(BabbleParser.FunctionLiteralContext function) {
+    public int requiredParameters(AstExpr.Fn function) {
         return requiredParameters.get(function);
     }
 
-    /**
-     * The index of the first keyword-only parameter (after {@code ...} or rest), or {@code
-     * parameters.length}.
-     */
-    public int keywordOnlyStart(BabbleParser.FunctionLiteralContext function) {
+    /** The index of the first keyword-only parameter, or {@code parameters.length}. */
+    public int keywordOnlyStart(AstExpr.Fn function) {
         Integer start = keywordOnlyStarts.get(function);
         return start != null ? start : parameters(function).length;
     }
 
     /** The index of the variadic rest parameter, or {@code -1} if none. */
-    public int restIndex(BabbleParser.FunctionLiteralContext function) {
+    public int restIndex(AstExpr.Fn function) {
         Integer idx = restIndices.get(function);
         return idx != null ? idx : -1;
     }
 
     /** Marks {@code index} as a heterogeneous tuple pack rest parameter ({@code BIP059-D10}). */
-    void markPackRest(BabbleParser.FunctionLiteralContext function, int index) {
+    void markPackRest(AstExpr.Fn function, int index) {
         packRestIndices.put(function, index);
         restIndices.put(function, -1);
     }
@@ -113,42 +106,38 @@ public final class CallMetadata {
     /**
      * The index of the heterogeneous pack rest parameter ({@code args: Args...}), or {@code -1}.
      */
-    public int packRestIndex(BabbleParser.FunctionLiteralContext function) {
+    public int packRestIndex(AstExpr.Fn function) {
         Integer idx = packRestIndices.get(function);
         return idx != null ? idx : -1;
     }
 
-    void setArgumentBinding(
-            BabbleParser.CallContext call, LoweringTargets.ArgumentBinding binding) {
+    void setArgumentBinding(AstExpr.Call call, LoweringTargets.ArgumentBinding binding) {
         argumentBindings.put(call, binding);
     }
 
     /** Static argument binding for a Babble call ({@code BIP021-D4}), or {@code null}. */
-    public LoweringTargets.ArgumentBinding argumentBinding(BabbleParser.CallContext call) {
+    public LoweringTargets.ArgumentBinding argumentBinding(AstExpr.Call call) {
         return argumentBindings.get(call);
     }
 
-    void setCallSpreadAdapts(BabbleParser.CallContext call, LoweringTargets.SpreadAdapt[] adapts) {
+    void setCallSpreadAdapts(AstExpr.Call call, LoweringTargets.SpreadAdapt[] adapts) {
         callSpreadAdapts.put(call, adapts);
     }
 
     /** Spread adaptations for a Java/non-Babble call ({@code BIP021-D7}), or {@code null}. */
-    public LoweringTargets.SpreadAdapt[] callSpreadAdapts(BabbleParser.CallContext call) {
+    public LoweringTargets.SpreadAdapt[] callSpreadAdapts(AstExpr.Call call) {
         return callSpreadAdapts.get(call);
     }
 
-    void setOverloadMetas(
-            BabbleParser.OverloadExpressionContext ctx,
-            List<LoweringTargets.OverloadAltMetaInfo> metas) {
+    void setOverloadMetas(AstExpr.Overload ctx, List<LoweringTargets.OverloadAltMetaInfo> metas) {
         overloadMetas.put(ctx, List.copyOf(metas));
     }
 
-    public List<LoweringTargets.OverloadAltMetaInfo> overloadMetas(
-            BabbleParser.OverloadExpressionContext ctx) {
+    public List<LoweringTargets.OverloadAltMetaInfo> overloadMetas(AstExpr.Overload ctx) {
         return overloadMetas.get(ctx);
     }
 
-    void setOverloadSelection(ParserRuleContext ctx, LoweringTargets.OverloadSelection selection) {
+    void setOverloadSelection(AstNode ctx, LoweringTargets.OverloadSelection selection) {
         if (selection == null) {
             overloadSelections.remove(ctx);
         } else {
@@ -156,42 +145,36 @@ public final class CallMetadata {
         }
     }
 
-    public LoweringTargets.OverloadSelection overloadSelection(ParserRuleContext ctx) {
+    public LoweringTargets.OverloadSelection overloadSelection(AstNode ctx) {
         return overloadSelections.get(ctx);
     }
 
-    void setOverloadDispatch(ParserRuleContext ctx, OverloadDispatchTarget target) {
+    void setOverloadDispatch(AstNode ctx, OverloadDispatchTarget target) {
         overloadDispatches.put(ctx, target);
     }
 
-    public OverloadDispatchTarget overloadDispatch(ParserRuleContext ctx) {
+    public OverloadDispatchTarget overloadDispatch(AstNode ctx) {
         return overloadDispatches.get(ctx);
     }
 
-    void setSelfTailCall(BabbleParser.CallContext call) {
+    void setSelfTailCall(AstExpr.Call call) {
         selfTailCalls.add(call);
     }
 
-    /**
-     * Whether a call is a self tail call (BIP024): both backends run it as a jump back to the start
-     * of the calling function instead of a nested call.
-     */
-    public boolean isSelfTailCall(BabbleParser.CallContext call) {
+    /** Whether a call is a self tail call (BIP024). */
+    public boolean isSelfTailCall(AstExpr.Call call) {
         return selfTailCalls.contains(call);
     }
 
-    void setConstructorIndex(BabbleParser.CallContext call, int index, boolean delegating) {
+    void setConstructorIndex(AstExpr.Call call, int index, boolean delegating) {
         constructorIndices.put(call, index);
         if (delegating) {
             delegatingThisCalls.put(call, Boolean.TRUE);
         }
     }
 
-    /**
-     * Resolved constructor overload index ({@code 0..N-1}) for a Babble constructor call, or {@code
-     * -1}.
-     */
-    public int constructorIndex(BabbleParser.CallContext call) {
+    /** Resolved constructor overload index ({@code 0..N-1}), or {@code -1}. */
+    public int constructorIndex(AstExpr.Call call) {
         Integer idx = constructorIndices.get(call);
         return idx != null ? idx : -1;
     }
@@ -199,7 +182,7 @@ public final class CallMetadata {
     /**
      * Whether {@code call} is a {@code this(...)} constructor delegation call inside {@code init}.
      */
-    public boolean isDelegatingThisCall(BabbleParser.CallContext call) {
+    public boolean isDelegatingThisCall(AstExpr.Call call) {
         return Boolean.TRUE.equals(delegatingThisCalls.get(call));
     }
 }

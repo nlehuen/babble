@@ -2,15 +2,16 @@ package org.babblelang.analysis;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
 
 /**
  * Static singletons ({@code RM003}): what an expression names when it can only ever be one class or
  * interface, or module — a top-level class or interface expression, through defs that are never
  * reassigned and module exports. {@code LoweringAnalyzer} turns {@code x is C} into {@code
- * INSTANCEOF} with them; module and session summaries keep them detached from the parse tree
- * ({@link #freeze}).
+ * INSTANCEOF} with them; module and session summaries keep them detached from the AST ({@link
+ * #freeze}).
  */
 final class StaticRefs {
     private final BlockScopes pass;
@@ -21,80 +22,74 @@ final class StaticRefs {
         this.checker = checker;
     }
 
-    Object resolve(ParserRuleContext expr, int depth) {
+    Object resolve(AstNode expr, int depth) {
         if (expr == null || depth > 16) {
             return null;
         }
-        ParserRuleContext current = ScopeAnalysis.unwrap(expr);
-        while (current instanceof BabbleParser.BlockExpressionContext blockExpr
-                && blockExpr.block().expression().size() == 1
-                && !pass.analysis.opensScope(blockExpr.block())) {
-            current = ScopeAnalysis.unwrap(blockExpr.block().expression(0));
+        AstNode current = expr;
+        while (current instanceof AstExpr.Block block
+                && block.expressions().size() == 1
+                && !pass.analysis.opensScope(block)) {
+            current = block.expressions().getFirst();
         }
-        if (current instanceof BabbleParser.ClassExpressionContext
-                || current instanceof BabbleParser.InterfaceExpressionContext
-                || current instanceof BabbleParser.EnumExpressionContext) {
-            if (!isStaticTopLevelTypeExpr(current)) {
+        if (current instanceof AstExpr.ClassDef
+                || current instanceof AstExpr.InterfaceDef
+                || current instanceof AstExpr.EnumDef) {
+            if (!isStaticTopLevelTypeExpr(pass.analysis, current)) {
                 return null;
             }
             return pass.typeNodes.get(current);
         }
-        if (current instanceof BabbleParser.CallContext call) {
+        if (current instanceof AstExpr.Call call) {
             return pass.modules.get(call);
         }
-        if (current instanceof BabbleParser.SelectorContext sel) {
-            if (sel.safe != null) {
-                return null;
-            }
-            String name = ScopeAnalysis.selectorName(sel);
-            if (sel.nonOrExpr() == null) {
-                Object resolved =
-                        TypeChecker.resolveName(sel, name, checker.occurrenceScopeOf(sel));
-                if (resolved instanceof BabbleParser.DefExpressionContext def) {
-                    if (checker.isReassigned(def)) {
-                        return null;
-                    }
-                    if (!checker.inFile(def) && pass.session != null) {
-                        return pass.session.staticSingletons.get(def);
-                    }
-                    return resolve(def.value, depth + 1);
-                }
-                return null;
-            }
-            Object recv = resolve(sel.nonOrExpr(), depth + 1);
-            if (recv instanceof ModuleInterface mod) {
-                TypedModuleSummary summary = mod.summary();
-                if (summary == null || !mod.exports().contains(name)) {
+        if (current instanceof AstExpr.Ident id) {
+            Object resolved = TypeChecker.resolveName(id, id.name(), checker.occurrenceScopeOf(id));
+            if (resolved instanceof AstExpr.Def def) {
+                if (checker.isReassigned(def)) {
                     return null;
                 }
-                return summary.staticSingleton(name);
+                if (!checker.inFile(def) && pass.session != null) {
+                    return pass.session.staticSingletons.get(def);
+                }
+                return resolve(def.value(), depth + 1);
+            }
+            return null;
+        }
+        if (current instanceof AstExpr.Select sel) {
+            if (sel.safe()) {
+                return null;
+            }
+            Object recv = resolve(sel.target(), depth + 1);
+            if (recv instanceof ModuleInterface mod) {
+                TypedModuleSummary summary = mod.summary();
+                if (summary == null || !mod.exports().contains(sel.member())) {
+                    return null;
+                }
+                return summary.staticSingleton(sel.member());
             }
         }
         return null;
     }
 
-    static boolean isStaticTopLevelTypeExpr(ParserRuleContext typeExpr) {
-        ParserRuleContext cur = typeExpr;
+    static boolean isStaticTopLevelTypeExpr(ScopeAnalysis analysis, AstNode typeExpr) {
+        if (analysis == null) {
+            return false;
+        }
+        AstNode cur = typeExpr;
         while (cur != null) {
-            ParserRuleContext parent = cur.getParent();
-            if (parent instanceof BabbleParser.ValueExpressionContext
-                    || parent instanceof BabbleParser.PlainNonOrExprContext) {
-                cur = parent;
-                continue;
-            }
-            if (parent instanceof BabbleParser.FileContext) {
+            AstNode parent = analysis.parent(cur);
+            if (parent instanceof AstFile) {
                 return true;
             }
-            if (parent instanceof BabbleParser.DefExpressionContext def && def.value == cur) {
+            if (parent instanceof AstExpr.Def def && def.value() == cur) {
                 cur = def;
-            } else if (parent instanceof BabbleParser.CallContext call && call.nonOrExpr() == cur) {
+            } else if (parent instanceof AstExpr.Call call && call.callee() == cur) {
                 cur = call;
-            } else if (parent instanceof BabbleParser.BlockContext block
-                    && block.getParent() instanceof BabbleParser.BlockExpressionContext blockExpr
-                    && blockExpr.block() == block
-                    && block.expression().size() == 1
-                    && !(block.expression(0) instanceof BabbleParser.DefExpressionContext)) {
-                cur = blockExpr;
+            } else if (parent instanceof AstExpr.Block block
+                    && block.expressions().size() == 1
+                    && !(block.expressions().getFirst() instanceof AstExpr.Def)) {
+                cur = block;
             } else {
                 return false;
             }
@@ -110,16 +105,16 @@ final class StaticRefs {
     }
 
     /**
-     * The static singleton each top-level def of this input names, detached from the parse tree,
-     * for the session.
+     * The static singleton each top-level def of this input names, detached from the AST, for the
+     * session.
      */
-    Map<ParserRuleContext, Object> frozenSingletons() {
-        Map<ParserRuleContext, Object> frozen = new IdentityHashMap<>();
-        for (ParserRuleContext decl : pass.definitionScopes.keySet()) {
+    Map<AstNode, Object> frozenSingletons() {
+        Map<AstNode, Object> frozen = new IdentityHashMap<>();
+        for (AstNode decl : pass.definitionScopes.keySet()) {
             if (checker.inFile(decl)
-                    && decl instanceof BabbleParser.DefExpressionContext def
+                    && decl instanceof AstExpr.Def def
                     && !checker.isReassigned(def)) {
-                Object ref = freeze(resolve(def.value, 0));
+                Object ref = freeze(resolve(def.value(), 0));
                 if (ref != null) {
                     frozen.put(def, ref);
                 }

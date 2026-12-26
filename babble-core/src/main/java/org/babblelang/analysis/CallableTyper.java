@@ -7,12 +7,18 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.QualType;
+import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstPattern;
+import org.babblelang.ast.AstType;
+import org.babblelang.ast.AstWalk;
+import org.babblelang.common.SourceSpan;
 import org.babblelang.runtime.jvm.JavaTypes;
 
 /**
@@ -26,8 +32,8 @@ final class CallableTyper {
         this.checker = checker;
     }
 
-    boolean isExported(BabbleParser.DefExpressionContext def) {
-        return def != null && checker.inFile(def) && def.EXPORT() != null;
+    boolean isExported(AstExpr.Def def) {
+        return def != null && checker.inFile(def) && def.isExport();
     }
 
     private static boolean implementsInterfaceMethod(TypeNode node, String name) {
@@ -54,41 +60,41 @@ final class CallableTyper {
         return false;
     }
 
-    boolean isInferrableCallable(ParserRuleContext owner) {
+    boolean isInferrableCallable(AstNode owner) {
         if (owner == null
                 || !checker.inFile(owner)
                 || checker.slots.escapingTargets.contains(owner)) {
             return false;
         }
-        if (owner instanceof BabbleParser.InitExpressionContext initCtx) {
+        if (owner instanceof AstExpr.Init initCtx) {
             ScopeNode initScope = checker.scopeOf(initCtx);
             if (initScope != null
                     && initScope.type != null
                     && initScope.type.constructors.size() == 1
-                    && initScope.type.ctx instanceof BabbleParser.ClassExpressionContext cls) {
+                    && initScope.type.ctx instanceof AstExpr.ClassDef cls) {
                 return isInferrableCallable(cls);
             }
             return false;
         }
-        if (owner instanceof BabbleParser.ClassExpressionContext cls) {
+        if (owner instanceof AstExpr.ClassDef cls) {
             TypeNode node = checker.pass.typeNodes.get(cls);
             if (node == null || checker.facts.exportedTypeNodes.contains(node)) {
                 return false;
             }
-            BabbleParser.DefExpressionContext def = TypeChecker.owningDefExpr(cls);
-            return def != null && !ScopeAnalysis.isVar(def) && !isExported(def);
+            AstExpr.Def def = checker.owningDefExpr(cls);
+            return def != null && !def.isVar() && !isExported(def);
         }
-        if (owner instanceof BabbleParser.FunctionLiteralContext fn) {
+        if (owner instanceof AstExpr.Fn fn) {
             ScopeNode fnScope = checker.scopeOf(fn);
             if (fnScope.memberOf != null) {
                 if (fnScope.memberOf.isInterface()) {
                     return false;
                 }
-                if (!(ScopeAnalysis.parent(fn) instanceof BabbleParser.DefExpressionContext def
+                if (!(checker.parent(fn) instanceof AstExpr.Def def
                         && ScopeAnalysis.isDefValue(def, fn))) {
                     return false;
                 }
-                String memberName = def.name.getText();
+                String memberName = def.name();
                 TypeNode.Member member =
                         fnScope.staticMethod
                                 ? fnScope.memberOf.statics.get(memberName)
@@ -104,13 +110,13 @@ final class CallableTyper {
                 }
                 return true;
             }
-            BabbleParser.DefExpressionContext def = TypeChecker.owningDefExpr(fn);
-            return def != null && !ScopeAnalysis.isVar(def) && !isExported(def);
+            AstExpr.Def def = checker.owningDefExpr(fn);
+            return def != null && !def.isVar() && !isExported(def);
         }
         return false;
     }
 
-    List<Type.Parameter> functionParameters(BabbleParser.FunctionLiteralContext literal) {
+    List<Type.Parameter> functionParameters(AstExpr.Fn literal) {
         ScopeNode scope = checker.scopeOf(literal);
         CallableSummary summary = checker.visibleSummaryOf(literal);
         if (checker.effectModifiers != null && checker.checkingEffects && checker.inFile(literal)) {
@@ -119,22 +125,20 @@ final class CallableTyper {
         boolean untyped =
                 checker.effectModifiers != null
                         && checker.effectModifiers.isCompletelyUntyped(literal);
-        List<BabbleParser.FnParamContext> decls = literal.fnParameters().fnParam();
-        int kwStart = ScopeAnalysis.keywordOnlyStart(literal.fnParameters());
+        List<AstExpr.Param> decls = literal.params();
+        int kwStart = ScopeAnalysis.keywordOnlyStart(decls, literal.kwOnlyStart());
         List<Type.Parameter> result = new ArrayList<>(decls.size());
         for (int i = 0; i < decls.size(); i++) {
-            BabbleParser.FnParamContext parameter = decls.get(i);
+            AstExpr.Param parameter = decls.get(i);
             boolean hasRest = ScopeAnalysis.isParamRest(parameter);
             boolean packRest = false;
             boolean rest = hasRest;
             Type type;
-            org.babblelang.analysis.model.Capability cap;
+            Capability cap;
             if (!hasRest && parameter.type() != null) {
-                org.babblelang.analysis.model.QualType qt =
+                QualType qt =
                         checker.annotator.qualAnnotation(
-                                parameter.type(),
-                                scope,
-                                org.babblelang.analysis.model.Capability.Position.PARAM);
+                                parameter.type(), scope, Capability.Position.PARAM);
                 type = qt.type();
                 cap = qt.capability();
                 checker.walk.declaredCapabilities.put(parameter, cap);
@@ -148,7 +152,7 @@ final class CallableTyper {
                             TupleTypeAnnotations.isPackRestParam(
                                     checker.annotator,
                                     tv,
-                                    parameter.rest,
+                                    parameter.restKind(),
                                     i == decls.size() - 1,
                                     parameter);
                     rest = false;
@@ -174,55 +178,32 @@ final class CallableTyper {
                         (summary != null && i < summary.uniqueParams().length)
                                 ? summary.uniqueParams()[i]
                                 : pm.unique();
-                cap =
-                        org.babblelang.analysis.model.Capability.of(
-                                mut
-                                        ? org.babblelang.analysis.model.Capability.Mutability.MUT
-                                        : org.babblelang.analysis.model.Capability.Mutability.CONST,
-                                unique
-                                        ? org.babblelang.analysis.model.Capability.Ownership.UNIQUE
-                                        : borrow
-                                                ? org.babblelang.analysis.model.Capability.Ownership
-                                                        .BORROWED
-                                                : org.babblelang.analysis.model.Capability.Ownership
-                                                        .SHARED);
+                cap = capabilityOf(mut, unique, borrow);
             }
             if (summary != null && parameter.type() == null && i < summary.mutParams().length) {
-                boolean mut = summary.mutParams()[i];
-                boolean borrow = summary.borrowParams()[i];
-                boolean unique = summary.uniqueParams()[i];
                 cap =
-                        org.babblelang.analysis.model.Capability.of(
-                                mut
-                                        ? org.babblelang.analysis.model.Capability.Mutability.MUT
-                                        : org.babblelang.analysis.model.Capability.Mutability.CONST,
-                                unique
-                                        ? org.babblelang.analysis.model.Capability.Ownership.UNIQUE
-                                        : borrow
-                                                ? org.babblelang.analysis.model.Capability.Ownership
-                                                        .BORROWED
-                                                : org.babblelang.analysis.model.Capability.Ownership
-                                                        .SHARED);
+                        capabilityOf(
+                                summary.mutParams()[i],
+                                summary.uniqueParams()[i],
+                                summary.borrowParams()[i]);
             }
             if (packRest && parameter.type() != null) {
                 checker.pass.analysis.calls().markPackRest(literal, i);
-                org.babblelang.analysis.model.QualType qt =
+                QualType qt =
                         checker.annotator.qualAnnotation(
-                                parameter.type(),
-                                scope,
-                                org.babblelang.analysis.model.Capability.Position.PARAM);
+                                parameter.type(), scope, Capability.Position.PARAM);
                 cap = qt.capability();
                 checker.walk.declaredCapabilities.put(parameter, cap);
             }
-            String paramName = parameter.ident().getText();
-            if (parameter.VAR() == null) {
+            String paramName = parameter.name();
+            if (!parameter.isVar()) {
                 checker.pathDims.bindDepFnParam(i, paramName, type, parameter);
             }
             result.add(
                     new Type.Parameter(
                             paramName,
                             type,
-                            parameter.defaultValue != null,
+                            parameter.defaultValue() != null,
                             i >= kwStart,
                             rest,
                             packRest,
@@ -231,7 +212,15 @@ final class CallableTyper {
         return result;
     }
 
-    Type restElementType(BabbleParser.FnParamContext parameter, ScopeNode scope) {
+    private static Capability capabilityOf(boolean mut, boolean unique, boolean borrow) {
+        return Capability.of(
+                mut ? Capability.Mutability.MUT : Capability.Mutability.CONST,
+                unique
+                        ? Capability.Ownership.UNIQUE
+                        : borrow ? Capability.Ownership.BORROWED : Capability.Ownership.SHARED);
+    }
+
+    Type restElementType(AstExpr.Param parameter, ScopeNode scope) {
         Type elem = checker.annotator.annotation(parameter.type(), scope);
         if (elem != Type.ERROR
                 && !(elem instanceof Type.TypeVar tv && tv.isVariadic())
@@ -241,34 +230,35 @@ final class CallableTyper {
         return elem;
     }
 
-    void typeDefaultValues(BabbleParser.FunctionLiteralContext literal) {
+    void typeDefaultValues(AstExpr.Fn literal) {
         ScopeNode scope = checker.scopeOf(literal);
-        for (BabbleParser.FnParamContext parameter : literal.fnParameters().fnParam()) {
-            if (parameter.defaultValue != null) {
+        for (AstExpr.Param parameter : literal.params()) {
+            AstExpr defVal = parameter.defaultValue();
+            if (defVal != null) {
                 Type expected =
                         parameter.type() != null
                                 ? checker.annotator.annotation(parameter.type(), scope)
                                 : checker.walk.declarationTypes.get(parameter);
-                if (!checker.walk.types.containsKey(parameter.defaultValue)) {
-                    Type actual = checker.check(parameter.defaultValue, expected);
+                if (!checker.walk.types.containsKey(defVal)) {
+                    Type actual = checker.check(defVal, expected);
                     if (expected != null && expected != Type.ERROR) {
-                        subsumes(parameter.defaultValue, null, actual, expected);
-                        coerceSam(parameter.defaultValue, actual, expected);
+                        subsumes(defVal, null, actual, expected);
+                        coerceSam(defVal, actual, expected);
                     }
                 } else if (expected != null && expected != Type.ERROR) {
-                    Type actual = checker.walk.types.get(parameter.defaultValue);
-                    subsumes(parameter.defaultValue, null, actual, expected);
-                    coerceSam(parameter.defaultValue, actual, expected);
+                    Type actual = checker.walk.types.get(defVal);
+                    subsumes(defVal, null, actual, expected);
+                    coerceSam(defVal, actual, expected);
                 }
             }
         }
     }
 
-    void applyContextualType(BabbleParser.FunctionLiteralContext literal, Type expected) {
+    void applyContextualType(AstExpr.Fn literal, Type expected) {
         if (expected == null
-                && ScopeAnalysis.parent(literal) instanceof BabbleParser.DefExpressionContext def
+                && checker.parent(literal) instanceof AstExpr.Def def
                 && ScopeAnalysis.isDefValue(def, literal)
-                && def.type() != null) {
+                && def.typeAnnotation() != null) {
             expected = checker.annotator.declaredType(def);
         }
         if (expected == null) {
@@ -292,13 +282,13 @@ final class CallableTyper {
         if (expectedParamTypes == null) {
             return;
         }
-        List<BabbleParser.FnParamContext> params = literal.fnParameters().fnParam();
+        List<AstExpr.Param> params = literal.params();
         int required = 0;
         boolean hasRest = false;
-        for (BabbleParser.FnParamContext param : params) {
-            if (param.rest != null) {
+        for (AstExpr.Param param : params) {
+            if (param.restKind() != AstType.RestKind.NONE) {
                 hasRest = true;
-            } else if (param.defaultValue == null) {
+            } else if (param.defaultValue() == null) {
                 required++;
             }
         }
@@ -307,8 +297,8 @@ final class CallableTyper {
                 && (hasRest || params.size() >= expectedParamTypes.size())) {
             int limit = Math.min(params.size(), expectedParamTypes.size());
             for (int i = 0; i < limit; i++) {
-                BabbleParser.FnParamContext param = params.get(i);
-                if (param.rest != null) {
+                AstExpr.Param param = params.get(i);
+                if (param.restKind() != AstType.RestKind.NONE) {
                     break;
                 }
                 if (param.type() == null && !checker.walk.declarationTypes.containsKey(param)) {
@@ -322,7 +312,7 @@ final class CallableTyper {
                 }
             }
         }
-        if (literal.type() == null
+        if (literal.returnType() == null
                 && expectedResult != null
                 && expectedResult != Type.NULL
                 && !TypeChecker.isUnresolved(expectedResult)
@@ -333,8 +323,8 @@ final class CallableTyper {
         if (appliedAny
                 && base instanceof Type.Function fn
                 && !fn.typeParameters().isEmpty()
-                && literal.typeParameters() == null
-                && checker.annotator.typeVarsOf(TypeChecker.owningDef(literal)).isEmpty()) {
+                && literal.typeParams().isEmpty()
+                && checker.annotator.typeVarsOf(checker.owningDef(literal)).isEmpty()) {
             checker.walk.contextualTypeParams.putIfAbsent(literal, fn.typeParameters());
         }
     }
@@ -344,51 +334,32 @@ final class CallableTyper {
      * Distinguished from explicit {@code : null} so {@code fn (): void -> (...)} implicitly
      * discards its trailing body value while {@code fn (): null -> (1)} remains a type error.
      */
-    public static boolean isExplicitVoidReturn(BabbleParser.FunctionLiteralContext fn) {
-        if (fn == null || fn.type() == null) {
-            return false;
-        }
-        return isBareVoidType(fn.type());
+    public static boolean isExplicitVoidReturn(AstExpr.Fn fn) {
+        return fn != null && fn.returnType() != null && isBareVoidType(fn.returnType());
     }
 
-    private static boolean isBareVoidType(BabbleParser.TypeContext type) {
-        if (type == null || type.capPrefix() != null) {
-            return false;
-        }
-        BabbleParser.UnionTypeContext union = type.unionType();
-        if (union == null || union.intersectionType().size() != 1) {
-            return false;
-        }
-        BabbleParser.IntersectionTypeContext inter = union.intersectionType(0);
-        if (inter.nullableType().size() != 1) {
-            return false;
-        }
-        BabbleParser.NullableTypeContext nullable = inter.nullableType(0);
-        while (nullable instanceof BabbleParser.ParenTypeContext pt) {
-            if (pt.nullMod != null) {
+    private static boolean isBareVoidType(AstType type) {
+        while (type instanceof AstType.Paren p) {
+            if (p.nullMod() != AstType.NullMod.NONE) {
                 return false;
             }
-            return isBareVoidType(pt.type());
+            type = p.inner();
         }
-        if (nullable instanceof BabbleParser.NonParenTypeContext npt
-                && npt.nonParenNullableType() instanceof BabbleParser.NonParenSimpleContext nps) {
-            BabbleParser.SimpleTypeContext st = nps.simpleType();
-            return st.nullMod == null
-                    && st.OF() == null
-                    && st.typeName() != null
-                    && st.typeName().VOID() != null;
-        }
-        return false;
+        return type instanceof AstType.Simple s
+                && s.nullMod() == AstType.NullMod.NONE
+                && s.typeArgs() == null
+                && s.path().size() == 1
+                && "void".equals(s.path().getFirst());
     }
 
-    Type expectedReturnType(BabbleParser.FunctionLiteralContext function) {
-        if (function.type() != null) {
+    Type expectedReturnType(AstExpr.Fn function) {
+        if (function.returnType() != null) {
             Type raw =
                     checker.annotator
                             .qualAnnotation(
-                                    function.type(),
+                                    function.returnType(),
                                     checker.scopeOf(function),
-                                    org.babblelang.analysis.model.Capability.Position.RETURN)
+                                    Capability.Position.RETURN)
                             .type();
             return checker.pathDims.instantiateBodyParams(function, raw);
         }
@@ -402,8 +373,8 @@ final class CallableTyper {
      * final walk checker.walk.types the body once against the converged result. A function whose
      * result comes only from its recursive calls has none.
      */
-    Type inferFunctionResult(BabbleParser.FunctionLiteralContext literal) {
-        if (literal.functionBlock == null) {
+    Type inferFunctionResult(AstExpr.Fn literal) {
+        if (literal.body() == null) {
             return Type.ERROR;
         }
         if (checker.slots.diverges(literal)) {
@@ -423,32 +394,22 @@ final class CallableTyper {
             checker.walk.env = savedEnv;
             checker.results.exit(literal);
         }
-        // A function that never returns has the result nothing, which its calls then have (a
-        // try around one takes its catch's type): only a stored value cannot be nothing. Turning
-        // it into ERROR here hid it without a diagnostic, and ERROR relates to every type.
         boolean recursive = frame.recursive;
         Type candidate =
                 result == Type.NOTHING && !recursive ? Type.NOTHING : checker.inferred(result);
         if (recursive) {
             if (candidate != Type.ERROR && mentionsOwnSignature(candidate, literal)) {
-                // It returns itself (return recurse): its result would contain its own type, one
-                // level deeper on every convergence round. Babble has no recursive types: none.
-                // (A copy of its signature may lose the identity this sees; SlotInference.grows
-                // catches the growth itself.)
                 checker.slots.markDivergent(literal);
                 checker.missingRecursiveType(literal);
                 return Type.ERROR;
             } else if (candidate != Type.ERROR) {
                 checker.slots.recordResult(literal, candidate);
             } else if (result != Type.NOTHING) {
-                // Its result may only come from its recursive calls through a def they initialize
-                // (def g = fn () -> ( a ); def a = g()): reported once every diagnostic is in, if
-                // none explains it (TypeChecker.reportSilentRecursiveResults).
                 checker.walk.silentRecursiveResults.add(literal);
             } else {
-                BabbleParser.DefExpressionContext def = TypeChecker.owningDef(literal);
+                AstExpr.Def def = checker.owningDef(literal);
                 if (def != null) {
-                    checker.warn("Missing type: " + def.name.getText() + " (recursive)", def);
+                    checker.warn("Missing type: " + def.name() + " (recursive)", def);
                     checker.walk.failedDefs.add(def);
                 } else {
                     checker.warn("Missing type: function (recursive)", literal);
@@ -459,7 +420,7 @@ final class CallableTyper {
     }
 
     /** Whether {@code type} contains a function type {@code literal}'s own signature built. */
-    private boolean mentionsOwnSignature(Type type, BabbleParser.FunctionLiteralContext literal) {
+    private boolean mentionsOwnSignature(Type type, AstExpr.Fn literal) {
         return Type.anyMatch(
                 type,
                 t ->
@@ -467,10 +428,8 @@ final class CallableTyper {
                                 && checker.walk.functionLiterals.get(fn) == literal);
     }
 
-    private Type computeBodyResult(
-            BabbleParser.FunctionLiteralContext literal, Type expectedReturn) {
-        List<org.babblelang.analysis.model.TensorShape.DimConstraint> dimCons =
-                checker.annotator.dimConstraintsOf(literal);
+    private Type computeBodyResult(AstExpr.Fn literal, Type expectedReturn) {
+        List<DimConstraint> dimCons = checker.annotator.dimConstraintsOf(literal);
         if (!dimCons.isEmpty()) {
             checker.dimConstraintStack.push(dimCons);
         }
@@ -483,18 +442,15 @@ final class CallableTyper {
         }
     }
 
-    private Type computeBodyResultInScope(
-            BabbleParser.FunctionLiteralContext literal, Type expectedReturn) {
-        Type bodyType = checker.check(literal.functionBlock, expectedReturn);
+    private Type computeBodyResultInScope(AstExpr.Fn literal, Type expectedReturn) {
+        Type bodyType = checker.check(literal.body(), expectedReturn);
         Type result = bodyType;
-        List<BabbleParser.ReturnExpressionContext> returns =
+        List<AstExpr.Return> returns =
                 checker.facts.functionReturns.getOrDefault(literal, List.of());
         List<Type> returnTypes = new ArrayList<>(returns.size());
-        for (BabbleParser.ReturnExpressionContext ret : returns) {
+        for (AstExpr.Return ret : returns) {
             Type retType =
-                    ret.expression() != null
-                            ? checker.check(ret.expression(), expectedReturn)
-                            : Type.NULL;
+                    ret.value() != null ? checker.check(ret.value(), expectedReturn) : Type.NULL;
             returnTypes.add(retType);
             Type next = checker.algebra.join(result, retType);
             if (next == null) {
@@ -510,13 +466,12 @@ final class CallableTyper {
             }
             result = next;
         }
-        if (literal.type() == null) {
+        if (literal.returnType() == null) {
             ScopeNode fnScope = checker.scopeOf(literal);
             if (fnScope != null && !fnScope.names.isEmpty()) {
-                Set<ParserRuleContext> localDecls =
-                        Collections.newSetFromMap(new IdentityHashMap<>());
-                for (ParserRuleContext d : fnScope.names.values()) {
-                    if (!(d instanceof BabbleParser.FnParamContext)) {
+                Set<AstNode> localDecls = Collections.newSetFromMap(new IdentityHashMap<>());
+                for (AstNode d : fnScope.names.values()) {
+                    if (!(d instanceof AstExpr.Param)) {
                         localDecls.add(d);
                     }
                 }
@@ -526,10 +481,10 @@ final class CallableTyper {
                     expectedReturn != null && expectedReturn != Type.ERROR
                             ? expectedReturn
                             : result;
-            coerce(literal.functionBlock, bodyType, target);
+            coerce(literal.body(), bodyType, target);
             for (int i = 0; i < returns.size(); i++) {
-                BabbleParser.ReturnExpressionContext ret = returns.get(i);
-                if (ret.expression() != null) {
+                AstExpr.Return ret = returns.get(i);
+                if (ret.value() != null) {
                     coerce(ret, returnTypes.get(i), target);
                 }
             }
@@ -561,122 +516,120 @@ final class CallableTyper {
         return type;
     }
 
-    void clearSubtreeTypes(ParseTree tree) {
-        if (tree instanceof ParserRuleContext ctx) {
-            checker.walk.types.remove(ctx);
-            checker.walk.contextualReturnTypes.remove(ctx);
-            checker.walk.contextualTypeParams.remove(ctx);
-            checker.walk.widened.remove(ctx);
-            checker.walk.samTargets.remove(ctx);
-            if (ctx instanceof BabbleParser.ForExpressionContext forCtx) {
-                checker.walk.forElemSamTargets.remove(forCtx);
-            }
-            if (ctx instanceof BabbleParser.AsExpressionContext asCtx) {
-                checker.walk.asSamTargets.remove(asCtx);
-            }
-            checker.walk.resolvedLiterals.remove(ctx);
-            if (ctx instanceof BabbleParser.CatchClauseContext cc) {
-                checker.walk.catchTargetTypes.remove(cc);
-                checker.walk.declarationTypes.remove(cc);
-            }
-            if (ctx instanceof BabbleParser.BindingPatternContext
-                    || ctx instanceof BabbleParser.DefTupleBindContext
-                    || ctx instanceof BabbleParser.DefRecordBindContext
-                    || ctx instanceof BabbleParser.RestPatternContext
-                    || ctx instanceof BabbleParser.ElseClauseContext) {
-                checker.walk.declarationTypes.remove(ctx);
-            }
-            if (ctx instanceof BabbleParser.DefRecordPatternContext rp) {
-                checker.walk.defRecordInfos.remove(rp);
-            }
-            checker.matchTyper.clearSubtree(ctx);
-            if (ctx instanceof BabbleParser.DefExpressionContext
-                    || ScopeAnalysis.isParamDecl(ctx)) {
-                checker.walk.declarationTypes.remove(ctx);
-            }
+    void clearSubtreeTypes(AstNode tree) {
+        if (tree == null) {
+            return;
         }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            clearSubtreeTypes(tree.getChild(i));
+        checker.walk.types.remove(tree);
+        if (tree instanceof AstExpr.Fn fn) {
+            checker.walk.contextualReturnTypes.remove(fn);
+            checker.walk.contextualTypeParams.remove(fn);
         }
+        checker.walk.widened.remove(tree);
+        checker.walk.samTargets.remove(tree);
+        if (tree instanceof AstExpr.For forCtx) {
+            checker.walk.forElemSamTargets.remove(forCtx);
+        }
+        if (tree instanceof AstExpr.As asCtx) {
+            checker.walk.asSamTargets.remove(asCtx);
+        }
+        checker.walk.resolvedLiterals.remove(tree);
+        if (tree instanceof AstExpr.CatchClause cc) {
+            checker.walk.catchTargetTypes.remove(cc);
+            checker.walk.declarationTypes.remove(cc);
+        }
+        if (tree instanceof AstPattern.Binding
+                || tree instanceof AstPattern.DefTupleElem.Bind
+                || tree instanceof AstPattern.DefRecordElem.Bind
+                || tree instanceof AstPattern.RestPattern
+                || tree instanceof AstExpr.ElseClause) {
+            checker.walk.declarationTypes.remove(tree);
+        }
+        if (tree instanceof AstPattern.DefDestrPattern.DefRecord rp) {
+            checker.walk.defRecordInfos.remove(rp);
+        }
+        checker.matchTyper.clearSubtree(tree);
+        if (tree instanceof AstExpr.Def || ScopeAnalysis.isParamDecl(tree)) {
+            checker.walk.declarationTypes.remove(tree);
+        }
+        AstWalk.forEachChild(tree, this::clearSubtreeTypes);
     }
 
-    static BabbleParser.FunctionLiteralContext unwrapFunctionLiteral(ParserRuleContext expr) {
-        expr = ScopeAnalysis.unwrap(expr);
-        while (expr instanceof BabbleParser.BlockExpressionContext block
-                && block.block().expression().size() == 1) {
-            expr = ScopeAnalysis.unwrap(block.block().expression(0));
+    static AstExpr unwrapSingleExprBlocks(AstExpr expr) {
+        while (expr instanceof AstExpr.Block block && block.expressions().size() == 1) {
+            expr = block.expressions().getFirst();
         }
-        return expr instanceof BabbleParser.FunctionLiteralContext literal ? literal : null;
+        return expr;
     }
 
-    boolean isGenericFunctionSelector(BabbleParser.SelectorContext selector) {
-        if (selector.nonOrExpr() == null) {
+    static AstExpr.Fn unwrapFunctionLiteral(AstExpr expr) {
+        return unwrapSingleExprBlocks(expr) instanceof AstExpr.Fn literal ? literal : null;
+    }
+
+    boolean isGenericFunctionSelector(AstExpr expr) {
+        if (expr instanceof AstExpr.Ident id) {
             Object resolved =
-                    TypeChecker.resolveName(
-                            selector,
-                            selector.ident().getText(),
-                            checker.facts.occurrenceScopes.get(selector));
-            if (resolved instanceof BabbleParser.DefExpressionContext def) {
-                if (def.typeParameters() != null) {
+                    TypeChecker.resolveName(id, id.name(), checker.facts.occurrenceScopes.get(id));
+            if (resolved instanceof AstExpr.Def def) {
+                if (!def.typeParams().isEmpty()) {
                     return true;
                 }
-                BabbleParser.FunctionLiteralContext lit = unwrapFunctionLiteral(def.value);
-                if (lit != null && lit.typeParameters() != null) {
+                AstExpr.Fn lit = unwrapFunctionLiteral(def.value());
+                if (lit != null && !lit.typeParams().isEmpty()) {
                     return true;
                 }
             }
-            if (resolved instanceof ParserRuleContext decl) {
+            if (resolved instanceof AstNode decl) {
                 Type declType = checker.annotator.declaredType(decl);
                 return declType instanceof Type.Function fn && !fn.typeParameters().isEmpty();
             }
             return false;
         }
-        if (selector.nonOrExpr() instanceof BabbleParser.SelectorContext) {
-            Type t = checker.typer.selectUninstantiated(selector);
+        if (expr instanceof AstExpr.Select sel
+                && (sel.target() instanceof AstExpr.Ident
+                        || sel.target() instanceof AstExpr.Select)) {
+            Type t = checker.typer.selectUninstantiated(sel);
             return t instanceof Type.Function fn && !fn.typeParameters().isEmpty();
         }
         return false;
     }
 
     /** A function's value, its last statement, must match its annotated result. */
-    void checkResult(BabbleParser.FunctionLiteralContext function) {
-        if (function.type() == null) {
+    void checkResult(AstExpr.Fn function) {
+        if (function.returnType() == null) {
             return;
         }
-        List<org.babblelang.analysis.model.TensorShape.DimConstraint> dimCons =
-                checker.annotator.dimConstraintsOf(function);
+        List<DimConstraint> dimCons = checker.annotator.dimConstraintsOf(function);
         if (!dimCons.isEmpty()) {
             checker.dimConstraintStack.push(dimCons);
         }
         try {
-            org.babblelang.analysis.model.QualType qt =
+            QualType qt =
                     checker.annotator.qualAnnotation(
-                            function.type(),
+                            function.returnType(),
                             checker.scopeOf(function),
-                            org.babblelang.analysis.model.Capability.Position.RETURN);
+                            Capability.Position.RETURN);
             Type expected = checker.pathDims.instantiateBodyParams(function, qt.type());
-            boolean borrow =
-                    qt.capability() == org.babblelang.analysis.model.Capability.CONST_BORROWED;
-            List<BabbleParser.ExpressionContext> statements = function.functionBlock.expression();
+            boolean borrow = qt.capability() == Capability.CONST_BORROWED;
+            List<AstExpr> statements = function.body().expressions();
             if (isExplicitVoidReturn(function)) {
                 // BIP077-D5: explicit `: void` functions implicitly discard their trailing
                 // expression value (while still type-checking it in statement position).
                 if (!statements.isEmpty()) {
-                    BabbleParser.ExpressionContext last = statements.get(statements.size() - 1);
-                    checker.synth(last, TypeChecker.Role.STATEMENT);
+                    checker.synth(statements.getLast(), TypeChecker.Role.STATEMENT);
                 }
             } else if (statements.isEmpty()) {
                 if (borrow) {
-                    subsumesBorrow(function.functionBlock, null, Type.NULL, expected);
+                    subsumesBorrow(function.body(), null, Type.NULL, expected);
                 } else {
-                    subsumes(function.functionBlock, null, Type.NULL, expected);
+                    subsumes(function.body(), null, Type.NULL, expected);
                 }
             } else {
-                BabbleParser.ExpressionContext last = statements.get(statements.size() - 1);
+                AstExpr last = statements.getLast();
                 if (borrow) {
-                    subsumesBorrow(last, function.functionBlock, checker.synth(last), expected);
+                    subsumesBorrow(last, function.body(), checker.synth(last), expected);
                 } else {
-                    subsumes(last, function.functionBlock, checker.synth(last), expected);
+                    subsumes(last, function.body(), checker.synth(last), expected);
                 }
             }
         } finally {
@@ -686,12 +639,11 @@ final class CallableTyper {
         }
     }
 
-    void subsumes(ParserRuleContext site, Type actual, Type expected) {
+    void subsumes(AstNode site, Type actual, Type expected) {
         subsumes(site, site, actual, expected);
     }
 
-    void subsumes(
-            ParserRuleContext errorSite, ParserRuleContext widenSite, Type actual, Type expected) {
+    void subsumes(AstNode errorSite, AstNode widenSite, Type actual, Type expected) {
         Type effActual =
                 StaticScalarBounds.refineForTarget(checker, errorSite, actual, expected, false);
         if (effActual != Type.ERROR
@@ -702,12 +654,11 @@ final class CallableTyper {
         coerce(widenSite, effActual, expected);
     }
 
-    void subsumesBorrow(ParserRuleContext site, Type actual, Type expected) {
+    void subsumesBorrow(AstNode site, Type actual, Type expected) {
         subsumesBorrow(site, site, actual, expected);
     }
 
-    void subsumesBorrow(
-            ParserRuleContext errorSite, ParserRuleContext widenSite, Type actual, Type expected) {
+    void subsumesBorrow(AstNode errorSite, AstNode widenSite, Type actual, Type expected) {
         Type effActual =
                 StaticScalarBounds.refineForTarget(checker, errorSite, actual, expected, true);
         if (effActual != Type.ERROR
@@ -719,11 +670,10 @@ final class CallableTyper {
     }
 
     /**
-     * The one coercion point: records that the value {@code site} produces is checker.walk.widened
-     * numerically along {@code byte < short < int < long < float < double} where {@code target} is
-     * expected.
+     * The one coercion point: records that the value {@code site} produces is widened numerically
+     * along {@code byte < short < int < long < float < double} where {@code target} is expected.
      */
-    void coerce(ParserRuleContext site, Type actual, Type target) {
+    void coerce(AstNode site, Type actual, Type target) {
         int targetRank = checker.algebra.wideningRank(actual, target);
         if (site != null && targetRank >= 0) {
             checker.walk.widened.merge(site, targetRank, Math::max);
@@ -742,15 +692,13 @@ final class CallableTyper {
             }
             if (idx >= 0) {
                 Type.Function chosen = ov.alternatives().get(idx);
-                ParserRuleContext exprSite =
-                        site instanceof BabbleParser.DefExpressionContext def && def.value != null
-                                ? def.value
-                                : site instanceof BabbleParser.AssignExpressionContext assign
-                                                && assign.value != null
-                                        ? assign.value
-                                        : site instanceof BabbleParser.ReturnExpressionContext ret
-                                                        && ret.expression() != null
-                                                ? ret.expression()
+                AstNode exprSite =
+                        site instanceof AstExpr.Def def && def.value() != null
+                                ? def.value()
+                                : site instanceof AstExpr.Assign assign && assign.value() != null
+                                        ? assign.value()
+                                        : site instanceof AstExpr.Return ret && ret.value() != null
+                                                ? ret.value()
                                                 : site;
                 boolean exactSet = isExactOverloadSetExpr(exprSite);
                 checker.walk.overloadSelections.put(
@@ -762,7 +710,7 @@ final class CallableTyper {
         coerceSam(site, actual, target);
     }
 
-    void coerceSam(ParserRuleContext site, Type actual, Type target) {
+    void coerceSam(AstNode site, Type actual, Type target) {
         if (site == null || !TypeAlgebra.mayContainBabbleCallable(actual)) {
             return;
         }
@@ -906,8 +854,8 @@ final class CallableTyper {
 
     private boolean maybeDemoteSamMember(TypeNode owner, TypeNode.Member member, boolean isStatic) {
         if (!member.isMethod()
-                || !(member.declaration instanceof BabbleParser.DefExpressionContext def)
-                || def.type() == null) {
+                || !(member.declaration instanceof AstExpr.Def def)
+                || def.typeAnnotation() == null) {
             return false;
         }
         Type declared = checker.annotator.declaredType(def);
@@ -947,26 +895,24 @@ final class CallableTyper {
     }
 
     void demoteMemberToField(
-            TypeNode owner,
-            TypeNode.Member member,
-            BabbleParser.DefExpressionContext def,
-            boolean isStatic) {
-        List<BabbleParser.FunctionLiteralContext> lits = new ArrayList<>();
+            TypeNode owner, TypeNode.Member member, AstExpr.Def def, boolean isStatic) {
+        List<AstExpr.Fn> lits = new ArrayList<>();
         if (member.function != null) {
             lits.add(member.function);
         }
         lits.addAll(member.overloadFunctions);
-        for (BabbleParser.FunctionLiteralContext lit : lits) {
+        for (AstExpr.Fn lit : lits) {
             ScopeNode fnScope = checker.scopeOf(lit);
             if (fnScope != null) {
                 fnScope.memberOf = null;
                 fnScope.staticMethod = false;
                 for (BlockScopes.PendingSuper pending : checker.pass.supers) {
                     if (isScopeInside(pending.scope(), fnScope)) {
+                        SourceSpan sp = pending.ctx().span();
                         checker.diagSink.demoteDiagnostics.add(
                                 new TypeChecker.Diagnostic(
-                                        pending.ctx().getStart().getLine(),
-                                        pending.ctx().getStart().getCharPositionInLine() + 1,
+                                        sp.line(),
+                                        sp.hasColumn() ? sp.column() : 1,
                                         "super outside of a method"));
                     }
                 }
@@ -984,14 +930,9 @@ final class CallableTyper {
                                     owner,
                                     member.name,
                                     Collections.newSetFromMap(new IdentityHashMap<>()))) {
-                        int line =
-                                owner.ctx != null
-                                        ? owner.ctx.getStart().getLine()
-                                        : def.getStart().getLine();
-                        int col =
-                                owner.ctx != null
-                                        ? owner.ctx.getStart().getCharPositionInLine() + 1
-                                        : 1;
+                        SourceSpan sp = owner.ctx != null ? owner.ctx.span() : def.span();
+                        int line = sp.line();
+                        int col = owner.ctx != null && sp.hasColumn() ? sp.column() : 1;
                         checker.diagSink.demoteDiagnostics.add(
                                 new TypeChecker.Diagnostic(
                                         line,
@@ -1054,39 +995,35 @@ final class CallableTyper {
      * type (rather than a wider runtime set passed through a set-typed parameter or interface
      * member).
      */
-    boolean isExactOverloadSetExpr(ParserRuleContext expr) {
+    boolean isExactOverloadSetExpr(AstNode expr) {
         return isExactOverloadSetExpr(expr, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 
-    private boolean isExactOverloadSetExpr(ParserRuleContext expr, Set<ParserRuleContext> seen) {
-        expr = ScopeAnalysis.unwrap(expr);
-        while (expr instanceof BabbleParser.BlockExpressionContext b
-                && b.block().expression().size() == 1) {
-            expr = ScopeAnalysis.unwrap(b.block().expression(0));
+    private boolean isExactOverloadSetExpr(AstNode node, Set<AstNode> seen) {
+        if (!(node instanceof AstExpr expr)) {
+            return false;
         }
-        if (expr instanceof BabbleParser.OverloadExpressionContext) {
+        expr = unwrapSingleExprBlocks(expr);
+        if (expr instanceof AstExpr.Overload) {
             return true;
         }
-        if (expr instanceof BabbleParser.SelectorContext sel) {
-            if (sel.nonOrExpr() == null) {
-                ScopeNode scope = checker.facts.occurrenceScopes.get(sel);
-                Object resolved =
-                        scope != null
-                                ? TypeChecker.resolveName(sel, sel.ident().getText(), scope)
-                                : null;
-                if (resolved instanceof BabbleParser.DefExpressionContext def
-                        && !ScopeAnalysis.isVar(def)
-                        && def.type() == null
-                        && seen.add(def)) {
-                    return isExactOverloadSetExpr(def.value, seen);
-                }
-                return false;
+        if (expr instanceof AstExpr.Ident id) {
+            ScopeNode scope = checker.facts.occurrenceScopes.get(id);
+            Object resolved = scope != null ? TypeChecker.resolveName(id, id.name(), scope) : null;
+            if (resolved instanceof AstExpr.Def def
+                    && !def.isVar()
+                    && def.typeAnnotation() == null
+                    && seen.add(def)) {
+                return isExactOverloadSetExpr(def.value(), seen);
             }
-            Type recv = checker.walk.types.get(sel.nonOrExpr());
+            return false;
+        }
+        if (expr instanceof AstExpr.Select sel) {
+            Type recv = checker.walk.types.get(sel.target());
+            String memberName = sel.member();
             if (recv instanceof Type.Module mod) {
-                return mod.module().isExactOverloadExport(ScopeAnalysis.selectorName(sel));
+                return mod.module().isExactOverloadExport(memberName);
             }
-            String memberName = ScopeAnalysis.selectorName(sel);
             TypeNode.Member member = null;
             if (recv instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
                 TypeNode tn = checker.pass.typeNode(inst.descriptor());
@@ -1103,53 +1040,44 @@ final class CallableTyper {
                 }
                 member = tn.statics.get(memberName);
             }
-            if (member != null
-                    && member.declaration instanceof BabbleParser.DefExpressionContext def) {
-                return def.type() == null
+            if (member != null && member.declaration instanceof AstExpr.Def def) {
+                return def.typeAnnotation() == null
                         && seen.add(def)
-                        && isExactOverloadSetExpr(def.value, seen);
+                        && isExactOverloadSetExpr(def.value(), seen);
             }
         }
         return false;
     }
 
     /**
-     * Resolves the flattened list of local {@link BabbleParser.FunctionLiteralContext} alternatives
-     * for an immutable local overload set expression (entries may be {@code null} for non-literal
-     * or imported alternatives), or {@code null} if {@code expr} is not a known local overload set.
+     * Resolves the flattened list of local {@link AstExpr.Fn} alternatives for an immutable local
+     * overload set expression (entries may be {@code null} for non-literal or imported
+     * alternatives), or {@code null} if {@code expr} is not a known local overload set.
      */
-    List<BabbleParser.FunctionLiteralContext> resolveOverloadLiterals(ParserRuleContext expr) {
+    List<AstExpr.Fn> resolveOverloadLiterals(AstExpr expr) {
         return resolveOverloadLiterals(expr, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 
-    private List<BabbleParser.FunctionLiteralContext> resolveOverloadLiterals(
-            ParserRuleContext expr, Set<ParserRuleContext> seen) {
-        expr = ScopeAnalysis.unwrap(expr);
-        while (expr instanceof BabbleParser.BlockExpressionContext b
-                && b.block().expression().size() == 1) {
-            expr = ScopeAnalysis.unwrap(b.block().expression(0));
-        }
-        if (expr instanceof BabbleParser.OverloadExpressionContext ov) {
+    private List<AstExpr.Fn> resolveOverloadLiterals(AstExpr expr, Set<AstNode> seen) {
+        expr = unwrapSingleExprBlocks(expr);
+        if (expr instanceof AstExpr.Overload ov) {
             return checker.walk.overloadAltLiterals.get(ov);
         }
-        if (expr instanceof BabbleParser.SelectorContext sel) {
-            if (sel.nonOrExpr() == null) {
-                ScopeNode scope = checker.facts.occurrenceScopes.get(sel);
-                Object resolved =
-                        scope != null
-                                ? TypeChecker.resolveName(sel, sel.ident().getText(), scope)
-                                : null;
-                if (resolved instanceof BabbleParser.DefExpressionContext def
-                        && !ScopeAnalysis.isVar(def)
-                        && def.type() == null
-                        && checker.inFile(def)
-                        && seen.add(def)) {
-                    return resolveOverloadLiterals(def.value, seen);
-                }
-                return null;
+        if (expr instanceof AstExpr.Ident id) {
+            ScopeNode scope = checker.facts.occurrenceScopes.get(id);
+            Object resolved = scope != null ? TypeChecker.resolveName(id, id.name(), scope) : null;
+            if (resolved instanceof AstExpr.Def def
+                    && !def.isVar()
+                    && def.typeAnnotation() == null
+                    && checker.inFile(def)
+                    && seen.add(def)) {
+                return resolveOverloadLiterals(def.value(), seen);
             }
-            Type recv = checker.walk.types.get(sel.nonOrExpr());
-            String memberName = ScopeAnalysis.selectorName(sel);
+            return null;
+        }
+        if (expr instanceof AstExpr.Select sel) {
+            Type recv = checker.walk.types.get(sel.target());
+            String memberName = sel.member();
             TypeNode.Member member = null;
             if (recv instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
                 TypeNode tn = checker.pass.typeNode(inst.descriptor());
@@ -1159,11 +1087,11 @@ final class CallableTyper {
                 member = tn != null ? tn.statics.get(memberName) : null;
             }
             if (member != null
-                    && member.declaration instanceof BabbleParser.DefExpressionContext def
-                    && def.type() == null
+                    && member.declaration instanceof AstExpr.Def def
+                    && def.typeAnnotation() == null
                     && checker.inFile(def)
                     && seen.add(def)) {
-                return resolveOverloadLiterals(def.value, seen);
+                return resolveOverloadLiterals(def.value(), seen);
             }
         }
         return null;
@@ -1174,11 +1102,7 @@ final class CallableTyper {
      * slot's type.
      */
     void flowInto(
-            ParserRuleContext declaration,
-            boolean member,
-            Type value,
-            ParserRuleContext errorSite,
-            ParserRuleContext widenSite) {
+            AstNode declaration, boolean member, Type value, AstNode errorSite, AstNode widenSite) {
         if (member) {
             recordInferredMember(declaration, value, errorSite);
         } else {
@@ -1192,7 +1116,7 @@ final class CallableTyper {
         }
     }
 
-    void reportTypeMismatch(Type actual, Type expected, ParserRuleContext at) {
+    void reportTypeMismatch(Type actual, Type expected, AstNode at) {
         if (actual instanceof Type.Tensor got && expected instanceof Type.Tensor exp) {
             checker.warn(
                     TensorCallSolver.mismatchMessage(got, exp, checker.activeDimConstraints()), at);
@@ -1236,7 +1160,7 @@ final class CallableTyper {
                 : new Type.Instance(thisScope.type.descriptor, List.copyOf(vars));
     }
 
-    void recordInferredDef(ParserRuleContext decl, Type valueType, ParserRuleContext at) {
+    void recordInferredDef(AstNode decl, Type valueType, AstNode at) {
         // BIP047-D10: zero-friction widening on unannotated `var` / reassigned bindings.
         Type slotValue =
                 (ScopeAnalysis.isVar(decl) || checker.isReassigned(decl))
@@ -1245,7 +1169,7 @@ final class CallableTyper {
         checker.slots.contribute(SlotInference.DEFS, decl, slotValue, at);
     }
 
-    void recordInferredMember(ParserRuleContext decl, Type valueType, ParserRuleContext at) {
+    void recordInferredMember(AstNode decl, Type valueType, AstNode at) {
         Type slotValue =
                 (ScopeAnalysis.isVar(decl) || checker.isReassigned(decl))
                         ? Type.unrefined(valueType)
@@ -1253,12 +1177,9 @@ final class CallableTyper {
         checker.slots.contribute(SlotInference.MEMBERS, decl, slotValue, at);
     }
 
-    void recordInferredParam(ParserRuleContext decl, Type valueType, ParserRuleContext at) {
+    void recordInferredParam(AstNode decl, Type valueType, AstNode at) {
         valueType = Type.unrefined(valueType);
-        if (TypeChecker.isUnresolved(valueType)) {
-            return;
-        }
-        if (containsUnresolved(valueType)) {
+        if (TypeChecker.isUnresolved(valueType) || containsUnresolved(valueType)) {
             return;
         }
         if (hasForeignTypeVar(valueType, decl)) {
@@ -1280,24 +1201,22 @@ final class CallableTyper {
                                         || (t instanceof Type.TypeVar tv && tv.owner() == null));
     }
 
-    private boolean hasForeignTypeVar(Type type, ParserRuleContext decl) {
+    private boolean hasForeignTypeVar(Type type, AstNode decl) {
         return type != null
                 && Type.anyMatch(
                         type, t -> t instanceof Type.TypeVar tv && !isTypeVarInScope(tv, decl));
     }
 
-    private boolean isTypeVarInScope(Type.TypeVar tv, ParserRuleContext decl) {
+    private boolean isTypeVarInScope(Type.TypeVar tv, AstNode decl) {
         if (tv.owner() == null) {
             return false;
         }
-        for (ParserRuleContext p = decl; p != null; p = p.getParent()) {
-            if (p instanceof BabbleParser.DefExpressionContext def
-                    && checker.annotator.symbolOf(def) == tv.owner()) {
+        for (AstNode p = decl; p != null; p = checker.parent(p)) {
+            if (p instanceof AstExpr.Def def && checker.annotator.symbolOf(def) == tv.owner()) {
                 return true;
             }
-            if (p.getParent() instanceof BabbleParser.ClassExpressionContext cls
-                    && cls.staticBlock == p) {
-                BabbleParser.DefExpressionContext owningDef = TypeChecker.owningDefExpr(cls);
+            if (checker.parent(p) instanceof AstExpr.ClassDef cls && cls.staticBody() == p) {
+                AstExpr.Def owningDef = checker.owningDefExpr(cls);
                 if (owningDef != null && checker.annotator.symbolOf(owningDef) == tv.owner()) {
                     return false;
                 }
@@ -1306,48 +1225,39 @@ final class CallableTyper {
         return false;
     }
 
-    private static BabbleParser.ClassExpressionContext unwrapClassExpression(
-            ParserRuleContext expr) {
-        expr = ScopeAnalysis.unwrap(expr);
-        while (expr instanceof BabbleParser.BlockExpressionContext block
-                && block.block().expression().size() == 1) {
-            expr = ScopeAnalysis.unwrap(block.block().expression(0));
-        }
-        return expr instanceof BabbleParser.ClassExpressionContext cls ? cls : null;
+    private static AstExpr.ClassDef unwrapClassExpression(AstExpr expr) {
+        return unwrapSingleExprBlocks(expr) instanceof AstExpr.ClassDef cls ? cls : null;
     }
 
-    void checkSelectorEscape(BabbleParser.SelectorContext ctx, Type result, TypeChecker.Role role) {
+    void checkSelectorEscape(AstExpr ctx, Type result, TypeChecker.Role role) {
         boolean callee = role.isCallee();
         boolean classSafe = role.isClassSafe();
         if (!callee || !classSafe) {
             for (Type member : Type.membersOf(result)) {
                 if (member instanceof Type.Function fn) {
-                    BabbleParser.FunctionLiteralContext lit = checker.walk.functionLiterals.get(fn);
+                    AstExpr.Fn lit = checker.walk.functionLiterals.get(fn);
                     if (lit != null && checker.inFile(lit) && !callee) {
                         checker.walk.nextEscapingTargets.add(lit);
                     }
                 } else if (member instanceof Type.ClassValue cv && !classSafe) {
                     TypeNode tn = checker.pass.typeNode(cv.descriptor());
                     if (tn != null
-                            && tn.ctx instanceof BabbleParser.ClassExpressionContext cls
+                            && tn.ctx instanceof AstExpr.ClassDef cls
                             && checker.inFile(cls)) {
                         checker.walk.nextEscapingTargets.add(cls);
                     }
                 }
             }
-            if (result == Type.ERROR && ctx.nonOrExpr() == null) {
+            if (result == Type.ERROR && ctx instanceof AstExpr.Ident id) {
                 Object resolved =
                         TypeChecker.resolveName(
-                                ctx,
-                                ctx.ident().getText(),
-                                checker.facts.occurrenceScopes.get(ctx));
-                if (resolved instanceof BabbleParser.DefExpressionContext def
-                        && checker.inFile(def)) {
-                    BabbleParser.FunctionLiteralContext lit = unwrapFunctionLiteral(def.value);
+                                id, id.name(), checker.facts.occurrenceScopes.get(id));
+                if (resolved instanceof AstExpr.Def def && checker.inFile(def)) {
+                    AstExpr.Fn lit = unwrapFunctionLiteral(def.value());
                     if (lit != null && !callee) {
                         checker.walk.nextEscapingTargets.add(lit);
                     }
-                    BabbleParser.ClassExpressionContext cls = unwrapClassExpression(def.value);
+                    AstExpr.ClassDef cls = unwrapClassExpression(def.value());
                     if (cls != null && !classSafe) {
                         checker.walk.nextEscapingTargets.add(cls);
                     }

@@ -9,12 +9,13 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.BiPredicate;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstText;
 
 /**
  * Overload-set call and overloaded operator call resolution, including generic alternative matching
@@ -45,7 +46,7 @@ final class OverloadCallResolver {
             ResolutionKind kind,
             OverloadCandidate winner,
             List<OverloadCandidate> tied,
-            BabbleParser.FnParamContext untypedParam) {}
+            AstExpr.Param untypedParam) {}
 
     private record ConcreteArgOutcome(LoweringTargets.SpreadAdapt adapt, int spreadRank) {
         static final ConcreteArgOutcome OK = new ConcreteArgOutcome(null, 0);
@@ -62,23 +63,22 @@ final class OverloadCallResolver {
             Type receiver,
             String method,
             Type.Overloaded set,
-            ParserRuleContext argument,
+            AstNode argument,
             Type argumentType,
-            ParserRuleContext at,
+            AstNode at,
             String receiverText) {
         if (argument != null && TypeChecker.isUnresolved(argumentType)) {
             return Type.ERROR;
         }
         boolean exactSet = false;
-        List<BabbleParser.FunctionLiteralContext> altLiterals = null;
+        List<AstExpr.Fn> altLiterals = null;
         if (receiver instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
             TypeNode tn = checker.pass.typeNode(inst.descriptor());
             TypeNode.Member member = tn != null ? tn.members.get(method) : null;
             if (member != null
-                    && member.declaration instanceof BabbleParser.DefExpressionContext def
-                    && ScopeAnalysis.unwrap(def.value)
-                            instanceof BabbleParser.OverloadExpressionContext ov) {
-                exactSet = def.type() == null;
+                    && member.declaration instanceof AstExpr.Def def
+                    && def.value() instanceof AstExpr.Overload ov) {
+                exactSet = def.typeAnnotation() == null;
                 if (checker.inFile(ov)) {
                     altLiterals = checker.callableTyper.resolveOverloadLiterals(ov);
                 }
@@ -131,21 +131,21 @@ final class OverloadCallResolver {
     private Type finishSingleOperatorCall(
             Type.Overloaded set,
             int chosen,
-            ParserRuleContext argument,
+            AstNode argument,
             Type argumentType,
-            ParserRuleContext at,
+            AstNode at,
             String receiverText,
             String method,
             boolean exactSet,
-            List<BabbleParser.FunctionLiteralContext> altLiterals) {
+            List<AstExpr.Fn> altLiterals) {
         Type.Function alt = set.alternatives().get(chosen);
         Type resultType = alt.result();
-        Type expectedParam = argument != null ? alt.parameters().get(0).type() : null;
+        Type expectedParam = argument != null ? alt.parameters().getFirst().type() : null;
         if (!alt.typeParameters().isEmpty()) {
             if (argument != null) {
                 ConstraintStore store =
                         checker.algebra.store(Set.copyOf(alt.typeParameters()), true);
-                boolean borrowReadOnly = !alt.parameters().get(0).mut();
+                boolean borrowReadOnly = !alt.parameters().getFirst().mut();
                 checker.algebra.relate(
                         argumentType,
                         expectedParam,
@@ -192,19 +192,16 @@ final class OverloadCallResolver {
             }
         }
         if (argument != null) {
-            List<? extends ParserRuleContext> decls = checker.parameterDecls(alt);
-            ParserRuleContext decl = decls != null && !decls.isEmpty() ? decls.get(0) : null;
-            boolean frozenBorrowSafe = true;
+            List<? extends AstNode> decls = checker.parameterDecls(alt);
+            AstNode decl = decls != null && !decls.isEmpty() ? decls.getFirst() : null;
             solver.bindArgument(
                     decl,
                     argumentType,
                     expectedParam,
-                    frozenBorrowSafe
-                            && alt.parameters().get(0).borrow()
-                            && !alt.parameters().get(0).mut(),
+                    alt.parameters().getFirst().borrow() && !alt.parameters().getFirst().mut(),
                     argument);
         }
-        BabbleParser.FunctionLiteralContext directTarget =
+        AstExpr.Fn directTarget =
                 (altLiterals != null && chosen < altLiterals.size())
                         ? altLiterals.get(chosen)
                         : null;
@@ -220,10 +217,10 @@ final class OverloadCallResolver {
             Type.Union union,
             String method,
             Type argumentType,
-            ParserRuleContext at,
+            AstNode at,
             String receiverText,
             boolean exactSet,
-            List<BabbleParser.FunctionLiteralContext> altLiterals) {
+            List<AstExpr.Fn> altLiterals) {
         List<Type> components = new ArrayList<>(union.members());
         boolean addedMeet;
         do {
@@ -319,7 +316,7 @@ final class OverloadCallResolver {
             List<String> descs = OverloadSolver.runtimeTestDescriptors(comp);
             LoweringTargets.OverloadSplitCheck check =
                     new LoweringTargets.OverloadSplitCheck(0, descs, comp == Type.NULL);
-            BabbleParser.FunctionLiteralContext directTarget =
+            AstExpr.Fn directTarget =
                     (altLiterals != null && altIdx < altLiterals.size())
                             ? altLiterals.get(altIdx)
                             : null;
@@ -347,8 +344,8 @@ final class OverloadCallResolver {
             return alt.result();
         }
         ConstraintStore store = checker.algebra.store(Set.copyOf(alt.typeParameters()), true);
-        Type expectedParam = alt.parameters().get(0).type();
-        boolean borrowReadOnly = !alt.parameters().get(0).mut();
+        Type expectedParam = alt.parameters().getFirst().type();
+        boolean borrowReadOnly = !alt.parameters().getFirst().mut();
         checker.algebra.relate(
                 comp,
                 expectedParam,
@@ -382,8 +379,8 @@ final class OverloadCallResolver {
             TypeDescriptor node,
             List<Type.TypeVar> classVars,
             List<Type> explicitTypeArgs,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
             Type expected,
             boolean delegating) {
         int ctorCount = checker.constructorCount(node);
@@ -399,15 +396,12 @@ final class OverloadCallResolver {
         Type[] argTypes = new Type[n];
         boolean anyError = false;
         for (int i = 0; i < n; i++) {
-            BabbleParser.CallParameterContext cp = arguments.get(i);
-            argNames[i] = ScopeAnalysis.callParamName(cp);
-            if (!ScopeAnalysis.isSpread(cp)
-                    && ScopeAnalysis.unwrap(cp.expression())
-                            instanceof BabbleParser.FunctionLiteralContext lit
-                    && hasUntypedParam(lit)) {
+            AstExpr.CallArg cp = arguments.get(i);
+            argNames[i] = cp.label();
+            if (!cp.spread() && cp.value() instanceof AstExpr.Fn lit && hasUntypedParam(lit)) {
                 untypedLambda[i] = true;
             } else {
-                argTypes[i] = checker.synth(cp.expression());
+                argTypes[i] = checker.synth(cp.value());
                 if (argTypes[i] == Type.ERROR) {
                     anyError = true;
                 }
@@ -427,8 +421,7 @@ final class OverloadCallResolver {
                     node, chosen, classVars, explicitTypeArgs, arguments, ctx, expected);
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_LAMBDA) {
-            checker.warn(
-                    "Missing type: " + res.untypedParam().ident().getText(), res.untypedParam());
+            checker.warn("Missing type: " + res.untypedParam().name(), res.untypedParam());
             return Type.ERROR;
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_SPREAD) {
@@ -456,26 +449,20 @@ final class OverloadCallResolver {
     }
 
     Type overloadedCall(
-            Type.Overloaded set,
-            List<BabbleParser.CallParameterContext> arguments,
-            BabbleParser.CallContext ctx,
-            Type expected) {
-        String callName = ctx.nonOrExpr().getText();
+            Type.Overloaded set, List<AstExpr.CallArg> arguments, AstExpr.Call ctx, Type expected) {
+        String callName = AstText.compact(ctx.callee());
         int n = arguments.size();
         String[] argNames = new String[n];
         boolean[] untypedLambda = new boolean[n];
         Type[] argTypes = new Type[n];
         boolean anyError = false;
         for (int i = 0; i < n; i++) {
-            BabbleParser.CallParameterContext cp = arguments.get(i);
-            argNames[i] = ScopeAnalysis.callParamName(cp);
-            if (!ScopeAnalysis.isSpread(cp)
-                    && ScopeAnalysis.unwrap(cp.expression())
-                            instanceof BabbleParser.FunctionLiteralContext lit
-                    && hasUntypedParam(lit)) {
+            AstExpr.CallArg cp = arguments.get(i);
+            argNames[i] = cp.label();
+            if (!cp.spread() && cp.value() instanceof AstExpr.Fn lit && hasUntypedParam(lit)) {
                 untypedLambda[i] = true;
             } else {
-                argTypes[i] = checker.synth(cp.expression());
+                argTypes[i] = checker.synth(cp.value());
                 if (argTypes[i] == Type.ERROR) {
                     anyError = true;
                 }
@@ -486,16 +473,15 @@ final class OverloadCallResolver {
             return Type.ERROR;
         }
 
-        boolean exactSet = checker.callableTyper.isExactOverloadSetExpr(ctx.nonOrExpr());
-        List<BabbleParser.FunctionLiteralContext> localLits =
-                checker.callableTyper.resolveOverloadLiterals(ctx.nonOrExpr());
+        boolean exactSet = checker.callableTyper.isExactOverloadSetExpr(ctx.callee());
+        List<AstExpr.Fn> localLits = checker.callableTyper.resolveOverloadLiterals(ctx.callee());
 
         SingleResolution res =
                 resolveOverloadSingle(set, arguments, argNames, argTypes, untypedLambda);
         if (res.kind() == ResolutionKind.UNIQUE) {
             OverloadCandidate win = res.winner();
             Type result = solver.call(win.alt(), ctx, expected, false);
-            BabbleParser.FunctionLiteralContext directLit =
+            AstExpr.Fn directLit =
                     localLits != null && win.index() < localLits.size()
                             ? localLits.get(win.index())
                             : null;
@@ -506,8 +492,7 @@ final class OverloadCallResolver {
             return result;
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_LAMBDA) {
-            checker.warn(
-                    "Missing type: " + res.untypedParam().ident().getText(), res.untypedParam());
+            checker.warn("Missing type: " + res.untypedParam().name(), res.untypedParam());
             return Type.ERROR;
         }
         if (res.kind() == ResolutionKind.AMBIGUOUS_SPREAD) {
@@ -529,7 +514,7 @@ final class OverloadCallResolver {
         int productSize = 1;
         for (int i = 0; i < n; i++) {
             if (!untypedLambda[i]
-                    && !ScopeAnalysis.isSpread(arguments.get(i))
+                    && !arguments.get(i).spread()
                     && argTypes[i] instanceof Type.Union u) {
                 unionArgIndices.add(i);
                 productSize *= u.members().size();
@@ -569,18 +554,17 @@ final class OverloadCallResolver {
         return Type.ERROR;
     }
 
-    private void synthUntypedLambdas(
-            List<BabbleParser.CallParameterContext> arguments, boolean[] untypedLambda) {
+    private void synthUntypedLambdas(List<AstExpr.CallArg> arguments, boolean[] untypedLambda) {
         for (int i = 0; i < untypedLambda.length; i++) {
             if (untypedLambda[i]) {
-                checker.synth(arguments.get(i).expression());
+                checker.synth(arguments.get(i).value());
             }
         }
     }
 
     private SingleResolution resolveOverloadSingle(
             Type.Overloaded set,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             String[] argNames,
             Type[] argTypes,
             boolean[] untypedLambda) {
@@ -598,7 +582,8 @@ final class OverloadCallResolver {
             return new SingleResolution(ResolutionKind.NONE, null, List.of(), null);
         }
         if (applicable.size() == 1) {
-            return new SingleResolution(ResolutionKind.UNIQUE, applicable.get(0), List.of(), null);
+            return new SingleResolution(
+                    ResolutionKind.UNIQUE, applicable.getFirst(), List.of(), null);
         }
         // Filter by minimum spread adaptation rank (BIP021-D7: AS_IS < view < copy).
         int bestSpreadRank = Integer.MAX_VALUE;
@@ -612,7 +597,8 @@ final class OverloadCallResolver {
             }
         }
         if (bestSpread.size() == 1) {
-            return new SingleResolution(ResolutionKind.UNIQUE, bestSpread.get(0), List.of(), null);
+            return new SingleResolution(
+                    ResolutionKind.UNIQUE, bestSpread.getFirst(), List.of(), null);
         }
         // Find the unique most-specific candidate on non-lambda parameters.
         List<OverloadCandidate> minimal = new ArrayList<>();
@@ -638,14 +624,12 @@ final class OverloadCallResolver {
             }
         }
         if (minimal.size() == 1) {
-            return new SingleResolution(ResolutionKind.UNIQUE, minimal.get(0), List.of(), null);
+            return new SingleResolution(ResolutionKind.UNIQUE, minimal.getFirst(), List.of(), null);
         }
         // Check if an untyped lambda caused the ambiguity (BIP021-D11 #6).
         for (int i = 0; i < untypedLambda.length; i++) {
-            if (untypedLambda[i]
-                    && ScopeAnalysis.unwrap(arguments.get(i).expression())
-                            instanceof BabbleParser.FunctionLiteralContext lit) {
-                BabbleParser.FnParamContext firstUntyped = firstUntypedParam(lit);
+            if (untypedLambda[i] && arguments.get(i).value() instanceof AstExpr.Fn lit) {
+                AstExpr.Param firstUntyped = firstUntypedParam(lit);
                 if (firstUntyped != null) {
                     return new SingleResolution(
                             ResolutionKind.AMBIGUOUS_LAMBDA, null, minimal, firstUntyped);
@@ -658,7 +642,7 @@ final class OverloadCallResolver {
     private OverloadCandidate matchOverloadAlternative(
             int index,
             Type.Function alt,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             String[] argNames,
             Type[] argTypes,
             boolean[] untypedLambda) {
@@ -677,7 +661,7 @@ final class OverloadCallResolver {
             int index,
             Type.Function alt,
             ArgumentBinder.BindResult bind,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             Type[] argTypes,
             boolean[] untypedLambda) {
         List<Type.Parameter> params = alt.parameters();
@@ -685,7 +669,6 @@ final class OverloadCallResolver {
         LoweringTargets.SpreadAdapt[] adapts = null;
         int maxSpreadRank = 0;
         List<Type> effectiveParams = new ArrayList<>(argCount);
-        boolean frozenBorrowSafe = true;
 
         for (int i = 0; i < argCount; i++) {
             int pIdx = paramIndexForArg(bind, i);
@@ -696,10 +679,7 @@ final class OverloadCallResolver {
             Type paramType = relaxForCalling(alt, pIdx, param.type());
             if (untypedLambda[i]) {
                 if (!(paramType instanceof Type.Function pf)
-                        || !untypedLambdaMatchesShape(
-                                (BabbleParser.FunctionLiteralContext)
-                                        ScopeAnalysis.unwrap(arguments.get(i).expression()),
-                                pf)) {
+                        || !untypedLambdaMatchesShape((AstExpr.Fn) arguments.get(i).value(), pf)) {
                     return null;
                 }
                 // Exclude untyped lambda position from specificity comparison by using ANY
@@ -708,8 +688,7 @@ final class OverloadCallResolver {
                 continue;
             }
             ConcreteArgOutcome outcome =
-                    verifyConcreteArg(
-                            param, paramType, arguments.get(i), argTypes[i], frozenBorrowSafe);
+                    verifyConcreteArg(param, paramType, arguments.get(i), argTypes[i], true);
             if (outcome == null) {
                 return null;
             }
@@ -730,7 +709,7 @@ final class OverloadCallResolver {
             int index,
             Type.Function alt,
             ArgumentBinder.BindResult bind,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             Type[] argTypes,
             boolean[] untypedLambda) {
         List<Type.Parameter> params = alt.parameters();
@@ -751,10 +730,7 @@ final class OverloadCallResolver {
             Type pattern = relaxForCalling(alt, pIdx, param.type());
             if (untypedLambda[i]) {
                 if (!(pattern instanceof Type.Function pf)
-                        || !untypedLambdaMatchesShape(
-                                (BabbleParser.FunctionLiteralContext)
-                                        ScopeAnalysis.unwrap(arguments.get(i).expression()),
-                                pf)) {
+                        || !untypedLambdaMatchesShape((AstExpr.Fn) arguments.get(i).value(), pf)) {
                     return null;
                 }
                 effectiveParams.add(Type.ANY);
@@ -775,8 +751,6 @@ final class OverloadCallResolver {
             return null;
         }
 
-        boolean frozenBorrowSafe = true;
-
         // Re-verify all arguments (including frozen borrow safety and spread adaptation) against
         // instantiated parameter types.
         LoweringTargets.SpreadAdapt[] adapts = null;
@@ -789,8 +763,7 @@ final class OverloadCallResolver {
             Type instParam =
                     relaxForCalling(alt, pIdx, checker.algebra.substitute(param.type(), solved));
             ConcreteArgOutcome outcome =
-                    verifyConcreteArg(
-                            param, instParam, arguments.get(i), argTypes[i], frozenBorrowSafe);
+                    verifyConcreteArg(param, instParam, arguments.get(i), argTypes[i], true);
             if (outcome == null) {
                 return null;
             }
@@ -816,12 +789,12 @@ final class OverloadCallResolver {
     private int collectGenericArgConstraint(
             Type.Parameter param,
             Type pattern,
-            BabbleParser.CallParameterContext arg,
+            AstExpr.CallArg arg,
             Type argType,
             ConstraintStore store) {
         boolean borrowCollect = !param.mut();
         if (param.rest()) {
-            if (ScopeAnalysis.isSpread(arg)) {
+            if (arg.spread()) {
                 Type seqElem = solver.extractSequenceElement(argType);
                 if (seqElem == null) {
                     return -1;
@@ -848,7 +821,7 @@ final class OverloadCallResolver {
                     ? 0
                     : -1;
         }
-        if (ScopeAnalysis.isSpread(arg)) {
+        if (arg.spread()) {
             Type seqElem = solver.extractSequenceElement(argType);
             Type targetElem = solver.sequenceTargetElement(pattern);
             if (seqElem == null
@@ -918,12 +891,12 @@ final class OverloadCallResolver {
     private ConcreteArgOutcome verifyConcreteArg(
             Type.Parameter param,
             Type paramType,
-            BabbleParser.CallParameterContext arg,
+            AstExpr.CallArg arg,
             Type argType,
             boolean frozenBorrowSafe) {
         boolean borrowReadOnly = frozenBorrowSafe && !param.mut();
         if (param.rest()) {
-            if (ScopeAnalysis.isSpread(arg)) {
+            if (arg.spread()) {
                 Type seqElem = solver.extractSequenceElement(argType);
                 if (seqElem == null) {
                     return null;
@@ -961,7 +934,7 @@ final class OverloadCallResolver {
                     ? new ConcreteArgOutcome(LoweringTargets.SpreadAdapt.toSam(elemSam), 0)
                     : ConcreteArgOutcome.OK;
         }
-        if (ScopeAnalysis.isSpread(arg)) {
+        if (arg.spread()) {
             LoweringTargets.SpreadAdapt adapt =
                     solver.classifySpread(
                             argType, paramType, param.borrow(), param.mut(), borrowReadOnly);
@@ -973,7 +946,7 @@ final class OverloadCallResolver {
         if (Type.containsBoundedScalar(paramType)) {
             argType =
                     StaticScalarBounds.refineForTarget(
-                            checker, arg.expression(), argType, paramType, borrowReadOnly);
+                            checker, arg.value(), argType, paramType, borrowReadOnly);
         }
         boolean ok =
                 checker.algebra.relate(
@@ -1001,14 +974,14 @@ final class OverloadCallResolver {
     private Type tryOverloadUnionSplit(
             Type.Overloaded set,
             String callName,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             String[] argNames,
             Type[] argTypes,
             boolean[] untypedLambda,
             List<Integer> unionArgIndices,
             boolean exactSet,
-            List<BabbleParser.FunctionLiteralContext> localLits,
-            BabbleParser.CallContext ctx) {
+            List<AstExpr.Fn> localLits,
+            AstExpr.Call ctx) {
         List<Type[]> combos = buildUnionCombos(argTypes, unionArgIndices);
         List<OverloadCandidate> winners = new ArrayList<>(combos.size());
         for (Type[] combo : combos) {
@@ -1024,7 +997,7 @@ final class OverloadCallResolver {
                 set, arguments, argNames, untypedLambda, unionArgIndices, combos, winners);
 
         if (!allPairsDistinguishable(combos, winners, unionArgIndices)) {
-            Type firstUnion = argTypes[unionArgIndices.get(0)];
+            Type firstUnion = argTypes[unionArgIndices.getFirst()];
             checker.warn(
                     "Cannot dispatch "
                             + callName
@@ -1082,7 +1055,7 @@ final class OverloadCallResolver {
      */
     private void addInterfaceMeets(
             Type.Overloaded set,
-            List<BabbleParser.CallParameterContext> arguments,
+            List<AstExpr.CallArg> arguments,
             String[] argNames,
             boolean[] untypedLambda,
             List<Integer> unionArgIndices,
@@ -1223,7 +1196,7 @@ final class OverloadCallResolver {
             OverloadCandidate win,
             List<Integer> unionArgIndices,
             boolean exactSet,
-            List<BabbleParser.FunctionLiteralContext> localLits) {
+            List<AstExpr.Fn> localLits) {
         List<LoweringTargets.OverloadSplitCheck> checks = new ArrayList<>(unionArgIndices.size());
         for (int pos : unionArgIndices) {
             Type comp = combo[pos];
@@ -1239,7 +1212,7 @@ final class OverloadCallResolver {
                 win.genericEnv().isEmpty()
                         ? win.alt().result()
                         : checker.algebra.substitute(win.alt().result(), win.genericEnv());
-        BabbleParser.FunctionLiteralContext directLit =
+        AstExpr.Fn directLit =
                 localLits != null && win.index() < localLits.size()
                         ? localLits.get(win.index())
                         : null;
@@ -1341,13 +1314,12 @@ final class OverloadCallResolver {
         return base instanceof Type.JavaInstance ji && Iterable.class.isAssignableFrom(ji.type());
     }
 
-    private static boolean hasUntypedParam(BabbleParser.FunctionLiteralContext lit) {
+    private static boolean hasUntypedParam(AstExpr.Fn lit) {
         return firstUntypedParam(lit) != null;
     }
 
-    private static BabbleParser.FnParamContext firstUntypedParam(
-            BabbleParser.FunctionLiteralContext lit) {
-        for (BabbleParser.FnParamContext p : lit.fnParameters().fnParam()) {
+    private static AstExpr.Param firstUntypedParam(AstExpr.Fn lit) {
+        for (AstExpr.Param p : lit.params()) {
             if (p.type() == null) {
                 return p;
             }
@@ -1355,25 +1327,22 @@ final class OverloadCallResolver {
         return null;
     }
 
-    private static boolean untypedLambdaMatchesShape(
-            BabbleParser.FunctionLiteralContext lit, Type.Function expected) {
-        return lit.fnParameters().fnParam().size() == expected.parameters().size();
+    private static boolean untypedLambdaMatchesShape(AstExpr.Fn lit, Type.Function expected) {
+        return lit.params().size() == expected.parameters().size();
     }
 
     private static String formatOverloadArgs(
-            List<BabbleParser.CallParameterContext> arguments,
-            Type[] argTypes,
-            boolean[] untypedLambda) {
+            List<AstExpr.CallArg> arguments, Type[] argTypes, boolean[] untypedLambda) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < arguments.size(); i++) {
             if (i > 0) {
                 sb.append(", ");
             }
-            String name = ScopeAnalysis.callParamName(arguments.get(i));
+            String name = arguments.get(i).label();
             if (name != null) {
                 sb.append(name).append(": ");
             }
-            if (ScopeAnalysis.isSpread(arguments.get(i))) {
+            if (arguments.get(i).spread()) {
                 sb.append("...");
             }
             sb.append(untypedLambda[i] ? "fn (...)" : TypeDisplay.display(argTypes[i]));

@@ -9,11 +9,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstPattern;
 import org.babblelang.common.ClassShape;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * Record and sequence destructuring pattern typing ({@code BIP038-I3}). Extracted from {@link
@@ -29,12 +29,12 @@ final class MatchDestructureTyper {
     }
 
     MatchTyper.PatternTyping typeDestructurePattern(
-            ParserRuleContext owner,
+            AstNode owner,
             Type target,
-            BabbleParser.PatternArgsContext args,
+            AstPattern.PatternArgs args,
             Type domain,
             Type remaining,
-            BabbleParser.BindingPatternContext bindCtx) {
+            AstPattern.Binding bindCtx) {
         if (target instanceof Type.Tuple tup) {
             return typeTupleDestructure(owner, tup, args, domain, remaining, bindCtx);
         }
@@ -64,13 +64,13 @@ final class MatchDestructureTyper {
     }
 
     private MatchTyper.PatternTyping typeBabbleRecordDestructure(
-            ParserRuleContext owner,
+            AstNode owner,
             Type target,
             Type.Instance inst,
-            BabbleParser.PatternArgsContext args,
+            AstPattern.PatternArgs args,
             Type domain,
             Type remaining,
-            BabbleParser.BindingPatternContext bindCtx) {
+            AstPattern.Binding bindCtx) {
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra.overlapsErased(domain, target)) {
@@ -96,11 +96,11 @@ final class MatchDestructureTyper {
         TypeDescriptor node = inst.descriptor();
         Map<Type.TypeVar, Type> genericSubst = inferBabbleRecordSubst(node, inst, matched);
 
-        if (args.restPattern() != null && args.restPattern().name != null) {
+        if (args.rest() != null && args.rest().bindingName() != null) {
             checker.warn(
                     "Rest binding is not allowed in record pattern: use ... without def",
-                    args.restPattern());
-            checker.walk.declarationTypes.put(args.restPattern(), Type.ERROR);
+                    args.rest());
+            checker.walk.declarationTypes.put(args.rest(), Type.ERROR);
             return new MatchTyper.PatternTyping(Type.ERROR, remaining);
         }
 
@@ -114,12 +114,12 @@ final class MatchDestructureTyper {
         boolean allIrrefutable = true;
         boolean hadError = false;
 
-        for (BabbleParser.PatternArgContext arg : args.patternArg()) {
+        for (AstPattern.PatternArg arg : args.args()) {
             String fieldName;
             int memberIdx;
-            if (arg.memberName() != null) {
+            if (arg.label() != null) {
                 sawNamed = true;
-                fieldName = arg.memberName().getText();
+                fieldName = arg.label();
                 int paramPos = params.indexOf(fieldName);
                 if (paramPos < 0) {
                     checker.warn("Unknown record field: " + fieldName + " on " + node.name, arg);
@@ -171,7 +171,7 @@ final class MatchDestructureTyper {
                 allIrrefutable = false;
             }
         }
-        if (!sawNamed && args.restPattern() == null && !hadError && posIdx != params.size()) {
+        if (!sawNamed && args.rest() == null && !hadError && posIdx != params.size()) {
             checker.warn(
                     "Wrong number of fields in record pattern: "
                             + node.name
@@ -276,13 +276,13 @@ final class MatchDestructureTyper {
     }
 
     private MatchTyper.PatternTyping typeJavaRecordDestructure(
-            ParserRuleContext owner,
+            AstNode owner,
             Type target,
             Type.JavaInstance ji,
-            BabbleParser.PatternArgsContext args,
+            AstPattern.PatternArgs args,
             Type domain,
             Type remaining,
-            BabbleParser.BindingPatternContext bindCtx) {
+            AstPattern.Binding bindCtx) {
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra.overlapsErased(domain, target)) {
@@ -308,11 +308,11 @@ final class MatchDestructureTyper {
         Class<?> recClass = ji.type();
         Map<TypeVariable<?>, Type> javaEnv = inferJavaRecordEnv(recClass, ji, matched);
 
-        if (args.restPattern() != null && args.restPattern().name != null) {
+        if (args.rest() != null && args.rest().bindingName() != null) {
             checker.warn(
                     "Rest binding is not allowed in record pattern: use ... without def",
-                    args.restPattern());
-            checker.walk.declarationTypes.put(args.restPattern(), Type.ERROR);
+                    args.rest());
+            checker.walk.declarationTypes.put(args.rest(), Type.ERROR);
             return new MatchTyper.PatternTyping(Type.ERROR, remaining);
         }
 
@@ -331,11 +331,11 @@ final class MatchDestructureTyper {
         boolean allIrrefutable = true;
         boolean hadError = false;
 
-        for (BabbleParser.PatternArgContext arg : args.patternArg()) {
+        for (AstPattern.PatternArg arg : args.args()) {
             RecordComponent comp;
-            if (arg.memberName() != null) {
+            if (arg.label() != null) {
                 sawNamed = true;
-                String fn = arg.memberName().getText();
+                String fn = arg.label();
                 comp = byName.get(fn);
                 if (comp == null) {
                     checker.warn(
@@ -388,7 +388,7 @@ final class MatchDestructureTyper {
                 allIrrefutable = false;
             }
         }
-        if (!sawNamed && args.restPattern() == null && !hadError && posIdx != comps.length) {
+        if (!sawNamed && args.rest() == null && !hadError && posIdx != comps.length) {
             checker.warn(
                     "Wrong number of fields in record pattern: "
                             + recClass.getSimpleName()
@@ -454,12 +454,12 @@ final class MatchDestructureTyper {
     }
 
     private MatchTyper.PatternTyping typeListDestructure(
-            ParserRuleContext owner,
+            AstNode owner,
             Type target,
-            BabbleParser.PatternArgsContext args,
+            AstPattern.PatternArgs args,
             Type domain,
             Type remaining,
-            BabbleParser.BindingPatternContext bindCtx) {
+            AstPattern.Binding bindCtx) {
         if (!TypeChecker.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra.overlapsErased(domain, target)) {
@@ -485,8 +485,8 @@ final class MatchDestructureTyper {
         Type elemType = inferListElementType(matched);
 
         boolean hadError = false;
-        for (BabbleParser.PatternArgContext arg : args.patternArg()) {
-            if (arg.memberName() != null) {
+        for (AstPattern.PatternArg arg : args.args()) {
+            if (arg.label() != null) {
                 checker.warn("Named argument not allowed in sequence pattern", arg);
                 hadError = true;
                 continue;
@@ -495,17 +495,17 @@ final class MatchDestructureTyper {
                 hadError = true;
             }
         }
-        boolean hasRest = args.restPattern() != null;
-        if (hasRest && args.restPattern().name != null) {
+        boolean hasRest = args.rest() != null;
+        if (hasRest && args.rest().bindingName() != null) {
             org.babblelang.analysis.model.Capability elemCap = inferListElementCapability(matched);
             checker.walk.declarationTypes.put(
-                    args.restPattern(),
+                    args.rest(),
                     elemCap != null
                             ? new Type.JavaInstance(
                                     java.util.List.class, List.of(elemType), List.of(elemCap))
                             : new Type.JavaInstance(java.util.List.class, List.of(elemType)));
         }
-        int fixedCount = args.patternArg().size();
+        int fixedCount = args.args().size();
         match.sequenceDestructures()
                 .put(
                         owner,
@@ -558,12 +558,12 @@ final class MatchDestructureTyper {
     }
 
     MatchTyper.PatternTyping typeArrayDestructure(
-            ParserRuleContext owner,
+            AstNode owner,
             Type.Array explicitArr,
-            BabbleParser.PatternArgsContext args,
+            AstPattern.PatternArgs args,
             Type domain,
             Type remaining,
-            BabbleParser.BindingPatternContext bindCtx) {
+            AstPattern.Binding bindCtx) {
         Type matched;
         Type target;
         if (explicitArr != null) {
@@ -648,8 +648,8 @@ final class MatchDestructureTyper {
         Type elemType = elemTypes.isEmpty() ? Type.NULLABLE_ANY : Type.union(elemTypes);
 
         boolean hadError = false;
-        for (BabbleParser.PatternArgContext arg : args.patternArg()) {
-            if (arg.memberName() != null) {
+        for (AstPattern.PatternArg arg : args.args()) {
+            if (arg.label() != null) {
                 checker.warn("Named argument not allowed in sequence pattern", arg);
                 hadError = true;
                 continue;
@@ -658,8 +658,8 @@ final class MatchDestructureTyper {
                 hadError = true;
             }
         }
-        boolean hasRest = args.restPattern() != null;
-        if (hasRest && args.restPattern().name != null) {
+        boolean hasRest = args.rest() != null;
+        if (hasRest && args.rest().bindingName() != null) {
             org.babblelang.analysis.model.Capability arrElemCap = null;
             for (Type m : Type.membersOf(matched)) {
                 if (m instanceof Type.Array a) {
@@ -686,9 +686,9 @@ final class MatchDestructureTyper {
             } else {
                 restType = Type.ANY;
             }
-            checker.walk.declarationTypes.put(args.restPattern(), restType);
+            checker.walk.declarationTypes.put(args.rest(), restType);
         }
-        int fixedCount = args.patternArg().size();
+        int fixedCount = args.args().size();
         match.sequenceDestructures()
                 .put(
                         owner,
@@ -718,12 +718,12 @@ final class MatchDestructureTyper {
     }
 
     MatchTyper.PatternTyping typeTupleDestructure(
-            ParserRuleContext owner,
+            AstNode owner,
             Type.Tuple explicitTuple,
-            BabbleParser.PatternArgsContext args,
+            AstPattern.PatternArgs args,
             Type domain,
             Type remaining,
-            BabbleParser.BindingPatternContext bindCtx) {
+            AstPattern.Binding bindCtx) {
         Type matched;
         Type target;
         if (explicitTuple != null) {
@@ -793,8 +793,8 @@ final class MatchDestructureTyper {
         }
 
         Type.Tuple singleTuple = matched instanceof Type.Tuple t ? t : explicitTuple;
-        int fixedCount = args.patternArg().size();
-        boolean hasRest = args.restPattern() != null;
+        int fixedCount = args.args().size();
+        boolean hasRest = args.rest() != null;
         boolean hadError = false;
         if (singleTuple != null && singleTuple.isConcrete()) {
             if (!hasRest && fixedCount != singleTuple.size()) {
@@ -819,8 +819,8 @@ final class MatchDestructureTyper {
         List<Type> slotTypes = new ArrayList<>(fixedCount);
         boolean allIrrefutable = true;
         for (int i = 0; i < fixedCount; i++) {
-            BabbleParser.PatternArgContext arg = args.patternArg(i);
-            if (arg.memberName() != null) {
+            AstPattern.PatternArg arg = args.args().get(i);
+            if (arg.label() != null) {
                 checker.warn("Named argument not allowed in tuple pattern", arg);
                 hadError = true;
                 slotTypes.add(Type.ERROR);
@@ -843,7 +843,7 @@ final class MatchDestructureTyper {
                 allIrrefutable = false;
             }
         }
-        if (hasRest && args.restPattern().name != null) {
+        if (hasRest && args.rest().bindingName() != null) {
             Type restType;
             if (singleTuple != null && singleTuple.isConcrete()) {
                 int from = Math.min(fixedCount, singleTuple.size());
@@ -855,7 +855,7 @@ final class MatchDestructureTyper {
             } else {
                 restType = new Type.JavaInstance(org.babblelang.runtime.jvm.Tuple.class);
             }
-            checker.walk.declarationTypes.put(args.restPattern(), restType);
+            checker.walk.declarationTypes.put(args.rest(), restType);
         }
         Type elemUnion = singleTuple != null ? singleTuple.elementUnion() : Type.NULLABLE_ANY;
         match.sequenceDestructures()

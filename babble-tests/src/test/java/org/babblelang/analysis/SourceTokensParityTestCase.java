@@ -9,22 +9,21 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.stream.Stream;
-import org.antlr.v4.runtime.BailErrorStrategy;
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.tree.ParseTree;
 import org.babblelang.analysis.typed.SourceTokens;
+import org.babblelang.ast.AstFile;
+import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstWalk;
 import org.babblelang.batest.BatestFile;
 import org.babblelang.batest.BatestParser;
 import org.babblelang.common.SourceSpan;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.parser.AstLexer;
+import org.babblelang.parser.AstParser;
+import org.babblelang.parser.LexToken;
+import org.babblelang.parser.ParseException;
+import org.babblelang.parser.TokenKind;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -121,39 +120,39 @@ public class SourceTokensParityTestCase {
     }
 
     private static void check(String where, String source, List<String> failures) {
-        BabbleParser.FileContext file;
+        AstFile file;
+        List<LexToken> lexed;
         try {
-            file = parse(source);
-        } catch (IllegalStateException e) {
+            lexed = AstLexer.lex(source);
+            file = AstParser.parse(source);
+        } catch (ParseException e) {
             return; // syntax-error specs: nothing is built from them
         }
-        SourceTokens tokens = TypedTreeEmitter.sourceTokensOf(file);
-        Deque<ParseTree> stack = new ArrayDeque<>();
-        stack.push(file);
-        while (!stack.isEmpty()) {
-            ParseTree t = stack.pop();
-            if (t instanceof ParserRuleContext ctx && ctx.getStart() != null) {
-                if (ctx.getStop() != null
-                        && ctx.getStop().getTokenIndex() >= ctx.getStart().getTokenIndex()) {
-                    String rebuilt = tokens.text(TypedTreeEmitter.spanOf(ctx));
-                    String expected = ctx.getText().replace("<EOF>", "");
-                    if (!expected.equals(rebuilt)) {
-                        failures.add(where + ": [" + expected + "] rebuilt as [" + rebuilt + "]");
-                    }
-                }
-                for (int i = 0; i < ctx.getChildCount(); i++) {
-                    stack.push(ctx.getChild(i));
-                }
-            }
-        }
+        SourceTokens tokens = TypedTreeEmitter.sourceTokensOf(source, lexed);
+        checkWalk(where, file, lexed, tokens, failures);
     }
 
-    private static BabbleParser.FileContext parse(String source) {
-        BabbleLexer lexer = new BabbleLexer(CharStreams.fromString(source));
-        lexer.removeErrorListeners();
-        BabbleParser parser = new BabbleParser(new CommonTokenStream(lexer));
-        parser.removeErrorListeners();
-        parser.setErrorHandler(new BailErrorStrategy());
-        return parser.file();
+    private static void checkWalk(
+            String where,
+            AstNode node,
+            List<LexToken> lexed,
+            SourceTokens tokens,
+            List<String> failures) {
+        SourceSpan span = node.span();
+        if (span != null && span.startIndex() >= 0 && span.stopIndex() >= span.startIndex()) {
+            String rebuilt = tokens.text(span);
+            StringBuilder expected = new StringBuilder();
+            for (LexToken tok : lexed) {
+                if (tok.kind() != TokenKind.EOF
+                        && tok.startIndex() >= span.startIndex()
+                        && tok.stopIndex() <= span.stopIndex()) {
+                    expected.append(tok.text());
+                }
+            }
+            if (!expected.toString().equals(rebuilt)) {
+                failures.add(where + ": [" + expected + "] rebuilt as [" + rebuilt + "]");
+            }
+        }
+        AstWalk.forEachChild(node, child -> checkWalk(where, child, lexed, tokens, failures));
     }
 }

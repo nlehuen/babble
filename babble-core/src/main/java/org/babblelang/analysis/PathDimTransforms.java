@@ -8,16 +8,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.DimRoot;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.ast.AstNode;
 
 /**
  * Pure type/dimension path substitutions, variance-aware widening, and path/parameter inspection
- * utilities for {@link PathDimResolver} ({@code BIP079-D4}).
+ * utilities for {@link PathDimResolver} ({@code BIP079-D4}, {@code BIP015-P4}).
  */
 final class PathDimTransforms {
     private PathDimTransforms() {}
@@ -45,7 +45,7 @@ final class PathDimTransforms {
                                     && th.typeId().equals(thisTypeId)) {
                                 DimExpr ref =
                                         p.fields().size() == 1 && refinements != null
-                                                ? refinements.get(p.fields().get(0))
+                                                ? refinements.get(p.fields().getFirst())
                                                 : null;
                                 if (ref != null) {
                                     return ref;
@@ -96,7 +96,7 @@ final class PathDimTransforms {
             TypeChecker checker,
             Type type,
             Predicate<DimRoot> isEscaping,
-            ParserRuleContext site,
+            AstNode site,
             boolean reportInvariantEscape) {
         return widenRec(checker, type, isEscaping, Variance.COVARIANT, site, reportInvariantEscape);
     }
@@ -106,7 +106,7 @@ final class PathDimTransforms {
             Type type,
             Predicate<DimRoot> isEscaping,
             Variance var,
-            ParserRuleContext site,
+            AstNode site,
             boolean reportInvariantEscape) {
         if (!hasAnyPath(type)) {
             return type;
@@ -256,7 +256,7 @@ final class PathDimTransforms {
             java.util.function.IntFunction<Variance> varianceAt,
             TypeChecker checker,
             Predicate<DimRoot> isEscaping,
-            ParserRuleContext site,
+            AstNode site,
             boolean reportInvariantEscape) {
         List<Type> out = null;
         for (int i = 0; i < src.size(); i++) {
@@ -280,7 +280,7 @@ final class PathDimTransforms {
     }
 
     private static void warnInvariant(
-            TypeChecker checker, Type wholeType, ParserRuleContext site, boolean report) {
+            TypeChecker checker, Type wholeType, AstNode site, boolean report) {
         if (report && site != null) {
             checker.warn("Local dimension cannot escape inside invariant type: " + wholeType, site);
         }
@@ -292,7 +292,7 @@ final class PathDimTransforms {
             Predicate<DimRoot> isEscaping,
             Variance var,
             Type wholeType,
-            ParserRuleContext site,
+            AstNode site,
             boolean reportInvariantEscape) {
         if (!mentionsEscapingRoot(dim, isEscaping)) {
             return dim;

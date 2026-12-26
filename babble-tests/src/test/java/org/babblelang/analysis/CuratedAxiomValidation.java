@@ -16,8 +16,10 @@ import java.util.TreeSet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
+import org.babblelang.ast.AstAxiom;
+import org.babblelang.ast.AstExpr;
+import org.babblelang.ast.AstFile;
 import org.babblelang.engine.BabbleScriptEngine;
-import org.babblelang.parser.BabbleParser;
 
 /**
  * Validation of the curated axioms: the BIP019 §3.4 canonical order of an axiom source, and that
@@ -42,37 +44,32 @@ public final class CuratedAxiomValidation {
     public static List<String> checkCanonicalOrder(
             String source, String sourceName, String expectedPackage) {
         try {
-            BabbleParser.FileContext file = BabbleScriptEngine.parseSource(source, sourceName);
+            AstFile file = BabbleScriptEngine.parseSource(source, sourceName);
             return checkCanonicalOrder(file, expectedPackage);
         } catch (javax.script.ScriptException e) {
             return List.of("Failed to parse " + sourceName + ": " + e.getMessage());
         }
     }
 
-    private static List<String> checkCanonicalOrder(
-            BabbleParser.FileContext file, String expectedPackage) {
+    private static List<String> checkCanonicalOrder(AstFile file, String expectedPackage) {
         List<String> violations = new ArrayList<>();
         String prevClassBinary = null;
         boolean prevWasClassAxiom = false;
         String prevMemberName = null;
         List<String> prevMemberParams = null;
 
-        for (BabbleParser.ExpressionContext expr : file.expression()) {
-            if (!(expr instanceof BabbleParser.AxiomExpressionContext ax)) {
-                violations.add(
-                        "Non-axiom expression in curated.ba at line " + expr.getStart().getLine());
+        for (AstExpr expr : file.expressions()) {
+            if (!(expr instanceof AstExpr.Axiom ax)) {
+                violations.add("Non-axiom expression in curated.ba at line " + expr.line());
                 continue;
             }
-            List<String> path = AxiomParser.targetPathOf(ax.target);
-            boolean isClass = ax.axiomType().CLASS() != null;
+            List<String> path = ax.target().segments();
+            boolean isClass = ax.axiomType() instanceof AstAxiom.AxiomType.Class;
             List<String> clsPath = isClass ? path : path.subList(0, path.size() - 1);
             Class<?> cls = JavaTypeBridge.loadClass(String.join(".", clsPath));
             if (cls == null) {
                 violations.add(
-                        "Unknown class "
-                                + String.join(".", clsPath)
-                                + " at line "
-                                + ax.getStart().getLine());
+                        "Unknown class " + String.join(".", clsPath) + " at line " + ax.line());
                 continue;
             }
             if (expectedPackage != null && !expectedPackage.equals(cls.getPackageName())) {
@@ -126,31 +123,33 @@ public final class CuratedAxiomValidation {
             prevMemberName = memberName;
             prevMemberParams = memberParams;
 
-            if (isClass) {
-                checkClassWordOrder(ax.axiomType(), binary, violations);
-                List<BabbleParser.AxiomMembersContext> sections = ax.axiomType().axiomMembers();
+            if (ax.axiomType() instanceof AstAxiom.AxiomType.Class clsAx) {
+                checkClassWordOrder(clsAx, binary, violations);
                 Map<String, String> classTypeVars =
-                        AxiomParser.buildClassTypeVars(ax.typeParameters(), cls, (m, at) -> {});
-                for (BabbleParser.AxiomMembersContext sec : sections) {
-                    checkMemberSectionOrder(sec, cls, classTypeVars, violations);
+                        AxiomParser.buildClassTypeVars(ax.typeParams(), cls, (m, at) -> {});
+                if (clsAx.instanceMembers() != null) {
+                    checkMemberSectionOrder(
+                            clsAx.instanceMembers(), cls, classTypeVars, violations);
                 }
-            } else {
-                checkEffectWordOrder(ax.axiomType(), binary + "." + memberName, violations);
+                if (clsAx.staticMembers() != null) {
+                    checkMemberSectionOrder(clsAx.staticMembers(), cls, classTypeVars, violations);
+                }
+            } else if (ax.axiomType() instanceof AstAxiom.AxiomType.Fn fnAx) {
+                checkEffectWordOrder(fnAx, binary + "." + memberName, violations);
             }
         }
         return violations;
     }
 
     private static void checkClassWordOrder(
-            BabbleParser.AxiomTypeContext typeCtx, String binary, List<String> violations) {
+            AstAxiom.AxiomType.Class typeCtx, String binary, List<String> violations) {
         int prevRank = -1;
-        for (org.antlr.v4.runtime.Token w : typeCtx.classWords) {
-            int rank = AxiomData.CLASS_WORD_ORDER.indexOf(w.getText());
+        for (AstExpr.WordToken w : typeCtx.classWords()) {
+            int rank = AxiomData.CLASS_WORD_ORDER.indexOf(w.text());
             if (rank < 0) {
-                violations.add("Unknown class word '" + w.getText() + "' on " + binary);
+                violations.add("Unknown class word '" + w.text() + "' on " + binary);
             } else if (rank <= prevRank) {
-                violations.add(
-                        "Class word '" + w.getText() + "' out of canonical order on " + binary);
+                violations.add("Class word '" + w.text() + "' out of canonical order on " + binary);
             } else {
                 prevRank = rank;
             }
@@ -158,19 +157,18 @@ public final class CuratedAxiomValidation {
     }
 
     private static void checkEffectWordOrder(
-            BabbleParser.AxiomTypeContext typeCtx, String label, List<String> violations) {
-        BabbleParser.AxiomEffectPrefixContext prefix = typeCtx.axiomEffectPrefix();
+            AstAxiom.AxiomType.Fn typeCtx, String label, List<String> violations) {
+        AstAxiom.AxiomEffectPrefix prefix = typeCtx.effectPrefix();
         if (prefix == null) {
             return;
         }
         int prevRank = -1;
-        for (BabbleParser.AxiomEffectWordContext w : prefix.axiomEffectWord()) {
-            int rank = AxiomData.EFFECT_WORD_ORDER.indexOf(w.getText());
+        for (AstExpr.WordToken w : prefix.words()) {
+            int rank = AxiomData.EFFECT_WORD_ORDER.indexOf(w.text());
             if (rank < 0) {
-                violations.add("Unknown effect word '" + w.getText() + "' on " + label);
+                violations.add("Unknown effect word '" + w.text() + "' on " + label);
             } else if (rank <= prevRank) {
-                violations.add(
-                        "Effect word '" + w.getText() + "' out of canonical order on " + label);
+                violations.add("Effect word '" + w.text() + "' out of canonical order on " + label);
             } else {
                 prevRank = rank;
             }
@@ -178,27 +176,30 @@ public final class CuratedAxiomValidation {
     }
 
     private static void checkMemberSectionOrder(
-            BabbleParser.AxiomMembersContext section,
+            List<AstAxiom.AxiomMember> members,
             Class<?> cls,
             Map<String, String> classTypeVars,
             List<String> violations) {
         String prevName = null;
         List<String> prevParams = null;
         boolean prevHasSig = false;
-        for (BabbleParser.AxiomMemberContext mCtx : section.axiomMember()) {
-            String name = mCtx.memberName() != null ? mCtx.memberName().getText() : "*";
-            checkEffectWordOrder(mCtx.axiomType(), cls.getName() + "." + name, violations);
-            AxiomData.MemberAxiom parsed =
-                    AxiomParser.parseFnAxiom(
-                            mCtx.axiomType(),
-                            cls,
-                            name,
-                            AxiomData.MemberKind.ANY,
-                            false,
-                            classTypeVars,
-                            null,
-                            true,
-                            (m, at) -> {});
+        for (AstAxiom.AxiomMember mCtx : members) {
+            String name = mCtx.name();
+            AxiomData.MemberAxiom parsed = null;
+            if (mCtx.type() instanceof AstAxiom.AxiomType.Fn fnAx) {
+                checkEffectWordOrder(fnAx, cls.getName() + "." + name, violations);
+                parsed =
+                        AxiomParser.parseFnAxiom(
+                                fnAx,
+                                cls,
+                                name,
+                                AxiomData.MemberKind.ANY,
+                                false,
+                                classTypeVars,
+                                null,
+                                true,
+                                (m, at) -> {});
+            }
             boolean hasSig = parsed != null && parsed.hasSignature();
             List<String> params = parsed != null ? parsed.paramDescriptors() : List.of();
             if (prevName != null) {

@@ -45,7 +45,7 @@ class PluginHelpersTestCase {
                     loader.loadClass("org.babblelang.runtime.jvm.ProgramIndex"));
             assertThrows(
                     ClassNotFoundException.class,
-                    () -> loader.loadClass("org.antlr.v4.runtime.CharStreams"));
+                    () -> loader.loadClass("org.babblelang.parser.AstParser"));
             assertThrows(
                     ClassNotFoundException.class,
                     () -> loader.loadClass("org.babblelang.backend.jvm.JvmCompiler"));

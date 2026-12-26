@@ -8,15 +8,11 @@ import javax.script.ScriptContext;
 import javax.script.ScriptEngine;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
-import org.antlr.v4.runtime.BailErrorStrategy;
-import org.antlr.v4.runtime.CharStreams;
-import org.antlr.v4.runtime.CommonTokenStream;
 import org.babblelang.analysis.BlockScopes;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
-import org.babblelang.parser.BabbleLexer;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.parser.AstParser;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -26,22 +22,14 @@ import org.junit.jupiter.api.Test;
  */
 public class TypeCheckerTestCase {
     private static List<String> diagnostics(String source) {
-        BabbleParser parser =
-                new BabbleParser(
-                        new CommonTokenStream(new BabbleLexer(CharStreams.fromString(source))));
-        parser.setErrorHandler(new BailErrorStrategy());
-        ScopeAnalysis analysis = BlockScopes.analyze(parser.file());
+        ScopeAnalysis analysis = BlockScopes.analyze(AstParser.parse(source));
         return analysis.typeDiagnostics().stream()
                 .map(w -> w.line() + ":" + w.column() + " " + w.message())
                 .toList();
     }
 
     private static List<String> warnings(String source) {
-        BabbleParser parser =
-                new BabbleParser(
-                        new CommonTokenStream(new BabbleLexer(CharStreams.fromString(source))));
-        parser.setErrorHandler(new BailErrorStrategy());
-        ScopeAnalysis analysis = BlockScopes.analyze(parser.file());
+        ScopeAnalysis analysis = BlockScopes.analyze(AstParser.parse(source));
         return analysis.warnings().stream()
                 .map(w -> w.line() + ":" + w.column() + " " + w.message())
                 .toList();

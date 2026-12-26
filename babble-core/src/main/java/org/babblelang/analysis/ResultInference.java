@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.parser.BabbleParser;
+import org.babblelang.ast.AstExpr;
 
 /**
  * The unannotated function literals whose results are being inferred, innermost first: one frame
@@ -16,11 +16,11 @@ import org.babblelang.parser.BabbleParser;
 final class ResultInference {
     /** One literal being inferred. */
     static final class Frame {
-        final BabbleParser.FunctionLiteralContext literal;
+        final AstExpr.Fn literal;
         final Type provisional;
         boolean recursive;
 
-        private Frame(BabbleParser.FunctionLiteralContext literal, Type provisional) {
+        private Frame(AstExpr.Fn literal, Type provisional) {
             this.literal = literal;
             this.provisional = provisional;
         }
@@ -29,14 +29,14 @@ final class ResultInference {
     private final Deque<Frame> frames = new ArrayDeque<>();
 
     /** Starts inferring {@code literal}, with its converged result as provisional (or null). */
-    Frame enter(BabbleParser.FunctionLiteralContext literal, Type provisional) {
+    Frame enter(AstExpr.Fn literal, Type provisional) {
         Frame frame = new Frame(literal, provisional);
         frames.push(frame);
         return frame;
     }
 
     /** Ends the innermost inference, which must be {@code literal}'s. */
-    Frame exit(BabbleParser.FunctionLiteralContext literal) {
+    Frame exit(AstExpr.Fn literal) {
         Frame frame = frames.pop();
         if (frame.literal != literal) {
             throw new IllegalStateException("Unbalanced result inference");
@@ -45,7 +45,7 @@ final class ResultInference {
     }
 
     /** The frame of {@code literal}, or null when its result is not being inferred. */
-    Frame frame(BabbleParser.FunctionLiteralContext literal) {
+    Frame frame(AstExpr.Fn literal) {
         for (Frame frame : frames) {
             if (frame.literal == literal) {
                 return frame;
@@ -54,12 +54,12 @@ final class ResultInference {
         return null;
     }
 
-    boolean isInferring(BabbleParser.FunctionLiteralContext literal) {
+    boolean isInferring(AstExpr.Fn literal) {
         return frame(literal) != null;
     }
 
     /** Whether {@code literal} is the innermost literal being inferred. */
-    boolean isInnermost(BabbleParser.FunctionLiteralContext literal) {
+    boolean isInnermost(AstExpr.Fn literal) {
         return !frames.isEmpty() && frames.peek().literal == literal;
     }
 
@@ -73,8 +73,8 @@ final class ResultInference {
     }
 
     /** The literals being inferred, innermost first, down to and including {@code literal}. */
-    List<BabbleParser.FunctionLiteralContext> through(BabbleParser.FunctionLiteralContext literal) {
-        List<BabbleParser.FunctionLiteralContext> out = new ArrayList<>();
+    List<AstExpr.Fn> through(AstExpr.Fn literal) {
+        List<AstExpr.Fn> out = new ArrayList<>();
         for (Frame frame : frames) {
             out.add(frame.literal);
             if (frame.literal == literal) {

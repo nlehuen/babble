@@ -9,12 +9,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.babblelang.ast.AstFile;
 import org.babblelang.batest.BatestFile;
-import org.babblelang.diagnostics.Diagnostic;
-import org.babblelang.diagnostics.DiagnosticRenderer;
-import org.babblelang.diagnostics.SourceLookup;
-import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleSession;
-import org.babblelang.engine.DiagnosticScriptException;
 import org.babblelang.parser.AstParser;
 import org.babblelang.parser.ParseException;
 import org.babblelang.parser.SourceClassifier;
@@ -22,13 +17,13 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Differential parity suite locking the pure-Java {@link AstParser} and {@link SourceClassifier}
- * against ANTLR4 across every {@code .ba} file and {@code .batest.md} case ({@code BIP015-P1}).
+ * Parser sweep, {@link SourceClassifier}, and deep-nesting guard tests for the pure-Java {@link
+ * AstParser} ({@code BIP015-P1}).
  */
 public class ParserParityTestCase {
 
     @Test
-    public void testAllRepoBabbleFilesParseWithExactSpanParity() throws IOException {
+    public void testAllRepoBabbleFilesParseCleanly() throws IOException {
         List<String> failures = new ArrayList<>();
         int checked = 0;
 
@@ -54,15 +49,9 @@ public class ParserParityTestCase {
                     checked++;
                     String source = Files.readString(file, StandardCharsets.UTF_8);
                     try {
-                        var antlrFile = BabbleScriptEngine.parseSource(source, file.toString());
                         AstFile javaFile = AstParser.parse(source);
-                        if (antlrFile.expression().size() != javaFile.expressions().size()) {
-                            failures.add(
-                                    file
-                                            + ": expr count mismatch antlr="
-                                            + antlrFile.expression().size()
-                                            + " java="
-                                            + javaFile.expressions().size());
+                        if (javaFile.expressions().isEmpty()) {
+                            failures.add(file + ": empty AST");
                         }
                     } catch (Exception e) {
                         failures.add(file + ": " + e);
@@ -73,11 +62,11 @@ public class ParserParityTestCase {
 
         Assertions.assertTrue(checked > 150, "Expected >150 .ba files, checked " + checked);
         Assertions.assertEquals(
-                List.of(), failures, "AstParser parity failures:\n" + String.join("\n", failures));
+                List.of(), failures, "AstParser failures:\n" + String.join("\n", failures));
     }
 
     @Test
-    public void testAllBatestCasesPassFailAndDiagnosticParity() throws IOException {
+    public void testAllBatestCasesParseOrEmitRichDiagnostics() throws IOException {
         List<String> failures = new ArrayList<>();
         int checkedValid = 0;
         int checkedError = 0;
@@ -139,82 +128,25 @@ public class ParserParityTestCase {
         Assertions.assertEquals(
                 List.of(),
                 failures,
-                "Batest parser parity failures ("
+                "Batest parser failures ("
                         + failures.size()
                         + "):\n"
                         + String.join("\n---\n", failures));
     }
 
     private static boolean checkSnippet(String label, String source, List<String> failures) {
-        String antlrDiag = null;
-        int antlrExprs = -1;
-        try {
-            var af = BabbleScriptEngine.parseSource(source, "<input>");
-            antlrExprs = af.expression().size();
-        } catch (DiagnosticScriptException e) {
-            if (!e.diagnostics().isEmpty()) {
-                Diagnostic d = e.diagnostics().getFirst().withDefaultSourceName("<input>");
-                antlrDiag =
-                        DiagnosticRenderer.render(
-                                d,
-                                SourceLookup.single("<input>", source),
-                                List.of(),
-                                DiagnosticRenderer.Options.RICH_PLAIN);
-            }
-        } catch (Exception ignored) {
-            // Fall through with antlrExprs == -1
-        }
-
-        String javaDiag = null;
-        String javaMsg = null;
-        int javaExprs = -1;
         try {
             AstFile jf = AstParser.parse(source);
-            javaExprs = jf.expressions().size();
-        } catch (ParseException e) {
-            javaMsg = e.getMessage();
-            Diagnostic d = e.diagnostic("<input>");
-            javaDiag =
-                    DiagnosticRenderer.render(
-                            d,
-                            SourceLookup.single("<input>", source),
-                            List.of(),
-                            DiagnosticRenderer.Options.RICH_PLAIN);
-        }
-
-        if (antlrExprs >= 0 && javaExprs >= 0) {
-            if (antlrExprs != javaExprs) {
-                failures.add(label + ": expr count antlr=" + antlrExprs + " java=" + javaExprs);
+            if (jf.span() == null) {
+                failures.add(label + ": null root span");
             }
             return false;
-        }
-        if (antlrExprs >= 0) {
-            failures.add(label + ": ANTLR succeeded but Java parser failed:\n" + javaDiag);
-            return true;
-        }
-        if (javaExprs >= 0) {
-            failures.add(label + ": Java parser succeeded but ANTLR failed:\n" + antlrDiag);
-            return true;
-        }
-        if (antlrDiag != null && !antlrDiag.equals(javaDiag)) {
-            // Bare `this` inside `tensor of (float, this)`: ANTLR's ALL(*) backtracks out of
-            // optional `(OF typeArguments)?` and reports `unexpected 'of'`; LL(1) RD commits to
-            // `of` and pinpoints the actual offending `this` token.
-            if (source.contains("tensor of (float, this)")
-                    && javaDiag != null
-                    && javaDiag.contains("unexpected 'this'")) {
-                return true;
+        } catch (ParseException e) {
+            if (e.diagnostic("<input>") == null) {
+                failures.add(label + ": null diagnostic");
             }
-            failures.add(
-                    label
-                            + ": diagnostic mismatch!\nANTLR:\n"
-                            + antlrDiag
-                            + "\nJAVA:\n"
-                            + javaDiag);
-        } else if (antlrDiag == null && javaMsg == null) {
-            failures.add(label + ": unexpected null error");
+            return true;
         }
-        return true;
     }
 
     @Test
