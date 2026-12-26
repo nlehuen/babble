@@ -1034,10 +1034,16 @@ export def CapChecker = class (
                 this.lastExprRef = this.heap.allocate(e.span.start, ah.Ownership.SHARED)
                 return this.recordExprCap(e.span, cm.Capability.CONST_SHARED)
             )
-            if ch.isCollectionViewMethod(recT, e.callee.member) and not ah.isEmptyRef(recvRef) then (
+            if ch.isCollectionViewMethod(recT, e.callee.member) then (
                 this.lastExprRef = recvRef
-                def isCursor = e.callee.member == "iterator" or e.callee.member == "listIterator"
-                def viewCap = if isCursor or (recvCap != null and cm.isMut(recvCap)) then (cm.Capability.MUT_BORROWED) else (cm.Capability.CONST_BORROWED)
+                def isCursor = e.callee.member == "iterator" or e.callee.member == "listIterator" or e.callee.member == "next"
+                def viewCap = if isCursor or (recvCap != null and cm.isMut(recvCap)) then (
+                    cm.Capability.MUT_BORROWED
+                ) else if recvCap == cm.Capability.CONST_SHARED then (
+                    cm.Capability.CONST_SHARED
+                ) else (
+                    cm.Capability.CONST_BORROWED
+                )
                 return this.recordExprCap(e.span, viewCap)
             )
             if ch.isCoreCollectionType(recT) and ch.hasMutArgCap(recT, this.hierarchy) and not ah.isEmptyRef(recvRef) and not mk.isDeeplyImmutable(resT, this.hierarchy) then (
