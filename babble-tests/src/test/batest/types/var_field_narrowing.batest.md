@@ -116,6 +116,7 @@ error[E0212]: Not a scope: a.s
 ## Tier 2: var field narrowing survives pure calls on core Java receivers (BIP100-D2)
 
 ```babble
+# skip interpreter-lean: unsupported: 'map'
 def Cell = class (var cap: string?)
 def go = fn (cells: map of (string, mut Cell)): map of (string, string) -> (
     def out = map of (string, string) ()
@@ -133,6 +134,7 @@ assert(go(cells).get("a") == "x")
 ## Tier 2: var field narrowing survives string and lookup calls (BIP100-D2)
 
 ```babble
+# skip interpreter-lean: unsupported: 'map'
 def Cell = class (var cap: string?)
 def j = fn (a: int?, b: string): string -> ("" + a + b)
 def f = fn (c: Cell, s: string, m: map of (string, int), xs: list of int): string -> (
