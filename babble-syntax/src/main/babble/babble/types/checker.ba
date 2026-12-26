@@ -1,4 +1,4 @@
-# Bidirectional Hierarchy-1 type checker and BIP066 hygiene pass for babble/types (BIP035-I6, BIP086-D5, BIP095-P0).
+# Bidirectional Hierarchy-1 type checker and BIP066 hygiene pass for babble/types (BIP035-I6, BIP086-D5, BIP095-I0).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")

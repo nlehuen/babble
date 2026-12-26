@@ -1,6 +1,6 @@
 # Pure-Babble Effect Checker: pure/volatile/io, Bourdoncle WTO fixpoint, flow-sensitive try/nothrow,
 # calling(f) forwarding, override effect subtyping, DeadException/unused-pure (E0314), and forever (E0308)
-# (BIP019, BIP052, BIP095-P4).
+# (BIP019, BIP052, BIP095-I4).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")
@@ -368,7 +368,7 @@ export def EffectChecker = class (
                 def exp = isTopLevel and expr.visibility == ast.Visibility.EXPORT
                 if isTopLevel then (
                     if expr.isVar then (this.topLevelVars.add(expr.name))
-                    if not (expr.value is ast.FnExpr) and not (expr.value is ast.OverloadExpr) and not (expr.value is ast.ClassExpr) and not (expr.value is ast.InterfaceExpr) and not (expr.value is ast.EnumExpr) then (
+                    if not (expr.value is ast.FnExpr) and not (expr.value is ast.OverloadExpr) and not (expr.value is ast.InterfaceExpr) and not (expr.value is ast.EnumExpr) then (
                         this.topLevelDeclStarts.put(expr.name, expr.span.start)
                     )
                 )

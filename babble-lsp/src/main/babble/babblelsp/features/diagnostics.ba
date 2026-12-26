@@ -90,7 +90,7 @@ export def computeDiagnostics = fn (doc: wsMod.DocState, utf8: bool): shared lis
         )
     )
 
-    # 3. Tier-2 pure-Babble portable diagnostics (BIP086-D5, BIP095-P0)
+    # 3. Tier-2 pure-Babble portable diagnostics (BIP086-D5, BIP095-I0)
     # Emitted immediately on WasmGC and before JVM oracle completion.
     if not hasOracle then (
         for td in doc.typeRes.diagnostics do (

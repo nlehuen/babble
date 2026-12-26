@@ -1,4 +1,4 @@
-# Control-flow (if, match, pattern, try) type checking for babble/types (BIP095-P0).
+# Control-flow (if, match, pattern, try) type checking for babble/types (BIP095-I0).
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")
@@ -40,9 +40,15 @@ export def checkIfExpr = fn io (
         et = se.refineForTarget(eSite, et, expected, elseScope, h)
     ) else if tt is m.TPrim and et is m.TPrim and tt.name == et.name and bnd.isDiscreteName(tt.name) then (
         def tb = se.evalExprBounds(tSite, thenScope, h, tt.name)
-        if tb != null then (tt = se.makeBoundedType(tt.name, tb))
+        if tb != null then (
+            def tCur = if tt.bounds != null then (bnd.meet(tt.bounds.intervals, tb)) else (tb)
+            if not bnd.isEmpty(tCur) then (tt = se.makeBoundedType(tt.name, tCur))
+        )
         def eb = se.evalExprBounds(eSite, elseScope, h, et.name)
-        if eb != null then (et = se.makeBoundedType(et.name, eb))
+        if eb != null then (
+            def eCur = if et.bounds != null then (bnd.meet(et.bounds.intervals, eb)) else (eb)
+            if not bnd.isEmpty(eCur) then (et = se.makeBoundedType(et.name, eCur))
+        )
     )
     host.recordExprType(e.span, sub.lub(tt, et, h))
 )
@@ -94,6 +100,51 @@ export def checkMatchExpr = fn io (
                                 def exc = bnd.excludingRange(curB, cv.val, cv.val)
                                 if not bnd.isEmpty(exc) then (
                                     remT = se.makeBoundedType(remT.name, exc)
+                                )
+                            )
+                        )
+                    )
+                )
+                case is ast.RelationalPattern then (
+                    if remT is m.TPrim and bnd.isDiscreteName(remT.name) then (
+                        def curB = se.effectiveBounds(remT)
+                        def cv = se.evalConstChecked(cc.pattern.rhs)
+                        if curB != null and cv.ok and not cv.overflowed then (
+                            def rhsB: shared list of long = list(cv.val, cv.val)
+                            def met = bnd.refineLeft(cc.pattern.op.value, curB, rhsB, true, remT.name)
+                            if not bnd.isEmpty(met) then (
+                                armScope.setNarrowed(scrutName, se.makeBoundedType(remT.name, met))
+                            )
+                            if cc.guard == null then (
+                                def remB = bnd.refineLeft(cc.pattern.op.value, curB, rhsB, false, remT.name)
+                                if not bnd.isEmpty(remB) then (
+                                    remT = se.makeBoundedType(remT.name, remB)
+                                )
+                            )
+                        )
+                    )
+                )
+                case is ast.MembershipPattern then (
+                    if remT is m.TPrim and bnd.isDiscreteName(remT.name) then (
+                        def curB = se.effectiveBounds(remT)
+                        def rExpr = se.unwrapRangeExpr(cc.pattern.container)
+                        if curB != null and rExpr != null then (
+                            def loB = se.evalExprBounds(rExpr.lo, armScope, h, remT.name)
+                            def hiB = se.evalExprBounds(rExpr.hi, armScope, h, remT.name)
+                            if loB != null and hiB != null then (
+                                def elemB = bnd.forDiscreteRange(loB, hiB, rExpr.inclusive, null, remT.name)
+                                if not bnd.isEmpty(elemB) then (
+                                    def met = bnd.meet(curB, elemB)
+                                    if not bnd.isEmpty(met) then (
+                                        armScope.setNarrowed(scrutName, se.makeBoundedType(remT.name, met))
+                                    )
+                                    if cc.guard == null and bnd.isConstant(loB) and bnd.isConstant(hiB) then (
+                                        def exHi = if rExpr.inclusive then (bnd.minVal(hiB)) else (bnd.minVal(hiB) - 1L)
+                                        def remB = bnd.excludingRange(curB, bnd.minVal(loB), exHi)
+                                        if not bnd.isEmpty(remB) then (
+                                            remT = se.makeBoundedType(remT.name, remB)
+                                        )
+                                    )
                                 )
                             )
                         )

@@ -1,4 +1,4 @@
-# Curated portable effect contracts for prelude, built-in types, and std/* modules (BIP052, BIP095-D6, BIP095-P4).
+# Curated portable effect contracts for prelude, built-in types, and std/* modules (BIP052, BIP095-D6, BIP095-I4).
 # Synchronized with babble-core/src/main/java/org/babblelang/axioms/builtins.ba & curated.ba
 # and verified by BuiltinDriftTestCase.
 # Pure portable Babble (WASM_BARE-clean).

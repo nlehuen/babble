@@ -1,4 +1,4 @@
-# Structured parallelism DRF (BIP043, BIP078-D1) & threadsafe capture verification (BIP095-P5).
+# Structured parallelism DRF (BIP043, BIP078-D1) & threadsafe capture verification (BIP095-I5).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")

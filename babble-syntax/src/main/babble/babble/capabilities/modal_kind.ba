@@ -1,4 +1,4 @@
-# Greatest-fixpoint modal kinds: isDeeplyImmutable, hasValueIdentity, isSend, isSync (BIP027, BIP043, BIP053, BIP095-P3).
+# Greatest-fixpoint modal kinds: isDeeplyImmutable, hasValueIdentity, isSend, isSync (BIP027, BIP043, BIP053, BIP095-I3).
 # Pure portable Babble (WASM_BARE-clean).
 
 def m = import("babble/types/model.ba")

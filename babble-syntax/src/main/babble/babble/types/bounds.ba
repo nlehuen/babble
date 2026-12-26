@@ -1,4 +1,4 @@
-# Bounded scalar interval algebra, arithmetic transfer, and surface formatting (BIP047, BIP095-P2).
+# Bounded scalar interval algebra, arithmetic transfer, and surface formatting (BIP047, BIP095-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")

@@ -1,4 +1,4 @@
-# Maranget pattern-matching exhaustiveness, reachability, and destructuring validation (BIP038, BIP069, BIP095-P1).
+# Maranget pattern-matching exhaustiveness, reachability, and destructuring validation (BIP038, BIP069, BIP095-I1).
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")

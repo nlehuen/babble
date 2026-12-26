@@ -1,4 +1,4 @@
-# Capability checking pass Part 1: position validation, mutability enforcement, and capability side-tables (BIP053, BIP095-P3).
+# Capability checking pass Part 1: position validation, mutability enforcement, and capability side-tables (BIP053, BIP095-I3).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")

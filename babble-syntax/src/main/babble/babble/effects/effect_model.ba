@@ -1,4 +1,4 @@
-# Pure-Babble effect model backed by unboxed flagset of EffectFlag (BIP019, BIP052, BIP082, BIP095-P4).
+# Pure-Babble effect model backed by unboxed flagset of EffectFlag (BIP019, BIP052, BIP082, BIP095-I4).
 # Pure portable Babble (WASM_BARE-clean).
 
 export def EffectFlag = enum (

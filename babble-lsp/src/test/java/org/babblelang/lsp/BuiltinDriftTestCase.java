@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Automated drift guard between {@code babble-core}'s prelude axioms ({@code builtins.ba}) and
  * {@code babble-syntax}'s portable builtin tables ({@code babble/types/builtins.ba}) ({@code
- * BIP095-D6}, {@code BIP095-P0}).
+ * BIP095-D6}, {@code BIP095-I0}).
  */
 class BuiltinDriftTestCase {
 

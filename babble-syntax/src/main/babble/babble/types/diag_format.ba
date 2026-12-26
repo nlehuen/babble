@@ -1,4 +1,4 @@
-# Diagnostic formatting, secondary spans, and Levenshtein typo suggestions for babble/types (BIP062-D13, BIP095-P0).
+# Diagnostic formatting, secondary spans, and Levenshtein typo suggestions for babble/types (BIP062-D13, BIP095-I0).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")

@@ -67,7 +67,7 @@ Rule out candidates with an unmet hard prerequisite or a standing hold. Compare 
 
 Then check the top candidates against each other. Two milestones may run in parallel only if their footprints do not share a file near the hard limit or change the same representation. A language change goes through every stage listed under "A language change" in `AGENTS.md`, and a grammar change also reaches `docs/GRAMMAR.md`, `babble-syntax` and `formal/`, so avoid scheduling either alongside a rewrite of one of those.
 
-A phase that changes semantics goes before one that ports or mirrors them, so the port is written once: `BIP096-P3` changes how `nothrow` is inferred, and `BIP095-P4` ports that inference to `babble-syntax`.
+A phase that changes semantics goes before one that ports or mirrors them, so the port is written once: `BIP096-P3` changes how `nothrow` is inferred, and `BIP095-I4` ports that inference to `babble-syntax`.
 
 Ranking is a judgement: give the evidence for it, not a numeric score.
 

@@ -1096,7 +1096,7 @@ def bindDefDestrPat = fn io (rt: mut shared EvalRuntime, pat: shared ast.DefDest
         ) else (
             vals.runtimeErrorAt("Cannot destructure non-tuple value", pat.span, rt.currentPath)
         )
-    ) else if pat is ast.DefDestrRecord then (
+    ) else (
         def callerClass = env.resolveThisClass()
         var i = 0
         while i < pat.elems.size() do (

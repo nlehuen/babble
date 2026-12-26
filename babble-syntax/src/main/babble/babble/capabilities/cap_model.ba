@@ -1,4 +1,4 @@
-# Unified 2x3 reference capability lattice ({const, mut} x {unique, borrowed, shared}) (BIP053, BIP095-P3).
+# Unified 2x3 reference capability lattice ({const, mut} x {unique, borrowed, shared}) (BIP053, BIP095-I3).
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")
