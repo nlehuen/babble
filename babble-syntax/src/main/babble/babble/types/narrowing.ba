@@ -1,0 +1,165 @@
+# Flow-sensitive condition narrowing, type subtraction, and destructuring binding (BIP095-P0).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def tr = import("babble/types/type_resolve.ba")
+
+export def exprChainKey = fn volatile (e: ast.Expr): string? -> (
+    match e
+        case is ast.BlockExpr then (
+            if e.exprs.size() == 1 then (exprChainKey(e.exprs.get(0))) else (null)
+        )
+        case is ast.IdentExpr then (e.name)
+        case is ast.ThisExpr then ("this")
+        case is ast.MemberExpr then (
+            if e.safe then (return null)
+            def pk = exprChainKey(e.target)
+            if pk != null then (pk + "." + e.member) else (null)
+        )
+        else (null)
+)
+
+export def subtractType = fn volatile (base: shared m.TType, excluded: shared m.TType, h: sub.NominalHierarchy): shared m.TType -> (
+    if m.isUnknown(base) or m.isAnyType(base) then (return base)
+    if m.isNullType(excluded) then (
+        return m.stripNullable(base)
+    )
+    match base
+        case is m.TNullable then (
+            def inner = subtractType(base.inner, excluded, h)
+            if m.isNothingType(inner) then (m.T_NULL) else (m.makeNullable(inner))
+        )
+        case is m.TIntersection then (
+            def parts = list of m.TType ()
+            for mem in base.members do (
+                def sm = subtractType(mem, excluded, h)
+                if not m.isNothingType(sm) then (parts.add(sm))
+            )
+            if parts.isEmpty() then (m.T_NOTHING) else (m.makeIntersection(freeze(parts)))
+        )
+        case is m.TUnion then (
+            def kept = list of m.TType ()
+            for mem in base.members do (
+                if not sub.isSubtype(mem, excluded, h) then (
+                    kept.add(mem)
+                )
+            )
+            if kept.isEmpty() then (m.T_NOTHING) else (m.makeUnion(freeze(kept)))
+        )
+        else (
+            if sub.isSubtype(base, excluded, h) then (m.T_NOTHING) else (base)
+        )
+)
+
+export def applyConditionNarrowing = fn io (
+    cond: ast.Expr,
+    truthy: bool,
+    targetScope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    match cond
+        case is ast.BlockExpr then (
+            if cond.exprs.size() == 1 then (
+                applyConditionNarrowing(cond.exprs.get(0), truthy, targetScope, h, diags)
+            )
+        )
+        case is ast.NotExpr then (
+            applyConditionNarrowing(cond.operand, not truthy, targetScope, h, diags)
+        )
+        case is ast.BoolOpExpr then (
+            if (truthy and cond.op == "and") or (not truthy and cond.op == "or") then (
+                applyConditionNarrowing(cond.left, truthy, targetScope, h, diags)
+                applyConditionNarrowing(cond.right, truthy, targetScope, h, diags)
+            )
+        )
+        case is ast.IdentExpr then (
+            if truthy then (
+                def b = targetScope.lookupBinding(cond.name)
+                if b != null and m.isNullable(b.ty) then (
+                    targetScope.setNarrowed(cond.name, m.stripNullable(b.ty))
+                )
+            )
+        )
+        case is ast.IsExpr then (
+            def key = exprChainKey(cond.expr) otherwise (return)
+            def tt = tr.resolveTypeAst(cond.targetType, targetScope, h, diags, true)
+            if m.isUnknown(tt) then (return)
+            def b = if cond.expr is ast.IdentExpr then (targetScope.lookupBinding(cond.expr.name)) else (null)
+            def curT: shared m.TType? = targetScope.lookupNarrowed(key) otherwise (if b != null then (b.ty) else (null))
+            if truthy then (
+                if curT != null and not sub.isSubtype(tt, curT, h) and not sub.isSubtype(curT, tt, h) and (curT is m.TNominal or curT is m.TIntersection) then (
+                    targetScope.setNarrowed(key, m.makeIntersection(list(curT, tt)))
+                ) else (
+                    targetScope.setNarrowed(key, tt)
+                )
+            ) else if curT != null then (
+                targetScope.setNarrowed(key, subtractType(curT, tt, h))
+            )
+        )
+        case is ast.BinaryExpr then (
+            if cond.op != "!=" and cond.op != "==" then (return)
+            def isNeq = cond.op == "!="
+            def nonNullBranch = if isNeq then (truthy) else (not truthy)
+            if not nonNullBranch then (return)
+            def lUnwrap = if cond.left is ast.BlockExpr and cond.left.exprs.size() == 1 then (cond.left.exprs.get(0)) else (cond.left)
+            def rUnwrap = if cond.right is ast.BlockExpr and cond.right.exprs.size() == 1 then (cond.right.exprs.get(0)) else (cond.right)
+            def targetExpr: ast.Expr? = if rUnwrap is ast.NullLit then (lUnwrap) else if lUnwrap is ast.NullLit then (rUnwrap) else (null)
+            if targetExpr == null then (return)
+            def key = exprChainKey(targetExpr) otherwise (return)
+            if targetExpr is ast.IdentExpr then (
+                def b = targetScope.lookupBinding(key)
+                if b != null then (targetScope.setNarrowed(key, m.stripNullable(b.ty)))
+            ) else (
+                # Mark dotted field chain non-null via sentinel narrowing key
+                targetScope.setNarrowed("__nonnull:" + key, m.T_ANY)
+            )
+        )
+        else ()
+)
+
+export def bindDestrPat = fn io (
+    pat: ast.DefDestrPat,
+    valT: shared m.TType,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): void -> (
+    match pat
+        case is ast.DefDestrBind then (
+            def bt = if pat.typeAnn != null then (
+                tr.resolveTypeAst(pat.typeAnn, scope, h, diags, resilient)
+            ) else (
+                valT
+            )
+            if not scope.defineLocal(env.Binding(pat.name, bt, false, false, false, pat.span, "variable")) then (
+                diags.add(env.TypeDiag("E0102", false, "Duplicate definition: " + pat.name, pat.span))
+            )
+        )
+        case is ast.DefDestrTuple then (
+            for i in 0..<pat.elems.size() do (
+                def et = if valT is m.TGeneric and valT.base == "tuple" and i < valT.args.size() then (
+                    valT.args.get(i)
+                ) else (
+                    m.T_UNKNOWN
+                )
+                bindDestrPat(pat.elems.get(i), et, scope, h, diags, resilient)
+            )
+        )
+        case is ast.DefDestrRecord then (
+            for i in 0..<pat.elems.size() do (
+                def fnm = if i < pat.fieldNames.size() then (pat.fieldNames.get(i)) else (null)
+                var ft: shared m.TType = m.T_UNKNOWN
+                if fnm != null then (
+                    def sig = tr.lookupMember(valT, fnm, h)
+                    if sig != null then (ft = sig.ty)
+                )
+                bindDestrPat(pat.elems.get(i), ft, scope, h, diags, resilient)
+            )
+        )
+        else ()
+)

@@ -1,6 +1,7 @@
 # Persistent REPL/script session and multi-line input classification for babblebabble (BIP035-I4).
 # Pure portable Babble (WASM_BARE-clean).
 
+def text = import("std/text")
 def lexMod = import("babble/syntax/lexer.ba")
 def parser = import("babble/syntax/parser.ba")
 def pt = import("babble/syntax/parser_types.ba")
@@ -41,7 +42,25 @@ export def EvalResult = record (
     diagnostic: diag.Diagnostic? = null,
     frames: list of diag.BabbleFrame = list(),
     renderedError: string = "",
-    warnings: list of diag.Diagnostic = list()
+    warnings: list of diag.Diagnostic = list(),
+    errors: list of diag.Diagnostic = list(),
+    renderedWarnings: string = ""
+)
+
+def renderAllRich = fn (
+    diags: list of diag.Diagnostic,
+    srcs: map of (string, string),
+    frames: list of diag.BabbleFrame
+): string -> (
+    if diags.isEmpty() then (return "")
+    def sb = text.StringBuilder()
+    def opts = diag.RenderOptions(false, false, true)
+    for i in 0..<diags.size() do (
+        if i > 0 then (sb.append("\n\n"))
+        def f: list of diag.BabbleFrame = if i == diags.size() - 1 then (frames) else (list())
+        sb.append(diag.renderRich(diags.get(i), srcs, f, opts))
+    )
+    sb.toString()
 )
 
 def buildParseDiagnostic = fn (err: pt.ParseError, sourcePath: string?): diag.Diagnostic -> (
@@ -140,34 +159,41 @@ export def Session = record (id: int) (
             def srcs = evalMod.getSourceTexts(st.ev)
             def rendered = diag.renderRich(d, srcs, list(), diag.RenderOptions(false, false, true))
             def out = if st.bufSink != null then (st.bufSink.contents()) else ("")
-            return EvalResult(false, vals.NULL_VAL, "null", out, err.message, err.line, err.col, true, d, list(), rendered)
+            return EvalResult(false, vals.NULL_VAL, "null", out, err.message, err.line, err.col, true, d, list(), rendered, list(), list(d), "")
         )
         def typeRes = st.typeSession.checkInput(pr.file!, modName)
+        def srcs = evalMod.getSourceTexts(st.ev)
         def warns = list of diag.Diagnostic ()
         for w in typeRes.warnings do (warns.add(tenv.toCoreDiagnostic(w, modName)))
         def frozenWarns = freeze(warns)
+        def renderedWarns = renderAllRich(frozenWarns, srcs, list())
         if not typeRes.ok() then (
+            def errs = list of diag.Diagnostic ()
+            for e in typeRes.errors do (errs.add(tenv.toCoreDiagnostic(e, modName)))
+            def frozenErrs = freeze(errs)
             def first = typeRes.errors.get(0)
-            def d = tenv.toCoreDiagnostic(first, modName)
-            def srcs = evalMod.getSourceTexts(st.ev)
-            def rendered = diag.renderRich(d, srcs, list(), diag.RenderOptions(false, false, true))
+            def d = frozenErrs.get(0)
+            def allForRender = list of diag.Diagnostic ()
+            for w in frozenWarns do (allForRender.add(w))
+            for e in frozenErrs do (allForRender.add(e))
+            def rendered = renderAllRich(freeze(allForRender), srcs, list())
             def out = if st.bufSink != null then (st.bufSink.contents()) else ("")
-            return EvalResult(false, vals.NULL_VAL, "null", out, first.message, first.span.line, first.span.col + 1, false, d, list(), rendered, frozenWarns)
+            return EvalResult(false, vals.NULL_VAL, "null", out, first.message, first.span.line, first.span.col + 1, false, d, list(), rendered, frozenWarns, frozenErrs, renderedWarns)
         )
         try (
             def v = evalMod.evalFileAst(st.ev, pr.file!, st.env, true, sourcePath)
             def formatted = ops.formatVal(v, st.ev)
             def out = if st.bufSink != null then (st.bufSink.contents()) else ("")
-            EvalResult(true, v, formatted, out, null, 0, 0, false, null, list(), "", frozenWarns)
+            EvalResult(true, v, formatted, out, null, 0, 0, false, null, list(), "", frozenWarns, list(), renderedWarns)
         ) catch gt: vals.GuestThrow (
             def msg = formatGuestError(gt, st.ev)
             def d = buildGuestDiagnostic(gt, st.ev, sourcePath)
-            def srcs = evalMod.getSourceTexts(st.ev)
-            def rendered = diag.renderRich(d, srcs, gt.frames, diag.RenderOptions(false, false, true))
+            def srcsAfter = evalMod.getSourceTexts(st.ev)
+            def rendered = diag.renderRich(d, srcsAfter, gt.frames, diag.RenderOptions(false, false, true))
             def line = gt.span?.line otherwise 0
             def col = if gt.span != null then (gt.span.col + 1) else (0)
             def out = if st.bufSink != null then (st.bufSink.contents()) else ("")
-            EvalResult(false, gt.thrown, "null", out, msg, line, col, false, d, gt.frames, rendered, frozenWarns)
+            EvalResult(false, gt.thrown, "null", out, msg, line, col, false, d, gt.frames, rendered, frozenWarns, list(d), renderedWarns)
         )
     )
 

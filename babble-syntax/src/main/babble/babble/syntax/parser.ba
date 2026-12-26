@@ -35,9 +35,14 @@ export def parseFileAst = fn (c: mut Cursor): ast.FileAst -> (
             if c.curKind() == tok.TokenKind.TK_EOF then (
                 break
             )
+            if not tok.canStartExpression(c.curKind()) then (
+                c.failWithExpected(c.cur(), "end of input, ';', or newline")
+            )
             exprs.add(parseExpr(c))
         )
-        c.expect(tok.TokenKind.TK_EOF)
+        if c.curKind() != tok.TokenKind.TK_EOF then (
+            c.failWithExpected(c.cur(), "end of input, ';', or newline")
+        )
         return ast.FileAst(freeze(exprs), c.source)
     )
     while c.curKind() != tok.TokenKind.TK_EOF do (
@@ -83,6 +88,9 @@ def parseBlock = fn (c: mut Cursor): ast.BlockExpr -> (
                     break
                 )
                 exprs.add(parseExpr(c))
+            )
+            if c.curKind() != tok.TokenKind.TK_RPAREN then (
+                c.failWithExpected(c.cur(), "';', ')', or newline")
             )
         )
         def closeTok = c.expect(tok.TokenKind.TK_RPAREN)
@@ -1019,12 +1027,13 @@ def parsePratt = fn (c: mut Cursor, minPrec: int): shared ast.Expr -> (
             def right = parsePratt(c, 10)
             left = ast.RangeExpr(left, right, opTok.kind == tok.TokenKind.TK_RANGE, pt.spanFrom(left.span, right.span))
             if ph.infixPrec(c) == 9 then (
-                ph.failNonAssoc(c, "Range", opTok.text, c.cur().text, "parenthesize explicitly if a nested range was intended")
+                ph.failNonAssoc(c, opTok.span(), opTok.text, c.cur().text, true)
             )
             continue
         )
         if prec == 8 then (
             var firstOp = c.cur().text
+            var op1Span = c.cur().span()
             if c.curKind() == tok.TokenKind.TK_IS then (
                 def isTok = c.advance()
                 c.skipNls()
@@ -1033,11 +1042,13 @@ def parsePratt = fn (c: mut Cursor, minPrec: int): shared ast.Expr -> (
             ) else if c.curKind() == tok.TokenKind.TK_IN or c.curKind() == tok.TokenKind.TK_NOT then (
                 var negated = false
                 if c.curKind() == tok.TokenKind.TK_NOT then (
-                    c.advance()
+                    def notTok = c.advance()
                     negated = true
                     firstOp = "not in"
+                    op1Span = notTok.span()
                 )
-                c.expect(tok.TokenKind.TK_IN)
+                def inTok = c.expect(tok.TokenKind.TK_IN)
+                if negated then (op1Span = pt.spanFrom(op1Span, inTok.span()))
                 c.skipNls()
                 def right = parsePratt(c, 9)
                 left = ast.InExpr(left, right, negated, pt.spanFrom(left.span, right.span))
@@ -1055,13 +1066,7 @@ def parsePratt = fn (c: mut Cursor, minPrec: int): shared ast.Expr -> (
             )
             if ph.infixPrec(c) == 8 then (
                 def nextOp = if c.curKind() == tok.TokenKind.TK_NOT then ("not in") else (c.cur().text)
-                ph.failNonAssoc(
-                    c,
-                    "Comparison",
-                    firstOp,
-                    nextOp,
-                    "write 'a < b and b < c' for chained comparisons, or parenthesize '(a == b) == flag' for boolean equality"
-                )
+                ph.failNonAssoc(c, op1Span, firstOp, nextOp, false)
             )
             continue
         )
@@ -1146,6 +1151,9 @@ def parseExpr = fn (c: mut Cursor): shared ast.Expr -> (
             c.advance()
             if c.curKind() == tok.TokenKind.TK_INIT then (
                 return parseInitExpr(c, true, t.span())
+            )
+            if c.curKind() != tok.TokenKind.TK_DEF and c.curKind() != tok.TokenKind.TK_VAR then (
+                c.failAt(c.cur())
             )
             return parseDefExpr(c, ast.Visibility.PRIVATE, t.span())
         )

@@ -299,10 +299,34 @@ export def Cursor = class (
         if stack.isEmpty() then (null) else (stack.get(stack.size() - 1))
     )
 
+    def isAfterLoopHeader = fn (beforeIdx: int): bool -> (
+        var depth = 0
+        var i = beforeIdx - 1
+        while i >= 0 do (
+            def k = this.tokens.get(i).kind
+            if k == tok.TokenKind.TK_RPAREN then (
+                depth += 1
+            ) else if k == tok.TokenKind.TK_LPAREN then (
+                if depth == 0 then (return false)
+                depth -= 1
+            ) else if depth == 0 then (
+                if k == tok.TokenKind.TK_WHILE or k == tok.TokenKind.TK_FOR then (
+                    return true
+                )
+                if k == tok.TokenKind.TK_IF or k == tok.TokenKind.TK_CASE or k == tok.TokenKind.TK_PARALLEL or k == tok.TokenKind.TK_DO or k == tok.TokenKind.TK_SEMICOLON then (
+                    return false
+                )
+            )
+            i -= 1
+        )
+        false
+    )
+
     def failWithExpected = fn (t: Token, expectedHint: string?): void -> (
         def sp = t.span()
         def unclosed = this.findUnclosedParen(this.pos)
-        def isUnclosed = unclosed != null and (t.kind == tok.TokenKind.TK_EOF or isTopLevelStarter(t.kind))
+        def isTopDecl = t.col == 0 and (t.kind == tok.TokenKind.TK_DEF or t.kind == tok.TokenKind.TK_VAR or t.kind == tok.TokenKind.TK_EXPORT)
+        def isUnclosed = unclosed != null and (t.kind == tok.TokenKind.TK_EOF or isTopDecl)
         def prev = this.prevNonTrivial(this.pos)
         var code = "E0010"
         var label = if expectedHint != null then ("expected " + expectedHint) else ("unexpected " + tokenDisplay(t))
@@ -327,25 +351,17 @@ export def Cursor = class (
             )
         )
         def helps = list of string ()
-        if t.kind == tok.TokenKind.TK_EQ and prev != null and tok.isDefName(prev.kind) then (
+        if t.kind == tok.TokenKind.TK_EQ and prev != null and prev.kind == tok.TokenKind.TK_ID then (
             def prev2 = this.prevNonTrivial(this.pos - 1)
             if prev2 != null and (prev2.kind == tok.TokenKind.TK_DEF or prev2.kind == tok.TokenKind.TK_VAR) then (
-                helps.add("use '=' for definitions and assignments ('==' is equality comparison)")
+                helps.add("use '=' for definitions, not '==' (comparison)")
             )
-        )
-        if t.kind == tok.TokenKind.TK_LPAREN and expectedHint != null and expectedHint == "'then'" then (
-            helps.add("Babble requires 'then' before the body: 'if <cond> then ( ... )'")
-        )
-        if t.kind == tok.TokenKind.TK_THEN and expectedHint != null and expectedHint == "'do'" then (
-            helps.add("loops use 'do' before the body: 'while <cond> do ( ... )' / 'for x in xs do ( ... )'")
-        )
-        if t.kind == tok.TokenKind.TK_LPAREN and expectedHint != null and expectedHint == "'do'" then (
-            helps.add("Babble requires 'do' before a loop body: 'while <cond> do ( ... )'")
-        )
-        if tok.isEffectWord(t.kind) and prev != null and tok.isEffectWord(prev.kind) then (
+        ) else if (t.kind == tok.TokenKind.TK_AXIOM or tok.isEffectWord(t.kind)) and prev != null and (prev.kind == tok.TokenKind.TK_AXIOM or tok.isEffectWord(prev.kind)) then (
             helps.add(
-                "modifiers on 'fn'/'init' follow canonical order: [axiom] [const|mut] [borrowed|shared] [pure|volatile|io] [nothrow] [threadsafe] [idempotent|commutative|associative|monotone|injective]* [calling ...]"
+                "write function/init modifiers in canonical BIP044 order: [axiom] [const|mut] [borrowed|shared] [pure|volatile|io] [nothrow] [threadsafe] [algebraic...] [calling ...]"
             )
+        ) else if t.kind == tok.TokenKind.TK_THEN and this.isAfterLoopHeader(this.pos) then (
+            helps.add("use 'do' before a 'while' or 'for' loop body: 'while <cond> do ( ... )'")
         )
         throw ParseBail(ParseError(
             "Syntax error: unexpected " + tokenDisplay(t),

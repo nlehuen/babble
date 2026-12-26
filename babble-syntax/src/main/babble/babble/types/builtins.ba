@@ -27,8 +27,8 @@ def field = fn (name: string, ty: shared m.TType, isVar: bool = false, doc: stri
 # Prelude global functions and built-in constructors
 export def preludeType = fn (name: string): shared m.TType? -> (
     match name
-        case "print" or "println" then (
-            return mkFn(list(pVar("args", m.T_ANY_Q)), m.T_VOID)
+        case "print" or "println" or "affiche" or "afficherc" then (
+            return mkFn(list(pVar("values", m.T_ANY_Q), p("to", m.TGeneric("Appendable", list()), true)), m.T_VOID)
         )
         case "assert" or "suppose" then (
             return mkFn(list(p("c", m.T_ANY_Q), p("message", m.T_ANY_Q, true)), m.T_BOOL)
@@ -117,8 +117,8 @@ export def builtinMembers = fn (t: shared m.TType): list of m.MemberSig -> (
                 out.add(meth("toString", list(), m.T_STRING, "Returns this string."))
             )
             case "exception" then (
-                out.add(field("message", m.T_STRING, false, "Exception message."))
-                out.add(meth("getMessage", list(), m.T_STRING, "Exception message."))
+                out.add(field("message", m.makeNullable(m.T_STRING), false, "Exception message."))
+                out.add(meth("getMessage", list(), m.makeNullable(m.T_STRING), "Exception message."))
                 out.add(meth("getSuppressed", list(), m.TGeneric("list", list(m.T_EXCEPTION)), "Suppressed exceptions."))
                 out.add(meth("toString", list(), m.T_STRING, "String representation."))
             )

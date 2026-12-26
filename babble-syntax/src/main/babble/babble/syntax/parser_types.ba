@@ -397,7 +397,7 @@ def parseDimAtom = fn (c: mut Cursor): DimExprSpan -> (
         c.advance()
         return DimExprSpan(ast.DimConstAst(parseIntDimText(t.text)), t.span())
     )
-    if t.kind == tok.TokenKind.TK_THIS then (
+    if t.kind == tok.TokenKind.TK_THIS and c.peek(1).kind == tok.TokenKind.TK_DOT then (
         c.advance()
         def fields = list of string ()
         c.expect(tok.TokenKind.TK_DOT)

@@ -45,11 +45,22 @@ export def infixPrec = fn (c: pt.Cursor): int -> (
         else (-1)
 )
 
-export def failNonAssoc = fn (c: pt.Cursor, kindLabel: string, firstOp: string, nextOp: string, helpText: string): void -> (
+export def failNonAssoc = fn (
+    c: pt.Cursor,
+    op1Span: tok.Span,
+    firstOp: string,
+    nextOp: string,
+    isRange: bool
+): void -> (
     def t = c.cur()
     def sp = t.span()
+    def helpText = if isRange then (
+        "parenthesize range endpoints explicitly"
+    ) else (
+        "combine conditions with 'and' / 'or' (e.g. 'a < b and b < c'), or add parentheses"
+    )
     throw pt.ParseBail(pt.ParseError(
-        kindLabel + " operator '" + nextOp + "' cannot be chained with '" + firstOp + "'",
+        "Syntax error: operators '" + firstOp + "' and '" + nextOp + "' cannot be chained without parentheses",
         t.line,
         t.col + 1,
         false,
@@ -57,9 +68,9 @@ export def failNonAssoc = fn (c: pt.Cursor, kindLabel: string, firstOp: string, 
         "E0006",
         sp.endLine,
         sp.endCol,
-        "non-associative '" + nextOp + "' after '" + firstOp + "'",
-        null,
-        "",
+        "cannot chain '" + nextOp + "' directly after '" + firstOp + "'",
+        op1Span,
+        "first operator '" + firstOp + "' here",
         list(helpText)
     ))
 )
@@ -67,21 +78,40 @@ export def failNonAssoc = fn (c: pt.Cursor, kindLabel: string, firstOp: string, 
 export def buildLexParseError = fn (lexErr: strs.LexError): pt.ParseError -> (
     def code = pb.classifyLexCode(lexErr)
     def label = match code
-        case "E0002" then (if lexErr.message.indexOf("comment") >= 0 then ("unterminated multiline comment") else ("unterminated string or character literal"))
-        case "E0003" then ("invalid escape sequence")
+        case "E0002" then (
+            if lexErr.message.indexOf("comment") >= 0 then (
+                "unterminated multiline comment starting here"
+            ) else if lexErr.isMultiline then (
+                "unterminated multiline string starting here"
+            ) else (
+                "unterminated string or character literal"
+            )
+        )
+        case "E0003" then (
+            if lexErr.isMultiline then ("invalid escape sequence in multiline string") else ("invalid escape sequence")
+        )
         case "E0004" then ("malformed numeric literal")
         case "E0005" then (lexErr.message.substring(0, 46))
-        else ("unexpected character")
+        case "E0007" then ("leading zero on decimal literal")
+        case "E0008" then (lexErr.message)
+        else (if lexErr.isMultiline then (lexErr.message) else ("unexpected character"))
     def helps = list of string ()
     if lexErr.help != null then (
         helps.add(lexErr.help)
     ) else if code == "E0002" then (
-        helps.add("close the literal with a matching delimiter")
-    ) else if code == "E0003" then (
+        if lexErr.isMultiline then (
+            helps.add("close the multiline string with '\"\"\"'")
+        ) else (
+            helps.add("close the literal with a matching delimiter")
+        )
+    ) else if code == "E0008" then (
+        helps.add("Unicode escapes '\\u{...}' take 1 to 6 hex digits in 0x0..0x10FFFF (non-surrogate, <= 0xFFFF for char)")
+    ) else if code == "E0003" and not lexErr.isMultiline then (
         helps.add("use a valid escape (\\n, \\t, \\r, \\\\, \\\", \\', \\uXXXX) or a raw string r\"...\"")
     ) else if lexErr.message.indexOf("'{'") >= 0 or lexErr.message.indexOf("'}'") >= 0 then (
         helps.add("Babble uses '( ... )' instead of '{ ... }' for blocks")
     )
+    def ec = if lexErr.endCol > 0 then (lexErr.endCol) else (lexErr.col + 1)
     pt.ParseError(
         lexErr.formattedMessage(),
         lexErr.line,
@@ -90,7 +120,7 @@ export def buildLexParseError = fn (lexErr: strs.LexError): pt.ParseError -> (
         lexErr.atEnd,
         code,
         lexErr.line,
-        lexErr.col + 1,
+        ec,
         label,
         null,
         "",

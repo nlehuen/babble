@@ -1,4 +1,4 @@
-# Lists the members of a type: every name that `lookupMember` finds and an editor should offer (BIP086-I15).
+# Lists the members of a type: every name that `lookupMember` finds and an editor should offer (BIP086-I15, BIP095-P0).
 # Pure portable Babble (WASM_BARE-clean).
 
 def m = import("babble/types/model.ba")
@@ -14,7 +14,6 @@ def Names = class () (
         if this.seen.contains(name) then (return)
         this.seen.add(name)
         this.order.add(name)
-        null
     )
 
     def all = fn (): list of string -> (
@@ -35,45 +34,53 @@ def addNominal = fn (id: string, h: sub.NominalHierarchy, out: mut Names, depth:
     for s in info.supers do (
         if s is m.TNominal then (addNominal(s.id, h, out, depth + 1)) else (addBuiltins(s, out))
     )
-    null
 )
 
 def addNames = fn (t: shared m.TType, h: sub.NominalHierarchy, out: mut Names): void -> (
     def core = m.stripNullable(t)
-    if core is m.TModule then (
-        for name in core.exports.keySet() do (out.add(name))
-    ) else if core is m.TNominal then (
-        addNominal(core.id, h, out, 0)
-        def info = h.lookup(core.id)
-        if info != null and info.kind == m.NominalKind.ENUM then (
-            for name in list("name", "ordinal", "value", "compareTo") do (out.add(name))
+    match core
+        case is m.TModule then (
+            for name in core.exports.keySet() do (out.add(name))
         )
-        for name in list("toString", "hashCode", "equals") do (out.add(name))
-    ) else if core is m.TTypeValue then (
-        def target = core.target
-        if target is m.TNominal then (
-            def info = h.lookup(target.id)
-            if info == null then (return)
-            for name in info.staticMembers.keySet() do (out.add(name))
-            if info.kind == m.NominalKind.ENUM then (
-                for name in list("values", "fromValue") do (out.add(name))
+        case is m.TNominal then (
+            addNominal(core.id, h, out, 0)
+            def info = h.lookup(core.id)
+            if info != null and info.kind == m.NominalKind.ENUM then (
+                for name in list("name", "ordinal", "value", "compareTo") do (out.add(name))
             )
-        ) else if target is m.TGeneric and target.base == "flagset" then (
-            for name in list("empty", "all", "of", "fromBits", "fromBitsTruncating") do (out.add(name))
-        ) else if target is m.TGeneric then (
-            for name in list("of", "empty") do (out.add(name))
-        ) else if target is m.TPrim and m.isNumericName(target.name) then (
-            for name in list("MIN_VALUE", "MAX_VALUE", "BYTES") do (out.add(name))
+            for name in list("toString", "hashCode", "equals") do (out.add(name))
         )
-    ) else if core is m.TUnion then (
-        # Only what all alternatives have: `lookupMember` tells.
-        for alt in core.members do (addNames(alt, h, out))
-    ) else if core is m.TIntersection then (
-        for part in core.members do (addNames(part, h, out))
-    ) else (
-        addBuiltins(core, out)
-    )
-    null
+        case is m.TTypeValue then (
+            match core.target
+                case is m.TNominal then (
+                    def info = h.lookup(core.target.id) otherwise (return)
+                    for name in info.staticMembers.keySet() do (out.add(name))
+                    if info.kind == m.NominalKind.ENUM then (
+                        for name in list("values", "fromValue") do (out.add(name))
+                    )
+                )
+                case is m.TGeneric then (
+                    def names = if core.target.base == "flagset" then (
+                        list("empty", "all", "of", "fromBits", "fromBitsTruncating")
+                    ) else (
+                        list("of", "empty")
+                    )
+                    for name in names do (out.add(name))
+                )
+                case is m.TPrim then (
+                    if m.isNumericName(core.target.name) then (
+                        for name in list("MIN_VALUE", "MAX_VALUE", "BYTES") do (out.add(name))
+                    )
+                )
+                else ()
+        )
+        case is m.TUnion then (
+            for alt in core.members do (addNames(alt, h, out))
+        )
+        case is m.TIntersection then (
+            for part in core.members do (addNames(part, h, out))
+        )
+        else (addBuiltins(core, out))
 )
 
 export def listMembers = fn (receiver: shared m.TType, h: sub.NominalHierarchy): list of m.MemberSig -> (

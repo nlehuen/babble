@@ -24,13 +24,10 @@ export def NominalHierarchy = class () (
     def register = fn mut shared (info: shared NominalInfo): void -> (
         this.byId.put(info.id, info)
         this.byName.put(info.name, info)
-        null
     )
 
     def lookup = fn (nameOrId: string): NominalInfo? -> (
-        def h1 = this.byId.get(nameOrId)
-        if h1 != null then (return h1)
-        this.byName.get(nameOrId)
+        this.byId.get(nameOrId) otherwise this.byName.get(nameOrId)
     )
 
     def isNominalSubtype = fn (subId: string, supId: string, depth: int = 0): bool -> (

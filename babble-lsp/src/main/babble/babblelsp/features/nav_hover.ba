@@ -8,6 +8,7 @@ def idxMod = import("../index.ba")
 def wsMod = import("../workspace.ba")
 def tl = import("../type_lite.ba")
 def tm = import("babble/types/model.ba")
+def bi = import("babble/types/builtins.ba")
 def occ = import("occurrences.ba")
 def types = import("type_at.ba")
 
@@ -124,20 +125,24 @@ export def computeHover = fn io (
         )
     )
 
-    # Built-in member hover fallback on WasmGC
+    # Built-in member hover fallback on WasmGC (single source of truth in babble/types/builtins.ba)
     if sb.length() == 0 then (
         for r in doc!.index.refs do (
             if r.isMember and idxMod.spanContains(r.span, offset) and r.receiverType != null then (
-                for bm in tl.builtinMembersOf(r.receiverType!) do (
-                    if bm.name == r.name then (
-                        sb.append("```babble\n")
-                        sb.append(bm.name)
-                        sb.append(": ")
-                        sb.append(bm.detail)
-                        sb.append("\n```\n\n")
+                def head = tl.baseTypeName(r.receiverType!)
+                def coreT: shared tm.TType = tm.primByName(head) otherwise tm.TGeneric(head, list())
+                def bm = bi.lookupBuiltinMember(coreT, r.name)
+                if bm != null then (
+                    sb.append("```babble\n")
+                    sb.append(bm.name)
+                    sb.append(": ")
+                    sb.append(tm.formatType(bm.ty))
+                    sb.append("\n```")
+                    if bm.doc.length() > 0 then (
+                        sb.append("\n\n")
                         sb.append(bm.doc)
-                        break
                     )
+                    break
                 )
             )
         )

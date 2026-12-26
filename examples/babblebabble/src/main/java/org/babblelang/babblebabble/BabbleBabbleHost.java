@@ -25,6 +25,7 @@ import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.BabbleSession;
 import org.babblelang.engine.ClassPathModuleSource;
 import org.babblelang.engine.DiagnosticScriptException;
+import org.babblelang.engine.EngineDiagnostics;
 import org.babblelang.engine.ModuleId;
 import org.babblelang.engine.ModuleSource;
 import org.babblelang.engine.StdModuleSource;
@@ -93,7 +94,7 @@ public final class BabbleBabbleHost {
             } catch (BabbleException e) {
                 throw new ScriptException(e);
             }
-            return unwrapResult(host, evalResult, sourceName);
+            return unwrapResult(host, evalResult, sourceName, context);
         }
     }
 
@@ -146,7 +147,7 @@ public final class BabbleBabbleHost {
             } catch (BabbleException e) {
                 throw new ScriptException(e);
             }
-            return unwrapResult(host, evalResult, sourceName);
+            return unwrapResult(host, evalResult, sourceName, null);
         }
     }
 
@@ -156,9 +157,52 @@ public final class BabbleBabbleHost {
         }
     }
 
-    private static Object unwrapResult(CompiledHost host, Object evalResult, String sourceName)
+    @SuppressWarnings("unchecked")
+    private static Object unwrapResult(
+            CompiledHost host, Object evalResult, String sourceName, ScriptContext context)
             throws ScriptException {
         boolean ok = Boolean.TRUE.equals(Members.select(evalResult, "ok", "EvalResult"));
+        List<Diagnostic> warnings = extractDiagnosticList(evalResult, "warnings", sourceName);
+        if (context != null && !warnings.isEmpty()) {
+            Object capObj = context.getAttribute(EngineDiagnostics.DIAGNOSTIC_CAPTURE);
+            if (capObj instanceof List<?> rawList) {
+                ((List<Diagnostic>) rawList).addAll(warnings);
+            }
+            boolean suppressWriter =
+                    Boolean.TRUE.equals(
+                            context.getAttribute(EngineDiagnostics.SUPPRESS_ERROR_WRITER));
+            Writer errWriter = !suppressWriter ? context.getErrorWriter() : null;
+            if (errWriter != null) {
+                Object renderedObj =
+                        Members.select(evalResult, "renderedWarnings", "EvalResult");
+                String renderedWarns = renderedObj != null ? String.valueOf(renderedObj) : "";
+                if (!renderedWarns.isEmpty()) {
+                    try {
+                        errWriter.write(renderedWarns);
+                        errWriter.write(System.lineSeparator());
+                        errWriter.flush();
+                    } catch (IOException ignored) {
+                        // Best-effort warning output.
+                    }
+                }
+            }
+        }
+        if (ok && !warnings.isEmpty() && EngineDiagnostics.resolveDenyWarnings(context)) {
+            Diagnostic first = warnings.get(0);
+            String msg = first.message();
+            int line = first.primary().span().line();
+            int col = first.primary().span().column();
+            DiagnosticScriptException se =
+                    new DiagnosticScriptException(
+                            msg,
+                            sourceName != null ? sourceName : "<input>",
+                            line,
+                            col,
+                            warnings,
+                            List.of());
+            se.initCause(new BabbleException(msg));
+            throw se;
+        }
         if (!ok) {
             Object errObj = Members.select(evalResult, "error", "EvalResult");
             String msg = errObj != null ? String.valueOf(errObj) : "Runtime error";
@@ -166,9 +210,20 @@ public final class BabbleBabbleHost {
             Object colObj = Members.select(evalResult, "errorCol", "EvalResult");
             int line = lineObj instanceof Number n ? n.intValue() : -1;
             int col = colObj instanceof Number n ? n.intValue() : -1;
-            Diagnostic diag = extractDiagnostic(evalResult, msg, sourceName, line, col);
+            List<Diagnostic> diags = extractDiagnosticList(evalResult, "errors", sourceName);
+            if (diags.isEmpty()) {
+                Diagnostic diag = extractDiagnostic(evalResult, msg, sourceName, line, col);
+                if (diag != null) {
+                    diags = List.of(diag);
+                }
+            }
+            if (context != null && !diags.isEmpty()) {
+                Object capObj = context.getAttribute(EngineDiagnostics.DIAGNOSTIC_CAPTURE);
+                if (capObj instanceof List<?> rawList) {
+                    ((List<Diagnostic>) rawList).addAll(diags);
+                }
+            }
             List<BabbleFrame> frames = extractFrames(evalResult);
-            List<Diagnostic> diags = diag != null ? List.of(diag) : List.of();
             if (line > 0) {
                 DiagnosticScriptException se =
                         new DiagnosticScriptException(
@@ -190,13 +245,41 @@ public final class BabbleBabbleHost {
         return host.toJavaValue.call(host.runtime, new Object[] {val}, NO_NAMES, null);
     }
 
+    private static List<Diagnostic> extractDiagnosticList(
+            Object evalResult, String fieldName, String fallbackFile) {
+        List<Diagnostic> out = new ArrayList<>();
+        try {
+            Object rawList = Members.select(evalResult, fieldName, "EvalResult");
+            if (rawList instanceof Iterable<?> it) {
+                for (Object rawDiag : it) {
+                    Diagnostic d = convertDiagnostic(rawDiag, fallbackFile, -1, -1);
+                    if (d != null) {
+                        out.add(d);
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to empty if field unavailable.
+        }
+        return out;
+    }
+
     private static Diagnostic extractDiagnostic(
             Object evalResult, String fallbackMsg, String fallbackFile, int line, int col) {
         try {
             Object rawDiag = Members.select(evalResult, "diagnostic", "EvalResult");
-            if (rawDiag == null) {
-                return null;
-            }
+            return convertDiagnostic(rawDiag, fallbackFile, line, col);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static Diagnostic convertDiagnostic(
+            Object rawDiag, String fallbackFile, int line, int col) {
+        if (rawDiag == null) {
+            return null;
+        }
+        try {
             String codeStr = String.valueOf(Members.select(rawDiag, "code", "Diagnostic"));
             DiagnosticCode code = DiagnosticCode.parse(codeStr).orElse(DiagnosticCode.E0606);
             Object sevObj = Members.select(rawDiag, "severity", "Diagnostic");

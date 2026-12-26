@@ -90,7 +90,7 @@ export def computeDiagnostics = fn (doc: wsMod.DocState, utf8: bool): shared lis
         )
     )
 
-    # 3. Tier-2 pure-Babble Hierarchy-1 type, scope & BIP066 hygiene diagnostics (BIP086-D5)
+    # 3. Tier-2 pure-Babble portable diagnostics (BIP086-D5, BIP095-P0)
     # Emitted immediately on WasmGC and before JVM oracle completion.
     if not hasOracle then (
         for td in doc.typeRes.diagnostics do (
@@ -99,11 +99,22 @@ export def computeDiagnostics = fn (doc: wsMod.DocState, utf8: bool): shared lis
             if not seen.contains(key) then (
                 seen.add(key)
                 def sev = if td.isWarning then (2) else (1)
+                def rel = list of j.JsonVal ()
+                for sec in td.secondary do (
+                    def sr = pos.spanToRange(doc.lineIndex, sec.span, utf8)
+                    def loc = map of (string, j.JsonVal) ()
+                    loc.put("uri", j.JsonStr(if sec.sourcePath.length() > 0 then (sec.sourcePath) else (doc.uri)))
+                    loc.put("range", pos.rangeToJson(sr))
+                    def ri = map of (string, j.JsonVal) ()
+                    ri.put("location", j.JsonObj(freeze(loc)))
+                    ri.put("message", j.JsonStr(sec.label))
+                    rel.add(j.JsonObj(freeze(ri)))
+                )
                 var msg = td.message
                 if not td.helps.isEmpty() then (
                     msg = msg + "\nhelp: " + td.helps.get(0)
                 )
-                out.add(makeDiagJson(r, sev, td.code, msg, list()))
+                out.add(makeDiagJson(r, sev, td.code, msg, freeze(rel)))
             )
         )
         for sd in doc.index.diags do (

@@ -168,7 +168,10 @@ def Lexer = class (private def source: string, private def resilient: bool = fal
         Token(kind, lit, startLine, startCol, startPos, this.pos, this.line, this.col)
     )
 
-    private def scanRawString = fn mut (startPos: int, startLine: int, startCol: int): Token | LexError -> (
+    private def tryScanRawString = fn mut (startPos: int, startLine: int, startCol: int): Token? -> (
+        def savedPos = this.pos
+        def savedLine = this.line
+        def savedCol = this.col
         this.pos += 2
         this.col += 2
         while this.pos < this.len do (
@@ -179,11 +182,21 @@ def Lexer = class (private def source: string, private def resilient: bool = fal
                 return Token(tok.TokenKind.TK_RAW_STRING, lit, startLine, startCol, startPos, this.pos, this.line, this.col)
             )
             if c == '\r' or c == '\n' then (
-                return LexError("token recognition error at: '" + this.source.substring(startPos, this.pos) + "'", startLine, startCol, false)
+                this.pos = savedPos
+                this.line = savedLine
+                this.col = savedCol
+                return null
             )
             this.advance()
         )
-        LexError("token recognition error at: '" + this.source.substring(startPos, this.pos) + "'", startLine, startCol, true)
+        this.pos = savedPos
+        this.line = savedLine
+        this.col = savedCol
+        null
+    )
+
+    private def escapeSnippet = fn (s: string): string -> (
+        s.replace("\r", "\\r").replace("\n", "\\n")
     )
 
     private def scanString = fn mut (startPos: int, startLine: int, startCol: int): Token | LexError -> (
@@ -200,18 +213,21 @@ def Lexer = class (private def source: string, private def resilient: bool = fal
                 return Token(tok.TokenKind.TK_STRING, lit, startLine, startCol, startPos, this.pos, this.line, this.col)
             )
             if c == '\r' or c == '\n' then (
-                return LexError("token recognition error at: '" + this.source.substring(startPos, this.pos) + "'", startLine, startCol, false)
+                def snip = this.escapeSnippet(this.source.substring(startPos, this.pos + 1))
+                return LexError("token recognition error at: '" + snip + "'", startLine, startCol, false, "E0002")
             )
             if c == '\\' then (
                 this.advance()
                 if not this.scanEscape() then (
-                    return LexError("token recognition error at: '" + this.source.substring(startPos, this.pos) + "'", startLine, startCol, false)
+                    def snip = this.escapeSnippet(this.source.substring(startPos, this.pos))
+                    return LexError("token recognition error at: '" + snip + "'", startLine, startCol, false)
                 )
             ) else (
                 this.advance()
             )
         )
-        LexError("token recognition error at: '" + this.source.substring(startPos, this.pos) + "'", startLine, startCol, true)
+        def snip = this.escapeSnippet(this.source.substring(startPos, this.pos))
+        LexError("token recognition error at: '" + snip + "'", startLine, startCol, true, "E0002")
     )
 
     private def scanChar = fn mut (startPos: int, startLine: int, startCol: int): Token | LexError -> (
@@ -382,9 +398,19 @@ def Lexer = class (private def source: string, private def resilient: bool = fal
         )
         def raw = this.source.substring(startPos, this.pos)
         if kind == tok.TokenKind.TK_INT or kind == tok.TokenKind.TK_LONG then (
-            def bodyLen = if kind == tok.TokenKind.TK_LONG then (raw.length() - 1) else (raw.length())
+            def isLong = kind == tok.TokenKind.TK_LONG
+            def bodyLen = if isLong then (raw.length() - 1) else (raw.length())
             if bodyLen >= 2 and raw.charAt(0) == '0' then (
-                return LexError("leading zeros are not allowed on decimal literals: " + raw, startLine, startCol, false, "E0007")
+                def suffix = if isLong then ("L") else ("")
+                def octRest = raw.substring(1, bodyLen)
+                var decIdx = 0
+                while decIdx < bodyLen - 1 and (raw.charAt(decIdx) == '0' or raw.charAt(decIdx) == '_') do (
+                    decIdx += 1
+                )
+                def decRest = raw.substring(decIdx, bodyLen)
+                def msg = "leading zeros are not allowed on decimal literals: " + raw +
+                    " (use 0o" + octRest + suffix + " for octal or " + decRest + suffix + " for decimal)"
+                return LexError(msg, startLine, startCol, false, "E0007", msg, startCol + raw.length())
             )
         )
         Token(kind, raw, startLine, startCol, startPos, this.pos, this.line, this.col)
@@ -505,14 +531,12 @@ def Lexer = class (private def source: string, private def resilient: bool = fal
                     tokens.add(res)
                     continue
                 )
-                def res = this.scanRawString(startPos, startLine, startCol)
-                if res is LexError then (
-                    if not this.resilient then (return LexResult(list(), res))
-                    this.recordLexError(tokens, res, startPos, startLine, startCol)
+                def rawTok = this.tryScanRawString(startPos, startLine, startCol)
+                if rawTok != null then (
+                    tokens.add(rawTok)
                     continue
                 )
-                tokens.add(res)
-                continue
+                # Unclosed single-line r"..." falls back to ID 'r' so '"' reports E0002 at its column.
             )
             # Regular or multiline strings
             if c == '"' then (
