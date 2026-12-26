@@ -451,7 +451,7 @@ assert(run(false, Box(5)) == 6)
 ## Union callable rejects const parameter when any branch mutates (BIP052-D1)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def Box = class (var x: int)
 def readBox = fn (b: Box): int -> ( b.x )
 def bumpBox = fn (b: mut Box): int -> ( b.x += 1; b.x )

@@ -179,7 +179,6 @@ fn eq (c:char, a:obj) -> bool {pure unique}
 ## Runtime is any? lowers with null descriptor to constant true
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def check = fn (x: int?): bool -> ( x is any? )
 assert(check(1) and check(null))
@@ -208,7 +207,6 @@ fn check (x:obj) -> bool {nothrow unique}
 ## Redundant cast to any? lowers with null targetDescriptor and no SAM target
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'as'
 def x: int = 7
 assert((x as any?) == 7)

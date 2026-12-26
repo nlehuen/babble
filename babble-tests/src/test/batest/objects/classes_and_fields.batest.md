@@ -93,7 +93,6 @@ error[E0211]: secret is private
 ## Error: No such member: missing
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def b = Box()

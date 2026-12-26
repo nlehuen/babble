@@ -924,7 +924,6 @@ println(match r case 1..5 then (1) else (0))
 ## Range pattern with nullable lower bound fails
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 def lo: int? = 1
 println(match 2 case lo..5 then (1) else (0))
@@ -941,7 +940,6 @@ error[E0205]: Range bound cannot be null: int?
 ## Range pattern with nullable upper bound fails
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 def hi: int? = 5
 println(match 2 case 1..hi then (1) else (0))

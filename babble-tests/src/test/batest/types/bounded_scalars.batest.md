@@ -39,7 +39,7 @@ assert(half(100) == 51 and half(0) == 1)
 ## A constant outside the bound is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x: int(> 0) = 0
 ```
 
@@ -130,7 +130,7 @@ error[E0239]: Empty discrete range: 'z'..'a'
 ## Unconstrained arguments do not satisfy a bounded parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (x)
 def g = fn (n: int): int -> (f(n))
 ```
@@ -172,7 +172,7 @@ assert(f(b) == 3)
 ## Unbounded byte does not widen to a bounded int
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (x)
 def g = fn (b: byte): int -> (f(b))
 ```
@@ -196,7 +196,7 @@ assert(narrow(15) == 15)
 ## Wider bounds are not subtypes of narrower bounds
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def narrow = fn (y: int(10..20)): int -> (y)
 def wide = fn (x: int(0..100)): int -> (narrow(x))
 ```
@@ -402,7 +402,7 @@ assert(o(b) + o("z") == 3)
 ## Conversion from double carries no bound
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x: int(0..9) = int(2.5)
 ```
 
@@ -484,7 +484,7 @@ error[E0238]: Out-of-range comparison: byte(0..9) (range -128..127) compared wit
 ## A string argument does not satisfy a bounded parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (x)
 f("a")
 ```

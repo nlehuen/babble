@@ -14,7 +14,6 @@ interpreter-lean: expects a front-end error; unsupported: 'list'; stuck: No such
 ## Frame-local closure rejects storing borrowed into shared outer var
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (b: borrowed Box): shared Box -> (
     var s: shared Box = freeze(Box(0))
     def cl = fn () -> (s = b)
@@ -85,7 +84,6 @@ error[E0312]: Cannot transfer const shared to mut shared (variable ms)
 ## Escaping closure rejects storing const shared into mut shared outer var
 
 ```babble
-# skip babblebabble: expects a front-end error
 def makeWriter = fn (cs: shared Box): fn io (): mut shared Box -> (
     var ms: mut shared Box = Box(0)
     def cl = fn io (): mut shared Box -> (ms = cs; ms)

@@ -32,7 +32,6 @@ assert(Box(7).f(0) == 8 and Box(null).f(42) == 42)
 ## Mutable var field narrowing is evicted by field write
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 def Mut = class (var x: int?)
 def f = fn (m: Mut, m2: mut Mut): int -> (
@@ -609,7 +608,6 @@ error[E0403]: Executable statements in a class body must be inside an init block
 ## Field-chain narrowing evicts mutable fields after write
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 def Holder = class (var x: int?) ()
 def h = Holder(1)

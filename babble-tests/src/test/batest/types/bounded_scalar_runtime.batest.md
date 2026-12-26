@@ -156,7 +156,7 @@ assert(f(3) == 1 and f(7) == 2)
 ## Bounded type pattern arms report the first missing value
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int(0..9)): int -> (match x case is int(0..4) then (1) case 5 then (2))
 ```
 

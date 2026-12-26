@@ -316,7 +316,6 @@ error[E0306]: Scoped threadsafe callback cannot borrow external/global variable 
 ## Inline par.map inside parallel branch cannot race with sibling move of unique q
 
 ```babble
-# skip babblebabble: expects a front-end error
 def par = import("std/parallel")
 def bad = fn (): int -> (
     def q = array of int (4, init: 1)

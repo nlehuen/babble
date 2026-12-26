@@ -34,7 +34,7 @@ pong
 ## Error: Missing parameter: b
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def add = fn (a: int, b: int): int -> ( a + b )
 print(add(1))
 ```
@@ -50,7 +50,7 @@ error[E0220]: Missing parameter: b
 ## Error: Too many parameters: 1 declared, 2 given
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def id = fn (a: int): int -> ( a )
 print(id(1, 2))
 ```
@@ -108,7 +108,7 @@ assert(mul2(1.5) == 3.0)
 ## Error: Not a number: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def mul2 = fn (x) -> ( x * 2 )
 print(mul2("bad"))
 ```
@@ -216,7 +216,7 @@ assert(callIntOpt(g2, 2) == 22)
 ## Error: Missing parameter: c
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 assert()
 ```
 
@@ -231,7 +231,7 @@ error[E0220]: Missing parameter: c
 ## Error: Too many parameters: 2 declared, 3 given
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 assert(true, "a", "b")
 ```
 
@@ -262,7 +262,7 @@ error[E0201]: Type error: expected bool, got any
 ## Error: Missing parameter: b (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 print(same(1))
 ```
 

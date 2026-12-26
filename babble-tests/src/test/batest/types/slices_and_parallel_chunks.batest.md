@@ -243,7 +243,6 @@ error[E0306]: slice of T is always borrowed and cannot be unique or shared: uniq
 ## Reject storing `slice of T` in a class field
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 def Holder = class (
     def s: slice of int

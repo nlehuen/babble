@@ -5,14 +5,13 @@ Covers `TensorOptPass`, `TensorCallTyping`, `TensorMethodTyping`, `TensorTypes`,
 `Float16Cell`/`BFloat16Cell` closures.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+lean: unsupported: tensor
 ```
 
 ## TensorOptPass: static as-cast elision on direct TensorOp
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def c1 = (tensor of (float, 2, 2)).zeros() as tensor of (float, 2, 2)
 def c2 = (tensor of (float, 2, 2)).zeros() as tensor of (float, 2, dyn)
 def c3 = (tensor of (float, 2, 2)).zeros() as tensor of (float, dyn...)
@@ -46,6 +45,7 @@ warning[W0004]: Redundant cast: tensor of (float, dyn...)
 ## TensorOptPass: permute identity, composition, and negative axes
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 3)).zeros()
 def t3 = t.reshape of (1, 2, 3) ()
 def p1 = t3.permute(0, 1, 2)
@@ -62,6 +62,7 @@ print("" + p1.size() + "," + p2.dim(2) + "," + p3.dim(0) + "," + p4.dim(0))
 ## TensorOptPass: transpose cancel, nested reshape, no-op cast, contiguous, relabel
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 3)).zeros()
 def tr = t.transpose(0, 1).transpose(1, 0)
 def rs = t.reshape of (3, 2) ().reshape of (2, 3) ()
@@ -78,6 +79,7 @@ print("" + tr.dim(1) + "," + rs.dim(0) + "," + cs.dim(0) + "," + cg.size() + ","
 ## TensorOptPass: runtime as-cast mismatch on direct TensorOp
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def x1: any = (tensor of (float, 2, 2)).zeros()
 def r1 = try (
     def _ = x1 as tensor of (float, 3, 2)
@@ -98,6 +100,7 @@ dim,dt
 ## TensorOptPass: nested fused kernels (unary, binary, min, max)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 3)).of(1.0f, 2.0f, 3.0f)
 def b = (tensor of (float, 3)).of(3.0f, 1.0f, 2.0f)
 def c = (tensor of (float, 3)).of(2.0f, 2.0f, 2.0f)
@@ -113,6 +116,7 @@ print("" + int(fused.sum().item()) + "," + int(mm.sum().item()))
 ## TensorOptPass: metadata on impure target is not constant-folded away
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 var hits = 0
 def make = fn io (): tensor of (float, 2, 3) -> (
     hits = hits + 1
@@ -129,6 +133,7 @@ print("" + r + "," + hits)
 ## Tensor object methods: equals, hashCode, toString
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 3)).zeros()
 def b = (tensor of (float, 2)).builder()
 print("" + t.equals(t) + "," + (t.hashCode() == t.hashCode()) + "," + (t.toString().length() > 0) + "," + (b.toString().length() > 0))
@@ -141,6 +146,7 @@ true,true,true,true
 ## Single-arg shape methods: int, dyn, and dim var
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 3)).zeros()
 def rVar of (N: dim == 6) = fn (x: tensor of (float, 2, 3), y: tensor of (float, N)): tensor of (float, N) -> ( x.reshape of N () )
 print("" + t.reshape of 6 ().size() + "," + t.reshape of dyn ().size() + "," + rVar(t, (tensor of (float, 6)).zeros()).size())
@@ -153,6 +159,7 @@ print("" + t.reshape of 6 ().size() + "," + t.reshape of dyn ().size() + "," + r
 ## TensorCallTyping: contextual literal scalar ops on float16/bfloat16/float
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f16 = (tensor of (float16, 2)).full(2.0f16)
 def bf16 = (tensor of (bfloat16, 2)).full(2.0bf16)
 def f32 = (tensor of (float, 2)).full(2.0f)
@@ -166,6 +173,7 @@ print("" + int((f16 * 0.5).sum().item()) + "," + int((bf16 * 0.5).sum().item()) 
 ## TensorCallTyping error: unary negate on bool tensor
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def b = (tensor of (bool, 2)).full(true)
 -b
 ```
@@ -181,6 +189,7 @@ error[E0201]: Cannot negate bool tensor: tensor of (bool, 2)
 ## TensorCallTyping error: arithmetic on bool tensor
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def b = (tensor of (bool, 2)).full(true)
 b + b
 ```
@@ -196,6 +205,7 @@ error[E0124]: Arithmetic operator not allowed on bool tensor
 ## TensorCallTyping error: tensor-scalar arithmetic on bool tensor
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def b = (tensor of (bool, 2)).full(true)
 b + true
 ```
@@ -211,6 +221,7 @@ error[E0124]: Arithmetic operator '+' not allowed on bool tensor
 ## TensorCallTyping error: unsupported binary operator on tensor
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (int, 2)).of(1, 2)
 t % t
 ```
@@ -232,6 +243,7 @@ error[E0201]: Not an integer: t
 ## TensorCallTyping error: mixed float16 tensor and bfloat16 scalar
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float16, 2)).full(1.0f16)
 def s: bfloat16 = 1.0bf16
 t + s
@@ -248,6 +260,7 @@ error[E0242]: Cannot mix float16 and bfloat16: convert explicitly
 ## TensorCallTyping error: non-numeric scalar with tensor
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2)).ones()
 t + "bad"
 ```
@@ -263,6 +276,7 @@ error[E0201]: Type error: expected float, got string
 ## TensorCallTyping error: unapplied tensor.zeros without expected type
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 tensor.zeros()
 ```
 
@@ -277,6 +291,7 @@ error[E0222]: Missing tensor type: specify (tensor of (dtype, ...)).zeros(...) o
 ## TensorCallTyping error: unknown unapplied static method
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 tensor.nope()
 ```
 
@@ -291,6 +306,7 @@ error[E0201]: No such member in tensor: nope
 ## TensorCallTyping error: tensor.eye on non-2D shape
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 (tensor of (float, 3)).eye()
 ```
 
@@ -305,6 +321,7 @@ error[E0201]: tensor.eye() requires a 2-D square shape, got (3)
 ## TensorCallTyping error: tensor.full wrong arg count
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 (tensor of (float, 2)).full()
 ```
 
@@ -319,6 +336,7 @@ error[E0220]: Wrong number of arguments for tensor.full: expected 1, got 0
 ## TensorCallTyping error: concat too few args
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 tensor.concat(0)
 ```
 
@@ -333,6 +351,7 @@ error[E0201]: tensor.concat requires an axis and at least one tensor
 ## TensorCallTyping error: concat non-tensor operand
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 tensor.concat(0, 42)
 ```
 
@@ -347,6 +366,7 @@ error[E0201]: tensor.concat requires tensor operands, got int
 ## TensorCallTyping error: concat rank mismatch
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 2, 2)).ones()
 def b = (tensor of (float, 2)).ones()
 tensor.concat(0, a, b)
@@ -363,6 +383,7 @@ error[E0201]: tensor.concat rank mismatch
 ## TensorCallTyping error: concat non-concat axis mismatch
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 2, 2)).ones()
 def b = (tensor of (float, 2, 3)).ones()
 tensor.concat(0, a, b)
@@ -379,6 +400,7 @@ error[E0201]: tensor.concat non-concat axis 1 mismatch: 2 vs 3
 ## TensorCallTyping error: stack shape mismatch
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 2, 2)).ones()
 def b = (tensor of (float, 2, 3)).ones()
 tensor.stack(0, a, b)
@@ -395,6 +417,7 @@ error[E0201]: tensor.stack shape mismatch: Dimension mismatch: expected 2, got 3
 ## TensorCallTyping error: where non-bool condition
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 2)).ones()
 tensor.where(a, a, a)
 ```
@@ -410,6 +433,7 @@ error[E0201]: tensor.where expects a bool tensor condition, got tensor of (float
 ## TensorCallTyping error: where non-tensor branch
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def c = (tensor of (bool, 2)).full(true)
 tensor.where(c, 1, 2)
 ```
@@ -425,6 +449,7 @@ error[E0201]: tensor.where expects tensor branches
 ## TensorCallTyping error: where branch dtype mismatch
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def c = (tensor of (bool, 2)).full(true)
 def a = (tensor of (float, 2)).ones()
 def b = (tensor of (double, 2)).ones()
@@ -442,6 +467,7 @@ error[E0201]: tensor.where branch dtype mismatch: float vs double
 ## TensorCallTyping error: where broadcast mismatch
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def c = (tensor of (bool, 2)).full(true)
 def a = (tensor of (float, 2)).ones()
 def b = (tensor of (float, 3)).ones()
@@ -459,6 +485,7 @@ error[E0240]: Tensor shape mismatch: cannot broadcast (2) and (3) (use .broadcas
 ## TensorCallTyping error: einsum too few args
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 tensor.einsum("ij")
 ```
 
@@ -473,6 +500,7 @@ error[E0201]: tensor.einsum requires a constant spec string and at least one ten
 ## TensorTypes error: cast wrong type arg count
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 2)).ones()
 t.cast of (float, double) ()
 ```
@@ -488,6 +516,7 @@ error[E0204]: Wrong number of type arguments for cast: expected 1, got 2
 ## TensorTypes error: cast to invalid tensor dtype
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 2)).ones()
 t.cast of string ()
 ```
@@ -533,6 +562,7 @@ error[E0240]: Cannot broadcast tensor shape (2, 3) to (2)
 ## TensorTypes error: unknown dim in single-arg shape method
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 3)).ones()
 t.reshape of NoSuchDim ()
 ```
@@ -548,6 +578,7 @@ error[E0243]: Unknown dimension in tensor shape: NoSuchDim
 ## TensorMethodTyping error: unknown tensor method
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2)).ones()
 t.noSuchMethod()
 ```
@@ -563,6 +594,7 @@ error[E0201]: No such member in tensor of (float, 2): noSuchMethod
 ## TensorMethodTyping error: dim wrong arg count
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2)).ones()
 t.dim()
 ```
@@ -578,6 +610,7 @@ error[E0220]: Wrong number of arguments for tensor.dim: expected 1, got 0
 ## TensorMethodTyping error: flatten too many args
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 2)).ones()
 t.flatten(0, 1, 2)
 ```
@@ -593,6 +626,7 @@ error[E0220]: Wrong number of arguments for tensor.flatten: expected 0..2, got 3
 ## TensorMethodTyping error: transpose axis out of bounds
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 2)).ones()
 t.transpose(0, 5)
 ```
@@ -608,6 +642,7 @@ error[E0205]: Axis 5 out of bounds for rank 2
 ## TensorMethodTyping error: permute duplicate axis
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 2)).ones()
 t.permute(0, 0)
 ```
@@ -623,6 +658,7 @@ error[E0102]: Duplicate axis in permute: 0
 ## TensorMethodTyping error: unsqueeze axis out of bounds
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2)).ones()
 t.unsqueeze(5)
 ```
@@ -638,6 +674,7 @@ error[E0205]: Insert axis 5 out of bounds for rank 1
 ## TensorMethodTyping error: squeeze non-unit axis
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 3)).ones()
 t.squeeze(0)
 ```
@@ -653,6 +690,7 @@ error[E0201]: Cannot squeeze axis 0 of non-unit dim 2
 ## TensorMethodTyping error: gather non-integral index
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def t = (tensor of (float, 2, 2)).ones()
 t.gather(0, t)
 ```

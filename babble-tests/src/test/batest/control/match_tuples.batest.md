@@ -77,7 +77,6 @@ assert(empty.size() == 0 and empty == tuple())
 ## Product exhaustiveness over bool pairs needs no else branch
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def xor = fn (p: tuple of (bool, bool)): bool -> (
     match p
     case is tuple(true, true) then (false)

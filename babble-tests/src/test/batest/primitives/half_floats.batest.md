@@ -2,14 +2,13 @@
 
 References: `BIP033-D7`, `Float16`, `BFloat16`, `HalfFloatTypes`, `WasmHalfFloatRuntimeGen`.
 
-```skip
-interpreter-lean: unsupported: float16 and bfloat16 scalars
-verifier-lean: unsupported: float16 and bfloat16 scalars
-```
-
 ```babble
 # babble preamble
 def boxAny = fn (v: any): any -> ( v )
+```
+
+```skip
+lean: unsupported: float16 and bfloat16 scalars
 ```
 
 ## Literals, underscores, and hex floats
@@ -172,7 +171,6 @@ assert(classify(short(9)) == "s:9")
 ## Error: Cannot mix float16 and bfloat16 in arithmetic
 
 ```babble
-# skip babblebabble: expects a front-end error
 def x = 1.0f16 + 1.0bf16
 ```
 
@@ -187,7 +185,6 @@ error[E0242]: Cannot mix float16 and bfloat16: convert explicitly
 ## Error: No implicit conversion from float16 to bfloat16
 
 ```babble
-# skip babblebabble: expects a front-end error
 def h = 1.5f16
 def b: bfloat16 = h
 ```
@@ -204,7 +201,6 @@ error[E0201]: Type error: expected bfloat16, got float16
 ## Error: No implicit conversion from int to float16
 
 ```babble
-# skip babblebabble: expects a front-end error
 def n: int = 3
 def h: float16 = n
 ```

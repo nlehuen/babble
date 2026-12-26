@@ -249,7 +249,7 @@ assert(compute(10) == 30)
 ## Nested mutually recursive WTO cycle (f -> g <-> h, g -> f) propagates IO to outer head
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def h = fn io (n: int): int -> ( if n > 0 then ( println(n); g(n - 1) ) else ( 0 ) )
 def g = fn io (n: int): int -> ( if n > 1 then ( h(n - 1) ) else ( f(n - 1) ) )
 def f = fn (n: int): int -> ( if n > 0 then ( g(n - 1) ) else ( 0 ) )

@@ -273,7 +273,7 @@ error[E0212]: Type error: cannot iterate over nullable type list(int)?
 ## string is not directly iterable (BIP013-D4)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 for c in "hello" do ( println(c) )
 ```
 

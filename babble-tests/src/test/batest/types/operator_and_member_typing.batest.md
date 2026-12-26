@@ -35,7 +35,7 @@ assert(r is Vec and r.x == -3)
 ## Error: Integer out of range: -2147483649
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 -2147483649
 ```
 
@@ -52,7 +52,7 @@ error[E0238]: Integer out of range: -2147483649
 ## Error: Integer out of range: 9999999999
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 9999999999
 ```
 
@@ -69,7 +69,7 @@ error[E0238]: Integer out of range: 9999999999
 ## Error: Integer out of range: -9999999999999
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 -9999999999999
 ```
 
@@ -86,7 +86,7 @@ error[E0238]: Integer out of range: -9999999999999
 ## Error: Not a number: bad
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad: int? = 1
 -bad
 ```
@@ -213,7 +213,7 @@ error[E0220]: Missing parameter: b
 ## Error: Not a number: "a"
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = "a" - 1
 ```
 
@@ -398,7 +398,7 @@ error[E0212]: Not nullable: x
 ## Error: Not a scope: opt
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def opt: Box? = Box(1)
 opt.v
 ```

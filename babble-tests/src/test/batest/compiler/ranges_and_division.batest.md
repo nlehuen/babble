@@ -353,7 +353,6 @@ fn checkCharDoubleEmpty () -> bool {nothrow unique}
 ## Long floored division folding and same-leaf if collapse
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def longOps = fn (flag: bool, x: int): long -> (
     def c = (-7L // 3L) + (-7L % 3L) + (10L // 3L) + (10L % 3L)
     def same1 = if flag then (x) else (x)

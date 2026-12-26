@@ -52,7 +52,7 @@ assert(f(5) == 10)
 ## Error: Type error: expected int, got string
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> (
     if x < 0 then (
         return "bad"

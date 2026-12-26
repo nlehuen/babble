@@ -312,7 +312,6 @@ one+twonone
 ## Range pattern rejects null lower bound
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (x: int, lo: int?): int -> (
     match x
         case lo..5 then (1)
@@ -331,7 +330,6 @@ error[E0205]: Range bound cannot be null: int?
 ## Range pattern rejects null upper bound
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (x: int, hi: int?): int -> (
     match x
         case 1..hi then (1)

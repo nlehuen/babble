@@ -81,7 +81,6 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Var assignment inside value pattern expression is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
 var x = 1
 match x
 case (x = 2; 99) then (1)
@@ -99,7 +98,6 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Var assignment inside relational, range, stepped range, and membership patterns is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
 var x = 1
 match x
 case < (x = 2; 0) then (1)
@@ -117,7 +115,6 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Var assignment inside range pattern bound is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
 var x = 1
 match x
 case (x = 2; 0)..10 then (1)
@@ -135,7 +132,6 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Var assignment inside stepped range pattern step is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
 var x = 1
 match x
 case (0..10).step((x = 2; 1)) then (1)
@@ -153,7 +149,6 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Var assignment inside membership pattern container is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
 var x = 1
 match x
 case in (x = 2; list(9)) then (1)
@@ -171,7 +166,6 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Var assignment inside OR and destructuring patterns is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
 var x = 1
 match Point(1, 2)
 case is Point((x = 2; 9), _) then (1)
@@ -189,7 +183,6 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Var assignment inside sequence destructuring pattern is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
 var x = 1
 match list(1, 2)
 case is list((x = 2; 9), ...) then (1)

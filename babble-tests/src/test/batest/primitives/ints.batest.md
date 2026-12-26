@@ -80,7 +80,6 @@ assert(four / two == 2.0)
 ## Case 6
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def one = rt(1)
 def two = rt(2)
 def three = rt(3)
@@ -111,7 +110,6 @@ warning[W0013]: Self-comparison using '==' ('two')
 ## Error: Integer out of range: 99999999999
 
 ```babble
-# skip babblebabble: expects a front-end error
 def x = 99999999999
 ```
 
@@ -128,7 +126,6 @@ error[E0238]: Integer out of range: 99999999999
 ## Error: Integer out of range: -2147483649
 
 ```babble
-# skip babblebabble: expects a front-end error
 def x = -2147483649
 ```
 

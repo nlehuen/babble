@@ -19,7 +19,6 @@ def bump = fn io (): int -> (tick += 1; tick)
 ## Canonical HIR golden: algebraic identities and integer reassociation (-O0 vs -O1)
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def simplify = fn (x: int): int -> ( (x + 0) * 1 + (x - x) )
 def reassoc = fn (x: int): int -> ( (x + 1) + 2 )
 assert(simplify(7) == 7 and reassoc(5) == 8)
@@ -344,7 +343,6 @@ fn f () -> bool {io}
 ## Widened E-graph roots and children inside idempotent Babble calls
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def bigClampD = fn axiom pure nothrow idempotent (v: double): double -> (
     def r = if v < 0.0 then (0.0) else (v); return r; r
 )

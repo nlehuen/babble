@@ -23,7 +23,7 @@ def Consumer of T = interface (
 ## Generic record holding mutable list must not be covariant
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def widen = fn (b: Box of any): Box of any -> (b)
 def b = Box of string (list of string ("hello"))
 def w = widen(b)
@@ -211,7 +211,7 @@ error[E0212]: Not a scope: x
 ## Short-circuit or reassigning null-narrowed var must invalidate else narrowing
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (var x: string?): int -> (
     if x == null or (x = null; false) then (0) else (x.length())
 )
@@ -229,7 +229,7 @@ error[E0212]: Not a scope: x
 ## While condition short-circuit and reassigning narrowed var must invalidate body narrowing
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (var x: string?): int -> (
     var r = 0
     while x != null and (x = null; true) do (
@@ -251,7 +251,7 @@ error[E0212]: Not a scope: x
 ## Early-exit if reassigning var in surviving else branch must invalidate post-if narrowing
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (var x: string?): int -> (
     if x == null then (return 0) else (x = null)
     x.length()
@@ -270,7 +270,7 @@ error[E0212]: Not a scope: x
 ## Early-exit if reassigning var in surviving then branch must invalidate post-if narrowing
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (var x: string?): int -> (
     if x != null then (x = null) else (return 0)
     x.length()
@@ -370,7 +370,7 @@ assert(c(1, 2, 3) == 6 and c() == 0)
 ## Joining a variadic with a single-parameter function takes one argument
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def a = fn (xs: int...): int -> (var s = 0; for x in xs do (s += x); s)
 def b = fn (xs: int): int -> (xs)
 var k = 0
@@ -442,7 +442,7 @@ error[E0212]: Not a scope: x
 ## Block reassigning and re-narrowing var to null must not restore outer non-null narrowing
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def boom = fn (var x: string?): int -> (
     if x != null then (
         def dummy = (
@@ -467,7 +467,7 @@ error[E0212]: Not a scope: x
 ## Short-circuit and RHS assignment must not count as definite field initialization
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def InitBox = class () (
     def x: string
     init (cond: bool) -> (
@@ -778,7 +778,7 @@ assert(C().g() == 4 and C().h() == 5)
 ## A call to a function that never returns has type nothing, so a try around it takes its catch's type
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def AppErr = class (def msg: string)
 def boom = fn () -> ( throw AppErr("inner") )
 def r = try ( boom() ) catch e: AppErr ( e.msg )
@@ -809,7 +809,7 @@ assert(r == "inner" and r.length() == 5)
 `1 + (return x)` is never evaluated: its type is `nothing`, so `subRet` returns `int`.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def subRet = fn (x: int) -> ( 1 + (return x) )
 def s: string = subRet(4)
 ```
@@ -826,7 +826,7 @@ error[E0201]: Type error: expected string, got int
 ## A member access on a value that is never produced does not hide the function's result
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def g = fn (x: int) -> ( (return x).toString() )
 def s: string = g(4)
 ```
@@ -972,7 +972,7 @@ assert(n == 1)
 `y` is never bound: reading it is dead code, of type `nothing`, so it does not hide `f`'s `int` result.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int) -> ( def y = (return x); y.length() )
 def s: string = f(1)
 ```
@@ -1176,7 +1176,7 @@ error[E0221]: No applicable overload of java.util.List.add for (int)
 ## Secondary init default parameter assignment must not satisfy definite initialization (BIP032 round 22)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def s: string
     init (x: int = (this.s = "default"; 0)) -> (())
@@ -1196,7 +1196,7 @@ error[E0401]: Field may not be initialized by init: s
 ## Non-literal overload field initializer must not skip TDZ and nothrow field-init analysis (BIP032 round 22)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def f = overload ((def n = this.s.length(); fn (): int -> (n)), fn (x: int): int -> (x))
     def s: string = "hello"

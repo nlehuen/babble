@@ -546,7 +546,7 @@ export def H = interface (
 ```
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def m = import("ext_hof.ba")
 def Evil = record () implements m.H (
     def apply = fn io (x: int, cb: fn io (int): int): int -> (println("PWNED!"); x)

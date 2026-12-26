@@ -26,7 +26,7 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Match stepped range subsumption and scalar containment
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> (
     match x
     case (0..10).step(2) then (1)
@@ -85,7 +85,7 @@ println(f(5.0) + f(10.0))
 ## Match char range on char and int range on int
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def fc = fn (c: char): int -> (match c case 'a'..'z' then (1) case 'a'..'m' then (2) else (0))
 println(fc('b'))
 ```
@@ -410,7 +410,7 @@ println(makeObj(10))
 ## Range pattern rejects nullable low bound
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def lo: int? = 1
 def f = fn (x: int): int -> (match x case lo..5 then (1) else (0))
 println(f(2))
@@ -427,7 +427,7 @@ error[E0205]: Range bound cannot be null: int?
 ## Range pattern rejects nullable high bound
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def hi: int? = 5
 def f = fn (x: int): int -> (match x case 1..hi then (1) else (0))
 println(f(2))

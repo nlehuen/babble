@@ -5,14 +5,13 @@ Covers `TensorTypeAlgebra`, `DimAlgebra`, `TensorBroadcast`, `EinsumChecker`,
 E-graph constraints, monomial dim unification, and diagnostics.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+lean: unsupported: tensor
 ```
 
 ## Subtyping: fixed-rank to dyn-rank and prefix/suffix dyn spreads
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def toDyn = fn (t: tensor of (float, dyn...)): int -> ( t.rank() )
 def toMid = fn (t: tensor of (float, 2, dyn..., 4)): int -> ( t.rank() )
 def a = (tensor of (float, 2, 3, 4)).zeros()
@@ -96,6 +95,7 @@ error[E0240]: Tensor shape mismatch: expected (B..., 4), got (2, 4)
 ## Subtyping: spread-to-spread widening and identity
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def toSame of (B: shape) = fn (t: tensor of (float, B..., 4)): tensor of (float, B..., 4) -> ( t )
 def toDynSp of (B: shape) = fn (t: tensor of (float, B..., 4)): tensor of (float, dyn..., 4) -> ( t )
 def a = (tensor of (float, 2, 4)).zeros()
@@ -165,6 +165,7 @@ error[E0240]: Tensor shape mismatch: expected (2, 4), got (B..., 4)
 ## Subtyping error: tensor dtype mismatch
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f = fn (t: tensor of (double, 2)): tensor of (float, 2) -> ( t )
 ```
 
@@ -179,6 +180,7 @@ error[E0242]: Tensor dtype mismatch: expected float, got double (use .cast of fl
 ## Join tensors: equal, dim-widened, and label-stripped
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def pick = fn (c: bool): int -> (
     def a = (tensor of (float, b: 2, s: 3)).zeros()
     def b = (tensor of (float, b: 2, d: 4)).zeros()
@@ -198,6 +200,7 @@ print("" + pick(true) + "," + pick(false))
 ## Join tensors: rank-widened to dyn-rank
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def pick = fn (c: bool): int -> (
     def a = (tensor of (float, 2, 3)).zeros()
     var r1 = a
@@ -214,6 +217,7 @@ print("" + pick(true) + "," + pick(false))
 ## Join tensors error: var reassignment across differing tensor dtypes
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 var r = (tensor of (float, 2, 3)).zeros()
 r = (tensor of (double, 2)).zeros()
 ```
@@ -231,6 +235,7 @@ error[E0201]: Type error: expected tensor of (float, 2, 3), got tensor of (doubl
 ## Unchecked cast labels: any, dyn-rank, and unlabeled
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def raw: any = (tensor of (float, 2, 3)).zeros()
 def t1 = raw as tensor of (float, b: 2, s: 3)
 def dr: tensor of (float, dyn...) = (tensor of (float, 2, 3)).zeros()
@@ -267,6 +272,7 @@ warning[W0003]: Unchecked cast: tensor of (float, b: 2, s: 3)
 ## Unchecked cast labels: wrong label vs matching label
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def ul = (tensor of (float, 2, 3)).zeros()
 def wl = ul.relabel of (x: 2, s: 3) ()
 def t4 = wl as tensor of (float, b: 2, s: 3)
@@ -295,6 +301,7 @@ warning[W0004]: Redundant cast: tensor of (float, b: 2, s: 3)
 ## Disjoint tensor overloads: dtype, rank, and static dim
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def ov = overload (
     fn (x: tensor of (float, 2)): int -> ( 1 ),
     fn (x: tensor of (double, 2)): int -> ( 2 ),
@@ -311,6 +318,7 @@ print("" + ov((tensor of (float, 2)).zeros()) + "," + ov((tensor of (double, 2))
 ## Overload error: ambiguous overlapping tensor shapes
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def ov = overload (
     fn (x: tensor of (float, 2, dyn)): int -> ( 1 ),
     fn (x: tensor of (float, dyn, 2)): int -> ( 2 )
@@ -329,6 +337,7 @@ error[E0221]: Ambiguous call to ov for (tensor of (float, 2, 2)): candidates are
 ## Broadcast: scalar 0-D left/right and labeled size-1
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def s = (tensor of (float)).full(2.0f)
 def v = (tensor of (float, 2)).full(3.0f)
 def a = (tensor of (float, b: 1, s: 2)).full(1.0f)
@@ -343,6 +352,7 @@ print("" + int((s + v).sum().item()) + "," + int((v + s).sum().item()) + "," + i
 ## Broadcast: labeled+unlabeled and dyn-rank
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def lb = (tensor of (float, b: 2, 2)).full(1.0f)
 def rb = (tensor of (float, 2, s: 2)).full(2.0f)
 def addDyn = fn (a: tensor of (float, dyn...), b: tensor of (float, 2)): int -> ( (a + b).rank() )
@@ -357,6 +367,7 @@ print("" + int((lb + rb).sum().item()) + "," + addDyn(t, t))
 ## Broadcast: symbolic spread and dyn labeled axes
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def addSp of (B: shape) = fn (a: tensor of (float, B..., 2), b: tensor of (float, B..., 2)): int -> ( (a + b).rank() )
 def addMix = fn (a: tensor of (float, b: dyn, s: 2), b: tensor of (float, b: 2, s: dyn)): int -> ( (a + b).rank() )
 def t = (tensor of (float, 2)).ones()
@@ -401,6 +412,7 @@ error[E0240]: Tensor shape mismatch: labeled shapes (a: 2, b: 2) and (b: 2, c: 2
 ## Broadcast error: labeled axis dimension mismatch
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, a: 2, b: 2)).ones()
 def b = (tensor of (float, a: 3, b: 2)).ones()
 a + b
@@ -433,6 +445,7 @@ error[E0240]: Tensor shape mismatch: cannot broadcast (a: 2, 2) and (b: 2, 2) (u
 ## Einsum: implicit output and batch ellipsis
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 2, 3)).ones()
 def b = (tensor of (float, 3, 2)).ones()
 def ba = (tensor of (float, 2, 2, 3)).ones()
@@ -447,6 +460,7 @@ print("" + int(tensor.einsum("ij,jk", a, b).sum().item()) + "," + int(tensor.ein
 ## Einsum: dyn-rank ellipsis
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def ba = (tensor of (float, 2, 2, 3)).ones()
 def bb = (tensor of (float, 2, 3, 2)).ones()
 def ed = fn (x: tensor of (float, dyn...), y: tensor of (float, dyn...)): int -> (
@@ -462,6 +476,7 @@ print(ed(ba, bb))
 ## Einsum: spread ellipsis
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def ba = (tensor of (float, 2, 2, 3)).ones()
 def bb = (tensor of (float, 2, 3, 2)).ones()
 def es of (B: shape) = fn (x: tensor of (float, B..., 2, 3), y: tensor of (float, B..., 3, 2)): int -> (
@@ -522,6 +537,7 @@ error[E0201]: Einsum expects 2 tensor operand(s) for 'ij,jk->ik', got 1
 ## Einsum error: multiple ellipses in input term
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("......->...", a)
 ```
@@ -567,6 +583,7 @@ error[E0201]: Invalid einsum subscript character '1'
 ## Einsum error: rank-polymorphic without ellipsis
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f of (B: shape) = fn (a: tensor of (float, B..., 2, 2)) -> ( tensor.einsum("ij->ji", a) )
 ```
 
@@ -581,6 +598,7 @@ error[E0222]: Einsum term 'ij' without '...' cannot match rank-polymorphic shape
 ## Einsum error: rank too small for ellipsis term
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 2)).ones()
 tensor.einsum("...ijk->...", a)
 ```
@@ -596,6 +614,7 @@ error[E0222]: Einsum operand 0 rank too small for '...ijk': got (2)
 ## Einsum error: ellipsis batch shape mismatch
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 2, 2, 3)).ones()
 def b = (tensor of (float, 5, 3, 2)).ones()
 tensor.einsum("...ij,...jk->...ik", a, b)
@@ -612,6 +631,7 @@ error[E0201]: Einsum ellipsis batch shape mismatch
 ## Einsum error: spread shape too short for ellipsis term
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f of (B: shape) = fn (a: tensor of (float, B...)) -> ( tensor.einsum("...ij->...ji", a) )
 ```
 
@@ -626,6 +646,7 @@ error[E0222]: Einsum operand 0 shape too short: (B...)
 ## Einsum error: multiple ellipses in output
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("...ij->......", a)
 ```
@@ -656,6 +677,7 @@ error[E0201]: Invalid einsum output subscript '1'
 ## Einsum error: duplicate output subscript
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 2, 2)).ones()
 tensor.einsum("ij->ii", a)
 ```
@@ -686,6 +708,7 @@ error[E0201]: Einsum output subscript 'k' not present in inputs
 ## Contract error: dyn-rank operand
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def c1 = fn (a: tensor of (float, dyn...), b: tensor of (float, k: 2)) -> ( tensor.contract(a, b, "k") )
 ```
 
@@ -700,6 +723,7 @@ error[E0201]: tensor.contract requires fixed-rank labeled tensors
 ## Contract error: unlabeled left operand
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, 2, 2)).ones()
 def b = (tensor of (float, k: 2)).ones()
 tensor.contract(a, b, "k")
@@ -716,6 +740,7 @@ error[E0201]: tensor.contract requires labeled axes on left operand: (2, 2)
 ## Contract error: unlabeled right operand
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, k: 2)).ones()
 def b = (tensor of (float, 2)).ones()
 tensor.contract(a, b, "k")
@@ -732,6 +757,7 @@ error[E0201]: tensor.contract requires labeled axes on right operand: (2)
 ## Contract error: missing contracted label
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def a = (tensor of (float, m: 2, k: 2)).ones()
 def b = (tensor of (float, n: 2)).ones()
 tensor.contract(a, b, "k")
@@ -764,6 +790,7 @@ error[E0201]: Einsum subscript 'b' dimension mismatch: 2 vs 3
 ## DimAlgebra E-graph: non-var product reshape
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def rProd of (M: dim, N: dim, P: dim, Q: dim, M * N == P * Q) = fn (
     x: tensor of (float, M, N), y: tensor of (float, P, Q)
 ): tensor of (float, P, Q) -> ( x.reshape of (P, Q) () )
@@ -777,6 +804,7 @@ print(rProd((tensor of (float, 2, 6)).zeros(), (tensor of (float, 3, 4)).zeros()
 ## DimAlgebra E-graph: associativity and commutativity
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def rAssoc of (M: dim, N: dim, P: dim, Q: dim, K: dim, M * N == P * Q) = fn (
     x: tensor of (float, (M * N) * K)
 ): tensor of (float, K * (P * Q)) -> ( x )
@@ -790,6 +818,7 @@ print(rAssoc of (2, 3, 3, 2, 2) ((tensor of (float, 12)).zeros()).size())
 ## DimAlgebra E-graph: distributivity
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def rDist of (M: dim, N: dim, A: dim, B: dim, K: dim, M * N == A + B) = fn (
     x: tensor of (float, K * M * N)
 ): tensor of (float, K * A + K * B) -> ( x )
@@ -803,6 +832,7 @@ print(rDist of (2, 3, 2, 4, 2) ((tensor of (float, 12)).zeros()).size())
 ## DimAlgebra E-graph: subtraction cancellation
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def rSub of (A: dim, B: dim, C: dim, D: dim, A + B == C + D) = fn (
     x: tensor of (float, (A + B) - D)
 ): tensor of (float, C) -> ( x )
@@ -816,6 +846,7 @@ print(rSub of (2, 3, 1, 4) ((tensor of (float, 1)).zeros()).size())
 ## DimAlgebra E-graph: division cancellation under product constraint
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def rDiv of (M: dim, N: dim, P: dim, Q: dim, M * N == P * Q) = fn (
     x: tensor of (float, (M * N) / Q)
 ): tensor of (float, P) -> ( x )
@@ -829,6 +860,7 @@ print(rDiv of (2, 6, 3, 4) ((tensor of (float, 3)).zeros()).size())
 ## DimAlgebra: Poly floorDiv constant and monomial division
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def fDiv1 of (H: dim) = fn (x: tensor of (float, (H * 4) / 2)): tensor of (float, 2 * H) -> ( x )
 def fDiv2 of (H: dim) = fn (x: tensor of (float, (2 * H + 4) / 2)): tensor of (float, H + 2) -> ( x )
 print("" + fDiv1((tensor of (float, 6)).zeros()).size() + "," + fDiv2((tensor of (float, 5)).zeros()).size())
@@ -841,6 +873,7 @@ print("" + fDiv1((tensor of (float, 6)).zeros()).size() + "," + fDiv2((tensor of
 ## DimAlgebra: Poly floorDiv symbolic factor and indivisible DivAtom
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def fDiv3 of (H: dim, K: dim) = fn (x: tensor of (float, (H * K) / K), y: tensor of (float, K)): tensor of (float, H) -> ( x )
 def fDiv4 of (H: dim) = fn (x: tensor of (float, (H + 1) / 2)): tensor of (float, (H + 1) / 2) -> ( x )
 print("" + fDiv3((tensor of (float, 3)).zeros(), (tensor of (float, 2)).zeros()).size() + "," + fDiv4 of 5 ((tensor of (float, 3)).zeros()).size())
@@ -897,6 +930,7 @@ error[E0240]: Tensor reshape element-count mismatch: cannot reshape (B..., 6) to
 ## DimAlgebra.unify: monomial multiplication and linear add
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def uMulL of (H: dim) = fn (x: tensor of (float, H * 4)): int -> ( H )
 def uMulR of (H: dim) = fn (x: tensor of (float, 4 * H)): int -> ( H )
 def uAddL of (H: dim) = fn (x: tensor of (float, H + 2)): int -> ( H )
@@ -912,6 +946,7 @@ print("" + uMulL(t12) + "," + uMulR(t12) + "," + uAddL(t10))
 ## DimAlgebra.unify: right-add and sub
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def uAddR of (H: dim) = fn (x: tensor of (float, 2 + H)): int -> ( H )
 def uSub of (H: dim) = fn (x: tensor of (float, H - 2)): int -> ( H )
 print("" + uAddR((tensor of (float, 10)).zeros()) + "," + uSub((tensor of (float, 6)).zeros()))
@@ -924,6 +959,7 @@ print("" + uAddR((tensor of (float, 10)).zeros()) + "," + uSub((tensor of (float
 ## DimAlgebra.unify: deferred multi-var equation
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def uDef of (H: dim, D: dim) = fn (x: tensor of (float, H * D), y: tensor of (float, H)): int -> ( D )
 print(uDef((tensor of (float, 12)).zeros(), (tensor of (float, 3)).zeros()))
 ```
@@ -935,6 +971,7 @@ print(uDef((tensor of (float, 12)).zeros(), (tensor of (float, 3)).zeros()))
 ## DimAlgebra.unify: structural symbolic recursion (Add and Sub)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def inAdd of (P: dim, Q: dim) = fn (x: tensor of (float, P + Q)): long -> ( x.size() )
 def inSub of (P: dim, Q: dim) = fn (x: tensor of (float, P - Q)): long -> ( x.size() )
 def run of (A: dim, B: dim) = fn (a: tensor of (float, A + B), b: tensor of (float, A - B)): long -> (
@@ -950,6 +987,7 @@ print(run of (6, 2) ((tensor of (float, 8)).zeros(), (tensor of (float, 4)).zero
 ## DimAlgebra.unify: structural symbolic recursion (Mul and Div)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def inMul of (P: dim, Q: dim) = fn (x: tensor of (float, P * Q)): long -> ( x.size() )
 def inDiv of (P: dim, Q: dim) = fn (x: tensor of (float, P / Q)): long -> ( x.size() )
 def run of (A: dim, B: dim) = fn (c: tensor of (float, A * B), d: tensor of (float, A / B)): long -> (
@@ -965,6 +1003,7 @@ print(run of (6, 2) ((tensor of (float, 12)).zeros(), (tensor of (float, 3)).zer
 ## TensorCallSolver error: non-divisible monomial unification
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def uMul of (H: dim) = fn (x: tensor of (float, H * 4)): int -> ( H )
 uMul((tensor of (float, 10)).zeros())
 ```
@@ -980,6 +1019,7 @@ error[E0201]: Type error: expected tensor of (float, 4 * H), got tensor of (floa
 ## TensorCallSolver error: unsatisfiable deferred multi-var dim equation
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def uDef of (H: dim, D: dim) = fn (x: tensor of (float, H * D), y: tensor of (float, H)): int -> ( D )
 uDef((tensor of (float, 10)).zeros(), (tensor of (float, 3)).zeros())
 ```
@@ -995,6 +1035,7 @@ error[E0206]: Missing type: cannot infer type arguments for uDef
 ## TensorCallSolver: prefix+spread+suffix unification (fixed & spread)
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f of (B: shape, D: dim) = fn (x: tensor of (float, 2, B..., D), y: tensor of (float, 2, B..., D)): int -> (
     x.rank() + y.dim(-1)
 )
@@ -1027,6 +1068,7 @@ error[E0240]: Dimension mismatch: expected 3, got 4
 ## TensorCallSolver error: conflicting tensor dtype TypeVar
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f of (T) = fn (x: tensor of (T, 2), y: tensor of (T, 2)): int -> ( x.rank() )
 f((tensor of (float, 2)).zeros(), (tensor of (double, 2)).zeros())
 ```
@@ -1042,6 +1084,7 @@ error[E0242]: Tensor dtype mismatch: expected float, got double (use .cast of fl
 ## TensorCallSolver error: rank too small for prefix+spread+suffix
 
 ```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def f of (B: shape) = fn (x: tensor of (float, 2, B..., 3)): int -> ( x.rank() )
 f((tensor of (float, 2)).zeros())
 ```

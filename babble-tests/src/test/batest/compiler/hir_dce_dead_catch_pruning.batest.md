@@ -76,7 +76,6 @@ fn run (arr:obj, flag:bool, n:int) -> double {pure unique}
 ## Canonical HIR golden: dead-catch elimination on pure nothrow try body
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip verifier-lean: outside the fragment: typed catch
 def safeAdd = fn (x: int): int -> (
     try (x + 1) catch: exception (0)
@@ -170,7 +169,6 @@ fn keepFinally (x:int) -> int {io}
 ## HirDcePass: top-level namespace try with dead catch
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip verifier-lean: outside the fragment: typed catch
 def topTry = try (def t = 20; t + 22) catch: exception (0)
 assert(topTry == 42)

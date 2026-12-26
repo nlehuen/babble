@@ -138,7 +138,6 @@ fn S.s (x:int) -> int {nothrow unique}
 ## HirPurity.collectModifiedVars: is, as, and safe-nav (?.) inside while
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'as'
 def S = class (var f: int) (def m = fn (x: int): int -> (this.f + x))
 def run = fn (s: S, o: S?, d: any): int -> (

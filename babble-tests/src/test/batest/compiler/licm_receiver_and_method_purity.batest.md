@@ -71,7 +71,6 @@ fn run (a:int, b:int, flag:bool, xs:obj) -> double {pure unique}
 ## HirPurity.isDeterministic: loop-invariant non-static String.length, If, FunctionRef, CoreCollectionRef
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'list'
 def useRef = fn nothrow (f: fn nothrow (int): int, _c: any): int -> (return f(1); 0)
 def run = fn (s: string, flag: bool, n: int): int -> (

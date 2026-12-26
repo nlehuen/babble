@@ -14,7 +14,7 @@ assert(c == 10 and acc == 15)
 ## var accepted as memberName in selector and named argument (not a syntax error)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 "hi".var
 ```
 

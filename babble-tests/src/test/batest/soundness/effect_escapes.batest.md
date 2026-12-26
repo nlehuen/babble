@@ -1006,7 +1006,7 @@ assert(loud(true) == 7)
 ## The join of two distinct calling-f functions keeps the effects of both
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 var g0: int = 10
 g0 = 20
 def twice = fn calling f (f: fn (x: int): int, v: int): int -> (f(f(v)))

@@ -49,7 +49,6 @@ warning[W0004]: Redundant type test: C is always MI
 ## Local interface combined with a module-exported interface
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: virtual modules
 def m = import("iface_mod.ba")
 def LocalI = interface ( def ping = fn (): int -> ( 7 ) )
@@ -544,7 +543,7 @@ error[E0106]: super outside of a method
 ## Error: Member already defined: a
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def a = 1
     def a = 2

@@ -75,7 +75,7 @@ assert(readShared(fb) == 7 and readConst(fb) == 7)
 ## Const shared cannot upgrade to mut borrowed
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def fb: shared Box = freeze(Box(1))
 bumpBorrowed(fb)
 ```
@@ -91,7 +91,7 @@ error[E0306]: Cannot pass const shared value to mut borrowed parameter
 ## Const shared cannot upgrade to mut shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def fb: shared Box = freeze(Box(1))
 bumpShared(fb)
 ```
@@ -167,7 +167,7 @@ error[E0306]: Cannot pass mut borrowed value to mut shared parameter
 ## Mut shared cannot downgrade to const shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (b: mut shared Box): int -> (readShared(b))
 discard(f)
 ```
@@ -370,7 +370,7 @@ error[E0312]: Stored position cannot be unique: mut unique Box
 ## Deeply immutable scalar rejects capability prefixes
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: borrowed int): int -> (x)
 ```
 
@@ -476,7 +476,7 @@ error[E0306]: Conflicting capabilities in union type: mut borrowed and const sha
 ## Deeply immutable scalars all reject capability prefixes (BIP053 §4.9)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f1 = fn (a: borrowed long) -> (a)
 def f2 = fn (a: mut double) -> (a)
 def f3 = fn (a: shared float) -> (a)
@@ -639,7 +639,7 @@ error[E0201]: Cannot implicitly freeze named binding c; use freeze(c)
 ## Calling const shared method on mut shared binding is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def Cell = class (var v: int) (
     def keep = fn shared (): shared Cell -> (this)
 )

@@ -30,7 +30,7 @@ assert(C.getZero() == 0 and C.addTotal(5) == 5 and C.getTotal() == 5)
 ## Reading private static var in pure function requires volatile
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class () static (
     private var total = 0
     def bad = fn (): int -> ( this.total )
@@ -129,7 +129,7 @@ export def getCount = fn volatile (): int -> ( count )
 ```
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def st = import("state2.ba")
 def bad = fn (): int -> ( st.getCount() )
 ```

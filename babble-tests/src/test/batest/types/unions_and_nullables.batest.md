@@ -36,7 +36,7 @@ assert(maybe == null)
 ## Error: Type error: expected int, got null
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def x: int = null
 ```
 
@@ -52,7 +52,7 @@ error[E0201]: Type error: expected int, got null
 ## Error: Not a scope: c
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class (def x: int)
 def c: C? = null
 print(c.x)

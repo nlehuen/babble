@@ -114,7 +114,6 @@ error[E0232]: Type error: expected array of double, got array of int
 ## Shared casts: shared-to-shared (interface -> class) and deeply-immutable record cast
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'as'
 def I = interface (def get = fn (): int -> (0))
 def Impl = class (var n: int) implements I (def get = fn (): int -> (this.n))

@@ -388,7 +388,6 @@ error[E0210]: No such member: step. Parenthesize the range: (1..10).step(5)
 ## Iterating over a non-discrete double range is a static error
 
 ```babble
-# skip babblebabble: expects a front-end error
 for x in 0.0..1.0 do ( assert(x >= 0.0) )
 ```
 

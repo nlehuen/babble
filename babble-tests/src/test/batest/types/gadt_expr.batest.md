@@ -102,7 +102,6 @@ assert(a == 2 and b == false)
 ## Expr GADT: EEqual rejects ExprBool at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = EEqual(EBool(true), EInt(3))
 ```
 
@@ -117,7 +116,6 @@ error[E0201]: Type error: expected EInt, got EBool
 ## Expr GADT: eval return type matches ExprBool
 
 ```babble
-# skip babblebabble: expects a front-end error
 def expr1: ExprBool = EEqual(EInt(2), EInt(3))
 def bad: int = eval(expr1)
 ```
@@ -134,7 +132,6 @@ error[E0201]: Type error: expected int, got bool
 ## Expr GADT: EBool is not assignable to ExprInt
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad: ExprInt = EBool(true)
 ```
 

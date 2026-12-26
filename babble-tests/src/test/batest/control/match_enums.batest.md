@@ -182,7 +182,6 @@ error[E0410]: Non-exhaustive match: missing Day.SUN
 ## Non-exhaustive match on nullable enum reports missing `null`
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (d: Day?): int -> (
     match d
     case Day.MON..Day.SUN then (1)

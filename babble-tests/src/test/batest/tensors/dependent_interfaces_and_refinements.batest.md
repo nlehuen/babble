@@ -217,7 +217,6 @@ error[E0204]: Wrong number of type arguments: expected 1, got 2
 ## Named dim refinement mismatch rejected in subtyping
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 # skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def a: Cfg of (D = 4) = Cfg(4)
@@ -435,7 +434,6 @@ error[E0203]: Unknown type: NoSuchType
 ## Generic dim inference mismatch on refined records rejected
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 # skip lean: unsupported: tensor
 def Cfg = record (D: dim)
 def same of (N: dim) = fn (a: Cfg of (D = N), b: Cfg of (D = N)): int -> (a.D)

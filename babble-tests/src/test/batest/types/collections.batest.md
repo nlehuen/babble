@@ -9,7 +9,6 @@ interpreter-lean: expects a front-end error; unsupported: 'list'; unsupported: '
 ## Case 1
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def a = list of int ()
 a.add(10)
 a.add(20)
@@ -248,7 +247,6 @@ assert(p2.a == 1 and e2.getValue() == 7 and o2.get() == "hi")
 ## Covariance on non-mut (borrowed) collection parameter
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def checkBorrow = fn (xs: list of any?): bool -> ( xs == xs )
 def nums = list(1, 2, 3)
 assert(checkBorrow(nums))

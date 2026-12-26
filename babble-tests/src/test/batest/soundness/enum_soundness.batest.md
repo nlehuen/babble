@@ -56,7 +56,6 @@ for a in D.values() do (
 ## Cross-enum equality, `is`, and `as` reject distinct enums with identical names and ordinals
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def E1 = enum ( def A; def B )
 def E2 = enum ( def A; def B )
@@ -220,7 +219,7 @@ assert("" + A.X == "custom:X" and "" + B.Y == "Y")
 ## Cross-enum `compareTo` is rejected at compile time
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def A = enum ( def X )
 def B = enum ( def X )
 def r = A.X.compareTo(B.X)

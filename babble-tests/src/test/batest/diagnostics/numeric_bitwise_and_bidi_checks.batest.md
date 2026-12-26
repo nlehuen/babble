@@ -160,7 +160,6 @@ error[E0238]: Out-of-range comparison: int (range -2147483648..2147483647) compa
 ## Negative integer zero emits W0008 while -0.0 stays clean
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def z1 = -0
 def z2 = -0L
 def fz = -0.0
@@ -307,7 +306,6 @@ warning[W0004]: Modulo by zero: always throws java.lang.ArithmeticException
 ## Bitwise AND with zero and XOR power confusion emit W0011
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'int'
 def check = fn (x: int, lx: long): int -> (
     def z = (x & 0) + int(0L & lx)
@@ -382,7 +380,6 @@ warning[W0011]: Operator '^' is bitwise XOR, not exponentiation: '10 ^ 20' evalu
 ## Impossible bitmask equality comparison emits W0011
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def bad = fn (x: int): bool -> ((x & 15) == 16)
 assert(not bad(7))
 ```
@@ -398,7 +395,6 @@ warning[W0011]: Impossible bitmask comparison: (x & 15) can never equal 16 (alwa
 ## Unparenthesized mixed boolean, bitwise, and shift/additive precedence emits W0012
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def check = fn (a: bool, b: bool, c: bool, x: int): int -> (
     def l = if a and b or c then (1) else (0)
     def bw = (x & 1 | 2) + (x ^ 3 | 4) + (x & 5 ^ 6) + (x + 1 << 2) + (x - 1 >> 1) + (x + 2 >>> 1)

@@ -88,7 +88,6 @@ assert(z1.hashCode() == z2.hashCode() and c1.hashCode() == c2.hashCode())
 ## Case 8
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def o1 = array.of("x", "y"); def o2 = array.of("x", "y")
 def o3 = array.of("x"); def o4 = array.of("x", "z")
 def optArr: array? of string = null

@@ -67,7 +67,7 @@ assert(a == 11)
 ## literally has the static type of its block
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def s: string = literally (1)
 ```
 

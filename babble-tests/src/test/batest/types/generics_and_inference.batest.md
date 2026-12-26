@@ -277,7 +277,7 @@ assert(f(4) == 24)
 ## Error: Type error: expected int, got string
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (flag: bool): int -> (
     if flag then ( return 1 )
     return "no"

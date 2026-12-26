@@ -644,7 +644,6 @@ assert(licmCases(2, 3, 2, "hi") == 16.0)
 ## Dynamic range step narrowing, short singleton narrowing, and float/double constant join
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: type short
 def stepAndSmall = fn (k: int, sh: short, c: bool): int -> (
     def r = (0..10).step(k)

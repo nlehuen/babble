@@ -258,7 +258,6 @@ error[E0211]: Constructor is private: Secret
 ## Accessing init as a member on instance or class fails
 
 ```babble
-# skip babblebabble: expects a front-end error
 def C = class () (
     def x: int
     init (this.x = 1)
@@ -298,7 +297,6 @@ error[E0201]: Cannot use this before delegating constructor call
 ## Secondary init constructor fails to delegate
 
 ```babble
-# skip babblebabble: expects a front-end error
 def C = class (def x: int) (
     init (a: int, b: int) -> (
         assert(a + b > 0)
@@ -557,7 +555,6 @@ error[E0106]: this cannot escape a value class under construction
 ## Post-delegation statements in record secondary init
 
 ```babble
-# skip babblebabble: expects a front-end error
 def R = record (x: int, y: int) (
     init (v: int) -> (
         this(v, v)

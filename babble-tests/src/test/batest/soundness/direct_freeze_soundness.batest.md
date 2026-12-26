@@ -8,10 +8,14 @@ Adversarial soundness regressions ensuring direct `freeze(x)` on named bindings 
 def Box = class (var x: int)
 ```
 
+```skip
+interpreter-lean: expects a front-end error
+```
+
 ## Direct freeze of identical-binding conditional moves the binding
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn io (flag: bool): int -> (
     def b = Box(1)
     def fb: shared Box = freeze(if flag then (b) else (b))
@@ -31,7 +35,7 @@ error[E0305]: Use of moved variable b
 ## Direct freeze of mixed-branch expression with named binding is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn io (flag: bool): int -> (
     def b = Box(1)
     def fb: shared Box = freeze(if flag then (b) else (Box(2)))
@@ -51,7 +55,7 @@ error[E0312]: Cannot freeze expression: reaches a shared mutable value
 ## Direct freeze of outer variable inside parallel branch moves it and rejects concurrent use
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn io (): int -> (
     def b = Box(1)
     parallel (
@@ -74,7 +78,6 @@ error[E0201]: Cannot move 'b' in parallel while another branch also uses it
 ## Disjoint direct freeze of unique bindings in parallel branches succeeds and invalidates them
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn io (): int -> (
     def a = Box(1)
     def b = Box(2)
@@ -99,7 +102,7 @@ error[E0305]: Use of moved variable a
 ## Direct freeze of captured outer variable inside closure is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn io (): int -> (
     def b = Box(1)
     def g = fn (): shared Box -> (freeze(b))
@@ -120,7 +123,6 @@ error[E0312]: Cannot freeze mut shared value: value must be mut unique
 ## Direct freeze of nullable mut unique local holding null moves the binding
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def f = fn (): int -> (
     def b: mut unique Box? = null
     def fb = freeze(b)
@@ -146,7 +148,7 @@ error[E0305]: Use of moved variable b
 ## Direct freeze of already const unique binding still moves it
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects a front-end error
 def f = fn (): int -> (
     def cu = freeze(Box(1))
     def cu2 = freeze(cu)
@@ -171,7 +173,7 @@ error[E0305]: Use of moved variable cu
 ## Direct freeze of exported top-level binding is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects a front-end error
 export def xs: mut list of int = list(1)
 def fxs = freeze(xs)
 ```

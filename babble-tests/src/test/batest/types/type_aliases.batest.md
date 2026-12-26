@@ -82,7 +82,6 @@ warning[W0004]: Redundant type test: (Shape & (Named | Label))? is always (Shape
 ## Case 4
 
 ```babble
-# skip babblebabble: expects front-end warnings
 var d: Disk? = null
 assert(d is Shape?)
 assert(not (d is Shape))

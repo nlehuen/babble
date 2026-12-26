@@ -87,7 +87,6 @@ fn buildMany (n:int) -> int {io}
 ## Late def after arbitrary top-level call is pure-may-throw with dominated CSE and try-catch guard
 
 ```babble
-# skip babblebabble: expects front-end warnings
 def s = fn io (): int -> ( 1 )
 def _i = s()
 def lv = 10

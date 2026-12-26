@@ -309,7 +309,7 @@ warning[W0004]: Left-hand side of 'otherwise' is always null
 ## Error: unused pure otherwise statement is rejected (E0314)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int?): int -> (
     x otherwise 0
     1
@@ -337,7 +337,7 @@ assert(f() == 7)
 ## Error: double move across otherwise is rejected (E0305)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def Cell = class (var v: int) ()
 def f = fn (opt: mut unique Cell?): mut unique Cell? -> (move(opt) otherwise move(opt))
 ```

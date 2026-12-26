@@ -65,7 +65,6 @@ assert(lib.branchBox.v == 8)
 ## A read-only list export cannot be mutated by an importer
 
 ```babble
-# skip babblebabble: expects a front-end error
 lib.xs.add(2)
 ```
 
@@ -126,7 +125,6 @@ error[E0306]: Cannot transfer const shared to mut borrowed (local b)
 ## A `mut` export cannot go to a `shared` parameter
 
 ```babble
-# skip babblebabble: expects a front-end error
 def r = lib.keep(lib.mutBox)
 ```
 
