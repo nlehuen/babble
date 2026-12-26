@@ -123,6 +123,26 @@ public final class BabbleCoreOracle {
             CachedAnalysis cached = analyzeOrGet(uri, text, diags);
             if (cached != null && cached.analysis() != null) {
                 diags.addAll(cached.analysis().structuredErrors());
+                if (diags.isEmpty() && !cached.analysis().typeDiagnostics().isEmpty()) {
+                    String srcName = uriToPathString(uri);
+                    for (ScopeAnalysis.Warning td : cached.analysis().typeDiagnostics()) {
+                        org.babblelang.common.SourceSpan sp =
+                                td.line() > 0
+                                        ? new org.babblelang.common.SourceSpan(
+                                                srcName,
+                                                td.line(),
+                                                Math.max(1, td.column()),
+                                                td.line(),
+                                                Math.max(1, td.column()),
+                                                -1,
+                                                -1)
+                                        : org.babblelang.common.SourceSpan.lineOnly(srcName, 1);
+                        org.babblelang.diagnostics.DiagnosticCode code =
+                                org.babblelang.analysis.DiagnosticHints.classify(
+                                        td.message(), org.babblelang.diagnostics.Severity.ERROR);
+                        diags.add(Diagnostic.error(code, td.message(), sp).build());
+                    }
+                }
                 diags.addAll(cached.analysis().structuredWarnings());
             } else if (diags.isEmpty()) {
                 return null;

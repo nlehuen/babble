@@ -1,0 +1,181 @@
+# EffectPrefixAst & AxiomExpr parsing and validation (BIP019, BIP052, BIP095-P4).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def env = import("babble/types/env.ba")
+def em = import("babble/effects/effect_model.ba")
+
+export def ModifierContext = enum (
+    def FN_LITERAL
+    def FN_TYPE
+    def INIT
+)
+
+export def ParsedPrefix = record (
+    summary: em.EffectSummary,
+    hasIo: bool,
+    hasVolatile: bool,
+    hasMut: bool,
+    hasShared: bool,
+    hasNothrow: bool,
+    hasThreadsafe: bool,
+    hasAxiom: bool,
+    callingParams: list of string
+)
+
+export def DEFAULT_PREFIX = ParsedPrefix(
+    em.EffectSummary(
+        flagset(em.EffectFlag.PURE, em.EffectFlag.HERMETIC, em.EffectFlag.DETERMINISTIC, em.EffectFlag.TERMINATING),
+        em.EMPTY_FLAGS
+    ),
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    list()
+)
+
+export def parseEffectPrefix = fn (
+    eff: ast.EffectPrefixAst?,
+    ctx: ModifierContext,
+    diags: mut shared list of env.TypeDiag,
+    reportErrors: bool = true
+): ParsedPrefix -> (
+    if eff == null then (return DEFAULT_PREFIX)
+    var hasIo = false
+    var hasVolatile = false
+    var hasMut = false
+    var hasShared = false
+    var hasNothrow = false
+    var hasThreadsafe = false
+    var hasAxiom = false
+    var hasPure = false
+    var flags = flagset(em.EffectFlag.HERMETIC, em.EffectFlag.DETERMINISTIC, em.EffectFlag.TERMINATING)
+    var decl = em.EMPTY_FLAGS
+    def seen = set of string ()
+
+    for w in eff.words do (
+        if reportErrors and seen.contains(w) then (
+            diags.add(env.TypeDiag("E0311", false, "Duplicate effect modifier: " + w, eff.span))
+        )
+        seen.add(w)
+        match w
+            case "io" then (
+                hasIo = true
+                flags = flags.with(em.EffectFlag.IO)
+                decl = decl.with(em.EffectFlag.IO)
+            )
+            case "volatile" then (
+                hasVolatile = true
+                flags = flags.with(em.EffectFlag.EXPLICIT_VOLATILE)
+                decl = decl.with(em.EffectFlag.EXPLICIT_VOLATILE)
+            )
+            case "pure" then (
+                hasPure = true
+                flags = flags.with(em.EffectFlag.PURE)
+                decl = decl.with(em.EffectFlag.PURE)
+            )
+            case "mut" then (
+                hasMut = true
+                flags = flags.with(em.EffectFlag.MUT_THIS)
+                decl = decl.with(em.EffectFlag.MUT_THIS)
+            )
+            case "shared" then (
+                hasShared = true
+                flags = flags.with(em.EffectFlag.SHARED_THIS)
+                decl = decl.with(em.EffectFlag.SHARED_THIS)
+            )
+            case "nothrow" then (
+                hasNothrow = true
+                flags = flags.with(em.EffectFlag.NOTHROW)
+                decl = decl.with(em.EffectFlag.NOTHROW)
+            )
+            case "threadsafe" then (
+                hasThreadsafe = true
+                flags = flags.with(em.EffectFlag.THREADSAFE)
+                decl = decl.with(em.EffectFlag.THREADSAFE)
+            )
+            case "axiom" then (
+                hasAxiom = true
+                flags = flags.with(em.EffectFlag.AXIOMATIC)
+                decl = decl.with(em.EffectFlag.AXIOMATIC)
+            )
+            case "idempotent" then (
+                flags = flags.with(em.EffectFlag.IDEMPOTENT)
+                decl = decl.with(em.EffectFlag.IDEMPOTENT)
+            )
+            case "commutative" then (
+                flags = flags.with(em.EffectFlag.COMMUTATIVE)
+                decl = decl.with(em.EffectFlag.COMMUTATIVE)
+            )
+            case "associative" then (
+                flags = flags.with(em.EffectFlag.ASSOCIATIVE)
+                decl = decl.with(em.EffectFlag.ASSOCIATIVE)
+            )
+            case "monotone" then (
+                flags = flags.with(em.EffectFlag.MONOTONE)
+                decl = decl.with(em.EffectFlag.MONOTONE)
+            )
+            case "injective" then (
+                flags = flags.with(em.EffectFlag.INJECTIVE)
+                decl = decl.with(em.EffectFlag.INJECTIVE)
+            )
+            else ()
+    )
+
+    if reportErrors then (
+        if hasIo and hasVolatile then (
+            diags.add(env.TypeDiag("E0311", false, "Conflicting effect modifiers: io already subsumes volatile", eff.span))
+        )
+        if hasPure and (hasIo or hasVolatile) then (
+            diags.add(env.TypeDiag("E0311", false, "Conflicting effect modifiers: pure cannot be combined with io or volatile", eff.span))
+        )
+        if hasAxiom and ctx == ModifierContext.FN_TYPE then (
+            diags.add(env.TypeDiag("E0501", false, "axiom modifier is not allowed on function types", eff.span))
+        )
+    )
+
+    if not hasIo and not hasVolatile and not hasMut then (
+        flags = flags.with(em.EffectFlag.PURE)
+    )
+    def norm = em.normalizeFlags(flags)
+    ParsedPrefix(
+        em.EffectSummary(norm, decl),
+        hasIo,
+        hasVolatile,
+        hasMut,
+        hasShared,
+        hasNothrow,
+        hasThreadsafe,
+        hasAxiom,
+        eff.callingNames
+    )
+)
+
+# Matches babble-core EffectModifiers.isCompletelyUntyped (BIP016-D3):
+# inline lambdas / functions with untyped parameters infer effects instead of enforcing pure-by-default.
+export def isCompletelyUntyped = fn (
+    f: ast.FnExpr,
+    isExportOrIface: bool,
+    isNamedDef: bool
+): bool -> (
+    if f.effects != null or f.returnType != null or isExportOrIface then (return false)
+    for p in f.params do (
+        if p.paramType != null then (return false)
+    )
+    if f.params.isEmpty() and isNamedDef then (return false)
+    true
+)
+
+# Validate `axiom` declarations (BIP019, E0501; value axioms are lexically scoped in blocks).
+export def validateAxiomExpr = fn (
+    ax: ast.AxiomExpr,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    if ax.target.length() == 0 then (
+        diags.add(env.TypeDiag("E0501", false, "Malformed axiom declaration: missing target", ax.span))
+    )
+)

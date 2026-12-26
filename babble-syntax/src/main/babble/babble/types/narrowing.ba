@@ -189,6 +189,29 @@ export def applyConditionNarrowing = fn io (
                 )
             )
         )
+        case is ast.CallExpr then (
+            if cond.callee is ast.MemberExpr and cond.callee.member == "contains" and cond.args.size() == 1 then (
+                def argE = cond.args.get(0).value
+                def key = exprChainKey(argE) otherwise (return)
+                def curT = lookupChainType(argE, key, targetScope) otherwise (return)
+                if not (curT is m.TPrim) or not bnd.isDiscreteName(curT.name) then (return)
+                def curB = se.effectiveBounds(curT) otherwise (return)
+                def rExpr = se.unwrapRangeExpr(cond.callee.target)
+                if rExpr != null then (
+                    def loB = se.evalExprBounds(rExpr.lo, targetScope, h, curT.name)
+                    def hiB = se.evalExprBounds(rExpr.hi, targetScope, h, curT.name)
+                    if loB != null and hiB != null then (
+                        def elemB = bnd.forDiscreteRange(loB, hiB, rExpr.inclusive, null, curT.name)
+                        if not bnd.isEmpty(elemB) and truthy then (
+                            def met = bnd.meet(curB, elemB)
+                            if not bnd.isEmpty(met) then (
+                                targetScope.setNarrowed(key, se.makeBoundedType(curT.name, met))
+                            )
+                        )
+                    )
+                )
+            )
+        )
         else ()
 )
 

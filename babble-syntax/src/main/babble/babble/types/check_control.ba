@@ -10,6 +10,7 @@ def tr = import("babble/types/type_resolve.ba")
 def nar = import("babble/types/narrowing.ba")
 def mc = import("babble/types/match_check.ba")
 def se = import("babble/types/scalar_eval.ba")
+def bnd = import("babble/types/bounds.ba")
 
 export def checkIfExpr = fn io (
     host: mut shared env.CheckerHost,
@@ -81,6 +82,16 @@ export def checkMatchExpr = fn io (
                         if cc.guard == null then (remT = nar.subtractType(remT, m.T_NULL, h))
                     ) else (
                         armScope.setNarrowed(scrutName, m.stripNullable(remT))
+                        if cc.guard == null and remT is m.TPrim and bnd.isDiscreteName(remT.name) then (
+                            def curB = se.effectiveBounds(remT)
+                            def cv = se.evalConstChecked(cc.pattern.expr)
+                            if curB != null and cv.ok and not cv.overflowed then (
+                                def exc = bnd.excludingRange(curB, cv.val, cv.val)
+                                if not bnd.isEmpty(exc) then (
+                                    remT = se.makeBoundedType(remT.name, exc)
+                                )
+                            )
+                        )
                     )
                 )
                 else ()

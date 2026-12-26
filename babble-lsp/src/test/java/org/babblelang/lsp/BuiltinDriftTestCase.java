@@ -84,4 +84,40 @@ class BuiltinDriftTestCase {
                 missing.isEmpty(),
                 "babble/types/env.ba isValidStdModule is missing std modules: " + missing);
     }
+
+    @Test
+    void portableEffectBuiltinsCoverAllCorePreludeAxioms() throws Exception {
+        Path root = Path.of("").toAbsolutePath().normalize();
+        if (root.getFileName().toString().equals("babble-lsp")) {
+            root = root.getParent();
+        }
+        Path coreBuiltins =
+                root.resolve("babble-core/src/main/java/org/babblelang/axioms/builtins.ba");
+        Path effectBuiltins =
+                root.resolve("babble-syntax/src/main/babble/babble/effects/effect_builtins.ba");
+
+        Set<String> coreNames = new LinkedHashSet<>();
+        for (String line : Files.readAllLines(coreBuiltins, StandardCharsets.UTF_8)) {
+            Matcher m = CORE_AXIOM.matcher(line.strip());
+            if (m.find()) {
+                coreNames.add(m.group(1));
+            }
+        }
+
+        String effSrc = Files.readString(effectBuiltins, StandardCharsets.UTF_8);
+        int end = effSrc.indexOf("export def builtinMemberEffect");
+        String preludeSection = end > 0 ? effSrc.substring(0, end) : effSrc;
+        Set<String> covered = new LinkedHashSet<>();
+        Matcher m = CASE_QUOTED.matcher(preludeSection);
+        while (m.find()) {
+            covered.add(m.group(1));
+        }
+
+        Set<String> missing = new LinkedHashSet<>(coreNames);
+        missing.removeAll(covered);
+        assertTrue(
+                missing.isEmpty(),
+                "babble/effects/effect_builtins.ba preludeEffect is missing core prelude axioms: "
+                        + missing);
+    }
 }
