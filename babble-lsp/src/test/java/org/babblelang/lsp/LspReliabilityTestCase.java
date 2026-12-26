@@ -9,13 +9,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.jr.ob.JSON;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.FilterOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
@@ -76,11 +81,54 @@ class LspReliabilityTestCase {
 
     @Test
     void theWasmServerSurvivesDeepNesting() throws Exception {
-        Assumptions.assumeTrue(isNodeAvailable(), "Node.js is not installed");
         write("main.ba", "println(1)\n");
+        assertAnswersAfterDeepNesting(serveWithNode(deeplyNestedSession()));
+    }
+
+    /** The first answer cannot be written before the whole session is read. */
+    @Test
+    void theJvmServerDropsCancelledRequests() throws Exception {
+        CountDownLatch isRead = new CountDownLatch(1);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        InputStream in =
+                new ByteArrayInputStream(cancellingSession()) {
+                    @Override
+                    public synchronized int read(byte[] b, int off, int len) {
+                        int n = super.read(b, off, len);
+                        if (n < 0) {
+                            isRead.countDown();
+                        }
+                        return n;
+                    }
+                };
+        OutputStream slowOut =
+                new FilterOutputStream(out) {
+                    @Override
+                    public void write(byte[] b, int off, int len) throws IOException {
+                        try {
+                            assertTrue(isRead.await(60, TimeUnit.SECONDS), "Input is not read");
+                        } catch (InterruptedException e) {
+                            throw new IOException(e);
+                        }
+                        super.out.write(b, off, len);
+                    }
+                };
+        try (BabbleLspHost host = host(false)) {
+            new JsonRpcTransport(host, tmp, 0L).serveLsp(in, slowOut);
+        }
+        assertOnlyTheCancelledRequestFails(out.toByteArray());
+    }
+
+    @Test
+    void theWasmServerDropsCancelledRequests() throws Exception {
+        assertOnlyTheCancelledRequestFails(serveWithNode(cancellingSession()));
+    }
+
+    private byte[] serveWithNode(byte[] input) throws Exception {
+        Assumptions.assumeTrue(isNodeAvailable(), "Node.js is not installed");
         Path session = tmp.resolve("session.bin");
         Path out = tmp.resolve("out.bin");
-        Files.write(session, deeplyNestedSession());
+        Files.write(session, input);
         Process node =
                 new ProcessBuilder(
                                 "node",
@@ -100,7 +148,33 @@ class LspReliabilityTestCase {
         } finally {
             node.destroyForcibly();
         }
-        assertAnswersAfterDeepNesting(Files.readAllBytes(out));
+        return Files.readAllBytes(out);
+    }
+
+    private byte[] cancellingSession() throws Exception {
+        String text = "def answer = 42\n";
+        ByteArrayOutputStream session = new ByteArrayOutputStream();
+        session.write(frame(message(1, "initialize", Map.of("capabilities", Map.of()))));
+        session.write(frame(message(null, "textDocument/didOpen", opened("main.ba", text))));
+        session.write(frame(message(2, "textDocument/hover", at("main.ba", text, 5))));
+        session.write(frame(message(3, "textDocument/hover", at("main.ba", text, 5))));
+        session.write(frame(message(null, "$/cancelRequest", Map.of("id", 2))));
+        session.write(frame(message(null, "exit", Map.of())));
+        return session.toByteArray();
+    }
+
+    private static void assertOnlyTheCancelledRequestFails(byte[] output) throws Exception {
+        Map<Object, Object> errorCodes = new HashMap<>();
+        InputStream in = new ByteArrayInputStream(output);
+        for (String frame = nextFrame(in); frame != null; frame = nextFrame(in)) {
+            Map<String, Object> message = JSON.std.mapFrom(frame);
+            if (message.containsKey("id")) {
+                Object error = message.get("error");
+                errorCodes.put(
+                        message.get("id"), error instanceof Map<?, ?> e ? e.get("code") : "none");
+            }
+        }
+        assertEquals(Map.of(1, "none", 2, -32800, 3, "none"), errorCodes);
     }
 
     @ParameterizedTest
@@ -238,8 +312,6 @@ class LspReliabilityTestCase {
             })
     void noFalseErrorsOnThisRepository(String directory) throws Exception {
         Path sources = repository().resolve(directory);
-        // These two are Maven projects of their own, with their own source roots.
-        boolean isProject = List.of("babble-llm", "babble-zstd").contains(directory);
         List<Path> files;
         try (Stream<Path> found = Files.walk(sources)) {
             files =
@@ -250,10 +322,11 @@ class LspReliabilityTestCase {
         }
         assertFalse(files.isEmpty(), directory);
         List<String> errors = new ArrayList<>();
-        Path root = isProject ? sources : repository();
         try (BabbleLspHost host =
                 new BabbleLspHost(
-                        WorkspaceDiscovery.discover(root, List.of(), List.of()), false, false)) {
+                        WorkspaceDiscovery.discover(repository(), List.of(), List.of()),
+                        false,
+                        false)) {
             for (Path file : files) {
                 String uri = "file://" + file;
                 Map<String, Object> document =
@@ -457,7 +530,7 @@ class LspReliabilityTestCase {
         try {
             Process p = new ProcessBuilder("node", "--version").redirectErrorStream(true).start();
             return p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0;
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             return false;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

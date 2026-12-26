@@ -443,9 +443,7 @@ public final class BabbleCoreOracle {
                 rm.put("startLine", ssp.hasLocation() ? ssp.line() : 1);
                 rm.put("startCol", ssp.hasColumn() ? ssp.column() : 1);
                 rm.put("endLine", ssp.endLine() > 0 ? ssp.endLine() : Math.max(1, ssp.line()));
-                rm.put(
-                        "endCol",
-                        ssp.endColumn() > 0 ? ssp.endColumn() : Math.max(1, ssp.column()));
+                rm.put("endCol", ssp.endColumn() > 0 ? ssp.endColumn() : Math.max(1, ssp.column()));
                 rm.put("message", sec.label());
                 rel.add(rm);
             }

@@ -387,12 +387,17 @@ export def checkScopeExitWarnings = fn (
     isTopLevel: bool,
     diags: mut shared list of env.TypeDiag
 ): void -> (
+    # As for the compiler, a script may leave what it declares unused, but not a module that exports something.
+    var isScript = isTopLevel
+    for b in scope.bindings.values() do (
+        if b.isExport then (isScript = false)
+    )
     for ent in scope.bindings.entrySet() do (
         def b = ent.getValue()
         if b.name.startsWith("_") or b.isExport then (continue)
         if not b.used then (
             if b.kind == "import" or b.isPrivate then (
-                if not isTopLevel or b.kind == "import" then (
+                if not isTopLevel or (b.kind == "import" and not isScript) then (
                     diags.add(env.TypeDiag(
                         "W0019",
                         true,

@@ -186,6 +186,7 @@ class LspHardeningAndOracleP11TestCase {
             String validSrc =
                     """
                     def sb = java.lang.StringBuilder()
+                    println(sb.length())
                     def f = fn (xs: mut unique list of int): int -> (xs.size())
                     """;
             host.handleLspMessage(
@@ -208,13 +209,13 @@ class LspHardeningAndOracleP11TestCase {
                                                     "text",
                                                     validSrc)))));
             // Trigger oracle analysis once to populate last-good index
-            String hoverJson = host.oracle().hoverAtJson(uri, 2, 13);
+            String hoverJson = host.oracle().hoverAtJson(uri, 3, 13);
             assertNotNull(hoverJson);
             Map<String, Object> hoverMap = JSON.std.mapFrom(hoverJson);
             assertEquals("mut unique", hoverMap.get("capability"));
 
             // Java instance completions on `sb` (java.lang.StringBuilder)
-            String compJson = host.oracle().completionsAtJson(uri, 1, 6, "sb");
+            String compJson = host.oracle().completionsAtJson(uri, 2, 12, "sb");
             List<?> items = JSON.std.listFrom(compJson);
             assertTrue(
                     items.stream()

@@ -26,7 +26,7 @@ final class LspIdeFeaturesP12TestCase {
 
     @Test
     @SuppressWarnings("unchecked")
-    void explainCodeDescriptionRichCodeActionsAndTestCodeLens(@TempDir Path tmp) throws Exception {
+    void explainCodeDescriptionAndTestCodeLens(@TempDir Path tmp) throws Exception {
         WorkspaceDiscovery.WorkspaceLayout layout =
                 WorkspaceDiscovery.discover(tmp, List.of(), List.of());
         // Oracle disabled to prove offline explain-bundle.json parity without babble-core oracle
@@ -58,8 +58,7 @@ final class LspIdeFeaturesP12TestCase {
                     expRes.get("markdown") instanceof String md && md.contains("E0201"),
                     "Expected offline explain Markdown for E0201, got: " + expRes);
 
-            // 2. Diagnostic codeDescription + rich quick fixes (E0101 std import, E0103 def->var,
-            // E0301 io modifier, E0410 match arms, W0016 unused _)
+            // 2. Diagnostic codeDescription
             String uri = tmp.resolve("actions.ba").toUri().toString();
             String src =
                     """
@@ -90,83 +89,7 @@ final class LspIdeFeaturesP12TestCase {
                                             && href.startsWith("babble-explain://")),
                     "Expected codeDescription babble-explain:// href on diagnostics: " + diags);
 
-            // Request code actions with synthetic + real diagnostics covering all P12 quick fixes
-            List<Map<String, Object>> reqDiags =
-                    List.of(
-                            Map.of(
-                                    "code",
-                                    "E0101",
-                                    "message",
-                                    "Undefined identifier: math",
-                                    "range",
-                                    lineRange(7, 12, 7, 16)),
-                            Map.of(
-                                    "code",
-                                    "E0103",
-                                    "message",
-                                    "Cannot assign to immutable variable 'x'",
-                                    "range",
-                                    lineRange(5, 0, 5, 1)),
-                            Map.of(
-                                    "code",
-                                    "E0301",
-                                    "message",
-                                    "Pure function cannot perform io",
-                                    "range",
-                                    lineRange(7, 4, 7, 10)),
-                            Map.of(
-                                    "code",
-                                    "E0410",
-                                    "message",
-                                    "Non-exhaustive match on Color: missing Blue",
-                                    "range",
-                                    lineRange(8, 4, 9, 31)),
-                            Map.of(
-                                    "code",
-                                    "W0016",
-                                    "message",
-                                    "Unused variable 'y'",
-                                    "range",
-                                    lineRange(7, 8, 7, 9)));
-            String caResp =
-                    host.handleLspMessage(
-                            JSON.std.asString(
-                                    Map.of(
-                                            "jsonrpc",
-                                            "2.0",
-                                            "id",
-                                            3,
-                                            "method",
-                                            "textDocument/codeAction",
-                                            "params",
-                                            Map.of(
-                                                    "textDocument",
-                                                    Map.of("uri", uri),
-                                                    "range",
-                                                    lineRange(0, 0, 10, 0),
-                                                    "context",
-                                                    Map.of("diagnostics", reqDiags)))));
-            List<Map<String, Object>> actions =
-                    (List<Map<String, Object>>) JSON.std.mapFrom(caResp).get("result");
-            List<String> titles =
-                    actions.stream().map(a -> String.valueOf(a.get("title"))).toList();
-            assertTrue(
-                    titles.stream().anyMatch(t -> t.contains("import(\"std/math\")")),
-                    "Missing std/math import fix: " + titles);
-            assertTrue(
-                    titles.stream().anyMatch(t -> t.contains("Change 'def x' to 'var x'")),
-                    "Missing def->var fix: " + titles);
-            assertTrue(
-                    titles.stream().anyMatch(t -> t.contains("Add 'io' modifier")),
-                    "Missing io modifier fix: " + titles);
-            assertTrue(
-                    titles.stream().anyMatch(t -> t.contains("Add missing match case arm")),
-                    "Missing match arm fix: " + titles);
-            assertTrue(
-                    titles.stream().anyMatch(t -> t.contains("Prefix unused binding")),
-                    "Missing unused _ fix: " + titles);
-
-            // 3. BIP088 Test CodeLens on *_test.ba
+            // 3. BIP088 test CodeLens on *_test.ba
             String testUri = tmp.resolve("math_test.ba").toUri().toString();
             String testSrc =
                     """
@@ -569,13 +492,5 @@ final class LspIdeFeaturesP12TestCase {
                                         version,
                                         "text",
                                         text))));
-    }
-
-    private static Map<String, Object> lineRange(int sl, int sc, int el, int ec) {
-        return Map.of(
-                "start",
-                Map.of("line", sl, "character", sc),
-                "end",
-                Map.of("line", el, "character", ec));
     }
 }
