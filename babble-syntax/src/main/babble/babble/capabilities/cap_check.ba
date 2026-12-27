@@ -41,6 +41,10 @@ def CapSnapshot = record (
 
 def CapScope = class (def parent: mut shared CapScope?) (
     def entries: mut map of (string, mut shared CapEntry) = map()
+    def level: int = if this.parent == null then (0) else (this.parent.level + 1)
+
+    # Identifies a binding across the whole chain, so a shadowing name never shares the moved flag of an outer one.
+    private def movedKey = fn (name: string): string -> (string(this.level) + ":" + name)
 
     def put = fn mut shared (e: mut shared CapEntry): void -> (
         this.entries.put(e.name, e)
@@ -73,7 +77,7 @@ def CapScope = class (def parent: mut shared CapScope?) (
             for nm in this.parent.snapshotMoved() do (out.add(nm))
         )
         for ent in this.entries.entrySet() do (
-            if ent.getValue().moved then (out.add(ent.getKey()))
+            if ent.getValue().moved then (out.add(this.movedKey(ent.getKey())))
         )
         freeze(out)
     )
@@ -84,7 +88,7 @@ def CapScope = class (def parent: mut shared CapScope?) (
         for k in this.entries.keySet() do (keys.add(k))
         for k in keys do (
             def e = this.entries.get(k)
-            if e != null then (e.moved = movedSet.contains(k))
+            if e != null then (e.moved = movedSet.contains(this.movedKey(k)))
         )
     )
 )
@@ -603,9 +607,11 @@ export def CapChecker = class (
                 this.recordExprCap(expr.span, resCap)
             )
             case is ast.WhileExpr then (
+                def preMoved = scope.snapshotMoved()
                 this.checkExpr(expr.test, scope, false)
                 this.loopBreakCaps.add(null)
                 this.checkBlock(expr.body, scope)
+                this.recheckMovedInLoop(expr.test, expr.body, preMoved, scope, scope)
                 def bCap = this.loopBreakCaps.remove(this.loopBreakCaps.size() - 1)
                 this.recordExprCap(expr.span, bCap)
             )
@@ -623,7 +629,9 @@ export def CapChecker = class (
                 )
                 fScope.put(CapEntry(expr.varName, elemCap, elemT, false, false, false))
                 this.loopBreakCaps.add(null)
+                def preMoved = scope.snapshotMoved()
                 this.checkBlock(expr.body, fScope)
+                this.recheckMovedInLoop(null, expr.body, preMoved, scope, fScope)
                 def bCap = this.loopBreakCaps.remove(this.loopBreakCaps.size() - 1)
                 this.recordExprCap(expr.span, bCap)
             )
@@ -716,7 +724,7 @@ export def CapChecker = class (
                     def e = ent.getValue()
                     outerInfo.put(ent.getKey(), pdrf.OuterBindingInfo(e.name, e.ty, e.cap, e.isVar))
                 )
-                def movedNames = pdrf.checkParallelExpr(expr, freeze(outerInfo), this.hierarchy, this.diags)
+                def movedNames = pdrf.checkParallelExpr(expr, freeze(outerInfo), this.spanTypes, this.receiverTypes, this.hierarchy, this.diags)
                 for st in expr.parallelBlock.exprs do (
                     this.checkExpr(st, scope, false)
                     # Restore pre-parallel moved flags between sibling branches (disjointness is checked by checkParallelExpr)
@@ -733,6 +741,33 @@ export def CapChecker = class (
                 this.recordExprCap(expr.span, cm.Capability.CONST_SHARED)
             )
             else (this.recordExprCap(expr.span, null))
+    )
+
+    # The next iteration sees every variable that this one moved, so a loop that moves an outer variable
+    # without a reassignment uses it after the move. Only that error is new in the second pass.
+    private def recheckMovedInLoop = fn mut shared io (
+        test: ast.Expr?,
+        body: ast.BlockExpr,
+        preMoved: set of string,
+        scope: mut shared CapScope,
+        bodyScope: mut shared CapScope
+    ): void -> (
+        def postMoved = scope.snapshotMoved()
+        var movedHere = false
+        for nm in postMoved do (if not preMoved.contains(nm) then (movedHere = true))
+        if not movedHere or m.isNothingType(this.exprTypeOf(body.span)) then (return)
+        def before = this.diags.size()
+        def seen = set of int ()
+        for d in this.diags do (if d.code == "E0305" then (seen.add(d.span.start)))
+        if test != null then (this.checkExpr(test, scope, false))
+        this.checkBlock(body, bodyScope)
+        def moved = list of env.TypeDiag ()
+        while this.diags.size() > before do (
+            def d = this.diags.remove(this.diags.size() - 1)
+            if d.code == "E0305" and seen.add(d.span.start) then (moved.add(d))
+        )
+        for i in 0..<moved.size() do (this.diags.add(moved.get(moved.size() - 1 - i)))
+        scope.restoreMoved(postMoved)
     )
 
     private def checkDefExpr = fn mut shared io (
@@ -1111,12 +1146,11 @@ export def CapChecker = class (
         argCaps: list of (cm.Capability?),
         scope: mut shared CapScope
     ): void -> (
-        var posIdx = 0
         for i in 0..<args.size() do (
             def a = args.get(i)
-            if a.label != null or a.spread then (continue)
-            if posIdx < fnT.params.size() then (
-                def p = fnT.params.get(posIdx)
+            def pi = cm.paramIndexOf(fnT, args, i)
+            if pi >= 0 then (
+                def p = fnT.params.get(pi)
                 def pCap = if p.cap.length() > 0 then (cm.fromDisplay(p.cap)) else (null)
                 def aCap = argCaps.get(i)
                 def aTy = this.exprTypeOf(a.value.span)
@@ -1125,7 +1159,7 @@ export def CapChecker = class (
                         def code = if pCap == cm.Capability.MUT_BORROWED or aCap == cm.Capability.CONST_BORROWED then ("E0306") else ("E0312")
                         def msg = "Cannot pass " + cm.display(aCap) + " value to " + cm.display(pCap) + " parameter"
                         def bc = this.resolveBorrowedCallee(a.value, scope)
-                        this.addErr(code, msg, a.span, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, false, bc))
+                        this.addErr(code, msg, a.value.span, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, false, bc))
                     ) else if cm.isUnique(aCap) and cm.isShared(pCap) and a.value is ast.IdentExpr then (
                         def aEnt = scope.lookup(a.value.name)
                         if aEnt != null then (
@@ -1134,7 +1168,6 @@ export def CapChecker = class (
                         )
                     )
                 )
-                posIdx += 1
             )
         )
     )
