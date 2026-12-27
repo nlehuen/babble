@@ -170,7 +170,7 @@ mvn -B -f babble-zstd/pom.xml verify
 
 # Verify docs & formatting
 mvn spotless:check
-python3 src/tools/move_bip.py --check
+python3 src/tools/bip.py check
 ```
 
 ---

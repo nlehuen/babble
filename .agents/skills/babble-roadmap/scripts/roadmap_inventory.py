@@ -6,7 +6,7 @@ phases and the RM### milestones that claim them, then reports where the roadmap
 has drifted: phases no milestone claims, milestones whose phases all landed,
 milestones missing from one of the README's three views, and stale line counts.
 
-Phase chains and ranges are parsed by src/tools/mark_bip_implemented.py.
+Phase chains and ranges are parsed by src/tools/bip.py.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 sys.dont_write_bytecode = True  # importing below must leave no __pycache__ behind
 sys.path.insert(0, str(REPO_ROOT / "src/tools"))
 
-import mark_bip_implemented as phases  # noqa: E402
+import bip as phases  # noqa: E402
 
 ACTIVE_FOLDERS = ("01-drafts", "02-decided", "03-in-progress")
 RM_RE = re.compile(r"\bRM\d{3}\b")

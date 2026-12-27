@@ -49,7 +49,7 @@ Before looking at file lengths, determine which subsystems will carry the heavie
 1. List remaining planned phases:
 
    ```bash
-   python3 src/tools/mark_bip_implemented.py --list-planned
+   python3 src/tools/bip.py planned
    ```
 2. Read all active specifications under `docs/design/02-decided/` and `docs/design/03-in-progress/` (plus the active index and roadmap in `docs/design/README.md`). Skim `docs/design/01-drafts/` for longer-horizon option value so redesigns do not paint future proposals into a corner. Skip `docs/design/06-archived/`.
 3. For each active decided and in-progress BIP, map its remaining `BIP###-P#` phases to the **packages, representations (`TypedTree`, `HIR`, `Type`, `AliasHeap`, runtime, backends), and key files** they will modify or extend.
@@ -135,7 +135,7 @@ Ensure all work happens on a dedicated branch created from fresh `origin/master`
 3. Verify BIP integrity and formatting:
 
    ```bash
-   python3 src/tools/move_bip.py --check
+   python3 src/tools/bip.py check
    mvn -q spotless:apply && mvn -q spotless:check
    ```
 4. Commit the BIP on the branch and stop — implementation proceeds in dedicated follow-up sessions executing `BIP###-P1`..`Pk`.

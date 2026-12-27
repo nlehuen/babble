@@ -316,4 +316,4 @@ To respect the `1,250`-line soft / `2,000`-line hard production LOC limits enfor
 - `ParserGrammarTestCase` (pure `SLL`, zero predicates), `FormatterTestCase`, `RuntimeBoundaryTestCase` (`java.base`-only `babble-runtime`), `ArchitectureBoundaryTestCase` (zero files over `2,000` LOC), `AxiomsTestCase`, and `StdContractTestCase` all green.
 - Full 5-way parity across `interpret`, `-O0`, `-O1`, `-O2`, WebAssembly 3.0 (`wasm-js` / `wasm-bare`), and `examples/babblebabble/` (`0` portable `.batest.md` divergences and Level-2 self-hosting green).
 - `-crib` two-pass verification (`BIP032`, `BIP041`): `>= 90%` line and branch coverage on all new/modified core classes (confirmed by 7-scope `-Pbatest` JaCoCo gate) and `0` unfixed soundness escapes.
-- Byte-identical `examples/raytracer/assets/scene.ppm`, `mvn spotless:check`, `python3 src/tools/move_bip.py --check`, and full `./src/tools/ci_gate.sh` green.
+- Byte-identical `examples/raytracer/assets/scene.ppm`, `mvn spotless:check`, `python3 src/tools/bip.py check`, and full `./src/tools/ci_gate.sh` green.
