@@ -5,7 +5,7 @@
 # toolchain (skipping container startup, JaCoCo instrumentation/reporting,
 # redundant -O0/-O2 unit runs, -O0 batest, and wasm-O2 batest) to catch ~90%
 # of regressions quickly:
-#   - Phase 1: file-size audit, Spotless check, full reactor install (-DskipTests),
+#   - Phase 1: file-size audit, BIP consistency check, Spotless check, full reactor install (-DskipTests),
 #              and Babble formatter check
 #   - Phase 2: 6 parallel test jobs with wider per-JVM JUnit thread budgets:
 #       * unit-modules           (runtime, core, backend-jvm, backend-wasm, syntax, lsp, crib, maven-plugin)
@@ -55,8 +55,8 @@
 #                        iteration (e.g., --mode wasm-O1 --batest-filter foo).
 #   --modules <pl>       Comma-separated Maven reactor modules for Phase 1 build (and --test),
 #                        e.g. --modules babble-core,babble-tests (skips full 10-module install).
-#   --skip-build         Skip Phase 1 build/Spotless/Babblefmt/file-size check (reuse compiled jars).
-#   --skip-spotless      Skip Spotless and Babblefmt during Phase 1 for faster inner-loop builds.
+#   --skip-build         Skip Phase 1 build/Spotless/Babblefmt/file-size/BIP checks (reuse compiled jars).
+#   --skip-spotless      Skip Spotless, Babblefmt, file-size and BIP checks during Phase 1 for faster inner-loop builds.
 #   --report-only        Skip Phase 1 and Phase 2 and re-run Phase 3 batest-report on existing
 #                        JaCoCo .exec and shard files (preserves target/jacoco-*.exec).
 #   --inspect <classes>  Pass -Dbatest.inspect=<classes> to Phase 3 batest-report (prints full
@@ -1427,6 +1427,11 @@ if [[ "${REPORT_ONLY}" -eq 0 && "${SKIP_BUILD}" -eq 0 && "${NEEDS_JAVA_BUILD}" -
     # Run hard file-size audit alongside or just before packaging.
     if [[ "${SKIP_SPOTLESS}" -eq 0 ]] && command -v python3 >/dev/null 2>&1 && [[ -f .agents/skills/periodic-refactor/scripts/audit_file_sizes.py ]]; then
         python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit
+    fi
+
+    # Check that BIP phases, folders, statuses, index, graph, and links agree.
+    if [[ "${SKIP_SPOTLESS}" -eq 0 ]] && command -v python3 >/dev/null 2>&1; then
+        python3 src/tools/bip.py check
     fi
 
     P1_MVN=("${MVN_BASE[@]}")

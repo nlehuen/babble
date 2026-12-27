@@ -2,6 +2,7 @@
 #   0. changes         (1 runner):  checks whether all changed files live under docs/ or are README.md files (excluding axioms/README.md, checked by AxiomsTestCase); if so, runs docs-only-check (Spotless) and skips build/tests/batest
 #   0a. formal        (1 runner):  type-checks the Lean 4 proofs, runs Babble Core and Featherweight on the specs, and uploads their BIP067 outcome records
 #   0b. docs-only-check (1 runner): runs mvn spotless:check on docs-only changes so Markdown stays formatted without running full build/tests
+#   0c. bip-check    (1 runner):  runs src/tools/bip.py check on every change, so BIP phases, folders, statuses, index, graph, and links stay consistent
 #   1. build         (1 runner):  compiles, packages, and installs all reactor modules once, uploads per-module target/ and staged reactor repo
 #   2. unit-tests    (4 runners): downloads compiled targets and runs Java unit tests (excluding batest runners), one runner per mode:
 #                                  interpreter (all modules), compiler-jvm-O0/O1/O2 (multi-mode modules)
@@ -18,7 +19,7 @@
 #                                  then runs the BIP067 engine gate over all eleven engines (the Lean records come from the formal job, babblebabble's from babblebabble-engines):
 #                                  every case reported by every engine, skips declared in the specs, support floors
 #   5b. jdk27-canary  (1 runner):  fast forward-compatibility canary on Temurin 27 GA with --illegal-final-field-mutation=deny (JEP 500) and JDK 27 axiom checks (BIP074-D4)
-#   6. ci            (1 runner):  single required status-check gate aggregating changes, build, unit-tests, batest, unit-coverage, batest-report, plugin-its, dogfood-examples, and jdk27-canary
+#   6. ci            (1 runner):  single required status-check gate aggregating changes, bip-check, build, unit-tests, batest, unit-coverage, batest-report, plugin-its, dogfood-examples, and jdk27-canary
 
 name: Java CI with Maven
 
@@ -106,6 +107,14 @@ jobs:
         cache: maven
     - name: Check formatting (Spotless)
       run: mvn -B spotless:check --file pom.xml
+
+  bip-check:
+    name: BIP Consistency Check
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Check BIP phases, folders, statuses, index, graph, and links
+      run: python3 src/tools/bip.py check
 
   formal:
     name: Lean 4 Formal Proofs
@@ -605,7 +614,7 @@ jobs:
 
   ci:
     name: CI Gate
-    needs: [changes, docs-only-check, formal, build, unit-tests, batest, babblebabble-engines, unit-coverage, batest-report, plugin-its, dogfood-examples, jdk27-canary, vscode-and-wasm-lsp]
+    needs: [changes, bip-check, docs-only-check, formal, build, unit-tests, batest, babblebabble-engines, unit-coverage, batest-report, plugin-its, dogfood-examples, jdk27-canary, vscode-and-wasm-lsp]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -613,6 +622,7 @@ jobs:
       env:
         CHANGES_RESULT: ${{ needs.changes.result }}
         DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+        BIP_CHECK_RESULT: ${{ needs.bip-check.result }}
         DOCS_ONLY_CHECK_RESULT: ${{ needs.docs-only-check.result }}
         FORMAL_RESULT: ${{ needs.formal.result }}
         BUILD_RESULT: ${{ needs.build.result }}
@@ -627,6 +637,7 @@ jobs:
         VSCODE_WASM_LSP_RESULT: ${{ needs.vscode-and-wasm-lsp.result }}
       run: |
         echo "changes:          $CHANGES_RESULT (docs_only=$DOCS_ONLY)"
+        echo "bip-check:        $BIP_CHECK_RESULT"
         echo "docs-only-check:  $DOCS_ONLY_CHECK_RESULT"
         echo "formal:           $FORMAL_RESULT"
         echo "build:            $BUILD_RESULT"
@@ -641,6 +652,10 @@ jobs:
         echo "vscode-and-wasm-lsp: $VSCODE_WASM_LSP_RESULT"
         if [ "$CHANGES_RESULT" != "success" ]; then
           echo "::error::Change detection failed."
+          exit 1
+        fi
+        if [ "$BIP_CHECK_RESULT" != "success" ]; then
+          echo "::error::BIP consistency check failed (run python3 src/tools/bip.py check)."
           exit 1
         fi
         if [ "$DOCS_ONLY" = "true" ]; then
