@@ -9,7 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;

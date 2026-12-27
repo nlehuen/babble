@@ -4,8 +4,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.types.TypeDisplay;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.common.SourceSpan;
@@ -273,13 +276,13 @@ public final class DiagnosticHints {
                 args = List.of(sl.element());
                 caps = List.of(sl.elementCapability());
             }
-            case Type.Instance inst when !inst.typeArguments().isEmpty() -> {
+            case InstanceType inst when !inst.typeArguments().isEmpty() -> {
                 kind = inst.descriptor().name;
                 args = inst.typeArguments();
                 caps = inst.typeArgCapabilities();
             }
-            case Type.JavaInstance ji when !ji.typeArguments().isEmpty() -> {
-                kind = TypeDisplay.display(new Type.JavaInstance(ji.type(), List.of()));
+            case JavaInstanceType ji when !ji.typeArguments().isEmpty() -> {
+                kind = TypeDisplay.display(new JavaInstanceType(ji.type(), List.of()));
                 args = ji.typeArguments();
                 caps = ji.typeArgCapabilities();
             }
@@ -308,10 +311,10 @@ public final class DiagnosticHints {
                             new Type.Array(stripped.getFirst(), arr.elementCapability());
                     case Type.Slice sl ->
                             new Type.Slice(stripped.getFirst(), sl.elementCapability());
-                    case Type.Instance inst ->
-                            new Type.Instance(
+                    case InstanceType inst ->
+                            new InstanceType(
                                     inst.descriptor(), stripped, caps, inst.dimRefinements());
-                    case Type.JavaInstance ji -> new Type.JavaInstance(ji.type(), stripped, caps);
+                    case JavaInstanceType ji -> new JavaInstanceType(ji.type(), stripped, caps);
                     default -> type;
                 };
         String actualDisp = TypeDisplay.display(type);
@@ -459,7 +462,7 @@ public final class DiagnosticHints {
         }
         Type recvType = checker.walk.types.get(sel.target());
         Set<String> candidates = new LinkedHashSet<>();
-        if (recvType instanceof Type.Instance inst && inst.descriptor() != null) {
+        if (recvType instanceof InstanceType inst && inst.descriptor() != null) {
             candidates.addAll(inst.descriptor().members.keySet());
         } else if (recvType instanceof Type.ClassValue ct && ct.descriptor() != null) {
             candidates.addAll(ct.descriptor().statics.keySet());
@@ -514,7 +517,7 @@ public final class DiagnosticHints {
                         break;
                     }
                 }
-            } else if (recvType instanceof Type.Instance inst && inst.descriptor() != null) {
+            } else if (recvType instanceof InstanceType inst && inst.descriptor() != null) {
                 SourceSpan memberSpan = findMemberSpan(inst.descriptor(), memberName, checker);
                 if (memberSpan != null && memberSpan.hasLocation()) {
                     b.secondary(memberSpan, "'" + memberName + "' declared here");

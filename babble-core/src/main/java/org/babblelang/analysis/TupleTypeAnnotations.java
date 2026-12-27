@@ -5,23 +5,27 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.TensorShape;
+import org.babblelang.analysis.model.TupleElem;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.TuplePackAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstType;
 
 /**
- * Type-annotation resolution and validation for {@link Type.Tuple} and variadic type parameter
- * packs ({@code BIP059-D2}, {@code BIP059-D3}, {@code BIP059-D4}, {@code BIP059-D6}, {@code
- * BIP015-I4}).
+ * Type-annotation resolution and validation for {@link TupleType} and variadic type parameter packs
+ * ({@code BIP059-D2}, {@code BIP059-D3}, {@code BIP059-D4}, {@code BIP059-D6}, {@code BIP015-I4}).
  */
 final class TupleTypeAnnotations {
     private TupleTypeAnnotations() {}
 
     /**
-     * Whether {@code simple} (which resolved to a variadic {@link Type.TypeVar}) stands directly in
-     * a pack-expansion site: {@code fn (args: Args...)}, {@code fn (Args...)}, or a parenthesized
+     * Whether {@code simple} (which resolved to a variadic {@link TypeVar}) stands directly in a
+     * pack-expansion site: {@code fn (args: Args...)}, {@code fn (Args...)}, or a parenthesized
      * {@code typeArg} with trailing {@code ...} ({@code tuple of (Args...)}, {@code Memo of
      * (Args..., R)}).
      */
@@ -50,7 +54,7 @@ final class TupleTypeAnnotations {
             TypeAnnotations ann, AstType.Simple simple, ScopeNode scope, boolean allowRaw) {
         if (simple.typeArgs() == null) {
             if (allowRaw) {
-                return new Type.JavaInstance(org.babblelang.runtime.jvm.Tuple.class);
+                return new JavaInstanceType(org.babblelang.runtime.jvm.Tuple.class);
             }
             ann.checker.warn("Missing type arguments: tuple", simple);
             return Type.ERROR;
@@ -72,13 +76,13 @@ final class TupleTypeAnnotations {
                             inner,
                             elem,
                             scope);
-            return new Type.Tuple(List.of(new Type.TupleElem(elem, cap, false)));
+            return new TupleType(List.of(new TupleElem(elem, cap, false)));
         }
         List<AstType.TypeArg> typeArgs = targCtx.args();
         if (typeArgs.isEmpty()) {
-            return Type.Tuple.EMPTY;
+            return TupleType.EMPTY;
         }
-        List<Type.TupleElem> elems = new ArrayList<>(typeArgs.size());
+        List<TupleElem> elems = new ArrayList<>(typeArgs.size());
         for (AstType.TypeArg ta : typeArgs) {
             AstType tc = ScopeAnalysis.typeArgType(ta);
             if (tc == null) {
@@ -107,17 +111,17 @@ final class TupleTypeAnnotations {
                             resolved,
                             scope);
             if (ScopeAnalysis.isTypeArgPack(ta)) {
-                if (resolved instanceof Type.TypeVar tv && tv.isVariadic()) {
-                    elems.add(new Type.TupleElem(tv, cap, true));
-                } else if (resolved instanceof Type.Tuple inner) {
-                    for (Type.TupleElem ie : inner.elements()) {
+                if (resolved instanceof TypeVar tv && tv.isVariadic()) {
+                    elems.add(new TupleElem(tv, cap, true));
+                } else if (resolved instanceof TupleType inner) {
+                    for (TupleElem ie : inner.elements()) {
                         Capability mergedCap =
                                 cap == Capability.CONST_SHARED
                                         ? ie.capability()
                                         : (ann.checker.isDeeplyImmutable(ie.type())
                                                 ? Capability.CONST_SHARED
                                                 : cap);
-                        elems.add(new Type.TupleElem(ie.type(), mergedCap, ie.spread()));
+                        elems.add(new TupleElem(ie.type(), mergedCap, ie.spread()));
                     }
                 } else {
                     ann.checker.warn(
@@ -127,10 +131,10 @@ final class TupleTypeAnnotations {
                     return Type.ERROR;
                 }
             } else {
-                elems.add(new Type.TupleElem(resolved, cap, false));
+                elems.add(new TupleElem(resolved, cap, false));
             }
         }
-        return new Type.Tuple(elems);
+        return new TupleType(elems);
     }
 
     private static Capability resolveSingleStoredCap(
@@ -182,15 +186,14 @@ final class TupleTypeAnnotations {
             return Type.ERROR;
         }
         if (ScopeAnalysis.isTypeArgPack(ta)) {
-            if (resolved instanceof Type.TypeVar tv && tv.isVariadic()) {
-                return new Type.Tuple(
-                        List.of(new Type.TupleElem(tv, Capability.CONST_SHARED, true)));
+            if (resolved instanceof TypeVar tv && tv.isVariadic()) {
+                return new TupleType(List.of(new TupleElem(tv, Capability.CONST_SHARED, true)));
             }
-            if (resolved instanceof Type.TypeVar tv && tv.isShape()) {
+            if (resolved instanceof TypeVar tv && tv.isShape()) {
                 return new Type.ShapeArg(
                         new TensorShape(List.of(new TensorShape.ShapeItem.Spread(tv))));
             }
-            if (resolved instanceof Type.Tuple) {
+            if (resolved instanceof TupleType) {
                 return resolved;
             }
             ann.checker.warn(
@@ -202,26 +205,26 @@ final class TupleTypeAnnotations {
         return resolved;
     }
 
-    private static boolean isSyntaxAligned(AstType.Simple simple, Type.Tuple tup) {
+    private static boolean isSyntaxAligned(AstType.Simple simple, TupleType tup) {
         return simple != null
                 && simple.typeArgs() != null
                 && simple.typeArgs().args().size() == tup.size();
     }
 
     /**
-     * Applies borrowed-view element defaults to a {@link Type.Tuple} under a {@code const borrowed}
+     * Applies borrowed-view element defaults to a {@link TupleType} under a {@code const borrowed}
      * param.
      */
-    static Type.Tuple applyBorrowedViewTuple(
-            TypeAnnotations ann, AstType.Simple simple, Type.Tuple tup, ScopeNode scope) {
+    static TupleType applyBorrowedViewTuple(
+            TypeAnnotations ann, AstType.Simple simple, TupleType tup, ScopeNode scope) {
         if (tup.elements().isEmpty()) {
             return tup;
         }
         boolean syntaxAligned = isSyntaxAligned(simple, tup);
-        List<Type.TupleElem> updated = new ArrayList<>(tup.size());
+        List<TupleElem> updated = new ArrayList<>(tup.size());
         boolean changed = false;
         for (int i = 0; i < tup.size(); i++) {
-            Type.TupleElem elem = tup.elements().get(i);
+            TupleElem elem = tup.elements().get(i);
             AstType.CapPrefix argCap =
                     syntaxAligned ? TypeAnnotations.simpleTypeArgCapPrefix(simple, i) : null;
             AstNode argNode = syntaxAligned ? TypeAnnotations.simpleTypeArgNode(simple, i) : simple;
@@ -243,15 +246,15 @@ final class TupleTypeAnnotations {
                 updated.add(elem);
             }
         }
-        return changed ? new Type.Tuple(updated) : tup;
+        return changed ? new TupleType(updated) : tup;
     }
 
-    /** Rejects {@code borrowed} elements inside a stored {@link Type.Tuple}. */
+    /** Rejects {@code borrowed} elements inside a stored {@link TupleType}. */
     static void rejectBorrowedStoredTuple(
-            TypeAnnotations ann, AstType.Simple simple, AstNode atFallback, Type.Tuple tup) {
+            TypeAnnotations ann, AstType.Simple simple, AstNode atFallback, TupleType tup) {
         boolean aligned = isSyntaxAligned(simple, tup);
         for (int i = 0; i < tup.size(); i++) {
-            Type.TupleElem elem = tup.elements().get(i);
+            TupleElem elem = tup.elements().get(i);
             AstNode at = aligned ? TypeAnnotations.simpleTypeArgNode(simple, i) : atFallback;
             if (elem.capability().isBorrowed()) {
                 ann.checker.warn(
@@ -268,13 +271,13 @@ final class TupleTypeAnnotations {
      * checks both ordinary and per-element pack bounds ({@code BIP059-D6}).
      */
     static boolean checkTypeParamBounds(
-            TypeAnnotations ann, List<Type.TypeVar> vars, List<Type> args, AstType.Simple simple) {
+            TypeAnnotations ann, List<TypeVar> vars, List<Type> args, AstType.Simple simple) {
         if (!TensorCallSolver.validateAndNormalizeKindedArgs(
                 ann.checker, vars, args, simple.typeArgs(), simple)) {
             return false;
         }
         for (int i = 0; i < vars.size(); i++) {
-            Type.TypeVar tv = vars.get(i);
+            TypeVar tv = vars.get(i);
             Type arg = args.get(i);
             boolean hasPackEllipsis =
                     simple.typeArgs() != null
@@ -287,7 +290,7 @@ final class TupleTypeAnnotations {
                         TypeAnnotations.simpleTypeArgNode(simple, i));
                 return false;
             }
-            if (tv.isVariadic() && !TypeChecker.isUnresolved(arg) && !(arg instanceof Type.Tuple)) {
+            if (tv.isVariadic() && !Type.isUnresolved(arg) && !(arg instanceof TupleType)) {
                 ann.checker.warn(
                         "Type error: variadic type parameter "
                                 + tv.name()
@@ -298,7 +301,7 @@ final class TupleTypeAnnotations {
             }
         }
         boolean hasBounds = false;
-        for (Type.TypeVar tv : vars) {
+        for (TypeVar tv : vars) {
             if (tv.bound() != null && tv.bound() != Type.ERROR) {
                 hasBounds = true;
                 break;
@@ -307,16 +310,16 @@ final class TupleTypeAnnotations {
         if (!hasBounds) {
             return true;
         }
-        Map<Type.TypeVar, Type> env = new HashMap<>(vars.size());
+        Map<TypeVar, Type> env = new HashMap<>(vars.size());
         for (int i = 0; i < vars.size(); i++) {
             env.put(vars.get(i), args.get(i));
         }
         for (int i = 0; i < vars.size(); i++) {
-            Type.TypeVar tv = vars.get(i);
+            TypeVar tv = vars.get(i);
             if (tv.bound() != null && tv.bound() != Type.ERROR) {
                 Type arg = args.get(i);
                 Type subBound = ann.checker.algebra.substitute(tv.bound(), env);
-                if (!TypeChecker.isUnresolved(arg) && subBound != Type.ERROR) {
+                if (!Type.isUnresolved(arg) && subBound != Type.ERROR) {
                     boolean ok =
                             tv.isVariadic()
                                     ? TuplePackAlgebra.satisfiesPackBound(
@@ -352,7 +355,7 @@ final class TupleTypeAnnotations {
         if (restKind == null || restKind == AstType.RestKind.NONE) {
             return false;
         }
-        if (paramType instanceof Type.TypeVar tv && tv.isVariadic()) {
+        if (paramType instanceof TypeVar tv && tv.isVariadic()) {
             if (restKind == AstType.RestKind.OPTIONAL_VARIADIC) {
                 ann.checker.warn("Type error: variadic pack parameter cannot use ?...", at);
             }

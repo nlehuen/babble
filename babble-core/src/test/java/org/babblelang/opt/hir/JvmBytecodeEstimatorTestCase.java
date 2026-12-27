@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;

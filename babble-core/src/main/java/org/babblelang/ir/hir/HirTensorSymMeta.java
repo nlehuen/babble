@@ -7,6 +7,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.BoundedScalarType;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
@@ -288,9 +290,9 @@ public record HirTensorSymMeta(
             // For mutable `var`, keep the declared/initial shape only if fixed-rank (callers
             // intersect across VarAssigns in HirTensorInfoInference).
             varTensors.put(hv.id(), new TensorTypeMeta(dt.name(), tt.shape()));
-        } else if (!isVar && type instanceof Type.BoundedScalar bs && bs.bounds() != null) {
+        } else if (!isVar && type instanceof BoundedScalarType bs && bs.bounds() != null) {
             varIntBounds.put(hv.id(), bs.bounds());
-        } else if (!isVar && type instanceof Type.Instance inst && inst.descriptor() != null) {
+        } else if (!isVar && type instanceof InstanceType inst && inst.descriptor() != null) {
             varTypeIds.put(hv.id(), inst.descriptor().id);
             recordDescriptorImmutableMembers(inst.descriptor(), immutableFields);
         }
@@ -307,9 +309,9 @@ public record HirTensorSymMeta(
                 && tt.shape() != null
                 && tt.shape().isFixedRank()) {
             fieldTensors.put(key, new TensorTypeMeta(dt.name(), tt.shape()));
-        } else if (type instanceof Type.BoundedScalar bs && bs.bounds() != null) {
+        } else if (type instanceof BoundedScalarType bs && bs.bounds() != null) {
             fieldIntBounds.put(key, bs.bounds());
-        } else if (type instanceof Type.Instance inst && inst.descriptor() != null) {
+        } else if (type instanceof InstanceType inst && inst.descriptor() != null) {
             fieldTypeIds.put(key, inst.descriptor().id);
         }
     }

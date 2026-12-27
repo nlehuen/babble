@@ -748,11 +748,11 @@ public final class HirEffectAnalysis {
     }
 
     private static boolean isFoldableJava(Method m) {
-        return org.babblelang.analysis.BuiltinAxioms.current().isFoldable(m);
+        return org.babblelang.analysis.interop.AxiomRegistry.current().isFoldable(m);
     }
 
     private static boolean isWhitelistedIdempotentJava(Method m) {
-        return org.babblelang.analysis.BuiltinAxioms.current().isIdempotent(m);
+        return org.babblelang.analysis.interop.AxiomRegistry.current().isIdempotent(m);
     }
 
     public static boolean isStringCheckedType(String checkedType) {

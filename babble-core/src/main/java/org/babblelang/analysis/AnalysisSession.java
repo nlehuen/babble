@@ -7,10 +7,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.interop.AxiomData;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.CallableSummary;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ModuleSummary;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 
@@ -46,14 +52,14 @@ public final class AnalysisSession {
     /** Converged caller-visible summaries of functions and constructors from earlier inputs. */
     final Map<AstNode, CallableSummary> callableSummaries = new IdentityHashMap<>();
 
-    final Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars = new HashMap<>();
+    final Map<TypeDescriptor, List<TypeVar>> typeNodeVars = new HashMap<>();
     final Map<TypeDescriptor, List<Type>> parentTypes = new HashMap<>();
     final Map<TypeDescriptor, Map<String, Type>> typeMemberTypes = new HashMap<>();
-    final Map<TypeDescriptor, List<Type.Parameter>> constructorParams = new HashMap<>();
+    final Map<TypeDescriptor, List<CallableParam>> constructorParams = new HashMap<>();
     final Map<TypeDescriptor, CallableSummary> constructorSummaries = new HashMap<>();
-    final Map<TypeDescriptor, List<TypedModuleSummary.ConstructorSignature>> constructorSignatures =
+    final Map<TypeDescriptor, List<ModuleSummary.ConstructorSignature>> constructorSignatures =
             new HashMap<>();
-    final Map<Type.Function, TypedModuleSummary.CallableEffectTemplate> callableTemplates =
+    final Map<FunctionType, ModuleSummary.CallableEffectTemplate> callableTemplates =
             new IdentityHashMap<>();
     final Map<AstNode, Object> staticSingletons = new IdentityHashMap<>();
     private final List<ClassLoader> classLoaders = new ArrayList<>();

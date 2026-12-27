@@ -3,11 +3,11 @@ package org.babblelang.ir.egraph;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
-import org.babblelang.analysis.DimAlgebra;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
+import org.babblelang.analysis.types.DimAlgebra;
 
 /**
  * Pure symbolic-shape algebra and proxy cost sizing for {@code BIP087} ({@code BIP087-D1}, {@code

@@ -2,22 +2,38 @@ package org.babblelang.analysis;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.effects.EffectChecker;
+import org.babblelang.analysis.interop.JavaCapabilityEnv;
+import org.babblelang.analysis.interop.JavaNullability;
+import org.babblelang.analysis.interop.JvmDescriptors;
+import org.babblelang.analysis.lowering.LoweringAnalyzer;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.ForIterableInfo;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.IntersectionType;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.JavaMethodType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.Nullness;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.OverloadSolver;
+import org.babblelang.analysis.types.TypeAlgebra;
+import org.babblelang.analysis.types.TypeDisplay;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
-import org.babblelang.effects.Effect;
 
 /**
  * Member resolution: the type of {@code receiver.name} read or assigned, on instances (with their
@@ -26,42 +42,6 @@ import org.babblelang.effects.Effect;
  * scope}).
  */
 final class MemberTypes {
-    private static final EffectSet ARRAY_SIZE_EFFECTS =
-            EffectSet.ofInferred(
-                    EnumSet.of(
-                            Effect.PURE,
-                            Effect.HERMETIC,
-                            Effect.DETERMINISTIC,
-                            Effect.NOTHROW,
-                            Effect.THREADSAFE),
-                    false,
-                    true,
-                    false,
-                    true);
-    private static final EffectSet ARRAY_READ_EFFECTS =
-            EffectSet.ofInferred(
-                    EnumSet.of(
-                            Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
-                    false,
-                    true,
-                    false,
-                    true);
-    private static final EffectSet ARRAY_PROTOCOL_EFFECTS =
-            EffectSet.ofInferred(
-                    EnumSet.of(
-                            Effect.PURE,
-                            Effect.HERMETIC,
-                            Effect.DETERMINISTIC,
-                            Effect.NOTHROW,
-                            Effect.THREADSAFE),
-                    false,
-                    true,
-                    false,
-                    true);
-    private static final EffectSet ARRAY_SET_EFFECTS =
-            EffectSet.ofInferred(
-                    EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC), true, true, false, true);
-
     private final TypeChecker checker;
 
     MemberTypes(TypeChecker checker) {
@@ -69,7 +49,7 @@ final class MemberTypes {
     }
 
     record ResolvedMember(
-            TypeDescriptor owner, TypeDescriptor.Member member, Map<Type.TypeVar, Type> env) {}
+            TypeDescriptor owner, TypeDescriptor.Member member, Map<TypeVar, Type> env) {}
 
     /** Looks up a member on {@code desc} or any of its Babble ancestor descriptors. */
     static TypeDescriptor.Member findDescriptorMember(TypeDescriptor desc, String name) {
@@ -119,7 +99,7 @@ final class MemberTypes {
             // Never evaluated: the receiver never yields a value (nothing is the bottom type).
             return Type.NOTHING;
         }
-        if (TypeChecker.isUnresolved(receiver)) {
+        if (Type.isUnresolved(receiver)) {
             return Type.ERROR;
         }
         if (receiver instanceof Type.Union union) {
@@ -137,17 +117,17 @@ final class MemberTypes {
             }
             return Type.union(memberTypes);
         }
-        if (receiver instanceof Type.TypeVar tv) {
+        if (receiver instanceof TypeVar tv) {
             if (tv.bound() != null && tv.bound() != Type.ERROR) {
                 return member(tv.bound(), name, own, at, receiverText);
             }
             checker.warn("Not a scope: " + receiverText, at);
             return Type.ERROR;
         }
-        if (receiver instanceof Type.Intersection intersection) {
+        if (receiver instanceof IntersectionType intersection) {
             return intersectionMember(intersection, name, own, at, receiverText);
         }
-        if (receiver instanceof Type.Instance instance) {
+        if (receiver instanceof InstanceType instance) {
             ResolvedMember resolved = findMember(instance, name);
             if (resolved != null) {
                 if (resolved.member().isPrivate() && !own) {
@@ -251,8 +231,8 @@ final class MemberTypes {
                     };
             if (javaClass != null) {
                 Type member = javaMember(javaClass, List.of(), name, true, at);
-                if (member instanceof Type.JavaMethod jm && !cc.typeArguments().isEmpty()) {
-                    return new Type.JavaMethod(
+                if (member instanceof JavaMethodType jm && !cc.typeArguments().isEmpty()) {
+                    return new JavaMethodType(
                             jm.owner(), jm.typeArguments(), jm.name(), cc.typeArguments());
                 }
                 return member;
@@ -264,41 +244,50 @@ final class MemberTypes {
                 return new Type.JavaClassValue(memberClass);
             }
             Type member = javaMember(value.type(), List.of(), name, true, at);
-            if (member instanceof Type.JavaMethod jm && !value.typeArguments().isEmpty()) {
-                return new Type.JavaMethod(
+            if (member instanceof JavaMethodType jm && !value.typeArguments().isEmpty()) {
+                return new JavaMethodType(
                         jm.owner(), jm.typeArguments(), jm.name(), value.typeArguments());
             }
             return member;
         }
-        if (receiver instanceof Type.JavaInstance instance) {
+        if (receiver instanceof JavaInstanceType instance) {
             if (instance.type() == org.babblelang.runtime.jvm.Range.class) {
-                return rangeMember(instance, name, at);
+                org.babblelang.analysis.model.CoreOpSpec rSpec =
+                        org.babblelang.analysis.model.CoreMemberRegistry.lookupRaw(
+                                org.babblelang.analysis.model.CoreTypeFamily.RANGE, name);
+                if (rSpec == null) {
+                    checker.warn("No such member: " + name, at);
+                    return Type.ERROR;
+                }
+                if (!rSpec.elementFilter().matches(instance)) {
+                    checker.warn(
+                            "Not iterable: " + TypeDisplay.display(instance) + " is not discrete",
+                            at);
+                    return Type.ERROR;
+                }
+                return rSpec.instantiateType(instance);
             }
-            Type colCopy = ArrayMemberTypes.collectionCopyMember(instance, name);
-            if (colCopy != null) {
-                return colCopy;
-            }
-            Type listSlice = ArrayMemberTypes.listSliceMember(instance, name);
-            if (listSlice != null) {
-                return listSlice;
-            }
-            Type mapLookup = ArrayMemberTypes.mapLookupHelperMember(instance, name);
-            if (mapLookup != null) {
-                return mapLookup;
-            }
-            if ("at".equals(name)
-                    && java.util.List.class.isAssignableFrom(instance.type())
-                    && !JavaTypeBridge.hasJavaMethod(instance.type(), "at")) {
-                return new Type.JavaMethod(
-                        instance.type(),
-                        instance.typeArguments(),
-                        instance.typeArgCapabilities(),
-                        "get",
-                        List.of());
+            if (!JavaTypeBridge.hasJavaMethod(instance.type(), name)) {
+                org.babblelang.analysis.model.CoreOpSpec colSpec =
+                        org.babblelang.analysis.model.CoreMemberRegistry.lookup(instance, name);
+                if (colSpec != null) {
+                    if (colSpec.id().isMapLookupHelper()) {
+                        boolean fill =
+                                colSpec.id()
+                                                == org.babblelang.analysis.model.CoreOpId
+                                                        .MAP_GET_OR_FILL
+                                        || colSpec.id()
+                                                == org.babblelang.analysis.model.CoreOpId
+                                                        .SORTED_MAP_GET_OR_FILL;
+                        return colSpec.instantiateType(
+                                instance, JavaCapabilityEnv.mapLookupContext(instance, fill));
+                    }
+                    return colSpec.instantiateType(instance);
+                }
             }
             Type mem = javaMember(instance.type(), instance.typeArguments(), name, false, at);
-            if (mem instanceof Type.JavaMethod jm && !instance.typeArgCapabilities().isEmpty()) {
-                return new Type.JavaMethod(
+            if (mem instanceof JavaMethodType jm && !instance.typeArgCapabilities().isEmpty()) {
+                return new JavaMethodType(
                         jm.owner(),
                         jm.typeArguments(),
                         instance.typeArgCapabilities(),
@@ -310,7 +299,7 @@ final class MemberTypes {
         if (receiver == Type.STRING) {
             return javaMember(String.class, List.of(), name, false, at);
         }
-        if (receiver instanceof Type.Tuple tup) {
+        if (receiver instanceof TupleType tup) {
             return TupleTypeChecker.tupleMember(checker, tup, name, at);
         }
         if (receiver instanceof Type.Tensor tensor) {
@@ -342,46 +331,12 @@ final class MemberTypes {
                 checker.warn("No such name in " + array + ": length (use size())", at);
                 return Type.ERROR;
             }
-            switch (name) {
-                case "size":
-                    return new Type.Function(List.of(), Type.NONNEG_INT, ARRAY_SIZE_EFFECTS);
-                case "get", "at":
-                    return new Type.Function(
-                            List.of(
-                                    new Type.Parameter(
-                                            "index", Type.INT, false, false, true, false)),
-                            array.element(),
-                            ARRAY_READ_EFFECTS);
-                case "set":
-                    return new Type.Function(
-                            List.of(
-                                    new Type.Parameter(
-                                            "index", Type.INT, false, false, true, false),
-                                    new Type.Parameter(
-                                            "value", array.element(), false, false, false, true)),
-                            Type.NULL,
-                            ARRAY_SET_EFFECTS);
-                case "equals":
-                    return new Type.Function(
-                            List.of(
-                                    new Type.Parameter(
-                                            "other", Type.NULLABLE_ANY, false, false, true, false)),
-                            Type.BOOL,
-                            ARRAY_PROTOCOL_EFFECTS);
-                case "hashCode":
-                    return new Type.Function(List.of(), Type.INT, ARRAY_PROTOCOL_EFFECTS);
-                case "toString":
-                    return new Type.Function(List.of(), Type.STRING, ARRAY_PROTOCOL_EFFECTS);
-                default:
-                    Type bulk = ArrayMemberTypes.arrayBulkOrBinaryMember(array, name);
-                    if (bulk != null) {
-                        return bulk;
-                    }
-                    break;
+            Type core = org.babblelang.analysis.model.CoreMemberRegistry.memberType(array, name);
+            if (core != null) {
+                return core;
             }
             if (JavaTypeBridge.hasJavaMethod(Object.class, name)) {
-                return new Type.JavaMethod(
-                        JavaTypeBridge.checkedArrayClass(array), List.of(), name);
+                return new JavaMethodType(JavaTypeBridge.checkedArrayClass(array), List.of(), name);
             }
             checker.warn("No such name in " + array + ": " + name, at);
             return Type.ERROR;
@@ -391,7 +346,7 @@ final class MemberTypes {
                 checker.warn("No such name in " + slice + ": length (use size())", at);
                 return Type.ERROR;
             }
-            Type m = SliceMemberTypes.sliceMember(slice, name);
+            Type m = org.babblelang.analysis.model.CoreMemberRegistry.memberType(slice, name);
             if (m != null) {
                 return m;
             }
@@ -399,7 +354,7 @@ final class MemberTypes {
             return Type.ERROR;
         }
         if (receiver instanceof Type.FlagSet fs) {
-            Type m = FlagSetMemberTypes.flagSetMember(fs, name);
+            Type m = org.babblelang.analysis.model.CoreMemberRegistry.memberType(fs, name);
             if (m != null) {
                 return m;
             }
@@ -407,9 +362,20 @@ final class MemberTypes {
             return Type.ERROR;
         }
         if (receiver instanceof Type.CoreFlagSet cf) {
-            return FlagSetMemberTypes.coreFlagSetMember(cf, name, checker, at);
+            if (cf.enumType() == null) {
+                checker.warn(
+                        "flagset requires an enum type argument: write (flagset of E)." + name, at);
+                return Type.ERROR;
+            }
+            Type m = org.babblelang.analysis.model.CoreMemberRegistry.memberType(cf, name);
+            if (m != null) {
+                return m;
+            }
+            checker.warn("No such member in " + cf + ": " + name, at);
+            return Type.ERROR;
         }
-        Type scalarInst = ArrayMemberTypes.scalarInstanceMember(receiver, name);
+        Type scalarInst =
+                org.babblelang.analysis.model.CoreMemberRegistry.memberType(receiver, name);
         if (scalarInst != null) {
             return scalarInst;
         }
@@ -418,96 +384,13 @@ final class MemberTypes {
         return Type.ERROR;
     }
 
-    static final Set<String> RANGE_MEMBER_NAMES =
-            Set.of("start", "end", "inclusive", "isEmpty", "contains", "step", "reversed");
-
-    private Type rangeMember(Type.JavaInstance range, String name, AstNode at) {
-        Type elem = range.typeArguments().isEmpty() ? Type.ANY : range.typeArguments().get(0);
-        Type unrefinedElem = Type.unrefined(elem);
-        boolean scalar = Type.isNumericScalar(unrefinedElem) || unrefinedElem == Type.CHAR;
-        boolean discrete = Type.isDiscreteRangeElement(unrefinedElem);
-        boolean nothrowElem = scalar || unrefinedElem == Type.STRING;
-        EffectSet pureNothrow = OperatorTypes.PURE_DET_NOTHROW;
-        EffectSet pureMayThrow =
-                EffectSet.ofInferred(
-                        EnumSet.of(
-                                Effect.PURE,
-                                Effect.HERMETIC,
-                                Effect.DETERMINISTIC,
-                                Effect.THREADSAFE),
-                        false,
-                        false,
-                        false,
-                        true);
-        EffectSet elemEffect = nothrowElem ? pureNothrow : pureMayThrow;
-        switch (name) {
-            case "start", "end":
-                // BIP047-D5: endpoint bounds differ from element bounds (e.g. (0..<10).end() == 10,
-                // (1..n).end() == -5 when n = -5), so start()/end() return unrefined(elem).
-                return new Type.Function(List.of(), unrefinedElem, pureNothrow);
-            case "inclusive":
-                return new Type.Function(List.of(), Type.BOOL, pureNothrow);
-            case "isEmpty":
-                return new Type.Function(List.of(), Type.BOOL, elemEffect);
-            case "contains":
-                return new Type.Function(
-                        List.of(
-                                new Type.Parameter(
-                                        "value", unrefinedElem, false, false, true, false)),
-                        Type.BOOL,
-                        elemEffect);
-            case "step":
-                if (!discrete) {
-                    checker.warn(
-                            "Not iterable: " + TypeDisplay.display(range) + " is not discrete", at);
-                    return Type.ERROR;
-                }
-                Type stepParam = unrefinedElem == Type.LONG ? Type.LONG : Type.INT;
-                return new Type.Function(
-                        List.of(new Type.Parameter("k", stepParam, false, false, true, false)),
-                        range,
-                        pureMayThrow);
-            case "reversed":
-                if (!discrete) {
-                    checker.warn(
-                            "Not iterable: " + TypeDisplay.display(range) + " is not discrete", at);
-                    return Type.ERROR;
-                }
-                return new Type.Function(List.of(), range, pureNothrow);
-            case "iterator":
-                if (!discrete) {
-                    checker.warn(
-                            "Not iterable: " + TypeDisplay.display(range) + " is not discrete", at);
-                    return Type.ERROR;
-                }
-                return new Type.Function(
-                        List.of(),
-                        new Type.JavaInstance(java.util.Iterator.class, List.of(elem)),
-                        pureNothrow);
-            case "equals":
-                return new Type.Function(
-                        List.of(
-                                new Type.Parameter(
-                                        "other", Type.NULLABLE_ANY, false, false, true, false)),
-                        Type.BOOL,
-                        elemEffect);
-            case "hashCode":
-                return new Type.Function(List.of(), Type.INT, elemEffect);
-            case "toString":
-                return new Type.Function(List.of(), Type.STRING, elemEffect);
-            default:
-                checker.warn("No such member: " + name, at);
-                return Type.ERROR;
-        }
-    }
-
     /**
      * A member of {@code A & B} (BIP022-D4): the member of the operands that declare it; two that
      * declare it must agree, one type being a subtype of the other, which is then the member's
      * type. A union operand distributes first.
      */
     private Type intersectionMember(
-            Type.Intersection intersection,
+            IntersectionType intersection,
             String name,
             boolean own,
             AstNode at,
@@ -550,7 +433,7 @@ final class MemberTypes {
     }
 
     private Type memberSignatureType(Type type) {
-        if (!(type instanceof Type.JavaMethod jm)) {
+        if (!(type instanceof JavaMethodType jm)) {
             return type;
         }
         List<java.lang.reflect.Method> methods =
@@ -560,14 +443,14 @@ final class MemberTypes {
         }
         Map<java.lang.reflect.TypeVariable<?>, Type> classEnv =
                 JavaTypeBridge.javaTypeEnv(jm.owner(), jm.typeArguments());
-        List<Type.Function> fns = new ArrayList<>(methods.size());
+        List<FunctionType> fns = new ArrayList<>(methods.size());
         EffectChecker ec = checker.effectChecker;
         for (java.lang.reflect.Method m : methods) {
             java.lang.reflect.TypeVariable<?>[] mTps = m.getTypeParameters();
             Map<java.lang.reflect.TypeVariable<?>, Type> env = new HashMap<>(classEnv);
-            List<Type.TypeVar> typeVars = new ArrayList<>(mTps.length);
+            List<TypeVar> typeVars = new ArrayList<>(mTps.length);
             for (int i = 0; i < mTps.length; i++) {
-                Type.TypeVar tv = new Type.TypeVar(null, mTps[i].getName(), i);
+                TypeVar tv = new TypeVar(null, mTps[i].getName(), i);
                 typeVars.add(tv);
                 env.put(mTps[i], tv);
             }
@@ -578,13 +461,13 @@ final class MemberTypes {
                 }
             }
             java.lang.reflect.Type[] gParams = m.getGenericParameterTypes();
-            List<Type.Parameter> params = new ArrayList<>(gParams.length);
+            List<CallableParam> params = new ArrayList<>(gParams.length);
             for (int i = 0; i < gParams.length; i++) {
                 Type pType = JavaTypeBridge.javaExecutableParamType(m, i, env);
-                params.add(new Type.Parameter("p" + i, pType, false));
+                params.add(new CallableParam("p" + i, pType, false));
             }
             Type retType = JavaTypeBridge.javaMethodResult(m, env, checker.algebra);
-            Type.Function fn = new Type.Function(typeVars, params, retType);
+            FunctionType fn = new FunctionType(typeVars, params, retType);
             fns.add(ec != null ? ec.javaResolver().applySamJavaEffects(m, fn) : fn);
         }
         return fns.size() == 1 ? fns.get(0) : new Type.Overloaded(fns);
@@ -592,10 +475,10 @@ final class MemberTypes {
 
     /** Whether a receiver type has a member, without reporting anything. */
     boolean hasMember(Type operand, String name) {
-        if (operand instanceof Type.TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
+        if (operand instanceof TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
             return hasMember(tv.bound(), name);
         }
-        if (operand instanceof Type.Instance instance) {
+        if (operand instanceof InstanceType instance) {
             return findMember(instance, name) != null || inheritedMember(instance, name) != null;
         }
         if (operand instanceof Type.ClassValue cv) {
@@ -608,39 +491,22 @@ final class MemberTypes {
             return JavaTypeBridge.hasJavaMethod(String.class, name);
         }
         if (operand instanceof Type.Array arr) {
-            return "size".equals(name)
-                    || "get".equals(name)
-                    || "at".equals(name)
-                    || "set".equals(name)
-                    || "equals".equals(name)
-                    || "hashCode".equals(name)
-                    || "toString".equals(name)
-                    || ArrayMemberTypes.arrayBulkOrBinaryMember(arr, name) != null
+            return org.babblelang.analysis.model.CoreMemberRegistry.lookup(arr, name) != null
                     || JavaTypeBridge.hasJavaMethod(Object.class, name);
         }
         if (operand instanceof Type.Slice slice) {
-            return SliceMemberTypes.sliceMember(slice, name) != null;
+            return org.babblelang.analysis.model.CoreMemberRegistry.lookup(slice, name) != null;
         }
         if (operand instanceof Type.FlagSet fs) {
-            return FlagSetMemberTypes.flagSetMember(fs, name) != null;
+            return org.babblelang.analysis.model.CoreMemberRegistry.lookup(fs, name) != null;
         }
-        if (ArrayMemberTypes.scalarInstanceMember(operand, name) != null) {
-            return true;
-        }
-        if (operand instanceof Type.JavaInstance java) {
+        if (operand instanceof JavaInstanceType java) {
             if (java.type() == org.babblelang.runtime.jvm.Range.class) {
-                return RANGE_MEMBER_NAMES.contains(name)
-                        || "iterator".equals(name)
-                        || "equals".equals(name)
-                        || "hashCode".equals(name)
-                        || "toString".equals(name);
+                return org.babblelang.analysis.model.CoreMemberRegistry.lookupRaw(
+                                org.babblelang.analysis.model.CoreTypeFamily.RANGE, name)
+                        != null;
             }
-            if (ArrayMemberTypes.collectionCopyMember(java, name) != null
-                    || ArrayMemberTypes.listSliceMember(java, name) != null
-                    || ArrayMemberTypes.isMapLookupHelperReceiver(java, name)) {
-                return true;
-            }
-            if ("at".equals(name) && java.util.List.class.isAssignableFrom(java.type())) {
+            if (org.babblelang.analysis.model.CoreMemberRegistry.lookup(java, name) != null) {
                 return true;
             }
             if (JavaTypeBridge.hasJavaMethod(java.type(), name)) {
@@ -652,7 +518,7 @@ final class MemberTypes {
                 return false;
             }
         }
-        return false;
+        return org.babblelang.analysis.model.CoreMemberRegistry.lookup(operand, name) != null;
     }
 
     /**
@@ -660,16 +526,14 @@ final class MemberTypes {
      * if inferred locally.
      */
     Type assignedMemberType(Type receiver, String name, boolean own, AstNode at) {
-        while (receiver instanceof Type.TypeVar tv
-                && tv.bound() != null
-                && tv.bound() != Type.ERROR) {
+        while (receiver instanceof TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
             receiver = tv.bound();
         }
         TypeDescriptor ownerNode = null;
         TypeDescriptor.Member member = null;
-        Map<Type.TypeVar, Type> env = Map.of();
-        Type.Instance receiverInstance = null;
-        if (receiver instanceof Type.Instance instance) {
+        Map<TypeVar, Type> env = Map.of();
+        InstanceType receiverInstance = null;
+        if (receiver instanceof InstanceType instance) {
             receiverInstance = instance;
             ResolvedMember resolved = findMember(instance, name);
             if (resolved != null) {
@@ -693,12 +557,12 @@ final class MemberTypes {
         } else if (!(receiver instanceof Type.Module
                 || receiver instanceof Type.JavaPackage
                 || receiver instanceof Type.JavaClassValue
-                || receiver instanceof Type.JavaInstance
+                || receiver instanceof JavaInstanceType
                 || receiver instanceof Type.Array
                 || receiver instanceof Type.Slice
                 || receiver instanceof Type.Tensor
                 || receiver instanceof Type.CoreTensor
-                || TypeChecker.isUnresolved(receiver))) {
+                || Type.isUnresolved(receiver))) {
             String receiverText =
                     at instanceof AstExpr.Assign assign
                             ? AstText.compact(ScopeAnalysis.assignReceiver(assign))
@@ -724,7 +588,7 @@ final class MemberTypes {
                         && ownerNode.uninitializedFields.contains(name);
         if (ownerNode != null
                 && ownerNode.kind == org.babblelang.common.ClassShape.Kind.VALUE_CLASS
-                && receiver instanceof Type.Instance
+                && receiver instanceof InstanceType
                 && !allowInitWrite) {
             checker.warn("Value members are read-only: " + name, at);
             return null;
@@ -769,13 +633,11 @@ final class MemberTypes {
     }
 
     static TypeDescriptor.Member assignedBabbleMember(Type receiver, String name, boolean own) {
-        while (receiver instanceof Type.TypeVar tv
-                && tv.bound() != null
-                && tv.bound() != Type.ERROR) {
+        while (receiver instanceof TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
             receiver = tv.bound();
         }
         TypeDescriptor.Member member = null;
-        if (receiver instanceof Type.Instance instance) {
+        if (receiver instanceof InstanceType instance) {
             member = findMember(instance.descriptor(), name);
         } else if (receiver instanceof Type.ClassValue value) {
             member = value.descriptor().statics.get(name);
@@ -785,24 +647,12 @@ final class MemberTypes {
 
     /** A member of a class or object, or for an interface, of it or the interfaces it extends. */
     static TypeDescriptor.Member findMember(TypeDescriptor node, String name) {
-        TypeDescriptor.Member member = node.members.get(name);
-        if (member != null || !node.isInterface()) {
-            return member;
-        }
-        for (Object parent : node.parents) {
-            if (parent instanceof TypeDescriptor parentNode) {
-                member = findMember(parentNode, name);
-                if (member != null) {
-                    return member;
-                }
-            }
-        }
-        return null;
+        return node.findMember(name);
     }
 
-    ResolvedMember findMember(Type.Instance instance, String name) {
+    ResolvedMember findMember(InstanceType instance, String name) {
         TypeDescriptor node = instance.descriptor();
-        Map<Type.TypeVar, Type> env = checker.algebra.instanceEnv(instance);
+        Map<TypeVar, Type> env = checker.algebra.instanceEnv(instance);
         TypeDescriptor.Member member = node.members.get(name);
         if (member != null || !node.isInterface()) {
             return member != null ? new ResolvedMember(node, member, env) : null;
@@ -810,7 +660,7 @@ final class MemberTypes {
         for (int i = 0; i < node.parents.size(); i++) {
             Type parent =
                     checker.algebra.substitute(checker.annotator.parentAnnotation(node, i), env);
-            if (parent instanceof Type.Instance parentInst) {
+            if (parent instanceof InstanceType parentInst) {
                 ResolvedMember found = findMember(parentInst, name);
                 if (found != null) {
                     return found;
@@ -824,13 +674,13 @@ final class MemberTypes {
      * A member the class or interface gets from what it implements or extends: a Babble default, or
      * any method of a Java interface. Null when there is none.
      */
-    Type inheritedMember(Type.Instance instance, String name) {
+    Type inheritedMember(InstanceType instance, String name) {
         TypeDescriptor node = instance.descriptor();
-        Map<Type.TypeVar, Type> env = checker.algebra.instanceEnv(instance);
+        Map<TypeVar, Type> env = checker.algebra.instanceEnv(instance);
         for (int i = 0; i < node.parents.size(); i++) {
             Type parent =
                     checker.algebra.substitute(checker.annotator.parentAnnotation(node, i), env);
-            if (parent instanceof Type.Instance parentInst) {
+            if (parent instanceof InstanceType parentInst) {
                 TypeDescriptor.Member member = parentInst.descriptor().members.get(name);
                 if (member != null && (member.hasFunction || node.isInterface())) {
                     return checker.algebra.substitute(
@@ -841,9 +691,9 @@ final class MemberTypes {
                 if (inherited != null) {
                     return inherited;
                 }
-            } else if (parent instanceof Type.JavaInstance javaParent
+            } else if (parent instanceof JavaInstanceType javaParent
                     && JavaTypeBridge.hasJavaMethod(javaParent.type(), name)) {
-                return new Type.JavaMethod(
+                return new JavaMethodType(
                         javaParent.type(),
                         javaParent.typeArguments(),
                         javaParent.typeArgCapabilities(),
@@ -887,7 +737,7 @@ final class MemberTypes {
     }
 
     static TypeDescriptor.Member targetMember(Type receiver, String name) {
-        if (receiver instanceof Type.Instance instance) {
+        if (receiver instanceof InstanceType instance) {
             return findMember(instance.descriptor(), name);
         }
         if (receiver instanceof Type.ClassValue value) {
@@ -902,11 +752,11 @@ final class MemberTypes {
      */
     void checkInterfaces() {
         for (TypeNode type : checker.pass.types) {
-            List<Type.TypeVar> vars = checker.annotator.typeVarsOf(type);
-            Type.Instance selfInst =
+            List<TypeVar> vars = checker.annotator.typeVarsOf(type);
+            InstanceType selfInst =
                     vars.isEmpty()
-                            ? new Type.Instance(type.descriptor)
-                            : new Type.Instance(type.descriptor, List.copyOf(vars));
+                            ? new InstanceType(type.descriptor)
+                            : new InstanceType(type.descriptor, List.copyOf(vars));
             if (!type.isInterface()) {
                 checkParallelMarkerConformance(type, selfInst);
             }
@@ -926,7 +776,7 @@ final class MemberTypes {
         }
     }
 
-    private void checkParallelMarkerConformance(TypeNode type, Type.Instance selfInst) {
+    private void checkParallelMarkerConformance(TypeNode type, InstanceType selfInst) {
         if (type.descriptor.requiresSyncTransitive() && !checker.modalKinds.isSync(selfInst)) {
             String bad = checker.modalKinds.firstNonSyncMember(type.descriptor);
             String detail =
@@ -951,7 +801,7 @@ final class MemberTypes {
     }
 
     private void checkJavaInterfaceOverloads(
-            TypeNode type, Type.Instance selfInst, Map<String, TypeChecks.Provider> defaults) {
+            TypeNode type, InstanceType selfInst, Map<String, TypeChecks.Provider> defaults) {
         Set<Class<?>> javaIfaces = new java.util.LinkedHashSet<>();
         collectJavaInterfaces(type, javaIfaces, Collections.newSetFromMap(new IdentityHashMap<>()));
         if (javaIfaces.isEmpty()) {
@@ -961,12 +811,12 @@ final class MemberTypes {
         for (Class<?> javaIface : javaIfaces) {
             Type projected = checker.algebra.projectToJava(selfInst, javaIface);
             Map<java.lang.reflect.TypeVariable<?>, Type> javaEnv =
-                    projected instanceof Type.JavaInstance ji
+                    projected instanceof JavaInstanceType ji
                             ? JavaTypeBridge.javaTypeEnv(javaIface, ji.typeArguments())
                             : Map.of();
             Map<java.lang.reflect.TypeVariable<?>, org.babblelang.analysis.model.Capability>
                     javaCapEnv =
-                            projected instanceof Type.JavaInstance ji
+                            projected instanceof JavaInstanceType ji
                                     ? JavaCapabilityEnv.build(javaIface, ji.typeArgCapabilities())
                                     : Map.of();
             for (java.lang.reflect.Method jm :
@@ -986,10 +836,10 @@ final class MemberTypes {
                     }
                 } else if (type.isEnum() && "compareTo".equals(jm.getName())) {
                     implType =
-                            new Type.Function(
+                            new FunctionType(
                                     List.of(),
                                     List.of(
-                                            new Type.Parameter(
+                                            new CallableParam(
                                                     "other",
                                                     selfInst,
                                                     false,
@@ -1011,8 +861,8 @@ final class MemberTypes {
                         if (defMember != null) {
                             Type projectedOwner =
                                     checker.algebra.projectToBabble(selfInst, owner.descriptor);
-                            Map<Type.TypeVar, Type> ownerEnv =
-                                    projectedOwner instanceof Type.Instance proj
+                            Map<TypeVar, Type> ownerEnv =
+                                    projectedOwner instanceof InstanceType proj
                                             ? checker.algebra.instanceEnv(proj)
                                             : Map.of();
                             implType =
@@ -1029,17 +879,17 @@ final class MemberTypes {
                 for (int i = 0; i < paramCount; i++) {
                     Type pt = JavaTypeBridge.javaExecutableParamType(jm, i, javaEnv);
                     javaParamTypes.add(pt);
-                    JavaNullability.Nullness nullness = JavaNullability.parameterNullness(jm, i);
-                    if (nullness == JavaNullability.Nullness.UNSPECIFIED && Type.containsNull(pt)) {
+                    Nullness nullness = JavaNullability.parameterNullness(jm, i);
+                    if (nullness == Nullness.UNSPECIFIED && Type.containsNull(pt)) {
                         fallbackParamTypes.add(Type.withoutNull(pt));
                         hasFallbackDiff = true;
                     } else {
                         fallbackParamTypes.add(pt);
                     }
                 }
-                Type.Function javaFnType = JavaTypeBridge.javaMethodFunctionType(jm, javaEnv);
+                FunctionType javaFnType = JavaTypeBridge.javaMethodFunctionType(jm, javaEnv);
                 Type javaRetType = jm.getReturnType() == void.class ? null : javaFnType.result();
-                if (implType instanceof Type.Function implFn) {
+                if (implType instanceof FunctionType implFn) {
                     int[] range = functionArityRange(implFn);
                     if (paramCount >= range[0] && paramCount <= range[1]) {
                         checkJavaImplFunctionMatches(
@@ -1087,11 +937,11 @@ final class MemberTypes {
         }
     }
 
-    private static int[] functionArityRange(Type.Function fn) {
+    private static int[] functionArityRange(FunctionType fn) {
         int min = 0;
         int total = 0;
         boolean hasRest = false;
-        for (Type.Parameter p : fn.parameters()) {
+        for (CallableParam p : fn.parameters()) {
             if (p.rest()) {
                 hasRest = true;
             } else {
@@ -1105,25 +955,25 @@ final class MemberTypes {
     }
 
     private void checkJavaImplFunctionMatches(
-            Type.Function implFn,
+            FunctionType implFn,
             java.lang.reflect.Method jm,
-            Type.Function javaFnType,
+            FunctionType javaFnType,
             List<Type> javaParamTypes,
             List<Type> fallbackParamTypes,
             Type javaRetType,
             Map<java.lang.reflect.TypeVariable<?>, org.babblelang.analysis.model.Capability>
                     javaCapEnv,
             AstNode errorSite) {
-        if (implFn.parameters().stream().anyMatch(Type.Parameter::unique)) {
+        if (implFn.parameters().stream().anyMatch(CallableParam::unique)) {
             checker.reportTypeMismatch(implFn, javaFnType, errorSite);
             return;
         }
         if (jm.getTypeParameters().length == 0) {
-            List<Type.Parameter> params = implFn.parameters();
+            List<CallableParam> params = implFn.parameters();
             int paramCount = jm.getParameterCount();
             java.lang.reflect.Type[] genericParams = jm.getGenericParameterTypes();
             for (int i = 0; i < paramCount; i++) {
-                Type.Parameter p =
+                CallableParam p =
                         i < params.size()
                                 ? params.get(i)
                                 : (!params.isEmpty() && params.get(params.size() - 1).rest()
@@ -1151,7 +1001,7 @@ final class MemberTypes {
                 if (p.rest() && jm.isVarArgs()) {
                     expectedParam = new Type.Array(expectedParam);
                 }
-                if (TypeChecker.isUnresolved(expectedParam) || Type.hasTypeVar(expectedParam)) {
+                if (Type.isUnresolved(expectedParam) || Type.hasTypeVar(expectedParam)) {
                     continue;
                 }
                 boolean borrowOk = p.borrow() && !p.mut();
@@ -1184,16 +1034,15 @@ final class MemberTypes {
                             && javaRetType != Type.ANY
                             && !javaRetType.equals(Type.NULLABLE_ANY);
             if (javaRetType != null
-                    && !TypeChecker.isUnresolved(implFn.result())
+                    && !Type.isUnresolved(implFn.result())
                     && !Type.hasTypeVar(implFn.result())
-                    && !TypeChecker.isUnresolved(javaRetType)
+                    && !Type.isUnresolved(javaRetType)
                     && (erasedObjectReturn
                             || (implFn.result() != Type.ANY
                                     && !implFn.result().equals(Type.NULLABLE_ANY)))) {
                 Type effectiveJavaRet = javaRetType;
                 if (jm.getReturnType().isArray()
-                        && JavaNullability.returnElementNullness(jm)
-                                == JavaNullability.Nullness.NULLABLE
+                        && JavaNullability.returnElementNullness(jm) == Nullness.NULLABLE
                         && Type.withoutNull(effectiveJavaRet) instanceof Type.Array arr) {
                     Type nullableArr = new Type.Array(Type.nullable(arr.element()));
                     effectiveJavaRet =
@@ -1244,7 +1093,7 @@ final class MemberTypes {
 
     private void checkInterfaceConformance(
             TypeNode type,
-            Type.Instance selfInst,
+            InstanceType selfInst,
             TypeNode iface,
             Map<String, TypeChecks.Provider> defaults,
             Set<TypeNode> seen) {
@@ -1252,12 +1101,12 @@ final class MemberTypes {
             return;
         }
         Type projectedIface = checker.algebra.projectToBabble(selfInst, iface.descriptor);
-        if (projectedIface instanceof Type.Instance projInst) {
+        if (projectedIface instanceof InstanceType projInst) {
             DependentRecordChecker.checkInterfaceWhereConformance(
                     checker, type.descriptor, projInst, type.ctx);
         }
-        Map<Type.TypeVar, Type> ifaceEnv =
-                projectedIface instanceof Type.Instance proj
+        Map<TypeVar, Type> ifaceEnv =
+                projectedIface instanceof InstanceType proj
                         ? checker.algebra.instanceEnv(proj)
                         : Map.of();
         for (TypeNode.Member req : iface.members.values()) {
@@ -1267,11 +1116,11 @@ final class MemberTypes {
                 continue;
             }
             Type required = checker.algebra.substitute(checker.memberType(iface, req), ifaceEnv);
-            if (TypeChecker.isUnresolved(required)) {
+            if (Type.isUnresolved(required)) {
                 continue;
             }
             if (type.isEnum()
-                    && required instanceof Type.Function reqFn
+                    && required instanceof FunctionType reqFn
                     && reqFn.effects().mutThis()) {
                 checker.warn(
                         "Enum cannot implement mut interface method: "
@@ -1299,11 +1148,10 @@ final class MemberTypes {
                     continue;
                 }
                 Type actual = checker.memberType(type, impl);
-                if (!TypeChecker.isUnresolved(actual)
-                        && !checker.algebra.subtype(actual, required)) {
+                if (!Type.isUnresolved(actual) && !checker.algebra.subtype(actual, required)) {
                     checker.reportTypeMismatch(actual, required, impl.declaration);
                 } else if (!req.isMethod()
-                        && !TypeChecker.isUnresolved(actual)
+                        && !Type.isUnresolved(actual)
                         && !checker.isDeeplyImmutable(required)
                         && impl.descriptor != null
                         && req.descriptor != null) {
@@ -1329,14 +1177,14 @@ final class MemberTypes {
                     if (defaultMember != null) {
                         Type projectedOwner =
                                 checker.algebra.projectToBabble(selfInst, owner.descriptor);
-                        Map<Type.TypeVar, Type> ownerEnv =
-                                projectedOwner instanceof Type.Instance proj
+                        Map<TypeVar, Type> ownerEnv =
+                                projectedOwner instanceof InstanceType proj
                                         ? checker.algebra.instanceEnv(proj)
                                         : Map.of();
                         Type actual =
                                 checker.algebra.substitute(
                                         checker.memberType(owner, defaultMember), ownerEnv);
-                        if (!TypeChecker.isUnresolved(actual)
+                        if (!Type.isUnresolved(actual)
                                 && !checker.algebra.subtype(actual, required)) {
                             checker.reportTypeMismatch(actual, required, type.ctx);
                         }
@@ -1355,13 +1203,13 @@ final class MemberTypes {
      * Resolves a non-null iterable/iterator type to its lowering protocol and element type (BIP013,
      * BIP027-I1).
      */
-    TypeChecker.ForIterableInfo resolveNonNullIterable(Type iterType) {
-        if (iterType instanceof Type.TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
+    ForIterableInfo resolveNonNullIterable(Type iterType) {
+        if (iterType instanceof TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
             return resolveNonNullIterable(tv.bound());
         }
-        if (iterType instanceof Type.Intersection intersection) {
+        if (iterType instanceof IntersectionType intersection) {
             for (Type member : intersection.members()) {
-                TypeChecker.ForIterableInfo sub = resolveNonNullIterable(member);
+                ForIterableInfo sub = resolveNonNullIterable(member);
                 if (sub != null) {
                     return sub;
                 }
@@ -1373,7 +1221,7 @@ final class MemberTypes {
             LoweringTargets.ForKind commonKind = null;
             boolean sameKind = true;
             for (Type member : union.members()) {
-                TypeChecker.ForIterableInfo sub = resolveNonNullIterable(member);
+                ForIterableInfo sub = resolveNonNullIterable(member);
                 if (sub == null) {
                     return null;
                 }
@@ -1396,7 +1244,7 @@ final class MemberTypes {
                                             || commonKind == LoweringTargets.ForKind.JAVA_ITERATOR))
                             ? commonKind
                             : LoweringTargets.ForKind.DYNAMIC_UNION;
-            return new TypeChecker.ForIterableInfo(
+            return new ForIterableInfo(
                     kind,
                     null,
                     joinedElem != null ? joinedElem : Type.NULLABLE_ANY,
@@ -1406,8 +1254,8 @@ final class MemberTypes {
                     null,
                     null);
         }
-        if (iterType instanceof Type.Tuple tup) {
-            return new TypeChecker.ForIterableInfo(
+        if (iterType instanceof TupleType tup) {
+            return new ForIterableInfo(
                     LoweringTargets.ForKind.JAVA_ITERABLE,
                     null,
                     tup.elementUnion(),
@@ -1443,7 +1291,7 @@ final class MemberTypes {
             } else {
                 elem = Type.ANY;
             }
-            return new TypeChecker.ForIterableInfo(
+            return new ForIterableInfo(
                     LoweringTargets.ForKind.JAVA_ITERABLE,
                     null,
                     elem,
@@ -1454,7 +1302,7 @@ final class MemberTypes {
                     null);
         }
         if (iterType instanceof Type.Array arr) {
-            return new TypeChecker.ForIterableInfo(
+            return new ForIterableInfo(
                     LoweringTargets.ForKind.ARRAY,
                     JavaTypeBridge.checkedArrayClass(arr),
                     arr.element(),
@@ -1465,7 +1313,7 @@ final class MemberTypes {
                     null);
         }
         if (iterType instanceof Type.Slice sl) {
-            return new TypeChecker.ForIterableInfo(
+            return new ForIterableInfo(
                     LoweringTargets.ForKind.SLICE,
                     JavaTypeBridge.checkedArrayClass(new Type.Array(sl.element())),
                     sl.element(),
@@ -1476,7 +1324,7 @@ final class MemberTypes {
                     null);
         }
         if (iterType instanceof Type.FlagSet fs) {
-            return new TypeChecker.ForIterableInfo(
+            return new ForIterableInfo(
                     LoweringTargets.ForKind.FLAGSET,
                     null,
                     fs.enumType(),
@@ -1486,14 +1334,14 @@ final class MemberTypes {
                     null,
                     null);
         }
-        if (iterType instanceof Type.JavaInstance ji) {
+        if (iterType instanceof JavaInstanceType ji) {
             if (ji.type() == org.babblelang.runtime.jvm.Range.class) {
                 Type elem =
                         ji.typeArguments().isEmpty()
                                 ? Type.NULLABLE_ANY
                                 : ji.typeArguments().get(0);
                 if (Type.isDiscreteRangeElement(elem)) {
-                    return new TypeChecker.ForIterableInfo(
+                    return new ForIterableInfo(
                             LoweringTargets.ForKind.JAVA_ITERABLE,
                             null,
                             elem,
@@ -1507,7 +1355,7 @@ final class MemberTypes {
             }
             if (java.lang.Iterable.class.isAssignableFrom(ji.type())) {
                 Type elem = javaIteratorElement(ji, java.lang.Iterable.class);
-                return new TypeChecker.ForIterableInfo(
+                return new ForIterableInfo(
                         LoweringTargets.ForKind.JAVA_ITERABLE,
                         null,
                         elem,
@@ -1519,7 +1367,7 @@ final class MemberTypes {
             }
             if (java.util.Iterator.class.isAssignableFrom(ji.type())) {
                 Type elem = javaIteratorElement(ji, java.util.Iterator.class);
-                return new TypeChecker.ForIterableInfo(
+                return new ForIterableInfo(
                         LoweringTargets.ForKind.JAVA_ITERATOR,
                         null,
                         elem,
@@ -1531,15 +1379,15 @@ final class MemberTypes {
             }
             return null;
         }
-        if (iterType instanceof Type.Instance inst) {
-            Type.Function iterFn = resolveBabbleZeroArgMethod(inst, "iterator");
+        if (iterType instanceof InstanceType inst) {
+            FunctionType iterFn = resolveBabbleZeroArgMethod(inst, "iterator");
             if (iterFn != null) {
                 Type iterRes = iterFn.result();
                 if (iterRes != null && !Type.containsNull(iterRes)) {
-                    if (iterRes instanceof Type.JavaInstance ji
+                    if (iterRes instanceof JavaInstanceType ji
                             && java.util.Iterator.class.isAssignableFrom(ji.type())) {
                         Type elem = javaIteratorElement(ji, java.util.Iterator.class);
-                        return new TypeChecker.ForIterableInfo(
+                        return new ForIterableInfo(
                                 LoweringTargets.ForKind.BABBLE_TO_JAVA_ITERABLE,
                                 null,
                                 elem,
@@ -1549,13 +1397,13 @@ final class MemberTypes {
                                 null,
                                 null);
                     }
-                    if (iterRes instanceof Type.Instance iterInst) {
-                        Type.Function hasNextFn = resolveBabbleZeroArgMethod(iterInst, "hasNext");
-                        Type.Function nextFn = resolveBabbleZeroArgMethod(iterInst, "next");
+                    if (iterRes instanceof InstanceType iterInst) {
+                        FunctionType hasNextFn = resolveBabbleZeroArgMethod(iterInst, "hasNext");
+                        FunctionType nextFn = resolveBabbleZeroArgMethod(iterInst, "next");
                         if (hasNextFn != null
                                 && nextFn != null
                                 && hasNextFn.result() == Type.BOOL) {
-                            return new TypeChecker.ForIterableInfo(
+                            return new ForIterableInfo(
                                     LoweringTargets.ForKind.BABBLE_ITERABLE,
                                     null,
                                     nextFn.result(),
@@ -1568,10 +1416,10 @@ final class MemberTypes {
                     }
                 }
             }
-            Type.Function hasNextFn = resolveBabbleZeroArgMethod(inst, "hasNext");
-            Type.Function nextFn = resolveBabbleZeroArgMethod(inst, "next");
+            FunctionType hasNextFn = resolveBabbleZeroArgMethod(inst, "hasNext");
+            FunctionType nextFn = resolveBabbleZeroArgMethod(inst, "next");
             if (hasNextFn != null && nextFn != null && hasNextFn.result() == Type.BOOL) {
-                return new TypeChecker.ForIterableInfo(
+                return new ForIterableInfo(
                         LoweringTargets.ForKind.BABBLE_ITERATOR,
                         null,
                         nextFn.result(),
@@ -1586,14 +1434,14 @@ final class MemberTypes {
         return null;
     }
 
-    private static Type javaIteratorElement(Type.JavaInstance ji, Class<?> rawInterface) {
+    private static Type javaIteratorElement(JavaInstanceType ji, Class<?> rawInterface) {
         Map<java.lang.reflect.TypeVariable<?>, Type> envMap =
                 JavaTypeBridge.javaTypeEnv(ji.type(), ji.typeArguments());
         Type elem = envMap.get(rawInterface.getTypeParameters()[0]);
         return elem != null ? elem : Type.NULLABLE_ANY;
     }
 
-    private Type.Function resolveBabbleZeroArgMethod(Type.Instance inst, String name) {
+    private FunctionType resolveBabbleZeroArgMethod(InstanceType inst, String name) {
         ResolvedMember resolved = findMember(inst, name);
         if (resolved == null || resolved.member().isPrivate()) {
             return null;
@@ -1603,40 +1451,39 @@ final class MemberTypes {
             return null;
         }
         Type substituted = checker.algebra.substitute(raw, resolved.env());
-        if (substituted instanceof Type.Function fn
+        if (substituted instanceof FunctionType fn
                 && fn.typeParameters().isEmpty()
-                && fn.parameters().stream().allMatch(Type.Parameter::optional)) {
+                && fn.parameters().stream().allMatch(CallableParam::optional)) {
             return fn;
         }
         return null;
     }
 
     private Type applyGenericMemberParamCaps(
-            Type rawMember, Type substituted, Type.Instance instance) {
+            Type rawMember, Type substituted, InstanceType instance) {
         if (instance.typeArgCapabilities().isEmpty()) {
             return substituted;
         }
-        List<Type.TypeVar> classTvs = checker.annotator.typeVarsOf(instance.descriptor());
+        List<TypeVar> classTvs = checker.annotator.typeVarsOf(instance.descriptor());
         if (classTvs.isEmpty()) {
             return substituted;
         }
-        Map<Type.TypeVar, org.babblelang.analysis.model.Capability> capEnv = new HashMap<>();
+        Map<TypeVar, org.babblelang.analysis.model.Capability> capEnv = new HashMap<>();
         int count = Math.min(classTvs.size(), instance.typeArgCapabilities().size());
         for (int i = 0; i < count; i++) {
             capEnv.put(classTvs.get(i), instance.typeArgCapabilities().get(i));
         }
-        if (rawMember instanceof Type.Function rawFn
-                && substituted instanceof Type.Function subFn) {
+        if (rawMember instanceof FunctionType rawFn && substituted instanceof FunctionType subFn) {
             return substituteFnParamCaps(rawFn, subFn, capEnv);
         }
         if (rawMember instanceof Type.Overloaded rawOv
                 && substituted instanceof Type.Overloaded subOv
                 && rawOv.alternatives().size() == subOv.alternatives().size()) {
-            List<Type.Function> out = new ArrayList<>(subOv.alternatives().size());
+            List<FunctionType> out = new ArrayList<>(subOv.alternatives().size());
             boolean changed = false;
             for (int i = 0; i < subOv.alternatives().size(); i++) {
-                Type.Function orig = subOv.alternatives().get(i);
-                Type.Function updated =
+                FunctionType orig = subOv.alternatives().get(i);
+                FunctionType updated =
                         substituteFnParamCaps(rawOv.alternatives().get(i), orig, capEnv);
                 changed |= (updated != orig);
                 out.add(updated);
@@ -1646,19 +1493,19 @@ final class MemberTypes {
         return substituted;
     }
 
-    private static Type.Function substituteFnParamCaps(
-            Type.Function rawFn,
-            Type.Function subFn,
-            Map<Type.TypeVar, org.babblelang.analysis.model.Capability> capEnv) {
+    private static FunctionType substituteFnParamCaps(
+            FunctionType rawFn,
+            FunctionType subFn,
+            Map<TypeVar, org.babblelang.analysis.model.Capability> capEnv) {
         if (rawFn.parameters().size() != subFn.parameters().size()) {
             return subFn;
         }
-        List<Type.Parameter> updated = null;
+        List<CallableParam> updated = null;
         for (int i = 0; i < rawFn.parameters().size(); i++) {
-            Type.Parameter rp = rawFn.parameters().get(i);
-            Type.Parameter sp = subFn.parameters().get(i);
+            CallableParam rp = rawFn.parameters().get(i);
+            CallableParam sp = subFn.parameters().get(i);
             if (rp.capability() == org.babblelang.analysis.model.Capability.CONST_SHARED
-                    && Type.withoutNull(rp.type()) instanceof Type.TypeVar tv) {
+                    && Type.withoutNull(rp.type()) instanceof TypeVar tv) {
                 org.babblelang.analysis.model.Capability concreteCap = capEnv.get(tv);
                 if (concreteCap != null && concreteCap != sp.capability()) {
                     if (updated == null) {
@@ -1666,7 +1513,7 @@ final class MemberTypes {
                     }
                     updated.set(
                             i,
-                            new Type.Parameter(
+                            new CallableParam(
                                     sp.name(),
                                     sp.type(),
                                     sp.optional(),
@@ -1679,7 +1526,7 @@ final class MemberTypes {
         if (updated == null) {
             return subFn;
         }
-        return new Type.Function(
+        return new FunctionType(
                 subFn.typeParameters(),
                 updated,
                 subFn.result(),

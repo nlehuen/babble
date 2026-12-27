@@ -7,9 +7,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.babblelang.analysis.effects.AliasHeap;
+import org.babblelang.analysis.effects.AliasHeapModel;
+import org.babblelang.analysis.interop.AxiomData;
+import org.babblelang.analysis.interop.AxiomRegistry;
+import org.babblelang.analysis.interop.HostEffects;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaCallProfile;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.Purity;
+import org.babblelang.analysis.model.SymbolId;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.ModalKindTable;
 import org.babblelang.common.ClassShape;
 import org.babblelang.effects.Effect;
 import org.babblelang.runtime.jvm.CharRange;
@@ -44,7 +56,7 @@ public class ModalKindsAndPurityTestCase {
                     }
 
                     @Override
-                    public Map<Type.TypeVar, Type> instanceEnv(Type.Instance instance) {
+                    public Map<TypeVar, Type> instanceEnv(InstanceType instance) {
                         return Map.of();
                     }
                 });
@@ -62,7 +74,7 @@ public class ModalKindsAndPurityTestCase {
             Assertions.assertTrue(kinds.isDeeplyImmutable(t), t.toString());
             Assertions.assertTrue(kinds.crosses(t, ModalKindTable.Axis.PORTABILITY), t.toString());
         }
-        Type mutable = new Type.JavaInstance(StringBuilder.class);
+        Type mutable = new JavaInstanceType(StringBuilder.class);
         Assertions.assertTrue(kinds.kindOf(mutable).isNever());
         Assertions.assertFalse(kinds.isDeeplyImmutable(new Type.Union(List.of(Type.INT, mutable))));
     }
@@ -70,21 +82,21 @@ public class ModalKindsAndPurityTestCase {
     @Test
     public void testImmutableJavaClassDependsOnItsTypeArguments() {
         ModalKindTable kinds = table(Set.of(Map.Entry.class));
-        Type sb = new Type.JavaInstance(StringBuilder.class);
+        Type sb = new JavaInstanceType(StringBuilder.class);
         Assertions.assertTrue(
                 kinds.isDeeplyImmutable(
-                        new Type.JavaInstance(Map.Entry.class, List.of(Type.STRING, Type.INT))));
+                        new JavaInstanceType(Map.Entry.class, List.of(Type.STRING, Type.INT))));
         Assertions.assertFalse(
                 kinds.isDeeplyImmutable(
-                        new Type.JavaInstance(Map.Entry.class, List.of(Type.STRING, sb))));
+                        new JavaInstanceType(Map.Entry.class, List.of(Type.STRING, sb))));
         // Raw: its type arguments are unknown.
-        Assertions.assertFalse(kinds.isDeeplyImmutable(new Type.JavaInstance(Map.Entry.class)));
+        Assertions.assertFalse(kinds.isDeeplyImmutable(new JavaInstanceType(Map.Entry.class)));
 
         // A type variable is a dependency, not a verdict: the kind crosses once it is
         // instantiated.
-        Type.TypeVar k = new Type.TypeVar(new Type.SymbolId("Entry"), "K", 0);
+        TypeVar k = new TypeVar(new SymbolId("Entry"), "K", 0);
         ModalKindTable.ModalKind kind =
-                kinds.kindOf(new Type.JavaInstance(Map.Entry.class, List.of(k, Type.INT)));
+                kinds.kindOf(new JavaInstanceType(Map.Entry.class, List.of(k, Type.INT)));
         Assertions.assertFalse(kind.isNever());
         Assertions.assertEquals(Set.of(k), kind.deps());
         Assertions.assertFalse(kind.crossesUnconditionally(ModalKindTable.Axis.CONTENTION));
@@ -92,8 +104,8 @@ public class ModalKindsAndPurityTestCase {
 
     @Test
     public void testModalKindMeet() {
-        Type.TypeVar a = new Type.TypeVar(new Type.SymbolId("P"), "A", 0);
-        Type.TypeVar b = new Type.TypeVar(new Type.SymbolId("P"), "B", 1);
+        TypeVar a = new TypeVar(new SymbolId("P"), "A", 0);
+        TypeVar b = new TypeVar(new SymbolId("P"), "B", 1);
         ModalKindTable.ModalKind ka = ModalKindTable.ModalKind.dependingOn(Set.of(a));
         ModalKindTable.ModalKind kb = ModalKindTable.ModalKind.dependingOn(Set.of(b));
         Assertions.assertEquals(Set.of(a, b), ka.meet(kb).deps());
@@ -103,8 +115,8 @@ public class ModalKindsAndPurityTestCase {
 
     @Test
     public void testHasValueIdentity() {
-        Type sb = new Type.JavaInstance(StringBuilder.class);
-        Type.TypeVar tv = new Type.TypeVar(new Type.SymbolId("Box"), "T", 0);
+        Type sb = new JavaInstanceType(StringBuilder.class);
+        TypeVar tv = new TypeVar(new SymbolId("Box"), "T", 0);
 
         TypeDescriptor topRec =
                 new TypeDescriptor(
@@ -143,10 +155,10 @@ public class ModalKindsAndPurityTestCase {
                         "ErrRec", ClassShape.Kind.VALUE_CLASS, "ErrRec", List.of(), true);
         errRec.members.put("x", new TypeDescriptor.Member("x", 0, 0, false, false));
 
-        Type.Instance recSelfInst = new Type.Instance(recSelf);
-        Type.Instance genInt = new Type.Instance(genRec, List.of(Type.INT));
-        Type.Instance genSb = new Type.Instance(genRec, List.of(sb));
-        Type.Instance genOpen = new Type.Instance(genRec, List.of(tv));
+        InstanceType recSelfInst = new InstanceType(recSelf);
+        InstanceType genInt = new InstanceType(genRec, List.of(Type.INT));
+        InstanceType genSb = new InstanceType(genRec, List.of(sb));
+        InstanceType genOpen = new InstanceType(genRec, List.of(tv));
 
         ModalKindTable kinds =
                 new ModalKindTable(
@@ -174,7 +186,7 @@ public class ModalKindsAndPurityTestCase {
                             }
 
                             @Override
-                            public Map<Type.TypeVar, Type> instanceEnv(Type.Instance instance) {
+                            public Map<TypeVar, Type> instanceEnv(InstanceType instance) {
                                 if (instance == genInt) return Map.of(tv, Type.INT);
                                 if (instance == genSb) return Map.of(tv, sb);
                                 return Map.of();
@@ -195,21 +207,21 @@ public class ModalKindsAndPurityTestCase {
                         Type.DOUBLE,
                         Type.STRING,
                         Type.NULL,
-                        new Type.Union(List.of(new Type.Instance(topRec), Type.NULL)),
-                        new Type.JavaInstance(IntRange.class),
-                        new Type.JavaInstance(LongRange.class),
-                        new Type.JavaInstance(CharRange.class),
-                        new Type.JavaInstance(DoubleRange.class),
-                        new Type.JavaInstance(Range.class, List.of(Type.STRING)),
-                        new Type.JavaInstance(ComparableRange.class, List.of(Type.STRING)),
-                        new Type.Instance(topRec),
+                        new Type.Union(List.of(new InstanceType(topRec), Type.NULL)),
+                        new JavaInstanceType(IntRange.class),
+                        new JavaInstanceType(LongRange.class),
+                        new JavaInstanceType(CharRange.class),
+                        new JavaInstanceType(DoubleRange.class),
+                        new JavaInstanceType(Range.class, List.of(Type.STRING)),
+                        new JavaInstanceType(ComparableRange.class, List.of(Type.STRING)),
+                        new InstanceType(topRec),
                         recSelfInst,
                         genInt)) {
             Assertions.assertTrue(kinds.hasValueIdentity(t), t.toString());
         }
         // Cache hit on second lookup
-        Assertions.assertTrue(kinds.hasValueIdentity(new Type.Instance(topRec)));
-        Assertions.assertFalse(kinds.hasValueIdentity(new Type.Instance(localRec)));
+        Assertions.assertTrue(kinds.hasValueIdentity(new InstanceType(topRec)));
+        Assertions.assertFalse(kinds.hasValueIdentity(new InstanceType(localRec)));
 
         // Negative cases: null/ERROR/NOTHING, TypeVar, frozen mutable ref, Optional, raw Range,
         // Range of mutable, local/capturing/error records, class, object, generic with frozen/open.
@@ -219,13 +231,13 @@ public class ModalKindsAndPurityTestCase {
                         Type.NOTHING,
                         tv,
                         new Type.Union(List.of(Type.INT, sb)),
-                        new Type.JavaInstance(Optional.class, List.of(Type.INT)),
-                        new Type.JavaInstance(Range.class),
-                        new Type.JavaInstance(ComparableRange.class, List.of(sb)),
-                        new Type.Instance(localRec),
-                        new Type.Instance(capRec),
-                        new Type.Instance(mutCls),
-                        new Type.Instance(errRec),
+                        new JavaInstanceType(Optional.class, List.of(Type.INT)),
+                        new JavaInstanceType(Range.class),
+                        new JavaInstanceType(ComparableRange.class, List.of(sb)),
+                        new InstanceType(localRec),
+                        new InstanceType(capRec),
+                        new InstanceType(mutCls),
+                        new InstanceType(errRec),
                         genSb,
                         genOpen)) {
             Assertions.assertFalse(kinds.hasValueIdentity(t), t.toString());
@@ -238,15 +250,17 @@ public class ModalKindsAndPurityTestCase {
     @Test
     public void testShallowModalityKeepsTheShellFreshAndFlattensOnEscape() {
         AliasHeap h = AliasHeap.EMPTY.seedParam(1, false).seedParam(2, false);
-        AliasHeap.AllocResult alloc = h.allocate(1, false, AliasHeap.Ownership.UNIQUE, null);
+        AliasHeapModel.AllocResult alloc =
+                h.allocate(1, false, AliasHeapModel.Ownership.UNIQUE, null);
         h = alloc.heap();
-        AliasHeap.ValueRef fresh = AliasHeap.ValueRef.of(alloc.allocatedNode());
+        AliasHeapModel.ValueRef fresh = AliasHeapModel.ValueRef.of(alloc.allocatedNode());
         Assertions.assertTrue(h.isDeeplyUnique(fresh, Set.of()));
         Assertions.assertTrue(h.isOwnedShell(fresh));
 
         // Storing a parameter's value into the fresh container: the shell stays LOCAL_FRESH,
         // the element reaches param 1.
-        AliasHeap.ValueRef param1 = AliasHeap.ValueRef.of(new AliasHeap.NodeId.Param(1));
+        AliasHeapModel.ValueRef param1 =
+                AliasHeapModel.ValueRef.of(new AliasHeapModel.NodeId.Param(1));
         h = h.writeElement(fresh, null, param1, false, Set.of());
         Assertions.assertFalse(h.isDeeplyUnique(fresh, Set.of()));
         Assertions.assertTrue(h.isLocalFreshShell(fresh));
@@ -258,20 +272,21 @@ public class ModalKindsAndPurityTestCase {
 
         // Deep reachability / escaping exposes the stored parameter.
         Assertions.assertTrue(h.owners(fresh.nodes(), false).params().get(1));
-        AliasHeap.ValueRef joined = AliasHeap.ValueRef.join(fresh, param1);
+        AliasHeapModel.ValueRef joined = AliasHeapModel.ValueRef.join(fresh, param1);
         Assertions.assertFalse(h.isOwnedShell(joined));
         Assertions.assertTrue(h.owners(joined.nodes(), true).params().get(1));
 
         // Two fresh shells joined over the heap reach both parameters via elements.
         AliasHeap h2 = AliasHeap.EMPTY.seedParam(1, false).seedParam(2, false);
-        AliasHeap.AllocResult alloc2 = h2.allocate(1, false, AliasHeap.Ownership.UNIQUE, null);
+        AliasHeapModel.AllocResult alloc2 =
+                h2.allocate(1, false, AliasHeapModel.Ownership.UNIQUE, null);
         h2 = alloc2.heap();
-        AliasHeap.ValueRef fresh2 = AliasHeap.ValueRef.of(alloc2.allocatedNode());
+        AliasHeapModel.ValueRef fresh2 = AliasHeapModel.ValueRef.of(alloc2.allocatedNode());
         h2 =
                 h2.writeElement(
                         fresh2,
                         null,
-                        AliasHeap.ValueRef.of(new AliasHeap.NodeId.Param(2)),
+                        AliasHeapModel.ValueRef.of(new AliasHeapModel.NodeId.Param(2)),
                         false,
                         Set.of());
         AliasHeap both = AliasHeap.join(h, h2);
@@ -336,13 +351,13 @@ public class ModalKindsAndPurityTestCase {
     public void testHostRegistrationsLowerIntoAnAxiomTable() throws Exception {
         HostEffects.Registry registry = new HostEffects.Registry();
         Assertions.assertSame(
-                HostEffects.DEFAULT, registry.toHostEffects(true, true, BuiltinAxioms.standard()));
+                HostEffects.DEFAULT, registry.toHostEffects(true, true, AxiomRegistry.standard()));
 
         registry.assumeMethod(Host.class, "calc", Effect.PURE, Effect.NOTHROW);
         registry.assumeConstructor(Host.class, Effect.PURE);
         registry.markIO(Host.class);
         AxiomData.AxiomTable table =
-                registry.toHostEffects(true, true, BuiltinAxioms.standard()).hostAxioms();
+                registry.toHostEffects(true, true, AxiomRegistry.standard()).hostAxioms();
         List<AxiomData.MemberAxiom> members = table.directMembers(Host.class);
         Assertions.assertEquals(4, members.size(), members.toString());
 
@@ -379,7 +394,7 @@ public class ModalKindsAndPurityTestCase {
         // A later registration about the same target replaces the earlier one.
         registry.assumeMethod(Host.class, "calc", Effect.VOLATILE);
         AxiomData.AxiomTable replaced =
-                registry.toHostEffects(true, true, BuiltinAxioms.standard()).hostAxioms();
+                registry.toHostEffects(true, true, AxiomRegistry.standard()).hostAxioms();
         AxiomData.MemberAxiom volatileCalc =
                 AxiomData.lookupMethod(
                         Host.class,

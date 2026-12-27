@@ -9,6 +9,7 @@ import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedParam;
@@ -59,7 +60,7 @@ final class TensorHirBuilder {
                 plan, left, List.of(), List.of(right), false, b.metaOf(bin));
     }
 
-    static HirExpr lowerDimParamRead(HirBuilder b, TypedExpr.VarRef vr, Type.TypeVar dimVar) {
+    static HirExpr lowerDimParamRead(HirBuilder b, TypedExpr.VarRef vr, TypeVar dimVar) {
         HirExpr derived = deriveDimFromCallableParams(b, dimVar, vr.span());
         if (derived != null) {
             return derived;
@@ -117,7 +118,7 @@ final class TensorHirBuilder {
      * callable's tensor parameter (e.g., {@code x.dim(axis)}) when parameter-derivable ({@code
      * BIP033} §9.3).
      */
-    static HirExpr deriveDimFromCallableParams(HirBuilder b, Type.TypeVar dimVar, SourceSpan span) {
+    static HirExpr deriveDimFromCallableParams(HirBuilder b, TypeVar dimVar, SourceSpan span) {
         return deriveDimByName(b, dimVar.name(), span, 0);
     }
 

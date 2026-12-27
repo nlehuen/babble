@@ -5,7 +5,11 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.IntersectionType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
@@ -116,7 +120,7 @@ final class ExceptionTyper {
                         }
                     }
                     for (Type m : members) {
-                        if (m instanceof Type.JavaInstance ji && ji.type() == Throwable.class) {
+                        if (m instanceof JavaInstanceType ji && ji.type() == Throwable.class) {
                             caughtAllThrowable = true;
                             caughtAllThrowableDisplay = m.toString();
                         }
@@ -197,7 +201,7 @@ final class ExceptionTyper {
                     if (!used) {
                         return Type.NULL;
                     }
-                    if (!TypeChecker.isUnresolved(joined) && !TypeChecker.isUnresolved(bt)) {
+                    if (!Type.isUnresolved(joined) && !Type.isUnresolved(bt)) {
                         checker.warn(
                                 "Type error: the branches of try have different types: "
                                         + joined
@@ -240,13 +244,13 @@ final class ExceptionTyper {
         if (type == null || type == Type.ERROR || type == Type.NOTHING) {
             return false;
         }
-        if (type instanceof Type.TypeVar tv) {
+        if (type instanceof TypeVar tv) {
             return tv.bound() != null && isThrowableType(tv.bound());
         }
-        if (type instanceof Type.JavaInstance ji) {
+        if (type instanceof JavaInstanceType ji) {
             return Throwable.class.isAssignableFrom(ji.type());
         }
-        if (type instanceof Type.Instance) {
+        if (type instanceof InstanceType) {
             return true;
         }
         if (type instanceof Type.Union u) {
@@ -260,7 +264,7 @@ final class ExceptionTyper {
             }
             return true;
         }
-        if (type instanceof Type.Intersection inter) {
+        if (type instanceof IntersectionType inter) {
             boolean hasThrowableOrNominal = false;
             for (Type m : inter.members()) {
                 if (m == Type.NULL) {
@@ -303,14 +307,14 @@ final class ExceptionTyper {
         }
         List<Type> members = flattenCatchUnion(target);
         for (Type m : members) {
-            if (m instanceof Type.JavaInstance ji) {
+            if (m instanceof JavaInstanceType ji) {
                 if (!Throwable.class.isAssignableFrom(ji.type())) {
                     checker.warn("Type error: " + m + " is not a Throwable", clause.type());
                     return Type.ERROR;
                 }
-            } else if (m instanceof Type.Instance) {
+            } else if (m instanceof InstanceType) {
                 // Valid Babble nominal exception (class/record/object/interface).
-            } else if (m instanceof Type.Intersection inter) {
+            } else if (m instanceof IntersectionType inter) {
                 if (!isValidCatchIntersection(inter)) {
                     checker.warn("Cannot catch non-exception type: " + m, clause.type());
                     return Type.ERROR;
@@ -392,12 +396,12 @@ final class ExceptionTyper {
         };
     }
 
-    private static boolean isValidCatchIntersection(Type.Intersection inter) {
+    private static boolean isValidCatchIntersection(IntersectionType inter) {
         boolean hasNominalOrThrowable = false;
         for (Type m : inter.members()) {
-            if (m instanceof Type.Instance) {
+            if (m instanceof InstanceType) {
                 hasNominalOrThrowable = true;
-            } else if (m instanceof Type.JavaInstance ji) {
+            } else if (m instanceof JavaInstanceType ji) {
                 if (Throwable.class.isAssignableFrom(ji.type())) {
                     hasNominalOrThrowable = true;
                 } else if (!ji.type().isInterface()) {
@@ -411,39 +415,11 @@ final class ExceptionTyper {
     }
 
     static List<Type> flattenCatchUnion(Type target) {
-        if (target instanceof Type.Union u) {
-            List<Type> out = new ArrayList<>();
-            for (Type m : u.members()) {
-                out.addAll(flattenCatchUnion(m));
-            }
-            return out;
-        }
-        return List.of(target);
+        return org.babblelang.analysis.types.RuntimeTypeOps.flattenCatchUnion(target);
     }
 
     static boolean mayBeJavaError(Type type) {
-        if (type instanceof Type.TypeVar tv) {
-            return mayBeJavaError(tv.effectiveBound());
-        }
-        if (type instanceof Type.JavaInstance ji) {
-            return Error.class.isAssignableFrom(ji.type())
-                    || ji.type().isAssignableFrom(Error.class);
-        }
-        if (type instanceof Type.Union u) {
-            for (Type m : u.members()) {
-                if (mayBeJavaError(m)) {
-                    return true;
-                }
-            }
-        }
-        if (type instanceof Type.Intersection inter) {
-            for (Type m : inter.members()) {
-                if (mayBeJavaError(m)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return org.babblelang.analysis.types.RuntimeTypeOps.mayBeJavaError(type);
     }
 
     boolean isCatchSubtype(Type a, Type b) {
@@ -469,23 +445,23 @@ final class ExceptionTyper {
             }
             return false;
         }
-        if (b instanceof Type.JavaInstance jb) {
+        if (b instanceof JavaInstanceType jb) {
             if (jb.type() == Throwable.class) {
-                return (a instanceof Type.JavaInstance ja
+                return (a instanceof JavaInstanceType ja
                                 && Throwable.class.isAssignableFrom(ja.type()))
-                        || a instanceof Type.Instance
-                        || a instanceof Type.Intersection;
+                        || a instanceof InstanceType
+                        || a instanceof IntersectionType;
             }
-            if (a instanceof Type.JavaInstance ja) {
+            if (a instanceof JavaInstanceType ja) {
                 return jb.type().isAssignableFrom(ja.type());
             }
             return false;
         }
-        if (b instanceof Type.Instance ib) {
-            if (a instanceof Type.Instance ia) {
+        if (b instanceof InstanceType ib) {
+            if (a instanceof InstanceType ia) {
                 return checker.algebra.runtimeSubtype(ia, ib);
             }
-            if (a instanceof Type.Intersection inter) {
+            if (a instanceof IntersectionType inter) {
                 for (Type m : inter.members()) {
                     if (isCatchSubtype(m, ib)) {
                         return true;
@@ -494,7 +470,7 @@ final class ExceptionTyper {
             }
             return false;
         }
-        if (b instanceof Type.Intersection interB) {
+        if (b instanceof IntersectionType interB) {
             for (Type mb : interB.members()) {
                 if (!isCatchSubtype(a, mb)) {
                     return false;

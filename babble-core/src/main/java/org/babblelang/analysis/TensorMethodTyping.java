@@ -8,13 +8,24 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.SymbolId;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
+import org.babblelang.analysis.model.TupleElem;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.ConstraintStore;
+import org.babblelang.analysis.types.DimAlgebra;
+import org.babblelang.analysis.types.TensorTypeAlgebra;
+import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 
@@ -287,7 +298,7 @@ final class TensorMethodTyping {
                 TensorCallTyping.requireArgCount(checker, "toList", args, 0, 0, ctx);
                 checker.walk.tensorPlans.put(
                         ctx, TensorCallPlan.simple(OpKind.OP_TO_LIST, dt, false));
-                yield new Type.JavaInstance(List.class, List.of(t.element()));
+                yield new JavaInstanceType(List.class, List.of(t.element()));
             }
             case "copyTo" -> {
                 if (!TensorCallTyping.requireArgCount(checker, "copyTo", args, 1, 2, ctx)) {
@@ -998,15 +1009,13 @@ final class TensorMethodTyping {
             return Type.ERROR;
         }
         // Replace each `dyn` axis on `t` with a fresh existential dim TypeVar!
-        List<Type.TypeVar> freshDims = new ArrayList<>();
+        List<TypeVar> freshDims = new ArrayList<>();
         List<ShapeItem> freshItems = new ArrayList<>(t.shape().items().size());
-        Type.SymbolId owner = new Type.SymbolId("withDims@" + ctx.line());
+        SymbolId owner = new SymbolId("withDims@" + ctx.line());
         int idx = 0;
         for (ShapeItem item : t.shape().items()) {
             if (item instanceof ShapeItem.Axis ax && ax.dim() instanceof DimExpr.Dyn) {
-                Type.TypeVar fv =
-                        new Type.TypeVar(
-                                owner, "$D" + idx, idx, null, false, Type.TypeVar.Kind.DIM);
+                TypeVar fv = new TypeVar(owner, "$D" + idx, idx, null, false, TypeVar.Kind.DIM);
                 freshDims.add(fv);
                 freshItems.add(new ShapeItem.Axis(ax.label(), new DimExpr.Var(fv)));
                 idx++;
@@ -1016,12 +1025,12 @@ final class TensorMethodTyping {
         }
         Type.Tensor instantiated = new Type.Tensor(t.element(), new TensorShape(freshItems));
         Type expectedFn =
-                new Type.Function(
-                        List.of(new Type.Parameter("x", instantiated, false)),
+                new FunctionType(
+                        List.of(new CallableParam("x", instantiated, false)),
                         expected != null && expected != Type.ERROR ? expected : Type.ANY);
         Type fnType = checker.check(args.getFirst().value(), expectedFn);
         Type rawResult = Type.ERROR;
-        if (fnType instanceof Type.Function fn) {
+        if (fnType instanceof FunctionType fn) {
             if (fn.parameters().size() != 1) {
                 checker.warn(
                         "withDims callback must accept exactly 1 tensor parameter",
@@ -1049,8 +1058,8 @@ final class TensorMethodTyping {
                             args.getFirst());
                     return Type.ERROR;
                 }
-                Map<Type.TypeVar, Type> env = new HashMap<>();
-                for (Type.TypeVar tv : fn.typeParameters()) {
+                Map<TypeVar, Type> env = new HashMap<>();
+                for (TypeVar tv : fn.typeParameters()) {
                     Type sol = store.solution(tv);
                     if (sol != null) {
                         env.put(tv, sol);
@@ -1065,8 +1074,8 @@ final class TensorMethodTyping {
         // Widen any escaping fresh existential dim vars back to `dyn` (BIP033-D4)!
         Type finalRes = rawResult;
         if (!freshDims.isEmpty() && rawResult != Type.ERROR) {
-            Map<Type.TypeVar, Type> widenEnv = new HashMap<>();
-            for (Type.TypeVar fv : freshDims) {
+            Map<TypeVar, Type> widenEnv = new HashMap<>();
+            for (TypeVar fv : freshDims) {
                 widenEnv.put(fv, new Type.DimArg(TensorShape.DYN_DIM));
             }
             finalRes = checker.algebra.substitute(rawResult, widenEnv);
@@ -1240,10 +1249,10 @@ final class TensorMethodTyping {
                         false,
                         false,
                         false));
-        return new Type.Tuple(
+        return new TupleType(
                 List.of(
-                        new Type.TupleElem(new Type.Tensor(t.element(), outShape)),
-                        new Type.TupleElem(new Type.Tensor(Type.INT, outShape))));
+                        new TupleElem(new Type.Tensor(t.element(), outShape)),
+                        new TupleElem(new Type.Tensor(Type.INT, outShape))));
     }
 
     private static Type callGather(

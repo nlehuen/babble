@@ -161,7 +161,7 @@ Because an eager factory executes inside *every* `Target(...)` call—including 
 Adjoint mutability and access are governed strictly by Babble's existing 2×3 reference capability grid (`BIP053`) and `def`/`var` distinction (`BIP034`):
 
 - **`def` vs. `var` adjoints on `ModalKind.ALWAYS` classes:**
-  - Today ([ModalKindTable.java](../../../babble-core/src/main/java/org/babblelang/analysis/ModalKindTable.java)), a `def`-only `class` (no `var` fields, no `mut` fields, no `mut` methods, no mutable captures) is `ModalKind.ALWAYS` (mode-crossing `const shared`, never held as `mut`).
+  - Today ([ModalKindTable.java](../../../babble-core/src/main/java/org/babblelang/analysis/types/ModalKindTable.java)), a `def`-only `class` (no `var` fields, no `mut` fields, no `mut` methods, no mutable captures) is `ModalKind.ALWAYS` (mode-crossing `const shared`, never held as `mut`).
   - **Read-only (`def`) adjoints** (`adjoint for Target (...)`) may attach to **any** eligible `class`, including `ModalKind.ALWAYS` classes.
   - **Writable (`var`) adjoints** (`adjoint var for Target (...)`) may attach **only** to non-`ModalKind.ALWAYS` (mutable) `class`es; attaching `adjoint var` to a deeply immutable `def`-only `class` is a compile-time error (`E0313`).
 - **Viewpoint adaptation (`▷`) on `adj.get(obj)`:**

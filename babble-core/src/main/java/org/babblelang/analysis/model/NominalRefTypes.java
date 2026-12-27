@@ -40,7 +40,7 @@ public final class NominalRefTypes {
         if (base instanceof Type.FlagSet) {
             return "Lorg/babblelang/runtime/jvm/BabbleFlagSet;";
         }
-        if (base instanceof Type.Instance inst) {
+        if (base instanceof InstanceType inst) {
             TypeDescriptor desc = inst.descriptor();
             if (desc != null) {
                 if (desc.isInterface() && desc.isStaticTopLevel()) {
@@ -53,7 +53,7 @@ public final class NominalRefTypes {
             return OBJECT_DESC;
         }
         if (base instanceof Type.Array arr) {
-            if (unwrapAliasesAndNull(arr.element()) instanceof Type.TypeVar) {
+            if (unwrapAliasesAndNull(arr.element()) instanceof TypeVar) {
                 return OBJECT_DESC;
             }
             String elemDesc = encodeArrayElemDescriptor(arr.element(), depth + 1);
@@ -126,8 +126,7 @@ public final class NominalRefTypes {
             }
             return OBJECT_DESC;
         }
-        if (Type.containsNull(unwrapped)
-                || unwrapAliasesAndNull(unwrapped) instanceof Type.TypeVar) {
+        if (Type.containsNull(unwrapped) || unwrapAliasesAndNull(unwrapped) instanceof TypeVar) {
             return OBJECT_DESC;
         }
         return encodeRefDescriptor(unwrapped);

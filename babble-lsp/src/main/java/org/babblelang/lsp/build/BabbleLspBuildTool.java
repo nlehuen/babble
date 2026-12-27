@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 import javax.script.SimpleScriptContext;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.backend.jvm.JvmAotCompiler;
 import org.babblelang.backend.wasm.WasmAotCompiler;
 import org.babblelang.compiler.AotRequest;

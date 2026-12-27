@@ -1,21 +1,213 @@
 package org.babblelang.analysis.model;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 
 /**
- * Structural catamorphisms ({@link #anyMatch} and {@link #mapTypes}) over {@link Type}, including
- * {@link Type.Tensor} shapes and algebraic dimension expressions ({@code BIP033}).
+ * Structural catamorphisms ({@link #anyMatch} and {@link #mapTypes}), union/capability
+ * normalization, and type formatting over {@link Type}, including {@link Type.Tensor} shapes and
+ * algebraic dimension expressions ({@code BIP033}, {@code BIP098-D2}).
  */
 final class TypeWalk {
     private TypeWalk() {}
+
+    static boolean containsParallelMarker(Type type) {
+        if (type == null) {
+            return false;
+        }
+        if (Type.isParallelMarker(type)) {
+            return true;
+        }
+        if (type instanceof Type.Union u) {
+            for (Type m : u.members()) {
+                if (containsParallelMarker(m)) {
+                    return true;
+                }
+            }
+        }
+        if (type instanceof IntersectionType i) {
+            for (Type m : i.members()) {
+                if (containsParallelMarker(m)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static List<Capability> normalizeCaps(List<Type> args, List<Capability> caps) {
+        int n = args.size();
+        if (n == 0) {
+            return List.of();
+        }
+        if (caps == null || caps.isEmpty()) {
+            return Collections.nCopies(n, Capability.CONST_SHARED);
+        }
+        if (caps.size() == n) {
+            return List.copyOf(caps);
+        }
+        List<Capability> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            out.add(i < caps.size() && caps.get(i) != null ? caps.get(i) : Capability.CONST_SHARED);
+        }
+        return List.copyOf(out);
+    }
+
+    static String formatUnion(List<Type> members) {
+        if (members.size() == 2 && members.get(1) == Type.NULL) {
+            Type base = members.get(0);
+            return (base instanceof FunctionType
+                                    || base instanceof IntersectionType
+                                    || base instanceof Type.Array
+                            ? "(" + base + ")"
+                            : base.toString())
+                    + "?";
+        }
+        return members.stream()
+                .map(m -> m instanceof FunctionType ? "(" + m + ")" : m.toString())
+                .collect(Collectors.joining(" | "));
+    }
+
+    static String formatOverloaded(List<FunctionType> alternatives) {
+        return "overload ("
+                + alternatives.stream()
+                        .map(alt -> alt.typeParameters().isEmpty() ? "fn " + alt : alt.toString())
+                        .collect(Collectors.joining(", "))
+                + ")";
+    }
+
+    static String formatArrayElement(Type t) {
+        return isSimpleArrayElement(t) ? t.toString() : "(" + t + ")";
+    }
+
+    private static boolean isSimpleArrayElement(Type t) {
+        return switch (t) {
+            case Type.Simple ignored -> true;
+            case BoundedScalarType ignored -> true;
+            case TypeVar ignored -> true;
+            case InstanceType i -> i.typeArguments().isEmpty();
+            case JavaInstanceType j -> j.typeArguments().isEmpty();
+            case Type.CoreCollection c -> c.typeArguments().isEmpty();
+            case Type.Union u ->
+                    u.members().size() == 2
+                            && u.members().get(1) == Type.NULL
+                            && isSimpleArrayElement(u.members().get(0));
+            default -> false;
+        };
+    }
+
+    static Type union(Collection<? extends Type> types) {
+        Set<Type> nonNull = new LinkedHashSet<>();
+        boolean hasNull = false;
+        boolean hasAny = false;
+        for (Type t : types) {
+            if (t == Type.ERROR) {
+                return Type.ERROR;
+            }
+            if (t instanceof Type.Union u) {
+                for (Type member : u.members()) {
+                    if (member == Type.ERROR) {
+                        return Type.ERROR;
+                    }
+                    if (member == Type.NULL) {
+                        hasNull = true;
+                    } else if (member == Type.ANY) {
+                        hasAny = true;
+                    } else if (member != Type.NOTHING) {
+                        nonNull.add(member);
+                    }
+                }
+            } else if (t == Type.NULL) {
+                hasNull = true;
+            } else if (t == Type.ANY) {
+                hasAny = true;
+            } else if (t != Type.NOTHING) {
+                nonNull.add(t);
+            }
+        }
+        if (hasAny) {
+            return hasNull || nonNull.stream().anyMatch(Type::admitsNull)
+                    ? Type.NULLABLE_ANY
+                    : Type.ANY;
+        }
+        if (nonNull.isEmpty()) {
+            return hasNull ? Type.NULL : Type.NOTHING;
+        }
+        if (nonNull.size() > 1) {
+            nonNull = mergeSameShapeCapabilities(nonNull);
+        }
+        if (!hasNull && nonNull.size() == 1) {
+            return nonNull.iterator().next();
+        }
+        List<Type> members = new ArrayList<>(nonNull.size() + (hasNull ? 1 : 0));
+        members.addAll(nonNull);
+        if (hasNull) {
+            members.add(Type.NULL);
+        }
+        return new Type.Union(List.copyOf(members));
+    }
+
+    static Type withoutNull(Type type) {
+        if (type == Type.NULL) {
+            return Type.NOTHING;
+        }
+        if (type instanceof Type.Union union) {
+            List<Type> filtered = new ArrayList<>(union.members().size());
+            for (Type member : union.members()) {
+                if (member != Type.NULL) {
+                    filtered.add(member);
+                }
+            }
+            return union(filtered);
+        }
+        return type;
+    }
+
+    static String formatClassValue(
+            TypeDescriptor descriptor, List<Type> args, List<Capability> caps) {
+        String base = (descriptor.isInterface() ? "interface " : "class ") + descriptor.name;
+        return args.isEmpty() ? base : base + formatTypeArgs(args, caps);
+    }
+
+    static String formatCoreCollection(String kind, List<Type> args, List<Capability> caps) {
+        return args.isEmpty() ? kind : kind + formatTypeArgs(args, caps);
+    }
+
+    static String formatJavaClassValue(Class<?> type, List<Type> args, List<Capability> caps) {
+        String base = "class " + type.getName();
+        return args.isEmpty() ? base : base + formatTypeArgs(args, caps);
+    }
+
+    static String formatTypeArgs(List<Type> args, List<Capability> caps) {
+        StringBuilder sb = new StringBuilder("(");
+        for (int i = 0; i < args.size(); i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            Capability cap = i < caps.size() ? caps.get(i) : Capability.CONST_SHARED;
+            sb.append(formatTypeArg(args.get(i), cap));
+        }
+        sb.append(")");
+        return sb.toString();
+    }
+
+    private static String formatTypeArg(Type t, Capability cap) {
+        String prefix =
+                cap == null || cap == Capability.CONST_SHARED ? "" : cap.surfacePrefixStored();
+        return prefix + t;
+    }
 
     static boolean anyMatch(Type type, Predicate<Type> predicate) {
         if (predicate.test(type)) {
@@ -23,7 +215,7 @@ final class TypeWalk {
         }
         return switch (type) {
             case Type.Union u -> anyMatchList(u.members(), predicate);
-            case Type.Intersection i -> anyMatchList(i.members(), predicate);
+            case IntersectionType i -> anyMatchList(i.members(), predicate);
             case Type.Array a -> anyMatch(a.element(), predicate);
             case Type.Slice s -> anyMatch(s.element(), predicate);
             case Type.FlagSet fs -> anyMatch(fs.enumType(), predicate);
@@ -42,16 +234,16 @@ final class TypeWalk {
                                     && anyMatchShape(tm.explicitShape(), predicate));
             case Type.DimArg da -> anyMatchDim(da.dim(), predicate);
             case Type.ShapeArg sa -> anyMatchShape(sa.shape(), predicate);
-            case Type.Tuple tup -> {
-                for (Type.TupleElem e : tup.elements()) {
+            case TupleType tup -> {
+                for (TupleElem e : tup.elements()) {
                     if (anyMatch(e.type(), predicate)) {
                         yield true;
                     }
                 }
                 yield false;
             }
-            case Type.Function fn -> {
-                for (Type.Parameter p : fn.parameters()) {
+            case FunctionType fn -> {
+                for (CallableParam p : fn.parameters()) {
                     if (anyMatch(p.type(), predicate)) {
                         yield true;
                     }
@@ -67,7 +259,7 @@ final class TypeWalk {
                 yield false;
             }
             case Type.Overloaded ov -> anyMatchList(ov.alternatives(), predicate);
-            case Type.Instance inst -> {
+            case InstanceType inst -> {
                 if (anyMatchList(inst.typeArguments(), predicate)) {
                     yield true;
                 }
@@ -78,14 +270,14 @@ final class TypeWalk {
                 }
                 yield false;
             }
-            case Type.JavaInstance ji -> anyMatchList(ji.typeArguments(), predicate);
+            case JavaInstanceType ji -> anyMatchList(ji.typeArguments(), predicate);
             case Type.CoreCollection cc -> anyMatchList(cc.typeArguments(), predicate);
-            case Type.JavaMethod jm -> anyMatchList(jm.typeArguments(), predicate);
+            case JavaMethodType jm -> anyMatchList(jm.typeArguments(), predicate);
             case Type.ArrayOfFactory af ->
                     af.element() != null && anyMatch(af.element(), predicate);
             case Type.Simple ignored -> false;
-            case Type.BoundedScalar ignored -> false;
-            case Type.TypeVar ignored -> false;
+            case BoundedScalarType ignored -> false;
+            case TypeVar ignored -> false;
             case Type.ClassValue ignored -> false;
             case Type.TypeAlias ignored -> false;
             case Type.Module ignored -> false;
@@ -98,9 +290,9 @@ final class TypeWalk {
         if (shape == null) {
             return false;
         }
-        Set<Type.TypeVar> vars = new LinkedHashSet<>();
+        Set<TypeVar> vars = new LinkedHashSet<>();
         shape.collectVars(vars);
-        for (Type.TypeVar v : vars) {
+        for (TypeVar v : vars) {
             if (predicate.test(v)) {
                 return true;
             }
@@ -112,9 +304,9 @@ final class TypeWalk {
         if (dim == null) {
             return false;
         }
-        Set<Type.TypeVar> vars = new LinkedHashSet<>();
+        Set<TypeVar> vars = new LinkedHashSet<>();
         dim.collectVars(vars);
-        for (Type.TypeVar v : vars) {
+        for (TypeVar v : vars) {
             if (predicate.test(v)) {
                 return true;
             }
@@ -141,7 +333,7 @@ final class TypeWalk {
                 List<Type> mapped = mapList(u.members(), mapper);
                 yield mapped != u.members() ? Type.union(mapped) : u;
             }
-            case Type.Intersection i -> {
+            case IntersectionType i -> {
                 List<Type> mapped = mapList(i.members(), mapper);
                 yield mapped != i.members() ? Type.intersection(mapped) : i;
             }
@@ -155,7 +347,7 @@ final class TypeWalk {
             }
             case Type.FlagSet fs -> {
                 Type mapped = mapTypes(fs.enumType(), mapper);
-                yield mapped != fs.enumType() && mapped instanceof Type.Instance inst
+                yield mapped != fs.enumType() && mapped instanceof InstanceType inst
                         ? new Type.FlagSet(inst)
                         : fs;
             }
@@ -164,7 +356,7 @@ final class TypeWalk {
                     yield cf;
                 }
                 Type mapped = mapTypes(cf.enumType(), mapper);
-                yield mapped != cf.enumType() && mapped instanceof Type.Instance inst
+                yield mapped != cf.enumType() && mapped instanceof InstanceType inst
                         ? new Type.CoreFlagSet(inst)
                         : cf;
             }
@@ -208,18 +400,18 @@ final class TypeWalk {
                 TensorShape ns = mapShape(sa.shape(), mapper);
                 yield ns != sa.shape() ? new Type.ShapeArg(ns) : sa;
             }
-            case Type.Tuple tup -> {
-                List<Type.TupleElem> mapped =
+            case TupleType tup -> {
+                List<TupleElem> mapped =
                         mapElements(
                                 tup.elements(),
                                 orig -> {
                                     Type mt = mapTypes(orig.type(), mapper);
                                     return mt != orig.type() ? orig.withType(mt) : orig;
                                 });
-                yield mapped != tup.elements() ? new Type.Tuple(mapped) : tup;
+                yield mapped != tup.elements() ? new TupleType(mapped) : tup;
             }
-            case Type.Function fn -> {
-                List<Type.Parameter> mappedParams =
+            case FunctionType fn -> {
+                List<CallableParam> mappedParams =
                         mapElements(
                                 fn.parameters(),
                                 orig -> {
@@ -233,7 +425,7 @@ final class TypeWalk {
                 yield (mappedParams != fn.parameters()
                                 || res != fn.result()
                                 || mappedCons != fn.dimConstraints())
-                        ? new Type.Function(
+                        ? new FunctionType(
                                 fn.typeParameters(),
                                 mappedParams,
                                 res,
@@ -245,34 +437,33 @@ final class TypeWalk {
                         : fn;
             }
             case Type.Overloaded ov -> {
-                List<Type.Function> mapped =
+                List<FunctionType> mapped =
                         mapElements(
                                 ov.alternatives(),
                                 orig -> {
                                     Type m = mapTypes(orig, mapper);
-                                    return m instanceof Type.Function mf ? mf : orig;
+                                    return m instanceof FunctionType mf ? mf : orig;
                                 });
                 yield mapped != ov.alternatives() ? new Type.Overloaded(mapped) : ov;
             }
-            case Type.Instance inst -> {
+            case InstanceType inst -> {
                 List<Type> mapped = mapList(inst.typeArguments(), mapper);
-                java.util.Map<String, DimExpr> mappedRefs =
-                        mapDimRefinements(inst.dimRefinements(), mapper);
+                Map<String, DimExpr> mappedRefs = mapDimRefinements(inst.dimRefinements(), mapper);
                 yield (mapped != inst.typeArguments() || mappedRefs != inst.dimRefinements())
-                        ? new Type.Instance(
+                        ? new InstanceType(
                                 inst.descriptor(), mapped, inst.typeArgCapabilities(), mappedRefs)
                         : inst;
             }
-            case Type.JavaInstance ji -> {
+            case JavaInstanceType ji -> {
                 List<Type> mapped = mapList(ji.typeArguments(), mapper);
                 yield mapped != ji.typeArguments()
-                        ? new Type.JavaInstance(ji.type(), mapped, ji.typeArgCapabilities())
+                        ? new JavaInstanceType(ji.type(), mapped, ji.typeArgCapabilities())
                         : ji;
             }
-            case Type.JavaMethod jm -> {
+            case JavaMethodType jm -> {
                 List<Type> mapped = mapList(jm.typeArguments(), mapper);
                 yield mapped != jm.typeArguments()
-                        ? new Type.JavaMethod(
+                        ? new JavaMethodType(
                                 jm.owner(),
                                 mapped,
                                 jm.typeArgCapabilities(),
@@ -305,7 +496,7 @@ final class TypeWalk {
                 if (mapped instanceof Type.ShapeArg sa) {
                     out.addAll(sa.shape().items());
                     changed = true;
-                } else if (mapped instanceof Type.TypeVar tv && tv != s.var()) {
+                } else if (mapped instanceof TypeVar tv && tv != s.var()) {
                     out.add(new ShapeItem.Spread(tv));
                     changed = true;
                 } else {
@@ -319,7 +510,7 @@ final class TypeWalk {
                         changed = true;
                         continue;
                     }
-                    if (mapped instanceof Type.TypeVar tv && tv != v.var()) {
+                    if (mapped instanceof TypeVar tv && tv != v.var()) {
                         out.add(new ShapeItem.Axis(null, new DimExpr.Var(tv)));
                         changed = true;
                         continue;
@@ -352,7 +543,7 @@ final class TypeWalk {
                 if (mapped instanceof Type.DimArg da) {
                     yield da.dim();
                 }
-                if (mapped instanceof Type.TypeVar tv && tv != v.var()) {
+                if (mapped instanceof TypeVar tv && tv != v.var()) {
                     yield new DimExpr.Var(tv);
                 }
                 yield v;
@@ -394,19 +585,19 @@ final class TypeWalk {
                 });
     }
 
-    private static java.util.Map<String, DimExpr> mapDimRefinements(
-            java.util.Map<String, DimExpr> refs, UnaryOperator<Type> mapper) {
+    private static Map<String, DimExpr> mapDimRefinements(
+            Map<String, DimExpr> refs, UnaryOperator<Type> mapper) {
         if (refs == null || refs.isEmpty()) {
             return refs;
         }
-        java.util.Map<String, DimExpr> out = null;
-        for (java.util.Map.Entry<String, DimExpr> e : refs.entrySet()) {
+        Map<String, DimExpr> out = null;
+        for (Map.Entry<String, DimExpr> e : refs.entrySet()) {
             DimExpr nd = mapDim(e.getValue(), mapper);
             if (out != null) {
                 out.put(e.getKey(), nd);
             } else if (nd != e.getValue()) {
-                out = new java.util.LinkedHashMap<>();
-                for (java.util.Map.Entry<String, DimExpr> prev : refs.entrySet()) {
+                out = new LinkedHashMap<>();
+                for (Map.Entry<String, DimExpr> prev : refs.entrySet()) {
                     if (prev.getKey().equals(e.getKey())) {
                         break;
                     }
@@ -418,7 +609,7 @@ final class TypeWalk {
         return out != null ? out : refs;
     }
 
-    static String formatInstance(Type.Instance inst) {
+    static String formatInstance(InstanceType inst) {
         StringBuilder sb = new StringBuilder(inst.descriptor().name).append(" of (");
         boolean first = true;
         for (int i = 0; i < inst.typeArguments().size(); i++) {
@@ -432,7 +623,7 @@ final class TypeWalk {
             }
             sb.append(inst.typeArguments().get(i));
         }
-        for (java.util.Map.Entry<String, DimExpr> e : inst.dimRefinements().entrySet()) {
+        for (Map.Entry<String, DimExpr> e : inst.dimRefinements().entrySet()) {
             if (!first) {
                 sb.append(", ");
             }
@@ -492,14 +683,14 @@ final class TypeWalk {
     }
 
     private static Type tryMergeSameShapeCap(Type a, Type b) {
-        if (a instanceof Type.BoundedScalar bsa && b == bsa.base()) {
+        if (a instanceof BoundedScalarType bsa && b == bsa.base()) {
             return b;
         }
-        if (b instanceof Type.BoundedScalar bsb && a == bsb.base()) {
+        if (b instanceof BoundedScalarType bsb && a == bsb.base()) {
             return a;
         }
-        if (a instanceof Type.BoundedScalar bsa
-                && b instanceof Type.BoundedScalar bsb
+        if (a instanceof BoundedScalarType bsa
+                && b instanceof BoundedScalarType bsb
                 && bsa.base() == bsb.base()) {
             IntBounds joined = IntBounds.join(bsa.bounds(), bsb.bounds());
             if (joined.intervalCount()
@@ -508,11 +699,11 @@ final class TypeWalk {
             }
             return null;
         }
-        if (a instanceof Type.JavaInstance ja
-                && b instanceof Type.JavaInstance jb
+        if (a instanceof JavaInstanceType ja
+                && b instanceof JavaInstanceType jb
                 && ja.type() == jb.type()
                 && ja.typeArguments().equals(jb.typeArguments())) {
-            return new Type.JavaInstance(
+            return new JavaInstanceType(
                     ja.type(),
                     ja.typeArguments(),
                     joinCapLists(ja.typeArgCapabilities(), jb.typeArgCapabilities()));
@@ -523,11 +714,11 @@ final class TypeWalk {
             return new Type.Array(
                     aa.element(), Capability.join(aa.elementCapability(), ab.elementCapability()));
         }
-        if (a instanceof Type.Instance ia
-                && b instanceof Type.Instance ib
+        if (a instanceof InstanceType ia
+                && b instanceof InstanceType ib
                 && ia.descriptor().equals(ib.descriptor())
                 && ia.typeArguments().equals(ib.typeArguments())) {
-            return new Type.Instance(
+            return new InstanceType(
                     ia.descriptor(),
                     ia.typeArguments(),
                     joinCapLists(ia.typeArgCapabilities(), ib.typeArgCapabilities()));
@@ -541,23 +732,23 @@ final class TypeWalk {
                     ca.typeArguments(),
                     joinCapLists(ca.typeArgCapabilities(), cb.typeArgCapabilities()));
         }
-        if (a instanceof Type.Tuple ta
-                && b instanceof Type.Tuple tb
+        if (a instanceof TupleType ta
+                && b instanceof TupleType tb
                 && ta.elements().size() == tb.elements().size()) {
-            List<Type.TupleElem> merged = new ArrayList<>(ta.elements().size());
+            List<TupleElem> merged = new ArrayList<>(ta.elements().size());
             for (int i = 0; i < ta.elements().size(); i++) {
-                Type.TupleElem ea = ta.elements().get(i);
-                Type.TupleElem eb = tb.elements().get(i);
+                TupleElem ea = ta.elements().get(i);
+                TupleElem eb = tb.elements().get(i);
                 if (ea.spread() != eb.spread() || !ea.type().equals(eb.type())) {
                     return null;
                 }
                 merged.add(
-                        new Type.TupleElem(
+                        new TupleElem(
                                 ea.type(),
                                 Capability.join(ea.capability(), eb.capability()),
                                 ea.spread()));
             }
-            return new Type.Tuple(merged);
+            return new TupleType(merged);
         }
         return null;
     }

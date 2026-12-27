@@ -1,7 +1,7 @@
 package org.babblelang.analysis;
 
-import static org.babblelang.analysis.TypeAlgebra.canBeNull;
-import static org.babblelang.analysis.TypeAlgebra.containsFunction;
+import static org.babblelang.analysis.types.TypeAlgebra.canBeNull;
+import static org.babblelang.analysis.types.TypeAlgebra.containsFunction;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -9,12 +9,19 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.lowering.LoweringAnalyzer;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.JavaMethodType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.QualType;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.Type;
-import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.OverloadSolver;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
@@ -35,22 +42,6 @@ final class ExpressionTyper {
         this.checker = checker;
     }
 
-    private sealed interface LValue {
-        record Local(AstNode declaration, Type declaredType, Type currentType, boolean inferred)
-                implements LValue {}
-
-        record Member(
-                AstExpr.Def declaration, Type declaredType, Type currentType, boolean inferred)
-                implements LValue {}
-
-        record JavaField(JavaTypeBridge.AssignedField field, Type declaredType, Type currentType)
-                implements LValue {}
-
-        record Indexed(Type elemType) implements LValue {}
-
-        record Implicit(Type currentType) implements LValue {}
-    }
-
     Type typeOf(AstExpr expr, Type expected, TypeChecker.Role role, boolean borrowExpected) {
         return switch (expr) {
             case AstExpr.If c -> visitIfExpr(c, expected, role, borrowExpected);
@@ -58,7 +49,8 @@ final class ExpressionTyper {
             case AstExpr.Def c -> visitDefExpression(c);
             case AstExpr.DefDestructure c -> DefDestructureTyper.typeDefDestructure(checker, c);
             case AstExpr.Init c -> visitInitExpression(c);
-            case AstExpr.While c -> visitWhileExpression(c, expected, role, borrowExpected);
+            case AstExpr.While c ->
+                    LoopTyper.visitWhileExpression(checker, c, expected, role, borrowExpected);
             case AstExpr.TypeAlias c -> visitTypeAlias(c);
             case AstExpr.Axiom c -> {
                 if (AxiomParser.isWasmImportAxiom(c)) {
@@ -68,7 +60,8 @@ final class ExpressionTyper {
                 }
                 yield Type.NULL;
             }
-            case AstExpr.For c -> visitForExpression(c, expected, role, borrowExpected);
+            case AstExpr.For c ->
+                    LoopTyper.visitForExpression(checker, c, expected, role, borrowExpected);
             case AstExpr.Try c -> checker.exceptionTyper.typeTry(c, expected, role, borrowExpected);
             case AstExpr.Parallel c -> visitParallelExpression(c, expected, role);
             case AstExpr.ClassDef c -> visitClassExpression(c);
@@ -106,7 +99,7 @@ final class ExpressionTyper {
             case AstExpr.BoolOpExpr c -> visitBooleanOp(c);
             case AstExpr.Fn c -> visitFunctionLiteral(c, expected);
             case AstExpr.Overload c -> visitOverloadExpression(c);
-            case AstExpr.Assign c -> visitAssignExpression(c);
+            case AstExpr.Assign c -> AssignTyper.visitAssignExpression(checker, c);
             case AstExpr.NullLit ignored -> Type.NULL;
             case AstExpr.BoolLit ignored -> Type.BOOL;
             case AstExpr.Recurse c -> visitRecurse(c, expected, role);
@@ -201,7 +194,7 @@ final class ExpressionTyper {
             if (!used) {
                 return Type.NULL;
             }
-            if (!TypeChecker.isUnresolved(thenType) && !TypeChecker.isUnresolved(elseType)) {
+            if (!Type.isUnresolved(thenType) && !Type.isUnresolved(elseType)) {
                 checker.warn(
                         "Type error: the branches of if have different checker.walk.types: "
                                 + thenType
@@ -219,7 +212,7 @@ final class ExpressionTyper {
     private Type visitDefExpression(AstExpr.Def ctx) {
         EnumScopes.EnumConstBinding enumConst = checker.pass.enumConstantDefs.get(ctx);
         if (enumConst != null) {
-            return new Type.Instance(enumConst.owner().descriptor);
+            return new InstanceType(enumConst.owner().descriptor);
         }
         LoweringTargets.DefKind kind = checker.pass.analysis.lowering().defTarget(ctx).kind();
         if (kind == LoweringTargets.DefKind.REQUIRED) {
@@ -282,7 +275,7 @@ final class ExpressionTyper {
             AstExpr val = ctx.value();
             if (kind == LoweringTargets.DefKind.DEFAULT
                     && declared != Type.ERROR
-                    && ((val instanceof AstExpr.Fn && !(declared instanceof Type.Function))
+                    && ((val instanceof AstExpr.Fn && !(declared instanceof FunctionType))
                             || (val instanceof AstExpr.Overload
                                     && !(declared instanceof Type.Overloaded)))) {
                 if (checker.algebra.assignable(value, declared)) {
@@ -341,7 +334,7 @@ final class ExpressionTyper {
                 if (Type.isDimCompatible(effectiveType)) {
                     checker.pathDims.recordLocalDimEquality(
                             ctx, ctx.name(), checker.pathDims.exprToDimExpr(ctx.value()));
-                } else if (effectiveType instanceof Type.Instance inst) {
+                } else if (effectiveType instanceof InstanceType inst) {
                     if (!inst.dimRefinements().isEmpty()
                             || !inst.descriptor().dimConstraints.isEmpty()) {
                         checker.pathDims.registerInstancePathConstraints(
@@ -353,174 +346,6 @@ final class ExpressionTyper {
             }
         }
         return value;
-    }
-
-    private Type visitWhileExpression(
-            AstExpr.While ctx, Type expected, TypeChecker.Role role, boolean borrowExpected) {
-        checker.walk.env = checker.narrowing.evictForLoop(checker.walk.env, ctx);
-        checker.synth(ctx.test());
-        TypeEnv afterTest = checker.walk.env;
-        TypeEnv.Refinement refinement = checker.narrowing.extractRefinement(ctx.test());
-        Type blockExpected =
-                (expected == Type.ANY || expected == Type.NULLABLE_ANY) ? expected : null;
-        checker.walk.env = afterTest.apply(refinement.whenTrue(), refinement.whenTrueDims());
-        TypeChecker.LoopContext loop =
-                new TypeChecker.LoopContext(
-                        expected != null && expected != Type.ERROR && role.isUsed()
-                                ? expected
-                                : null);
-        checker.walk.loopStack.push(loop);
-        Type bodyType;
-        try {
-            bodyType = checker.type(ctx.body(), blockExpected, role, borrowExpected);
-        } finally {
-            checker.walk.loopStack.pop();
-        }
-        checker.walk.env =
-                TypeEnv.joinBranches(afterTest, checker.walk.env, afterTest, checker.algebra);
-        return finishLoop(ctx, ctx.body(), "while", bodyType, loop, expected, role, borrowExpected);
-    }
-
-    private Type visitForExpression(
-            AstExpr.For ctx, Type expected, TypeChecker.Role role, boolean borrowExpected) {
-        Type iterType = checker.synth(ctx.iterable());
-        TypeChecker.ForIterableInfo info = resolveIterableInfo(iterType, ctx);
-        if (info != null) {
-            checker.walk.forInfos.put(ctx, info);
-        }
-        Type elemType = info != null ? info.elemType() : Type.ERROR;
-        Type loopVarType = elemType;
-        if (ctx.varType() != null) {
-            Type declared = checker.annotator.annotation(ctx.varType(), checker.scopeOf(ctx));
-            if (declared != Type.ERROR) {
-                if (elemType != Type.ERROR && !checker.algebra.assignable(elemType, declared)) {
-                    checker.reportTypeMismatch(elemType, declared, ctx.varType());
-                }
-                int targetRank = checker.algebra.wideningRank(elemType, declared);
-                if (targetRank >= 0) {
-                    checker.walk.widened.merge(ctx, targetRank, Math::max);
-                }
-                if (TypeAlgebra.mayContainBabbleCallable(elemType)) {
-                    JavaTypeBridge.JavaSamResolution.Valid valid =
-                            checker.callableTyper.resolveSamTargetForFlow(elemType, declared);
-                    if (valid != null) {
-                        checker.walk.forElemSamTargets.put(ctx, valid.toTarget());
-                    }
-                }
-                loopVarType = declared;
-            } else {
-                loopVarType = Type.ERROR;
-            }
-        }
-        checker.walk.declarationTypes.put(ctx, loopVarType);
-        checker.walk.env = checker.narrowing.evictForLoop(checker.walk.env, ctx);
-        TypeEnv beforeLoop = checker.walk.env;
-        Type blockExpected =
-                (expected == Type.ANY || expected == Type.NULLABLE_ANY) ? expected : null;
-        TypeChecker.LoopContext loop =
-                new TypeChecker.LoopContext(
-                        expected != null && expected != Type.ERROR && role.isUsed()
-                                ? expected
-                                : null);
-        checker.walk.loopStack.push(loop);
-        Type bodyType;
-        try {
-            bodyType = checker.type(ctx.body(), blockExpected, role, borrowExpected);
-        } finally {
-            checker.walk.loopStack.pop();
-        }
-        checker.walk.env =
-                TypeEnv.joinBranches(beforeLoop, checker.walk.env, beforeLoop, checker.algebra);
-        return finishLoop(ctx, ctx.body(), "for", bodyType, loop, expected, role, borrowExpected);
-    }
-
-    private Type finishLoop(
-            AstNode loopCtx,
-            AstExpr.Block loopBlock,
-            String loopName,
-            Type bodyType,
-            TypeChecker.LoopContext loop,
-            Type expected,
-            TypeChecker.Role role,
-            boolean borrowExpected) {
-        boolean used = role.isUsed();
-        if (expected != null && expected != Type.ERROR && used) {
-            if (bodyType != Type.NOTHING) {
-                if (borrowExpected) {
-                    checker.subsumesBorrow(loopBlock, bodyType, expected);
-                } else {
-                    checker.subsumes(loopBlock, bodyType, expected);
-                }
-            }
-            for (int i = 0; i < loop.breaks.size(); i++) {
-                if (borrowExpected) {
-                    checker.subsumesBorrow(
-                            loop.breaks.get(i).value(), loop.breakTypes.get(i), expected);
-                } else {
-                    checker.subsumes(loop.breaks.get(i).value(), loop.breakTypes.get(i), expected);
-                }
-            }
-            if (!checker.algebra.assignable(Type.NULL, expected)) {
-                checker.warn("Type error: expected " + expected + ", got null", loopCtx);
-            }
-            return expected;
-        }
-        Type joined = Type.NULL;
-        if (bodyType != Type.NOTHING) {
-            joined = checker.algebra.join(bodyType, joined);
-        }
-        if (joined != null) {
-            for (Type bt : loop.breakTypes) {
-                joined = checker.algebra.join(bt, joined);
-                if (joined == null) {
-                    break;
-                }
-            }
-        }
-        if (joined == null) {
-            if (!used) {
-                return Type.NULL;
-            }
-            if (!TypeChecker.isUnresolved(bodyType)) {
-                checker.warn(
-                        "Type error: the branches of "
-                                + loopName
-                                + " have different checker.walk.types: "
-                                + bodyType
-                                + " and null",
-                        loopCtx);
-            }
-            return Type.ERROR;
-        }
-        if (bodyType != Type.NOTHING) {
-            checker.coerce(loopBlock, bodyType, joined);
-        }
-        for (int i = 0; i < loop.breaks.size(); i++) {
-            checker.coerce(loop.breaks.get(i).value(), loop.breakTypes.get(i), joined);
-        }
-        return joined;
-    }
-
-    private TypeChecker.ForIterableInfo resolveIterableInfo(Type iterType, AstExpr.For ctx) {
-        if (iterType == null || iterType == Type.ERROR || iterType == Type.NOTHING) {
-            return null;
-        }
-        if (Type.containsNull(iterType)) {
-            checker.warn(
-                    "Type error: cannot iterate over nullable type " + iterType, ctx.iterable());
-            return null;
-        }
-        TypeChecker.ForIterableInfo resolved = checker.members.resolveNonNullIterable(iterType);
-        if (resolved == null) {
-            if (Type.rangeElement(iterType) != null) {
-                checker.warn(
-                        "Not iterable: " + TypeDisplay.display(iterType) + " is not discrete",
-                        ctx.iterable());
-            } else {
-                checker.warn("Not iterable: " + iterType, ctx.iterable());
-            }
-        }
-        return resolved;
     }
 
     private Type visitClassExpression(AstExpr.ClassDef ctx) {
@@ -640,7 +465,7 @@ final class ExpressionTyper {
             return Type.ERROR;
         }
         checker.callableTyper.checkSelectorEscape(ctx, result, role);
-        if (result instanceof Type.Function fn
+        if (result instanceof FunctionType fn
                 && !fn.typeParameters().isEmpty()
                 && !role.isCallee()) {
             result = checker.callSolver.instantiateFunctionValue(fn, ctx, ctx.name(), expected);
@@ -655,12 +480,12 @@ final class ExpressionTyper {
             return Type.ERROR;
         }
         checker.callableTyper.checkSelectorEscape(ctx, result, role);
-        if (result instanceof Type.Function fn
+        if (result instanceof FunctionType fn
                 && !fn.typeParameters().isEmpty()
                 && !role.isCallee()) {
             result = checker.callSolver.instantiateFunctionValue(fn, ctx, ctx.member(), expected);
         }
-        if (ctx.safe() && !TypeChecker.isUnresolved(result)) {
+        if (ctx.safe() && !Type.isUnresolved(result)) {
             return Type.nullable(result);
         }
         return result;
@@ -684,7 +509,7 @@ final class ExpressionTyper {
             if (declaration instanceof AstExpr.Def defCtx) {
                 EnumScopes.EnumConstBinding enumConst = checker.pass.enumConstantDefs.get(defCtx);
                 if (enumConst != null) {
-                    return new Type.Instance(enumConst.owner().descriptor);
+                    return new InstanceType(enumConst.owner().descriptor);
                 }
             }
             Type narrowed = checker.narrowing.narrowedType(declaration);
@@ -718,7 +543,7 @@ final class ExpressionTyper {
         if (checker.isHostBinding(name)) {
             return Type.ANY;
         }
-        Type.TypeVar dimVar = checker.annotator.resolveTypeVar(name, ctx, scope);
+        TypeVar dimVar = checker.annotator.resolveTypeVar(name, ctx, scope);
         if (dimVar != null && dimVar.isDim()) {
             return Type.INT;
         }
@@ -740,10 +565,10 @@ final class ExpressionTyper {
                             defaultMember != null
                                     ? checker.memberType(parentNode, defaultMember)
                                     : Type.ERROR;
-                    if (selfType instanceof Type.Instance selfInst) {
+                    if (selfType instanceof InstanceType selfInst) {
                         Type projected =
                                 checker.algebra.projectToBabble(selfInst, parentNode.descriptor);
-                        if (projected instanceof Type.Instance projInst) {
+                        if (projected instanceof InstanceType projInst) {
                             return checker.algebra.substitute(
                                     fnType, checker.algebra.instanceEnv(projInst));
                         }
@@ -753,17 +578,17 @@ final class ExpressionTyper {
                 if (provider.owner() instanceof Class<?> javaInterface) {
                     Type projected = checker.algebra.projectToJava(selfType, javaInterface);
                     List<Type> typeArgs =
-                            projected instanceof Type.JavaInstance ji
+                            projected instanceof JavaInstanceType ji
                                     ? ji.typeArguments()
                                     : List.of();
-                    return new Type.JavaMethod(javaInterface, typeArgs, provider.name());
+                    return new JavaMethodType(javaInterface, typeArgs, provider.name());
                 }
             }
             return Type.ERROR;
         }
         if (ctx.safe()) {
             Type receiverType = checker.synth(receiver, TypeChecker.Role.SELECTOR_RECEIVER);
-            if (TypeChecker.isUnresolved(receiverType)) {
+            if (Type.isUnresolved(receiverType)) {
                 return receiverType == Type.NOTHING ? Type.NOTHING : Type.ERROR;
             }
             if (!canBeNull(receiverType)) {
@@ -775,7 +600,9 @@ final class ExpressionTyper {
                     target, name, receiver instanceof AstExpr.This, ctx, receiver);
         }
         if (receiver instanceof AstExpr.CoreScalar sr) {
-            Type scalarStatic = ArrayMemberTypes.scalarStaticMember(sr.kind().keyword(), name);
+            Type scalarStatic =
+                    org.babblelang.analysis.model.CoreMemberRegistry.scalarStaticMemberType(
+                            sr.kind().keyword(), name);
             if (scalarStatic != null) {
                 checker.synth(receiver, TypeChecker.Role.SELECTOR_RECEIVER);
                 return scalarStatic;
@@ -788,7 +615,7 @@ final class ExpressionTyper {
                         receiver instanceof AstExpr.This,
                         ctx,
                         receiver);
-        if (memberType != Type.ERROR && !TypeChecker.isUnresolved(memberType)) {
+        if (memberType != Type.ERROR && !Type.isUnresolved(memberType)) {
             Type narrowed = checker.narrowing.narrowedFieldChain(ctx);
             if (narrowed != null) {
                 return narrowed;
@@ -802,15 +629,14 @@ final class ExpressionTyper {
             Type callee = selectMemberUninstantiated(safeSelector);
             // A receiver that never yields a value: nothing, not nothing? (which is null).
             checker.walk.types.put(
-                    safeSelector,
-                    TypeChecker.isUnresolved(callee) ? callee : Type.nullable(callee));
+                    safeSelector, Type.isUnresolved(callee) ? callee : Type.nullable(callee));
             Type result = TupleTypeChecker.tryCheckDirectTupleGet(checker, ctx);
             if (result == null) {
                 result = checker.callSolver.call(callee, ctx, expected, true);
                 for (AstExpr.CallArg argument : ctx.args()) {
                     checker.synth(argument.value());
                 }
-                return TypeChecker.isUnresolved(result) ? result : Type.nullable(result);
+                return Type.isUnresolved(result) ? result : Type.nullable(result);
             }
             return result;
         }
@@ -818,7 +644,7 @@ final class ExpressionTyper {
             ScopeNode initScope = BlockScopes.directInitScope(checker.occurrenceScopeOf(thisExpr));
             if (initScope != null && initScope.kind == ScopeNode.Kind.INIT_BODY) {
                 TypeNode node = initScope.type;
-                List<Type.TypeVar> vars = checker.annotator.typeVarsOf(node);
+                List<TypeVar> vars = checker.annotator.typeVarsOf(node);
                 Type classVal =
                         vars.isEmpty()
                                 ? new Type.ClassValue(node.descriptor)
@@ -973,7 +799,7 @@ final class ExpressionTyper {
         if (operand instanceof Type.Tensor) {
             return TensorCallTyping.unaryOp(checker, ctx, operand);
         }
-        if (operand instanceof Type.Instance) {
+        if (operand instanceof InstanceType) {
             return checker.operators.operatorCall(
                     operand, Operators.NEGATE, null, null, ctx, AstText.compact(opExpr));
         }
@@ -984,15 +810,14 @@ final class ExpressionTyper {
             }
             boolean allNumericOrInstance =
                     union.members().stream()
-                            .allMatch(
-                                    m -> m instanceof Type.Instance || OperatorTypes.isNumeric(m));
+                            .allMatch(m -> m instanceof InstanceType || OperatorTypes.isNumeric(m));
             if (!allNumericOrInstance) {
                 checker.operators.number(operand, opExpr);
                 return Type.ERROR;
             }
             List<Type> results = new ArrayList<>(union.members().size());
             for (Type m : union.members()) {
-                if (m instanceof Type.Instance) {
+                if (m instanceof InstanceType) {
                     Type r =
                             checker.operators.operatorCall(
                                     m, Operators.NEGATE, null, null, ctx, AstText.compact(opExpr));
@@ -1006,7 +831,7 @@ final class ExpressionTyper {
             }
             return Type.union(results);
         }
-        if (!checker.operators.number(operand, opExpr) || TypeChecker.isUnresolved(operand)) {
+        if (!checker.operators.number(operand, opExpr) || Type.isUnresolved(operand)) {
             return Type.ERROR;
         }
         return OperatorTypes.negateResult(operand);
@@ -1022,7 +847,7 @@ final class ExpressionTyper {
         if (operand instanceof Type.FlagSet fs) {
             return fs;
         }
-        if (operand instanceof Type.Instance) {
+        if (operand instanceof InstanceType) {
             return checker.operators.operatorCall(
                     operand, Operators.BIT_NOT, null, null, ctx, AstText.compact(opExpr));
         }
@@ -1034,14 +859,14 @@ final class ExpressionTyper {
             boolean allIntOrInstance =
                     union.members().stream()
                             .allMatch(
-                                    m -> m instanceof Type.Instance || OperatorTypes.isIntegral(m));
+                                    m -> m instanceof InstanceType || OperatorTypes.isIntegral(m));
             if (!allIntOrInstance) {
                 checker.operators.integer(operand, AstText.compact(opExpr), opExpr);
                 return Type.ERROR;
             }
             List<Type> results = new ArrayList<>(union.members().size());
             for (Type m : union.members()) {
-                if (m instanceof Type.Instance) {
+                if (m instanceof InstanceType) {
                     Type r =
                             checker.operators.operatorCall(
                                     m, Operators.BIT_NOT, null, null, ctx, AstText.compact(opExpr));
@@ -1056,7 +881,7 @@ final class ExpressionTyper {
             return Type.union(results);
         }
         if (!checker.operators.integer(operand, AstText.compact(opExpr), opExpr)
-                || TypeChecker.isUnresolved(operand)) {
+                || Type.isUnresolved(operand)) {
             return Type.ERROR;
         }
         return OperatorTypes.integralUnaryResult(operand);
@@ -1172,10 +997,10 @@ final class ExpressionTyper {
         AstExpr.Select unparenSel = findUnparenthesizedRangeSelector(ctx.right());
         if (unparenSel != null) {
             String mName = unparenSel.member();
-            if (MemberTypes.RANGE_MEMBER_NAMES.contains(mName)) {
+            if (org.babblelang.analysis.model.CoreMemberRegistry.isRangeSpecificMember(mName)) {
                 Type recvType = checker.synth(unparenSel.target());
                 if (recvType != Type.ERROR
-                        && !TypeChecker.isUnresolved(recvType)
+                        && !Type.isUnresolved(recvType)
                         && !checker.members.hasMember(recvType, mName)) {
                     String recvText = AstText.compact(unparenSel.target());
                     String rightText = AstText.compact(ctx.right());
@@ -1218,8 +1043,8 @@ final class ExpressionTyper {
                         : checker.synth(ctx.right());
         if (left == Type.ERROR
                 || right == Type.ERROR
-                || TypeChecker.isUnresolved(left)
-                || TypeChecker.isUnresolved(right)) {
+                || Type.isUnresolved(left)
+                || Type.isUnresolved(right)) {
             return Type.ERROR;
         }
         if (Type.containsNull(left)) {
@@ -1239,11 +1064,11 @@ final class ExpressionTyper {
         if (Type.unrefined(left) == Type.CHAR && Type.unrefined(right) == Type.CHAR) {
             return StaticScalarBounds.refineDiscreteRangeType(checker, ctx, Type.CHAR);
         }
-        if (left instanceof Type.Instance li
-                && right instanceof Type.Instance ri
+        if (left instanceof InstanceType li
+                && right instanceof InstanceType ri
                 && li.descriptor().isEnum()
                 && li.descriptor() == ri.descriptor()) {
-            return new Type.JavaInstance(Range.class, List.of(left));
+            return new JavaInstanceType(Range.class, List.of(left));
         }
         if (OperatorTypes.comparable(left, right)) {
             Type elem;
@@ -1257,7 +1082,7 @@ final class ExpressionTyper {
                 elem = checker.algebra.join(left, right);
             }
             if (elem != null && elem != Type.ERROR) {
-                return new Type.JavaInstance(Range.class, List.of(elem));
+                return new JavaInstanceType(Range.class, List.of(elem));
             }
         }
         checker.warn("Not comparable: " + left + " and " + right, ctx);
@@ -1352,8 +1177,7 @@ final class ExpressionTyper {
         }
         if (target != null
                 && Type.anyMatch(
-                        target,
-                        t -> t instanceof Type.TypeVar tv && tv.kind() == Type.TypeVar.Kind.TYPE)) {
+                        target, t -> t instanceof TypeVar tv && tv.kind() == TypeVar.Kind.TYPE)) {
             checker.warn("Cannot cast to type parameter: " + target, ctx.targetType());
             return Type.ERROR;
         }
@@ -1381,7 +1205,7 @@ final class ExpressionTyper {
         }
         checker.pass.analysis.lowering().setCheckedType(ctx, LoweringAnalyzer.descriptor(target));
         Type targetBase = Type.withoutNull(target);
-        if (targetBase instanceof Type.Instance inst && !inst.dimRefinements().isEmpty()) {
+        if (targetBase instanceof InstanceType inst && !inst.dimRefinements().isEmpty()) {
             checker.pass.analysis.lowering().setDimRefinements(ctx, inst.dimRefinements());
         } else if (targetBase instanceof Type.Tensor ten
                 && PathDimTransforms.shapeHasPath(ten.shape())) {
@@ -1420,7 +1244,7 @@ final class ExpressionTyper {
         if (!dimCons.isEmpty()) {
             checker.dimConstraintStack.push(dimCons);
         }
-        Type.Function sig;
+        FunctionType sig;
         try {
             sig = checker.signature(ctx, expected);
             checker.walk.types.put(ctx, sig);
@@ -1446,7 +1270,7 @@ final class ExpressionTyper {
 
     private Type visitOverloadExpression(AstExpr.Overload ctx) {
         String ownerName = overloadExprOwnerName(ctx);
-        List<Type.Function> alts = new ArrayList<>();
+        List<FunctionType> alts = new ArrayList<>();
         List<AstExpr.Fn> flatLiterals = new ArrayList<>();
         List<AstExpr.Fn> pendingBodies = new ArrayList<>();
         boolean failed = false;
@@ -1468,7 +1292,7 @@ final class ExpressionTyper {
                     failed = true;
                     continue;
                 }
-                Type.Function sig = checker.signature(lit, null);
+                FunctionType sig = checker.signature(lit, null);
                 checker.walk.types.put(lit, sig);
                 alts.add(sig);
                 flatLiterals.add(checker.inFile(lit) ? lit : null);
@@ -1477,7 +1301,7 @@ final class ExpressionTyper {
                 Type t = checker.synth(op);
                 if (t == Type.ERROR) {
                     failed = true;
-                } else if (t instanceof Type.Function fn) {
+                } else if (t instanceof FunctionType fn) {
                     alts.add(fn);
                     AstExpr.Fn lit = checker.walk.functionLiterals.get(fn);
                     flatLiterals.add(lit != null && checker.inFile(lit) ? lit : null);
@@ -1552,211 +1376,6 @@ final class ExpressionTyper {
         return "overload";
     }
 
-    private LValue resolveLValue(AstExpr.Assign ctx, boolean readCurrent) {
-        ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(ctx);
-        if (idxTarget != null) {
-            Type receiver = checker.synth(idxTarget.receiver(), TypeChecker.Role.SELECTOR_RECEIVER);
-            Type idxType = checker.check(idxTarget.index(), Type.INT);
-            checker.subsumes(idxTarget.index(), idxType, Type.INT);
-            if (TypeChecker.isUnresolved(receiver)) {
-                return new LValue.Implicit(Type.ERROR);
-            }
-            if (receiver instanceof Type.Array arr) {
-                return new LValue.Indexed(arr.element());
-            }
-            if (receiver instanceof Type.Slice sl) {
-                return new LValue.Indexed(sl.element());
-            }
-            if (receiver instanceof Type.JavaInstance ji
-                    && List.class.isAssignableFrom(ji.type())) {
-                Type elem =
-                        ji.typeArguments().isEmpty()
-                                ? Type.NULLABLE_ANY
-                                : ji.typeArguments().get(0);
-                return new LValue.Indexed(elem);
-            }
-            checker.warn("Cannot assign to .at() on " + receiver, ctx.lhs());
-            return new LValue.Implicit(Type.ERROR);
-        }
-        String name = ScopeAnalysis.assignName(ctx);
-        AstExpr receiverExpr = ScopeAnalysis.assignReceiver(ctx);
-        if (receiverExpr == null) {
-            ScopeNode scope = checker.facts.occurrenceScopes.get(ctx);
-            Object resolved = TypeChecker.resolveName(ctx, name, scope);
-            if (resolved instanceof AstNode declaration) {
-                Type current = Type.ERROR;
-                if (readCurrent) {
-                    Type narrowed = checker.narrowing.narrowedType(declaration);
-                    current = narrowed != null ? narrowed : checker.typeOfDeclaration(declaration);
-                }
-                Type declared =
-                        ScopeAnalysis.isParamDecl(declaration)
-                                ? checker.typeOfDeclaration(declaration)
-                                : checker.annotator.declaredType(declaration);
-                return new LValue.Local(declaration, declared, current, declared == null);
-            }
-            if (checker.resolveBabbleAxiomNode(name, scope) != null) {
-                checker.warn("Cannot assign to axiom: " + name, ctx.lhs());
-                return new LValue.Implicit(Type.ERROR);
-            }
-            if (("wasm".equals(name) && checker.resolveWasmNamespace(scope) != null)
-                    || checker.operators.implicitType(name) != null) {
-                checker.warn("Cannot assign to def: " + name, ctx.lhs());
-                return new LValue.Implicit(Type.ERROR);
-            }
-            if (checker.isHostBinding(name)) {
-                checker.warn("Cannot assign to host binding: " + name, ctx.lhs());
-                return new LValue.Implicit(Type.ERROR);
-            }
-            Type.TypeVar dimVar = checker.annotator.resolveTypeVar(name, ctx.lhs(), scope);
-            if (dimVar != null && dimVar.isDim()) {
-                checker.warn("Cannot reassign dim parameter: " + name, ctx.lhs());
-                return new LValue.Implicit(Type.ERROR);
-            }
-            checker.warn("No such name: " + name, ctx.lhs());
-            return new LValue.Implicit(Type.ERROR);
-        }
-        Type receiver = checker.synth(receiverExpr, TypeChecker.Role.SELECTOR_RECEIVER);
-        Object field = JavaTypeBridge.assignedField(receiver, name);
-        if (field instanceof String error) {
-            checker.warn(error, ctx);
-        } else if (field instanceof JavaTypeBridge.AssignedField assigned) {
-            Type declared = assigned.type(receiver, false, checker.algebra);
-            Type current = readCurrent ? assigned.type(receiver, true, checker.algebra) : declared;
-            return new LValue.JavaField(assigned, declared, current);
-        }
-        boolean own = receiverExpr instanceof AstExpr.This;
-        Type declared = checker.members.assignedMemberType(receiver, name, own, ctx);
-        TypeDescriptor.Member member = MemberTypes.assignedBabbleMember(receiver, name, own);
-        TypeNode.Member astMember = checker.pass.memberNode(member);
-        if (astMember != null && astMember.function != null && checker.inFile(astMember.function)) {
-            checker.walk.nextEscapingTargets.add(astMember.function);
-        }
-        TypeDescriptor ownerDesc =
-                receiver instanceof Type.Instance inst
-                        ? inst.descriptor()
-                        : (receiver instanceof Type.ClassValue cv ? cv.descriptor() : null);
-        Type current = Type.ERROR;
-        if (readCurrent) {
-            if (declared != null) {
-                current = declared;
-            } else if (member != null) {
-                current =
-                        receiver instanceof Type.Instance inst
-                                ? checker.algebra.substitute(
-                                        checker.memberType(ownerDesc, member),
-                                        checker.algebra.instanceEnv(inst))
-                                : checker.memberType(ownerDesc, member);
-            }
-        }
-        if (declared == null
-                && member != null
-                && !member.hasFunction
-                && astMember != null
-                && astMember.declaration instanceof AstExpr.Def def
-                && checker.isLocal(def)
-                && checker.inFile(def)) {
-            return new LValue.Member(def, null, current, true);
-        }
-        return new LValue.Member(null, declared, current, false);
-    }
-
-    private void writeLValue(AstExpr.Assign ctx, LValue target, Type value, AstNode errorSite) {
-        switch (target) {
-            case LValue.JavaField jf -> {
-                checker.walk.env = checker.walk.env.evictVarField(ScopeAnalysis.assignName(ctx));
-                String error = jf.field().functionError(value, ScopeAnalysis.assignName(ctx));
-                if (error != null) {
-                    checker.warn(error, errorSite);
-                } else {
-                    checker.subsumes(errorSite, ctx, value, jf.declaredType());
-                }
-            }
-            case LValue.Local local -> {
-                if (local.declaredType() != null) {
-                    Capability localCap =
-                            checker.walk.declaredCapabilities.get(local.declaration());
-                    if (localCap != null && localCap.isConst()) {
-                        checker.subsumesBorrow(errorSite, ctx, value, local.declaredType());
-                    } else {
-                        checker.subsumes(errorSite, ctx, value, local.declaredType());
-                    }
-                } else if (local.inferred()) {
-                    checker.callableTyper.flowInto(
-                            local.declaration(), false, value, errorSite, ctx);
-                }
-                checker.walk.env = checker.walk.env.evict(local.declaration());
-            }
-            case LValue.Member member -> {
-                checker.walk.env = checker.walk.env.evictVarField(ScopeAnalysis.assignName(ctx));
-                if (member.declaredType() != null) {
-                    checker.subsumes(errorSite, ctx, value, member.declaredType());
-                } else if (member.inferred() && member.declaration() != null) {
-                    checker.callableTyper.flowInto(
-                            member.declaration(), true, value, errorSite, ctx);
-                }
-            }
-            case LValue.Indexed indexed ->
-                    checker.subsumes(errorSite, ctx, value, indexed.elemType());
-            case LValue.Implicit ignored -> {}
-        }
-    }
-
-    private Type visitAssignExpression(AstExpr.Assign ctx) {
-        if (ctx.op().isCompound()) {
-            return compoundAssignment(ctx);
-        }
-        LValue target = resolveLValue(ctx, false);
-        Type declared =
-                switch (target) {
-                    case LValue.JavaField jf -> jf.declaredType();
-                    case LValue.Local local -> local.declaredType();
-                    case LValue.Member member -> member.declaredType();
-                    case LValue.Indexed indexed -> indexed.elemType();
-                    case LValue.Implicit ignored -> null;
-                };
-        Type value = checker.check(ctx.value(), declared);
-        writeLValue(ctx, target, value, ctx.value());
-        // The assignment evaluates to what it stored, widened to the target's numeric type
-        Coercion coercion = declared == null ? null : checker.algebra.coercion(value, declared);
-        return coercion == null ? value : Coercion.resultType(value, coercion);
-    }
-
-    /**
-     * {@code x op= v}: typed as {@code x = x op v}, the operator's result checked against what the
-     * target declares.
-     */
-    private Type compoundAssignment(AstExpr.Assign ctx) {
-        LValue target = resolveLValue(ctx, true);
-        Type current =
-                switch (target) {
-                    case LValue.JavaField jf -> jf.currentType();
-                    case LValue.Local local -> local.currentType();
-                    case LValue.Member member -> member.currentType();
-                    case LValue.Indexed indexed -> indexed.elemType();
-                    case LValue.Implicit imp -> imp.currentType();
-                };
-        Type value = checker.synth(ctx.value());
-        AstExpr.BinaryOp baseOp = ctx.op().baseOp();
-        Type result =
-                checker.operators.binaryOp(
-                        baseOp,
-                        baseOp.symbol(),
-                        ctx,
-                        SyntaxText.targetText(ctx),
-                        ctx,
-                        current,
-                        AstText.compact(ctx.value()),
-                        ctx.value(),
-                        value);
-        if (target instanceof LValue.JavaField jf) {
-            checker.subsumes(ctx, result, jf.declaredType());
-        } else {
-            writeLValue(ctx, target, result, ctx);
-        }
-        return result;
-    }
-
     private Type visitRecurse(AstExpr.Recurse ctx, Type expected, TypeChecker.Role role) {
         AstExpr.Fn function = checker.enclosingFunction(ctx);
         if (function == null) {
@@ -1805,6 +1424,10 @@ final class ExpressionTyper {
             return HalfFloatTypes.adaptIntLiteral(checker, ctx, digits, negated, target);
         }
         if (target == Type.LONG) {
+            if (!negated && ctx instanceof AstExpr.IntLit lit && lit.valid()) {
+                checker.walk.resolvedLiterals.put(ctx, (long) lit.parsed());
+                return Type.LONG;
+            }
             if (NumericLiterals.isNonDecimal(digits)) {
                 try {
                     int intVal = NumericLiterals.parseInt(digits, negated);
@@ -1822,6 +1445,12 @@ final class ExpressionTyper {
             }
             return Type.LONG;
         }
+        if (!negated && ctx instanceof AstExpr.IntLit lit) {
+            if (!lit.valid()) {
+                checker.warn("Integer out of range: " + full, ctx);
+            }
+            return Type.INT;
+        }
         try {
             int val = NumericLiterals.parseInt(digits, negated);
             if (negated) {
@@ -1834,6 +1463,12 @@ final class ExpressionTyper {
     }
 
     private Type checkLongLiteral(AstNode ctx, String raw, boolean negated) {
+        if (!negated && ctx instanceof AstExpr.LongLit lit) {
+            if (!lit.valid()) {
+                checker.warn("Out of long range: " + raw, ctx);
+            }
+            return Type.LONG;
+        }
         try {
             long val = NumericLiterals.parseLong(raw, negated);
             if (negated) {
@@ -1851,7 +1486,10 @@ final class ExpressionTyper {
     private Type checkFloatLiteral(AstNode ctx, String raw, boolean negated) {
         String digits = NumericLiterals.stripUnderscores(raw.substring(0, raw.length() - 1));
         String full = negated ? "-" + digits : digits;
-        float val = NumericLiterals.parseFloat(raw, negated);
+        float val =
+                !negated && ctx instanceof AstExpr.FloatLit lit
+                        ? lit.parsed()
+                        : NumericLiterals.parseFloat(raw, negated);
         if (Float.isInfinite(val)) {
             checker.warn("Out of float range: " + (negated ? "-" : "") + raw, ctx);
         } else {
@@ -1883,7 +1521,10 @@ final class ExpressionTyper {
             }
             return Type.FLOAT;
         }
-        double dv = NumericLiterals.parseDouble(raw, negated);
+        double dv =
+                !negated && ctx instanceof AstExpr.DoubleLit lit
+                        ? lit.parsed()
+                        : NumericLiterals.parseDouble(raw, negated);
         if (Double.isInfinite(dv)) {
             checker.warn("Out of double range: " + (negated ? "-" : "") + raw, ctx);
         } else {

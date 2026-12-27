@@ -69,7 +69,7 @@ public class ZstdMultiModeParityTestCase {
             compileWasmDirect(
                     MODULE_ROOT.resolve("zstd/zstd.ba"),
                     bareWasm,
-                    org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                    org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         }
         byte[] wasmBytes = Files.readAllBytes(bareWasm);
         assertEquals(
@@ -79,7 +79,7 @@ public class ZstdMultiModeParityTestCase {
     }
 
     private static void compileWasmDirect(
-            Path entry, Path outWasm, org.babblelang.analysis.CompilationTarget target)
+            Path entry, Path outWasm, org.babblelang.analysis.model.CompilationTarget target)
             throws Exception {
         Files.createDirectories(outWasm.getParent());
         org.babblelang.compiler.Babblec.compileWasm(

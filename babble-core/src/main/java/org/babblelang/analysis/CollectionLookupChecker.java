@@ -7,7 +7,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.CoreCollectionSpec;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.TypeDisplay;
+import org.babblelang.analysis.types.ValueEqualityOverlap;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
@@ -53,13 +57,13 @@ final class CollectionLookupChecker {
         }
         AstExpr receiverExpr = sel.target();
         Type rawReceiver = checker.walk.types.get(receiverExpr);
-        if (TypeChecker.isUnresolved(rawReceiver)) {
+        if (Type.isUnresolved(rawReceiver)) {
             return;
         }
         Type receiverType = Type.withoutNull(rawReceiver);
-        if (TypeChecker.isUnresolved(receiverType)
+        if (Type.isUnresolved(receiverType)
                 || receiverType == Type.ANY
-                || receiverType instanceof Type.TypeVar) {
+                || receiverType instanceof TypeVar) {
             return;
         }
         Class<?> declaring = best.getDeclaringClass();
@@ -87,7 +91,7 @@ final class CollectionLookupChecker {
             List<Type> argumentTypes,
             AstExpr.Call ctx) {
         Type projected = checker.algebra.projectToJava(receiverType, Collection.class);
-        if (!(projected instanceof Type.JavaInstance colInst)
+        if (!(projected instanceof JavaInstanceType colInst)
                 || colInst.typeArguments().size() != 1) {
             return;
         }
@@ -118,7 +122,7 @@ final class CollectionLookupChecker {
                         || "removeFirstOccurrence".equals(name)
                         || "removeLastOccurrence".equals(name))) {
             Type argType = argumentTypes.getFirst();
-            if (!TypeChecker.isUnresolved(argType)
+            if (!Type.isUnresolved(argType)
                     && argType != Type.NULL
                     && !ValueEqualityOverlap.overlapsJavaEquality(
                             checker.algebra, argType, elemType)) {
@@ -159,10 +163,10 @@ final class CollectionLookupChecker {
             if (!"addAll".equals(name)) {
                 Type argType = Type.withoutNull(argumentTypes.getFirst());
                 Type projOther = checker.algebra.projectToJava(argType, Collection.class);
-                if (projOther instanceof Type.JavaInstance otherInst
+                if (projOther instanceof JavaInstanceType otherInst
                         && otherInst.typeArguments().size() == 1) {
                     Type otherElem = otherInst.typeArguments().getFirst();
-                    if (!TypeChecker.isUnresolved(otherElem)
+                    if (!Type.isUnresolved(otherElem)
                             && !ValueEqualityOverlap.overlapsJavaEquality(
                                     checker.algebra, otherElem, elemType)) {
                         reportIncompatibleLookup(
@@ -186,7 +190,7 @@ final class CollectionLookupChecker {
         }
         boolean intOrNumberList =
                 Type.unrefined(elemType) == Type.INT
-                        || (elemType instanceof Type.JavaInstance ji
+                        || (elemType instanceof JavaInstanceType ji
                                 && (ji.type() == Integer.class || ji.type() == Number.class));
         if (!intOrNumberList) {
             return;
@@ -202,7 +206,7 @@ final class CollectionLookupChecker {
         if (paramClass == int.class
                 || (paramClass == Object.class
                         && (Type.unrefined(argType) == Type.INT
-                                || (argType instanceof Type.JavaInstance ji
+                                || (argType instanceof JavaInstanceType ji
                                         && ji.type() == Integer.class)))) {
             String src = checker.pass.analysis.sourceName();
             SourceSpan span = AstSpans.of(src, ctx);
@@ -277,7 +281,7 @@ final class CollectionLookupChecker {
             List<AstExpr.CallArg> arguments,
             List<Type> argumentTypes) {
         Type projected = checker.algebra.projectToJava(receiverType, Map.class);
-        if (!(projected instanceof Type.JavaInstance mapInst)
+        if (!(projected instanceof JavaInstanceType mapInst)
                 || mapInst.typeArguments().size() != 2) {
             return;
         }
@@ -294,7 +298,7 @@ final class CollectionLookupChecker {
                         || "remove".equals(name)
                         || "getOrDefault".equals(name))) {
             Type keyArg = argumentTypes.getFirst();
-            if (!TypeChecker.isUnresolved(keyArg)
+            if (!Type.isUnresolved(keyArg)
                     && keyArg != Type.NULL
                     && !ValueEqualityOverlap.overlapsJavaEquality(
                             checker.algebra, keyArg, keyType)) {
@@ -307,7 +311,7 @@ final class CollectionLookupChecker {
                 && params[0] == Object.class
                 && "containsValue".equals(name)) {
             Type valArg = argumentTypes.getFirst();
-            if (!TypeChecker.isUnresolved(valArg)
+            if (!Type.isUnresolved(valArg)
                     && valArg != Type.NULL
                     && !ValueEqualityOverlap.overlapsJavaEquality(
                             checker.algebra, valArg, valType)) {
@@ -321,7 +325,7 @@ final class CollectionLookupChecker {
                 && params[1] == Object.class
                 && "remove".equals(name)) {
             Type valArg = argumentTypes.get(1);
-            if (!TypeChecker.isUnresolved(valArg)
+            if (!Type.isUnresolved(valArg)
                     && valArg != Type.NULL
                     && !ValueEqualityOverlap.overlapsJavaEquality(
                             checker.algebra, valArg, valType)) {

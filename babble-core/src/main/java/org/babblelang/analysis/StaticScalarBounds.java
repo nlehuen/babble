@@ -6,8 +6,10 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.BoundedScalarType;
 import org.babblelang.analysis.model.FlagSetLayout;
 import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.ast.AstExpr;
@@ -17,7 +19,7 @@ import org.babblelang.parser.NumericLiterals;
 /**
  * Compile-time scalar bound derivation for Layer 2 bounded scalar types ({@code BIP047-D4}, {@code
  * BIP047-D5}, {@code BIP047-D10}, {@code BIP047-D15}, {@code BIP015-I4}): evaluates expression
- * {@link IntBounds} when checking against a {@link Type.BoundedScalar}-containing target, derives
+ * {@link IntBounds} when checking against a {@link BoundedScalarType}-containing target, derives
  * refined {@code range of T(...)} types for discrete range literals and {@code .step(k)}, and
  * extracts flow-sensitive scalar refinements for {@link Narrowing}.
  */
@@ -28,7 +30,7 @@ final class StaticScalarBounds {
     private StaticScalarBounds() {}
 
     /**
-     * When {@code expected} contains a {@link Type.BoundedScalar} and {@code actual} is a discrete
+     * When {@code expected} contains a {@link BoundedScalarType} and {@code actual} is a discrete
      * scalar that does not yet satisfy {@code expected}, refines {@code actual} with the
      * compile-time {@link IntBounds} of {@code site} if the refined type satisfies {@code
      * expected}.
@@ -78,7 +80,7 @@ final class StaticScalarBounds {
     }
 
     static boolean isAssignable(TypeChecker checker, AstNode site, Type actual, Type expected) {
-        if (TypeChecker.isUnresolved(actual)) {
+        if (Type.isUnresolved(actual)) {
             return false;
         }
         Type refined = refineForTarget(checker, site, actual, expected, false);
@@ -298,14 +300,14 @@ final class StaticScalarBounds {
     /**
      * When joining branches in synthesis mode ({@code expected == null}, {@code BIP099-D6}),
      * refines an unrefined discrete scalar branch (such as literal {@code 0}) via {@link
-     * #evalBounds} if the sibling branch is already a {@link Type.BoundedScalar} of the same base.
+     * #evalBounds} if the sibling branch is already a {@link BoundedScalarType} of the same base.
      */
     static Type refineForBranchJoin(
             TypeChecker checker, AstNode site, Type actual, Type sibling, TypeEnv branchEnv) {
         if (site == null
-                || !(sibling instanceof Type.BoundedScalar sibBs)
+                || !(sibling instanceof BoundedScalarType sibBs)
                 || actual == null
-                || actual instanceof Type.BoundedScalar
+                || actual instanceof BoundedScalarType
                 || actual != sibBs.base()) {
             return actual;
         }
@@ -339,7 +341,7 @@ final class StaticScalarBounds {
             TypeChecker checker, AstExpr.Range ctx, Type.Simple baseElem) {
         PrimitiveKind elemKind = PrimitiveKind.of(baseElem);
         if (!IntBounds.isDiscreteIntegral(elemKind)) {
-            return new Type.JavaInstance(org.babblelang.runtime.jvm.Range.class, List.of(baseElem));
+            return new JavaInstanceType(org.babblelang.runtime.jvm.Range.class, List.of(baseElem));
         }
         boolean inclusive = ctx.inclusive();
         IntBounds loB = evalBounds(checker, ctx.left(), elemKind);
@@ -351,7 +353,7 @@ final class StaticScalarBounds {
             return Type.ERROR;
         }
         Type refinedElem = Type.bounded(baseElem, derived);
-        return new Type.JavaInstance(org.babblelang.runtime.jvm.Range.class, List.of(refinedElem));
+        return new JavaInstanceType(org.babblelang.runtime.jvm.Range.class, List.of(refinedElem));
     }
 
     /**
@@ -398,7 +400,7 @@ final class StaticScalarBounds {
         if (stepped == null) {
             return callResult;
         }
-        return new Type.JavaInstance(
+        return new JavaInstanceType(
                 org.babblelang.runtime.jvm.Range.class, List.of(Type.bounded(simpleBase, stepped)));
     }
 
@@ -452,10 +454,7 @@ final class StaticScalarBounds {
         }
         Type lt = lookupType(checker, opCtx.left());
         Type rt = lookupType(checker, opCtx.right());
-        if (lt == null
-                || rt == null
-                || TypeChecker.isUnresolved(lt)
-                || TypeChecker.isUnresolved(rt)) {
+        if (lt == null || rt == null || Type.isUnresolved(lt) || Type.isUnresolved(rt)) {
             return TypeEnv.Refinement.EMPTY;
         }
         boolean bothIntegral = Type.isIntegralScalar(lt) && Type.isIntegralScalar(rt);
@@ -603,7 +602,7 @@ final class StaticScalarBounds {
                 continue;
             }
             Type t = e.getValue();
-            if (t instanceof Type.BoundedScalar) {
+            if (t instanceof BoundedScalarType) {
                 if (out == null) {
                     out = new HashMap<>();
                 }
@@ -626,7 +625,7 @@ final class StaticScalarBounds {
             if (current == null) {
                 current = checker.narrowing.declaredPathType(e.getKey());
             }
-            if (!(narrowed instanceof Type.BoundedScalar bs)
+            if (!(narrowed instanceof BoundedScalarType bs)
                     || current == null
                     || Type.unrefined(current) != bs.base()) {
                 return false;

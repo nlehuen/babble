@@ -18,10 +18,25 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.babblelang.analysis.effects.EffectChecker;
+import org.babblelang.analysis.interop.JavaCapabilityEnv;
+import org.babblelang.analysis.interop.JavaNullability;
+import org.babblelang.analysis.lowering.LoweringAnalyzer;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.JavaCallProfile;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.JavaMethodType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.NominalRefTypes;
+import org.babblelang.analysis.model.Nullness;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.ConstraintStore;
+import org.babblelang.analysis.types.JavaApplicability;
+import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
@@ -45,38 +60,38 @@ final class JavaCallSolver {
     Type javaGenericSamCall(Class<?> java, AstExpr argExpr, AstExpr.Call ctx, Type expected) {
         TypeVariable<?>[] typeParams = java.getTypeParameters();
         if (typeParams.length == 0) {
-            Type expectedSam = new Type.JavaInstance(java);
+            Type expectedSam = new JavaInstanceType(java);
             Type actualArg = checker.check(argExpr, expectedSam);
             if (TypeAlgebra.isCallable(actualArg)) {
-                checkJavaSamCallable(argExpr, actualArg, (Type.JavaInstance) expectedSam);
+                checkJavaSamCallable(argExpr, actualArg, (JavaInstanceType) expectedSam);
                 checker.coerce(argExpr, actualArg, expectedSam);
                 return expectedSam;
             }
             return javaConstructorCall(java, ctx.args(), ctx, expected, true);
         }
-        List<Type.TypeVar> solvingList = new ArrayList<>(typeParams.length);
+        List<TypeVar> solvingList = new ArrayList<>(typeParams.length);
         for (int i = 0; i < typeParams.length; i++) {
-            solvingList.add(new Type.TypeVar(null, typeParams[i].getName(), i));
+            solvingList.add(new TypeVar(null, typeParams[i].getName(), i));
         }
-        Set<Type.TypeVar> solving = Set.copyOf(solvingList);
-        Type.JavaInstance samPattern = new Type.JavaInstance(java, List.copyOf(solvingList));
-        Type.Function samFn = JavaTypeBridge.samFunctionType(samPattern, checker.effectChecker);
-        Map<Type.TypeVar, Type> retHints = solver.collectReturnHints(samPattern, expected, solving);
+        Set<TypeVar> solving = Set.copyOf(solvingList);
+        JavaInstanceType samPattern = new JavaInstanceType(java, List.copyOf(solvingList));
+        FunctionType samFn = JavaTypeBridge.samFunctionType(samPattern, checker.samEffectAdapter());
+        Map<TypeVar, Type> retHints = solver.collectReturnHints(samPattern, expected, solving);
         ConstraintStore store = checker.algebra.store(solving, true);
         Type expectedForArg =
                 checker.algebra.substitute(
                         samPattern, CallSolver.placeholderEnvWithHints(solving, store, retHints));
         Type actualArg = checker.check(argExpr, expectedForArg);
-        if (TypeChecker.isUnresolved(actualArg)) {
+        if (Type.isUnresolved(actualArg)) {
             return Type.ERROR;
         }
         if (!TypeAlgebra.isCallable(actualArg)) {
             return javaConstructorCall(java, ctx.args(), ctx, expected, true);
         }
-        if (actualArg instanceof Type.Function actualFn && samFn != null) {
+        if (actualArg instanceof FunctionType actualFn && samFn != null) {
             checker.algebra.relate(actualFn, samFn, TypeAlgebra.RelateMode.ASSIGNABLE, store);
         }
-        Map<Type.TypeVar, Type> inferred =
+        Map<TypeVar, Type> inferred =
                 solver.solveAll(
                         solvingList,
                         store,
@@ -118,10 +133,10 @@ final class JavaCallSolver {
         List<Capability> solvedCaps =
                 inferGenericSamTypeArgCaps(
                         java, solvingList, samFn, actualArg, solvedArgs, expected);
-        Type.JavaInstance result =
+        JavaInstanceType result =
                 solvedCaps != null
-                        ? new Type.JavaInstance(java, solvedArgs, solvedCaps)
-                        : new Type.JavaInstance(java, solvedArgs);
+                        ? new JavaInstanceType(java, solvedArgs, solvedCaps)
+                        : new JavaInstanceType(java, solvedArgs);
         checkJavaSamCallable(argExpr, actualArg, result);
         checker.callableTyper.coerceSam(argExpr, actualArg, result);
         return result;
@@ -129,23 +144,23 @@ final class JavaCallSolver {
 
     private List<Capability> inferGenericSamTypeArgCaps(
             Class<?> java,
-            List<Type.TypeVar> solvingList,
-            Type.Function samFn,
+            List<TypeVar> solvingList,
+            FunctionType samFn,
             Type actualArg,
             List<Type> solvedArgs,
             Type expected) {
         if (expected != null
-                && Type.withoutNull(expected) instanceof Type.JavaInstance expJi
+                && Type.withoutNull(expected) instanceof JavaInstanceType expJi
                 && expJi.type().isAssignableFrom(java)
                 && expJi.typeArgCapabilities().size() == solvedArgs.size()) {
             return expJi.typeArgCapabilities();
         }
-        if (!(actualArg instanceof Type.Function actualFn) || samFn == null) {
+        if (!(actualArg instanceof FunctionType actualFn) || samFn == null) {
             return null;
         }
         Capability[] caps = new Capability[solvingList.size()];
         boolean anyNonDefault = false;
-        if (Type.withoutNull(samFn.result()) instanceof Type.TypeVar rtv) {
+        if (Type.withoutNull(samFn.result()) instanceof TypeVar rtv) {
             int idx = solvingList.indexOf(rtv);
             if (idx >= 0 && actualFn.returnCapability() != null) {
                 Capability c =
@@ -160,7 +175,7 @@ final class JavaCallSolver {
         }
         int n = Math.min(samFn.parameters().size(), actualFn.parameters().size());
         for (int i = 0; i < n; i++) {
-            if (Type.withoutNull(samFn.parameters().get(i).type()) instanceof Type.TypeVar ptv) {
+            if (Type.withoutNull(samFn.parameters().get(i).type()) instanceof TypeVar ptv) {
                 int idx = solvingList.indexOf(ptv);
                 if (idx >= 0 && caps[idx] == null) {
                     Capability pc = actualFn.parameters().get(i).capability();
@@ -184,9 +199,8 @@ final class JavaCallSolver {
         return out;
     }
 
-    private void checkJavaSamCallable(
-            AstExpr argExpr, Type actualArg, Type.JavaInstance samTarget) {
-        if (TypeChecker.isUnresolved(actualArg)) {
+    private void checkJavaSamCallable(AstExpr argExpr, Type actualArg, JavaInstanceType samTarget) {
+        if (Type.isUnresolved(actualArg)) {
             return;
         }
         Method sam = JavaTypes.functionalMethod(samTarget.type());
@@ -201,16 +215,16 @@ final class JavaCallSolver {
         for (int i = 0; i < paramCount; i++) {
             Type pt = JavaTypeBridge.javaExecutableParamType(sam, i, samEnv);
             javaParamTypes.add(pt);
-            JavaNullability.Nullness nullness = JavaNullability.parameterNullness(sam, i);
+            Nullness nullness = JavaNullability.parameterNullness(sam, i);
             fallbackParamTypes.add(
-                    nullness == JavaNullability.Nullness.UNSPECIFIED && Type.containsNull(pt)
+                    nullness == Nullness.UNSPECIFIED && Type.containsNull(pt)
                             ? Type.withoutNull(pt)
                             : pt);
         }
-        Type.Function javaSamFn = JavaTypeBridge.javaMethodFunctionType(sam, samEnv);
+        FunctionType javaSamFn = JavaTypeBridge.javaMethodFunctionType(sam, samEnv);
         Type javaRetType = sam.getReturnType() == void.class ? null : javaSamFn.result();
-        List<Type.Function> sigs =
-                actualArg instanceof Type.Function fn
+        List<FunctionType> sigs =
+                actualArg instanceof FunctionType fn
                         ? List.of(fn)
                         : actualArg instanceof Type.Overloaded ov
                                 ? ov.alternatives()
@@ -219,7 +233,7 @@ final class JavaCallSolver {
             return;
         }
         boolean anyArityMatch = false;
-        for (Type.Function implFn : sigs) {
+        for (FunctionType implFn : sigs) {
             if (samArityMatches(implFn, paramCount)) {
                 anyArityMatch = true;
                 if (samSignatureMatches(
@@ -235,12 +249,12 @@ final class JavaCallSolver {
     }
 
     private static boolean hasBoundedParameter(Type callable) {
-        List<Type.Function> sigs =
-                callable instanceof Type.Function fn
+        List<FunctionType> sigs =
+                callable instanceof FunctionType fn
                         ? List.of(fn)
                         : callable instanceof Type.Overloaded ov ? ov.alternatives() : List.of();
-        for (Type.Function fn : sigs) {
-            for (Type.Parameter p : fn.parameters()) {
+        for (FunctionType fn : sigs) {
+            for (CallableParam p : fn.parameters()) {
                 if (Type.containsBoundedScalar(p.type())) {
                     return true;
                 }
@@ -249,11 +263,11 @@ final class JavaCallSolver {
         return false;
     }
 
-    private static boolean samArityMatches(Type.Function implFn, int paramCount) {
+    private static boolean samArityMatches(FunctionType implFn, int paramCount) {
         int min = 0;
         int total = 0;
         boolean hasRest = false;
-        for (Type.Parameter p : implFn.parameters()) {
+        for (CallableParam p : implFn.parameters()) {
             if (p.rest()) {
                 hasRest = true;
             } else {
@@ -267,7 +281,7 @@ final class JavaCallSolver {
     }
 
     private boolean samSignatureMatches(
-            Type.Function implFn,
+            FunctionType implFn,
             Method sam,
             List<Type> javaParamTypes,
             List<Type> fallbackParamTypes,
@@ -276,7 +290,7 @@ final class JavaCallSolver {
         int min = 0;
         int total = 0;
         boolean hasRest = false;
-        for (Type.Parameter p : implFn.parameters()) {
+        for (CallableParam p : implFn.parameters()) {
             if (p.rest()) {
                 hasRest = true;
             } else {
@@ -289,9 +303,9 @@ final class JavaCallSolver {
         if (paramCount < min || (!hasRest && paramCount > total)) {
             return false;
         }
-        List<Type.Parameter> params = implFn.parameters();
+        List<CallableParam> params = implFn.parameters();
         for (int i = 0; i < paramCount; i++) {
-            Type.Parameter p =
+            CallableParam p =
                     i < params.size()
                             ? params.get(i)
                             : (!params.isEmpty() && params.getLast().rest()
@@ -307,7 +321,7 @@ final class JavaCallSolver {
             if (p.rest() && sam.isVarArgs()) {
                 expectedParam = new Type.Array(expectedParam);
             }
-            if (TypeChecker.isUnresolved(expectedParam) || Type.hasTypeVar(expectedParam)) {
+            if (Type.isUnresolved(expectedParam) || Type.hasTypeVar(expectedParam)) {
                 continue;
             }
             boolean borrowOk = p.borrow() && !p.mut();
@@ -334,9 +348,9 @@ final class JavaCallSolver {
             }
         }
         if (javaRetType != null
-                && !TypeChecker.isUnresolved(implFn.result())
+                && !Type.isUnresolved(implFn.result())
                 && !Type.hasTypeVar(implFn.result())
-                && !TypeChecker.isUnresolved(javaRetType)) {
+                && !Type.isUnresolved(javaRetType)) {
             Type res = implFn.result();
             // `any` / `any?` returns are only checked at runtime by `JavaTypes.convertResult`
             // when the erased JVM return type is concrete (not `Object.class`).
@@ -384,8 +398,8 @@ final class JavaCallSolver {
                     && TypeAlgebra.mayContainBabbleCallable(argumentTypes.getFirst())) {
                 TypeVariable<?>[] params = java.getTypeParameters();
                 return params.length == 0
-                        ? new Type.JavaInstance(java)
-                        : new Type.JavaInstance(
+                        ? new JavaInstanceType(java)
+                        : new JavaInstanceType(
                                 java, Collections.nCopies(params.length, Type.NULLABLE_ANY));
             }
             checker.warn(
@@ -412,7 +426,7 @@ final class JavaCallSolver {
                     solver.recordConstructor(winner, varArgs, ctx);
                 }
             }
-            return new Type.JavaInstance(java);
+            return new JavaInstanceType(java);
         }
         if (winner == null) {
             return Type.ERROR;
@@ -425,7 +439,7 @@ final class JavaCallSolver {
                         variables,
                         Map.of(),
                         synthetic ->
-                                new Type.JavaInstance(
+                                new JavaInstanceType(
                                         java,
                                         Arrays.stream(classParams)
                                                 .map(tp -> (Type) synthetic.get(tp))
@@ -444,16 +458,16 @@ final class JavaCallSolver {
         }
         List<Type> solvedArgs = Arrays.stream(classParams).map(solved::get).toList();
         if (expected != null
-                && Type.withoutNull(expected) instanceof Type.JavaInstance expJi
+                && Type.withoutNull(expected) instanceof JavaInstanceType expJi
                 && expJi.type().isAssignableFrom(java)
                 && expJi.typeArgCapabilities().size() == solvedArgs.size()) {
             List<Capability> caps = new ArrayList<>(solvedArgs.size());
             for (Capability c : expJi.typeArgCapabilities()) {
                 caps.add(c.isBorrowed() ? Capability.CONST_SHARED : c);
             }
-            return new Type.JavaInstance(java, solvedArgs, caps);
+            return new JavaInstanceType(java, solvedArgs, caps);
         }
-        return new Type.JavaInstance(java, solvedArgs);
+        return new JavaInstanceType(java, solvedArgs);
     }
 
     Type javaMethodCall(
@@ -500,7 +514,7 @@ final class JavaCallSolver {
             return Type.ERROR;
         }
         Method best = applicable.size() == 1 ? applicable.getFirst() : null;
-        if (best == null && argumentTypes.stream().noneMatch(TypeChecker::isUnresolved)) {
+        if (best == null && argumentTypes.stream().noneMatch(Type::isUnresolved)) {
             best = JavaApplicability.mostSpecific(applicable, varArgs);
         }
         if (best == null) {
@@ -559,7 +573,7 @@ final class JavaCallSolver {
                                         genParams[i], receiverCapEnv.keySet()))
                         && i < argumentTypes.size()) {
                     Type actual = argumentTypes.get(i);
-                    if (!TypeChecker.isUnresolved(actual)
+                    if (!Type.isUnresolved(actual)
                             && !checker.algebra.assignable(actual, cappedPt)) {
                         checker.reportTypeMismatch(actual, cappedPt, arguments.get(i).value());
                     }
@@ -617,7 +631,7 @@ final class JavaCallSolver {
                         resultCapEnv);
         if (Map.class.isAssignableFrom(best.getDeclaringClass())
                 && "entrySet".equals(best.getName())
-                && result instanceof Type.JavaInstance ji
+                && result instanceof JavaInstanceType ji
                 && ji.typeArguments().size() == 1) {
             result = ji.withCapabilities(List.of(Capability.MUT_SHARED));
         }
@@ -644,19 +658,19 @@ final class JavaCallSolver {
             Executable executable,
             List<TypeVariable<?>> variables,
             Map<TypeVariable<?>, Type> knownEnv,
-            Function<Map<TypeVariable<?>, Type.TypeVar>, Type> resultPattern,
+            Function<Map<TypeVariable<?>, TypeVar>, Type> resultPattern,
             List<AstExpr.CallArg> arguments,
             List<Type> argumentTypes,
             String description,
             AstExpr.Call ctx,
             Type expected,
             boolean varArgs) {
-        Map<TypeVariable<?>, Type.TypeVar> synthetic = new HashMap<>();
+        Map<TypeVariable<?>, TypeVar> synthetic = new HashMap<>();
         for (TypeVariable<?> tp : variables) {
-            synthetic.putIfAbsent(tp, new Type.TypeVar(null, tp.getName(), synthetic.size()));
+            synthetic.putIfAbsent(tp, new TypeVar(null, tp.getName(), synthetic.size()));
         }
-        List<Type.TypeVar> solvingList = List.copyOf(synthetic.values());
-        Set<Type.TypeVar> solving = Set.copyOf(solvingList);
+        List<TypeVar> solvingList = List.copyOf(synthetic.values());
+        Set<TypeVar> solving = Set.copyOf(solvingList);
         Map<TypeVariable<?>, Type> patternEnv = new HashMap<>(knownEnv);
         patternEnv.putAll(synthetic);
         ConstraintStore store = checker.algebra.store(solving, true);
@@ -718,12 +732,12 @@ final class JavaCallSolver {
                 anyRelateFailed = true;
             }
         }
-        Map<Type.TypeVar, Type> retHints =
+        Map<TypeVar, Type> retHints =
                 solver.collectReturnHints(resultPattern.apply(synthetic), expected, solving);
-        Map<Type.TypeVar, Type> inferred =
+        Map<TypeVar, Type> inferred =
                 solver.solveAll(solvingList, store, retHints, paramPatterns, argExprs);
         if (inferred == null) {
-            if (argumentTypes.stream().noneMatch(TypeChecker::isUnresolved)) {
+            if (argumentTypes.stream().noneMatch(Type::isUnresolved)) {
                 checker.warn("Missing type: cannot infer type arguments for " + description, ctx);
             }
             return null;
@@ -790,19 +804,19 @@ final class JavaCallSolver {
                     continue;
                 }
                 Type argType = argumentTypes.get(i);
-                if (TypeChecker.isUnresolved(argType)) {
+                if (Type.isUnresolved(argType)) {
                     continue;
                 }
                 Type solvedParam =
                         varArgs
                                 ? JavaTypeBridge.javaVarArgParamType(executable, i, solved)
                                 : JavaTypeBridge.javaExecutableParamType(executable, i, solved);
-                if (TypeChecker.isUnresolved(solvedParam)) {
+                if (Type.isUnresolved(solvedParam)) {
                     continue;
                 }
                 if (TypeAlgebra.isCallable(argType)) {
                     Type unwrappedParam = Type.withoutNull(solvedParam);
-                    if (unwrappedParam instanceof Type.JavaInstance ji
+                    if (unwrappedParam instanceof JavaInstanceType ji
                             && JavaTypes.isFunctionalInterface(ji.type())) {
                         checkJavaSamCallable(argCtx.value(), argType, ji);
                         continue;
@@ -1004,7 +1018,7 @@ final class JavaCallSolver {
                         ctx);
             }
         } else if (matching.size() > 1
-                && outArgumentTypes.stream().noneMatch(TypeChecker::isUnresolved)
+                && outArgumentTypes.stream().noneMatch(Type::isUnresolved)
                 && JavaApplicability.mostSpecific(matching, varArgs) == null) {
             checker.warn(
                     "Ambiguous call to "
@@ -1062,7 +1076,7 @@ final class JavaCallSolver {
             Map<TypeVariable<?>, Type> receiverEnv,
             boolean borrow,
             boolean mut) {
-        if (TypeChecker.isUnresolved(actual)) {
+        if (Type.isUnresolved(actual)) {
             return true;
         }
         Type sourceElem = solver.extractSequenceElement(actual);
@@ -1073,17 +1087,16 @@ final class JavaCallSolver {
         if (!rawParam.isArray() && !Iterable.class.isAssignableFrom(rawParam)) {
             return false;
         }
-        Map<TypeVariable<?>, Type.TypeVar> tvToSyn =
-                JavaApplicability.candidateSolvingVars(candidate);
+        Map<TypeVariable<?>, TypeVar> tvToSyn = JavaApplicability.candidateSolvingVars(candidate);
         Map<TypeVariable<?>, Type> patternEnv = new HashMap<>(receiverEnv);
         patternEnv.putAll(tvToSyn);
         Type paramPat = JavaTypeBridge.javaExecutableParamType(candidate, index, patternEnv);
-        if (!Type.anyMatch(paramPat, t -> t instanceof Type.TypeVar tv && tv.owner() == null)) {
+        if (!Type.anyMatch(paramPat, t -> t instanceof TypeVar tv && tv.owner() == null)) {
             java.lang.reflect.Type genericParam = candidate.getGenericParameterTypes()[index];
             return classifyJavaSpread(actual, paramPat, rawParam, genericParam, borrow, mut)
                     != null;
         }
-        Set<Type.TypeVar> solving = Set.copyOf(tvToSyn.values());
+        Set<TypeVar> solving = Set.copyOf(tvToSyn.values());
         ConstraintStore store = checker.algebra.store(solving, true);
         Type patElem = solver.sequenceTargetElement(paramPat);
         if (patElem != null) {
@@ -1108,7 +1121,7 @@ final class JavaCallSolver {
             java.lang.reflect.Type genericParam,
             boolean borrow,
             boolean mut) {
-        if (TypeChecker.isUnresolved(sourceType) || TypeChecker.isUnresolved(paramType)) {
+        if (Type.isUnresolved(sourceType) || Type.isUnresolved(paramType)) {
             return null;
         }
         if (rawParam.isArray()) {
@@ -1214,11 +1227,11 @@ final class JavaCallSolver {
             return receiverEnv;
         }
         E cand = matching.getFirst();
-        Map<TypeVariable<?>, Type.TypeVar> tvToSyn = JavaApplicability.candidateSolvingVars(cand);
+        Map<TypeVariable<?>, TypeVar> tvToSyn = JavaApplicability.candidateSolvingVars(cand);
         if (tvToSyn.isEmpty()) {
             return receiverEnv;
         }
-        Set<Type.TypeVar> solving = Set.copyOf(tvToSyn.values());
+        Set<TypeVar> solving = Set.copyOf(tvToSyn.values());
         Map<TypeVariable<?>, Type> patternEnv = new HashMap<>(receiverEnv);
         patternEnv.putAll(tvToSyn);
         ConstraintStore store = checker.algebra.store(solving, true);
@@ -1256,7 +1269,7 @@ final class JavaCallSolver {
                         !isJavaParamMut(cand, pIdx));
             }
         }
-        Map<Type.TypeVar, Type> retHints = Map.of();
+        Map<TypeVar, Type> retHints = Map.of();
         if (expected != null && expected != Type.ERROR) {
             Type retPat;
             if (cand instanceof Method m) {
@@ -1275,12 +1288,12 @@ final class JavaCallSolver {
                         Arrays.stream(cls.getTypeParameters())
                                 .map(tp -> (Type) tvToSyn.get(tp))
                                 .toList();
-                retPat = new Type.JavaInstance(cls, clsVars);
+                retPat = new JavaInstanceType(cls, clsVars);
             }
             retHints = solver.collectReturnHints(retPat, expected, solving);
         }
         Map<TypeVariable<?>, Type> refined = new HashMap<>(receiverEnv);
-        Map<Type.TypeVar, Type> finalHints = retHints;
+        Map<TypeVar, Type> finalHints = retHints;
         tvToSyn.forEach((tv, syn) -> {
             Type solved = store.solution(syn);
             if (solved == null) {
@@ -1330,15 +1343,14 @@ final class JavaCallSolver {
                 }
                 if ((!Type.containsNull(paramType)
                                 && Type.containsNull(argType)
-                                && !TypeChecker.isUnresolved(argType))
-                        || (Type.containsBoundedScalar(paramType)
-                                && !TypeChecker.isUnresolved(argType))) {
+                                && !Type.isUnresolved(argType))
+                        || (Type.containsBoundedScalar(paramType) && !Type.isUnresolved(argType))) {
                     // Axiom parameter bounds (`fn (i: int(!= 0))`) are preconditions the axiom's
                     // return bounds may rely on, so callers must satisfy them (BIP047-I6).
                     checker.subsumes(argExpr, argType, paramType);
                 }
                 if (hasBoundedParameter(argType)
-                        && Type.withoutNull(paramType) instanceof Type.JavaInstance samJi
+                        && Type.withoutNull(paramType) instanceof JavaInstanceType samJi
                         && JavaTypes.isFunctionalInterface(samJi.type())) {
                     // Java calls the converted function with any value of the SAM's parameter
                     // types, so `fn (x: int(> 0))` cannot implement IntUnaryOperator (BIP047-I7).
@@ -1489,7 +1501,7 @@ final class JavaCallSolver {
     }
 
     Type applyJavaMethodTypes(
-            AstExpr.TypeApply ctx, Type.JavaMethod method, List<Type> explicitTypeArgs) {
+            AstExpr.TypeApply ctx, JavaMethodType method, List<Type> explicitTypeArgs) {
         if (!method.methodTypeArguments().isEmpty()) {
             checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
             return Type.ERROR;
@@ -1512,7 +1524,170 @@ final class JavaCallSolver {
             checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
             return Type.ERROR;
         }
-        return new Type.JavaMethod(
+        return new JavaMethodType(
                 method.owner(), method.typeArguments(), method.name(), explicitTypeArgs);
+    }
+
+    private static final Method LIST_TO_ARRAY_METHOD;
+
+    static {
+        try {
+            LIST_TO_ARRAY_METHOD = List.class.getMethod("toArray");
+        } catch (NoSuchMethodException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    Type callJavaClassValue(
+            Type.JavaClassValue value,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
+            Type expected,
+            boolean recordTarget) {
+        Class<?> java = value.type();
+        if (!value.typeArguments().isEmpty()) {
+            List<Type> explicitTypeArgs = value.typeArguments();
+            if (java.isInterface()
+                    && arguments.size() == 1
+                    && arguments.getFirst().label() == null
+                    && JavaTypes.isFunctionalInterface(java)) {
+                JavaInstanceType samTarget =
+                        new JavaInstanceType(java, explicitTypeArgs, value.typeArgCapabilities());
+                AstExpr argExpr = arguments.getFirst().value();
+                Type actualArg = checker.check(argExpr, samTarget);
+                checker.subsumes(argExpr, actualArg, samTarget);
+                return samTarget;
+            }
+            TypeVariable<?>[] classParams = java.getTypeParameters();
+            Map<TypeVariable<?>, Type> env = new HashMap<>();
+            for (int i = 0; i < classParams.length; i++) {
+                env.put(classParams[i], explicitTypeArgs.get(i));
+            }
+            List<Type> argumentTypes = new ArrayList<>();
+            JavaCallMatch<Executable> match =
+                    javaCall(
+                            Arrays.asList(java.getConstructors()),
+                            java.getCanonicalName(),
+                            env,
+                            arguments,
+                            ctx,
+                            expected,
+                            argumentTypes);
+            List<Executable> matching = match.applicable();
+            Executable winner =
+                    matching.isEmpty()
+                            ? null
+                            : matching.size() == 1
+                                    ? matching.getFirst()
+                                    : JavaApplicability.mostSpecific(matching, match.varArgs());
+            if (winner != null) {
+                if (recordTarget) {
+                    solver.recordConstructor(winner, match.varArgs(), ctx);
+                }
+                checkJavaArgumentWidening(
+                        winner, env, arguments, argumentTypes, match.varArgs(), ctx);
+            }
+            return new JavaInstanceType(java, explicitTypeArgs, value.typeArgCapabilities());
+        }
+        if (java.isInterface()
+                && arguments.size() == 1
+                && arguments.getFirst().label() == null
+                && JavaTypes.isFunctionalInterface(java)) {
+            return javaGenericSamCall(java, arguments.getFirst().value(), ctx, expected);
+        }
+        return javaConstructorCall(java, arguments, ctx, expected, recordTarget);
+    }
+
+    Type callJavaMethod(
+            JavaMethodType method,
+            List<AstExpr.CallArg> arguments,
+            AstExpr.Call ctx,
+            Type expected,
+            boolean recordTarget) {
+        if ("toArray".equals(method.name())
+                && arguments.isEmpty()
+                && method.methodTypeArguments().isEmpty()
+                && List.class.isAssignableFrom(method.owner())
+                && method.typeArguments().size() == 1
+                && !CollectionCallChecker.dependsOnTypeVar(method.typeArguments().getFirst())) {
+            if (recordTarget) {
+                solver.recordMethod(LIST_TO_ARRAY_METHOD, false, ctx);
+            }
+            Type elem = method.typeArguments().getFirst();
+            Capability elemCap =
+                    method.typeArgCapabilities().size() == 1
+                            ? method.typeArgCapabilities().getFirst()
+                            : null;
+            return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
+        }
+        List<Method> all = JavaTypes.methods(method.owner(), method.name());
+        Map<TypeVariable<?>, Type> receiverEnv =
+                method.typeArguments().isEmpty()
+                        ? Map.of()
+                        : JavaTypeBridge.javaTypeEnv(method.owner(), method.typeArguments());
+        if (!method.methodTypeArguments().isEmpty()) {
+            List<Type> explicitTypeArgs = method.methodTypeArguments();
+            List<Method> candidates =
+                    matchingGenericJavaMethods(all, receiverEnv, explicitTypeArgs);
+            if (candidates.isEmpty()) {
+                checker.warn(AstText.compact(ctx.callee()) + " is not generic", ctx);
+                solver.synthAll(arguments);
+                return Type.ERROR;
+            }
+            Map<TypeVariable<?>, Type> callEnv = new HashMap<>(receiverEnv);
+            for (Method candidate : candidates) {
+                TypeVariable<?>[] mParams = candidate.getTypeParameters();
+                for (int i = 0; i < mParams.length; i++) {
+                    callEnv.put(mParams[i], explicitTypeArgs.get(i));
+                }
+            }
+            List<Type> argumentTypes = new ArrayList<>();
+            JavaCallMatch<Method> match =
+                    javaCall(
+                            candidates,
+                            method.owner().getCanonicalName() + "." + method.name(),
+                            callEnv,
+                            arguments,
+                            ctx,
+                            expected,
+                            argumentTypes);
+            List<Method> applicable = match.applicable();
+            if (applicable.isEmpty()) {
+                return Type.ERROR;
+            }
+            Method best =
+                    applicable.size() == 1
+                            ? applicable.getFirst()
+                            : JavaApplicability.mostSpecific(applicable, match.varArgs());
+            if (best == null) {
+                return Type.ERROR;
+            }
+            if (recordTarget) {
+                solver.recordMethod(best, match.varArgs(), ctx);
+            }
+            Map<TypeVariable<?>, Type> bestEnv = new HashMap<>(receiverEnv);
+            TypeVariable<?>[] bestParams = best.getTypeParameters();
+            for (int i = 0; i < bestParams.length; i++) {
+                bestEnv.put(bestParams[i], explicitTypeArgs.get(i));
+            }
+            checkJavaArgumentWidening(
+                    best, bestEnv, arguments, argumentTypes, match.varArgs(), ctx);
+            CollectionLookupChecker.checkJavaMethodCall(
+                    checker, best, arguments, argumentTypes, ctx);
+            return JavaTypeBridge.javaMethodResult(best, bestEnv, checker.algebra);
+        }
+        Map<TypeVariable<?>, Capability> receiverCapEnv =
+                method.typeArgCapabilities().isEmpty()
+                        ? Map.of()
+                        : JavaCapabilityEnv.build(method.owner(), method.typeArgCapabilities());
+        return javaMethodCall(
+                all,
+                method.owner().getCanonicalName() + "." + method.name(),
+                receiverEnv,
+                receiverCapEnv,
+                arguments,
+                ctx,
+                expected,
+                recordTarget);
     }
 }

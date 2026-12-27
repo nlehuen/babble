@@ -4,9 +4,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.IntPredicate;
-import org.babblelang.analysis.DimAlgebra;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
+import org.babblelang.analysis.types.DimAlgebra;
 
 /**
  * Stage 2 tensor kernel-fusion rewrite rules ({@code RMSNorm}, {@code LayerNorm}, {@code Softmax},

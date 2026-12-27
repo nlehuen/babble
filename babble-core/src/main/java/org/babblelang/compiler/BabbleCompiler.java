@@ -2,10 +2,10 @@ package org.babblelang.compiler;
 
 import java.io.PrintWriter;
 import java.util.Map;
-import org.babblelang.analysis.AxiomDumper;
 import org.babblelang.analysis.BuiltinAxioms;
-import org.babblelang.analysis.CompilationTarget;
 import org.babblelang.analysis.ScopeAnalysis;
+import org.babblelang.analysis.interop.AxiomDumper;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.ast.AstFile;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.ir.CliIrDumper;
@@ -188,7 +188,7 @@ public final class BabbleCompiler {
         if (dumpAxioms != null && !dumpAxioms.isBlank()) {
             AxiomDumper.dumpTargets(
                     dumpAxioms,
-                    activeAxioms,
+                    activeAxioms.registry(),
                     new PrintWriter(System.err, true, java.nio.charset.StandardCharsets.UTF_8));
         }
         IrObserver observer = resolveIrObserver(engine, dumpIr, internalName, optLevel);

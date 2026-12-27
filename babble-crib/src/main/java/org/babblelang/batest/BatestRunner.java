@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.common.BabbleFrame;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.common.TestOnly;

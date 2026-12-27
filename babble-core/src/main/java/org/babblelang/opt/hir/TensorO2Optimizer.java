@@ -924,7 +924,7 @@ final class TensorO2Optimizer {
         if (wkSym.hasDyn() || xkSym.hasDyn()) {
             return false;
         }
-        return org.babblelang.analysis.DimAlgebra.areEquivalent(
+        return org.babblelang.analysis.types.DimAlgebra.areEquivalent(
                 wkSym, xkSym, module.tensorSymMeta().dimConstraints());
     }
 

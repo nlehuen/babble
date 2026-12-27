@@ -8,10 +8,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.DimRoot;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
+import org.babblelang.analysis.model.TupleElem;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.ast.AstNode;
 
@@ -124,7 +130,7 @@ final class PathDimTransforms {
                                             type,
                                             site,
                                             reportInvariantEscape));
-            case Type.Instance inst -> {
+            case InstanceType inst -> {
                 List<Type> newArgs =
                         widenArgs(
                                 inst.typeArguments(),
@@ -159,7 +165,7 @@ final class PathDimTransforms {
                     }
                 }
                 yield (newArgs != inst.typeArguments() || newRefs != inst.dimRefinements())
-                        ? new Type.Instance(
+                        ? new InstanceType(
                                 inst.descriptor(), newArgs, inst.typeArgCapabilities(), newRefs)
                         : inst;
             }
@@ -174,10 +180,10 @@ final class PathDimTransforms {
                                 reportInvariantEscape);
                 yield members != u.members() ? Type.union(members) : u;
             }
-            case Type.Tuple tup -> {
-                List<Type.TupleElem> elems = new ArrayList<>(tup.elements().size());
+            case TupleType tup -> {
+                List<TupleElem> elems = new ArrayList<>(tup.elements().size());
                 boolean changed = false;
-                for (Type.TupleElem el : tup.elements()) {
+                for (TupleElem el : tup.elements()) {
                     Variance cv = el.capability().isMut() ? Variance.INVARIANT : var;
                     Type nt =
                             widenRec(
@@ -190,9 +196,9 @@ final class PathDimTransforms {
                     changed |= (nt != el.type());
                     elems.add(nt != el.type() ? el.withType(nt) : el);
                 }
-                yield changed ? new Type.Tuple(elems) : tup;
+                yield changed ? new TupleType(elems) : tup;
             }
-            case Type.JavaInstance ji -> {
+            case JavaInstanceType ji -> {
                 List<Type> newArgs =
                         widenArgs(
                                 ji.typeArguments(),
@@ -202,7 +208,7 @@ final class PathDimTransforms {
                                 site,
                                 reportInvariantEscape);
                 yield newArgs != ji.typeArguments()
-                        ? new Type.JavaInstance(ji.type(), newArgs, ji.typeArgCapabilities())
+                        ? new JavaInstanceType(ji.type(), newArgs, ji.typeArgCapabilities())
                         : ji;
             }
             case Type.Array arr -> {
@@ -216,10 +222,10 @@ final class PathDimTransforms {
                                 reportInvariantEscape);
                 yield ne != arr.element() ? new Type.Array(ne, arr.elementCapability()) : arr;
             }
-            case Type.Function fn -> {
+            case FunctionType fn -> {
                 boolean changed = false;
-                List<Type.Parameter> ps = new ArrayList<>(fn.parameters().size());
-                for (Type.Parameter p : fn.parameters()) {
+                List<CallableParam> ps = new ArrayList<>(fn.parameters().size());
+                for (CallableParam p : fn.parameters()) {
                     Type nt =
                             widenRec(
                                     checker,
@@ -236,7 +242,7 @@ final class PathDimTransforms {
                                 checker, fn.result(), isEscaping, var, site, reportInvariantEscape);
                 changed |= (nr != fn.result());
                 yield changed
-                        ? new Type.Function(
+                        ? new FunctionType(
                                 fn.typeParameters(),
                                 ps,
                                 nr,
@@ -350,7 +356,7 @@ final class PathDimTransforms {
                     if (t instanceof Type.Tensor ten) {
                         return mapTensorDims(ten, mapper);
                     }
-                    if (t instanceof Type.Instance inst && !inst.dimRefinements().isEmpty()) {
+                    if (t instanceof InstanceType inst && !inst.dimRefinements().isEmpty()) {
                         return mapInstanceDims(inst, mapper);
                     }
                     return null;
@@ -376,8 +382,7 @@ final class PathDimTransforms {
         return changed ? new Type.Tensor(t.element(), new TensorShape(items)) : t;
     }
 
-    private static Type.Instance mapInstanceDims(
-            Type.Instance inst, UnaryOperator<DimExpr> mapper) {
+    private static InstanceType mapInstanceDims(InstanceType inst, UnaryOperator<DimExpr> mapper) {
         List<Type> newArgs = inst.typeArguments();
         boolean argsChanged = false;
         if (!newArgs.isEmpty()) {
@@ -407,7 +412,7 @@ final class PathDimTransforms {
             }
         }
         return (argsChanged || refsChanged)
-                ? new Type.Instance(
+                ? new InstanceType(
                         inst.descriptor(),
                         newArgs,
                         inst.typeArgCapabilities(),
@@ -423,7 +428,7 @@ final class PathDimTransforms {
         if (t instanceof Type.Tensor ten) {
             return shapeHasPath(ten.shape());
         }
-        if (t instanceof Type.Instance inst) {
+        if (t instanceof InstanceType inst) {
             for (DimExpr d : inst.dimRefinements().values()) {
                 if (dimHasPath(d)) {
                     return true;
@@ -457,7 +462,7 @@ final class PathDimTransforms {
                     collectDimParamIndices(ax.dim(), out);
                 }
             }
-        } else if (t instanceof Type.Instance inst) {
+        } else if (t instanceof InstanceType inst) {
             for (DimExpr d : inst.dimRefinements().values()) {
                 collectDimParamIndices(d, out);
             }

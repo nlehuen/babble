@@ -9,8 +9,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.Nullness;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.JavaTypeBridge;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstPattern;
 import org.babblelang.common.ClassShape;
@@ -35,25 +41,25 @@ final class MatchDestructureTyper {
             Type domain,
             Type remaining,
             AstPattern.Binding bindCtx) {
-        if (target instanceof Type.Tuple tup) {
+        if (target instanceof TupleType tup) {
             return typeTupleDestructure(owner, tup, args, domain, remaining, bindCtx);
         }
-        if (target instanceof Type.JavaInstance ji
+        if (target instanceof JavaInstanceType ji
                 && ji.type() == org.babblelang.runtime.jvm.Tuple.class) {
             return typeTupleDestructure(owner, null, args, domain, remaining, bindCtx);
         }
         if (target instanceof Type.Array arr) {
             return typeArrayDestructure(owner, arr, args, domain, remaining, bindCtx);
         }
-        if (target instanceof Type.JavaInstance ji && ji.type() == java.util.List.class) {
+        if (target instanceof JavaInstanceType ji && ji.type() == java.util.List.class) {
             return typeListDestructure(owner, target, args, domain, remaining, bindCtx);
         }
-        if (target instanceof Type.Instance inst
+        if (target instanceof InstanceType inst
                 && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
             return typeBabbleRecordDestructure(
                     owner, target, inst, args, domain, remaining, bindCtx);
         }
-        if (target instanceof Type.JavaInstance ji && ji.type().isRecord()) {
+        if (target instanceof JavaInstanceType ji && ji.type().isRecord()) {
             return typeJavaRecordDestructure(owner, target, ji, args, domain, remaining, bindCtx);
         }
         checker.warn("Not a record type: " + target, owner);
@@ -66,12 +72,12 @@ final class MatchDestructureTyper {
     private MatchTyper.PatternTyping typeBabbleRecordDestructure(
             AstNode owner,
             Type target,
-            Type.Instance inst,
+            InstanceType inst,
             AstPattern.PatternArgs args,
             Type domain,
             Type remaining,
             AstPattern.Binding bindCtx) {
-        if (!TypeChecker.isUnresolved(domain)
+        if (!Type.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
@@ -85,7 +91,7 @@ final class MatchDestructureTyper {
                         ? remaining
                         : domain;
         Type matched =
-                !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
+                !Type.isUnresolved(narrowBase) && narrowBase != Type.ERROR
                         ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         if (bindCtx != null) {
@@ -94,7 +100,7 @@ final class MatchDestructureTyper {
         match.patternTargetTypes().put(owner, target);
 
         TypeDescriptor node = inst.descriptor();
-        Map<Type.TypeVar, Type> genericSubst = inferBabbleRecordSubst(node, inst, matched);
+        Map<TypeVar, Type> genericSubst = inferBabbleRecordSubst(node, inst, matched);
 
         if (args.rest() != null && args.rest().bindingName() != null) {
             checker.warn(
@@ -202,7 +208,7 @@ final class MatchDestructureTyper {
             return new MatchTyper.PatternTyping(Type.ERROR, remaining);
         }
         Type subtracted =
-                (allIrrefutable && !TypeChecker.isUnresolved(remaining) && remaining != Type.ERROR)
+                (allIrrefutable && !Type.isUnresolved(remaining) && remaining != Type.ERROR)
                         ? checker.algebra.subtractType(remaining, target)
                         : remaining;
         return new MatchTyper.PatternTyping(matched, subtracted);
@@ -212,14 +218,14 @@ final class MatchDestructureTyper {
             TypeDescriptor node,
             Type matched,
             Type rawFieldType,
-            Map<Type.TypeVar, Type> fallbackSubst) {
-        List<Type.TypeVar> tVars = checker.annotator.typeVarsOf(node);
+            Map<TypeVar, Type> fallbackSubst) {
+        List<TypeVar> tVars = checker.annotator.typeVarsOf(node);
         if (tVars.isEmpty()) {
             return rawFieldType;
         }
-        List<Type.Instance> matchingInsts = new ArrayList<>();
+        List<InstanceType> matchingInsts = new ArrayList<>();
         for (Type m : Type.membersOf(matched)) {
-            if (m instanceof Type.Instance mi
+            if (m instanceof InstanceType mi
                     && mi.descriptor() == node
                     && mi.typeArguments().size() == tVars.size()) {
                 matchingInsts.add(mi);
@@ -231,8 +237,8 @@ final class MatchDestructureTyper {
                     : checker.algebra.substitute(rawFieldType, fallbackSubst);
         }
         List<Type> perBranch = new ArrayList<>(matchingInsts.size());
-        for (Type.Instance mi : matchingInsts) {
-            Map<Type.TypeVar, Type> branchSubst = new HashMap<>(tVars.size());
+        for (InstanceType mi : matchingInsts) {
+            Map<TypeVar, Type> branchSubst = new HashMap<>(tVars.size());
             for (int i = 0; i < tVars.size(); i++) {
                 branchSubst.put(tVars.get(i), mi.typeArguments().get(i));
             }
@@ -241,16 +247,16 @@ final class MatchDestructureTyper {
         return Type.union(perBranch);
     }
 
-    Map<Type.TypeVar, Type> inferBabbleRecordSubst(
-            TypeDescriptor node, Type.Instance explicitInst, Type matched) {
-        List<Type.TypeVar> tVars = checker.annotator.typeVarsOf(node);
+    Map<TypeVar, Type> inferBabbleRecordSubst(
+            TypeDescriptor node, InstanceType explicitInst, Type matched) {
+        List<TypeVar> tVars = checker.annotator.typeVarsOf(node);
         if (tVars.isEmpty()) {
             return Map.of();
         }
-        Map<Type.TypeVar, Type> subst = new HashMap<>();
-        List<Type.Instance> matchingInsts = new ArrayList<>();
+        Map<TypeVar, Type> subst = new HashMap<>();
+        List<InstanceType> matchingInsts = new ArrayList<>();
         for (Type m : Type.membersOf(matched)) {
-            if (m instanceof Type.Instance mi
+            if (m instanceof InstanceType mi
                     && mi.descriptor() == node
                     && mi.typeArguments().size() == tVars.size()) {
                 matchingInsts.add(mi);
@@ -265,7 +271,7 @@ final class MatchDestructureTyper {
                 arg = tVars.get(i).effectiveBound();
             } else {
                 List<Type> parts = new ArrayList<>(matchingInsts.size());
-                for (Type.Instance mi : matchingInsts) {
+                for (InstanceType mi : matchingInsts) {
                     parts.add(mi.typeArguments().get(i));
                 }
                 arg = Type.union(parts);
@@ -278,12 +284,12 @@ final class MatchDestructureTyper {
     private MatchTyper.PatternTyping typeJavaRecordDestructure(
             AstNode owner,
             Type target,
-            Type.JavaInstance ji,
+            JavaInstanceType ji,
             AstPattern.PatternArgs args,
             Type domain,
             Type remaining,
             AstPattern.Binding bindCtx) {
-        if (!TypeChecker.isUnresolved(domain)
+        if (!Type.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
@@ -297,7 +303,7 @@ final class MatchDestructureTyper {
                         ? remaining
                         : domain;
         Type matched =
-                !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
+                !Type.isUnresolved(narrowBase) && narrowBase != Type.ERROR
                         ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         if (bindCtx != null) {
@@ -375,7 +381,7 @@ final class MatchDestructureTyper {
                             javaEnv,
                             true,
                             false,
-                            JavaNullability.Nullness.UNSPECIFIED,
+                            Nullness.UNSPECIFIED,
                             false);
             fieldNames.add(comp.getName());
             fieldTypes.add(compType);
@@ -415,22 +421,22 @@ final class MatchDestructureTyper {
             return new MatchTyper.PatternTyping(Type.ERROR, remaining);
         }
         Type subtracted =
-                (allIrrefutable && !TypeChecker.isUnresolved(remaining) && remaining != Type.ERROR)
+                (allIrrefutable && !Type.isUnresolved(remaining) && remaining != Type.ERROR)
                         ? checker.algebra.subtractType(remaining, target)
                         : remaining;
         return new MatchTyper.PatternTyping(matched, subtracted);
     }
 
     Map<TypeVariable<?>, Type> inferJavaRecordEnv(
-            Class<?> recClass, Type.JavaInstance explicitJi, Type matched) {
+            Class<?> recClass, JavaInstanceType explicitJi, Type matched) {
         TypeVariable<?>[] tps = recClass.getTypeParameters();
         if (tps.length == 0) {
             return Map.of();
         }
         Map<TypeVariable<?>, Type> env = new HashMap<>();
-        List<Type.JavaInstance> matchingJis = new ArrayList<>();
+        List<JavaInstanceType> matchingJis = new ArrayList<>();
         for (Type m : Type.membersOf(matched)) {
-            if (m instanceof Type.JavaInstance mji
+            if (m instanceof JavaInstanceType mji
                     && mji.type() == recClass
                     && mji.typeArguments().size() == tps.length) {
                 matchingJis.add(mji);
@@ -444,7 +450,7 @@ final class MatchDestructureTyper {
                 env.put(tps[i], Type.NULLABLE_ANY);
             } else {
                 List<Type> parts = new ArrayList<>(matchingJis.size());
-                for (Type.JavaInstance mji : matchingJis) {
+                for (JavaInstanceType mji : matchingJis) {
                     parts.add(mji.typeArguments().get(i));
                 }
                 env.put(tps[i], Type.union(parts));
@@ -460,7 +466,7 @@ final class MatchDestructureTyper {
             Type domain,
             Type remaining,
             AstPattern.Binding bindCtx) {
-        if (!TypeChecker.isUnresolved(domain)
+        if (!Type.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
@@ -474,7 +480,7 @@ final class MatchDestructureTyper {
                         ? remaining
                         : domain;
         Type matched =
-                !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
+                !Type.isUnresolved(narrowBase) && narrowBase != Type.ERROR
                         ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         if (bindCtx != null) {
@@ -501,9 +507,9 @@ final class MatchDestructureTyper {
             checker.walk.declarationTypes.put(
                     args.rest(),
                     elemCap != null
-                            ? new Type.JavaInstance(
+                            ? new JavaInstanceType(
                                     java.util.List.class, List.of(elemType), List.of(elemCap))
-                            : new Type.JavaInstance(java.util.List.class, List.of(elemType)));
+                            : new JavaInstanceType(java.util.List.class, List.of(elemType)));
         }
         int fixedCount = args.args().size();
         match.sequenceDestructures()
@@ -517,7 +523,7 @@ final class MatchDestructureTyper {
         Type subtracted =
                 (fixedCount == 0
                                 && hasRest
-                                && !TypeChecker.isUnresolved(remaining)
+                                && !Type.isUnresolved(remaining)
                                 && remaining != Type.ERROR)
                         ? checker.algebra.subtractType(remaining, target)
                         : remaining;
@@ -528,7 +534,7 @@ final class MatchDestructureTyper {
         List<Type> elems = new ArrayList<>();
         for (Type m : Type.membersOf(matched)) {
             Type projected = checker.algebra.projectToJava(m, java.util.List.class);
-            if (projected instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
+            if (projected instanceof JavaInstanceType ji && !ji.typeArguments().isEmpty()) {
                 elems.add(ji.typeArguments().get(0));
             }
         }
@@ -538,7 +544,7 @@ final class MatchDestructureTyper {
     private org.babblelang.analysis.model.Capability inferListElementCapability(Type matched) {
         org.babblelang.analysis.model.Capability joined = null;
         for (Type m : Type.membersOf(matched)) {
-            if (m instanceof Type.JavaInstance ji
+            if (m instanceof JavaInstanceType ji
                     && java.util.List.class.isAssignableFrom(ji.type())
                     && !ji.typeArgCapabilities().isEmpty()) {
                 org.babblelang.analysis.model.Capability c = ji.typeArgCapabilities().get(0);
@@ -568,7 +574,7 @@ final class MatchDestructureTyper {
         Type target;
         if (explicitArr != null) {
             target = explicitArr;
-            if (!TypeChecker.isUnresolved(domain)
+            if (!Type.isUnresolved(domain)
                     && domain != Type.ERROR
                     && !checker.algebra.overlapsErased(domain, target)) {
                 checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
@@ -582,7 +588,7 @@ final class MatchDestructureTyper {
                             ? remaining
                             : domain;
             matched =
-                    !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
+                    !Type.isUnresolved(narrowBase) && narrowBase != Type.ERROR
                             ? checker.algebra.narrowTarget(narrowBase, target)
                             : target;
             match.patternTargetTypes().put(owner, target);
@@ -594,13 +600,13 @@ final class MatchDestructureTyper {
             for (Type m : Type.membersOf(domain)) {
                 if (m instanceof Type.Array) {
                     arrMembers.add(m);
-                } else if (m == Type.ANY || m instanceof Type.TypeVar) {
+                } else if (m == Type.ANY || m instanceof TypeVar) {
                     hasAny = true;
                 }
             }
             if (arrMembers.isEmpty()
                     && !hasAny
-                    && !TypeChecker.isUnresolved(domain)
+                    && !Type.isUnresolved(domain)
                     && domain != Type.ERROR) {
                 checker.warn("Impossible pattern: " + domain + " cannot match is array", owner);
                 if (bindCtx != null) {
@@ -700,7 +706,7 @@ final class MatchDestructureTyper {
         Type subtracted = remaining;
         if (fixedCount == 0
                 && hasRest
-                && !TypeChecker.isUnresolved(remaining)
+                && !Type.isUnresolved(remaining)
                 && remaining != Type.ERROR) {
             if (target != null) {
                 subtracted = checker.algebra.subtractType(remaining, target);
@@ -719,7 +725,7 @@ final class MatchDestructureTyper {
 
     MatchTyper.PatternTyping typeTupleDestructure(
             AstNode owner,
-            Type.Tuple explicitTuple,
+            TupleType explicitTuple,
             AstPattern.PatternArgs args,
             Type domain,
             Type remaining,
@@ -728,7 +734,7 @@ final class MatchDestructureTyper {
         Type target;
         if (explicitTuple != null) {
             target = explicitTuple;
-            if (!TypeChecker.isUnresolved(domain)
+            if (!Type.isUnresolved(domain)
                     && domain != Type.ERROR
                     && !checker.algebra.overlapsErased(domain, target)) {
                 checker.warn("Impossible pattern: " + domain + " cannot match is " + target, owner);
@@ -742,7 +748,7 @@ final class MatchDestructureTyper {
                             ? remaining
                             : domain;
             matched =
-                    !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
+                    !Type.isUnresolved(narrowBase) && narrowBase != Type.ERROR
                             ? checker.algebra.narrowTarget(narrowBase, target)
                             : target;
             match.patternTargetTypes().put(owner, target);
@@ -751,17 +757,17 @@ final class MatchDestructureTyper {
             List<Type> tupMembers = new ArrayList<>();
             boolean hasAny = false;
             for (Type m : Type.membersOf(domain)) {
-                if (m instanceof Type.Tuple
-                        || (m instanceof Type.JavaInstance ji
+                if (m instanceof TupleType
+                        || (m instanceof JavaInstanceType ji
                                 && ji.type() == org.babblelang.runtime.jvm.Tuple.class)) {
                     tupMembers.add(m);
-                } else if (m == Type.ANY || m instanceof Type.TypeVar) {
+                } else if (m == Type.ANY || m instanceof TypeVar) {
                     hasAny = true;
                 }
             }
             if (tupMembers.isEmpty()
                     && !hasAny
-                    && !TypeChecker.isUnresolved(domain)
+                    && !Type.isUnresolved(domain)
                     && domain != Type.ERROR) {
                 checker.warn("Impossible pattern: " + domain + " cannot match is tuple", owner);
                 if (bindCtx != null) {
@@ -771,8 +777,8 @@ final class MatchDestructureTyper {
             }
             List<Type> remTupMembers = new ArrayList<>();
             for (Type m : Type.membersOf(active)) {
-                if (m instanceof Type.Tuple
-                        || (m instanceof Type.JavaInstance ji
+                if (m instanceof TupleType
+                        || (m instanceof JavaInstanceType ji
                                 && ji.type() == org.babblelang.runtime.jvm.Tuple.class)) {
                     remTupMembers.add(m);
                 }
@@ -781,7 +787,7 @@ final class MatchDestructureTyper {
             if (!chosen.isEmpty()) {
                 matched = Type.union(chosen);
             } else {
-                matched = new Type.JavaInstance(org.babblelang.runtime.jvm.Tuple.class);
+                matched = new JavaInstanceType(org.babblelang.runtime.jvm.Tuple.class);
             }
             target = chosen.size() == 1 ? chosen.get(0) : null;
             if (target != null) {
@@ -792,7 +798,7 @@ final class MatchDestructureTyper {
             checker.walk.declarationTypes.put(bindCtx, matched);
         }
 
-        Type.Tuple singleTuple = matched instanceof Type.Tuple t ? t : explicitTuple;
+        TupleType singleTuple = matched instanceof TupleType t ? t : explicitTuple;
         int fixedCount = args.args().size();
         boolean hasRest = args.rest() != null;
         boolean hadError = false;
@@ -847,13 +853,13 @@ final class MatchDestructureTyper {
             Type restType;
             if (singleTuple != null && singleTuple.isConcrete()) {
                 int from = Math.min(fixedCount, singleTuple.size());
-                restType = new Type.Tuple(singleTuple.elements().subList(from, singleTuple.size()));
+                restType = new TupleType(singleTuple.elements().subList(from, singleTuple.size()));
             } else if (singleTuple != null && fixedCount <= singleTuple.fixedPrefixCount()) {
                 restType =
-                        new Type.Tuple(
+                        new TupleType(
                                 singleTuple.elements().subList(fixedCount, singleTuple.size()));
             } else {
-                restType = new Type.JavaInstance(org.babblelang.runtime.jvm.Tuple.class);
+                restType = new JavaInstanceType(org.babblelang.runtime.jvm.Tuple.class);
             }
             checker.walk.declarationTypes.put(args.rest(), restType);
         }
@@ -878,20 +884,20 @@ final class MatchDestructureTyper {
                 && singleTuple != null
                 && singleTuple.isConcrete()
                 && (hasRest ? fixedCount <= singleTuple.size() : fixedCount == singleTuple.size())
-                && !TypeChecker.isUnresolved(remaining)
+                && !Type.isUnresolved(remaining)
                 && remaining != Type.ERROR) {
             subtracted = checker.algebra.subtractType(remaining, singleTuple);
         } else if (fixedCount == 0
                 && hasRest
-                && !TypeChecker.isUnresolved(remaining)
+                && !Type.isUnresolved(remaining)
                 && remaining != Type.ERROR) {
             if (target != null) {
                 subtracted = checker.algebra.subtractType(remaining, target);
             } else {
                 List<Type> remList = new ArrayList<>();
                 for (Type m : Type.membersOf(remaining)) {
-                    if (!(m instanceof Type.Tuple)
-                            && !(m instanceof Type.JavaInstance ji
+                    if (!(m instanceof TupleType)
+                            && !(m instanceof JavaInstanceType ji
                                     && ji.type() == org.babblelang.runtime.jvm.Tuple.class)) {
                         remList.add(m);
                     }

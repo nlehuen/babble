@@ -1,7 +1,7 @@
 package org.babblelang.backend.wasm;
 
 import java.util.List;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.ir.PortabilityChecker;
 import org.babblelang.ir.hir.HirModule;

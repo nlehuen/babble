@@ -1,6 +1,7 @@
 package org.babblelang.analysis.typed;
 
 import java.util.List;
+import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -11,7 +12,7 @@ import org.babblelang.analysis.model.Type;
  */
 public record TypedOverloadResolution(
         int altIndex,
-        Type.Function altType,
+        FunctionType altType,
         boolean exactSet,
         int directCallableId,
         boolean directTargetInFile,
@@ -21,7 +22,7 @@ public record TypedOverloadResolution(
     public record SplitBranch(
             List<LoweringTargets.OverloadSplitCheck> checks,
             int altIndex,
-            Type.Function altType,
+            FunctionType altType,
             boolean exactSet,
             int directCallableId,
             boolean directTargetInFile,

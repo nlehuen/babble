@@ -375,8 +375,8 @@ public final class Main {
         Integer optLevel = null;
         List<Path> searchPath = new ArrayList<>();
         Boolean allowStdOverride = null;
-        org.babblelang.analysis.CompilationTarget target =
-                org.babblelang.analysis.CompilationTarget.JVM;
+        org.babblelang.analysis.model.CompilationTarget target =
+                org.babblelang.analysis.model.CompilationTarget.JVM;
         boolean debug = false;
         boolean embedSourcesContent = true;
         boolean wasmOpt = false;
@@ -441,7 +441,7 @@ public final class Main {
                     && i + 1 < args.length) {
                 String tVal = args[++i];
                 try {
-                    target = org.babblelang.analysis.CompilationTarget.parse(tVal);
+                    target = org.babblelang.analysis.model.CompilationTarget.parse(tVal);
                 } catch (IllegalArgumentException e) {
                     err.println("Error: " + e.getMessage());
                     err.flush();
@@ -628,8 +628,8 @@ public final class Main {
             err.flush();
             return USAGE_ERROR;
         }
-        if (!org.babblelang.analysis.AxiomDumper.dumpTarget(
-                target, org.babblelang.analysis.BuiltinAxioms.standard(), out)) {
+        if (!org.babblelang.analysis.interop.AxiomDumper.dumpTarget(
+                target, org.babblelang.analysis.interop.AxiomRegistry.standard(), out)) {
             err.println("Unknown class or package: " + target);
             err.flush();
             return USAGE_ERROR;

@@ -5,11 +5,16 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.babblelang.analysis.model.SymbolId;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.DimAlgebra;
+import org.babblelang.analysis.types.EinsumChecker;
+import org.babblelang.analysis.types.TensorBroadcast;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -18,13 +23,13 @@ import org.junit.jupiter.api.Test;
  */
 public class TensorAlgebraTestCase {
 
-    private static final Type.SymbolId OWNER = new Type.SymbolId("tensor_algebra_test.ba");
+    private static final SymbolId OWNER = new SymbolId("tensor_algebra_test.ba");
 
-    private static Type.TypeVar dimVar(String name, int idx) {
-        return new Type.TypeVar(OWNER, name, idx, null, false, Type.TypeVar.Kind.DIM);
+    private static TypeVar dimVar(String name, int idx) {
+        return new TypeVar(OWNER, name, idx, null, false, TypeVar.Kind.DIM);
     }
 
-    private static DimExpr v(Type.TypeVar tv) {
+    private static DimExpr v(TypeVar tv) {
         return new DimExpr.Var(tv);
     }
 
@@ -42,11 +47,11 @@ public class TensorAlgebraTestCase {
 
     @Test
     public void dimAlgebraValidateSimplifyAndEquivalence() {
-        Type.TypeVar n = dimVar("N", 0);
-        Type.TypeVar m = dimVar("M", 1);
-        Type.TypeVar d = dimVar("D", 2);
-        Type.TypeVar h = dimVar("H", 3);
-        Type.TypeVar k = dimVar("K", 4);
+        TypeVar n = dimVar("N", 0);
+        TypeVar m = dimVar("M", 1);
+        TypeVar d = dimVar("D", 2);
+        TypeVar h = dimVar("H", 3);
+        TypeVar k = dimVar("K", 4);
 
         assertTrue(DimAlgebra.validate(c(4)).isOk());
         assertFalse(DimAlgebra.validate(c(-1)).isOk());
@@ -104,43 +109,43 @@ public class TensorAlgebraTestCase {
 
     @Test
     public void dimAlgebraUnifyLinearAndSymbolicPatterns() {
-        Type.TypeVar n = dimVar("N", 0);
-        Type.TypeVar h = dimVar("H", 1);
-        Type.TypeVar k = dimVar("K", 2);
+        TypeVar n = dimVar("N", 0);
+        TypeVar h = dimVar("H", 1);
+        TypeVar k = dimVar("K", 2);
 
-        Map<Type.TypeVar, DimExpr> b1 = new LinkedHashMap<>();
+        Map<TypeVar, DimExpr> b1 = new LinkedHashMap<>();
         assertTrue(DimAlgebra.unify(new DimExpr.Mul(v(n), c(4)), c(12), b1, List.of()));
         assertEquals(c(3), b1.get(n));
 
-        Map<Type.TypeVar, DimExpr> b2 = new LinkedHashMap<>();
+        Map<TypeVar, DimExpr> b2 = new LinkedHashMap<>();
         assertTrue(DimAlgebra.unify(new DimExpr.Mul(c(4), v(n)), c(12), b2, List.of()));
         assertEquals(c(3), b2.get(n));
         assertFalse(
                 DimAlgebra.unify(
                         new DimExpr.Mul(c(4), v(n)), c(13), new LinkedHashMap<>(), List.of()));
 
-        Map<Type.TypeVar, DimExpr> b3 = new LinkedHashMap<>();
+        Map<TypeVar, DimExpr> b3 = new LinkedHashMap<>();
         assertTrue(DimAlgebra.unify(new DimExpr.Add(v(n), c(2)), c(7), b3, List.of()));
         assertEquals(c(5), b3.get(n));
 
-        Map<Type.TypeVar, DimExpr> b4 = new LinkedHashMap<>();
+        Map<TypeVar, DimExpr> b4 = new LinkedHashMap<>();
         assertTrue(DimAlgebra.unify(new DimExpr.Add(c(2), v(n)), c(7), b4, List.of()));
         assertEquals(c(5), b4.get(n));
         assertFalse(
                 DimAlgebra.unify(
                         new DimExpr.Add(v(n), c(8)), c(5), new LinkedHashMap<>(), List.of()));
 
-        Map<Type.TypeVar, DimExpr> b5 = new LinkedHashMap<>();
+        Map<TypeVar, DimExpr> b5 = new LinkedHashMap<>();
         assertTrue(DimAlgebra.unify(new DimExpr.Sub(v(n), c(3)), c(4), b5, List.of()));
         assertEquals(c(7), b5.get(n));
 
         // Symbolic linear unify + product unify with prebound factor
-        Map<Type.TypeVar, DimExpr> b6 = new LinkedHashMap<>();
+        Map<TypeVar, DimExpr> b6 = new LinkedHashMap<>();
         b6.put(h, c(3));
         assertTrue(DimAlgebra.unify(new DimExpr.Mul(v(h), v(k)), c(12), b6, List.of()));
         assertEquals(c(4), b6.get(k));
 
-        Map<Type.TypeVar, DimExpr> b7 = new LinkedHashMap<>();
+        Map<TypeVar, DimExpr> b7 = new LinkedHashMap<>();
         assertTrue(DimAlgebra.unify(TensorShape.DYN_DIM, c(4), b7, List.of()));
         assertFalse(DimAlgebra.unify(c(4), TensorShape.DYN_DIM, b7, List.of()));
         assertFalse(DimAlgebra.unify(null, c(4), b7, List.of()));
@@ -152,8 +157,8 @@ public class TensorAlgebraTestCase {
 
     @Test
     public void tensorShapeAxisInversionAndFormatting() {
-        Type.TypeVar n = dimVar("N", 0);
-        Type.TypeVar m = dimVar("M", 1);
+        TypeVar n = dimVar("N", 0);
+        TypeVar m = dimVar("M", 1);
 
         assertEquals(new TensorShape.AxisInversion.Linear("N", 1, 0), TensorShape.invertAxis(v(n)));
         assertEquals(
@@ -234,12 +239,12 @@ public class TensorAlgebraTestCase {
 
     @Test
     public void tensorShapeDimAlgebraHalfFloatAndInterpreterUnreachableBranches() {
-        Type.SymbolId sid = new Type.SymbolId("u");
-        Type.TypeVar n = new Type.TypeVar(sid, "N", 0, null, false, Type.TypeVar.Kind.DIM);
-        Type.TypeVar m = new Type.TypeVar(sid, "M", 1, null, false, Type.TypeVar.Kind.DIM);
-        Type.TypeVar p = new Type.TypeVar(sid, "P", 2, null, false, Type.TypeVar.Kind.DIM);
-        Type.TypeVar q = new Type.TypeVar(sid, "Q", 3, null, false, Type.TypeVar.Kind.DIM);
-        Type.TypeVar s = new Type.TypeVar(sid, "S", 4, null, false, Type.TypeVar.Kind.SHAPE);
+        SymbolId sid = new SymbolId("u");
+        TypeVar n = new TypeVar(sid, "N", 0, null, false, TypeVar.Kind.DIM);
+        TypeVar m = new TypeVar(sid, "M", 1, null, false, TypeVar.Kind.DIM);
+        TypeVar p = new TypeVar(sid, "P", 2, null, false, TypeVar.Kind.DIM);
+        TypeVar q = new TypeVar(sid, "Q", 3, null, false, TypeVar.Kind.DIM);
+        TypeVar s = new TypeVar(sid, "S", 4, null, false, TypeVar.Kind.SHAPE);
 
         // TensorShape formatting, toString, hasDyn, substitute, isFullyLabeled, DimConstraint
         DimExpr dyn = TensorShape.DYN_DIM;
@@ -276,7 +281,7 @@ public class TensorAlgebraTestCase {
         assertSame(dc, dc.substitute(Map.of()));
         assertSame(dc, dc.substitute(Map.of(p, new Type.DimArg(c(1), null))));
         assertNotEquals(dc, dc.substitute(Map.of(n, new Type.DimArg(c(5), null))));
-        java.util.Set<Type.TypeVar> vars = new java.util.HashSet<>();
+        java.util.Set<TypeVar> vars = new java.util.HashSet<>();
         dc.collectVars(vars);
         assertTrue(vars.contains(n) && vars.contains(m));
         assertEquals("N == M", dc.toString());

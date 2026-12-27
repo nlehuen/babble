@@ -7,7 +7,7 @@ import java.util.ServiceLoader;
 import java.util.Set;
 import javax.script.ScriptContext;
 import javax.script.ScriptException;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.runtime.jvm.ProgramIndex;
 
 /**

@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.script.CompiledScript;
 import javax.script.ScriptException;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.backend.jvm.CompiledBabbleScript;
 import org.babblelang.backend.wasm.WasmCompiler;
 import org.babblelang.backend.wasm.WasmProgramLinker;

@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Set;
 import javax.script.ScriptContext;
 import javax.script.SimpleScriptContext;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.compiler.Babblec;
 import org.babblelang.crib.CribMode;
 import org.babblelang.engine.BabbleScriptEngine;

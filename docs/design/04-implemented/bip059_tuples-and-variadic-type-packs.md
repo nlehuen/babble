@@ -22,7 +22,7 @@ However, Babble has no way to abstract over **function arity**:
 
 - Every arity requires a separate definition (`memo0`, `memo`, `memo2`, `memo3`, …), and [`std/func.ba`](../../../babble-core/src/main/resources/org/babblelang/std/func.ba)'s `compose` is restricted to 1-argument `f`.
 - `BIP021` rest parameters (`xs: T...`) are **homogeneous**: every argument shares a single element type `T`, so they cannot capture a heterogeneous parameter list like `(int, string, Point)` with static type fidelity.
-- While prototyping `memoFix` and overloaded `memo`, two generic-callback inference bugs also surfaced in [`TypeAlgebra.java`](../../../babble-core/src/main/java/org/babblelang/analysis/TypeAlgebra.java): capability-transfer checks (`Capability.implicitTransfer`) reject unsolved `Type.TypeVar`s *during* constraint collection before `CallSolver` / `OverloadCallResolver` substitute and re-verify concrete types, forcing explicit `memoFix of (int, long)` and breaking generic `shared V` callbacks inside `overload (...)`.
+- While prototyping `memoFix` and overloaded `memo`, two generic-callback inference bugs also surfaced in [`TypeAlgebra.java`](../../../babble-core/src/main/java/org/babblelang/analysis/types/TypeAlgebra.java): capability-transfer checks (`Capability.implicitTransfer`) reject unsolved `Type.TypeVar`s *during* constraint collection before `CallSolver` / `OverloadCallResolver` substitute and re-verify concrete types, forcing explicit `memoFix of (int, long)` and breaking generic `shared V` callbacks inside `overload (...)`.
 
 ### 1.2 Why `tuple` Alongside `record`?
 

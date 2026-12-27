@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.script.SimpleScriptContext;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.compiler.Babblec;
 import org.babblelang.devserver.DevServer;
 import org.babblelang.devserver.DevServerConfig;

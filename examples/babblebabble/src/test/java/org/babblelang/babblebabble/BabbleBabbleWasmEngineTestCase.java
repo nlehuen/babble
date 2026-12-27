@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import javax.script.SimpleScriptContext;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.babblebabble.BabbleBabbleEngines.Entry;
 import org.babblelang.batest.BatestEngine;
 import org.babblelang.batest.BatestOutcomeWriter;

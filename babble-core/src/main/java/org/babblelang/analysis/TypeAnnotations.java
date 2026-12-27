@@ -9,12 +9,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.IntersectionType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.QualType;
+import org.babblelang.analysis.model.SymbolId;
 import org.babblelang.analysis.model.TensorShape;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.OverloadSolver;
+import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.ast.AstAxiom;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
@@ -50,10 +61,10 @@ final class TypeAnnotations {
     }
 
     private final Map<QualKey, QualType> qualAnnotations = new HashMap<>();
-    private final Map<AstNode, List<Type.TypeVar>> ownerTypeVars = new IdentityHashMap<>();
+    private final Map<AstNode, List<TypeVar>> ownerTypeVars = new IdentityHashMap<>();
     private final Map<AstNode, List<TensorShape.DimConstraint>> ownerDimConstraints =
             new IdentityHashMap<>();
-    private final Map<AstNode, Type.SymbolId> ownerSymbolIds = new IdentityHashMap<>();
+    private final Map<AstNode, SymbolId> ownerSymbolIds = new IdentityHashMap<>();
     private final Set<AstNode> boundsResolved = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<TypeDescriptor> activeArrayChecks =
             Collections.newSetFromMap(new IdentityHashMap<>());
@@ -76,7 +87,7 @@ final class TypeAnnotations {
     }
 
     /** The identity of the type variables a generic def declares, or null. */
-    Type.SymbolId symbolOf(AstExpr.Def def) {
+    SymbolId symbolOf(AstExpr.Def def) {
         return ownerSymbolIds.get(def);
     }
 
@@ -100,13 +111,13 @@ final class TypeAnnotations {
                             ? Capability.Position.STORED
                             : Capability.Position.ANNOTATED_LOCAL;
             Type declared = qualAnnotation(def.typeAnnotation(), checker.scopeOf(def), pos).type();
-            if (!def.typeParams().isEmpty() && declared instanceof Type.Function fn) {
+            if (!def.typeParams().isEmpty() && declared instanceof FunctionType fn) {
                 if (!fn.typeParameters().isEmpty()) {
                     checker.warn(
                             "Type parameters declared twice: " + def.name(), def.typeAnnotation());
                     return Type.ERROR;
                 }
-                return new Type.Function(
+                return new FunctionType(
                         typeVarsOf(def),
                         fn.parameters(),
                         fn.result(),
@@ -136,18 +147,18 @@ final class TypeAnnotations {
         return null;
     }
 
-    private List<Type.TypeVar> typeVarsFor(
+    private List<TypeVar> typeVarsFor(
             AstNode owner, String label, List<AstType.TypeParam> tpList, ScopeNode scope) {
         if (owner == null || tpList == null || tpList.isEmpty()) {
             return List.of();
         }
-        List<Type.TypeVar> vars =
+        List<TypeVar> vars =
                 ownerTypeVars.computeIfAbsent(
                         owner,
                         k ->
                                 TensorTypeAnnotations.buildTypeVars(
                                         ownerSymbolIds.computeIfAbsent(
-                                                k, ignored -> new Type.SymbolId(label)),
+                                                k, ignored -> new SymbolId(label)),
                                         tpList));
         if (boundsResolved.add(owner)) {
             List<TensorShape.DimConstraint> cs =
@@ -187,14 +198,14 @@ final class TypeAnnotations {
         return ownerDimConstraints.getOrDefault(owner, List.of());
     }
 
-    List<Type.TypeVar> typeVarsOf(AstExpr.Def def) {
+    List<TypeVar> typeVarsOf(AstExpr.Def def) {
         if (def == null || def.typeParams().isEmpty()) {
             return List.of();
         }
         return typeVarsFor(def, def.name(), def.typeParams(), checker.scopeOf(def));
     }
 
-    List<Type.TypeVar> typeVarsOf(AstExpr.Fn literal) {
+    List<TypeVar> typeVarsOf(AstExpr.Fn literal) {
         if (literal == null) {
             return List.of();
         }
@@ -208,24 +219,24 @@ final class TypeAnnotations {
         return List.of();
     }
 
-    List<Type.TypeVar> typeVarsOf(AstType.Function fnType, ScopeNode scope) {
+    List<TypeVar> typeVarsOf(AstType.Function fnType, ScopeNode scope) {
         if (fnType == null || fnType.typeParams().isEmpty()) {
             return List.of();
         }
         return typeVarsFor(fnType, "fn", fnType.typeParams(), scope);
     }
 
-    List<Type.TypeVar> typeVarsOf(TypeNode node) {
+    List<TypeVar> typeVarsOf(TypeNode node) {
         return node != null ? typeVarsOf(node.descriptor) : List.of();
     }
 
-    List<Type.TypeVar> typeVarsOf(TypeDescriptor desc) {
+    List<TypeVar> typeVarsOf(TypeDescriptor desc) {
         if (desc == null || desc.typeParameters.isEmpty()) {
             return List.of();
         }
         TypeNode node = checker.pass.typeNode(desc);
         if (node == null || !checker.isLocal(node.ctx)) {
-            List<Type.TypeVar> imported = checker.imported().typeVars(desc);
+            List<TypeVar> imported = checker.imported().typeVars(desc);
             return imported != null ? imported : List.of();
         }
         if (checker.parent(node.ctx) instanceof AstExpr.Def def
@@ -235,17 +246,17 @@ final class TypeAnnotations {
         return List.of();
     }
 
-    Type.TypeVar resolveTypeVar(String name, AstNode at, ScopeNode scope) {
+    TypeVar resolveTypeVar(String name, AstNode at, ScopeNode scope) {
         if (at != null) {
             for (AstNode p = at; p != null; p = checker.parent(p)) {
                 if (p instanceof AstType.Function fnType && !fnType.typeParams().isEmpty()) {
-                    for (Type.TypeVar tv : typeVarsOf(fnType, scope)) {
+                    for (TypeVar tv : typeVarsOf(fnType, scope)) {
                         if (tv.name().equals(name)) {
                             return tv;
                         }
                     }
                 } else if (p instanceof AstExpr.Fn lit && !lit.typeParams().isEmpty()) {
-                    for (Type.TypeVar tv : typeVarsOf(lit)) {
+                    for (TypeVar tv : typeVarsOf(lit)) {
                         if (tv.name().equals(name)) {
                             return tv;
                         }
@@ -255,7 +266,7 @@ final class TypeAnnotations {
                         && (def.typeAnnotation() == p
                                 || p instanceof AstType.TypeParam
                                 || (p instanceof AstExpr.TypeAlias && def.value() == p))) {
-                    for (Type.TypeVar tv : typeVarsOf(def)) {
+                    for (TypeVar tv : typeVarsOf(def)) {
                         if (tv.name().equals(name)) {
                             return tv;
                         }
@@ -269,13 +280,13 @@ final class TypeAnnotations {
                             || s.kind == ScopeNode.Kind.INTERFACE_BODY
                             || s.kind == ScopeNode.Kind.INIT_BODY)
                     && s.type != null) {
-                for (Type.TypeVar tv : typeVarsOf(s.type)) {
+                for (TypeVar tv : typeVarsOf(s.type)) {
                     if (tv.name().equals(name)) {
                         return tv;
                     }
                 }
             } else if (s.kind == ScopeNode.Kind.FUNCTION && s.owner instanceof AstExpr.Fn lit) {
-                for (Type.TypeVar tv : typeVarsOf(lit)) {
+                for (TypeVar tv : typeVarsOf(lit)) {
                     if (tv.name().equals(name)) {
                         return tv;
                     }
@@ -285,7 +296,7 @@ final class TypeAnnotations {
         return null;
     }
 
-    private boolean isEnclosingTypeParam(Type.TypeVar tv, ScopeNode scope) {
+    private boolean isEnclosingTypeParam(TypeVar tv, ScopeNode scope) {
         for (ScopeNode s = scope; s != null; s = s.parent) {
             if ((s.kind == ScopeNode.Kind.CLASS_BODY
                             || s.kind == ScopeNode.Kind.INTERFACE_BODY
@@ -315,7 +326,7 @@ final class TypeAnnotations {
             if (desc.isEnum()
                     && index < desc.parents.size()
                     && desc.parents.get(index) == Comparable.class) {
-                return new Type.JavaInstance(Comparable.class, List.of(new Type.Instance(desc)));
+                return new JavaInstanceType(Comparable.class, List.of(new InstanceType(desc)));
             }
             return Type.ERROR;
         }
@@ -442,7 +453,7 @@ final class TypeAnnotations {
             // outerPrefix != null and stays CONST_BORROWED.
             if (pos == Capability.Position.PARAM
                     && outerPrefix == null
-                    && Type.withoutNull(resolvedData) instanceof Type.TypeVar tv
+                    && Type.withoutNull(resolvedData) instanceof TypeVar tv
                     && isEnclosingTypeParam(tv, scope)) {
                 return Capability.CONST_SHARED;
             }
@@ -569,12 +580,12 @@ final class TypeAnnotations {
         switch (data) {
             case Type.Array a ->
                     checkStoredArg(simple, 0, atFallback, a.element(), a.elementCapability());
-            case Type.Tuple tup ->
+            case TupleType tup ->
                     TupleTypeAnnotations.rejectBorrowedStoredTuple(this, simple, atFallback, tup);
-            case Type.JavaInstance ji ->
+            case JavaInstanceType ji ->
                     checkStoredArgs(
                             simple, atFallback, ji.typeArguments(), ji.typeArgCapabilities());
-            case Type.Instance inst ->
+            case InstanceType inst ->
                     checkStoredArgs(
                             simple, atFallback, inst.typeArguments(), inst.typeArgCapabilities());
             case Type.Union u -> {
@@ -582,7 +593,7 @@ final class TypeAnnotations {
                     rejectBorrowedStoredTypeArgs(atFallback, m);
                 }
             }
-            case Type.Intersection inter -> {
+            case IntersectionType inter -> {
                 for (Type m : inter.members()) {
                     rejectBorrowedStoredTypeArgs(atFallback, m);
                 }
@@ -663,10 +674,10 @@ final class TypeAnnotations {
             }
             return arr;
         }
-        if (data instanceof Type.Tuple tup) {
+        if (data instanceof TupleType tup) {
             return TupleTypeAnnotations.applyBorrowedViewTuple(this, simple, tup, scope);
         }
-        if (data instanceof Type.JavaInstance ji && !ji.typeArguments().isEmpty()) {
+        if (data instanceof JavaInstanceType ji && !ji.typeArguments().isEmpty()) {
             List<Capability> updated = new ArrayList<>(ji.typeArgCapabilities());
             boolean changed =
                     applyBorrowedViewTypeArgs(
@@ -677,7 +688,7 @@ final class TypeAnnotations {
                             i -> checker.algebra.isJavaParamReadOnlyCovariant(ji.type(), i));
             return changed ? ji.withCapabilities(updated) : ji;
         }
-        if (data instanceof Type.Instance inst && !inst.typeArguments().isEmpty()) {
+        if (data instanceof InstanceType inst && !inst.typeArguments().isEmpty()) {
             List<Capability> updated = new ArrayList<>(inst.typeArgCapabilities());
             boolean changed =
                     applyBorrowedViewTypeArgs(
@@ -806,7 +817,7 @@ final class TypeAnnotations {
                 checker.warn("Only interfaces intersect: " + text, group.get(i));
                 return Type.ERROR;
             }
-            if (operand instanceof Type.JavaInstance java && java.type() == Object.class) {
+            if (operand instanceof JavaInstanceType java && java.type() == Object.class) {
                 operands.set(i, Type.ANY);
             }
         }
@@ -832,13 +843,13 @@ final class TypeAnnotations {
         if (type == Type.ANY || Type.isParallelMarker(type)) {
             return true;
         }
-        if (type instanceof Type.Instance instance) {
+        if (type instanceof InstanceType instance) {
             return instance.descriptor().isInterface();
         }
-        if (type instanceof Type.JavaInstance java) {
+        if (type instanceof JavaInstanceType java) {
             return java.type().isInterface() || java.type() == Object.class;
         }
-        if (type instanceof Type.Intersection) {
+        if (type instanceof IntersectionType) {
             return true;
         }
         if (type instanceof Type.Union union) {
@@ -864,13 +875,13 @@ final class TypeAnnotations {
 
     private Type resolveOverloadTypes(
             List<AstType> typeList, String setName, AstNode at, ScopeNode scope, boolean allowRaw) {
-        List<Type.Function> alts = new ArrayList<>();
+        List<FunctionType> alts = new ArrayList<>();
         boolean failed = false;
         for (AstType operand : typeList) {
             Type t = annotation(operand, scope, allowRaw);
             if (t == Type.ERROR) {
                 failed = true;
-            } else if (t instanceof Type.Function fn) {
+            } else if (t instanceof FunctionType fn) {
                 alts.add(fn);
             } else if (t instanceof Type.Overloaded nested) {
                 alts.addAll(nested.alternatives());
@@ -908,12 +919,12 @@ final class TypeAnnotations {
      * or {@link AstType.FnTypeParam}, {@code BIP017-D5}).
      */
     Map<String, AstNode> resolveCapturedCallings(
-            AstExpr.EffectPrefix prefix, List<Type.Parameter> ownParams) {
+            AstExpr.EffectPrefix prefix, List<CallableParam> ownParams) {
         return resolveCapturedCallings(checker.pass.analysis, prefix, ownParams);
     }
 
     static Map<String, AstNode> resolveCapturedCallings(
-            ScopeAnalysis analysis, AstExpr.EffectPrefix prefix, List<Type.Parameter> ownParams) {
+            ScopeAnalysis analysis, AstExpr.EffectPrefix prefix, List<CallableParam> ownParams) {
         if (prefix == null || prefix.callingClause() == null) {
             return Map.of();
         }
@@ -971,7 +982,7 @@ final class TypeAnnotations {
      * indices ({@code BIP017}).
      */
     static Set<Integer> resolveForwardedParams(
-            AstExpr.EffectPrefix prefix, List<Type.Parameter> params) {
+            AstExpr.EffectPrefix prefix, List<CallableParam> params) {
         if (prefix == null || prefix.callingClause() == null) {
             return Set.of();
         }
@@ -1061,8 +1072,8 @@ final class TypeAnnotations {
         return "overload";
     }
 
-    List<Type.Parameter> functionTypeParameters(AstType.FnTypeParams declaration, ScopeNode scope) {
-        List<Type.Parameter> result = new ArrayList<>();
+    List<CallableParam> functionTypeParameters(AstType.FnTypeParams declaration, ScopeNode scope) {
+        List<CallableParam> result = new ArrayList<>();
         int kwStart = ScopeAnalysis.keywordOnlyStart(declaration);
         int index = 0;
         List<AstType.FnTypeParam> params = declaration.params();
@@ -1090,7 +1101,7 @@ final class TypeAnnotations {
             boolean optional = parameter.optional();
             boolean keywordOnly = index >= kwStart;
             result.add(
-                    new Type.Parameter(
+                    new CallableParam(
                             name, type, optional, keywordOnly, rest, packRest, qt.capability()));
             index++;
         }
@@ -1104,7 +1115,7 @@ final class TypeAnnotations {
     private Type simpleType(AstType.Simple type, ScopeNode scope, boolean allowRaw) {
         List<String> path = type.path();
         if (path.size() == 1) {
-            Type.TypeVar tv = resolveTypeVar(path.getFirst(), type, scope);
+            TypeVar tv = resolveTypeVar(path.getFirst(), type, scope);
             if (tv != null) {
                 if (type.typeArgs() != null) {
                     checker.warn(
@@ -1169,7 +1180,7 @@ final class TypeAnnotations {
                 if (exported instanceof Type.ClassValue cv) {
                     return instantiateBabbleType(cv.descriptor(), type, scope, allowRaw);
                 }
-                if (exported instanceof Type.Instance inst) {
+                if (exported instanceof InstanceType inst) {
                     return instantiateBabbleType(inst.descriptor(), type, scope, allowRaw);
                 }
                 if (exported instanceof Type.TypeAlias alias) {
@@ -1190,7 +1201,7 @@ final class TypeAnnotations {
                         case "char" -> Type.CHAR;
                         case "string" -> Type.STRING;
                         case "exception" ->
-                                new Type.JavaInstance(
+                                new JavaInstanceType(
                                         org.babblelang.runtime.jvm.BabbleException.class);
                         case "any" -> Type.ANY;
                         case "Send" -> Type.SEND;
@@ -1243,7 +1254,7 @@ final class TypeAnnotations {
                 if (through == null || through == Type.ERROR) {
                     return through;
                 }
-                if (through instanceof Type.Instance inst) {
+                if (through instanceof InstanceType inst) {
                     return instantiateBabbleType(inst.descriptor(), type, scope, allowRaw);
                 }
                 if (through instanceof Type.TypeAlias alias) {
@@ -1413,7 +1424,7 @@ final class TypeAnnotations {
         int expected = node.typeParameters.size();
         if (simple.typeArgs() == null) {
             if (expected == 0) {
-                return new Type.Instance(node);
+                return new InstanceType(node);
             }
             if (allowRaw) {
                 return rawInstance(node);
@@ -1431,12 +1442,12 @@ final class TypeAnnotations {
             return Type.ERROR;
         }
         List<Capability> caps = resolveStoredTypeArgCaps(simple, args, scope);
-        return new Type.Instance(node, args, caps);
+        return new InstanceType(node, args, caps);
     }
 
     /** Verifies every upper bound and pack constraint on {@code vars} against {@code args}. */
     private boolean checkTypeParamBounds(
-            List<Type.TypeVar> vars, List<Type> args, AstType.Simple simple) {
+            List<TypeVar> vars, List<Type> args, AstType.Simple simple) {
         return TupleTypeAnnotations.checkTypeParamBounds(this, vars, args, simple);
     }
 
@@ -1454,20 +1465,20 @@ final class TypeAnnotations {
             return null;
         }
         try {
-            List<Type.TypeVar> vars = typeVarsOf(desc);
+            List<TypeVar> vars = typeVarsOf(desc);
             if (vars.size() != args.size()) {
                 return null;
             }
-            Map<Type.TypeVar, Type> env = new HashMap<>(vars.size());
+            Map<TypeVar, Type> env = new HashMap<>(vars.size());
             for (int i = 0; i < vars.size(); i++) {
                 env.put(vars.get(i), args.get(i));
             }
             TypeNode node = checker.pass.typeNode(desc);
             if (!desc.isInterface()) {
                 if (node == null || !checker.isLocal(node.ctx)) {
-                    List<Type.Parameter> importedCtor = checker.imported().constructorParams(desc);
+                    List<CallableParam> importedCtor = checker.imported().constructorParams(desc);
                     if (importedCtor != null) {
-                        for (Type.Parameter p : importedCtor) {
+                        for (CallableParam p : importedCtor) {
                             TypeAlgebra.BadArraySubstitution bad =
                                     checker.algebra.findPrimitiveArraySubstitution(p.type(), env);
                             if (bad != null) {
@@ -1524,7 +1535,7 @@ final class TypeAnnotations {
                 if (bad != null) {
                     return toBadArg(vars, bad);
                 }
-                if (pt instanceof Type.Instance parentInst
+                if (pt instanceof InstanceType parentInst
                         && !parentInst.typeArguments().isEmpty()) {
                     List<Type> subParentArgs =
                             parentInst.typeArguments().stream()
@@ -1535,7 +1546,7 @@ final class TypeAnnotations {
                     if (parentBad != null) {
                         return parentBad;
                     }
-                } else if (pt instanceof Type.JavaInstance javaParent
+                } else if (pt instanceof JavaInstanceType javaParent
                         && !javaParent.typeArguments().isEmpty()) {
                     List<Type> subParentArgs =
                             javaParent.typeArguments().stream()
@@ -1567,27 +1578,27 @@ final class TypeAnnotations {
         }
         if (member.function != null) {
             ScopeNode fnScope = checker.scopeOf(member.function);
-            List<Type.Parameter> params = new ArrayList<>();
+            List<CallableParam> params = new ArrayList<>();
             for (AstExpr.Param fp : member.function.params()) {
                 Type pt =
                         fp.type() != null
                                 ? annotation(fp.type(), fnScope)
                                 : checker.slots.inferredType(SlotInference.PARAMS, fp);
                 if (pt != null) {
-                    params.add(new Type.Parameter(fp.name(), pt, fp.defaultValue() != null));
+                    params.add(new CallableParam(fp.name(), pt, fp.defaultValue() != null));
                 }
             }
             Type ret =
                     member.function.returnType() != null
                             ? annotation(member.function.returnType(), fnScope)
                             : Type.NULLABLE_ANY;
-            return new Type.Function(params, ret);
+            return new FunctionType(params, ret);
         }
         return checker.slots.inferredType(SlotInference.MEMBERS, member.declaration);
     }
 
     private static JavaTypeBridge.BadJavaArrayTypeArg toBadArg(
-            List<Type.TypeVar> vars, TypeAlgebra.BadArraySubstitution bad) {
+            List<TypeVar> vars, TypeAlgebra.BadArraySubstitution bad) {
         int idx = bad.cause() != null ? vars.indexOf(bad.cause()) : 0;
         return new JavaTypeBridge.BadJavaArrayTypeArg(Math.max(0, idx), bad.message());
     }
@@ -1628,14 +1639,14 @@ final class TypeAnnotations {
             return Type.ERROR;
         }
         List<Capability> caps = resolveStoredTypeArgCaps(simple, args, scope);
-        return new Type.JavaInstance(java, args, caps);
+        return new JavaInstanceType(java, args, caps);
     }
 
-    static Type.Instance rawInstance(TypeDescriptor node) {
+    static InstanceType rawInstance(TypeDescriptor node) {
         if (node.typeParameters.isEmpty()) {
-            return new Type.Instance(node);
+            return new InstanceType(node);
         }
-        return new Type.Instance(
+        return new InstanceType(
                 node, Collections.nCopies(node.typeParameters.size(), Type.NULLABLE_ANY));
     }
 
@@ -1694,7 +1705,7 @@ final class TypeAnnotations {
         if (type instanceof Type.TypeAlias alias) {
             return alias;
         }
-        return type instanceof Type.ClassValue value ? new Type.Instance(value.descriptor()) : null;
+        return type instanceof Type.ClassValue value ? new InstanceType(value.descriptor()) : null;
     }
 
     private final Map<AstExpr.Def, Type> aliases = new IdentityHashMap<>();
@@ -1747,8 +1758,8 @@ final class TypeAnnotations {
                 return alias.aliased();
             }
             if (allowRaw) {
-                Map<Type.TypeVar, Type> raw = new HashMap<>();
-                for (Type.TypeVar tv : alias.typeParameters()) {
+                Map<TypeVar, Type> raw = new HashMap<>();
+                for (TypeVar tv : alias.typeParameters()) {
                     raw.put(tv, Type.NULLABLE_ANY);
                 }
                 return checker.algebra.substitute(alias.aliased(), raw);
@@ -1760,7 +1771,7 @@ final class TypeAnnotations {
         if (args == null || !checkTypeParamBounds(alias.typeParameters(), args, simple)) {
             return Type.ERROR;
         }
-        Map<Type.TypeVar, Type> bindings = new HashMap<>();
+        Map<TypeVar, Type> bindings = new HashMap<>();
         for (int i = 0; i < expected; i++) {
             bindings.put(alias.typeParameters().get(i), args.get(i));
         }

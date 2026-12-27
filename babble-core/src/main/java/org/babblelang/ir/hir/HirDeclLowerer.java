@@ -20,6 +20,7 @@ import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.NominalRefTypes;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
@@ -462,7 +463,7 @@ final class HirDeclLowerer {
                     (p.isRest()
                                     || i == fn.restIndex()
                                     || i == packRestIdx
-                                    || p.type() instanceof Type.TypeVar)
+                                    || p.type() instanceof TypeVar)
                             ? NominalRefTypes.OBJECT_DESC
                             : NominalRefTypes.encodeParamOrReturn(p.type(), pk);
             sb.append(resolveHolderParamDesc(nominal));
@@ -782,7 +783,7 @@ final class HirDeclLowerer {
                         (p.isRest()
                                         || i == fn.restIndex()
                                         || i == packRestIdx
-                                        || p.type() instanceof Type.TypeVar)
+                                        || p.type() instanceof TypeVar)
                                 ? NominalRefTypes.OBJECT_DESC
                                 : NominalRefTypes.encodeParamOrReturn(p.type(), pk);
                 params.add(
@@ -824,7 +825,7 @@ final class HirDeclLowerer {
             PrimitiveKind retKind = builder.lowering.callableReturnKind(cid);
             Type retType = fn.signature() != null ? fn.signature().result() : null;
             String retNominalDesc =
-                    (retType != null && !(retType instanceof Type.TypeVar))
+                    (retType != null && !(retType instanceof TypeVar))
                             ? NominalRefTypes.encodeParamOrReturn(retType, retKind)
                             : NominalRefTypes.primitiveDesc(retKind);
             boolean isInterfaceDefault = ownerCls < 0 && isInterfaceDefaultCallable(fn);
@@ -978,7 +979,7 @@ final class HirDeclLowerer {
                 TypedParam p = rawPrimaryParams.get(i);
                 PrimitiveKind pk = builder.lowering.bindingKind(p.binding());
                 String nominalDesc =
-                        (p.isRest() || p.type() instanceof Type.TypeVar)
+                        (p.isRest() || p.type() instanceof TypeVar)
                                 ? NominalRefTypes.OBJECT_DESC
                                 : NominalRefTypes.encodeParamOrReturn(p.type(), pk);
                 params.add(
@@ -1170,9 +1171,7 @@ final class HirDeclLowerer {
                     TypedParam p = rawParams.get(i);
                     PrimitiveKind pk = builder.lowering.bindingKind(p.binding());
                     String nominalDesc =
-                            (p.isRest()
-                                            || i == initC.restIndex()
-                                            || p.type() instanceof Type.TypeVar)
+                            (p.isRest() || i == initC.restIndex() || p.type() instanceof TypeVar)
                                     ? NominalRefTypes.OBJECT_DESC
                                     : NominalRefTypes.encodeParamOrReturn(p.type(), pk);
                     ctorParams.add(

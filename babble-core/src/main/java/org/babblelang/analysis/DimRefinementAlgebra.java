@@ -4,13 +4,21 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.QualType;
-import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.ConstraintStore;
+import org.babblelang.analysis.types.DimAlgebra;
+import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.TensorTypeAlgebra;
+import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.ast.AstType;
 
 /**
@@ -23,9 +31,9 @@ final class DimRefinementAlgebra {
     private DimRefinementAlgebra() {}
 
     /** Resolves an {@link AstType.Function} with dependent parameter paths in scope. */
-    static Type.Function resolveFunctionType(
+    static FunctionType resolveFunctionType(
             TypeAnnotations ann, AstType.Function function, ScopeNode scope) {
-        List<Type.TypeVar> tparams = ann.typeVarsOf(function, scope);
+        List<TypeVar> tparams = ann.typeVarsOf(function, scope);
         boolean interfaceMethod = ann.isDirectInterfaceMethodType(function, scope);
         EffectSet effs =
                 ann.checker.effectModifiers != null
@@ -36,7 +44,7 @@ final class DimRefinementAlgebra {
                                 .toEffectSet()
                         : EffectSet.EMPTY;
         ann.checker.pathDims.pushDepFnParams();
-        List<Type.Parameter> fnParams;
+        List<CallableParam> fnParams;
         QualType retQt;
         try {
             fnParams = ann.functionTypeParameters(function.params(), scope);
@@ -48,7 +56,7 @@ final class DimRefinementAlgebra {
         } finally {
             ann.checker.pathDims.popDepFnParams();
         }
-        return new Type.Function(
+        return new FunctionType(
                 tparams,
                 fnParams,
                 retQt.type(),
@@ -181,7 +189,7 @@ final class DimRefinementAlgebra {
                 return Type.ERROR;
             }
         }
-        return new Type.Instance(node, posArgs, posCaps, refinements);
+        return new InstanceType(node, posArgs, posCaps, refinements);
     }
 
     private static Capability resolveArgCap(
@@ -202,67 +210,16 @@ final class DimRefinementAlgebra {
      * required by {@code target} ({@code BIP079-D3}).
      */
     static boolean refinementsSatisfy(
-            TypeAlgebra algebra, ConstraintStore store, Type.Instance sub, Type.Instance target) {
-        if (target.dimRefinements().isEmpty()) {
-            return true;
-        }
-        List<DimConstraint> active = algebra.activeDimConstraints();
-        for (Map.Entry<String, DimExpr> req : target.dimRefinements().entrySet()) {
-            DimExpr targetDim = req.getValue();
-            DimExpr actualDim = sub.dimRefinements().get(req.getKey());
-            if (actualDim == null) {
-                return false;
-            }
-            if (store != null) {
-                if (!TensorCallSolver.relateDimArg(
-                        algebra,
-                        store,
-                        new Type.DimArg(actualDim, null),
-                        new Type.DimArg(targetDim, null))) {
-                    return false;
-                }
-            } else if (!DimAlgebra.areEquivalent(actualDim, targetDim, active)) {
-                return false;
-            }
-        }
-        return true;
+            TypeAlgebra algebra, ConstraintStore store, InstanceType sub, InstanceType target) {
+        return TensorTypeAlgebra.refinementsSatisfy(algebra, store, sub, target);
     }
 
-    /**
-     * Joins two {@link Type.Instance}s with identical nominal type/args by intersecting
-     * refinements.
-     */
-    static Type.Instance joinInstanceRefinements(
-            TypeAlgebra algebra, Type.Instance a, Type.Instance b) {
-        if (a.descriptor() != b.descriptor()
-                || !a.typeArguments().equals(b.typeArguments())
-                || !a.typeArgCapabilities().equals(b.typeArgCapabilities())) {
-            return null;
-        }
-        if (a.dimRefinements().isEmpty() && b.dimRefinements().isEmpty()) {
-            return null;
-        }
-        Map<String, DimExpr> common = new LinkedHashMap<>();
-        List<DimConstraint> active = algebra.activeDimConstraints();
-        for (Map.Entry<String, DimExpr> e : a.dimRefinements().entrySet()) {
-            DimExpr other = b.dimRefinements().get(e.getKey());
-            if (other != null && DimAlgebra.areEquivalent(e.getValue(), other, active)) {
-                common.put(e.getKey(), e.getValue());
-            }
-        }
-        return new Type.Instance(
-                a.descriptor(), a.typeArguments(), a.typeArgCapabilities(), common);
+    static InstanceType joinInstanceRefinements(
+            TypeAlgebra algebra, InstanceType a, InstanceType b) {
+        return TensorTypeAlgebra.joinInstanceRefinements(algebra, a, b);
     }
 
-    /**
-     * Strips refinements when widening an inferred constructor result into an unannotated mutable
-     * {@code var} binding so subsequent assignments of other instances of the same class work
-     * cleanly ({@code BIP079-D3}).
-     */
     static Type stripRefinementsForMutableVar(Type type) {
-        if (type instanceof Type.Instance inst && !inst.dimRefinements().isEmpty()) {
-            return inst.withoutDimRefinements();
-        }
-        return type;
+        return TensorTypeAlgebra.stripRefinementsForMutableVar(type);
     }
 }

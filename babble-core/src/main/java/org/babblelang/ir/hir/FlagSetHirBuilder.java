@@ -2,6 +2,7 @@ package org.babblelang.ir.hir;
 
 import java.util.List;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -415,7 +416,7 @@ final class FlagSetHirBuilder {
             return null;
         }
         Type lt = Type.unrefined(in.left().type());
-        if (!(lt instanceof Type.Instance inst)
+        if (!(lt instanceof InstanceType inst)
                 || !inst.descriptor().isEnum()
                 || !inst.descriptor().id.equals(fsMeta.enumTypeId())) {
             return null;

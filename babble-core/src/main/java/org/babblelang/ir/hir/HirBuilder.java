@@ -20,7 +20,6 @@ import org.babblelang.analysis.typed.TypedLoweringData;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.analysis.typed.TypedTypeRef;
-import org.babblelang.analysis.typed.TypedTypingFacts;
 import org.babblelang.common.ClassShape;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.runtime.jvm.Operators;
@@ -38,7 +37,6 @@ public final class HirBuilder {
     final String sourceName;
     final TypedProgramTree tree;
     final TypedLoweringData lowering;
-    final TypedTypingFacts facts;
     final HirDeclLowerer declLowerer;
     final HirCallLowerer callLowerer;
     final HirMatchLowerer matchLowerer;
@@ -133,7 +131,6 @@ public final class HirBuilder {
         this.sourceName = sourceName;
         this.tree = tree;
         this.lowering = tree.lowering();
-        this.facts = tree.typingFacts();
         this.declLowerer = new HirDeclLowerer(this);
         this.callLowerer = new HirCallLowerer(this);
         this.matchLowerer = new HirMatchLowerer(this);
@@ -972,8 +969,8 @@ public final class HirBuilder {
                         || op == HirExpr.BinaryOp.LTE
                         || op == HirExpr.BinaryOp.GT
                         || op == HirExpr.BinaryOp.GTE)
-                && bin.left().type() instanceof org.babblelang.analysis.model.Type.Instance li
-                && bin.right().type() instanceof org.babblelang.analysis.model.Type.Instance ri
+                && bin.left().type() instanceof org.babblelang.analysis.model.InstanceType li
+                && bin.right().type() instanceof org.babblelang.analysis.model.InstanceType ri
                 && li.descriptor().isEnum()
                 && li.descriptor() == ri.descriptor()) {
             var ed = li.descriptor();
@@ -1364,7 +1361,7 @@ public final class HirBuilder {
             return HirExpr.FieldGet.moduleExport(
                     lowerExpr(fr.receiver()), exportTarget, metaOf(fr));
         }
-        if (fr.receiver().type() instanceof org.babblelang.analysis.model.Type.Instance inst
+        if (fr.receiver().type() instanceof org.babblelang.analysis.model.InstanceType inst
                 && inst.descriptor().isEnum()) {
             var ed = inst.descriptor();
             if ("name".equals(fr.fieldName())) {

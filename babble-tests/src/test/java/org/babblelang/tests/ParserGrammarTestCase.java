@@ -812,7 +812,7 @@ public class ParserGrammarTestCase extends BabbleTestBase {
                             eng.compileSourceToHir(
                                     code,
                                     presetName + ".ba",
-                                    org.babblelang.analysis.CompilationTarget.WASM_JS);
+                                    org.babblelang.analysis.model.CompilationTarget.WASM_JS);
                         } else {
                             eng.eval(code);
                         }

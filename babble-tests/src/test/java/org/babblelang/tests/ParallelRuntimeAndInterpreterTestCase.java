@@ -724,22 +724,22 @@ public class ParallelRuntimeAndInterpreterTestCase {
         java.lang.reflect.Method pureAdd =
                 ExternalMutationFixtures.class.getDeclaredMethod("pureAdd", int.class, int.class);
 
-        org.babblelang.analysis.BytecodeEffectAnalyzer.Result arrayRes =
-                org.babblelang.analysis.BytecodeEffectAnalyzer.analyze(putArray);
+        org.babblelang.analysis.interop.BytecodeEffectAnalyzer.Result arrayRes =
+                org.babblelang.analysis.interop.BytecodeEffectAnalyzer.analyze(putArray);
         Assertions.assertFalse(
                 arrayRes.effects().isThreadsafe(),
                 "Method writing to static final int[] must not be inferred THREADSAFE");
         Assertions.assertFalse(arrayRes.effects().isHermetic());
 
-        org.babblelang.analysis.BytecodeEffectAnalyzer.Result fieldRes =
-                org.babblelang.analysis.BytecodeEffectAnalyzer.analyze(putField);
+        org.babblelang.analysis.interop.BytecodeEffectAnalyzer.Result fieldRes =
+                org.babblelang.analysis.interop.BytecodeEffectAnalyzer.analyze(putField);
         Assertions.assertFalse(
                 fieldRes.effects().isThreadsafe(),
                 "Method writing to field of static final Box must not be inferred THREADSAFE");
         Assertions.assertFalse(fieldRes.effects().isHermetic());
 
-        org.babblelang.analysis.BytecodeEffectAnalyzer.Result pureRes =
-                org.babblelang.analysis.BytecodeEffectAnalyzer.analyze(pureAdd);
+        org.babblelang.analysis.interop.BytecodeEffectAnalyzer.Result pureRes =
+                org.babblelang.analysis.interop.BytecodeEffectAnalyzer.analyze(pureAdd);
         Assertions.assertTrue(
                 pureRes.effects().isThreadsafe(),
                 "Pure arithmetic method should be inferred THREADSAFE");

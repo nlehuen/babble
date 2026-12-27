@@ -6,10 +6,19 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.TupleElem;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.ConstraintStore;
+import org.babblelang.analysis.types.TuplePackAlgebra;
+import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
@@ -69,14 +78,13 @@ final class TupleTypeChecker {
             Capability cap =
                     checker.isDeeplyImmutable(elem) ? Capability.CONST_SHARED : caps.getFirst();
             return new Type.CoreCollection(
-                    "tuple",
-                    List.of(new Type.Tuple(List.of(new Type.TupleElem(elem, cap, false)))));
+                    "tuple", List.of(new TupleType(List.of(new TupleElem(elem, cap, false)))));
         }
         List<AstType.TypeArg> typeArgs = ta.args();
         if (typeArgs.isEmpty()) {
-            return new Type.CoreCollection("tuple", List.of(Type.Tuple.EMPTY));
+            return new Type.CoreCollection("tuple", List.of(TupleType.EMPTY));
         }
-        List<Type.TupleElem> elems = new ArrayList<>(typeArgs.size());
+        List<TupleElem> elems = new ArrayList<>(typeArgs.size());
         List<Capability> caps = checker.annotator.resolveTypeArgumentCapabilities(ta, scope);
         for (int i = 0; i < typeArgs.size(); i++) {
             AstType.TypeArg arg = typeArgs.get(i);
@@ -92,17 +100,17 @@ final class TupleTypeChecker {
             Capability cap =
                     checker.isDeeplyImmutable(resolved) ? Capability.CONST_SHARED : caps.get(i);
             if (ScopeAnalysis.isTypeArgPack(arg)) {
-                if (resolved instanceof Type.TypeVar tv && tv.isVariadic()) {
-                    elems.add(new Type.TupleElem(tv, cap, true));
-                } else if (resolved instanceof Type.Tuple inner) {
-                    for (Type.TupleElem ie : inner.elements()) {
+                if (resolved instanceof TypeVar tv && tv.isVariadic()) {
+                    elems.add(new TupleElem(tv, cap, true));
+                } else if (resolved instanceof TupleType inner) {
+                    for (TupleElem ie : inner.elements()) {
                         Capability mergedCap =
                                 cap == Capability.CONST_SHARED
                                         ? ie.capability()
                                         : (checker.isDeeplyImmutable(ie.type())
                                                 ? Capability.CONST_SHARED
                                                 : cap);
-                        elems.add(new Type.TupleElem(ie.type(), mergedCap, ie.spread()));
+                        elems.add(new TupleElem(ie.type(), mergedCap, ie.spread()));
                     }
                 } else {
                     checker.warn(
@@ -112,15 +120,15 @@ final class TupleTypeChecker {
                     return Type.ERROR;
                 }
             } else {
-                elems.add(new Type.TupleElem(resolved, cap, false));
+                elems.add(new TupleElem(resolved, cap, false));
             }
         }
-        return new Type.CoreCollection("tuple", List.of(new Type.Tuple(elems)));
+        return new Type.CoreCollection("tuple", List.of(new TupleType(elems)));
     }
 
     /** Types {@code tuple(...)} and {@code tuple of (...) (...)}. */
     static Type checkTupleCall(
-            TypeChecker checker, Type.Tuple explicitType, AstExpr.Call ctx, Type expected) {
+            TypeChecker checker, TupleType explicitType, AstExpr.Call ctx, Type expected) {
         List<AstExpr.CallArg> args = ctx.args();
         for (AstExpr.CallArg arg : args) {
             String name = arg.label();
@@ -132,9 +140,9 @@ final class TupleTypeChecker {
                 return Type.ERROR;
             }
         }
-        Type.Tuple targetTuple =
+        TupleType targetTuple =
                 explicitType != null ? explicitType : extractExpectedTuple(expected);
-        List<Type.TupleElem> inferred = new ArrayList<>(args.size());
+        List<TupleElem> inferred = new ArrayList<>(args.size());
         boolean sawError = false;
         boolean sawSpread = false;
         int outSlot = 0;
@@ -149,7 +157,7 @@ final class TupleTypeChecker {
                     sawError = true;
                     continue;
                 }
-                if (actual instanceof Type.Tuple inner) {
+                if (actual instanceof TupleType inner) {
                     inferred.addAll(inner.elements());
                     outSlot = inner.isConcrete() ? outSlot + inner.size() : -1;
                 } else {
@@ -164,7 +172,7 @@ final class TupleTypeChecker {
                 if (targetTuple != null
                         && outSlot >= 0
                         && outSlot < targetTuple.fixedPrefixCount()) {
-                    Type.TupleElem te = targetTuple.elements().get(outSlot);
+                    TupleElem te = targetTuple.elements().get(outSlot);
                     expElem = te.type();
                     expCap = te.capability();
                 }
@@ -184,7 +192,7 @@ final class TupleTypeChecker {
                             checker.isDeeplyImmutable(elemType)
                                     ? Capability.CONST_SHARED
                                     : (expCap.isBorrowed() ? Capability.CONST_SHARED : expCap);
-                    inferred.add(new Type.TupleElem(elemType, cap, false));
+                    inferred.add(new TupleElem(elemType, cap, false));
                 }
                 if (outSlot >= 0) {
                     outSlot++;
@@ -194,7 +202,7 @@ final class TupleTypeChecker {
         if (sawError) {
             return Type.ERROR;
         }
-        Type.Tuple built = new Type.Tuple(inferred);
+        TupleType built = new TupleType(inferred);
         if (explicitType != null) {
             if (explicitType.isConcrete() && built.isConcrete()) {
                 if (built.size() != explicitType.size()) {
@@ -221,18 +229,18 @@ final class TupleTypeChecker {
         return built;
     }
 
-    private static Type.Tuple extractExpectedTuple(Type expected) {
+    private static TupleType extractExpectedTuple(Type expected) {
         if (expected == null || expected == Type.ERROR) {
             return null;
         }
         Type base = Type.withoutNull(expected);
-        if (base instanceof Type.Tuple tup) {
+        if (base instanceof TupleType tup) {
             return tup;
         }
         if (base instanceof Type.Union u) {
-            Type.Tuple only = null;
+            TupleType only = null;
             for (Type m : u.members()) {
-                if (m instanceof Type.Tuple t) {
+                if (m instanceof TupleType t) {
                     if (only != null) {
                         return null;
                     }
@@ -244,14 +252,14 @@ final class TupleTypeChecker {
         return null;
     }
 
-    /** Member lookup on a {@link Type.Tuple} ({@code BIP059-D1}, {@code BIP059-D7}). */
-    static Type tupleMember(TypeChecker checker, Type.Tuple tup, String name, AstNode at) {
+    /** Member lookup on a {@link TupleType} ({@code BIP059-D1}, {@code BIP059-D7}). */
+    static Type tupleMember(TypeChecker checker, TupleType tup, String name, AstNode at) {
         switch (name) {
             case "size":
-                return new Type.Function(List.of(), Type.INT, TUPLE_SIZE_EFFECTS);
+                return new FunctionType(List.of(), Type.INT, TUPLE_SIZE_EFFECTS);
             case "get":
-                return new Type.Function(
-                        List.of(new Type.Parameter("index", Type.INT, false, false, true, false)),
+                return new FunctionType(
+                        List.of(new CallableParam("index", Type.INT, false, false, true, false)),
                         tup.elementUnion(),
                         TUPLE_GET_EFFECTS);
             case "iterator":
@@ -259,9 +267,9 @@ final class TupleTypeChecker {
                     Type elem = tup.elementUnion();
                     Capability cap = TuplePackAlgebra.elementUnionCap(tup);
                     Type iterType =
-                            new Type.JavaInstance(
+                            new JavaInstanceType(
                                     java.util.Iterator.class, List.of(elem), List.of(cap));
-                    return new Type.Function(
+                    return new FunctionType(
                             List.of(),
                             List.of(),
                             iterType,
@@ -271,20 +279,20 @@ final class TupleTypeChecker {
                             Set.of());
                 }
             case "equals":
-                return new Type.Function(
+                return new FunctionType(
                         List.of(
-                                new Type.Parameter(
+                                new CallableParam(
                                         "other", Type.NULLABLE_ANY, false, false, true, false)),
                         Type.BOOL,
                         TUPLE_PROTOCOL_EFFECTS);
             case "hashCode":
-                return new Type.Function(List.of(), Type.INT, TUPLE_PROTOCOL_EFFECTS);
+                return new FunctionType(List.of(), Type.INT, TUPLE_PROTOCOL_EFFECTS);
             case "toString":
-                return new Type.Function(List.of(), Type.STRING, TUPLE_PROTOCOL_EFFECTS);
+                return new FunctionType(List.of(), Type.STRING, TUPLE_PROTOCOL_EFFECTS);
             case "compareTo":
                 if (TuplePackAlgebra.isComparableTuple(checker.algebra, tup)) {
-                    return new Type.Function(
-                            List.of(new Type.Parameter("other", tup, false, false, true, false)),
+                    return new FunctionType(
+                            List.of(new CallableParam("other", tup, false, false, true, false)),
                             Type.INT,
                             TUPLE_PROTOCOL_EFFECTS);
                 }
@@ -297,7 +305,7 @@ final class TupleTypeChecker {
     }
 
     /**
-     * Specialized call typing for direct {@code t.get(i)} on a {@link Type.Tuple} ({@code
+     * Specialized call typing for direct {@code t.get(i)} on a {@link TupleType} ({@code
      * BIP059-D1}): compile-time empty check, literal bounds check, and literal-index narrowing.
      * Returns {@code null} if {@code ctx} is not a direct tuple {@code .get(...)} call.
      */
@@ -311,7 +319,7 @@ final class TupleTypeChecker {
         }
         boolean safe = sel.safe();
         Type baseRecv = safe ? Type.withoutNull(recvType) : recvType;
-        if (!(baseRecv instanceof Type.Tuple tup)) {
+        if (!(baseRecv instanceof TupleType tup)) {
             return null;
         }
         List<AstExpr.CallArg> args = ctx.args();
@@ -345,7 +353,7 @@ final class TupleTypeChecker {
         } else {
             result = tup.elementUnion();
         }
-        return safe && !TypeChecker.isUnresolved(result) ? Type.nullable(result) : result;
+        return safe && !Type.isUnresolved(result) ? Type.nullable(result) : result;
     }
 
     /** Extracts a compile-time constant integer literal (including unary {@code -N}), or null. */
@@ -383,7 +391,7 @@ final class TupleTypeChecker {
     static boolean tryBindWithTupleSpreadOrPack(
             TypeChecker checker,
             CallSolver solver,
-            List<Type.Parameter> parameters,
+            List<CallableParam> parameters,
             List<? extends AstNode> declarations,
             List<AstExpr.CallArg> arguments,
             AstNode ctx,
@@ -408,7 +416,7 @@ final class TupleTypeChecker {
         if (packIdx < 0 && !hasSpread) {
             return false;
         }
-        // Peek spread argument types to see whether any spread is a Type.Tuple.
+        // Peek spread argument types to see whether any spread is a TupleType.
         boolean hasTupleSpread = false;
         Type[] spreadTypes = new Type[arguments.size()];
         for (int i = 0; i < arguments.size(); i++) {
@@ -419,7 +427,7 @@ final class TupleTypeChecker {
                     t = checker.check(arg.value(), null);
                 }
                 spreadTypes[i] = t;
-                if (t instanceof Type.Tuple) {
+                if (t instanceof TupleType) {
                     hasTupleSpread = true;
                 }
             }
@@ -434,7 +442,7 @@ final class TupleTypeChecker {
                 && parameters.size() == 1
                 && arguments.size() == 1
                 && arguments.getFirst().spread()
-                && spreadTypes[0] instanceof Type.Tuple tup
+                && spreadTypes[0] instanceof TupleType tup
                 && (!tup.isConcrete() || tup.size() != 1)
                 && solver.sequenceTargetElement(parameters.getFirst().type()) != null) {
             return false;
@@ -469,8 +477,8 @@ final class TupleTypeChecker {
             }
             if (arg.spread()) {
                 Type st = spreadTypes[i];
-                if (st instanceof Type.Tuple tup) {
-                    for (Type.TupleElem elem : tup.elements()) {
+                if (st instanceof TupleType tup) {
+                    for (TupleElem elem : tup.elements()) {
                         positional.add(
                                 new LogicalArg(i, arg.value(), elem.type(), true, elem.spread()));
                     }
@@ -522,7 +530,7 @@ final class TupleTypeChecker {
     private static void bindIntoPackRest(
             TypeChecker checker,
             CallSolver solver,
-            List<Type.Parameter> parameters,
+            List<CallableParam> parameters,
             List<? extends AstNode> declarations,
             int packIdx,
             List<LogicalArg> positional,
@@ -539,7 +547,7 @@ final class TupleTypeChecker {
         }
         int posCursor = 0;
         for (int p = 0; p < packIdx; p++) {
-            Type.Parameter param = parameters.get(p);
+            CallableParam param = parameters.get(p);
             if (posCursor >= positional.size()) {
                 if (!param.optional()) {
                     checker.warn("Missing parameter: " + param.name(), ctx);
@@ -564,19 +572,17 @@ final class TupleTypeChecker {
                     frozenBorrowSafe && !param.mut(),
                     la.expr());
         }
-        Type.Parameter packParam = parameters.get(packIdx);
-        List<Type.TupleElem> tailElems = new ArrayList<>();
+        CallableParam packParam = parameters.get(packIdx);
+        List<TupleElem> tailElems = new ArrayList<>();
         for (int i = posCursor; i < positional.size(); i++) {
             LogicalArg la = positional.get(i);
             Type t = la.fromTupleSpread() ? la.type() : checker.check(la.expr(), null);
-            tailElems.add(new Type.TupleElem(t, Capability.CONST_SHARED, la.packSpread()));
+            tailElems.add(new TupleElem(t, Capability.CONST_SHARED, la.packSpread()));
         }
-        Type.Tuple actualTail = new Type.Tuple(tailElems);
+        TupleType actualTail = new TupleType(tailElems);
         Type expectedPackTuple =
-                new Type.Tuple(
-                        List.of(
-                                new Type.TupleElem(
-                                        packParam.type(), Capability.CONST_SHARED, true)));
+                new TupleType(
+                        List.of(new TupleElem(packParam.type(), Capability.CONST_SHARED, true)));
         if (!checker.algebra.relate(
                 actualTail,
                 expectedPackTuple,
@@ -591,7 +597,7 @@ final class TupleTypeChecker {
     private static void bindConcreteTupleSpread(
             TypeChecker checker,
             CallSolver solver,
-            List<Type.Parameter> parameters,
+            List<CallableParam> parameters,
             List<? extends AstNode> declarations,
             int restIdx,
             List<LogicalArg> positional,
@@ -638,7 +644,7 @@ final class TupleTypeChecker {
                 continue;
             }
             boundParam[pIdx] = true;
-            Type.Parameter param = parameters.get(pIdx);
+            CallableParam param = parameters.get(pIdx);
             Type expectedParam = relaxedCallback(param.type(), pIdx, forwardedEffectParams);
             Type actual =
                     la.fromTupleSpread() ? la.type() : checker.check(la.expr(), expectedParam);
@@ -686,7 +692,7 @@ final class TupleTypeChecker {
                 continue;
             }
             boundParam[pIdx] = true;
-            Type.Parameter param = parameters.get(pIdx);
+            CallableParam param = parameters.get(pIdx);
             Type expectedParam = relaxedCallback(param.type(), pIdx, forwardedEffectParams);
             Type actual = checker.check(argExpr, expectedParam);
             AstNode decl =
@@ -698,7 +704,7 @@ final class TupleTypeChecker {
         }
         if (!bindingError) {
             for (int p = 0; p < parameters.size(); p++) {
-                Type.Parameter param = parameters.get(p);
+                CallableParam param = parameters.get(p);
                 if (!param.rest() && !param.optional() && !boundParam[p]) {
                     checker.warn("Missing parameter: " + param.name(), ctx);
                 }
@@ -727,7 +733,7 @@ final class TupleTypeChecker {
 
     private static Type relaxedCallback(
             Type expectedParam, int index, Set<Integer> forwardedEffectParams) {
-        if (forwardedEffectParams.contains(index) && expectedParam instanceof Type.Function cb) {
+        if (forwardedEffectParams.contains(index) && expectedParam instanceof FunctionType cb) {
             return cb.withEffects(cb.effects().relaxedForForwardedCallback());
         }
         return expectedParam;
@@ -741,8 +747,8 @@ final class TupleTypeChecker {
     static Type tryGenericPackOrTupleSpreadCall(
             TypeChecker checker,
             CallSolver solver,
-            List<Type.TypeVar> solvingList,
-            List<Type.Parameter> parameters,
+            List<TypeVar> solvingList,
+            List<CallableParam> parameters,
             List<? extends AstNode> declarations,
             Type resultPattern,
             Set<Integer> forwardedEffectParams,
@@ -764,7 +770,7 @@ final class TupleTypeChecker {
             if (arguments.get(i).spread()) {
                 Type st = checker.check(arguments.get(i).value(), null);
                 preSpreadTypes[i] = st;
-                if (st instanceof Type.Tuple) {
+                if (st instanceof TupleType) {
                     hasTupleSpread = true;
                 }
             }
@@ -772,10 +778,9 @@ final class TupleTypeChecker {
         if (packIdx < 0 && !hasTupleSpread) {
             return null;
         }
-        Set<Type.TypeVar> solving = Set.copyOf(solvingList);
+        Set<TypeVar> solving = Set.copyOf(solvingList);
         ConstraintStore store = checker.algebra.store(solving, true);
-        Map<Type.TypeVar, Type> retHints =
-                solver.collectReturnHints(resultPattern, expected, solving);
+        Map<TypeVar, Type> retHints = solver.collectReturnHints(resultPattern, expected, solving);
 
         List<LogicalArg> positional = new ArrayList<>();
         for (int i = 0; i < arguments.size(); i++) {
@@ -785,13 +790,13 @@ final class TupleTypeChecker {
             }
             if (arg.spread()) {
                 Type st = preSpreadTypes[i];
-                if (st instanceof Type.Tuple tup) {
-                    for (Type.TupleElem elem : tup.elements()) {
+                if (st instanceof TupleType tup) {
+                    for (TupleElem elem : tup.elements()) {
                         positional.add(
                                 new LogicalArg(i, arg.value(), elem.type(), true, elem.spread()));
                     }
                 } else if (packIdx >= 0) {
-                    if (!TypeChecker.isUnresolved(st)) {
+                    if (!Type.isUnresolved(st)) {
                         checker.warn(
                                 "Type error: cannot spread non-tuple value of type "
                                         + st
@@ -812,9 +817,9 @@ final class TupleTypeChecker {
             if (la.packSpread()) {
                 break;
             }
-            Type.Parameter param = parameters.get(i);
+            CallableParam param = parameters.get(i);
             Type pattern = relaxedCallback(param.type(), i, forwardedEffectParams);
-            Map<Type.TypeVar, Type> hintEnv =
+            Map<TypeVar, Type> hintEnv =
                     CallSolver.placeholderEnvWithHints(solving, store, retHints);
             Type expectedArg =
                     !la.fromTupleSpread() ? checker.algebra.substitute(pattern, hintEnv) : null;
@@ -824,14 +829,14 @@ final class TupleTypeChecker {
                     actual, pattern, TypeAlgebra.RelateMode.ASSIGNABLE, store, borrowReadOnly);
         }
         if (packIdx >= 0) {
-            Type.Parameter packParam = parameters.get(packIdx);
-            List<Type.TupleElem> tailElems = new ArrayList<>();
+            CallableParam packParam = parameters.get(packIdx);
+            List<TupleElem> tailElems = new ArrayList<>();
             for (int i = packIdx; i < positional.size(); i++) {
                 LogicalArg la = positional.get(i);
                 Type actual = la.fromTupleSpread() ? la.type() : checker.check(la.expr(), null);
-                tailElems.add(new Type.TupleElem(actual, Capability.CONST_SHARED, la.packSpread()));
+                tailElems.add(new TupleElem(actual, Capability.CONST_SHARED, la.packSpread()));
             }
-            Type.Tuple tailTuple = new Type.Tuple(tailElems);
+            TupleType tailTuple = new TupleType(tailElems);
             boolean borrowReadOnly = packParam.borrow() && !packParam.mut();
             checker.algebra.relate(
                     tailTuple,
@@ -840,8 +845,8 @@ final class TupleTypeChecker {
                     store,
                     borrowReadOnly);
         }
-        Map<Type.TypeVar, Type> inferred = new HashMap<>(solvingList.size());
-        for (Type.TypeVar tv : solvingList) {
+        Map<TypeVar, Type> inferred = new HashMap<>(solvingList.size());
+        for (TypeVar tv : solvingList) {
             Type sol = store.solution(tv);
             if (sol == null) {
                 sol = retHints.get(tv);
@@ -856,9 +861,9 @@ final class TupleTypeChecker {
             return Type.ERROR;
         }
         Type substitutedResult = checker.algebra.substitute(resultPattern, inferred);
-        List<Type.Parameter> substitutedParams =
+        List<CallableParam> substitutedParams =
                 TuplePackAlgebra.substituteFunctionParams(
-                        checker.algebra, new Type.Function(parameters, resultPattern), inferred);
+                        checker.algebra, new FunctionType(parameters, resultPattern), inferred);
         solver.bind(substitutedParams, declarations, arguments, ctx, true, forwardedEffectParams);
         return substitutedResult;
     }

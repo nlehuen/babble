@@ -2,13 +2,17 @@ package org.babblelang.analysis;
 
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.types.DimAlgebra;
+import org.babblelang.analysis.types.TensorTypeAlgebra;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
 import org.babblelang.ast.AstType;
@@ -140,14 +144,14 @@ final class TensorTypes {
     /** Resolves member access on a {@link Type.Tensor} value. */
     static Type tensorMember(Type.Tensor tensor, String name) {
         if ("toString".equals(name)) {
-            return new Type.Function(List.of(), Type.STRING, PURE_NOTHROW);
+            return new FunctionType(List.of(), Type.STRING, PURE_NOTHROW);
         }
         if ("hashCode".equals(name)) {
-            return new Type.Function(List.of(), Type.INT, PURE_NOTHROW);
+            return new FunctionType(List.of(), Type.INT, PURE_NOTHROW);
         }
         if ("equals".equals(name)) {
-            return new Type.Function(
-                    List.of(new Type.Parameter("other", Type.NULLABLE_ANY, false)),
+            return new FunctionType(
+                    List.of(new CallableParam("other", Type.NULLABLE_ANY, false)),
                     Type.BOOL,
                     PURE_NOTHROW);
         }
@@ -176,7 +180,7 @@ final class TensorTypes {
     /** Resolves member access on a {@link Type.TensorBuilder} value. */
     static Type builderMember(Type.TensorBuilder tb, String name) {
         if ("toString".equals(name)) {
-            return new Type.Function(List.of(), Type.STRING, PURE_NOTHROW);
+            return new FunctionType(List.of(), Type.STRING, PURE_NOTHROW);
         }
         if (BUILDER_METHODS.contains(name)) {
             return new Type.TensorMethod(tb, name, tb.shape(), tb.element());
@@ -343,11 +347,7 @@ final class TensorTypes {
 
     /** Returns the Babble dtype name for a valid tensor scalar type, or null. */
     static String dtypeNameOf(Type elem) {
-        Type base = Type.unrefined(elem);
-        if (base instanceof Type.Simple s && TensorShape.isValidTensorDType(s)) {
-            return s.name();
-        }
-        return null;
+        return TensorTypeAlgebra.dtypeNameOf(elem);
     }
 
     /** Helper for expected-type extraction when an expression expects a {@link Type.Tensor}. */

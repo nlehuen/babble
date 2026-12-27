@@ -8,9 +8,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
-import org.babblelang.analysis.AxiomDumper;
 import org.babblelang.analysis.BuiltinAxioms;
 import org.babblelang.analysis.CuratedAxiomValidation;
+import org.babblelang.analysis.interop.AxiomDumper;
+import org.babblelang.analysis.interop.AxiomRegistry;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.TypeCheckException;
@@ -200,7 +201,7 @@ public class AxiomsTestCase {
 
     @Test
     public void testGoldenDumpsMatchCanonicalFormat() {
-        String mathDump = AxiomDumper.dumpClass(Math.class, BuiltinAxioms.standard());
+        String mathDump = AxiomDumper.dumpClass(Math.class, AxiomRegistry.standard());
         Assertions.assertEquals(
                 List.of(), CuratedAxiomValidation.checkCanonicalOrder(mathDump, "Math"));
         Assertions.assertTrue(
@@ -210,7 +211,7 @@ public class AxiomsTestCase {
                 mathDump.contains("def sqrt: fn nothrow foldable (p0: double): double"), mathDump);
 
         String listDump =
-                AxiomDumper.dumpClass(java.util.ArrayList.class, BuiltinAxioms.standard());
+                AxiomDumper.dumpClass(java.util.ArrayList.class, AxiomRegistry.standard());
         Assertions.assertEquals(
                 List.of(), CuratedAxiomValidation.checkCanonicalOrder(listDump, "ArrayList"));
         Assertions.assertTrue(
@@ -222,15 +223,15 @@ public class AxiomsTestCase {
         Assertions.assertTrue(BuiltinAxioms.standard().isUnordered(java.util.HashMap.class));
         Assertions.assertFalse(BuiltinAxioms.standard().isUnordered(java.util.LinkedHashMap.class));
         Assertions.assertFalse(BuiltinAxioms.standard().isUnordered(java.util.TreeMap.class));
-        String hashDump = AxiomDumper.dumpClass(java.util.HashMap.class, BuiltinAxioms.standard());
+        String hashDump = AxiomDumper.dumpClass(java.util.HashMap.class, AxiomRegistry.standard());
         Assertions.assertEquals(
                 List.of(), CuratedAxiomValidation.checkCanonicalOrder(hashDump, "HashMap"));
         Assertions.assertTrue(hashDump.contains(": class notnull unordered ("), hashDump);
         String linkedDump =
-                AxiomDumper.dumpClass(java.util.LinkedHashMap.class, BuiltinAxioms.standard());
+                AxiomDumper.dumpClass(java.util.LinkedHashMap.class, AxiomRegistry.standard());
         Assertions.assertFalse(linkedDump.contains("unordered"), linkedDump);
         String collectionsDump =
-                AxiomDumper.dumpClass(java.util.Collections.class, BuiltinAxioms.standard());
+                AxiomDumper.dumpClass(java.util.Collections.class, AxiomRegistry.standard());
         Assertions.assertEquals(
                 List.of(),
                 CuratedAxiomValidation.checkCanonicalOrder(collectionsDump, "Collections"));

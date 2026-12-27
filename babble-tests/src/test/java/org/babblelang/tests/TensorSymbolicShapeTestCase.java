@@ -8,7 +8,7 @@ import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.DimRoot;
-import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.EGraphDagExtractor;
 import org.babblelang.ir.egraph.ENode;
@@ -229,7 +229,7 @@ public class TensorSymbolicShapeTestCase {
                 "Proved nonEmpty max(full) folds to full");
 
         // Also test TypeVar canonicalization edge cases
-        DimExpr v = new DimExpr.Var(new Type.TypeVar(null, "D", 0));
+        DimExpr v = new DimExpr.Var(new TypeVar(null, "D", 0));
         assertTrue(TensorSymbolicShape.hasSymbolicAxis(List.of(v)));
         assertEquals(
                 v,

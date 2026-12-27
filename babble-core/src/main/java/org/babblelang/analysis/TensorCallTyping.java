@@ -10,6 +10,11 @@ import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.DimAlgebra;
+import org.babblelang.analysis.types.EinsumChecker;
+import org.babblelang.analysis.types.TensorBroadcast;
+import org.babblelang.analysis.types.TensorTypeAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 
@@ -1011,7 +1016,7 @@ final class TensorCallTyping {
             return new DimExpr.Const(ci.getAsLong());
         }
         if (cur instanceof AstExpr.Ident id) {
-            Type.TypeVar dv = checker.annotator.resolveTypeVar(id.name(), id, checker.scopeOf(id));
+            TypeVar dv = checker.annotator.resolveTypeVar(id.name(), id, checker.scopeOf(id));
             if (dv != null && dv.isDim()) {
                 return new DimExpr.Var(dv);
             }

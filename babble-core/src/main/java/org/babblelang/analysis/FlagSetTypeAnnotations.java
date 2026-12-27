@@ -2,8 +2,10 @@ package org.babblelang.analysis;
 
 import java.util.List;
 import org.babblelang.analysis.model.FlagSetLayout;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.types.TypeDisplay;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstType;
@@ -61,10 +63,10 @@ final class FlagSetTypeAnnotations {
      * Validates that {@code argType} is a concrete Babble enum eligible for {@code flagset of E}.
      */
     static Type validateFlagSetType(TypeChecker checker, Type argType, AstNode at) {
-        if (TypeChecker.isUnresolved(argType)) {
+        if (Type.isUnresolved(argType)) {
             return Type.ERROR;
         }
-        if (!(argType instanceof Type.Instance inst) || !inst.descriptor().isEnum()) {
+        if (!(argType instanceof InstanceType inst) || !inst.descriptor().isEnum()) {
             checker.warn(
                     "flagset type argument must be a Babble enum: " + TypeDisplay.display(argType),
                     at);
@@ -107,7 +109,7 @@ final class FlagSetTypeAnnotations {
                 return Type.ERROR;
             }
         }
-        Type.Instance enumType = callee.enumType();
+        InstanceType enumType = callee.enumType();
         if (enumType == null) {
             if (params.isEmpty()) {
                 Type expUnwrapped = expected != null ? Type.withoutNull(expected) : null;
@@ -120,7 +122,7 @@ final class FlagSetTypeAnnotations {
                 return Type.ERROR;
             }
             Type firstType = checker.synth(params.getFirst().value());
-            if (TypeChecker.isUnresolved(firstType)) {
+            if (Type.isUnresolved(firstType)) {
                 for (int i = 1; i < params.size(); i++) {
                     checker.synth(params.get(i).value());
                 }
@@ -137,7 +139,7 @@ final class FlagSetTypeAnnotations {
             for (int i = 1; i < params.size(); i++) {
                 AstExpr argExpr = params.get(i).value();
                 Type argType = checker.check(argExpr, enumType);
-                if (!TypeChecker.isUnresolved(argType)) {
+                if (!Type.isUnresolved(argType)) {
                     checker.subsumes(argExpr, argType, enumType);
                 }
             }
@@ -147,7 +149,7 @@ final class FlagSetTypeAnnotations {
         for (AstExpr.CallArg p : params) {
             AstExpr argExpr = p.value();
             Type argType = checker.check(argExpr, enumType);
-            if (!TypeChecker.isUnresolved(argType)) {
+            if (!Type.isUnresolved(argType)) {
                 checker.subsumes(argExpr, argType, enumType);
             }
         }

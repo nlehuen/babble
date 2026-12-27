@@ -221,7 +221,7 @@ public final class TypeDescriptor {
     public final List<String> typeParameters;
 
     /** Owner of the rigid type arguments of a raw {@code is} test or {@code as} cast. */
-    public final Type.SymbolId rawTypeArgOwner;
+    public final SymbolId rawTypeArgOwner;
 
     public final Map<String, Member> members = new LinkedHashMap<>();
     public final Map<String, Member> statics = new LinkedHashMap<>();
@@ -385,7 +385,7 @@ public final class TypeDescriptor {
         this.kind = kind;
         this.name = name;
         this.typeParameters = typeParameters != null ? List.copyOf(typeParameters) : List.of();
-        this.rawTypeArgOwner = new Type.SymbolId("raw " + name);
+        this.rawTypeArgOwner = new SymbolId("raw " + name);
         this.staticTopLevel = staticTopLevel;
         this.fileScope = fileScope;
     }
@@ -396,6 +396,23 @@ public final class TypeDescriptor {
 
     public ClassShape.Kind kind() {
         return kind;
+    }
+
+    /** Looks up an instance member on this descriptor or its Babble parent interfaces. */
+    public Member findMember(String memberName) {
+        Member member = members.get(memberName);
+        if (member != null || !isInterface()) {
+            return member;
+        }
+        for (Object parent : parents) {
+            if (parent instanceof TypeDescriptor parentNode) {
+                member = parentNode.findMember(memberName);
+                if (member != null) {
+                    return member;
+                }
+            }
+        }
+        return null;
     }
 
     public boolean isInterface() {

@@ -212,9 +212,9 @@ Deeply immutable (mode-crossing) types are:
 
 > **Compiler realization:**
 > - [`Type.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/Type.java) — AST-free, capability-free sealed hierarchy of value types (`Simple`, `Union`, `Intersection`, `Array`, `Function`, `Instance`, `JavaInstance`, `TypeVar`) and meta-types (`Overloaded`, `TypeAlias`, `ClassValue`, `CoreCollection`, `ArrayOfFactory`, `Module`, `JavaPackage`, `JavaClassValue`, `JavaMethod`, sentinels `ERROR`/`NOTHING`); paired with [`QualType.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/QualType.java) and [`TypeDescriptor.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/TypeDescriptor.java).
-> - [`TypeAlgebra.java`](../../../babble-core/src/main/java/org/babblelang/analysis/TypeAlgebra.java) — subtyping, assignability, union/intersection normalization, view-aware generic/array checks, and `functionRelates`.
-> - [`TypeVariance.java`](../../../babble-core/src/main/java/org/babblelang/analysis/TypeVariance.java) — per-parameter polarity analysis parameterized by `readOnly` (`false` vs. `true`).
-> - [`ModalKindTable.java`](../../../babble-core/src/main/java/org/babblelang/analysis/ModalKindTable.java) — cached per-`TypeDescriptor` mode-crossing table (`Axis.CONTENTION`, `Axis.PORTABILITY`, `isDeeplyImmutable`, `hasValueIdentity`) shared by `TypeChecker` and `EffectChecker`.
+> - [`TypeAlgebra.java`](../../../babble-core/src/main/java/org/babblelang/analysis/types/TypeAlgebra.java) — subtyping, assignability, union/intersection normalization, view-aware generic/array checks, and `functionRelates`.
+> - [`TypeVariance.java`](../../../babble-core/src/main/java/org/babblelang/analysis/types/TypeVariance.java) — per-parameter polarity analysis parameterized by `readOnly` (`false` vs. `true`).
+> - [`ModalKindTable.java`](../../../babble-core/src/main/java/org/babblelang/analysis/types/ModalKindTable.java) — cached per-`TypeDescriptor` mode-crossing table (`Axis.CONTENTION`, `Axis.PORTABILITY`, `isDeeplyImmutable`, `hasValueIdentity`) shared by `TypeChecker` and `EffectChecker`.
 
 ---
 
@@ -339,8 +339,8 @@ def alias: mut shared Box = x   # demotes `x` to `mut shared Box`
 > **Compiler realization:**
 > - [`Capability.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/Capability.java) & [`QualType.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/QualType.java) — the 2×3 enum, `transfer`/`implicitTransfer`, `view`, `join`, `adapt`, `resolve`, and `guaranteesDeepImmutability()`.
 > - [`Type.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/Type.java) & [`EffectSet.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/EffectSet.java) — store `Capability` on `Type.Parameter`, `Type.Function.returnCapability`, `Type.Array.elementCapability`, `Type.Instance`/`Type.JavaInstance` `typeArgCapabilities`, and receiver flags.
-> - [`AliasHeap.java`](../../../babble-core/src/main/java/org/babblelang/analysis/AliasHeap.java), [`BorrowLiveness.java`](../../../babble-core/src/main/java/org/babblelang/analysis/BorrowLiveness.java), [`Liveness.java`](../../../babble-core/src/main/java/org/babblelang/analysis/typed/Liveness.java), [`StructuredFlow.java`](../../../babble-core/src/main/java/org/babblelang/analysis/typed/StructuredFlow.java) — AST-free points-to graph, borrow conflict checking, backward liveness, and structured dataflow joins.
-> - [`EffectEscapeRules.java`](../../../babble-core/src/main/java/org/babblelang/analysis/EffectEscapeRules.java) & [`CapabilityVerifier.java`](../../../babble-core/src/main/java/org/babblelang/analysis/CapabilityVerifier.java) — transfer/view/freeze enforcement and fail-closed post-analysis verification under `babble.verify=true`.
+> - [`AliasHeap.java`](../../../babble-core/src/main/java/org/babblelang/analysis/effects/AliasHeap.java), [`BorrowLiveness.java`](../../../babble-core/src/main/java/org/babblelang/analysis/effects/BorrowLiveness.java), [`Liveness.java`](../../../babble-core/src/main/java/org/babblelang/analysis/typed/Liveness.java), [`StructuredFlow.java`](../../../babble-core/src/main/java/org/babblelang/analysis/typed/StructuredFlow.java) — AST-free points-to graph, borrow conflict checking, backward liveness, and structured dataflow joins.
+> - [`EffectEscapeRules.java`](../../../babble-core/src/main/java/org/babblelang/analysis/effects/EffectEscapeRules.java) & [`CapabilityVerifier.java`](../../../babble-core/src/main/java/org/babblelang/analysis/effects/CapabilityVerifier.java) — transfer/view/freeze enforcement and fail-closed post-analysis verification under `babble.verify=true`.
 
 ---
 
@@ -395,9 +395,9 @@ flowchart TB
 > **Compiler realization:**
 > - [`Effect.java`](../../../babble-runtime/src/main/java/org/babblelang/effects/Effect.java) — public `Effect` enum and host `@Pure`..`@IO` annotations (`babble-runtime`).
 > - [`EffectSet.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/EffectSet.java) — Layer 1 bitmask & flags (`@HERMETIC`, `@DETERMINISTIC`, `@NOTHROW`, `@TERMINATING`, algebraic traits, receiver/return flags).
-> - [`Purity.java`](../../../babble-core/src/main/java/org/babblelang/analysis/Purity.java) — OPAL 5-point lattice shared by Babble summaries and Java call profiles.
-> - [`CallContract.java`](../../../babble-core/src/main/java/org/babblelang/analysis/CallContract.java), [`CallTransfer.java`](../../../babble-core/src/main/java/org/babblelang/analysis/CallTransfer.java), [`CallbackTransfer.java`](../../../babble-core/src/main/java/org/babblelang/analysis/CallbackTransfer.java) — unified `BIP052` call-site and callback transfer engine over `AliasHeap`.
-> - [`SymbolicEffectSummary.java`](../../../babble-core/src/main/java/org/babblelang/analysis/SymbolicEffectSummary.java), [`AlgebraicVerifier.java`](../../../babble-core/src/main/java/org/babblelang/analysis/AlgebraicVerifier.java), [`SizeChangeTermination.java`](../../../babble-core/src/main/java/org/babblelang/analysis/SizeChangeTermination.java), [`BytecodeEffectAnalyzer.java`](../../../babble-core/src/main/java/org/babblelang/analysis/BytecodeEffectAnalyzer.java).
+> - [`Purity.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/Purity.java) — OPAL 5-point lattice shared by Babble summaries and Java call profiles.
+> - [`CallContract.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/CallContract.java), [`CallTransfer.java`](../../../babble-core/src/main/java/org/babblelang/analysis/effects/CallTransfer.java), [`CallbackTransfer.java`](../../../babble-core/src/main/java/org/babblelang/analysis/effects/CallbackTransfer.java) — unified `BIP052` call-site and callback transfer engine over `AliasHeap`.
+> - [`SymbolicEffectSummary.java`](../../../babble-core/src/main/java/org/babblelang/analysis/model/SymbolicEffectSummary.java), [`AlgebraicVerifier.java`](../../../babble-core/src/main/java/org/babblelang/analysis/effects/AlgebraicVerifier.java), [`SizeChangeTermination.java`](../../../babble-core/src/main/java/org/babblelang/analysis/effects/SizeChangeTermination.java), [`BytecodeEffectAnalyzer.java`](../../../babble-core/src/main/java/org/babblelang/analysis/interop/BytecodeEffectAnalyzer.java).
 
 ---
 
@@ -460,7 +460,7 @@ Documenting the clean model also means being candid about its four intentional d
 3. **Shallow `mut` Exclusivity vs. Rust's Borrow Checker (`BIP053` §1.6):**
    Because Babble runs on garbage-collected runtimes (JVM and WasmGC), memory safety does not require lifetime parameters (`'a`) or deep `&mut` exclusivity. Every soundness property (`pure` write attribution via `owners`, `const shared` deep immutability via `isDeeplyUnique`, `for`-loop certification via `mayAlias`, returned borrows via intra-procedural `BorrowLiveness`) rests on `AliasHeap` rather than on shallow `mut` exclusivity. The trade-off is deliberate: zero lifetime annotations and ordinary aliased object graphs, at the cost of allowing aliased `mut` updates like `swap(p.a, p.b)` on `Pair(x, x)` and coarser returned-borrow locking.
 4. **`BIP027`'s `ModalKindTable.Axis` (`CONTENTION`/`PORTABILITY`) vs. `BIP043`'s `Send`/`Sync`:**
-   [`ModalKindTable.java`](../../../babble-core/src/main/java/org/babblelang/analysis/ModalKindTable.java) (`BIP027-I5`) provides two OxCaml-inspired internal modal axes — `CONTENTION` (safe shared reads) and `PORTABILITY` (safe cross-thread transfer) — while [`BIP043`](../04-implemented/bip043_parallelism.md) exposes thread-safety at the surface as two Rust-inspired structural marker interfaces (`Send` and `Sync`, settled in `BIP043-D10`). As §7.2 shows, these are **not competing mechanisms**: `ModalKindTable` is the exact Layer 1 engine that implements `BIP043`'s Layer 2 structural traits.
+   [`ModalKindTable.java`](../../../babble-core/src/main/java/org/babblelang/analysis/types/ModalKindTable.java) (`BIP027-I5`) provides two OxCaml-inspired internal modal axes — `CONTENTION` (safe shared reads) and `PORTABILITY` (safe cross-thread transfer) — while [`BIP043`](../04-implemented/bip043_parallelism.md) exposes thread-safety at the surface as two Rust-inspired structural marker interfaces (`Send` and `Sync`, settled in `BIP043-D10`). As §7.2 shows, these are **not competing mechanisms**: `ModalKindTable` is the exact Layer 1 engine that implements `BIP043`'s Layer 2 structural traits.
 
 ---
 
@@ -510,7 +510,7 @@ flowchart TB
 
 ### 7.2 Unifying `ModalKindTable.Axis` (`BIP027`) with `BIP043` (`Send` / `Sync`)
 
-`BIP027` already built the Layer 1 mode-crossing engine needed by `BIP043` inside [`ModalKindTable.java`](../../../babble-core/src/main/java/org/babblelang/analysis/ModalKindTable.java):
+`BIP027` already built the Layer 1 mode-crossing engine needed by `BIP043` inside [`ModalKindTable.java`](../../../babble-core/src/main/java/org/babblelang/analysis/types/ModalKindTable.java):
 
 |                  `BIP043` Surface Trait                  |                  `ModalKindTable` Layer 1 Equivalent                  |                                                                                                     Pure Babble Derivation                                                                                                     |                                        Java Interop (`axiom`)                                        |
 |----------------------------------------------------------|-----------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------|

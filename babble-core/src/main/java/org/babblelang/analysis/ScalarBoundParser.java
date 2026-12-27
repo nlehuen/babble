@@ -2,6 +2,7 @@ package org.babblelang.analysis;
 
 import java.util.List;
 import java.util.function.BiConsumer;
+import org.babblelang.analysis.model.BoundedScalarType;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -23,7 +24,7 @@ final class ScalarBoundParser {
 
     /**
      * Resolves {@code base} combined with {@code boundsCtx} into a normalized {@link Type} ({@link
-     * Type.BoundedScalar}, {@code base} if the constraints cover the full domain, or {@link
+     * BoundedScalarType}, {@code base} if the constraints cover the full domain, or {@link
      * Type#ERROR} on diagnostic failure).
      */
     static Type parseType(

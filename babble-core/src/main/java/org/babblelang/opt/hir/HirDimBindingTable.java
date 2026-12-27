@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.Set;
-import org.babblelang.analysis.DimAlgebra;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
@@ -15,7 +14,8 @@ import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.DimRoot;
-import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.DimAlgebra;
 import org.babblelang.ir.egraph.TensorInfo;
 import org.babblelang.ir.egraph.TensorSymbolicShape;
 import org.babblelang.ir.hir.ExprMeta;
@@ -39,7 +39,7 @@ import org.babblelang.ir.hir.HirTensorSymMeta;
  */
 final class HirDimBindingTable {
     private final Map<DimExpr, HirExpr> exprForDim = new HashMap<>();
-    private final Map<Type.TypeVar, DimExpr> inlinedVarSubst = new HashMap<>();
+    private final Map<TypeVar, DimExpr> inlinedVarSubst = new HashMap<>();
     private final Set<DimExpr> positiveAtoms = new HashSet<>();
     private final Map<Integer, DimExpr> dimForVarId = new HashMap<>();
     private final List<DimConstraint> constraints;

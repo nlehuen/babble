@@ -99,7 +99,7 @@ public final class PackageJarMojo extends AbstractBabbleMojo {
             try (URLClassLoader projectLoader = ProjectClassLoaderFactory.create(classpath)) {
                 AotRequest request =
                         new AotRequest(
-                                org.babblelang.analysis.CompilationTarget.JVM,
+                                org.babblelang.analysis.model.CompilationTarget.JVM,
                                 AotRequest.Mode.STANDALONE_JAR,
                                 mainPath,
                                 sourceRoot,

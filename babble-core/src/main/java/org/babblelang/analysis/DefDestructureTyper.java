@@ -6,15 +6,21 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.types.TypeDisplay;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstPattern;
@@ -47,7 +53,7 @@ final class DefDestructureTyper {
             bindAllError(checker, ctx.pattern(), Type.NOTHING);
             return Type.NOTHING;
         }
-        if (rhsType == Type.ERROR || TypeChecker.isUnresolved(rhsType)) {
+        if (rhsType == Type.ERROR || Type.isUnresolved(rhsType)) {
             bindAllError(checker, ctx.pattern(), Type.ERROR);
             return Type.ERROR;
         }
@@ -67,7 +73,7 @@ final class DefDestructureTyper {
 
     private static void checkTuplePattern(
             TypeChecker checker, AstPattern.DefDestrPattern.DefTuple pat, Type domain) {
-        if (!(domain instanceof Type.Tuple tup)) {
+        if (!(domain instanceof TupleType tup)) {
             checker.warn(
                     "Cannot destructure non-tuple type "
                             + TypeDisplay.display(domain)
@@ -140,7 +146,7 @@ final class DefDestructureTyper {
             bindAllError(checker, pat, Type.ERROR);
             return;
         }
-        if (!(domain instanceof Type.Instance inst) || inst.descriptor() != targetDesc) {
+        if (!(domain instanceof InstanceType inst) || inst.descriptor() != targetDesc) {
             checker.warn(
                     "Cannot destructure "
                             + TypeDisplay.display(domain)
@@ -171,7 +177,7 @@ final class DefDestructureTyper {
             bindAllError(checker, pat, Type.ERROR);
             return;
         }
-        Map<Type.TypeVar, Type> subst = checker.algebra.instanceEnv(inst);
+        Map<TypeVar, Type> subst = checker.algebra.instanceEnv(inst);
         List<String> fieldNames = new ArrayList<>(args.size());
         List<Integer> memberIndices = new ArrayList<>(args.size());
         List<Type> fieldTypes = new ArrayList<>(args.size());
@@ -440,7 +446,7 @@ final class DefDestructureTyper {
                         null));
 
         if (pat instanceof AstPattern.DefDestrPattern.DefTuple tp
-                && valType instanceof Type.Tuple tup) {
+                && valType instanceof TupleType tup) {
             List<AstPattern.DefTupleElem> elems = tp.elements();
             for (int i = 0; i < elems.size() && i < tup.size(); i++) {
                 AstPattern.DefTupleElem elem = elems.get(i);
@@ -516,6 +522,7 @@ final class DefDestructureTyper {
                                 false,
                                 false,
                                 esp,
+                                b.resolveMemberReadTarget(tmpRef, fieldName),
                                 fieldType,
                                 esp,
                                 null);
@@ -611,9 +618,9 @@ final class DefDestructureTyper {
             Type elemType,
             SourceSpan span) {
         TypedExpr.VarRef tmpRef = buildSyntheticRef(b, tmpId, tupleType, span);
-        Type.Function getFnType =
-                new Type.Function(
-                        List.of(new Type.Parameter("index", Type.INT, false, false, true, false)),
+        FunctionType getFnType =
+                new FunctionType(
+                        List.of(new CallableParam("index", Type.INT, false, false, true, false)),
                         elemType,
                         OperatorTypes.PURE_DET_NOTHROW);
         TypedExpr.FieldRead callee =
@@ -631,6 +638,7 @@ final class DefDestructureTyper {
                         false,
                         false,
                         span,
+                        b.resolveMemberReadTarget(tmpRef, "get"),
                         getFnType,
                         span,
                         null);
@@ -643,14 +651,21 @@ final class DefDestructureTyper {
                         Type.INT,
                         span,
                         null);
+        List<TypedExpr.CallArg> getArgs =
+                List.of(new TypedExpr.CallArg(null, false, idxLit, span, null, null, null, null));
+        LoweringTargets.ArgumentBinding getBinding =
+                org.babblelang.analysis.typed.ArgumentBinder.computeArgumentBinding(
+                        getFnType.parameters(), getArgs, null, null);
         return new TypedExpr.InvokeValue(
                 b.nextNodeId++,
                 callee,
                 span,
                 span.line(),
                 null,
-                List.of(new TypedExpr.CallArg(null, false, idxLit, span, null, null, null, null)),
+                getArgs,
+                getBinding,
                 null,
+                new org.babblelang.analysis.typed.ResolvedTarget.Call.Babble(getFnType, getBinding),
                 null,
                 elemType,
                 span,

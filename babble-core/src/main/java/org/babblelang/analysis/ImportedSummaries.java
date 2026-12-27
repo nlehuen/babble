@@ -9,8 +9,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.CallableSummary;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.ModuleSummary;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
 
 /**
  * What a file reads of other files ({@code BIP010-D3}): the detached summaries of the earlier
@@ -82,7 +87,7 @@ final class ImportedSummaries {
         return members != null ? members.get(name) : null;
     }
 
-    List<Type.TypeVar> typeVars(TypeDescriptor node) {
+    List<TypeVar> typeVars(TypeDescriptor node) {
         return find(s -> s.typeNodeVars.get(node), s -> s.typeVarsOf(node));
     }
 
@@ -95,7 +100,7 @@ final class ImportedSummaries {
                 s -> member(s.typeMemberTypes.get(owner), name), s -> s.memberType(owner, name));
     }
 
-    List<Type.Parameter> constructorParams(TypeDescriptor node) {
+    List<CallableParam> constructorParams(TypeDescriptor node) {
         return find(s -> s.constructorParams.get(node), s -> s.constructorParams(node));
     }
 
@@ -103,11 +108,11 @@ final class ImportedSummaries {
         return find(s -> s.constructorSummaries.get(node), s -> s.constructorSummary(node));
     }
 
-    List<TypedModuleSummary.ConstructorSignature> constructorSignatures(TypeDescriptor node) {
+    List<ModuleSummary.ConstructorSignature> constructorSignatures(TypeDescriptor node) {
         return find(s -> s.constructorSignatures.get(node), s -> s.constructorSignatures(node));
     }
 
-    TypedModuleSummary.CallableEffectTemplate callableTemplate(Type.Function fn) {
+    ModuleSummary.CallableEffectTemplate callableTemplate(FunctionType fn) {
         return find(s -> s.callableTemplates.get(fn), s -> s.callableTemplate(fn));
     }
 }

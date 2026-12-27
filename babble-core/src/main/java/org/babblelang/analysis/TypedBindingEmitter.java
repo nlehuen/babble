@@ -6,6 +6,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -261,13 +263,12 @@ final class TypedBindingEmitter {
         }
         TypeChecker.ResolvedOverloadCall ov = b.results.resolvedOverloadCalls.get(ctx);
         if (ov != null) {
-            int cid =
-                    ov.directTarget() != null
-                            ? b.callableIds.getOrDefault(ov.directTarget(), -1)
-                            : -1;
+            org.babblelang.analysis.typed.TypedOverloadResolution typedOv =
+                    b.decls.toTypedOverloadResolution(ov);
+            int cid = typedOv.directCallableId();
             List<Integer> ids = cid > 0 ? List.of(cid) : List.of();
             return new TypedExpr.ResolvedOperator(
-                    methodName, cid, ids, true, ov.altIndex(), null, null);
+                    methodName, cid, ids, true, ov.altIndex(), null, null, typedOv);
         }
         Method jm = b.checker.callSolver.resolvedMethod(ctx);
         if (jm != null) {
@@ -282,7 +283,7 @@ final class TypedBindingEmitter {
                     continue;
                 }
                 for (Type m : Type.membersOf(lhs)) {
-                    if (m instanceof Type.Instance inst) {
+                    if (m instanceof InstanceType inst) {
                         TypeDescriptor.Member mem =
                                 MemberTypes.findMember(inst.descriptor(), methodName);
                         if (mem == null) {
@@ -310,7 +311,7 @@ final class TypedBindingEmitter {
                             }
                         }
                         Type mt = b.checker.memberType(inst.descriptor(), mem);
-                        if (mt instanceof Type.Function tf) {
+                        if (mt instanceof FunctionType tf) {
                             AstExpr.Fn lit = b.results.functionLiterals.get(tf);
                             if (lit != null) {
                                 int cid = b.callableIds.getOrDefault(lit, -1);
@@ -319,7 +320,7 @@ final class TypedBindingEmitter {
                                 }
                             }
                         } else if (mt instanceof Type.Overloaded ovt) {
-                            for (Type.Function tf : ovt.alternatives()) {
+                            for (FunctionType tf : ovt.alternatives()) {
                                 AstExpr.Fn lit = b.results.functionLiterals.get(tf);
                                 if (lit != null) {
                                     int cid = b.callableIds.getOrDefault(lit, -1);

@@ -1,8 +1,8 @@
 package org.babblelang.tests;
 
 import java.lang.reflect.Method;
-import org.babblelang.analysis.BytecodeEffectAnalyzer;
 import org.babblelang.analysis.CuratedAxiomValidation;
+import org.babblelang.analysis.interop.BytecodeEffectAnalyzer;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
@@ -133,14 +133,14 @@ public class BytecodeEffectAnalyzerTestCase {
         BytecodeEffectAnalyzer.Result rOpenEmpty =
                 BytecodeEffectAnalyzer.analyze(
                         SampleHelpers.class.getMethod("openDispatch", Object.class),
-                        org.babblelang.analysis.BuiltinAxioms.EMPTY);
+                        org.babblelang.analysis.interop.AxiomRegistry.EMPTY);
         Assertions.assertFalse(rOpenEmpty.effects().isPure());
         Assertions.assertTrue(
                 rOpenEmpty.reasons().stream().anyMatch(s -> s.contains("open dispatch")));
         BytecodeEffectAnalyzer.Result rOpenCurated =
                 BytecodeEffectAnalyzer.analyze(
                         SampleHelpers.class.getMethod("openDispatch", Object.class),
-                        org.babblelang.analysis.BuiltinAxioms.standard());
+                        org.babblelang.analysis.interop.AxiomRegistry.standard());
         Assertions.assertTrue(rOpenCurated.effects().isPure());
         Assertions.assertFalse(rOpenCurated.effects().isDeterministic());
 
@@ -239,8 +239,8 @@ public class BytecodeEffectAnalyzerTestCase {
     @Test
     public void testAxiomDumperProducesCanonicalOutput() {
         String dump =
-                org.babblelang.analysis.AxiomDumper.dumpClass(
-                        StatefulBox.class, org.babblelang.analysis.BuiltinAxioms.EMPTY);
+                org.babblelang.analysis.interop.AxiomDumper.dumpClass(
+                        StatefulBox.class, org.babblelang.analysis.interop.AxiomRegistry.EMPTY);
         Assertions.assertTrue(
                 dump.contains(
                         "axiom org.babblelang.tests.BytecodeEffectAnalyzerTestCase.StatefulBox: class ("),
@@ -261,8 +261,8 @@ public class BytecodeEffectAnalyzerTestCase {
     @Test
     public void testGoldenDumpsForMathAndArrayList() throws Exception {
         String mathDump =
-                org.babblelang.analysis.AxiomDumper.dumpClass(
-                        Math.class, org.babblelang.analysis.BuiltinAxioms.standard());
+                org.babblelang.analysis.interop.AxiomDumper.dumpClass(
+                        Math.class, org.babblelang.analysis.interop.AxiomRegistry.standard());
         Assertions.assertTrue(
                 mathDump.startsWith("axiom java.lang.Math: class static (\n"), mathDump);
         Assertions.assertTrue(
@@ -278,9 +278,9 @@ public class BytecodeEffectAnalyzerTestCase {
                 java.util.List.of(), CuratedAxiomValidation.checkCanonicalOrder(mathDump, "Math"));
 
         String listDump =
-                org.babblelang.analysis.AxiomDumper.dumpClass(
+                org.babblelang.analysis.interop.AxiomDumper.dumpClass(
                         java.util.ArrayList.class,
-                        org.babblelang.analysis.BuiltinAxioms.standard());
+                        org.babblelang.analysis.interop.AxiomRegistry.standard());
         Assertions.assertTrue(
                 listDump.startsWith("axiom java.util.ArrayList of E: class notnull (\n"), listDump);
         Assertions.assertTrue(listDump.contains("def clear: fn mut shallow (): void"), listDump);
@@ -303,11 +303,14 @@ public class BytecodeEffectAnalyzerTestCase {
         org.babblelang.analysis.BuiltinAxioms axioms =
                 org.babblelang.analysis.BuiltinAxioms.standard();
         String arithmetic =
-                org.babblelang.analysis.AxiomDumper.dumpClass(ArithmeticException.class, axioms);
+                org.babblelang.analysis.interop.AxiomDumper.dumpClass(
+                        ArithmeticException.class, axioms.registry());
         Assertions.assertTrue(arithmetic.contains("def new: fn nothrow fresh ()"), arithmetic);
         Assertions.assertTrue(
                 arithmetic.contains("def new: fn nothrow (p0: shared string?)"), arithmetic);
-        String linkage = org.babblelang.analysis.AxiomDumper.dumpClass(LinkageError.class, axioms);
+        String linkage =
+                org.babblelang.analysis.interop.AxiomDumper.dumpClass(
+                        LinkageError.class, axioms.registry());
         Assertions.assertTrue(
                 linkage.contains("def new: fn nothrow (p0: shared string?)"), linkage);
         Assertions.assertTrue(
@@ -386,15 +389,15 @@ public class BytecodeEffectAnalyzerTestCase {
         for (Class<?> c : classes) {
             firstPass.put(
                     c.getName(),
-                    org.babblelang.analysis.AxiomDumper.dumpClass(
-                            c, org.babblelang.analysis.BuiltinAxioms.standard()));
+                    org.babblelang.analysis.interop.AxiomDumper.dumpClass(
+                            c, org.babblelang.analysis.interop.AxiomRegistry.standard()));
         }
         // Reverse order must produce byte-for-byte identical dumps (determinism §5.1).
         for (int i = classes.size() - 1; i >= 0; i--) {
             Class<?> c = classes.get(i);
             String second =
-                    org.babblelang.analysis.AxiomDumper.dumpClass(
-                            c, org.babblelang.analysis.BuiltinAxioms.standard());
+                    org.babblelang.analysis.interop.AxiomDumper.dumpClass(
+                            c, org.babblelang.analysis.interop.AxiomRegistry.standard());
             Assertions.assertEquals(
                     firstPass.get(c.getName()),
                     second,
@@ -412,14 +415,16 @@ public class BytecodeEffectAnalyzerTestCase {
         org.babblelang.analysis.BuiltinAxioms std =
                 org.babblelang.analysis.BuiltinAxioms.standard();
         Method getBuffer = java.io.StringWriter.class.getMethod("getBuffer");
-        BytecodeEffectAnalyzer.Result res = BytecodeEffectAnalyzer.analyze(getBuffer, std);
+        BytecodeEffectAnalyzer.Result res =
+                BytecodeEffectAnalyzer.analyze(getBuffer, std.registry());
         Assertions.assertTrue(res.effects().isPure());
         Assertions.assertTrue(res.effects().isNothrow());
         Assertions.assertTrue(res.view());
         Assertions.assertTrue(res.returnNonNull());
 
         String swDump =
-                org.babblelang.analysis.AxiomDumper.dumpClass(java.io.StringWriter.class, std);
+                org.babblelang.analysis.interop.AxiomDumper.dumpClass(
+                        java.io.StringWriter.class, std.registry());
         Assertions.assertTrue(
                 swDump.contains(
                         "# curated nullness, inferred effects\n    def getBuffer: fn nothrow view (): java.lang.StringBuffer!"),
@@ -443,7 +448,8 @@ public class BytecodeEffectAnalyzerTestCase {
                         """,
                         "fresh.ba");
         String freshDump =
-                org.babblelang.analysis.AxiomDumper.dumpClass(StatefulBox.class, freshCurated);
+                org.babblelang.analysis.interop.AxiomDumper.dumpClass(
+                        StatefulBox.class, freshCurated.registry());
         Assertions.assertTrue(
                 freshDump.contains(
                         "# curated, inferred the same\n    def freshCopy: fn nothrow fresh ():"),
@@ -458,8 +464,8 @@ public class BytecodeEffectAnalyzerTestCase {
                         """,
                         "io_nonnull.ba");
         String ioDump =
-                org.babblelang.analysis.AxiomDumper.dumpClass(
-                        java.io.StringWriter.class, ioNonNull);
+                org.babblelang.analysis.interop.AxiomDumper.dumpClass(
+                        java.io.StringWriter.class, ioNonNull.registry());
         Assertions.assertTrue(
                 ioDump.contains("# curated\n    def getBuffer: fn io (): java.lang.StringBuffer!"),
                 ioDump);

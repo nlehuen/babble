@@ -2,11 +2,13 @@ package org.babblelang.ir.hir;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.babblelang.analysis.BuiltinAxioms;
+import org.babblelang.analysis.interop.AxiomRegistry;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.model.VariableKind;
@@ -642,7 +644,7 @@ final class HirCallLowerer {
         if (javaCall != null && sel != null) {
             IntBounds axBounds =
                     meta.wideningRank() < 0
-                            ? BuiltinAxioms.current().returnBounds(javaCall.method(), meta.kind())
+                            ? AxiomRegistry.current().returnBounds(javaCall.method(), meta.kind())
                             : null;
             ExprMeta callMeta = axBounds != null ? meta.withBounds(axBounds) : meta;
             return HirExpr.Call.javaMethod(
@@ -667,7 +669,9 @@ final class HirCallLowerer {
                         callSite(line, calleeText, args),
                         ctorIndex,
                         meta);
-        if (builder.facts.isNonCyclicStaticImportCall(nodeId)) {
+        org.babblelang.analysis.typed.ResolvedTarget.Call.ModuleImport modImp =
+                TypedExpr.moduleImportOf(call);
+        if (modImp != null && modImp.nonCyclicStatic()) {
             builder.nonCyclicImports.add(dc);
         }
         return dc;
@@ -813,7 +817,7 @@ final class HirCallLowerer {
             boolean isTupleSpread =
                     !(lowered instanceof HirExpr.Coerce c && c.op() instanceof CoerceOp.SpreadAdapt)
                             && arg.isSpread()
-                            && arg.expr().type() instanceof Type.Tuple;
+                            && arg.expr().type() instanceof TupleType;
             result.add(new HirCallArg(arg.namedParam(), lowered, isTupleSpread));
         }
         return result;
@@ -1001,7 +1005,7 @@ final class HirCallLowerer {
                 || ctr.resolvesToFileScope()) {
             return null;
         }
-        Type builtinType = BuiltinAxioms.current().builtins().get(ctr.name());
+        Type builtinType = AxiomRegistry.current().builtins().get(ctr.name());
         if (!(builtinType instanceof Type.Overloaded) || ctr.type() != builtinType) {
             return null;
         }
@@ -1096,7 +1100,7 @@ final class HirCallLowerer {
 
     private static boolean hasTupleSpread(List<TypedExpr.CallArg> args) {
         for (TypedExpr.CallArg a : args) {
-            if (a.isSpread() && a.expr().type() instanceof Type.Tuple) {
+            if (a.isSpread() && a.expr().type() instanceof TupleType) {
                 return true;
             }
         }
@@ -1105,7 +1109,7 @@ final class HirCallLowerer {
 
     private HirExpr tryLowerTupleMethodCall(
             SelectorView sel, List<TypedExpr.CallArg> args, ExprMeta meta) {
-        if (!(sel.receiver().type() instanceof Type.Tuple)) {
+        if (!(sel.receiver().type() instanceof TupleType)) {
             return null;
         }
         String m = sel.methodName();
@@ -1149,7 +1153,7 @@ final class HirCallLowerer {
         int totalArgs = 0;
         for (TypedExpr.CallArg a : args) {
             if (a.isSpread()) {
-                if (!(a.expr().type() instanceof Type.Tuple tup) || !tup.isConcrete()) {
+                if (!(a.expr().type() instanceof TupleType tup) || !tup.isConcrete()) {
                     return null;
                 }
                 totalArgs += tup.size();
@@ -1185,7 +1189,7 @@ final class HirCallLowerer {
                                 ExprMeta.of(line, val.meta().kind())));
                 unpacked.add(new HirExpr.VarRead(tmp, ExprMeta.of(line, val.meta().kind())));
             } else {
-                Type.Tuple tup = (Type.Tuple) a.expr().type();
+                TupleType tup = (TupleType) a.expr().type();
                 if (a.expr() instanceof TypedExpr.CollectionNew cn
                         && "tuple".equals(cn.spec().kind())
                         && !hasSpread(cn.args())
@@ -1311,7 +1315,7 @@ final class HirCallLowerer {
             }
             return null;
         }
-        if (recvType instanceof Type.Instance inst && inst.descriptor().isEnum()) {
+        if (recvType instanceof InstanceType inst && inst.descriptor().isEnum()) {
             TypeDescriptor ed = inst.descriptor();
             String m = sel.methodName();
             if ("compareTo".equals(m) && args.size() == 1) {

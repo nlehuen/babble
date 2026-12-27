@@ -2,6 +2,8 @@ package org.babblelang.ir.hir;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -58,7 +60,7 @@ final class HirMapCallLowerer {
             return null;
         }
         Type baseRecv = Type.withoutNull(sel.receiver().type());
-        if (!(baseRecv instanceof Type.JavaInstance ji)
+        if (!(baseRecv instanceof JavaInstanceType ji)
                 || !java.util.Map.class.isAssignableFrom(ji.type())
                 || hasJavaMethod(ji.type(), mName)) {
             return null;
@@ -343,7 +345,7 @@ final class HirMapCallLowerer {
         if (ov != null && !ov.isSplit() && ov.direct() != null) {
             return ov.direct().altIndex() == 1;
         }
-        return fnTyped.type() instanceof Type.Function tf && tf.parameters().size() == 1;
+        return fnTyped.type() instanceof FunctionType tf && tf.parameters().size() == 1;
     }
 
     private static boolean hasJavaMethod(Class<?> cls, String name) {
