@@ -22,8 +22,9 @@ axiom org.babblelang.runtime.jvm.mmap.FfmMappedRegion: class notnull (
     def openRead: fn io (path: java.nio.file.Path!): org.babblelang.runtime.jvm.mmap.FfmMappedRegion!
 )
 
-axiom org.babblelang.runtime.jvm.mmap.HeapByteMappedRegion: class notnull immutable (
+axiom org.babblelang.runtime.jvm.mmap.HeapByteMappedRegion: class notnull (
     #@ keep-sorted:on
+    def close: fn io (): void
     def getByte: fn (offset: long): byte
     def getBytes: fn (offset: long, dst: mut (array of byte)!, dstOffset: int, len: int): void
     def getDoubleLE: fn (offset: long): double
@@ -31,12 +32,16 @@ axiom org.babblelang.runtime.jvm.mmap.HeapByteMappedRegion: class notnull immuta
     def getIntLE: fn (offset: long): int
     def getLongLE: fn (offset: long): long
     def getShortLE: fn (offset: long): short
+    def heapSegment: fn (): java.lang.foreign.MemorySegment!
+    def isClosed: fn volatile nothrow (): bool
+    def load: fn io (): void
     def size: fn nothrow nonneg (): long
     def slice: fn fresh (offset: long, length: long): org.babblelang.runtime.jvm.mmap.MappedRegion!
+    def unload: fn io (): void
     #@ keep-sorted:off
 ) static (
-    def new: fn fresh (data: (array of byte)!)
-    def new: fn fresh (data: (array of byte)!, baseOffset: int, length: int)
+    def new: fn fresh (data: shared (array of byte)!)
+    def new: fn fresh (data: shared (array of byte)!, baseOffset: int, length: int)
 )
 
 axiom org.babblelang.runtime.jvm.mmap.MappedFile: class notnull (
@@ -50,7 +55,7 @@ axiom org.babblelang.runtime.jvm.mmap.MappedFile: class notnull (
 
 axiom org.babblelang.runtime.jvm.mmap.MappedFiles: class notnull (
 ) static (
-    def fromBytes: fn fresh (data: (array of byte)!): org.babblelang.runtime.jvm.mmap.MappedRegion!
+    def fromBytes: fn fresh (data: shared (array of byte)!): org.babblelang.runtime.jvm.mmap.MappedFile!
     def openRead: fn io (path: string!): org.babblelang.runtime.jvm.mmap.MappedFile!
     def openRead: fn io (path: java.nio.file.Path!): org.babblelang.runtime.jvm.mmap.MappedFile!
 )

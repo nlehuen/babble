@@ -52,7 +52,9 @@ axiom java.util.Collection of E: class notnull (
     def clear: fn mut shallow (): void
     def contains: fn (o: any?): bool
     def equals: fn (o: any?): bool
-    def hashCode: fn (): int
+    # Collection, Queue, Deque, ArrayDeque, PriorityQueue and Map.values() inherit Object.hashCode
+    # (identity hash); List and Set narrow hashCode back to deterministic value hashing (BIP032 J2).
+    def hashCode: fn volatile (): int
     def isEmpty: fn (): bool
     def iterator: fn view (): mut java.util.Iterator! of E
     def remove: fn mut shallow (o: any?): bool
@@ -187,6 +189,7 @@ axiom java.util.List of E: class notnull send (
     def add: fn mut shallow (index: int, element: shared E): void
     def addAll: fn mut shallow (index: int, c: shared java.util.Collection! of E): bool
     def get: fn (index: int): E
+    def hashCode: fn (): int
     def indexOf: fn (o: any?): int
     def lastIndexOf: fn (o: any?): int
     def listIterator: fn view (): java.util.ListIterator! of E
@@ -317,7 +320,9 @@ axiom java.util.PrimitiveIterator.OfLong: class notnull (
     def nextLong: fn mut shallow (): long
 )
 
-axiom java.util.PriorityQueue of E: class static (
+axiom java.util.PriorityQueue of E: class (
+    def comparator: fn nothrow (): java.util.Comparator? of E
+) static (
     def new: fn shared
 )
 
@@ -373,6 +378,7 @@ axiom java.util.ServiceLoader of S: class notnull (
 )
 
 axiom java.util.Set of E: class notnull send (
+    def hashCode: fn (): int
 ) static (
     def copyOf: fn of T ... aliasesElements: java.util.Set! of T
     def of: fn of T ... aliasesElements: java.util.Set! of T

@@ -754,7 +754,7 @@ final class EffectEscapeRules {
      * The capability of a branch seen at the type of the join. A join that weakens the elements of
      * a container to {@code borrowed} ({@code list of Blob} and {@code list of mut Blob} give
      * {@code list of borrowed Blob}) is a read-only view: writing through it could store a {@code
-     * const shared} element in the {@code mut} container ({@code BIP032-P1}).
+     * const shared} element in the {@code mut} container ({@code BIP032-I1}).
      */
     static Capability joinedViewCap(
             Capability cap, Type branchType, Type joinedType, EffectDiagnosticPort port) {

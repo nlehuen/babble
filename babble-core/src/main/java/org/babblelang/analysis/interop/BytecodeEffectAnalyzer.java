@@ -371,7 +371,7 @@ public final class BytecodeEffectAnalyzer {
      */
     public static boolean isAtLeastAsStrongAs(
             Result inferred, AxiomData.MemberAxiom curated, Executable exec) {
-        if (inferred == null || curated == null) {
+        if (inferred == null || curated == null || inferred.effects().isUnconstrained()) {
             return false;
         }
         // Check curated nullness for every curated axiom (including io and ... inferred effects,
@@ -1601,9 +1601,17 @@ public final class BytecodeEffectAnalyzer {
                             : ProvValue.CONST_1;
                 }
                 String bsmOwner = JvmDescriptors.internalNameOf(indy.bootstrapMethod().owner());
-                if ("java/lang/invoke/StringConcatFactory".equals(bsmOwner)
-                        || "java/lang/invoke/LambdaMetafactory".equals(bsmOwner)) {
+                if ("java/lang/invoke/StringConcatFactory".equals(bsmOwner)) {
                     return ProvValue.FRESH_VAL;
+                }
+                if ("java/lang/invoke/LambdaMetafactory".equals(bsmOwner)) {
+                    // Non-capturing LambdaMetafactory sites (0 captured arguments, e.g.
+                    // Map.Entry.comparingByKey()) bind a cached static singleton (`PROV_CONST`),
+                    // whereas capturing sites allocate a fresh lambda instance whose captured
+                    // arguments are already marked escaping via `borrowParams` (BIP032 J1).
+                    return values.isEmpty()
+                            ? ProvValue.of(1, PROV_CONST, false)
+                            : ProvValue.FRESH_VAL;
                 }
                 return ProvValue.EXTERNAL_NULLABLE;
             }
@@ -1635,7 +1643,10 @@ public final class BytecodeEffectAnalyzer {
                     bits |= v.provBits;
                 }
                 if (bits == 0L) {
-                    bits = PROV_FRESH;
+                    // Zero-arg / primitive-arg pure callees that did not prove `fresh` (e.g.
+                    // Collections.reverseOrder, Collections.emptyList) may return a shared static
+                    // singleton (`PROV_CONST`), never `PROV_FRESH` (BIP032 J1).
+                    bits = PROV_CONST;
                 }
                 return ProvValue.of(1, bits, mayBeNull);
             }

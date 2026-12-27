@@ -212,11 +212,8 @@ public class WasmHostExportsTestCase {
             Path runnerFile = tmp.resolve("run_O" + opt + ".mjs");
             Files.writeString(runnerFile, runnerJs, StandardCharsets.UTF_8);
             Process p =
-                    new ProcessBuilder(
-                                    "node",
-                                    runnerFile.toString(),
-                                    outMjs.toString(),
-                                    outWasm.toString())
+                    NodeWasmRunner.nodeProcess(
+                                    runnerFile.toString(), outMjs.toString(), outWasm.toString())
                             .redirectErrorStream(true)
                             .start();
             String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -281,11 +278,8 @@ public class WasmHostExportsTestCase {
             Path runnerFile = tmp.resolve("run_import_loop_O" + opt + ".mjs");
             Files.writeString(runnerFile, runnerJs, StandardCharsets.UTF_8);
             Process p =
-                    new ProcessBuilder(
-                                    "node",
-                                    runnerFile.toString(),
-                                    outMjs.toString(),
-                                    outWasm.toString())
+                    NodeWasmRunner.nodeProcess(
+                                    runnerFile.toString(), outMjs.toString(), outWasm.toString())
                             .redirectErrorStream(true)
                             .start();
             String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

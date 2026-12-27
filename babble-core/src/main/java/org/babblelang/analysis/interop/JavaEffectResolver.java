@@ -142,7 +142,9 @@ public final class JavaEffectResolver {
                 // An inherited supertype axiom (e.g. Object.hashCode/toString) is a floor contract:
                 // if a concrete Java subclass overrides the method with strictly stronger proven
                 // bytecode effects (e.g. deterministic hashCode/toString), keep the stronger proof.
+                // Inherited `io` barriers (e.g. InputStream.close, MappedFile.close) stay `io`.
                 if (exactMethod != null
+                        && !curatedAx.effects().isIO()
                         && curatedAx.ownerClass() != exactMethod.getDeclaringClass()
                         && curatedAx.ownerClass().isAssignableFrom(exactMethod.getDeclaringClass())
                         && hostEffects.bytecodeEffectAnalysis()) {
