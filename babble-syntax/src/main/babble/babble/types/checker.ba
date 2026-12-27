@@ -117,10 +117,13 @@ export def Checker = class (
         sp: Span,
         label: string = "",
         helps: shared list of string = list(),
-        secondary: shared list of env.RelatedSpan = list()
+        secondary: shared list of env.RelatedSpan = list(),
+        notes: shared list of string = list()
     ): void -> (
-        this.diags.add(env.TypeDiag(code, false, msg, sp, label, helps, secondary))
+        this.diags.add(env.TypeDiag(code, false, msg, sp, label, helps, secondary, notes))
     )
+
+    private def addMaybe = fn mut shared (d: env.TypeDiag?): void -> (if d != null then (this.diags.add(d)))
 
     def addWarn = fn mut shared (
         code: string,
@@ -157,7 +160,7 @@ export def Checker = class (
         this.hoistDeclarations(file.exprs, rootScope, true)
         si.inferLocalFnParams(file.exprs, rootScope, this.hierarchy)
         for e in file.exprs do (
-            fac.uninferred(e, this.diags)
+            this.addMaybe(fac.uninferred(e, rootScope))
             this.checkExpr(e, rootScope, null, true)
         )
         if env.isClean(this.diags) then (missingTypes.check(file, this.diags))
@@ -270,10 +273,15 @@ export def Checker = class (
                         def sig = if modT != null then (tr.lookupMember(modT, val.member, this.hierarchy)) else (null)
                         if sig != null then (
                             def rt = sig.ty
-                            if rt is m.TTypeValue then (
-                                scope.defineType(e.name, rt.target)
-                                if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
-                                    this.exportedTypes.put(e.name, rt.target)
+                            def isUserType = rt is m.TTypeValue and (rt.target is m.TNominal or (modT is m.TModule and (this.moduleCache.get(modT.path)?.checked?.exportedTypes?.containsKey(val.member) otherwise false)))
+                            if isUserType and rt is m.TTypeValue then (
+                                if not scope.isClass and env.isBuiltinTypeName(e.name) then (
+                                    decls.reportBuiltinTypeRedef(this, e.name, nSpan)
+                                ) else (
+                                    scope.defineType(e.name, rt.target)
+                                    if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+                                        this.exportedTypes.put(e.name, rt.target)
+                                    )
                                 )
                             )
                             def b = env.Binding(e.name, rt, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "alias")
@@ -306,19 +314,23 @@ export def Checker = class (
                         else (null)
                 )
                 if kind != null then (
-                    def nomId = this.sourcePath + "#" + e.name + "#" + string(this.nextNomSeq)
-                    this.nextNomSeq += 1
-                    nomIds.put(idx, nomId)
-                    def nomT = m.TNominal(nomId, e.name, kind)
-                    scope.defineType(e.name, nomT)
-                    def tv = m.TTypeValue(nomT)
-                    def b = env.Binding(e.name, tv, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "type")
-                    if not this.define(scope, b) then (
-                        this.addErr("E0102", "Name already defined: " + e.name, nSpan, "already defined in this scope")
-                    )
-                    if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
-                        this.exports.put(e.name, tv)
-                        this.exportedTypes.put(e.name, nomT)
+                    if not scope.isClass and env.isBuiltinTypeName(e.name) then (
+                        decls.reportBuiltinTypeRedef(this, e.name, nSpan)
+                    ) else (
+                        def nomId = this.sourcePath + "#" + e.name + "#" + string(this.nextNomSeq)
+                        this.nextNomSeq += 1
+                        nomIds.put(idx, nomId)
+                        def nomT = m.TNominal(nomId, e.name, kind)
+                        scope.defineType(e.name, nomT)
+                        def tv = m.TTypeValue(nomT)
+                        def b = env.Binding(e.name, tv, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "type")
+                        if not this.define(scope, b) then (
+                            this.addErr("E0102", "Name already defined: " + e.name, nSpan, "already defined in this scope")
+                        )
+                        if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+                            this.exports.put(e.name, tv)
+                            this.exportedTypes.put(e.name, nomT)
+                        )
                     )
                 )
             )
@@ -337,30 +349,34 @@ export def Checker = class (
                 ) else if val is ast.EnumExpr and nomId != null then (
                     tr.registerEnumSkeleton(nomId, e.name, val, scope, this.hierarchy, this.diags, this.resilient)
                 ) else if val is ast.TypeAliasExpr then (
-                    def aScope = env.TypeScope(scope)
-                    for tp in e.typeParams do (
-                        aScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic))
-                    )
-                    def aliasTps = list of m.TTypeParam ()
-                    for tp in e.typeParams do (
-                        def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, aScope, this.hierarchy, this.diags, this.resilient)) else (null)
-                        aScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
-                        aliasTps.add(m.TTypeParam(tp.name, bd, tp.variadic))
-                    )
-                    scope.aliasParams.put(e.name, freeze(aliasTps))
-                    def aliased = tr.resolveTypeAst(val.aliased, aScope, this.hierarchy, this.diags, this.resilient)
-                    scope.defineType(e.name, aliased)
-                    if val.aliased is ast.QualTypeAst then (
-                        scope.defineAliasCap(e.name, cm.display(cm.resolveAstCap(cm.CapPos.STORED, val.aliased) otherwise cm.Capability.CONST_SHARED))
-                    )
-                    def tv = m.TTypeValue(aliased)
-                    def b = env.Binding(e.name, tv, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "type")
-                    if not this.define(scope, b) then (
-                        this.addErr("E0102", "Name already defined: " + e.name, nSpan, "already defined in this scope")
-                    )
-                    if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
-                        this.exports.put(e.name, tv)
-                        this.exportedTypes.put(e.name, aliased)
+                    if not scope.isClass and env.isBuiltinTypeName(e.name) then (
+                        decls.reportBuiltinTypeRedef(this, e.name, nSpan)
+                    ) else (
+                        def aScope = env.TypeScope(scope)
+                        for tp in e.typeParams do (
+                            aScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic))
+                        )
+                        def aliasTps = list of m.TTypeParam ()
+                        for tp in e.typeParams do (
+                            def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, aScope, this.hierarchy, this.diags, this.resilient)) else (null)
+                            aScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+                            aliasTps.add(m.TTypeParam(tp.name, bd, tp.variadic))
+                        )
+                        scope.aliasParams.put(e.name, freeze(aliasTps))
+                        def aliased = tr.resolveTypeAst(val.aliased, aScope, this.hierarchy, this.diags, this.resilient)
+                        scope.defineType(e.name, aliased)
+                        if val.aliased is ast.QualTypeAst then (
+                            scope.defineAliasCap(e.name, cm.display(cm.resolveAstCap(cm.CapPos.STORED, val.aliased) otherwise cm.Capability.CONST_SHARED))
+                        )
+                        def tv = m.TTypeValue(aliased)
+                        def b = env.Binding(e.name, tv, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "type")
+                        if not this.define(scope, b) then (
+                            this.addErr("E0102", "Name already defined: " + e.name, nSpan, "already defined in this scope")
+                        )
+                        if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+                            this.exports.put(e.name, tv)
+                            this.exportedTypes.put(e.name, aliased)
+                        )
                     )
                 ) else if val is ast.FnExpr then (
                     def fnSig = tr.extractFnHeader(e.typeParams, val, scope, this.hierarchy, this.diags, this.resilient)
@@ -373,7 +389,7 @@ export def Checker = class (
                     )
                 ) else if not scope.bindings.containsKey(e.name) then (
                     # Pass 1c: hoist ordinary def/var bindings so forward references inside closures/blocks resolve (runtime TDZ).
-                    def annT = if e.typeAnn != null then (tr.resolveTypeAst(e.typeAnn, scope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
+                    def annT = if e.typeAnn != null then (tr.resolveTypeAst(e.typeAnn, scope, this.hierarchy, this.diags, this.resilient)) else (decls.quickLiteralType(e.value))
                     def b = env.Binding(e.name, annT, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, if e.isVar then ("variable") else ("value"), true, false, false, false, e.typeAnn != null)
                     if not this.define(scope, b) then (
                         this.addErr("E0102", "Name already defined: " + e.name, nSpan, "already defined in this scope")
@@ -444,9 +460,7 @@ export def Checker = class (
             case is ast.CharLit then (this.recordExprType(expr.span, m.T_CHAR))
             case is ast.StringLit then (this.recordExprType(expr.span, m.T_STRING))
             case is ast.NullLit then (this.recordExprType(expr.span, m.T_NULL))
-            case is ast.CoreExceptionRef then (this.recordExprType(expr.span, m.TTypeValue(m.T_EXCEPTION)))
             case is ast.CoreScalarRef then (this.recordExprType(expr.span, m.TTypeValue(m.primByName(expr.kind.value) otherwise m.T_UNKNOWN)))
-            case is ast.CoreCollectionRef then (this.recordExprType(expr.span, m.TTypeValue(m.TGeneric(expr.kind.value, list()))))
             case is ast.ThisExpr then (
                 def nomId = scope.enclosingNominal()
                 if nomId == null then (
@@ -496,6 +510,7 @@ export def Checker = class (
                 this.recordExprType(expr.span, lt)
             )
             case is ast.DefExpr then (
+                decls.checkBuiltinTypeParamNames(this, expr.typeParams)
                 def existing = scope.bindings.get(expr.name)
                 def existingTy: shared m.TType? = existing?.ty
                 def nomId: string? = if existingTy != null and existingTy is m.TTypeValue and existingTy.target is m.TNominal then (existingTy.target.id) else (null)
@@ -512,7 +527,7 @@ export def Checker = class (
                 )
                 hier.checkTypeParamShadowing(this, expr.typeParams, scope, expr.name)
                 if expr.value is ast.OverloadExpr then (this.overloadName = expr.name)
-                if expr.typeAnn == null and expr.value != null then (fac.uninferred(expr.value, this.diags))
+                if expr.typeAnn == null and expr.value != null then (this.addMaybe(fac.uninferred(expr.value, scope)))
                 decls.checkDefExpr(this, expr, scope, isTopLevel)
             )
             case is ast.DefDestrExpr then (
@@ -588,7 +603,7 @@ export def Checker = class (
             )
             case is ast.TypeApplyExpr then (
                 # Factory `(tensor of (float, 3, 4))` preserving shape
-                if expr.target is ast.CoreCollectionRef and expr.target.kind == ast.CoreCollectionKind.TENSOR then (
+                if expr.target is ast.IdentExpr and expr.target.name == "tensor" and scope.lookupBinding("tensor") == null then (
                     def firstDtype: shared m.TType? = if not expr.typeArgs.isEmpty() then (
                         tr.resolveTypeAst(expr.typeArgs.get(0), scope, this.hierarchy, this.diags, this.resilient)
                     ) else (
@@ -651,6 +666,12 @@ export def Checker = class (
                         )
                     )
                     else ()
+                if not m.isUnknown(base) and not m.isNothingType(base) then (
+                    if expr.target is ast.IdentExpr and env.isBuiltinFactoryName(expr.target.name) then (
+                        decls.reportNotGeneric(this, expr, scope)
+                        return this.recordExprType(expr.span, m.T_UNKNOWN)
+                    )
+                )
                 this.recordExprType(expr.span, base)
             )
             case is ast.CallExpr then (this.checkCallExpr(expr, scope, expected))
@@ -1078,32 +1099,14 @@ export def Checker = class (
             return this.checkImportCall(e, scope)
         )
         def inner = if e.callee is ast.BlockExpr and e.callee.exprs.size() == 1 then (e.callee.exprs.get(0)) else (null)
-        if inner is ast.TypeApplyExpr and inner.target is ast.CoreCollectionRef and inner.target.kind == ast.CoreCollectionKind.ARRAY then (
+        if inner is ast.TypeApplyExpr and inner.target is ast.IdentExpr and inner.target.name == "array" and scope.lookupBinding("array") == null then (
             return this.checkCallExpr(ast.CallExpr(inner, e.args, e.span), scope, expected)
         )
-        if e.callee is ast.CoreCollectionRef then (
-            return this.checkCollectionCall(e.callee.kind, list(), e.args, e.span, scope, expected)
+        if e.callee is ast.IdentExpr and env.isCoreCollectionFactoryName(e.callee.name) and scope.lookupBinding(e.callee.name) == null then (
+            return decls.checkCollectionCall(this, ast.CoreCollectionKind.fromValue(e.callee.name)!, list(), e.args, e.span, scope, expected)
         )
-        if e.callee is ast.TypeApplyExpr and e.callee.target is ast.CoreCollectionRef then (
-            def arity = tr.expectedGenericArity(e.callee.target.kind.value)
-            if arity >= 0 and e.callee.typeArgs.size() != arity then (
-                this.diags.add(targ.wrongCount(arity, e.callee.typeArgs.size(), e.callee.typeArgsOpenSpan otherwise e.callee.span))
-                return this.recordExprType(e.span, m.T_UNKNOWN)
-            )
-            def targs = list of m.TType ()
-            def acs = list of string ()
-            for a in e.callee.typeArgs do (
-                def rt = tr.resolveTypeAst(a, scope, this.hierarchy, this.diags, this.resilient)
-                if not targ.checkSplat(a, rt, this.diags) then (return this.recordExprType(e.span, m.T_UNKNOWN))
-                def isSplat = targ.isSplat(a)
-                def acStr = tr.storedCapOf(a, scope)
-                if e.callee.target.kind == ast.CoreCollectionKind.TUPLE and isSplat and rt is m.TGeneric and rt.base == "tuple" then (
-                    for el in rt.args do (targs.add(el); acs.add(acStr))
-                ) else (targs.add(rt); acs.add(acStr))
-            )
-            def colRes = this.checkCollectionCall(e.callee.target.kind, freeze(targs), e.args, e.span, scope, expected)
-            if colRes is m.TGeneric then (return this.recordExprType(e.span, m.TGeneric(colRes.base, colRes.args, colRes.shape, freeze(acs))))
-            return colRes
+        if e.callee is ast.TypeApplyExpr and e.callee.target is ast.IdentExpr and env.isCoreCollectionFactoryName(e.callee.target.name) and scope.lookupBinding(e.callee.target.name) == null then (
+            return decls.checkTypedCollectionCall(this, ast.CoreCollectionKind.fromValue(e.callee.target.name)!, e.callee, e.args, e.span, scope, expected)
         )
         def rawCalleeT = this.checkExpr(e.callee, scope, null)
         def isSafeCall = e.callee is ast.MemberExpr and e.callee.safe
@@ -1133,7 +1136,7 @@ export def Checker = class (
         # Tensor special calls: tensor.einsum, tensor.contract, x.matmul(y)
         if e.callee is ast.MemberExpr then (
             def mn = e.callee.member
-            if e.callee.target is ast.CoreCollectionRef and e.callee.target.kind == ast.CoreCollectionKind.TENSOR then (
+            if e.callee.target is ast.IdentExpr and e.callee.target.name == "tensor" and scope.lookupBinding("tensor") == null then (
                 if mn == "einsum" and e.args.size() >= 2 and e.args.get(0).value is ast.StringLit then (
                     def specLit = (e.args.get(0).value as ast.StringLit).value
                     def tensIns = list of m.TGeneric ()
@@ -1180,7 +1183,7 @@ export def Checker = class (
         def calleeT: shared m.TType = effCalleeT
         if m.isNothingType(calleeT) then (return this.recordExprType(e.span, m.T_NOTHING))
         if m.isNullable(calleeT) then (
-            this.addErr("E0214", df.compactExpr(e.callee) + " is not callable", e.span)
+            decls.reportNotCallable(this, e.callee, e.span, scope)
             return this.recordExprType(e.span, m.T_UNKNOWN)
         )
         match calleeT
@@ -1249,7 +1252,7 @@ export def Checker = class (
             )
             else (
                 if not (calleeT is m.TTypeVar) then (
-                    this.addErr("E0214", df.compactExpr(e.callee) + " is not callable", e.span)
+                    decls.reportNotCallable(this, e.callee, e.span, scope)
                 )
                 this.recordExprType(e.span, m.T_UNKNOWN)
             )
@@ -1322,41 +1325,6 @@ export def Checker = class (
         env.LoadedAst(loaded.path, loaded.file, subRes)
     )
 
-    private def checkCollectionCall = fn mut shared io (
-        kind: ast.CoreCollectionKind,
-        targs: shared list of m.TType,
-        args: shared list of ast.CallArgAst,
-        span: Span,
-        scope: mut shared env.TypeScope,
-        expected: shared m.TType?
-    ): shared m.TType -> (
-        if this.shouldEmitWarnings() then (hyg.checkCollectionDupes(kind, args, this.diags))
-        def elemTs = list of m.TType ()
-        var fromT: shared m.TType? = null
-        var keyT: shared m.TType? = null
-        var valT: shared m.TType? = null
-        def types = list of m.TType ()
-        for a in args do (
-            def at = this.checkExpr(a.value, scope, null)
-            types.add(at)
-            match a.label
-                case "from" then (fromT = at)
-                case "key" then (keyT = at)
-                case "value" then (valT = at)
-                case null then (
-                    if kind == ast.CoreCollectionKind.TUPLE and a.spread and at is m.TGeneric and at.base == "tuple" then (
-                        for ta in at.args do (elemTs.add(ta))
-                    ) else (
-                        elemTs.add(at)
-                    )
-                )
-                else ()
-        )
-        def result = tr.resolveCollectionResult(kind, targs, freeze(elemTs), fromT, keyT, valT, expected, this.hierarchy)
-        fac.check(kind, targs, args, freeze(types), span, result, this.hierarchy, this.diags)
-        this.recordExprType(span, result)
-    )
-
     private def checkBinaryExpr = fn mut shared io (e: ast.BinaryExpr, scope: mut shared env.TypeScope): shared m.TType -> (
         def isIntBin = hyg.isIntegralBinaryOp(e.op)
         def outermost = isIntBin and this.integralBinDepth == 0
@@ -1364,7 +1332,7 @@ export def Checker = class (
         def lt = this.checkExpr(e.left, scope, null)
         def rt = this.checkExpr(e.right, scope, null)
         if isIntBin then (this.integralBinDepth -= 1)
-        hyg.checkBinaryHygiene(e, lt, rt, this.hierarchy, this.diags, this.shouldEmitWarnings(), this.literallyDepth > 0, this.receiverTypes)
+        hyg.checkBinaryHygiene(e, lt, rt, this.hierarchy, scope, this.diags, this.shouldEmitWarnings(), this.literallyDepth > 0, this.receiverTypes)
         def resT = tr.resolveBinaryResult(e.op, lt, rt, e.left, e.right, e.span, this.hierarchy, this.diags)
         if outermost then (
             hyg.checkConstantOverflow(e, resT, this.diags, this.literallyDepth > 0)

@@ -276,9 +276,7 @@ public final class AstWalk {
             }
             case AstExpr.This ignored -> {}
             case AstExpr.Ident ignored -> {}
-            case AstExpr.CoreCollection ignored -> {}
             case AstExpr.CoreScalar ignored -> {}
-            case AstExpr.CoreException ignored -> {}
             case AstExpr.NullLit ignored -> {}
             case AstExpr.BoolLit ignored -> {}
             case AstExpr.Recurse ignored -> {}

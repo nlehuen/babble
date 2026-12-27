@@ -50,6 +50,8 @@ export def getOrPut of (K, V) = fn calling factory (
     m.getOrFill(key, factory)
 )
 
+export def emptyMap of (K, V) = fn (): mut unique map of (K, V) -> (map of (K, V) ())
+
 export def copyMap of (K, V) = fn (m: map of (shared K, shared V)): mut unique map of (K, V) -> (
     def out = map of (K, V) ()
     for k in m.keySet() do (

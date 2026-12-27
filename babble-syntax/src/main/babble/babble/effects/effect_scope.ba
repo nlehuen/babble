@@ -33,7 +33,8 @@ export def VarEntry = record (
     cap: string? = null,
     # The function value that a `def` names, and what calling a parameter may do when its type says so.
     value: ast.Expr? = null,
-    calls: em.EffectFlags? = null
+    calls: em.EffectFlags? = null,
+    isMember: bool = false
 )
 
 export def EffScope = class (def parent: mut shared EffScope?) (
@@ -49,6 +50,13 @@ export def EffScope = class (def parent: mut shared EffScope?) (
         def hit = this.entries.get(name)
         if hit != null then (return hit)
         if this.parent != null then (return this.parent.lookup(name))
+        null
+    )
+
+    def lookupNonMember = fn mut shared (name: string): VarEntry? -> (
+        def hit = this.entries.get(name)
+        if hit != null and not hit.isMember then (return hit)
+        if this.parent != null then (return this.parent.lookupNonMember(name))
         null
     )
 )

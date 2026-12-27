@@ -72,6 +72,16 @@ public final class LoweringMetadata {
     private final Set<AstNode> listInitFnCalls = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<AstNode, LoweringTargets.FlagSetTarget> flagSetTargets =
             new IdentityHashMap<>();
+    private final Map<AstExpr.Ident, BuiltinIdentKind> builtinIdents = new IdentityHashMap<>();
+
+    /**
+     * Built-in factory kind resolved for an unshadowed {@link AstExpr.Ident} ({@code BIP102-D2}).
+     */
+    public enum BuiltinIdentKind {
+        COLLECTION,
+        EXCEPTION,
+        FLAGSET
+    }
 
     /**
      * AST-level range-membership pattern decomposition for {@code case lo..hi} / {@code
@@ -376,5 +386,13 @@ public final class LoweringMetadata {
 
     public boolean isListInitFnCall(AstNode ctx) {
         return listInitFnCalls.contains(ctx);
+    }
+
+    void setBuiltinIdent(AstExpr.Ident ctx, BuiltinIdentKind kind) {
+        builtinIdents.put(ctx, kind);
+    }
+
+    public BuiltinIdentKind builtinIdent(AstExpr.Ident ctx) {
+        return builtinIdents.get(ctx);
     }
 }

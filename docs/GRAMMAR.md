@@ -21,15 +21,15 @@ IDENT ::= [a-zA-Z_$] [a-zA-Z0-9_$]*
 
 **Reserved keywords** (cannot be used as bare variable names, though every alphabetic keyword is accepted as a `memberName` after `.`, in named call arguments `kw: expr`, and in `def kw = ...` declarations per `BIP069-D10`, with `init` rejected as a binding name by semantic analysis `E0126`):
 
-|           Category            |                                                                                                           Keywords                                                                                                           |
-|-------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Declarations & types          | `def`, `var`, `export`, `private`, `type`, `class`, `record`, `interface`, `enum`, `extends`, `implements`, `static`, `init`, `fn`, `overload`, `axiom`, `of`, `where`                                                       |
-| Control flow                  | `if`, `then`, `else`, `while`, `for`, `in`, `do`, `break`, `continue`, `return`, `match`, `case`, `try`, `catch`, `finally`, `throw`, `parallel`, `forever`, `literally`                                                     |
-| Operators & literals          | `and`, `or`, `not`, `otherwise`, `is`, `as`, `this`, `super`, `recurse`, `true`, `false`, `null`                                                                                                                             |
-| Built-in scalars & containers | `byte`, `short`, `int`, `long`, `float16`, `bfloat16`, `float`, `double`, `bool`, `char`, `string`, `void`, `any`, `exception`, `list`, `set`, `map`, `sortedset`, `sortedmap`, `entry`, `array`, `range`, `tuple`, `tensor` |
-| Effects & capabilities        | `pure`, `nothrow`, `volatile`, `mut`, `const`, `unique`, `borrowed`, `shared`, `calling`, `threadsafe`, `idempotent`, `commutative`, `associative`, `monotone`, `injective`                                                  |
+|         Category         |                                                                                  Keywords                                                                                   |
+|--------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Declarations & types     | `def`, `var`, `export`, `private`, `type`, `class`, `record`, `interface`, `enum`, `extends`, `implements`, `static`, `init`, `fn`, `overload`, `axiom`, `of`, `where`      |
+| Control flow             | `if`, `then`, `else`, `while`, `for`, `in`, `do`, `break`, `continue`, `return`, `match`, `case`, `try`, `catch`, `finally`, `throw`, `parallel`, `forever`, `literally`    |
+| Operators & literals     | `and`, `or`, `not`, `otherwise`, `is`, `as`, `this`, `super`, `recurse`, `true`, `false`, `null`                                                                            |
+| Built-in scalars & types | `byte`, `short`, `int`, `long`, `float16`, `bfloat16`, `float`, `double`, `bool`, `char`, `string`, `void`, `any`                                                           |
+| Effects & capabilities   | `pure`, `nothrow`, `volatile`, `mut`, `const`, `unique`, `borrowed`, `shared`, `calling`, `threadsafe`, `idempotent`, `commutative`, `associative`, `monotone`, `injective` |
 
-**Contextual words** are ordinary identifiers except where a type, declaration, effect, axiom, or dimension is expected: `io`, `sealed` (immediately before `interface`), `slice`, `flagset`, `send`, `sync`, `exact`, `notnull`, `immutable`, `unordered`, `nonneg`, `positive`, `nonzero`, `foldable`, `dyn`, `dim`, `shape`.
+**Contextual words** are ordinary identifiers except where a type, declaration, effect, axiom, or dimension is expected: `io`, `sealed` (immediately before `interface`), `list`, `set`, `sortedset`, `map`, `sortedmap`, `entry`, `array`, `slice`, `range`, `tuple`, `tensor`, `flagset`, `exception`, `send`, `sync`, `exact`, `notnull`, `immutable`, `unordered`, `nonneg`, `positive`, `nonzero`, `foldable`, `dyn`, `dim`, `shape`. The 13 built-in type names (`list`, `set`, `sortedset`, `map`, `sortedmap`, `entry`, `array`, `slice`, `range`, `tuple`, `tensor`, `flagset`, `exception`) always resolve to the built-in type when written bare in type position (while bindings shadow their factories in expression position, and qualified names like `slice.Foo` resolve `slice` as a value) and cannot name user types or type parameters (`E0107`, `BIP102`).
 
 ### 1.3 Literals
 

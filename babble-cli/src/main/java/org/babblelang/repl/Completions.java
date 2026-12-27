@@ -8,9 +8,11 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.common.ClassShape;
 import org.babblelang.engine.BabbleSession;
 import org.babblelang.parser.TokenKind;
@@ -246,8 +248,10 @@ public final class Completions {
         return -1;
     }
 
-    /** The lexer's words: {@code def}, {@code fn}, {@code if}... */
+    /** The lexer's words and contextual built-in names: {@code def}, {@code fn}, {@code list}... */
     private static SortedSet<String> keywords() {
-        return TokenKind.allKeywords();
+        SortedSet<String> words = new TreeSet<>(TokenKind.allKeywords());
+        words.addAll(ScopeAnalysis.BUILTIN_TYPE_NAMES);
+        return Collections.unmodifiableSortedSet(words);
     }
 }

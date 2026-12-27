@@ -750,9 +750,7 @@ public final class BlockScopes {
                 visitExpr(in.left());
                 visitExpr(in.right());
             }
-            case AstExpr.CoreCollection ignored -> {}
             case AstExpr.CoreScalar ignored -> {}
-            case AstExpr.CoreException ignored -> {}
             case AstExpr.NullLit ignored -> {}
             case AstExpr.BoolLit ignored -> {}
             case AstExpr.IntLit ignored -> {}
@@ -890,6 +888,10 @@ public final class BlockScopes {
         for (AstType.TypeParam.Named tp : ScopeAnalysis.namedTypeParams(params)) {
             if ("_".equals(tp.name())) {
                 recordError("Type parameter cannot be named '_'", tp.nameSpan());
+            } else if (ScopeAnalysis.isBuiltinTypeName(tp.name())) {
+                recordError(
+                        "Built-in type name '" + tp.name() + "' cannot be used as a type parameter",
+                        tp.nameSpan());
             } else if (!typeParameterNames.add(tp.name())) {
                 recordError("Name already defined: " + tp.name(), tp.nameSpan());
             }
@@ -1438,6 +1440,15 @@ public final class BlockScopes {
                         recordError("Type alias cannot be named '_'", nameSpan);
                     }
                 }
+                if (ScopeAnalysis.isBuiltinTypeName(name)
+                        && (value instanceof AstExpr.ClassDef
+                                || value instanceof AstExpr.InterfaceDef
+                                || value instanceof AstExpr.EnumDef
+                                || value instanceof AstExpr.TypeAlias)) {
+                    recordError(
+                            "Built-in type name '" + name + "' cannot be redefined as a type",
+                            nameSpan);
+                }
                 declare(name, nameSpan, ctx, true);
             }
         }
@@ -1519,6 +1530,17 @@ public final class BlockScopes {
                     if (!seenNames.add(def.name())) {
                         throw error(
                                 "Duplicate parallel branch name: " + def.name(), def.nameSpan());
+                    }
+                    if (ScopeAnalysis.isBuiltinTypeName(def.name())
+                            && (def.value() instanceof AstExpr.ClassDef
+                                    || def.value() instanceof AstExpr.InterfaceDef
+                                    || def.value() instanceof AstExpr.EnumDef
+                                    || def.value() instanceof AstExpr.TypeAlias)) {
+                        recordError(
+                                "Built-in type name '"
+                                        + def.name()
+                                        + "' cannot be redefined as a type",
+                                def.nameSpan());
                     }
                     branchDefs.add(def);
                     inScope(

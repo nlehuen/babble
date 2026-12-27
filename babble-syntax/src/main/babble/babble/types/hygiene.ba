@@ -233,7 +233,7 @@ def isSimpleZeroLit = fn (e: ast.Expr): bool -> (
         else (false)
 )
 
-def isContainerSizeCall = fn (e: ast.Expr, exprType: shared m.TType, receiverTypes: map of (int, m.TType)): bool -> (
+def isContainerSizeCall = fn (e: ast.Expr, exprType: shared m.TType, receiverTypes: map of (int, m.TType), scope: env.TypeScope): bool -> (
     if not (exprType is m.TPrim and exprType.name == "int") then (return false)
     def u = se.unwrapSingleBlock(e)
     if not (u is ast.CallExpr) or not u.args.isEmpty() or not (u.callee is ast.MemberExpr) or u.callee.safe then (return false)
@@ -249,7 +249,7 @@ def isContainerSizeCall = fn (e: ast.Expr, exprType: shared m.TType, receiverTyp
             case "array" or "slice" or "tuple" or "range" or "flagset" then (true)
             case "list" or "set" or "sortedset" or "map" or "sortedmap" then (
                 def tgt = se.unwrapSingleBlock(u.callee.target)
-                tgt is ast.CallExpr and (tgt.callee is ast.CoreCollectionRef or (tgt.callee is ast.TypeApplyExpr and tgt.callee.target is ast.CoreCollectionRef))
+                tgt is ast.CallExpr and se.isFactoryCallee(tgt.callee, scope)
             )
             else (false)
     )
@@ -346,6 +346,7 @@ export def checkBinaryHygiene = fn (
     lt: shared m.TType,
     rt: shared m.TType,
     h: sub.NominalHierarchy,
+    scope: env.TypeScope,
     diags: mut shared list of env.TypeDiag,
     emitWarnings: bool,
     inLiterally: bool = false,
@@ -449,9 +450,9 @@ export def checkBinaryHygiene = fn (
     if op == ">=" or op == "<" or op == "<=" or op == ">" then (
         var sizeExpr: ast.Expr? = null
         var alwaysTrue = false
-        if isContainerSizeCall(e.left, lt, receiverTypes) and isSimpleZeroLit(e.right) then (
+        if isContainerSizeCall(e.left, lt, receiverTypes, scope) and isSimpleZeroLit(e.right) then (
             if op == ">=" then (sizeExpr = e.left; alwaysTrue = true) else if op == "<" then (sizeExpr = e.left; alwaysTrue = false)
-        ) else if isSimpleZeroLit(e.left) and isContainerSizeCall(e.right, rt, receiverTypes) then (
+        ) else if isSimpleZeroLit(e.left) and isContainerSizeCall(e.right, rt, receiverTypes, scope) then (
             if op == "<=" then (sizeExpr = e.right; alwaysTrue = true) else if op == ">" then (sizeExpr = e.right; alwaysTrue = false)
         )
         if sizeExpr != null then (
@@ -767,7 +768,8 @@ export def checkDuplicateMatchArms = fn (e: ast.MatchExpr, diags: mut shared lis
 export def checkCollectionDupes = fn (
     kind: ast.CoreCollectionKind,
     args: list of ast.CallArgAst,
-    diags: mut shared list of env.TypeDiag
+    diags: mut shared list of env.TypeDiag,
+    scope: env.TypeScope
 ): void -> (
     match kind
         case ast.CoreCollectionKind.SET or ast.CoreCollectionKind.SORTED_SET then (
@@ -795,7 +797,7 @@ export def checkCollectionDupes = fn (
         case ast.CoreCollectionKind.MAP or ast.CoreCollectionKind.SORTED_MAP then (
             def seen = map of (string, tok.Span) ()
             for a in args do (
-                if a.value is ast.CallExpr and a.value.callee is ast.CoreCollectionRef and a.value.callee.kind == ast.CoreCollectionKind.ENTRY and a.value.args.size() >= 1 then (
+                if a.value is ast.CallExpr and a.value.callee is ast.IdentExpr and a.value.callee.name == "entry" and scope.lookupBindingConst("entry") == null and a.value.args.size() >= 1 then (
                     def kExpr = a.value.args.get(0).value
                     def k = pureExprKey(kExpr)
                     if k != null and (kExpr is ast.IntLit or kExpr is ast.LongLit or kExpr is ast.StringLit or kExpr is ast.CharLit or kExpr is ast.BoolLit) then (

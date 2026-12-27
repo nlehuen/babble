@@ -64,9 +64,7 @@ public final class AstText {
                 appendExpr(n.target(), sb);
                 sb.append('!');
             }
-            case AstExpr.CoreCollection c -> sb.append(c.kind().keyword());
             case AstExpr.CoreScalar s -> sb.append(s.kind().keyword());
-            case AstExpr.CoreException ignored -> sb.append("exception");
             case AstExpr.TypeApply ta -> {
                 appendExpr(ta.target(), sb);
                 sb.append("of");

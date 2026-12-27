@@ -59,6 +59,13 @@ export def CapScope = class (def parent: mut shared CapScope?, def isFunction: b
         null
     )
 
+    def lookupNonMember = fn mut shared (name: string): mut shared CapEntry? -> (
+        def hit = this.entries.get(name)
+        if hit != null and not hit.isField then (return hit)
+        if this.parent != null then (return this.parent.lookupNonMember(name))
+        null
+    )
+
     # Whether `name` belongs to a function around the current one, or to the file.
     def isCaptured = fn (name: string): bool -> (
         if this.entries.containsKey(name) then (return false)

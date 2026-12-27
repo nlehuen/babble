@@ -31,10 +31,17 @@ export def BUILTIN_TYPES: list of string = list(
     "string",
     "list",
     "set",
+    "sortedset",
     "map",
+    "sortedmap",
+    "entry",
     "array",
+    "slice",
     "tuple",
+    "tensor",
     "range",
+    "flagset",
+    "exception",
 )
 
 export def BUILTIN_NAMES: list of string = list(
@@ -59,10 +66,15 @@ export def BUILTIN_NAMES: list of string = list(
     "string",
     "list",
     "set",
+    "sortedset",
     "map",
+    "sortedmap",
+    "entry",
     "array",
     "tuple",
+    "tensor",
     "range",
+    "flagset",
     "move",
     "freeze",
     "clone",
@@ -306,8 +318,6 @@ export def compactExpr = fn (e: ast.Expr): string -> (
         case is ast.NullLit then ("null")
         case is ast.StringLit then ("\"" + e.value + "\"")
         case is ast.CoreScalarRef then (e.kind.value)
-        case is ast.CoreCollectionRef then (e.kind.value)
-        case is ast.CoreExceptionRef then ("exception")
         case is ast.NegateExpr then ("-" + compactExpr(e.operand))
         case is ast.BitNotExpr then ("~" + compactExpr(e.operand))
         case is ast.NotExpr then ("not" + compactExpr(e.operand))

@@ -203,9 +203,7 @@ def resolveSimpleType = fn (
         return applyNullMod(m.T_DIM, ta.nullMod)
     )
     # Generic built-in container / structural types
-    if nm == "list" or nm == "set" or nm == "sortedset" or nm == "map" or nm == "sortedmap" or
-        nm == "entry" or nm == "array" or nm == "slice" or nm == "flagset" or nm == "range" or nm == "tuple" or
-        nm == "tensor" or nm == "Iterable" or nm == "Iterator" or nm == "Comparable" or nm == "Comparator" then (
+    if env.isBuiltinTypeName(nm) or nm == "Iterable" or nm == "Iterator" or nm == "Comparable" or nm == "Comparator" then (
         if nm == "tensor" then (
             def dtype: shared m.TType? = if not ta.typeArgs.isEmpty() then (
                 resolveTypeAst(ta.typeArgs.get(0), scope, h, diags, resilient)

@@ -11,6 +11,8 @@ import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.types.TypeDisplay;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
+import org.babblelang.ast.AstPattern;
+import org.babblelang.ast.AstType;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.diagnostics.DiagnosticCode;
@@ -40,10 +42,17 @@ public final class DiagnosticHints {
                     "string",
                     "list",
                     "set",
+                    "sortedset",
                     "map",
+                    "sortedmap",
+                    "entry",
                     "array",
+                    "slice",
                     "tuple",
-                    "range");
+                    "tensor",
+                    "range",
+                    "flagset",
+                    "exception");
 
     private static final List<String> BUILTIN_NAMES =
             List.of(
@@ -68,10 +77,14 @@ public final class DiagnosticHints {
                     "string",
                     "list",
                     "set",
+                    "sortedset",
                     "map",
+                    "sortedmap",
+                    "entry",
                     "array",
                     "tuple",
-                    "range",
+                    "tensor",
+                    "flagset",
                     "move",
                     "freeze",
                     "clone");
@@ -181,7 +194,10 @@ public final class DiagnosticHints {
                 at instanceof org.babblelang.ast.AstPattern.DefDestrPattern.DefRecord rp
                                 && message.startsWith("No such name:")
                         ? AstSpans.of(sourceName, rp.targetSpan())
-                        : AstSpans.of(sourceName, at);
+                        : at instanceof AstExpr.Def def
+                                        && message.startsWith("Built-in type name '")
+                                ? AstSpans.of(sourceName, def.nameSpan())
+                                : AstSpans.of(sourceName, at);
         DiagnosticCode code = classify(message, Severity.ERROR);
         Diagnostic.Builder b = Diagnostic.error(code, message, span);
 
@@ -213,8 +229,61 @@ public final class DiagnosticHints {
                 b.help("append 'L' for a 64-bit long literal: " + raw + "L");
             }
         }
+        if (code == DiagnosticCode.E0214 || message.endsWith(" is not generic")) {
+            attachShadowedBuiltinFactoryHint(at, checker, sourceName, b);
+        }
 
         return b.build();
+    }
+
+    private static void attachShadowedBuiltinFactoryHint(
+            AstNode at, TypeChecker checker, String sourceName, Diagnostic.Builder b) {
+        AstExpr.Ident id = null;
+        if (at instanceof AstExpr.Call call) {
+            AstExpr callee = call.callee();
+            while (callee instanceof AstExpr.TypeApply ta) {
+                callee = ta.target();
+            }
+            if (callee instanceof AstExpr.Ident ident) {
+                id = ident;
+            }
+        } else if (at instanceof AstType.TypeArgs
+                && checker.parent(at) instanceof AstExpr.TypeApply ta
+                && ta.target() instanceof AstExpr.Ident ident) {
+            id = ident;
+        }
+        if (id == null || !ScopeAnalysis.isBuiltinFactoryName(id.name())) {
+            return;
+        }
+        ScopeNode scope = checker.occurrenceScopeOf(id);
+        if (scope == null) {
+            return;
+        }
+        Object decl = TypeChecker.resolveName(id, id.name(), scope);
+        if (!(decl instanceof AstNode declNode)) {
+            return;
+        }
+        SourceSpan declSpan = AstSpans.of(sourceName, declNameSpan(declNode));
+        if (checker.inFile(declNode) && declSpan.hasLocation()) {
+            b.secondary(declSpan, "'" + id.name() + "' defined here");
+        }
+        b.note("'" + id.name() + "' hides the built-in '" + id.name() + "' factory in this scope");
+    }
+
+    private static SourceSpan declNameSpan(AstNode declNode) {
+        return switch (declNode) {
+            case AstExpr.Def d -> d.nameSpan();
+            case AstExpr.Param p -> p.nameSpan();
+            case AstExpr.ClassParam cp -> cp.nameSpan();
+            case AstExpr.For f -> f.nameSpan();
+            case AstExpr.CatchClause cc -> cc.nameSpan();
+            case AstPattern.Binding pb -> pb.nameSpan();
+            case AstExpr.ElseClause ec -> ec.bindingSpan();
+            case AstPattern.DefTupleElem.Bind tb -> tb.nameSpan();
+            case AstPattern.DefRecordElem.Bind rb -> rb.nameSpan();
+            case AstPattern.RestPattern rp -> rp.bindingSpan();
+            default -> declNode.span();
+        };
     }
 
     /** Builds a structured {@link Diagnostic} from an AST-free {@link SourceSpan}. */
@@ -409,7 +478,10 @@ public final class DiagnosticHints {
                 at instanceof org.babblelang.ast.AstPattern.DefDestrPattern.DefRecord rp
                                 && message.startsWith("No such name:")
                         ? AstSpans.of(sourceName, rp.targetSpan())
-                        : AstSpans.of(sourceName, at);
+                        : at instanceof AstExpr.Def def
+                                        && message.startsWith("Built-in type name '")
+                                ? AstSpans.of(sourceName, def.nameSpan())
+                                : AstSpans.of(sourceName, at);
         DiagnosticCode code = classify(message, Severity.ERROR);
         Diagnostic.Builder b = Diagnostic.error(code, message, span);
         if (code == DiagnosticCode.E0301
@@ -735,6 +807,42 @@ public final class DiagnosticHints {
                 || message.startsWith("Modifying collection with itself")) {
             return DiagnosticCode.E0235;
         }
+        // Callability, generic target, and unambiguous name/scope errors before substring
+        // heuristics
+        if (startsWithAny(message, "this ", "super ")) {
+            return DiagnosticCode.E0106;
+        }
+        if (message.contains("not callable")) {
+            return DiagnosticCode.E0214;
+        }
+        if (message.endsWith(" is not generic")) {
+            return DiagnosticCode.E0230;
+        }
+        if (message.startsWith("No such name:")) {
+            return DiagnosticCode.E0101;
+        }
+        if (message.startsWith("Unknown type")) {
+            return DiagnosticCode.E0203;
+        }
+        if (message.startsWith("No such member:") || message.contains("is not a member of")) {
+            return DiagnosticCode.E0210;
+        }
+        if (message.startsWith("Name already defined:")) {
+            return DiagnosticCode.E0102;
+        }
+        if (startsWithAny(
+                message,
+                "Cannot assign to def:",
+                "Cannot assign method:",
+                "Cannot assign to expression")) {
+            return DiagnosticCode.E0103;
+        }
+        if (message.startsWith("Name used before definition:")) {
+            return DiagnosticCode.E0105;
+        }
+        if (startsWithAny(message, "Built-in type name '", "Cannot redefine built-in type")) {
+            return DiagnosticCode.E0107;
+        }
         // Scope & declarations
         if (message.contains("closed built-in type:")) {
             return DiagnosticCode.E0122;
@@ -746,21 +854,11 @@ public final class DiagnosticHints {
         if (containsAny(message, "tuple", "variadic", "pack")) {
             return DiagnosticCode.E0209;
         }
-        if (message.startsWith("No such name:")) {
-            return DiagnosticCode.E0101;
-        }
-        if (startsWithAny(message, "Name already defined:", "Duplicate ")) {
+        if (message.startsWith("Duplicate ")) {
             return DiagnosticCode.E0102;
         }
         if (message.startsWith("Cannot assign to def field:")) {
             return DiagnosticCode.E0402;
-        }
-        if (startsWithAny(
-                message,
-                "Cannot assign to def:",
-                "Cannot assign method:",
-                "Cannot assign to expression")) {
-            return DiagnosticCode.E0103;
         }
         if (containsAny(
                 message,
@@ -771,12 +869,6 @@ public final class DiagnosticHints {
                 "return in ",
                 "recurse ")) {
             return DiagnosticCode.E0104;
-        }
-        if (message.startsWith("Name used before definition:")) {
-            return DiagnosticCode.E0105;
-        }
-        if (startsWithAny(message, "this ", "super ")) {
-            return DiagnosticCode.E0106;
         }
         if (message.startsWith("Keyword '")
                 && message.contains("cannot be used as a local variable name")) {
@@ -941,9 +1033,6 @@ public final class DiagnosticHints {
         if (message.startsWith("Missing type")) {
             return DiagnosticCode.E0202;
         }
-        if (message.startsWith("Unknown type")) {
-            return DiagnosticCode.E0203;
-        }
         if (message.contains("type argument") && message.contains("expected")) {
             return DiagnosticCode.E0204;
         }
@@ -1012,17 +1101,11 @@ public final class DiagnosticHints {
         if (startsWithAny(message, "Not a number", "Cannot apply")) {
             return DiagnosticCode.E0208;
         }
-        if (message.startsWith("No such member:") || message.contains("is not a member of")) {
-            return DiagnosticCode.E0210;
-        }
         if (message.contains(" is private")) {
             return DiagnosticCode.E0211;
         }
         if (message.contains("nullable") || message.startsWith("Not a scope:")) {
             return DiagnosticCode.E0212;
-        }
-        if (message.contains("not callable")) {
-            return DiagnosticCode.E0214;
         }
         if (message.startsWith("Ambiguous overloads of ")) {
             return DiagnosticCode.E0108;

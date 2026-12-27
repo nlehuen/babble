@@ -710,19 +710,23 @@ def evalDefExpr = fn io (rt: mut shared EvalRuntime, d: shared ast.DefExpr, env:
         if d.typeAnn != null and valExpr is ast.CallExpr then (
             def ce = valExpr
             def ceCallee = ce.callee
-            if (ceCallee is ast.CoreCollectionRef and ceCallee.kind == ast.CoreCollectionKind.ARRAY) or (ceCallee is ast.IdentExpr and ceCallee.name == "array") then (
-                def ctor = objs.resolveArrayCtorForType(d.typeAnn, env)
-                if ctor != null then (
-                    def aVals = list of Val ()
-                    def aNames = list of string? ()
-                    for ca in ce.args do (
-                        def av = evalExpr(rt, ca.value, env, null)
-                        if rt.state.sig != vals.FlowSignal.NONE then (return av)
-                        aVals.add(av)
-                        aNames.add(ca.label)
+            if ceCallee is ast.IdentExpr and ceCallee.name == "array" then (
+                def calVal = evalExpr(rt, ceCallee, env, null)
+                if rt.state.sig != vals.FlowSignal.NONE then (return calVal)
+                if calVal is vals.ArrayCtorVal and calVal.nestedDims == 0 and calVal.elemTag == "any" then (
+                    def ctor = objs.resolveArrayCtorForType(d.typeAnn, env)
+                    if ctor != null then (
+                        def aVals = list of Val ()
+                        def aNames = list of string? ()
+                        for ca in ce.args do (
+                            def av = evalExpr(rt, ca.value, env, null)
+                            if rt.state.sig != vals.FlowSignal.NONE then (return av)
+                            aVals.add(av)
+                            aNames.add(ca.label)
+                        )
+                        v = cols.createArray(ctor, freeze(aVals), aNames, rt.hook)
+                        handledTypedArray = true
                     )
-                    v = cols.createArray(ctor, freeze(aVals), aNames, rt.hook)
-                    handledTypedArray = true
                 )
             )
         )
@@ -895,12 +899,7 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
         )
         return resolveIdentVal(rt, e, env)
     )
-    if e is ast.CoreCollectionRef then (
-        if e.kind == ast.CoreCollectionKind.ARRAY then (return env.getVal("array"))
-        return vals.CoreCtorVal(e.kind)
-    )
     if e is ast.CoreScalarRef then (return env.getVal(e.kind.value))
-    if e is ast.CoreExceptionRef then (return env.getVal("exception"))
     if e is ast.RecurseExpr then (return env.getVal("recurse"))
 
     if e is ast.ThisExpr then (
@@ -1149,15 +1148,14 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
     )
 
     if e is ast.TypeApplyExpr then (
-        def target = e.target
-        if target is ast.CoreCollectionRef and target.kind == ast.CoreCollectionKind.ARRAY then (
+        def tv = evalExpr(rt, e.target, env, nameHint)
+        if rt.state.sig != vals.FlowSignal.NONE then (return tv)
+        if tv is vals.ArrayCtorVal and tv.nestedDims == 0 then (
             if e.typeArgs.size() != 1 then (
                 vals.runtimeErrorAt("array of T expects 1 type argument", e.span, rt.currentPath)
             )
             return objs.makeArrayCtor(e.typeArgs.get(0), env)
         )
-        def tv = evalExpr(rt, target, env, nameHint)
-        if rt.state.sig != vals.FlowSignal.NONE then (return tv)
         if tv is vals.FlagSetCtorVal and tv.schema == null then (
             if e.typeArgs.size() != 1 then (
                 vals.runtimeErrorAt("flagset of E expects 1 enum type argument", e.span, rt.currentPath)

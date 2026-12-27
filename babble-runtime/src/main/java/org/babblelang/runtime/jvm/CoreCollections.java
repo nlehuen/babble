@@ -56,7 +56,11 @@ public final class CoreCollections {
                     "map", new CoreConstructor("map", Map.class),
                     "sortedmap", new CoreConstructor("sortedmap", SortedMap.class),
                     "entry", new CoreConstructor("entry", Map.Entry.class),
-                    "tuple", new CoreConstructor("tuple", Tuple.class));
+                    "array", new CoreConstructor("array", Object[].class),
+                    "tuple", new CoreConstructor("tuple", Tuple.class),
+                    "tensor",
+                            new CoreConstructor(
+                                    "tensor", org.babblelang.runtime.tensor.Tensor.class));
 
     private CoreCollections() {}
 
@@ -422,6 +426,40 @@ public final class CoreCollections {
         String n1 = names != null && count > 1 ? names[1] : null;
         if ("tuple".equals(kind)) {
             return Tuple.of(args);
+        }
+        if ("array".equals(kind)) {
+            if (count == 1 && "from".equals(n0)) {
+                return ArraySupport.from(Object.class, args[0], rt);
+            }
+            if (count == 1 && n0 == null) {
+                int len = ((Number) args[0]).intValue();
+                if (len < 0) {
+                    throw new BabbleException("Negative array length: " + len);
+                }
+                return new Object[len];
+            }
+            if (count == 2 && n0 == null && "init".equals(n1)) {
+                int len = ((Number) args[0]).intValue();
+                if (len < 0) {
+                    throw new BabbleException("Negative array length: " + len);
+                }
+                Object[] arr = new Object[len];
+                ArraySupport.fillRangeAny(arr, 0, len, args[1], rt);
+                return arr;
+            }
+            if (count == 2 && n0 == null && n1 == null) {
+                int len = ((Number) args[0]).intValue();
+                if (len < 0) {
+                    throw new BabbleException("Negative array length: " + len);
+                }
+                Callable initFn = Calls.callable(args[1], null);
+                Object[] arr = new Object[len];
+                for (int i = 0; i < len; i++) {
+                    arr[i] = initFn.call(rt, new Object[] {i}, null, null);
+                }
+                return arr;
+            }
+            throw new BabbleException("Invalid arguments for array");
         }
         if ("entry".equals(kind)) {
             if (count == 2) {

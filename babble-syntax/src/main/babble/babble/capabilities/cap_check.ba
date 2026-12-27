@@ -524,7 +524,7 @@ export def CapChecker = class (
                 this.recordExprCap(expr.span, this.thisCap())
             )
             case is ast.IdentExpr then (
-                def ent = scope.lookup(expr.name)
+                def ent = scope.lookupNonMember(expr.name)
                 if ent != null and ent.moved then (
                     this.addErr("E0305", "Use of moved variable " + expr.name, expr.span)
                 )
@@ -1471,15 +1471,12 @@ export def CapChecker = class (
         def resT = this.exprTypeOf(e.span)
         def discarded = this.discards
         this.discards = false
-        def maker = ch.unwrapTransparent(e.callee)
-        if maker is ast.CoreCollectionRef or (maker is ast.TypeApplyExpr and maker.target is ast.CoreCollectionRef) then (
+        def callee = ch.unwrapTransparent(e.callee)
+        def maker = if callee is ast.TypeApplyExpr then (callee.target) else (callee)
+        if maker is ast.IdentExpr and env.isCoreCollectionFactoryName(maker.name) and scope.lookupNonMember(maker.name) == null then (
             def given = this.evalArgs(null, e.args, scope)
             this.checkElements(resT, e.args, given.caps, given.refs, e.span.start, scope)
-            def kind = if maker is ast.CoreCollectionRef then (
-                maker.kind
-            ) else (
-                ((maker as ast.TypeApplyExpr).target as ast.CoreCollectionRef).kind
-            )
+            def kind = ast.CoreCollectionKind.fromValue(maker.name)!
             def cap = match kind
                 case ast.CoreCollectionKind.TUPLE then (
                     if mk.isDeeplyImmutable(resT, this.hierarchy) then (cm.Capability.CONST_SHARED) else (cm.Capability.MUT_UNIQUE)
@@ -1497,7 +1494,7 @@ export def CapChecker = class (
             return this.recordExprCap(e.span, cap)
         )
         # Special prelude capability operations: freeze(x), move(x) (only when not shadowed)
-        if e.callee is ast.IdentExpr and e.args.size() == 1 and scope.lookup(e.callee.name) == null then (
+        if e.callee is ast.IdentExpr and e.args.size() == 1 and scope.lookupNonMember(e.callee.name) == null then (
             if e.callee.name == "freeze" then (
                 def argE = e.args.get(0).value
                 def ac = this.checkExpr(argE, scope, false)

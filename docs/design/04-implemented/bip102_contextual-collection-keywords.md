@@ -4,9 +4,9 @@
 |--|--|
 | **BIP** | 102 |
 | **Date** | 2026-12-26 (revised 2026-12-27) |
-| **Status** | Decided (`BIP102-D1`–`BIP102-D5` settled; `BIP102-P1`–`BIP102-P3` planned) |
-| **Depends on** | Pure-Java AST parser ([bip015_ast-in-the-front-end.md](../04-implemented/bip015_ast-in-the-front-end.md)), grammar consistency ([bip069_grammar-consistency-and-readability.md](../04-implemented/bip069_grammar-consistency-and-readability.md)), and `babble-syntax` ([bip086_babble-lsp-and-wasm.md](../04-implemented/bip086_babble-lsp-and-wasm.md)) |
-| **Amends** | `BIP011-D11` ([bip011_core-types.md](../04-implemented/bip011_core-types.md)), which reserved the collection names; `BIP069-D10`; the shadowing of `slice` ([bip078_slices-scoped-parallel-borrows-and-blas1.md](../04-implemented/bip078_slices-scoped-parallel-borrows-and-blas1.md)) and `flagset` ([bip082_type-safe-unboxed-flagsets.md](../04-implemented/bip082_type-safe-unboxed-flagsets.md)); and the grammar ([docs/GRAMMAR.md](../../GRAMMAR.md)) |
+| **Status** | Implemented (`BIP102-D1`–`BIP102-D5` settled; `BIP102-I1`–`BIP102-I3` landed) |
+| **Depends on** | Pure-Java AST parser ([bip015_ast-in-the-front-end.md](bip015_ast-in-the-front-end.md)), grammar consistency ([bip069_grammar-consistency-and-readability.md](bip069_grammar-consistency-and-readability.md)), and `babble-syntax` ([bip086_babble-lsp-and-wasm.md](bip086_babble-lsp-and-wasm.md)) |
+| **Amends** | `BIP011-D11` ([bip011_core-types.md](bip011_core-types.md)), which reserved the collection names; `BIP069-D10`; the shadowing of `slice` ([bip078_slices-scoped-parallel-borrows-and-blas1.md](bip078_slices-scoped-parallel-borrows-and-blas1.md)) and `flagset` ([bip082_type-safe-unboxed-flagsets.md](bip082_type-safe-unboxed-flagsets.md)); and the grammar ([docs/GRAMMAR.md](../../GRAMMAR.md)) |
 | **Scope** | Demote the 11 hard-reserved container, range and exception keywords (`list`, `set`, `sortedset`, `map`, `sortedmap`, `entry`, `array`, `tuple`, `tensor`, `range`, `exception`) to built-in identifiers that can name variables and parameters, and give them and the 2 names that are already contextual (`slice`, `flagset`) one shadowing rule: a variable never hides a built-in type. |
 | **Compatibility** | Unlocks names such as `def entry = ...`, `def range = ...` and `def map = ...`. Two edge cases break (§2.5); no `.ba` file or `.batest.md` program in the repository relies on either. |
 
@@ -85,15 +85,15 @@ The rule applies to all 13 names. `slice` and `flagset` can name a class, an ali
 | A class, alias or type parameter named `slice` or `flagset`, or an exported type with any of the 11 reserved names | Accepted                                | Error (`BIP102-D4`)                           |
 | A module with `export def map = ...` that also calls the bare factory `map(...)`                                   | The factory, because `map` is a keyword | The export, because it is an ordinary binding |
 
-The second case can change meaning rather than fail, because `export def` already accepts keyword names. `std/func`, `std/parallel` and its JVM overlay each export a `map`, and none of them calls the bare factory. `BIP102-P1` repeats this check over the whole repository when it lands. Both changes are made outright, with no compatibility flag.
+The second case can change meaning rather than fail, because `export def` already accepts keyword names. `std/func`, `std/parallel` and its JVM overlay each export a `map`, and none of them calls the bare factory. `BIP102-I1` repeats this check over the whole repository when it lands. Both changes are made outright, with no compatibility flag.
 
 ---
 
 ## 3. Planned Phases
 
-- **`BIP102-P1` (Front end & `babble-core`):** Demote the 11 tokens in `TokenKind`/`AstLexer`/`AstParser`/`TypeParser`/`PatternParser`, wire prelude factory dispatch in `BlockScopes`/`ExpressionTyper`/`TypedTreeEmitter`/`TypedCallAndPatternEmitter`/`CollectionLookupChecker`/`Narrowing`/`Interpreter`, apply the type-position rule to all 13 names in `TypeAnnotations` and `MatchTyper`, add the `BIP102-D4` diagnostic, and verify that existing programs behave as before.
-- **`BIP102-P2` (Self-hosted `babble-syntax`, `babblebabble`, formatter & Lean 4):** Update the `babble-syntax` lexer/parser/formatter/type-checker, name resolution in `examples/babblebabble`, `formal/BabbleFormal/Core/`, and `docs/GRAMMAR.md`.
-- **`BIP102-P3` (Specs & docs):** Add `.batest.md` specs under `syntax/`, on every engine that supports them, covering:
+- **`BIP102-I1` (Front end & `babble-core`):** Demote the 11 tokens in `TokenKind`/`AstLexer`/`AstParser`/`TypeParser`/`PatternParser`, wire prelude factory dispatch in `BlockScopes`/`ExpressionTyper`/`TypedTreeEmitter`/`TypedCallAndPatternEmitter`/`CollectionLookupChecker`/`Narrowing`/`Interpreter`, apply the type-position rule to all 13 names in `TypeAnnotations` and `MatchTyper`, add the `BIP102-D4` diagnostic, and verify that existing programs behave as before.
+- **`BIP102-I2` (Self-hosted `babble-syntax`, `babblebabble`, formatter & Lean 4):** Update the `babble-syntax` lexer/parser/formatter/type-checker, name resolution in `examples/babblebabble`, `formal/BabbleFormal/Core/`, and `docs/GRAMMAR.md`.
+- **`BIP102-I3` (Specs & docs):** Add `.batest.md` specs under `syntax/`, on every engine that supports them, covering:
   - a local, a parameter and a `for` variable for each of the 13 names, next to an annotation that uses the built-in type of the same name;
   - unshadowed factory calls, `of` type applications and patterns;
   - `is`, `as` and `case is` under a shadowing variable;

@@ -161,18 +161,7 @@ export def TokenKind = enum (
     def TK_CHAR_KW
     def TK_STRING_KW
 
-    # Core collection & other core type keywords (TK_LIST..TK_ARRAY contiguous for isCoreCollectionKeyword)
-    def TK_LIST
-    def TK_SET
-    def TK_SORTEDSET
-    def TK_MAP
-    def TK_SORTEDMAP
-    def TK_ENTRY
-    def TK_TUPLE
-    def TK_ARRAY
-    def TK_TENSOR
-    def TK_RANGE_KW
-    def TK_EXCEPTION
+    # Other core type keywords
     def TK_ANY
     def TK_VOID
 )
@@ -202,7 +191,6 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         #@ keep-sorted:on
         case "and" then (TokenKind.TK_AND)
         case "any" then (TokenKind.TK_ANY)
-        case "array" then (TokenKind.TK_ARRAY)
         case "as" then (TokenKind.TK_AS)
         case "associative" then (TokenKind.TK_ASSOCIATIVE)
         case "axiom" then (TokenKind.TK_AXIOM)
@@ -223,9 +211,7 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "do" then (TokenKind.TK_DO)
         case "double" then (TokenKind.TK_DOUBLE_KW)
         case "else" then (TokenKind.TK_ELSE)
-        case "entry" then (TokenKind.TK_ENTRY)
         case "enum" then (TokenKind.TK_ENUM)
-        case "exception" then (TokenKind.TK_EXCEPTION)
         case "export" then (TokenKind.TK_EXPORT)
         case "extends" then (TokenKind.TK_EXTENDS)
         case "finally" then (TokenKind.TK_FINALLY)
@@ -244,10 +230,8 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "interface" then (TokenKind.TK_INTERFACE)
         case "io" then (TokenKind.TK_IO)
         case "is" then (TokenKind.TK_IS)
-        case "list" then (TokenKind.TK_LIST)
         case "literally" then (TokenKind.TK_LITERALLY)
         case "long" then (TokenKind.TK_LONG_KW)
-        case "map" then (TokenKind.TK_MAP)
         case "match" then (TokenKind.TK_MATCH)
         case "monotone" then (TokenKind.TK_MONOTONE)
         case "mut" then (TokenKind.TK_MUT)
@@ -261,26 +245,20 @@ export def lookupKeyword = fn (word: string): TokenKind -> (
         case "parallel" then (TokenKind.TK_PARALLEL)
         case "private" then (TokenKind.TK_PRIVATE)
         case "pure" then (TokenKind.TK_PURE)
-        case "range" then (TokenKind.TK_RANGE_KW)
         case "record" then (TokenKind.TK_RECORD)
         case "recurse" then (TokenKind.TK_RECURSE)
         case "return" then (TokenKind.TK_RETURN)
-        case "set" then (TokenKind.TK_SET)
         case "shared" then (TokenKind.TK_SHARED)
         case "short" then (TokenKind.TK_SHORT)
-        case "sortedmap" then (TokenKind.TK_SORTEDMAP)
-        case "sortedset" then (TokenKind.TK_SORTEDSET)
         case "static" then (TokenKind.TK_STATIC)
         case "string" then (TokenKind.TK_STRING_KW)
         case "super" then (TokenKind.TK_SUPER)
-        case "tensor" then (TokenKind.TK_TENSOR)
         case "then" then (TokenKind.TK_THEN)
         case "this" then (TokenKind.TK_THIS)
         case "threadsafe" then (TokenKind.TK_THREADSAFE)
         case "throw" then (TokenKind.TK_THROW)
         case "true" or "false" then (TokenKind.TK_BOOLEAN)
         case "try" then (TokenKind.TK_TRY)
-        case "tuple" then (TokenKind.TK_TUPLE)
         case "type" then (TokenKind.TK_TYPE)
         case "unique" then (TokenKind.TK_UNIQUE)
         case "var" then (TokenKind.TK_VAR)
@@ -302,18 +280,12 @@ export def isDefName = fn (k: TokenKind): bool -> (
     isMemberName(k)
 )
 
-export def isCoreCollectionKeyword = fn (k: TokenKind): bool -> (
-    k >= TokenKind.TK_LIST and k <= TokenKind.TK_TENSOR
-)
-
 export def isCoreScalarKeyword = fn (k: TokenKind): bool -> (
     k >= TokenKind.TK_BYTE and k <= TokenKind.TK_STRING_KW
 )
 
 export def isCoreTypeKeyword = fn (k: TokenKind): bool -> (
-    isCoreScalarKeyword(k) or isCoreCollectionKeyword(k) or
-        k == TokenKind.TK_RANGE_KW or k == TokenKind.TK_EXCEPTION or
-        k == TokenKind.TK_ANY or k == TokenKind.TK_VOID
+    isCoreScalarKeyword(k) or k == TokenKind.TK_ANY or k == TokenKind.TK_VOID
 )
 
 export def isEffectModifier = fn (k: TokenKind): bool -> (
@@ -353,11 +325,11 @@ export def canStartExpression = fn (k: TokenKind): bool -> (
         TokenKind.TK_LITERALLY or TokenKind.TK_PARALLEL or TokenKind.TK_TRY or TokenKind.TK_CLASS or
         TokenKind.TK_RECORD or TokenKind.TK_INTERFACE or TokenKind.TK_ENUM or TokenKind.TK_FN or
         TokenKind.TK_OVERLOAD or TokenKind.TK_THIS or TokenKind.TK_SUPER or TokenKind.TK_ID or
-        TokenKind.TK_IO or TokenKind.TK_EXCEPTION or TokenKind.TK_LPAREN or TokenKind.TK_MINUS or
+        TokenKind.TK_IO or TokenKind.TK_LPAREN or TokenKind.TK_MINUS or
         TokenKind.TK_TILDE or TokenKind.TK_NOT or TokenKind.TK_NULL or TokenKind.TK_BOOLEAN or
         TokenKind.TK_RECURSE or TokenKind.TK_LONG or TokenKind.TK_INT or TokenKind.TK_FLOAT16 or
         TokenKind.TK_BFLOAT16 or TokenKind.TK_FLOAT or TokenKind.TK_DOUBLE or TokenKind.TK_CHAR or
         TokenKind.TK_STRING or TokenKind.TK_MULTILINE_STRING or TokenKind.TK_RAW_STRING or
         TokenKind.TK_RAW_MULTILINE_STRING then (true)
-        else (isCoreCollectionKeyword(k) or isCoreScalarKeyword(k))
+        else (isCoreScalarKeyword(k))
 )

@@ -32,8 +32,7 @@ def keywords : List String :=
    "private", "static", "export", "fn", "overload", "of", "calling", "axiom", "pure", "volatile",
    "io", "const", "mut", "borrowed", "shared", "unique", "nothrow", "threadsafe", "idempotent",
    "commutative", "associative", "monotone", "injective", "byte", "short", "int", "long",
-   "float16", "bfloat16", "float", "double", "bool", "char", "string", "list", "set", "sortedset",
-   "map", "sortedmap", "entry", "array", "tuple", "tensor", "range", "exception", "any", "void"]
+   "float16", "bfloat16", "float", "double", "bool", "char", "string", "any", "void"]
 
 /-- Operators, longest first (ANTLR's longest-match rule). -/
 def operators : List String :=

@@ -4,6 +4,7 @@
 def text = import("std/text")
 def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
+def env = import("babble/types/env.ba")
 def trivia = import("babble/syntax/trivia.ba")
 def tl = import("type_lite.ba")
 def docEx = import("doc_extract.ba")
@@ -517,17 +518,16 @@ def IndexBuilder = class (
                 if nm == "int" or nm == "long" or nm == "double" or nm == "float" or nm == "string" or nm == "bool" or nm == "char" or nm == "byte" or nm == "short" then (
                     return nm
                 )
+                if env.isCoreCollectionFactoryName(nm) or nm == "exception" then (
+                    return nm
+                )
             ) else if expr.callee is ast.RecurseExpr then (
                 def fnId = if scopeId >= 0 and scopeId < this.scopes.size() then (this.scopes.get(scopeId).fnSymId) else (-1)
                 if fnId >= 0 then (return this.extractReturnType(this.symbols.get(fnId).typeText))
             ) else if expr.callee is ast.TypeApplyExpr then (
-                return this.formatCalleeTypeApply(expr.callee)
-            ) else if expr.callee is ast.CoreCollectionRef then (
-                return expr.callee.kind.value
+                return this.formatCalleeTypeApply(expr.callee, scopeId)
             ) else if expr.callee is ast.CoreScalarRef then (
                 return expr.callee.kind.value
-            ) else if expr.callee is ast.CoreExceptionRef then (
-                return "exception"
             ) else if expr.callee is ast.MemberExpr then (
                 def recT = this.inferExprType(expr.callee.target, scopeId, currentOwnerId)
                 if recT != null then (
@@ -556,12 +556,10 @@ def IndexBuilder = class (
         null
     )
 
-    private def formatCalleeTypeApply = fn (ta: ast.TypeApplyExpr): string? -> (
-        def base = if ta.target is ast.CoreCollectionRef then (
-            ta.target.kind.value
-        ) else if ta.target is ast.IdentExpr then (
-            ta.target.name
-        ) else (
+    private def formatCalleeTypeApply = fn (ta: ast.TypeApplyExpr, scopeId: int): string? -> (
+        if not (ta.target is ast.IdentExpr) then (return null)
+        def base = ta.target.name
+        if env.isBuiltinFactoryName(base) and this.lookupScope(scopeId, base) >= 0 then (
             return null
         )
         def sb = text.StringBuilder()

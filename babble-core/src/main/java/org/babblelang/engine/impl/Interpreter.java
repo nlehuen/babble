@@ -245,19 +245,9 @@ public class Interpreter {
                     case AstExpr.Ident e -> evalIdent(e);
                     case AstExpr.Select e -> evalSelect(e);
                     case AstExpr.NonNull e -> evalNonNull(e);
-                    case AstExpr.CoreCollection e -> {
-                        setLast(e);
-                        yield org.babblelang.runtime.jvm.CoreCollections.constructor(
-                                e.kind().keyword());
-                    }
                     case AstExpr.CoreScalar e -> {
                         setLast(e);
                         yield namespace().lookup(e.kind().keyword());
-                    }
-                    case AstExpr.CoreException e -> {
-                        setLast(e);
-                        yield org.babblelang.runtime.jvm.natives.java.JavaClass.of(
-                                BabbleException.class);
                     }
                     case AstExpr.TypeApply e -> {
                         setLast(e);
@@ -996,9 +986,15 @@ public class Interpreter {
     private Object evalIdent(AstExpr.Ident ctx) {
         setLast(ctx);
         String name = ctx.name();
-        Object fs = InterpreterFlagSetOps.resolveBareSelector(this, ctx, name);
-        if (fs != null) {
-            return fs;
+        org.babblelang.analysis.LoweringMetadata.BuiltinIdentKind builtinKind =
+                scopes.lowering().builtinIdent(ctx);
+        if (builtinKind != null) {
+            return switch (builtinKind) {
+                case COLLECTION -> org.babblelang.runtime.jvm.CoreCollections.constructor(name);
+                case EXCEPTION ->
+                        org.babblelang.runtime.jvm.natives.java.JavaClass.of(BabbleException.class);
+                case FLAGSET -> org.babblelang.runtime.jvm.BabbleFlagSet.BARE_FACTORY;
+            };
         }
         return Types.check(namespace().lookup(name), scopes.lowering().checkedType(ctx));
     }

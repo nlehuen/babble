@@ -584,12 +584,12 @@ final class NumericAndBitwiseBugChecker {
             return raw == Range.class
                     || ("length".equals(method) && CharSequence.class.isAssignableFrom(raw))
                     || java.lang.reflect.Modifier.isFinal(raw.getModifiers())
-                    || isDirectBuiltinCollectionFactory(sel.target());
+                    || isDirectBuiltinCollectionFactory(checker, sel.target());
         }
         return false;
     }
 
-    private static boolean isDirectBuiltinCollectionFactory(AstNode expr) {
+    private static boolean isDirectBuiltinCollectionFactory(TypeChecker checker, AstNode expr) {
         AstNode cur = unwrapParens(expr);
         if (!(cur instanceof AstExpr.Call call)) {
             return false;
@@ -598,7 +598,9 @@ final class NumericAndBitwiseBugChecker {
         if (callee instanceof AstExpr.TypeApply ta) {
             callee = unwrapParens(ta.target());
         }
-        return callee instanceof AstExpr.CoreCollection;
+        return callee instanceof AstExpr.Ident id
+                && checker.pass.analysis.lowering().builtinIdent(id)
+                        == LoweringMetadata.BuiltinIdentKind.COLLECTION;
     }
 
     // ---------------------------------------------------------------- W0011: Bitwise & 0 and

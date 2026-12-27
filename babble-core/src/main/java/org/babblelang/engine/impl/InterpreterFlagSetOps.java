@@ -15,14 +15,6 @@ import org.babblelang.runtime.jvm.Types;
 final class InterpreterFlagSetOps {
     private InterpreterFlagSetOps() {}
 
-    /** Resolves unshadowed bare {@code flagset} in {@link Interpreter}. */
-    static Object resolveBareSelector(Interpreter interp, AstExpr.Ident ctx, String name) {
-        if (!"flagset".equals(name) || interp.namespace().isDeclared(name)) {
-            return null;
-        }
-        return BabbleFlagSet.BARE_FACTORY;
-    }
-
     /** Handles {@code flagset of E} type application in {@link Interpreter}. */
     static Object applyType(Interpreter interp, AstExpr.TypeApply ctx, Object target) {
         if (target != BabbleFlagSet.BARE_FACTORY) {

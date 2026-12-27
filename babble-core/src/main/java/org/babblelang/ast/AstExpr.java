@@ -37,9 +37,7 @@ public sealed interface AstExpr extends AstNode
                 AstExpr.Ident,
                 AstExpr.Select,
                 AstExpr.NonNull,
-                AstExpr.CoreCollection,
                 AstExpr.CoreScalar,
-                AstExpr.CoreException,
                 AstExpr.TypeApply,
                 AstExpr.Call,
                 AstExpr.Block,
@@ -68,28 +66,6 @@ public sealed interface AstExpr extends AstNode
         LOCAL,
         EXPORT,
         PRIVATE
-    }
-
-    enum CoreCollectionKind {
-        LIST("list"),
-        SET("set"),
-        SORTEDSET("sortedset"),
-        MAP("map"),
-        SORTEDMAP("sortedmap"),
-        ENTRY("entry"),
-        ARRAY("array"),
-        TUPLE("tuple"),
-        TENSOR("tensor");
-
-        private final String keyword;
-
-        CoreCollectionKind(String keyword) {
-            this.keyword = keyword;
-        }
-
-        public String keyword() {
-            return keyword;
-        }
     }
 
     enum CoreScalarKind {
@@ -392,11 +368,7 @@ public sealed interface AstExpr extends AstNode
 
     record NonNull(AstExpr target, SourceSpan span) implements AstExpr {}
 
-    record CoreCollection(CoreCollectionKind kind, SourceSpan span) implements AstExpr {}
-
     record CoreScalar(CoreScalarKind kind, SourceSpan span) implements AstExpr {}
-
-    record CoreException(SourceSpan span) implements AstExpr {}
 
     record TypeApply(AstExpr target, AstType.TypeArgs typeArgs, SourceSpan span)
             implements AstExpr {}
