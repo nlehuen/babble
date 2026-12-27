@@ -1,4 +1,4 @@
-# Comment trivia and doc-comment extraction for the shared Babble syntax package (BIP086-I1).
+# Comment trivia, hardened doc-comment extraction, and @deprecated parsing (BIP086-I1, BIP103-I2).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")
@@ -19,6 +19,33 @@ export def CommentTrivia = record (
     )
 )
 
+# Parsed documentation comment with `@deprecated` metadata separated from the Markdown body (BIP103-D4).
+export def ParsedDoc = record (
+    body: string,
+    isDeprecated: bool,
+    deprecatedReason: string?
+)
+
+# Precomputed comment/code-line index for a file (BIP103-D1, BIP103-D2, BIP103-D3).
+export def CommentIndex = record (
+    tokens: list of tok.Token,
+    comments: list of CommentTrivia,
+    codeLines: set of int,
+    firstTokenStartByLine: map of (int, int),
+    standaloneByEndLine: map of (int, CommentTrivia),
+    trailingByLine: map of (int, CommentTrivia)
+)
+
+# Whether `c` is a BIP084 formatter/linter directive (`#@ ...`) that must never appear in docs.
+export def isDirectiveComment = fn (c: CommentTrivia): bool -> (
+    not c.isBlock and c.text.startsWith("#@")
+)
+
+# Whether `c` is a line-1 Unix shebang (`#! ...`).
+export def isShebangComment = fn (c: CommentTrivia): bool -> (
+    not c.isBlock and c.line == 1 and c.text.startsWith("#!")
+)
+
 # Strips leading `#` and at most one space from a single-line comment.
 def cleanLineComment = fn (raw: string): string -> (
     if raw.startsWith("# ") then (
@@ -30,7 +57,47 @@ def cleanLineComment = fn (raw: string): string -> (
     )
 )
 
-# Strips `#(` ... `#)` from a multiline block comment.
+def trimRight = fn (s: string): string -> (
+    var end = s.length()
+    while end > 0 do (
+        def ch = s.charAt(end - 1)
+        if ch == ' ' or ch == '\t' or ch == '\r' then (
+            end -= 1
+        ) else (
+            break
+        )
+    )
+    if end == s.length() then (s) else (s.substring(0, end))
+)
+
+def leadingSpaces = fn (s: string): int -> (
+    var i = 0
+    while i < s.length() do (
+        def ch = s.charAt(i)
+        if ch == ' ' or ch == '\t' then (i += 1) else (break)
+    )
+    i
+)
+
+def splitLines = fn (s: string): list of string -> (
+    def out = list of string ()
+    var start = 0
+    def n = s.length()
+    var i = 0
+    while i < n do (
+        if s.charAt(i) == '\n' then (
+            def end = if i > start and s.charAt(i - 1) == '\r' then (i - 1) else (i)
+            out.add(s.substring(start, end))
+            start = i + 1
+        )
+        i += 1
+    )
+    def tailEnd = if n > start and s.charAt(n - 1) == '\r' then (n - 1) else (n)
+    out.add(s.substring(start, tailEnd))
+    freeze(out)
+)
+
+# Strips `#(` ... `#)` from a block comment and dedents common leading indentation (BIP103-D1).
 def cleanBlockComment = fn (raw: string): string -> (
     var s = raw
     if s.startsWith("#(") then (
@@ -39,7 +106,428 @@ def cleanBlockComment = fn (raw: string): string -> (
     if s.endsWith("#)") then (
         s = s.substring(0, s.length() - 2)
     )
-    s.trim()
+    def startsWithNl = s.startsWith("\n") or s.startsWith("\r\n")
+    def rawLines = splitLines(s)
+    var lo = 0
+    var hi = rawLines.size() - 1
+    while lo <= hi and rawLines.get(lo).trim().length() == 0 do (lo += 1)
+    while hi >= lo and rawLines.get(hi).trim().length() == 0 do (hi -= 1)
+    if lo > hi then (return "")
+    if lo == hi then (return rawLines.get(lo).trim())
+    # When text starts on the opening `#( ...` line, trim line 0 and dedent lines 1..hi.
+    def dedentStart = if not startsWithNl and lo == 0 then (lo + 1) else (lo)
+    var minIndent = -1
+    var i = dedentStart
+    while i <= hi do (
+        def ln = rawLines.get(i)
+        if ln.trim().length() > 0 then (
+            def ind = leadingSpaces(ln)
+            if minIndent < 0 or ind < minIndent then (minIndent = ind)
+        )
+        i += 1
+    )
+    if minIndent < 0 then (minIndent = 0)
+    def sb = text.StringBuilder()
+    var k = lo
+    while k <= hi do (
+        if k > lo then (sb.append("\n"))
+        def ln = trimRight(rawLines.get(k))
+        if k < dedentStart then (
+            sb.append(ln.trim())
+        ) else if ln.trim().length() == 0 then (
+            # Keep empty interior line clean
+            sb.append("")
+        ) else (
+            def drop = if minIndent < ln.length() then (minIndent) else (ln.length())
+            sb.append(ln.substring(drop, ln.length()))
+        )
+        k += 1
+    )
+    sb.toString()
+)
+
+def cleanComment = fn (c: CommentTrivia): string -> (
+    if c.isBlock then (cleanBlockComment(c.text)) else (cleanLineComment(c.text))
+)
+
+def isCodeToken = fn (k: tok.TokenKind): bool -> (
+    k != tok.TokenKind.TK_NL and k != tok.TokenKind.TK_EOF
+)
+
+# Builds a CommentIndex that distinguishes standalone comment lines from trailing same-line comments (BIP103-D1).
+export def buildCommentIndex = fn (
+    tokens: shared list of tok.Token,
+    comments: shared list of CommentTrivia
+): CommentIndex -> (
+    def codeLines = set of int ()
+    def firstTokStart = map of (int, int) ()
+    def lastTokEnd = map of (int, int) ()
+    for t in tokens do (
+        if isCodeToken(t.kind) then (
+            var ln = t.line
+            def endLn = if t.endLine >= t.line then (t.endLine) else (t.line)
+            while ln <= endLn do (
+                codeLines.add(ln)
+                ln += 1
+            )
+            if not firstTokStart.containsKey(t.line) then (
+                firstTokStart.put(t.line, t.start)
+            )
+            def prevEnd = lastTokEnd.get(endLn)
+            if prevEnd == null or t.end > prevEnd then (
+                lastTokEnd.put(endLn, t.end)
+            )
+        )
+    )
+    def standalone = map of (int, CommentTrivia) ()
+    def trailing = map of (int, CommentTrivia) ()
+    for c in comments do (
+        var touchesCode = false
+        var ln = c.line
+        def endLn = if c.endLine >= c.line then (c.endLine) else (c.line)
+        while ln <= endLn do (
+            if codeLines.contains(ln) then (
+                touchesCode = true
+                break
+            )
+            ln += 1
+        )
+        if not touchesCode then (
+            standalone.put(endLn, c)
+        ) else if c.line == endLn and not isDirectiveComment(c) and not isShebangComment(c) then (
+            def lastEnd = lastTokEnd.get(c.line)
+            if lastEnd != null and c.start >= lastEnd then (
+                trailing.put(c.line, c)
+            )
+        )
+    )
+    CommentIndex(
+        tokens,
+        comments,
+        freeze(codeLines),
+        freeze(firstTokStart),
+        freeze(standalone),
+        freeze(trailing)
+    )
+)
+
+def isFirstCodeTokenOnLine = fn (idx: CommentIndex, span: tok.Span): bool -> (
+    def first = idx.firstTokenStartByLine.get(span.line)
+    first == null or span.start <= first
+)
+
+# First index in `tokens` with `t.start >= offset`.
+def tokenIndexFrom = fn (tokens: list of tok.Token, offset: int): int -> (
+    var lo = 0
+    var hi = tokens.size()
+    while lo < hi do (
+        def mid = (lo + hi) // 2
+        if tokens.get(mid).start < offset then (lo = mid + 1) else (hi = mid)
+    )
+    lo
+)
+
+# Whether every code token in `[fromOffset, toOffset)` is only `,` or `;`.
+def onlySeparatorsBetween = fn (tokens: list of tok.Token, fromOffset: int, toOffset: int): bool -> (
+    var i = tokenIndexFrom(tokens, fromOffset)
+    while i < tokens.size() do (
+        def t = tokens.get(i)
+        if t.start >= toOffset then (break)
+        if isCodeToken(t.kind) and t.kind != tok.TokenKind.TK_COMMA and t.kind != tok.TokenKind.TK_SEMICOLON then (
+            return false
+        )
+        i += 1
+    )
+    true
+)
+
+# Whether the code tokens in `[fromOffset, toOffset)` are empty or exactly `-> (`.
+def isEmptyOrArrowOpenBetween = fn (tokens: list of tok.Token, fromOffset: int, toOffset: int, allowArrowOpen: bool): bool -> (
+    var seenArrow = false
+    var seenOpen = false
+    var i = tokenIndexFrom(tokens, fromOffset)
+    while i < tokens.size() do (
+        def t = tokens.get(i)
+        if t.start >= toOffset then (break)
+        if not isCodeToken(t.kind) then (
+            i += 1
+            continue
+        )
+        if not allowArrowOpen then (return false)
+        if not seenArrow and t.kind == tok.TokenKind.TK_ARROW then (
+            seenArrow = true
+        ) else if seenArrow and not seenOpen and t.kind == tok.TokenKind.TK_LPAREN then (
+            seenOpen = true
+        ) else (
+            return false
+        )
+        i += 1
+    )
+    not seenArrow or seenOpen
+)
+
+# Extracts contiguous standalone doc comments immediately preceding `declLine` (skipping `#@` directives).
+export def extractLeadingDoc = fn (idx: CommentIndex, declLine: int): string? -> (
+    if declLine <= 1 then (return null)
+    def lines = list of string ()
+    var probe = declLine - 1
+    while probe >= 1 do (
+        def c = idx.standaloneByEndLine.get(probe)
+        if c == null then (break)
+        if isShebangComment(c) then (break)
+        if isDirectiveComment(c) then (
+            probe = c.line - 1
+            continue
+        )
+        lines.add(cleanComment(c))
+        probe = c.line - 1
+    )
+    if lines.isEmpty() then (return null)
+    def sb = text.StringBuilder()
+    var i = lines.size() - 1
+    while i >= 0 do (
+        if sb.length() > 0 then (sb.append("\n"))
+        sb.append(lines.get(i))
+        i -= 1
+    )
+    def res = sb.toString()
+    if res.trim().length() == 0 then (null) else (res)
+)
+
+# Returns the trailing same-line CommentTrivia belonging exclusively to `span`, or null.
+export def trailingCommentFor = fn (idx: CommentIndex, span: tok.Span): CommentTrivia? -> (
+    def line = if span.endLine >= span.line then (span.endLine) else (span.line)
+    def c = idx.trailingByLine.get(line)
+    if c == null or c.start < span.end then (return null)
+    if not onlySeparatorsBetween(idx.tokens, span.end, c.start) then (return null)
+    c
+)
+
+# Extracts a trailing same-line doc comment belonging to `span`.
+export def extractTrailingDoc = fn (idx: CommentIndex, span: tok.Span): string? -> (
+    def c = trailingCommentFor(idx, span)
+    if c == null then (return null)
+    def txt = cleanComment(c)
+    if txt.trim().length() == 0 then (null) else (txt)
+)
+
+# Extracts doc comment for a declaration: leading standalone comment wins; otherwise trailing same-line comment (BIP103-D1).
+export def extractDeclDoc = fn (idx: CommentIndex, span: tok.Span): string? -> (
+    if isFirstCodeTokenOnLine(idx, span) then (
+        def leading = extractLeadingDoc(idx, span.line)
+        if leading != null then (return leading)
+    )
+    extractTrailingDoc(idx, span)
+)
+
+# Offset of the trailing comment claimed by `span` (when no leading comment existed), or -1.
+export def claimedTrailingCommentEnd = fn (idx: CommentIndex, span: tok.Span): int -> (
+    if isFirstCodeTokenOnLine(idx, span) and extractLeadingDoc(idx, span.line) != null then (
+        return -1
+    )
+    def c = trailingCommentFor(idx, span)
+    if c == null then (-1) else (c.end)
+)
+
+# Extracts a return-type doc comment from leading line(s), inline `#( ... #)`, or trailing comment (BIP103-D3).
+export def extractReturnDoc = fn (
+    idx: CommentIndex,
+    retSpan: tok.Span,
+    bodySpan: tok.Span?,
+    alreadyClaimedTrailingEnd: int = -1
+): string? -> (
+    # 1. Leading standalone comment above return type (after `:` + newline)
+    if isFirstCodeTokenOnLine(idx, retSpan) then (
+        def leading = extractLeadingDoc(idx, retSpan.line)
+        if leading != null then (return leading)
+    )
+    # 2. Inline block comment `#( ... #)` immediately before or after `retSpan` on the same line
+    for c in idx.comments do (
+        if c.end > retSpan.end + 512 then (break)
+        if not c.isBlock then (continue)
+        if c.endLine == retSpan.line and c.end <= retSpan.start and onlySeparatorsBetween(idx.tokens, c.end, retSpan.start) then (
+            def txt = cleanComment(c)
+            if txt.trim().length() > 0 then (return txt)
+        )
+        if c.line == retSpan.endLine and c.start >= retSpan.end and onlySeparatorsBetween(idx.tokens, retSpan.end, c.start) then (
+            def txt = cleanComment(c)
+            if txt.trim().length() > 0 then (return txt)
+        )
+    )
+    # 3. Trailing same-line comment on `retSpan.endLine`
+    def endLn = if retSpan.endLine >= retSpan.line then (retSpan.endLine) else (retSpan.line)
+    def c = idx.trailingByLine.get(endLn)
+    if c == null or c.start < retSpan.end or c.end == alreadyClaimedTrailingEnd then (
+        return null
+    )
+    def ok = if bodySpan == null then (
+        onlySeparatorsBetween(idx.tokens, retSpan.end, c.start)
+    ) else (
+        def multilineBody = bodySpan.endLine > endLn
+        isEmptyOrArrowOpenBetween(idx.tokens, retSpan.end, c.start, multilineBody)
+    )
+    if not ok then (return null)
+    def txt = cleanComment(c)
+    if txt.trim().length() == 0 then (null) else (txt)
+)
+
+# Extracts a top-of-file module header comment separated from the first declaration by a blank line (BIP103-D2).
+export def extractModuleDoc = fn (idx: CommentIndex): string? -> (
+    var firstCodeLine = -1
+    for t in idx.tokens do (
+        if isCodeToken(t.kind) then (
+            firstCodeLine = t.line
+            break
+        )
+    )
+    def parts = list of string ()
+    var prevEndLine = -1
+    var lastHeaderLine = -1
+    for c in idx.comments do (
+        if firstCodeLine > 0 and c.line >= firstCodeLine then (break)
+        if isShebangComment(c) then (continue)
+        # Only standalone comments participate in the module header
+        if idx.standaloneByEndLine.get(if c.endLine >= c.line then (c.endLine) else (c.line)) == null then (
+            continue
+        )
+        if isDirectiveComment(c) then (
+            if prevEndLine >= 0 and c.line == prevEndLine + 1 then (
+                prevEndLine = if c.endLine >= c.line then (c.endLine) else (c.line)
+            )
+            continue
+        )
+        if prevEndLine >= 0 and c.line > prevEndLine + 1 then (break)
+        parts.add(cleanComment(c))
+        def cEnd = if c.endLine >= c.line then (c.endLine) else (c.line)
+        prevEndLine = cEnd
+        lastHeaderLine = cEnd
+    )
+    if parts.isEmpty() then (return null)
+    # Require a blank line gap before the first code token so a leading doc on line 1's decl is not stolen.
+    if firstCodeLine > 0 and prevEndLine + 1 >= firstCodeLine then (
+        return null
+    )
+    # Also ensure no directive sits immediately bridging `lastHeaderLine` to `firstCodeLine` without a blank line.
+    if firstCodeLine > 0 and lastHeaderLine + 1 == firstCodeLine then (
+        return null
+    )
+    def sb = text.StringBuilder()
+    for i in 0..<parts.size() do (
+        if i > 0 then (sb.append("\n"))
+        sb.append(parts.get(i))
+    )
+    def res = sb.toString()
+    if res.trim().length() == 0 then (null) else (res)
+)
+
+def fencePrefix = fn (trimmed: string): string? -> (
+    if trimmed.startsWith("```") then (return "```")
+    if trimmed.startsWith("~~~") then (return "~~~")
+    null
+)
+
+def stripTagSep = fn (raw: string): string -> (
+    var s = raw.trim()
+    if s.startsWith(":") or s.startsWith("-") then (
+        s = s.substring(1, s.length()).trim()
+    )
+    s
+)
+
+# Parses a raw doc comment into Markdown body + optional `@deprecated [reason]` metadata (BIP103-D4).
+export def parseDocComment = fn (raw: string?): ParsedDoc -> (
+    if raw == null or raw.trim().length() == 0 then (
+        return ParsedDoc("", false, null)
+    )
+    def lines = splitLines(raw)
+    def bodyLines = list of string ()
+    def depLines = list of string ()
+    var isDeprecated = false
+    var inDep = false
+    var activeFence: string? = null
+    for line in lines do (
+        def trimmed = line.trim()
+        def fp = fencePrefix(trimmed)
+        if fp != null then (
+            if activeFence == null then (
+                activeFence = fp
+                inDep = false
+            ) else if activeFence == fp then (
+                activeFence = null
+            )
+            bodyLines.add(line)
+            continue
+        )
+        if activeFence != null then (
+            bodyLines.add(line)
+            continue
+        )
+        if trimmed == "@deprecated" or
+            trimmed.startsWith("@deprecated ") or
+            trimmed.startsWith("@deprecated\t") or
+            trimmed.startsWith("@deprecated:") then (
+            isDeprecated = true
+            inDep = true
+            def rest = stripTagSep(trimmed.substring(11, trimmed.length()))
+            if rest.length() > 0 then (depLines.add(rest))
+            continue
+        )
+        if inDep then (
+            if trimmed.length() == 0 then (
+                inDep = false
+            ) else (
+                depLines.add(trimmed)
+            )
+            continue
+        )
+        bodyLines.add(line)
+    )
+    # Trim leading and trailing blank lines from body
+    var lo = 0
+    var hi = bodyLines.size() - 1
+    while lo <= hi and bodyLines.get(lo).trim().length() == 0 do (lo += 1)
+    while hi >= lo and bodyLines.get(hi).trim().length() == 0 do (hi -= 1)
+    def bodySb = text.StringBuilder()
+    var i = lo
+    while i <= hi do (
+        if i > lo then (bodySb.append("\n"))
+        bodySb.append(bodyLines.get(i))
+        i += 1
+    )
+    var reason: string? = null
+    if not depLines.isEmpty() then (
+        def depSb = text.StringBuilder()
+        for k in 0..<depLines.size() do (
+            if k > 0 then (depSb.append(" "))
+            depSb.append(depLines.get(k))
+        )
+        reason = depSb.toString()
+    )
+    ParsedDoc(bodySb.toString(), isDeprecated, reason)
+)
+
+# Returns the first paragraph of a Markdown doc body for concise symbol summaries (BIP103-D6).
+export def docSummary = fn (body: string?): string? -> (
+    if body == null or body.trim().length() == 0 then (return null)
+    def lines = splitLines(body)
+    def sb = text.StringBuilder()
+    var started = false
+    for line in lines do (
+        def trimmed = line.trim()
+        if trimmed.length() == 0 then (
+            if started then (break)
+            continue
+        )
+        if trimmed.startsWith("```") or trimmed.startsWith("~~~") then (
+            if started then (break)
+            continue
+        )
+        if started then (sb.append(" "))
+        sb.append(trimmed)
+        started = true
+    )
+    def res = sb.toString()
+    if res.length() == 0 then (null) else (res)
 )
 
 # Builds a map from comment end-line (1-based) to its CommentTrivia (last comment on that line).
@@ -51,39 +539,29 @@ export def indexByEndLine = fn (comments: shared list of CommentTrivia): shared 
     freeze(idx)
 )
 
-# Extracts contiguous doc comments immediately preceding `declLine` (no blank line gap).
-# Returns null when no comment directly precedes `declLine`.
+# Legacy helper: extracts contiguous doc comments immediately preceding `declLine` (skipping `#@` directives).
 export def extractDocComment = fn (
     byEndLine: map of (int, CommentTrivia),
     declLine: int
 ): string? -> (
-    if declLine <= 1 then (
-        return null
-    )
+    if declLine <= 1 then (return null)
     def lines = list of string ()
     var probe = declLine - 1
     while probe >= 1 do (
         def c = byEndLine.get(probe)
-        if c == null then (
-            break
-        )
-        if c.isBlock then (
-            lines.add(cleanBlockComment(c.text))
+        if c == null or isShebangComment(c) then (break)
+        if isDirectiveComment(c) then (
             probe = c.line - 1
-        ) else (
-            lines.add(cleanLineComment(c.text))
-            probe -= 1
+            continue
         )
+        lines.add(cleanComment(c))
+        probe = c.line - 1
     )
-    if lines.isEmpty() then (
-        return null
-    )
+    if lines.isEmpty() then (return null)
     def sb = text.StringBuilder()
     var i = lines.size() - 1
     while i >= 0 do (
-        if sb.length() > 0 then (
-            sb.append("\n")
-        )
+        if sb.length() > 0 then (sb.append("\n"))
         sb.append(lines.get(i))
         i -= 1
     )

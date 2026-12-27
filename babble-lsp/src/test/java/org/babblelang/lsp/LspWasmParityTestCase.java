@@ -60,11 +60,24 @@ class LspWasmParityTestCase {
         Path mainFile = tmp.resolve("main.ba");
         String utilSrc =
                 """
+                # Utility geometry module.
+
                 # Utility point type.
-                export def Point = record (x: int, y: int) (
+                export def Point = record (
+                    x: int, # X coordinate.
+                    y: int  # Y coordinate.
+                ) (
                     def sum = fn (): int -> (this.x + this.y)
                 )
-                export def add = fn (a: int, b: int): int -> (a + b)
+                # Adds two numbers.
+                # @deprecated Use Point.sum instead.
+                export def add = fn (
+                    # First operand.
+                    a: int,
+                    b: int # Second operand.
+                ):
+                    # Sum of a and b.
+                    int -> (a + b)
                 """;
         String mainSrc =
                 """

@@ -796,9 +796,13 @@ def parseFnExpr = fn (c: mut Cursor): ast.FnExpr -> (
         var hdrEnd = fp.endSpan
         if c.curKind() == tok.TokenKind.TK_COLON then (
             def col = c.advance()
+            c.skipNls()
             def rt = pt.parseTypeResilient(c, col.span())
             returnType = rt
             hdrEnd = rt.span
+        )
+        if c.peekAfterNls().kind == tok.TokenKind.TK_ARROW then (
+            c.skipNls()
         )
         def arrTok = c.expectResilient(tok.TokenKind.TK_ARROW)
         c.skipNls()

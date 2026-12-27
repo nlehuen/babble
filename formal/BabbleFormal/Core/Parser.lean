@@ -301,7 +301,7 @@ def parseNullableType : Nat → P Ty
       -- The parameters' types, when they are plain (`(x: T, ...)` or `(T, ...)`).
       let ps ← tryCatch (do pure (some (← parseFnTypeParams f))) fun _ => do
         skipParens; pure none
-      let ret ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
+      let ret ← if ← atOp ":" then do discard advance; skipNL; some <$> parseType f else pure none
       match ps with
       | some ps => pure (if generic then .other "fn" else .fn ps ret)
       | none => pure (.other "fn")
@@ -720,6 +720,7 @@ def parseFn : Nat → P Expr
         let ty ← parseType f
         pure (some ty, isVoid && !(← atOp "?") && !(← atOp "!"))
       else pure (none, false)
+    if isOp (← peekPastNL) "->" then skipNL
     expectOp "->"; skipNL
     let body ← parseBlock f
     pure (.fn (FnDef.markTailCalls { name := none, params, ret, body, generic, voidRet }))

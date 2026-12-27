@@ -13,7 +13,8 @@ def diagsMod = import("features/diagnostics.ba")
 def navMod = import("features/nav_hover.ba")
 def renMod = import("features/rename.ba")
 def compMod = import("features/completion_sig.ba")
-def symMod = import("features/symbols_tokens.ba")
+def docsMod = import("features/docs.ba")
+def trivia = import("babble/syntax/trivia.ba")
 def fmtMod = import("babble/format/formatter.ba")
 
 def propStr = fn (desc: string): shared j.JsonVal -> (
@@ -201,7 +202,8 @@ def symMatchesFilter = fn volatile (sym: idxMod.Symbol, qLower: string, kindLowe
     true
 )
 
-def buildFilteredSymbols = fn volatile (
+def buildFilteredSymbols = fn io (
+    ws: mut wsMod.Workspace,
     d: wsMod.DocState,
     qLower: string,
     kindLower: string,
@@ -223,12 +225,64 @@ def buildFilteredSymbols = fn volatile (
             ) else if sym.typeText != null then (
                 si.put("detail", j.JsonStr(sym.typeText))
             )
+            def rd = docsMod.resolveSymbolDoc(ws, d.uri, sym)
+            def summary = trivia.docSummary(rd.body)
+            if summary != null then (
+                si.put("doc", j.JsonStr(summary))
+            )
+            if rd.isDeprecated then (
+                si.put("deprecated", j.JsonBool(true))
+            )
             si.put("location", j.JsonObjFromMap(loc))
             out.add(j.JsonObjFromMap(si))
             if out.size() >= 200 then (return)
         )
     )
     null
+)
+
+def buildMcpDocSymNode = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, sym: idxMod.Symbol, utf8: bool): shared j.JsonVal -> (
+    def m = map of (string, j.JsonVal) ()
+    m.put("name", j.JsonStr(sym.name))
+    if sym.sigText != null then (
+        m.put("detail", j.JsonStr(sym.sigText))
+    ) else if sym.typeText != null then (
+        m.put("detail", j.JsonStr(sym.typeText))
+    )
+    m.put("kind", j.JsonStr(symKindName(sym.kind)))
+    m.put("exported", j.JsonBool(sym.isExport))
+    def rd = docsMod.resolveSymbolDoc(ws, doc.uri, sym)
+    def summary = trivia.docSummary(rd.body)
+    if summary != null then (
+        m.put("doc", j.JsonStr(summary))
+    )
+    if rd.isDeprecated then (
+        m.put("deprecated", j.JsonBool(true))
+    )
+    m.put("range", pos.rangeToJson(pos.spanToRange(doc.lineIndex, sym.span, utf8)))
+    m.put("selectionRange", pos.rangeToJson(pos.spanToRange(doc.lineIndex, sym.nameSpan, utf8)))
+    def memIds = doc.index.membersByOwner.get(sym.id)
+    if memIds != null and not memIds.isEmpty() then (
+        def kids = list of j.JsonVal ()
+        for mid in memIds do (
+            def child = doc.index.symbolById(mid)
+            if child != null then (
+                kids.add(buildMcpDocSymNode(ws, doc, child, utf8))
+            )
+        )
+        m.put("children", j.JsonArrFromList(kids))
+    )
+    j.JsonObjFromMap(m)
+)
+
+def computeMcpDocSymbols = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, utf8: bool): shared j.JsonVal -> (
+    def out = list of j.JsonVal ()
+    for sym in doc.index.symbols do (
+        if sym.ownerId < 0 and sym.scopeId == 0 and sym.kind != idxMod.SymKind.PARAM then (
+            out.add(buildMcpDocSymNode(ws, doc, sym, utf8))
+        )
+    )
+    j.JsonArrFromList(out)
 )
 
 export def dispatchMcp = fn io (
@@ -275,10 +329,12 @@ export def dispatchMcp = fn io (
             # Workspace-wide diagnostics when both uri and source are omitted (BIP086-I12)
             if uriArg == null and srcArg == null then (
                 ws.ensureAllIndexed()
+                def docsSnapshot = list of wsMod.DocState ()
+                for d in ws.docs.values() do (docsSnapshot.add(d))
                 def allEntries = list of j.JsonVal ()
-                for d in ws.docs.values() do (
+                for d in docsSnapshot do (
                     if d.uri.startsWith("babble-std://") then (continue)
-                    def diags = diagsMod.computeDiagnostics(d, false)
+                    def diags = diagsMod.computeDiagnostics(ws, d, false)
                     def docEntry = map of (string, j.JsonVal) ()
                     docEntry.put("uri", j.JsonStr(d.uri))
                     docEntry.put("diagnostics", j.JsonArr(diags))
@@ -300,7 +356,7 @@ export def dispatchMcp = fn io (
                 ws.setOracleDiagnostics(targetUri, doc.version, freeze(odCopy))
             )
             def refreshed = ws.docs.get(targetUri)
-            def diags: shared list of j.JsonVal = if refreshed != null then (diagsMod.computeDiagnostics(refreshed, false)) else (freeze(list of j.JsonVal ()))
+            def diags: shared list of j.JsonVal = if refreshed != null then (diagsMod.computeDiagnostics(ws, refreshed, false)) else (freeze(list of j.JsonVal ()))
             restoreEphemeralSource(ws, snap)
             return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(j.JsonArr(diags))))
         )
@@ -344,26 +400,25 @@ export def dispatchMcp = fn io (
                 if doc != null then (
                     if hasFilter then (
                         def filtered = list of j.JsonVal ()
-                        buildFilteredSymbols(doc, q.toLowerCase(), kindFilter, exportedOnly, false, filtered)
+                        buildFilteredSymbols(ws, doc, q.toLowerCase(), kindFilter, exportedOnly, false, filtered)
                         outVal = j.JsonArrFromList(filtered)
                     ) else (
-                        outVal = symMod.computeDocumentSymbols(doc, false)
+                        outVal = computeMcpDocSymbols(ws, doc, false)
                     )
                 )
                 restoreEphemeralSource(ws, snap)
                 return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(outVal)))
             )
-            if kindFilter.length() > 0 or exportedOnly then (
-                ws.ensureAllIndexed()
-                def out = list of j.JsonVal ()
-                for d in ws.docs.values() do (
-                    if d.uri.startsWith("babble-std://") then (continue)
-                    buildFilteredSymbols(d, q.toLowerCase(), kindFilter, exportedOnly, ws.utf8Positions, out)
-                    if out.size() >= 200 then (break)
-                )
-                return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(j.JsonArrFromList(out))))
+            ws.ensureAllIndexed()
+            def out = list of j.JsonVal ()
+            def docsSnapshot = list of wsMod.DocState ()
+            for d in ws.docs.values() do (docsSnapshot.add(d))
+            for d in docsSnapshot do (
+                if d.uri.startsWith("babble-std://") then (continue)
+                buildFilteredSymbols(ws, d, q.toLowerCase(), kindFilter, exportedOnly, ws.utf8Positions, out)
+                if out.size() >= 200 then (break)
             )
-            return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(symMod.computeWorkspaceSymbols(ws, q))))
+            return proto.jsonRpcResponse(idVal, toolTextResult(j.stringify(j.JsonArrFromList(out))))
         )
 
         if name == "babble_explain" then (

@@ -6,6 +6,7 @@ def pos = import("../positions.ba")
 def wsMod = import("../workspace.ba")
 def ft = import("babble/format/tokens.ba")
 def dir = import("babble/format/directives.ba")
+def docsMod = import("docs.ba")
 
 def makeDiagJson = fn (
     rng: pos.LspRange,
@@ -32,7 +33,7 @@ def makeDiagJson = fn (
     j.JsonObjFromMap(m)
 )
 
-export def computeDiagnostics = fn (doc: wsMod.DocState, utf8: bool): shared list of j.JsonVal -> (
+export def computeDiagnostics = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, utf8: bool): shared list of j.JsonVal -> (
     def out = list of j.JsonVal ()
     def seen = set of string ()
 
@@ -143,14 +144,18 @@ export def computeDiagnostics = fn (doc: wsMod.DocState, utf8: bool): shared lis
             )
         )
     )
+    # 5. Usage-site @deprecated Hint + DiagnosticTag.Deprecated diagnostics (BIP103-D4)
+    for dd in docsMod.deprecationDiagnostics(ws, doc, utf8) do (
+        out.add(dd)
+    )
     freeze(out)
 )
 
-export def publishDiagnosticsNotification = fn (doc: wsMod.DocState, utf8: bool): string -> (
+export def publishDiagnosticsNotification = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, utf8: bool): string -> (
     def params = map of (string, j.JsonVal) ()
     params.put("uri", j.JsonStr(doc.uri))
     params.put("version", j.JsonInt(long(doc.version)))
-    params.put("diagnostics", j.JsonArr(computeDiagnostics(doc, utf8)))
+    params.put("diagnostics", j.JsonArr(computeDiagnostics(ws, doc, utf8)))
     def msg = map of (string, j.JsonVal) ()
     msg.put("jsonrpc", j.JsonStr("2.0"))
     msg.put("method", j.JsonStr("textDocument/publishDiagnostics"))

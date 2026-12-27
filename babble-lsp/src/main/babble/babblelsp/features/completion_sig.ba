@@ -1,4 +1,4 @@
-# LSP completion and signatureHelp (scope, dot-member, import paths, keywords, and BabbleCoreOracle Java interop) (BIP086-I2).
+# LSP completion and signatureHelp (scope, dot-member, import paths, keywords, docs, and Java interop) (BIP086-I2, BIP103-I3).
 # Pure portable Babble (WASM_BARE-clean).
 
 def text = import("std/text")
@@ -17,6 +17,7 @@ def imports = import("imports.ba")
 def kwMod = import("keywords.ba")
 def occ = import("occurrences.ba")
 def types = import("type_at.ba")
+def docsMod = import("docs.ba")
 
 def symToCompletionKind = fn (k: idxMod.SymKind): int -> (
     match k
@@ -33,6 +34,13 @@ def symToCompletionKind = fn (k: idxMod.SymKind): int -> (
         case idxMod.SymKind.IMPORT then (tl.CK_MODULE)
 )
 
+def makeMarkdownContent = fn (value: string): shared j.JsonVal -> (
+    def dm = map of (string, j.JsonVal) ()
+    dm.put("kind", j.JsonStr("markdown"))
+    dm.put("value", j.JsonStr(value))
+    j.JsonObjFromMap(dm)
+)
+
 def makeCompletionItem = fn (
     label: string,
     kind: int,
@@ -40,7 +48,8 @@ def makeCompletionItem = fn (
     doc: string?,
     sortPrefix: string,
     edit: shared j.JsonVal? = null,
-    otherEdits: shared j.JsonVal? = null
+    otherEdits: shared j.JsonVal? = null,
+    isDeprecated: bool = false
 ): shared j.JsonVal -> (
     def m = map of (string, j.JsonVal) ()
     if edit != null then (m.put("textEdit", edit))
@@ -48,14 +57,14 @@ def makeCompletionItem = fn (
     m.put("label", j.JsonStr(label))
     m.put("kind", j.JsonInt(long(kind)))
     m.put("sortText", j.JsonStr(sortPrefix + label))
-    if detail != null and detail!.length() > 0 then (
-        m.put("detail", j.JsonStr(detail!))
+    if detail != null and detail.length() > 0 then (
+        m.put("detail", j.JsonStr(detail))
     )
-    if doc != null and doc!.length() > 0 then (
-        def dm = map of (string, j.JsonVal) ()
-        dm.put("kind", j.JsonStr("markdown"))
-        dm.put("value", j.JsonStr(doc!))
-        m.put("documentation", j.JsonObj(freeze(dm)))
+    if doc != null and doc.length() > 0 then (
+        m.put("documentation", makeMarkdownContent(doc))
+    )
+    if isDeprecated then (
+        m.put("tags", j.JsonArrFromList(list of j.JsonVal (j.JsonInt(1L))))
     )
     j.JsonObjFromMap(m)
 )
@@ -121,7 +130,8 @@ def completeImportPath = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, st
     for std in ws.vfs.listStdModules() do (
         if std.startsWith(typed) then (
             def edit = editJson(doc, start, end, std, ws.utf8Positions)
-            items.add(makeCompletionItem(std, tl.CK_MODULE, "standard library module", null, "1_", edit))
+            def mdoc = docsMod.moduleHeaderDoc(ws, vfsMod.STD_SCHEME + std + ".ba")
+            items.add(makeCompletionItem(std, tl.CK_MODULE, "standard library module", mdoc, "1_", edit))
         )
     )
     def dir = vfsMod.dirName(vfsMod.uriToPath(doc.uri))
@@ -136,7 +146,8 @@ def completeImportPath = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, st
         def label = if typed.startsWith("./") and not spec.startsWith(".") then ("./" + spec) else (spec)
         if label.startsWith(typed) then (
             def edit = editJson(doc, start, end, label, ws.utf8Positions)
-            items.add(makeCompletionItem(label, tl.CK_MODULE, "workspace module", null, "0_", edit))
+            def mdoc = docsMod.moduleHeaderDoc(ws, uri)
+            items.add(makeCompletionItem(label, tl.CK_MODULE, "workspace module", mdoc, "0_", edit))
         )
     )
     wrapCompletionList(items)
@@ -197,12 +208,17 @@ def completeMember = fn io (
             def hit = occ.resolveOnType(ws, core, sig.name).hit
             if hit != null then (
                 def sym = hit.symbol
+                def rd = docsMod.resolveSymbolDoc(ws, hit.uri, sym)
+                def md = docsMod.renderDocMarkdown(rd, true)
                 items.add(makeCompletionItem(
                     sig.name,
                     symToCompletionKind(sym.kind),
                     sym.sigText otherwise sym.typeText otherwise tm.formatType(sig.ty),
-                    sym.doc,
-                    "0_"
+                    if md.length() > 0 then (md) else (null),
+                    "0_",
+                    null,
+                    null,
+                    rd.isDeprecated
                 ))
             ) else (
                 def docStr: string? = if sig.doc.length() > 0 then (sig.doc) else (null)
@@ -218,7 +234,23 @@ def completeMember = fn io (
     def chain = doc.text.substring(tokens.get(first).start, dot.start)
     for sym in ws.listMembers(doc.uri, null, chain) do (
         if sym.name.startsWith(prefix) then (
-            items.add(makeCompletionItem(sym.name, symToCompletionKind(sym.kind), sym.sigText otherwise sym.typeText, sym.doc, "0_"))
+            def resolved = ws.resolveMember(doc.uri, null, chain, sym.name)
+            def rd = if resolved != null then (
+                docsMod.resolveSymbolDoc(ws, resolved.uri, resolved.symbol)
+            ) else (
+                docsMod.resolveSymbolDoc(ws, doc.uri, sym)
+            )
+            def md = docsMod.renderDocMarkdown(rd, true)
+            items.add(makeCompletionItem(
+                sym.name,
+                symToCompletionKind(sym.kind),
+                sym.sigText otherwise sym.typeText,
+                if md.length() > 0 then (md) else (null),
+                "0_",
+                null,
+                null,
+                rd.isDeprecated
+            ))
         )
     )
     if items.isEmpty() then (completeDimension(doc, first, dotAt, prefix, items))
@@ -275,12 +307,17 @@ export def computeCompletion = fn io (
                 def isLater = isVariable and sym.span.end > start and (scopeId != 0 or sym.span.start < start)
                 if isLater or sym.nameSpan.start == start then (continue)
                 seen.add(name)
+                def rd = docsMod.resolveSymbolDoc(ws, doc.uri, sym)
+                def md = docsMod.renderDocMarkdown(rd, true)
                 items.add(makeCompletionItem(
                     name,
                     symToCompletionKind(sym.kind),
                     sym.sigText otherwise sym.typeText,
-                    sym.doc,
-                    if depth == 0 then ("0_") else ("1_")
+                    if md.length() > 0 then (md) else (null),
+                    if depth == 0 then ("0_") else ("1_"),
+                    null,
+                    null,
+                    rd.isDeprecated
                 ))
             )
             scopeId = sc.parentId
@@ -297,10 +334,10 @@ export def computeCompletion = fn io (
         )
     )
     if not kwCtx.allowNames then (return wrapCompletionList(items))
-    for builtin in list("print", "println", "assert", "import", "same", "classof", "freeze", "move") do (
-        if builtin.startsWith(prefix) and not seen.contains(builtin) then (
-            seen.add(builtin)
-            items.add(makeCompletionItem(builtin, tl.CK_FUNCTION, "built-in", null, "2_"))
+    for bm in tl.BUILTIN_FUNCTIONS do (
+        if bm.name.startsWith(prefix) and not seen.contains(bm.name) then (
+            seen.add(bm.name)
+            items.add(makeCompletionItem(bm.name, bm.kind, bm.detail, bm.doc, "2_"))
         )
     )
     # Modules to import. There are many, so wait for a first letter.
@@ -310,7 +347,8 @@ export def computeCompletion = fn io (
         def ins = imports.importStatement(doc, m.name, m.spec)
         def edit = editJson(doc, ins.offset, ins.offset, ins.text, ws.utf8Positions)
         def edits = j.JsonArrFromList(list of j.JsonVal (edit))
-        items.add(makeCompletionItem(m.name, tl.CK_MODULE, "import(\"" + m.spec + "\")", null, "4_", null, edits))
+        def mdoc = docsMod.moduleHeaderDoc(ws, m.uri)
+        items.add(makeCompletionItem(m.name, tl.CK_MODULE, "import(\"" + m.spec + "\")", mdoc, "4_", null, edits))
     )
     wrapCompletionList(items)
 )
@@ -369,35 +407,86 @@ def openCallAt = fn (doc: wsMod.DocState, offset: int): OpenCall? -> (
     null
 )
 
-def Signature = record (label: string, params: list of string, names: list of string, doc: string?)
+def Signature = record (
+    label: string,
+    params: list of string,
+    names: list of string,
+    paramDocs: list of string?,
+    doc: string?
+)
 
-def signatureOfSymbol = fn (sym: idxMod.Symbol): shared Signature -> (
+def buildParams = fn (names: list of string, types_: list of string): shared list of string -> (
     def params = list of string ()
-    for i in 0..<sym.paramNames.size() do (
-        params.add(sym.paramNames.get(i) + ": " + (if i < sym.paramTypes.size() then (sym.paramTypes.get(i)) else ("any")))
+    for i in 0..<names.size() do (
+        def nm = names.get(i)
+        def ty = if i < types_.size() then (types_.get(i)) else ("any")
+        params.add(if nm.length() > 0 then (nm + ": " + ty) else (ty))
     )
-    Signature(sym.sigText otherwise (sym.name + "(...)"), freeze(params), sym.paramNames, sym.doc)
+    freeze(params)
+)
+
+def addSymbolSignatures = fn (sym: idxMod.Symbol, rd: docsMod.ResolvedDoc, out: mut list of Signature): bool -> (
+    if not rd.overloadArms.isEmpty() then (
+        for arm in rd.overloadArms do (
+            out.add(Signature(
+                arm.sigText,
+                buildParams(arm.paramNames, arm.paramTypes),
+                arm.paramNames,
+                arm.paramDocs,
+                docsMod.renderSignatureDoc(rd, arm)
+            ))
+        )
+        return true
+    )
+    if sym.sigText != null or not rd.paramNames.isEmpty() then (
+        def label = sym.sigText otherwise (
+            if sym.typeText != null then (sym.name + ": " + sym.typeText) else (sym.name + "(...)")
+        )
+        out.add(Signature(
+            label,
+            buildParams(rd.paramNames, rd.paramTypes),
+            rd.paramNames,
+            rd.paramDocs,
+            docsMod.renderSignatureDoc(rd, null)
+        ))
+        return true
+    )
+    false
 )
 
 # The signatures of a value that can be called.
-def signaturesOfType = fn (name: string, t: shared tm.TType, h: sub.NominalHierarchy, out: mut list of Signature): void -> (
+def signaturesOfType = fn (
+    name: string,
+    t: shared tm.TType,
+    h: sub.NominalHierarchy,
+    docText: string?,
+    out: mut list of Signature
+): void -> (
     def core = tm.stripNullable(t)
     if core is tm.TFn then (
         def params = list of string ()
         def names = list of string ()
+        def pDocs = list of string? ()
         for p in core.params do (
             def ty = tm.formatType(p.paramType)
             params.add(if p.name.length() > 0 then (p.name + ": " + ty) else (ty))
             names.add(p.name)
+            pDocs.add(null)
         )
         def written = tm.formatType(core)
-        out.add(Signature(name + written.substring(written.indexOf("("), written.length()), freeze(params), freeze(names), null))
+        out.add(Signature(
+            name + written.substring(written.indexOf("("), written.length()),
+            freeze(params),
+            freeze(names),
+            freeze(pDocs),
+            docText
+        ))
     ) else if core is tm.TOverload then (
-        for alt in core.alts do (signaturesOfType(name, alt, h, out))
+        for alt in core.alts do (signaturesOfType(name, alt, h, docText, out))
     ) else if core is tm.TTypeValue then (
         def target = core.target
         def ctor = if target is tm.TNominal then (h.lookup(target.id)?.ctor) else (null)
-        if ctor != null then (signaturesOfType(name, ctor, h, out))
+        if ctor != null then (signaturesOfType(name, ctor, h, docText, out))
     )
     null
 )
@@ -406,9 +495,11 @@ def signaturesOfType = fn (name: string, t: shared tm.TType, h: sub.NominalHiera
 def signaturesAt = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, calleeAt: int, out: mut list of Signature): void -> (
     def callee = doc.parseRes.tokens.get(calleeAt)
     def target = occ.resolveTargetAt(ws, doc.uri, callee.start)
-    if target != null and target.symbol.sigText != null then (
-        out.add(signatureOfSymbol(target.symbol))
-        return
+    var fallbackDoc: string? = null
+    if target != null then (
+        def rd = docsMod.resolveSymbolDoc(ws, target.uri, target.symbol)
+        if addSymbolSignatures(target.symbol, rd, out) then (return)
+        fallbackDoc = docsMod.renderSignatureDoc(rd, null)
     )
     def h = types.hierarchyOf(doc)
     def receiver = doc.typeRes.receiverTypes.get(callee.end)
@@ -419,7 +510,7 @@ def signaturesAt = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, calleeAt
     ) else (
         null
     )
-    if declared != null then (signaturesOfType(callee.text, declared, h, out))
+    if declared != null then (signaturesOfType(callee.text, declared, h, fallbackDoc, out))
     null
 )
 
@@ -452,14 +543,24 @@ export def computeSignatureHelp = fn io (
     def sigs = list of j.JsonVal ()
     for s in found do (
         def params = list of j.JsonVal ()
-        for label in s.params do (
+        var pi = 0
+        while pi < s.params.size() do (
             def p = map of (string, j.JsonVal) ()
-            p.put("label", j.JsonStr(label))
+            p.put("label", j.JsonStr(s.params.get(pi)))
+            if pi < s.paramDocs.size() then (
+                def pdoc = s.paramDocs.get(pi)
+                if pdoc != null and pdoc.length() > 0 then (
+                    p.put("documentation", makeMarkdownContent(pdoc))
+                )
+            )
             params.add(j.JsonObjFromMap(p))
+            pi += 1
         )
         def sig = map of (string, j.JsonVal) ()
         sig.put("label", j.JsonStr(s.label))
-        if s.doc != null then (sig.put("documentation", j.JsonStr(s.doc)))
+        if s.doc != null and s.doc.length() > 0 then (
+            sig.put("documentation", makeMarkdownContent(s.doc))
+        )
         sig.put("parameters", j.JsonArrFromList(params))
         sigs.add(j.JsonObjFromMap(sig))
     )

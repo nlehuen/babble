@@ -6,6 +6,7 @@ def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
 def trivia = import("babble/syntax/trivia.ba")
 def tl = import("type_lite.ba")
+def docEx = import("doc_extract.ba")
 
 def Span = tok.Span
 
@@ -45,7 +46,12 @@ export def Symbol = record (
     parents: list of string = list(),
     paramNames: list of string = list(),
     paramTypes: list of string = list(),
-    aliasOffset: int = -1
+    aliasOffset: int = -1,
+    paramDocs: list of string? = list(),
+    returnDoc: string? = null,
+    isDeprecated: bool = false,
+    deprecatedReason: string? = null,
+    overloadArms: list of docEx.OverloadArm = list()
 )
 
 export def RefSite = record (
@@ -110,7 +116,8 @@ export def ModuleIndex = record (
     diags: list of ScopeDiag,
     exportsByName: map of (string, int),
     membersByOwner: map of (int, list of int),
-    exportFingerprint: string
+    exportFingerprint: string,
+    moduleDoc: string? = null
 ) (
     def symbolById = fn (id: int): Symbol? -> (
         if id >= 0 and id < this.symbols.size() then (this.symbols.get(id)) else (null)
@@ -142,7 +149,7 @@ def IndexBuilder = class (
     private def uri: string,
     private def source: string,
     private def tokens: shared list of tok.Token,
-    private def commentsByEndLine: shared map of (int, trivia.CommentTrivia)
+    private def commentIdx: shared trivia.CommentIndex
 ) (
     def symbols: mut list of Symbol = list()
     def scopes: mut list of ScopeEntry = list()
@@ -336,10 +343,14 @@ def IndexBuilder = class (
         parents: shared list of string = list(),
         paramNames: shared list of string = list(),
         paramTypes: shared list of string = list(),
-        aliasOffset: int = -1
+        aliasOffset: int = -1,
+        paramDocs: shared list of string? = list(),
+        returnDoc: string? = null,
+        overloadArms: shared list of docEx.OverloadArm = list()
     ): int -> (
         def id = this.symbols.size()
-        def doc = trivia.extractDocComment(this.commentsByEndLine, span.line)
+        def parsed = trivia.parseDocComment(trivia.extractDeclDoc(this.commentIdx, span))
+        def doc = if parsed.body.length() > 0 then (parsed.body) else (null)
         this.symbols.add(Symbol(
             id,
             name,
@@ -359,7 +370,12 @@ def IndexBuilder = class (
             parents,
             paramNames,
             paramTypes,
-            aliasOffset
+            aliasOffset,
+            paramDocs,
+            returnDoc,
+            parsed.isDeprecated,
+            parsed.deprecatedReason,
+            overloadArms
         ))
         if ownerId >= 0 then (
             this.addMember(ownerId, id)
@@ -584,8 +600,7 @@ def IndexBuilder = class (
                 var typeText: string? = if e.typeAnn != null then (tl.formatTypeAst(e.typeAnn!)) else (null)
                 var sigText: string? = null
                 def parents = list of string ()
-                def pNames = list of string ()
-                def pTypes = list of string ()
+                def cdocs = docEx.extractCallableDocs(e.name, e.typeParams, e, this.commentIdx)
                 if ownerId >= 0 then (
                     def ownerSym = this.symbols.get(ownerId)
                     if ownerSym.kind == SymKind.ENUM and not isStatic and not (e.value is ast.FnExpr) then (
@@ -605,10 +620,6 @@ def IndexBuilder = class (
                     kind = if ownerId >= 0 then (SymKind.METHOD) else (SymKind.FUNCTION)
                     sigText = tl.formatFnSignature(e.name, e.typeParams, fnVal)
                     if typeText == null then (typeText = sigText)
-                    for p in fnVal.params do (
-                        pNames.add(p.name)
-                        pTypes.add(if p.paramType != null then (tl.formatTypeAst(p.paramType!)) else ("any"))
-                    )
                 ) else if e.value is ast.ClassExpr then (
                     def ce = e.value
                     kind = if ce.isRecord then (SymKind.RECORD) else (SymKind.CLASS)
@@ -616,10 +627,6 @@ def IndexBuilder = class (
                     typeText = e.name
                     for imp in ce.implementsList do (
                         parents.add(tl.baseTypeName(tl.formatTypeAst(imp)))
-                    )
-                    for cp in ce.params do (
-                        pNames.add(cp.name)
-                        pTypes.add(if cp.paramType != null then (tl.formatTypeAst(cp.paramType!)) else ("any"))
                     )
                 ) else if e.value is ast.InterfaceExpr then (
                     def ie = e.value
@@ -658,9 +665,12 @@ def IndexBuilder = class (
                     nSpan,
                     impSpec,
                     freeze(parents),
-                    freeze(pNames),
-                    freeze(pTypes),
-                    if e.isVar or e.value == null then (-1) else (this.calleeNameOffset(e.value))
+                    cdocs.paramNames,
+                    cdocs.paramTypes,
+                    if e.isVar or e.value == null then (-1) else (this.calleeNameOffset(e.value)),
+                    cdocs.paramDocs,
+                    cdocs.returnDoc,
+                    cdocs.overloadArms
                 )
                 defSymMap.put(i, sid)
                 if impSpec != null then (
@@ -761,7 +771,8 @@ def IndexBuilder = class (
                                     curSym.ownerId, curSym.scopeId, inferred, curSym.sigText,
                                     curSym.doc, curSym.span, curSym.nameSpan, curSym.importSpec,
                                     curSym.parents, curSym.paramNames, curSym.paramTypes,
-                                    curSym.aliasOffset
+                                    curSym.aliasOffset, curSym.paramDocs, curSym.returnDoc,
+                                    curSym.isDeprecated, curSym.deprecatedReason, curSym.overloadArms
                                 ))
                             )
                         )
@@ -1070,6 +1081,10 @@ def IndexBuilder = class (
                 sb.append(sym.typeText otherwise "")
                 sb.append("|")
                 sb.append(sym.sigText otherwise "")
+                if sym.isDeprecated then (
+                    sb.append("|@dep:")
+                    sb.append(sym.deprecatedReason otherwise "")
+                )
                 def mems = this.membersByOwner.get(sym.id)
                 if mems != null then (
                     for mid in mems! do (
@@ -1079,6 +1094,10 @@ def IndexBuilder = class (
                             sb.append(m.name)
                             sb.append(":")
                             sb.append(m.typeText otherwise "")
+                            if m.isDeprecated then (
+                                sb.append("@dep:")
+                                sb.append(m.deprecatedReason otherwise "")
+                            )
                             sb.append("}")
                         )
                     )
@@ -1140,7 +1159,8 @@ def IndexBuilder = class (
             freeze(dgCopy),
             freeze(expCopy),
             freeze(frozenMembers),
-            this.computeExportFingerprint()
+            this.computeExportFingerprint(),
+            trivia.extractModuleDoc(this.commentIdx)
         )
     )
 )
@@ -1152,6 +1172,6 @@ export def indexFile = fn (
     tokens: shared list of tok.Token,
     comments: shared list of trivia.CommentTrivia
 ): ModuleIndex -> (
-    def byEnd = trivia.indexByEndLine(comments)
-    IndexBuilder(uri, source, tokens, byEnd).build(file)
+    def cidx = trivia.buildCommentIndex(tokens, comments)
+    IndexBuilder(uri, source, tokens, cidx).build(file)
 )

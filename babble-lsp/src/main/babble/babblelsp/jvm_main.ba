@@ -216,7 +216,7 @@ export def handleMcpMessage = fn io (s: mut shared srv.LspServer, rawJson: strin
     s.handleMcpMessage(rawJson)
 )
 
-export def mergeOracleDiagnosticsJson = fn (s: mut shared srv.LspServer, uri: string, version: int, diagsJson: string): bool -> (
+export def mergeOracleDiagnosticsJson = fn io (s: mut shared srv.LspServer, uri: string, version: int, diagsJson: string): bool -> (
     s.mergeOracleDiagnostics(uri, version, parseOracleDiagsJson(diagsJson))
 )
 

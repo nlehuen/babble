@@ -1,0 +1,171 @@
+# AST-level doc-comment extraction for callables, overloads, interface fn-types, and init constructors (BIP103-I2).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def ast = import("babble/syntax/ast.ba")
+def trivia = import("babble/syntax/trivia.ba")
+def tl = import("type_lite.ba")
+
+# Per-arm signature and documentation for `overload (...)` and `init (...)` constructors (BIP103-D5).
+export def OverloadArm = record (
+    sigText: string,
+    paramNames: list of string,
+    paramTypes: list of string,
+    paramDocs: list of string?,
+    doc: string?,
+    returnDoc: string?,
+    isDeprecated: bool = false,
+    deprecatedReason: string? = null
+)
+
+# Extracted parameter, return, and overload documentation for a declaration.
+export def CallableDocs = record (
+    paramNames: list of string,
+    paramTypes: list of string,
+    paramDocs: list of string?,
+    returnDoc: string?,
+    overloadArms: list of OverloadArm
+)
+
+export def EMPTY_CALLABLE_DOCS: CallableDocs = CallableDocs(list(), list(), list(), null, list())
+
+def formatInitSignature = fn (className: string, initExpr: ast.InitExpr): string -> (
+    def sb = text.StringBuilder()
+    sb.append(className)
+    sb.append("(")
+    if initExpr.params != null then (
+        var i = 0
+        while i < initExpr.params.size() do (
+            if i > 0 then (sb.append(", "))
+            if i == initExpr.kwOnlyStart then (sb.append("..., "))
+            def p = initExpr.params.get(i)
+            if p.isVar then (sb.append("var "))
+            sb.append(p.name)
+            if p.paramType != null then (
+                sb.append(": ")
+                sb.append(tl.formatTypeAst(p.paramType))
+            )
+            if p.restKind == ast.RestKind.VARIADIC or p.restKind == ast.RestKind.PACK_VARIADIC then (
+                sb.append("...")
+            ) else if p.restKind == ast.RestKind.OPTIONAL_VARIADIC then (
+                sb.append("?...")
+            )
+            if p.defaultValue != null then (sb.append(" = ..."))
+            i += 1
+        )
+    )
+    sb.append(")")
+    sb.toString()
+)
+
+def extractFnParamList = fn (
+    params: list of ast.ParamAst,
+    cidx: trivia.CommentIndex,
+    pNames: mut list of string,
+    pTypes: mut list of string,
+    pDocs: mut list of string?
+): void -> (
+    for p in params do (
+        pNames.add(p.name)
+        pTypes.add(if p.paramType != null then (tl.formatTypeAst(p.paramType)) else ("any"))
+        def raw = trivia.extractDeclDoc(cidx, p.span)
+        def parsed = trivia.parseDocComment(raw)
+        pDocs.add(if parsed.body.length() > 0 then (parsed.body) else (null))
+    )
+    null
+)
+
+def cleanDocBody = fn (raw: string?): string? -> (
+    if raw == null then (return null)
+    def parsed = trivia.parseDocComment(raw)
+    if parsed.body.length() > 0 then (parsed.body) else (null)
+)
+
+# Extracts parameter docs, return-type doc, and overload/init arms for a `DefExpr` (BIP103-D3, BIP103-D5).
+export def extractCallableDocs = fn (
+    name: string,
+    tparams: list of ast.TypeParamAst,
+    defExpr: ast.DefExpr,
+    cidx: trivia.CommentIndex
+): CallableDocs -> (
+    def pNames = list of string ()
+    def pTypes = list of string ()
+    def pDocs = list of string? ()
+    var retDoc: string? = null
+    def arms = list of OverloadArm ()
+    def claimedTrailingEnd = trivia.claimedTrailingCommentEnd(cidx, defExpr.span)
+
+    def valExpr = defExpr.value
+    if valExpr is ast.FnExpr then (
+        extractFnParamList(valExpr.params, cidx, pNames, pTypes, pDocs)
+        if valExpr.returnType != null then (
+            retDoc = cleanDocBody(trivia.extractReturnDoc(cidx, valExpr.returnType.span, valExpr.body.span, claimedTrailingEnd))
+        )
+    ) else if valExpr is ast.OverloadExpr then (
+        for alt in valExpr.alts do (
+            if alt is ast.FnExpr then (
+                def aNames = list of string ()
+                def aTypes = list of string ()
+                def aDocs = list of string? ()
+                extractFnParamList(alt.params, cidx, aNames, aTypes, aDocs)
+                def aRaw = trivia.extractDeclDoc(cidx, alt.span)
+                def aParsed = trivia.parseDocComment(aRaw)
+                def aBody = if aParsed.body.length() > 0 then (aParsed.body) else (null)
+                def aClaimed = trivia.claimedTrailingCommentEnd(cidx, alt.span)
+                def aRet = if alt.returnType != null then (
+                    cleanDocBody(trivia.extractReturnDoc(cidx, alt.returnType.span, alt.body.span, aClaimed))
+                ) else (
+                    null
+                )
+                arms.add(OverloadArm(
+                    tl.formatFnSignature(name, tparams, alt),
+                    freeze(aNames),
+                    freeze(aTypes),
+                    freeze(aDocs),
+                    aBody,
+                    aRet,
+                    aParsed.isDeprecated,
+                    aParsed.deprecatedReason
+                ))
+            )
+        )
+    ) else if valExpr is ast.ClassExpr then (
+        for cp in valExpr.params do (
+            pNames.add(cp.name)
+            pTypes.add(if cp.paramType != null then (tl.formatTypeAst(cp.paramType)) else ("any"))
+            pDocs.add(cleanDocBody(trivia.extractDeclDoc(cidx, cp.span)))
+        )
+        for member in valExpr.body.exprs do (
+            if member is ast.InitExpr and member.params != null then (
+                def iNames = list of string ()
+                def iTypes = list of string ()
+                def iDocs = list of string? ()
+                extractFnParamList(member.params, cidx, iNames, iTypes, iDocs)
+                def iParsed = trivia.parseDocComment(trivia.extractDeclDoc(cidx, member.span))
+                def iBody = if iParsed.body.length() > 0 then (iParsed.body) else (null)
+                arms.add(OverloadArm(
+                    formatInitSignature(name, member),
+                    freeze(iNames),
+                    freeze(iTypes),
+                    freeze(iDocs),
+                    iBody,
+                    null,
+                    iParsed.isDeprecated,
+                    iParsed.deprecatedReason
+                ))
+            )
+        )
+    ) else if valExpr == null and defExpr.typeAnn is ast.FnTypeAst then (
+        def ft = defExpr.typeAnn
+        for fp in ft.params do (
+            pNames.add(fp.name otherwise "")
+            pTypes.add(tl.formatTypeAst(fp.paramType))
+            pDocs.add(cleanDocBody(trivia.extractDeclDoc(cidx, fp.span)))
+        )
+        if ft.returnType != null then (
+            retDoc = cleanDocBody(trivia.extractReturnDoc(cidx, ft.returnType.span, null, claimedTrailingEnd))
+        )
+    )
+
+    CallableDocs(freeze(pNames), freeze(pTypes), freeze(pDocs), retDoc, freeze(arms))
+)

@@ -1015,7 +1015,11 @@ public final class AstParser {
         AstType returnType = null;
         if (curKind() == TokenKind.COLON) {
             advance();
+            skipNls();
             returnType = types.parseType();
+        }
+        if (peekAfterNls().kind() == TokenKind.ARROW) {
+            skipNls();
         }
         expect(TokenKind.ARROW);
         skipNls();

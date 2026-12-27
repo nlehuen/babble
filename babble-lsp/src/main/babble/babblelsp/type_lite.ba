@@ -329,6 +329,73 @@ export def builtinMemberReturnType = fn (receiverType: string, memberName: strin
         else (null)
 )
 
+export def BuiltinFnDoc = record (
+    name: string,
+    kind: int,
+    detail: string,
+    doc: string
+)
+
+# Built-in prelude functions with concise documentation for hover and completion (BIP103-D6).
+export def BUILTIN_FUNCTIONS: list of BuiltinFnDoc = list(
+    BuiltinFnDoc(
+        "print",
+        CK_FUNCTION,
+        "fn io threadsafe (values: any?..., to: Appendable = ...): void",
+        "Writes each argument converted to a string directly to standard output (or `to`) with no separator or trailing newline."
+    ),
+    BuiltinFnDoc(
+        "println",
+        CK_FUNCTION,
+        "fn io threadsafe (values: any?..., to: Appendable = ...): void",
+        "Writes each argument converted to a string directly to standard output (or `to`), followed by a newline."
+    ),
+    BuiltinFnDoc(
+        "assert",
+        CK_FUNCTION,
+        "fn (condition: bool, message: any? = ...): bool",
+        "Checks that `condition` is `true`; throws an exception with the optional `message` if `false`."
+    ),
+    BuiltinFnDoc(
+        "import",
+        CK_FUNCTION,
+        "fn (spec: string): module",
+        "Loads a Babble standard library (`\"std/...\"`) or workspace module (`\"./path.ba\"`) and returns its exported namespace."
+    ),
+    BuiltinFnDoc(
+        "same",
+        CK_FUNCTION,
+        "fn nothrow commutative (a: any?, b: any?): bool",
+        "Tests value equality (with total floating-point ordering) on scalars, strings, ranges, and records, and reference identity on mutable objects."
+    ),
+    BuiltinFnDoc(
+        "classof",
+        CK_FUNCTION,
+        "fn nothrow (value: any?): shared any?",
+        "Returns the runtime class descriptor of `value`, or `null` when `value` is `null`."
+    ),
+    BuiltinFnDoc(
+        "freeze",
+        CK_FUNCTION,
+        "fn (value: unique T): const shared T",
+        "Deeply freezes a `unique` value into an immutable `const shared` value that can be safely shared across threads."
+    ),
+    BuiltinFnDoc(
+        "move",
+        CK_FUNCTION,
+        "fn (value: unique T): unique T",
+        "Transfers ownership of a `unique` binding to a new owner, invalidating further uses of the source binding."
+    )
+)
+
+# Looks up a bare prelude built-in function by name (BIP103-D6).
+export def lookupBuiltinFunction = fn (name: string): BuiltinFnDoc? -> (
+    for bm in BUILTIN_FUNCTIONS do (
+        if bm.name == name then (return bm)
+    )
+    null
+)
+
 # Prelude implicits & core built-ins that are always in scope without an import.
 export def isPreludeName = fn (name: string): bool -> (
     match name
