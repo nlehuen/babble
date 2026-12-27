@@ -49,7 +49,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-IGNORED_DIRS = {".git", "target", "__pycache__", ".idea", ".vscode", "node_modules"}
+IGNORED_DIRS = {
+    *(".git", ".claude", ".m2", "target"),
+    *("__pycache__", ".idea", ".vscode", "node_modules"),
+}
 DESIGN = "docs/design"
 README = f"{DESIGN}/README.md"
 ARCHIVED = "06-archived"
