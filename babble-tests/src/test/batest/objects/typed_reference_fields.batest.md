@@ -1,12 +1,13 @@
-# Typed immutable reference fields on WebAssembly
+# Typed reference fields on WebAssembly
 
-On WebAssembly an immutable field whose type the front end proved nominal holds its precise
-reference type rather than `(ref null $Any)` (BIP025-D14): a `string` holds `$String`, a Babble
-class holds that class's struct, and a Babble interface holds `$Object`. The constructor casts
-each value once where `struct.new` stores it, so reads need no cast. Every case also runs on the
-interpreter and the JVM, which must agree.
+On WebAssembly a field whose type the front end proved nominal and initialized before `this` can be
+observed holds its precise reference type rather than `(ref null $Any)` (BIP025-D14, BIP071-D14): a
+`string` holds `$String`, an `array of T` holds its element wrapper struct, a Babble class holds
+that class's struct, and a Babble interface holds `$Object`. Constructors and `var` assignments cast
+each value once where `struct.new` or `struct.set` stores it, so reads need no cast or undefined
+sentinel check. Every case also runs on the interpreter and the JVM, which must agree.
 
-References: BIP025-D14, BIP061-I3
+References: BIP025-D14, BIP061-I3, BIP071-D14
 
 ```babble
 # babble module=wtf_shapes.ba
@@ -139,9 +140,10 @@ def Wrap = class (n: int) (
 assert(Wrap(4).leaf.v == 8)
 ```
 
-## A mutable field keeps the uniform reference type
+## A mutable field initialized before this can be seen holds its nominal type (BIP071-D14)
 
-A `var` field can be assigned after construction, so it stays `(ref null $Any)`.
+A `var` parameter or body field whose initialization finishes before `this` can be observed takes
+`(mut (ref null $T))` directly and casts on assignment.
 
 ```babble
 def Cell = class (var leaf: Leaf) ()
@@ -152,7 +154,45 @@ assert(c.leaf.v == 2)
 
 ```wat
 ;; wat -O1,-O2 class=Cell
-(type $C3_Cell (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_leaf (mut (ref null $Any))))))
+(type $C3_Cell (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_leaf (mut (ref null $C0_Leaf))))))
+```
+
+## Body and conditional init var fields hold their nominal types (BIP071-D14)
+
+```babble
+def Choice = class (flag: bool) (
+    def tag = "c"
+    var label: string
+    var cur: Leaf = Leaf(1)
+    init (
+        if flag then (this.label = "yes") else (this.label = "no")
+    )
+)
+def ch = Choice(true)
+assert(ch.tag == "c" and ch.label == "yes" and ch.cur.v == 1)
+ch.label = "done"
+ch.cur = Leaf(9)
+assert(ch.label == "done" and ch.cur.v == 9)
+```
+
+```wat
+;; wat -O1,-O2 class=Choice
+(type $C3_Choice (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_tag (ref null $String)) (field $f_label (mut (ref null $String))) (field $f_cur (mut (ref null $C0_Leaf))))))
+```
+
+## Array fields hold their element wrapper structs (BIP071-D14)
+
+```babble
+# skip interpreter-lean: unsupported: type float16
+def Buffers = class (def ints: array of int, var halves: array of float16) ()
+def b = Buffers(array.of(4, 5), array.of(float16(1.5)))
+b.halves = array.of(float16(2.5), float16(3.5))
+assert(b.ints.get(1) == 5 and double(b.halves.get(0)) == 2.5 and b.halves.size() == 2)
+```
+
+```wat
+;; wat -O1,-O2 class=Buffers
+(type $C3_Buffers (sub final $IdObject (struct (field $vtable (ref $VTable)) (field $$ihash (mut i32)) (field $f_ints (ref null $IntArray)) (field $f_halves (mut (ref null $Float16Array))))))
 ```
 
 ## A field can name a class and an interface of another module

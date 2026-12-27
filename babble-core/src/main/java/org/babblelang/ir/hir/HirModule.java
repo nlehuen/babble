@@ -1,10 +1,13 @@
 package org.babblelang.ir.hir;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.NominalRefTypes;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.IrDumpable;
 import org.babblelang.ir.IrTarget;
 import org.babblelang.ir.IrTier;
@@ -20,6 +23,9 @@ public record HirModule(
         String[] exports,
         String[] topLevelDeclaredNames,
         boolean[] topLevelDeclaredFinals,
+        PrimitiveKind[] topLevelDeclaredKinds,
+        String[] topLevelDeclaredDescriptors,
+        HirFlagSetMeta[] topLevelDeclaredFlagSets,
         List<HirExpr> topLevelStatements,
         Map<Integer, HirFunction> functions,
         Map<Integer, HirClass> classes,
@@ -41,6 +47,21 @@ public record HirModule(
                 topLevelDeclaredNames != null ? topLevelDeclaredNames.clone() : new String[0];
         topLevelDeclaredFinals =
                 topLevelDeclaredFinals != null ? topLevelDeclaredFinals.clone() : new boolean[0];
+        int topCount = topLevelDeclaredNames.length;
+        if (topLevelDeclaredKinds != null) {
+            topLevelDeclaredKinds = topLevelDeclaredKinds.clone();
+        } else {
+            topLevelDeclaredKinds = new PrimitiveKind[topCount];
+            Arrays.fill(topLevelDeclaredKinds, PrimitiveKind.NONE);
+        }
+        topLevelDeclaredDescriptors =
+                topLevelDeclaredDescriptors != null
+                        ? topLevelDeclaredDescriptors.clone()
+                        : NominalRefTypes.defaultRefDescs(topLevelDeclaredKinds);
+        topLevelDeclaredFlagSets =
+                topLevelDeclaredFlagSets != null
+                        ? topLevelDeclaredFlagSets.clone()
+                        : new HirFlagSetMeta[topCount];
         topLevelStatements = List.copyOf(topLevelStatements);
         functions = Collections.unmodifiableMap(new LinkedHashMap<>(functions));
         classes = Collections.unmodifiableMap(new LinkedHashMap<>(classes));
@@ -79,6 +100,53 @@ public record HirModule(
             Map<String, LoweringTargets.ExportedFunctionTarget> ownExportedFunctions,
             int nextVarId,
             int nextOwnerId,
+            List<LoweringTargets.WasmImportSpec> wasmImports,
+            HirTensorSymMeta tensorSymMeta) {
+        this(
+                className,
+                sourceName,
+                startLine,
+                exports,
+                topLevelDeclaredNames,
+                topLevelDeclaredFinals,
+                null,
+                null,
+                null,
+                topLevelStatements,
+                functions,
+                classes,
+                interfaces,
+                typeHierarchies,
+                allInterfaceJvmNames,
+                allClassJvmNames,
+                ownInterfaceJvmNames,
+                ownClassJvmNames,
+                ownExportedFunctions,
+                nextVarId,
+                nextOwnerId,
+                wasmImports,
+                tensorSymMeta);
+    }
+
+    public HirModule(
+            String className,
+            String sourceName,
+            int startLine,
+            String[] exports,
+            String[] topLevelDeclaredNames,
+            boolean[] topLevelDeclaredFinals,
+            List<HirExpr> topLevelStatements,
+            Map<Integer, HirFunction> functions,
+            Map<Integer, HirClass> classes,
+            Map<Integer, HirInterface> interfaces,
+            Map<String, LoweringTargets.TypeHierarchyInfo> typeHierarchies,
+            Map<String, String> allInterfaceJvmNames,
+            Map<String, String> allClassJvmNames,
+            Map<String, String> ownInterfaceJvmNames,
+            Map<String, String> ownClassJvmNames,
+            Map<String, LoweringTargets.ExportedFunctionTarget> ownExportedFunctions,
+            int nextVarId,
+            int nextOwnerId,
             List<LoweringTargets.WasmImportSpec> wasmImports) {
         this(
                 className,
@@ -87,6 +155,9 @@ public record HirModule(
                 exports,
                 topLevelDeclaredNames,
                 topLevelDeclaredFinals,
+                null,
+                null,
+                null,
                 topLevelStatements,
                 functions,
                 classes,
@@ -151,6 +222,9 @@ public record HirModule(
                 exports,
                 topLevelDeclaredNames,
                 topLevelDeclaredFinals,
+                topLevelDeclaredKinds,
+                topLevelDeclaredDescriptors,
+                topLevelDeclaredFlagSets,
                 newTopLevelStatements,
                 newFunctions,
                 newClasses,
@@ -176,6 +250,9 @@ public record HirModule(
                 exports,
                 topLevelDeclaredNames,
                 topLevelDeclaredFinals,
+                topLevelDeclaredKinds,
+                topLevelDeclaredDescriptors,
+                topLevelDeclaredFlagSets,
                 topLevelStatements,
                 functions,
                 classes,

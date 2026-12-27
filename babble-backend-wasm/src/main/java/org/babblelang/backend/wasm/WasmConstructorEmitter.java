@@ -627,6 +627,8 @@ public final class WasmConstructorEmitter {
             if (pi >= 0) {
                 pushParamValue(cctx, ctor.params.get(pi), firstParamIdx + pi, mk, line);
                 c.localSet(local);
+            } else if (fieldRefTypeIdx(ci, i) >= 0) {
+                c.refNull(fieldRefTypeIdx(ci, i)).localSet(local);
             } else if (mk == PrimitiveKind.NONE) {
                 c.globalGet(rt.gUndefined).localSet(local);
             } else {
@@ -869,17 +871,21 @@ public final class WasmConstructorEmitter {
         int mIdx = tfi.memberIndex();
         PrimitiveKind fk = ci.memberKinds[mIdx];
         fe.emitAs(a.value(), fk);
-        int valTmp = ctx.newLocal("$tfiVal", ts.valTypeFor(fk));
-        c.localTee(valTmp);
         if (ctx.stagedFieldLocals != null
                 && mIdx >= 0
                 && mIdx < ctx.stagedFieldLocals.length
                 && ctx.stagedFieldLocals[mIdx] >= 0) {
-            c.localSet(ctx.stagedFieldLocals[mIdx]);
-            c.localGet(valTmp);
+            c.localTee(ctx.stagedFieldLocals[mIdx]);
             ctx.stackKind = fk;
             return;
         }
+        int refIdx = fieldRefTypeIdx(ci, mIdx);
+        WasmValType fieldValType = refIdx >= 0 ? WasmValType.refNull(refIdx) : ts.valTypeFor(fk);
+        if (refIdx >= 0) {
+            c.refCastNull(refIdx);
+        }
+        int valTmp = ctx.newLocal("$tfiVal", fieldValType);
+        c.localTee(valTmp);
         int fi = ci.memberToStructField[mIdx];
         c.localGet(ctx.thisLocal).refAsNonNull().localGet(valTmp).structSet(ci.structTypeIdx, fi);
         if (ci.defMaskFieldIdx >= 0

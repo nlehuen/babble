@@ -204,6 +204,42 @@ public final class HirBuilder {
         String[] exports = tree.exports().toArray(new String[0]);
         String[] topDeclared = tree.topLevelDeclaredNames().toArray(new String[0]);
         boolean[] topFinals = tree.topLevelDeclaredFinals();
+        Map<String, BindingInfo> fileBindingsByName = new HashMap<>();
+        Set<String> duplicateFileNames = new java.util.HashSet<>();
+        for (BindingInfo bi : tree.bindings().values()) {
+            if (bi.inFile()
+                    && bi.isFileScope()
+                    && !bi.isMemberOrStaticDef()
+                    && !bi.isValueAxiom()) {
+                String nm = bi.id().name();
+                if (fileBindingsByName.put(nm, bi) != null) {
+                    duplicateFileNames.add(nm);
+                }
+            }
+        }
+        for (String dup : duplicateFileNames) {
+            fileBindingsByName.remove(dup);
+        }
+        PrimitiveKind[] topKinds = new PrimitiveKind[topDeclared.length];
+        String[] topDescs = new String[topDeclared.length];
+        HirFlagSetMeta[] topFlagSets = new HirFlagSetMeta[topDeclared.length];
+        for (int i = 0; i < topDeclared.length; i++) {
+            BindingInfo bi = fileBindingsByName.get(topDeclared[i]);
+            if (bi != null && bi.type() != null && bi.type() != Type.ERROR) {
+                PrimitiveKind pk = lowering.bindingKind(bi.id());
+                if (pk == PrimitiveKind.NONE) {
+                    pk = PrimitiveKind.storageOf(bi.type());
+                }
+                topKinds[i] = pk;
+                topDescs[i] =
+                        org.babblelang.analysis.model.NominalRefTypes.encodeParamOrReturn(
+                                bi.type(), pk);
+                topFlagSets[i] = FlagSetHirBuilder.metaFor(this, bi.type());
+            } else {
+                topKinds[i] = PrimitiveKind.NONE;
+                topDescs[i] = org.babblelang.analysis.model.NominalRefTypes.OBJECT_DESC;
+            }
+        }
         Map<String, LoweringTargets.ExportedFunctionTarget> ownExportedFunctions =
                 declLowerer.collectOwnExportedFunctions(
                         topLevel,
@@ -221,6 +257,9 @@ public final class HirBuilder {
                 exports,
                 topDeclared,
                 topFinals,
+                topKinds,
+                topDescs,
+                topFlagSets,
                 topLevel,
                 hirFunctions,
                 hirClasses,

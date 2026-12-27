@@ -160,23 +160,32 @@ public final class WasmProgramLinker {
         return cv != null && cv.capturedByValue() && !cv.cell();
     }
 
-    /** Unboxed primitive Wasm global backing an immutable top-level primitive {@code def}. */
-    public record PrimitiveGlobal(
+    /**
+     * Typed WebAssembly global backing a module-level {@code def} or {@code var} ({@code
+     * BIP071-D14}).
+     */
+    public record ModuleGlobal(
             int ownerModIndex,
             int globalIdx,
             org.babblelang.analysis.model.PrimitiveKind kind,
-            org.babblelang.ir.hir.HirFlagSetMeta flagSet) {}
+            int refTypeIdx,
+            WasmValType valType,
+            org.babblelang.ir.hir.HirFlagSetMeta flagSet,
+            int initFlagGlobalIdx) {
+        public boolean needsUndefinedCheck() {
+            return initFlagGlobalIdx >= 0;
+        }
+    }
 
     /** Per-module linked state: top-level globals, ModuleVal, init function, and function table. */
     public static final class ModuleLinkInfo {
         public final int index;
         public final ModuleInput input;
         public final Map<String, Integer> topLevelGlobals = new LinkedHashMap<>();
+        public final Map<String, ModuleGlobal> moduleGlobals = new LinkedHashMap<>();
         public final Map<String, Integer> topLevelDefIndex = new LinkedHashMap<>();
         public final Set<String> immutableTopLevelNames = new HashSet<>();
         public final Map<String, Object> immutableTopLevelConsts = new LinkedHashMap<>();
-        public final Map<String, PrimitiveGlobal> immutableTopLevelPrimGlobals =
-                new LinkedHashMap<>();
         public final Map<String, ModuleLinkInfo> immutableModuleImports = new LinkedHashMap<>();
         public final Map<String, FuncInfo> immutableTopLevelFuncs = new LinkedHashMap<>();
         public final Map<String, WasmObjectSystem.ClassInfo> immutableTopLevelClasses =
@@ -616,6 +625,7 @@ public final class WasmProgramLinker {
                 }
             }
         }
+        WasmModuleGlobalAnalyzer.linkModuleGlobals(this, linkedModules);
         indexImmutableStaticBindings();
         if (optLevel >= 2) {
             this.linearSpecializer = WasmLinearSpecializer.analyze(this);
@@ -824,17 +834,6 @@ public final class WasmProgramLinker {
                         && d.meta().wideningRank() < 0
                         && d.value().meta().flagSet() == null) {
                     info.immutableTopLevelConsts.put(d.name(), cst.value());
-                } else if (d.value().meta().kind().isPrimitive() && d.meta().wideningRank() < 0) {
-                    org.babblelang.analysis.model.PrimitiveKind pk = d.value().meta().kind();
-                    int pg =
-                            mod.addGlobal(
-                                    "M" + info.index + "_gp_" + sanitizeName(d.name()),
-                                    ts.valTypeFor(pk),
-                                    true,
-                                    ts.defaultConstExpr(ts.valTypeFor(pk)));
-                    info.immutableTopLevelPrimGlobals.put(
-                            d.name(),
-                            new PrimitiveGlobal(info.index, pg, pk, d.value().meta().flagSet()));
                 }
             }
         }
@@ -899,15 +898,6 @@ public final class WasmProgramLinker {
                                 Object tcst = targetMod.immutableTopLevelConsts.get(exportName);
                                 if (tcst != null) {
                                     info.immutableTopLevelConsts.put(d.name(), tcst);
-                                    changed = true;
-                                }
-                            }
-                            if (!info.immutableTopLevelPrimGlobals.containsKey(d.name())
-                                    && d.meta().wideningRank() < 0) {
-                                PrimitiveGlobal tpg =
-                                        targetMod.immutableTopLevelPrimGlobals.get(exportName);
-                                if (tpg != null) {
-                                    info.immutableTopLevelPrimGlobals.put(d.name(), tpg);
                                     changed = true;
                                 }
                             }
@@ -1107,7 +1097,7 @@ public final class WasmProgramLinker {
         return e;
     }
 
-    private ModuleLinkInfo resolveStaticImportExpr(ModuleLinkInfo fromMod, HirExpr expr) {
+    ModuleLinkInfo resolveStaticImportExpr(ModuleLinkInfo fromMod, HirExpr expr) {
         if (expr instanceof HirExpr.Call dc
                 && dc.target() instanceof HirCallTarget.Dynamic
                 && dc.receiver() instanceof HirExpr.NameRead nr
@@ -1122,7 +1112,7 @@ public final class WasmProgramLinker {
     }
 
     /** True iff {@code targetMod} does not transitively import {@code fromMod} (no init cycle). */
-    private boolean isAcyclicDependency(ModuleLinkInfo fromMod, ModuleLinkInfo targetMod) {
+    boolean isAcyclicDependency(ModuleLinkInfo fromMod, ModuleLinkInfo targetMod) {
         if (fromMod.index == targetMod.index) return false;
         Set<Integer> visited = new HashSet<>();
         Deque<ModuleLinkInfo> stack = new ArrayDeque<>();

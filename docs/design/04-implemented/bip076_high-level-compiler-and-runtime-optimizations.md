@@ -60,7 +60,7 @@ flowchart TD
 
 * Extend `HirConstFolder` / `HirSccpPass` (`babble-core`) to propagate immutable module-level `def` bindings whose post-const-fold initializer is a **scalar literal** (`bool`, `byte`, `short`, `char`, `int`, `long`, `float`, `double`, `string`, `null`) or **`enum` constant** — **intra-module at `-O1` and `-O2`**, and **cross-module at `-O2`** via `TypedModuleSummary` / `CrossModuleInlineExporter`.
 * **Static TDZ-safety guard:** intra-module folding only fires when no earlier top-level initializer statement before the `def` can execute arbitrary code / observe TDZ (e.g., pure constant/declaration prefixes at the top of a module such as `def KV_PAGE_SIZE: int = 64`), and cross-module folding is unconditionally TDZ-safe because imported modules finish initializing before callers access exports.
-* Reuses `babble-maven-plugin`'s existing `CompileManifest` reverse-dependency invalidation (`BIP055-I5`) with zero incremental-build changes, respects `literally (...)` (`BIP048-D5`), and complements `BIP071-P5`'s typed module `var` globals on WebAssembly.
+* Reuses `babble-maven-plugin`'s existing `CompileManifest` reverse-dependency invalidation (`BIP055-I5`) with zero incremental-build changes, respects `literally (...)` (`BIP048-D5`), and complements `BIP071-I5`'s typed module `var` globals on WebAssembly.
 
 ### `BIP076-D3`: Pure `-O2` E-Graph-Driven Algebraic Simplification & Kernel Fusion in `TensorOptPass` (resolves `BIP076-Q2`, `BIP076-Q3`)
 

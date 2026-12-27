@@ -463,6 +463,14 @@ public final class WasmModule {
         return idx;
     }
 
+    public void updateGlobalType(int globalIndex, WasmValType type, List<WasmInstr> init) {
+        GlobalDef existing = globals.get(globalIndex);
+        globals.set(
+                globalIndex,
+                new GlobalDef(
+                        existing.globalIndex(), existing.name(), type, existing.mutable(), init));
+    }
+
     public void addExport(String name, ExportKind kind, int index) {
         exports.add(new ExportDef(name, kind, index));
     }

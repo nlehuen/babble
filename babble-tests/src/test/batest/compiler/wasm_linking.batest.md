@@ -40,7 +40,7 @@ fn twice (x:int) -> int {nothrow unique}
   (global $M0_state (mut i32) (i32.const 0))
   (global $M0_mod (mut (ref null $ModuleVal)) (ref.null $ModuleVal))
   (global $M0_g_lib (mut (ref null $Any)) (ref.null $Any))
-  (global $M0_g_n (mut (ref null $Any)) (ref.null $Any))
+  (global $M0_g_n (mut i32) (i32.const 0))
   (global $M1_state (mut i32) (i32.const 0))
   (global $M1_mod (mut (ref null $ModuleVal)) (ref.null $ModuleVal))
   (global $M1_g_twice (mut (ref null $Any)) (ref.null $Any))
@@ -80,8 +80,6 @@ fn twice (x:int) -> int {nothrow unique}
   (local $$modExp (ref null $AnyArr))
   (local $$modRes (ref null $Any))
   (local $$modExn exnref)
-  (local $$defTmp0 (ref null $Any))
-  (local $$defTmp1 (ref null $Any))
   (local $$printTo (ref null $Any))
   (local $$pval (ref null $Any))
   global.get $M0_state
@@ -102,10 +100,6 @@ fn twice (x:int) -> int {nothrow unique}
   array.new_fixed $AnyArr 0
   struct.new $ModuleVal
   global.set $M0_mod
-  global.get $G_UNDEFINED
-  global.set $M0_g_lib
-  global.get $G_UNDEFINED
-  global.set $M0_g_n
   block
     block (result exnref)
       try_table (catch_all_ref 0)
@@ -113,20 +107,17 @@ fn twice (x:int) -> int {nothrow unique}
         drop
         global.get $M1_mod
         ref.as_non_null
-        local.tee 3
         global.set $M0_g_lib
         i32.const 21
-        call $box_int
-        local.tee 4
         global.set $M0_g_n
         ref.null $Any
-        local.set 5
+        local.set 3
         i32.const 42
         call $box_int
-        local.set 6
-        local.get 6
+        local.set 4
+        local.get 4
         array.new_fixed $AnyArr 1
-        local.get 5
+        local.get 3
         i32.const 1
         i32.const 3
         call $print_values

@@ -52,6 +52,18 @@ assert(deep(array.of(array.of(1, 5))) == 5 and opt(array.of(null, "a")) == 1)
 assert(bs(array.of(true), array.of('a', 'b')) == 2)
 ```
 
+## Half-float arrays use their dedicated wrapper types
+
+```babble
+# skip interpreter-lean: unsupported: type float16
+def sumHalf = fn (h: array of float16, b: array of bfloat16): double -> (
+    double(h.get(0)) + double(b.get(0)) + h.size() + b.size()
+)
+def hArr = array.of(float16(1.5), float16(2.5))
+def bArr = array.of(bfloat16(3.0))
+assert(sumHalf(hArr, bArr) == 7.5)
+```
+
 ## A function value reaches a typed parameter through its generic entry
 
 ```babble

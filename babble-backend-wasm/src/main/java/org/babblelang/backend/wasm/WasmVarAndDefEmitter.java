@@ -216,28 +216,21 @@ final class WasmVarAndDefEmitter {
             }
         }
         // 2. Check module top-level globals (with BIP034 definite-init, constant folding, and
-        // unboxed primitive globals)
-        if (definitelyDefined) {
-            if (ctx.modInfo.immutableTopLevelConsts.containsKey(name)) {
-                fn.emitConstValue(ctx.modInfo.immutableTopLevelConsts.get(name), line);
-                return;
-            }
-            WasmProgramLinker.PrimitiveGlobal pg =
-                    ctx.modInfo.immutableTopLevelPrimGlobals.get(name);
-            if (pg != null) {
-                c.globalGet(pg.globalIdx());
-                ctx.stackKind = pg.kind();
-                ctx.stackFlagSet = pg.flagSet();
-                return;
-            }
+        // BIP071-D14 typed module globals)
+        if (definitelyDefined && ctx.modInfo.immutableTopLevelConsts.containsKey(name)) {
+            fn.emitConstValue(ctx.modInfo.immutableTopLevelConsts.get(name), line);
+            return;
         }
-        Integer g = ctx.modInfo.topLevelGlobals.get(name);
-        if (g != null) {
-            c.globalGet(g);
-            if (!definitelyDefined) {
-                emitUndefinedCheck(name, line);
+        WasmProgramLinker.ModuleGlobal mg = ctx.modInfo.moduleGlobals.get(name);
+        if (mg != null) {
+            if (!definitelyDefined && mg.initFlagGlobalIdx() >= 0) {
+                c.globalGet(mg.initFlagGlobalIdx()).op(WasmInstr.SimpleOp.I32_EQZ).if_();
+                rt.emitStringLit(c, "Name used before definition: " + name);
+                c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
             }
-            ctx.stackKind = PrimitiveKind.NONE;
+            c.globalGet(mg.globalIdx());
+            ctx.stackKind = mg.kind();
+            ctx.stackFlagSet = mg.flagSet();
             return;
         }
         // 3. Built-ins
@@ -378,14 +371,22 @@ final class WasmVarAndDefEmitter {
                         ctx.stackKind = fk;
                         return;
                     }
+                    int refIdx = mIdx < ci.memberRefTypeIdx.length ? ci.memberRefTypeIdx[mIdx] : -1;
                     if (d.value() != null) {
                         fn.emitAndWiden(d.value());
                         fn.widenStackRank(d.meta().wideningRank(), d.meta().line());
                         fn.convertStack(ctx.stackKind, fk, d.meta().line());
+                        if (refIdx >= 0) {
+                            c.refCastNull(refIdx);
+                        }
+                    } else if (refIdx >= 0) {
+                        c.refNull(refIdx);
                     } else {
                         ts.emitDefaultValue(c, ts.valTypeFor(fk));
                     }
-                    int valTmp = ctx.newLocal("$mDefVal", ts.valTypeFor(fk));
+                    WasmValType fieldValType =
+                            refIdx >= 0 ? WasmValType.refNull(refIdx) : ts.valTypeFor(fk);
+                    int valTmp = ctx.newLocal("$mDefVal", fieldValType);
                     c.localTee(valTmp);
                     c.localGet(ctx.thisLocal)
                             .refAsNonNull()
@@ -506,29 +507,52 @@ final class WasmVarAndDefEmitter {
             ctx.stackFlagSet = d.var().flagSet();
             return;
         }
-        // Namespace-scoped def (top-level global or nested namespace block local)
-        if (ctx.nsScopes.isEmpty() && d.value() != null) {
-            WasmProgramLinker.PrimitiveGlobal pg =
-                    ctx.modInfo.immutableTopLevelPrimGlobals.get(d.name());
-            if (pg != null && pg.ownerModIndex() == ctx.modInfo.index) {
-                fn.emitAs(d.value(), pg.kind());
-                int pTmp = ctx.newLocal("$defPrimTmp", ts.valTypeFor(pg.kind()));
-                c.localTee(pTmp).globalSet(pg.globalIdx());
-                Integer g = ctx.modInfo.topLevelGlobals.get(d.name());
-                if (g != null) {
-                    c.localGet(pTmp);
-                    if (pg.flagSet() != null) {
-                        fn.linker().flagSets().emitBoxOnStack(c, ctx, pg.flagSet());
-                    } else {
-                        c.call(rt.boxFuncFor(pg.kind()));
-                    }
-                    c.globalSet(g);
-                }
-                c.localGet(pTmp);
-                ctx.stackKind = pg.kind();
-                ctx.stackFlagSet = pg.flagSet();
-                return;
+        // Namespace-scoped def (nested namespace block local or typed top-level global)
+        if (!ctx.nsScopes.isEmpty()) {
+            if (d.value() != null) {
+                fn.emitBoxed(d.value());
+                fn.widenStackRank(d.meta().wideningRank(), d.meta().line());
+            } else {
+                c.refNull(ts.anyType);
             }
+            Map<String, Integer> scope = ctx.nsScopes.get(ctx.nsScopes.size() - 1);
+            Integer local = scope.get(d.name());
+            if (local == null) {
+                local = ctx.newLocal("ns_" + d.name(), ts.anyRef());
+                scope.put(d.name(), local);
+            }
+            c.localTee(local);
+            ctx.stackKind = PrimitiveKind.NONE;
+            return;
+        }
+        WasmProgramLinker.ModuleGlobal mg = ctx.modInfo.moduleGlobals.get(d.name());
+        if (mg != null) {
+            HirExpr val = d.value();
+            if (mg.flagSet() != null
+                    && val instanceof HirExpr.Coerce coe
+                    && coe.op() instanceof org.babblelang.ir.hir.CoerceOp.BoxFlagSet) {
+                val = coe.operand();
+            }
+            if (val != null) {
+                fn.emitAndWiden(val);
+                fn.widenStackRank(d.meta().wideningRank(), d.meta().line());
+                fn.convertStack(ctx.stackKind, mg.kind(), d.meta().line(), mg.flagSet());
+                if (mg.refTypeIdx() >= 0) {
+                    c.refCastNull(mg.refTypeIdx());
+                }
+            } else if (mg.refTypeIdx() >= 0) {
+                c.refNull(mg.refTypeIdx());
+            } else {
+                ts.emitDefaultValue(c, mg.valType());
+            }
+            c.globalSet(mg.globalIdx());
+            if (mg.initFlagGlobalIdx() >= 0) {
+                c.i32Const(1).globalSet(mg.initFlagGlobalIdx());
+            }
+            c.globalGet(mg.globalIdx());
+            ctx.stackKind = mg.kind();
+            ctx.stackFlagSet = mg.flagSet();
+            return;
         }
         if (d.value() != null) {
             fn.emitBoxed(d.value());
@@ -536,25 +560,6 @@ final class WasmVarAndDefEmitter {
         } else {
             c.refNull(ts.anyType);
         }
-        int tmp = ctx.newLocal("$defTmp", ts.anyRef());
-        c.localTee(tmp);
-        if (!ctx.nsScopes.isEmpty()) {
-            Map<String, Integer> scope = ctx.nsScopes.get(ctx.nsScopes.size() - 1);
-            Integer local = scope.get(d.name());
-            if (local == null) {
-                local = ctx.newLocal("ns_" + d.name(), ts.anyRef());
-                scope.put(d.name(), local);
-            }
-            c.localSet(local);
-        } else {
-            Integer g = ctx.modInfo.topLevelGlobals.get(d.name());
-            if (g != null) {
-                c.globalSet(g);
-            } else {
-                c.drop();
-            }
-        }
-        c.localGet(tmp);
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
@@ -762,66 +767,113 @@ final class WasmVarAndDefEmitter {
     void emitNameAssign(HirExpr.NameAssign a) {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         WasmCodeBuilder c = ctx.code;
-        if (a.operator() == null || "=".equals(a.operator())) {
-            fn.emitAndWiden(a.value());
-            fn.widenStackRank(a.meta().wideningRank(), a.meta().line());
-            fn.convertStack(ctx.stackKind, PrimitiveKind.NONE, a.meta().line());
-        } else if (a.meta().flagSet() != null) {
-            org.babblelang.ir.hir.HirFlagSetMeta fs = a.meta().flagSet();
-            emitNameRead(a.name(), false, a.meta().line());
-            fn.convertStack(ctx.stackKind, fs.storageKind(), a.meta().line(), fs);
-            fn.emitAndWiden(a.value());
-            fn.convertStack(ctx.stackKind, fs.storageKind(), a.meta().line(), fs);
-            boolean wide = fs.isWide();
-            WasmInstr.SimpleOp bitOp =
-                    switch (a.operator()) {
-                        case "|", "|=" ->
-                                wide ? WasmInstr.SimpleOp.I64_OR : WasmInstr.SimpleOp.I32_OR;
-                        case "&", "&=" ->
-                                wide ? WasmInstr.SimpleOp.I64_AND : WasmInstr.SimpleOp.I32_AND;
-                        default -> wide ? WasmInstr.SimpleOp.I64_XOR : WasmInstr.SimpleOp.I32_XOR;
-                    };
-            c.op(bitOp);
-            fn.linker().flagSets().emitBoxOnStack(c, ctx, fs);
-            ctx.stackKind = PrimitiveKind.NONE;
-            ctx.stackFlagSet = null;
-        } else {
-            fn.emitCompoundValue(
-                    PrimitiveKind.NONE,
-                    () -> emitNameRead(a.name(), false, a.meta().line()),
-                    a.operator(),
-                    a.value(),
-                    a.targetText(),
-                    a.valueText(),
-                    a.meta().line());
-            fn.widenStackRank(a.meta().wideningRank(), a.meta().line());
-            fn.convertStack(ctx.stackKind, PrimitiveKind.NONE, a.meta().line());
-        }
-        int tmp = ctx.newLocal("$asgnTmp", ts.anyRef());
-        c.localSet(tmp);
+        int line = a.meta().line();
+        // 1. Check shadowed namespace-scoped block locals (innermost first)
         for (int i = ctx.nsScopes.size() - 1; i >= 0; i--) {
             Integer local = ctx.nsScopes.get(i).get(a.name());
             if (local != null) {
+                if (a.operator() == null || "=".equals(a.operator())) {
+                    fn.emitAndWiden(a.value());
+                    fn.widenStackRank(a.meta().wideningRank(), line);
+                    fn.convertStack(ctx.stackKind, PrimitiveKind.NONE, line);
+                } else if (a.meta().flagSet() != null) {
+                    org.babblelang.ir.hir.HirFlagSetMeta fs = a.meta().flagSet();
+                    emitNameRead(a.name(), false, line);
+                    fn.convertStack(ctx.stackKind, fs.storageKind(), line, fs);
+                    fn.emitAndWiden(peelBoxFlagSet(a.value(), fs));
+                    fn.convertStack(ctx.stackKind, fs.storageKind(), line, fs);
+                    c.op(flagSetBitOp(a.operator(), fs.isWide()));
+                    fn.linker().flagSets().emitBoxOnStack(c, ctx, fs);
+                    ctx.stackKind = PrimitiveKind.NONE;
+                    ctx.stackFlagSet = null;
+                } else {
+                    fn.emitCompoundValue(
+                            PrimitiveKind.NONE,
+                            () -> emitNameRead(a.name(), false, line),
+                            a.operator(),
+                            a.value(),
+                            a.targetText(),
+                            a.valueText(),
+                            line);
+                    fn.widenStackRank(a.meta().wideningRank(), line);
+                    fn.convertStack(ctx.stackKind, PrimitiveKind.NONE, line);
+                }
                 c.localGet(local).globalGet(rt.gUndefined).refEq().if_();
                 rt.emitStringLit(c, "Name used before definition: " + a.name());
-                c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
-                c.localGet(tmp).localSet(local).localGet(tmp);
+                c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
+                c.localTee(local);
                 ctx.stackKind = PrimitiveKind.NONE;
                 return;
             }
         }
-        Integer g = ctx.modInfo.topLevelGlobals.get(a.name());
-        if (g != null) {
-            c.globalGet(g).globalGet(rt.gUndefined).refEq().if_();
-            rt.emitStringLit(c, "Name used before definition: " + a.name());
-            c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
-            c.localGet(tmp).globalSet(g).localGet(tmp);
-            ctx.stackKind = PrimitiveKind.NONE;
+        // 2. Typed module global (BIP071-D14)
+        WasmProgramLinker.ModuleGlobal mg = ctx.modInfo.moduleGlobals.get(a.name());
+        if (mg != null) {
+            if (a.operator() == null || "=".equals(a.operator())) {
+                HirExpr val = peelBoxFlagSet(a.value(), mg.flagSet());
+                fn.emitAndWiden(val);
+                fn.widenStackRank(a.meta().wideningRank(), line);
+                fn.convertStack(ctx.stackKind, mg.kind(), line, mg.flagSet());
+                if (mg.refTypeIdx() >= 0) {
+                    c.refCastNull(mg.refTypeIdx());
+                }
+                if (mg.initFlagGlobalIdx() >= 0) {
+                    c.globalGet(mg.initFlagGlobalIdx()).op(WasmInstr.SimpleOp.I32_EQZ).if_();
+                    rt.emitStringLit(c, "Name used before definition: " + a.name());
+                    c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
+                }
+            } else if (mg.flagSet() != null) {
+                org.babblelang.ir.hir.HirFlagSetMeta fs = mg.flagSet();
+                emitNameRead(a.name(), false, line);
+                fn.convertStack(ctx.stackKind, fs.storageKind(), line, fs);
+                fn.emitAndWiden(peelBoxFlagSet(a.value(), fs));
+                fn.convertStack(ctx.stackKind, fs.storageKind(), line, fs);
+                c.op(flagSetBitOp(a.operator(), fs.isWide()));
+            } else if (a.meta().flagSet() != null) {
+                org.babblelang.ir.hir.HirFlagSetMeta fs = a.meta().flagSet();
+                emitNameRead(a.name(), false, line);
+                fn.convertStack(ctx.stackKind, fs.storageKind(), line, fs);
+                fn.emitAndWiden(peelBoxFlagSet(a.value(), fs));
+                fn.convertStack(ctx.stackKind, fs.storageKind(), line, fs);
+                c.op(flagSetBitOp(a.operator(), fs.isWide()));
+                fn.linker().flagSets().emitBoxOnStack(c, ctx, fs);
+                if (mg.refTypeIdx() >= 0) {
+                    c.refCastNull(mg.refTypeIdx());
+                }
+            } else {
+                fn.emitCompoundValue(
+                        mg.kind(),
+                        () -> emitNameRead(a.name(), false, line),
+                        a.operator(),
+                        a.value(),
+                        a.targetText(),
+                        a.valueText(),
+                        line);
+                fn.widenStackRank(a.meta().wideningRank(), line);
+                fn.convertStack(ctx.stackKind, mg.kind(), line, mg.flagSet());
+                if (mg.refTypeIdx() >= 0) {
+                    c.refCastNull(mg.refTypeIdx());
+                }
+            }
+            c.globalSet(mg.globalIdx()).globalGet(mg.globalIdx());
+            ctx.stackKind = mg.kind();
+            ctx.stackFlagSet = mg.flagSet();
             return;
         }
+        // 3. Unknown name fallback (evaluate RHS first for deterministic side-effect order)
+        fn.emitBoxed(a.value());
+        c.drop();
         rt.emitStringLit(c, "No such name: " + a.name());
-        c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable();
+        c.i32Const(line).call(rt.fnThrowMsg).unreachable();
         ctx.stackKind = PrimitiveKind.NONE;
+    }
+
+    private static WasmInstr.SimpleOp flagSetBitOp(String op, boolean wide) {
+        return switch (op) {
+            case "|", "|=" -> wide ? WasmInstr.SimpleOp.I64_OR : WasmInstr.SimpleOp.I32_OR;
+            case "&", "&=" -> wide ? WasmInstr.SimpleOp.I64_AND : WasmInstr.SimpleOp.I32_AND;
+            default -> wide ? WasmInstr.SimpleOp.I64_XOR : WasmInstr.SimpleOp.I32_XOR;
+        };
     }
 
     void emitFunctionRef(HirExpr.FunctionRef f) {
@@ -931,5 +983,16 @@ final class WasmVarAndDefEmitter {
             }
             c.structNew(cellType);
         }
+    }
+
+    private static HirExpr peelBoxFlagSet(
+            HirExpr expr, org.babblelang.ir.hir.HirFlagSetMeta flagSet) {
+        if (flagSet != null
+                && expr instanceof HirExpr.Coerce coe
+                && coe.op() instanceof org.babblelang.ir.hir.CoerceOp.BoxFlagSet bf
+                && flagSet.enumTypeId().equals(bf.flagSet().enumTypeId())) {
+            return coe.operand();
+        }
+        return expr;
     }
 }

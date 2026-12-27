@@ -14,7 +14,7 @@
 
 ## 1. Motivation & Empirical WasmGC Ceilings
 
-Babble's WebAssembly 3.0 backend ([BIP025](bip025_compile-to-wasm.md), [BIP071](../03-in-progress/bip071_observations-from-wasm-wat-golden-inspection.md), [BIP073](bip073_wasm-intrinsics-review-and-optimizations.md)) deliberately targeted **pure WasmGC with zero linear memory (`BIP025-D8`)**. That decision eliminated custom GC and shadow-root-stack complexity, delivered zero-overhead host GC integration, and allowed minimal modules to shrink to 4.5 KB after `WasmModulePruner` (`BIP073-I5`).
+Babble's WebAssembly 3.0 backend ([BIP025](bip025_compile-to-wasm.md), [BIP071](bip071_observations-from-wasm-wat-golden-inspection.md), [BIP073](bip073_wasm-intrinsics-review-and-optimizations.md)) deliberately targeted **pure WasmGC with zero linear memory (`BIP025-D8`)**. That decision eliminated custom GC and shadow-root-stack complexity, delivered zero-overhead host GC integration, and allowed minimal modules to shrink to 4.5 KB after `WasmModulePruner` (`BIP073-I5`).
 
 However, WebAssembly 3.0 natively supports **coexisting linear memory and WasmGC heaps** inside the same module and function, and Babble's five dogfood workloads now hit **spec-level WasmGC ceilings** that cannot be optimized away inside pure GC arrays alone ([BIP073](bip073_wasm-intrinsics-review-and-optimizations.md) §6):
 

@@ -160,8 +160,17 @@ public final class WasmFlagSetSystem {
             WasmFuncEmitter fe, HirExpr.Coerce coerce, CoerceOp.UnboxFlagSet op) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         HirFlagSetMeta fs = op.flagSet();
-        fe.emitBoxed(coerce.operand());
-        emitUnboxOnStack(ctx.code, fs, coerce.meta().line());
+        HirExpr operand = coerce.operand();
+        if (operand instanceof HirExpr.Coerce inner
+                && inner.op() instanceof CoerceOp.BoxFlagSet bf
+                && fs.enumTypeId().equals(bf.flagSet().enumTypeId())) {
+            operand = inner.operand();
+        }
+        fe.emitExpr(operand);
+        if (ctx.stackKind != fs.storageKind()) {
+            fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, coerce.meta().line());
+            emitUnboxOnStack(ctx.code, fs, coerce.meta().line());
+        }
         ctx.stackKind = fs.storageKind();
         ctx.stackFlagSet = fs;
     }

@@ -521,7 +521,9 @@ public final class WasmObjectSystem {
                                                 && !(isRecord && hc.fastRecord()));
                         fieldMutable[i] = mut;
                         WasmValType fieldType = ts.valTypeFor(mk);
-                        if (!mut && !hc.isEnum() && !mk.isPrimitive()) {
+                        if (!hc.isEnum()
+                                && !mk.isPrimitive()
+                                && (!mut || isParamMember[i] || hc.allDefFieldsFinalSafe())) {
                             memberRefTypeIdx[i] = nominalFieldTypeIdx(hc, i, structIdxByTypeId);
                             if (memberRefTypeIdx[i] >= 0) {
                                 fieldType = WasmValType.refNull(memberRefTypeIdx[i]);
@@ -638,8 +640,9 @@ public final class WasmObjectSystem {
     }
 
     /**
-     * The struct type a field of nominal type holds (BIP025-D14): a {@code string} names {@code
-     * $String}, a Babble class compiled in this program names its own struct, and a Babble
+     * The struct type a field of nominal type holds ({@code BIP025-D14}, {@code BIP071-D14}): a
+     * {@code string} names {@code $String}, an {@code array of T} names its element-specific
+     * wrapper struct, a Babble class compiled in this program names its own struct, and a Babble
      * interface names {@code $Object}, which every implementing class, record, object and enum
      * extends. Anything else stays {@code $Any}.
      */
@@ -647,7 +650,13 @@ public final class WasmObjectSystem {
             HirClass hc, int member, Map<String, Integer> structIdxByTypeId) {
         String[] descs = hc.memberNominalDescriptors();
         String desc = descs != null && member < descs.length ? descs[member] : null;
-        if (desc == null || !desc.endsWith(";")) {
+        if (desc == null) {
+            return -1;
+        }
+        if (desc.startsWith("[")) {
+            return arrayTypeIdx(desc);
+        }
+        if (!desc.endsWith(";")) {
             return -1;
         }
         if (NominalRefTypes.STRING_DESC.equals(desc)) {
@@ -670,29 +679,17 @@ public final class WasmObjectSystem {
     }
 
     /**
-     * The heap type a parameter of nominal type {@code desc} holds once classes are declared
-     * ({@code BIP071-D11}): like a field's (BIP025-D14), plus an {@code array of T}'s wrapper
-     * struct, chosen by element kind as array creation does. Anything else, or -1, is {@code $Any}.
+     * The heap type a parameter, return, or module global of nominal type {@code desc} holds once
+     * classes are declared ({@code BIP071-D11}, {@code BIP071-D14}): like a field's, resolved
+     * against declared {@link ClassInfo}s and {@link IfaceInfo}s. Anything else, or -1, is {@code
+     * $Any}.
      */
     public int nominalParamTypeIdx(String desc) {
         if (desc == null) {
             return -1;
         }
-        if (desc.length() == 2 && desc.charAt(0) == '[') {
-            return switch (desc.charAt(1)) {
-                case 'B' -> ts.byteArrayType;
-                case 'S' -> ts.shortArrayType;
-                case 'I' -> ts.intArrayType;
-                case 'J' -> ts.longArrayType;
-                case 'F' -> ts.floatArrayType;
-                case 'D' -> ts.doubleArrayType;
-                case 'Z' -> ts.boolArrayType;
-                case 'C' -> ts.charArrayType;
-                default -> -1;
-            };
-        }
         if (desc.startsWith("[")) {
-            return ts.refArrayType;
+            return arrayTypeIdx(desc);
         }
         if (!desc.endsWith(";")) {
             return -1;
@@ -716,6 +713,29 @@ public final class WasmObjectSystem {
             return ts.objectType;
         }
         return -1;
+    }
+
+    private int arrayTypeIdx(String desc) {
+        if (desc.length() == 2) {
+            return switch (desc.charAt(1)) {
+                case 'B' -> ts.byteArrayType;
+                case 'S' -> ts.shortArrayType;
+                case 'I' -> ts.intArrayType;
+                case 'J' -> ts.longArrayType;
+                case 'F' -> ts.floatArrayType;
+                case 'D' -> ts.doubleArrayType;
+                case 'Z' -> ts.boolArrayType;
+                case 'C' -> ts.charArrayType;
+                default -> -1;
+            };
+        }
+        if ("[Lorg/babblelang/runtime/jvm/Float16;".equals(desc)) {
+            return ts.float16ArrayType;
+        }
+        if ("[Lorg/babblelang/runtime/jvm/BFloat16;".equals(desc)) {
+            return ts.bfloat16ArrayType;
+        }
+        return ts.refArrayType;
     }
 
     private LoweringTargets.TypeHierarchyInfo findHierarchy(
@@ -1451,7 +1471,10 @@ public final class WasmObjectSystem {
             c.call(rt.fnStrEq).if_();
             int fi = ci.memberToStructField[i];
             if (fi >= 0) {
-                boolean needsCheck = ci.fieldMutable[i] && !ci.guaranteedDefinedAfterCtor[i];
+                boolean needsCheck =
+                        ci.fieldMutable[i]
+                                && !ci.guaranteedDefinedAfterCtor[i]
+                                && ci.memberRefTypeIdx[i] < 0;
                 if (needsCheck
                         && ci.defMaskFieldIdx >= 0
                         && i < ci.hir.primDefBits().length
@@ -1552,7 +1575,9 @@ public final class WasmObjectSystem {
                             .if_();
                     rt.emitStringLit(c, "Member used before definition: " + mname);
                     c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
-                } else if (ci.memberKinds[i] == PrimitiveKind.NONE) {
+                } else if (ci.memberKinds[i] == PrimitiveKind.NONE
+                        && !ci.guaranteedDefinedAfterCtor[i]
+                        && ci.memberRefTypeIdx[i] < 0) {
                     c.localGet(self)
                             .refAsNonNull()
                             .structGet(ci.structTypeIdx, fi)
@@ -1568,6 +1593,13 @@ public final class WasmObjectSystem {
                     linker.flagSets().emitUnboxOnStack(c, mfs, ci.hir.line());
                 } else if (ci.memberKinds[i].isPrimitive()) {
                     c.i32Const(ci.hir.line()).call(rt.unboxFuncFor(ci.memberKinds[i]));
+                } else if (ci.memberRefTypeIdx[i] >= 0) {
+                    int refIdx = ci.memberRefTypeIdx[i];
+                    c.localGet(2).refIsNull().op(WasmInstr.SimpleOp.I32_EQZ).if_();
+                    c.localGet(2).refTest(refIdx).op(WasmInstr.SimpleOp.I32_EQZ).if_();
+                    rt.emitStringLit(c, "Type error: invalid value for member " + mname);
+                    c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end().end();
+                    c.refCastNull(refIdx);
                 }
                 c.structSet(ci.structTypeIdx, fi);
                 c.localGet(2).return_();
