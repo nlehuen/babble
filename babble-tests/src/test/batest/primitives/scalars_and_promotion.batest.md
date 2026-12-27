@@ -344,7 +344,9 @@ error[E0212]: Not a scope: (1L)
   --> <input>:1:9
    |
  1 | def x = (1L).toString()
-   |         ^^^^^^^^^^^^^
+   |         ^^^^^^^^^^^^^ a long has no member 'toString'
+   |
+   = help: write 'string(x)' instead of 'x.toString()'
 ```
 
 ## Memberless primitives: char has no members
@@ -358,7 +360,43 @@ error[E0212]: Not a scope: 'a'
   --> <input>:1:9
    |
  1 | def x = 'a'.toString()
-   |         ^^^^^^^^^^^^
+   |         ^^^^^^^^^^^^ a char has no member 'toString'
+   |
+   = help: write 'string(x)' instead of 'x.toString()'
+```
+
+## Memberless primitives: a wrapper method names the conversion to write
+
+```babble
+# skip babblebabble: expects a front-end error
+def y = 1.5
+def a = (y + 2.25).intValue()
+def b = 1.5f.floatValue()
+def c = 5.hashCode()
+```
+
+```diagnostic
+error[E0212]: Not a scope: (y+2.25)
+  --> <input>:2:9
+   |
+ 2 | def a = (y + 2.25).intValue()
+   |         ^^^^^^^^^^^^^^^^^^^ a double has no member 'intValue'
+   |
+   = help: write 'int(x)' instead of 'x.intValue()'
+
+error[E0212]: Not a scope: 1.5f
+  --> <input>:3:9
+   |
+ 3 | def b = 1.5f.floatValue()
+   |         ^^^^^^^^^^^^^^^ a float has no member 'floatValue'
+   |
+   = help: remove '.floatValue()': the value is already a float
+
+error[E0212]: Not a scope: 5
+  --> <input>:4:9
+   |
+ 4 | def c = 5.hashCode()
+   |         ^^^^^^^^^^ an int has no member 'hashCode'
 ```
 
 ## Case 26

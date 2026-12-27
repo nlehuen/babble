@@ -2,6 +2,7 @@ package org.babblelang.analysis;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
@@ -195,6 +196,10 @@ public final class DiagnosticHints {
             attachNullableGenericMismatchHint(message, at, checker, b);
         } else if (code == DiagnosticCode.E0212 && message.startsWith("Not nullable: ")) {
             attachNotNullableGenericHint(at, checker, b);
+        } else if (code == DiagnosticCode.E0212
+                && message.startsWith("Not a scope: ")
+                && at instanceof AstExpr.Select select) {
+            attachPrimitiveMemberHint(select, checker, b);
         } else if (code == DiagnosticCode.E0410) {
             attachMatchHelp(message, b);
         } else if (code == DiagnosticCode.E0238 && message.startsWith("Integer out of range: ")) {
@@ -333,6 +338,40 @@ public final class DiagnosticHints {
         String hint = nullableGenericArgHint(targetType);
         if (hint != null) {
             b.help(hint);
+        }
+    }
+
+    /** The conversion that replaces each {@code java.lang} wrapper method a primitive lacks. */
+    private static final Map<String, String> PRIMITIVE_CONVERSIONS =
+            Map.of(
+                    "byteValue", "byte",
+                    "shortValue", "short",
+                    "intValue", "int",
+                    "longValue", "long",
+                    "floatValue", "float",
+                    "doubleValue", "double",
+                    "booleanValue", "bool",
+                    "charValue", "char",
+                    "toString", "string");
+
+    /**
+     * Says why {@code x} is not a scope when it is a primitive ({@code BIP011-D5}), and which
+     * conversion to write instead of a wrapper method such as {@code intValue}.
+     */
+    private static void attachPrimitiveMemberHint(
+            AstExpr.Select select, TypeChecker checker, Diagnostic.Builder b) {
+        Type receiver = checker.walk.types.get(select.target());
+        if (receiver == null || !Type.isPrimitiveScalar(receiver)) {
+            return;
+        }
+        String type = Type.unrefined(receiver).toString();
+        String article = type.equals("int") ? "an " : "a ";
+        b.primaryLabel(article + type + " has no member '" + select.member() + "'");
+        String conversion = PRIMITIVE_CONVERSIONS.get(select.member());
+        if (type.equals(conversion)) {
+            b.help("remove '." + select.member() + "()': the value is already " + article + type);
+        } else if (conversion != null) {
+            b.help("write '" + conversion + "(x)' instead of 'x." + select.member() + "()'");
         }
     }
 

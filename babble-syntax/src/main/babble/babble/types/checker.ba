@@ -830,7 +830,15 @@ export def Checker = class (
         def sig = tr.lookupMember(recT, e.member, this.hierarchy)
         if sig == null then (
             def core = m.stripNullable(recT)
-            if core is m.TPrim and (core.name == "char" or core.name == "bool" or core.name == "null") then (
+            if core is m.TPrim and (core.name == "char" or core.name == "bool") then (
+                this.addErr(
+                    "E0212",
+                    "Not a scope: " + df.compactExpr(e.target),
+                    e.span,
+                    "a " + core.name + " has no member '" + e.member + "'",
+                    df.primitiveMemberHelp(core.name, e.member)
+                )
+            ) else if core is m.TPrim and core.name == "null" then (
                 this.addErr("E0212", "Not a scope: " + df.compactExpr(e.target), e.span)
             ) else if core is m.TPrim and core.name == "string" then (
                 this.addErr("E0201", "No such name in java.lang.String: " + e.member, e.span)
