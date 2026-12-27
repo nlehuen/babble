@@ -54,8 +54,8 @@ Inside the Babble repository, **default to `.batest.md` specs under `babble-test
 - **Options go on line 1 inside the fence**, never on the opening backtick line (`# <kind> <opts>` for `babble`/`stdout`/`stderr`/`error`/`diagnostic`/`stacktrace`; `;; <kind> <opts>` for `hir`/`wat`/`jvm`). Define virtual modules with `# babble module=<path>` (file-level or case-scoped) and shared setup with `# babble preamble`.
 - **Prefer silent `assert(...)` on happy paths:** Omit `stdout`, `stderr`, `error`, and `diagnostic` blocks when testing normal success—omitting them asserts empty stdout, empty runtime stderr, zero compiler warnings, and `Kind.OK`.
 - **Separate compile-time vs. runtime expectations strictly:**
-  - `diagnostic`: exact `RICH_PLAIN` compiler errors and/or compiler warnings (no `regex` allowed).
-  - `error`: expected **runtime** exceptions only (optional `# error regex` or `# error backend:wasm`).
+  - `diagnostic`: **mandatory** for all compile-time errors and compiler warnings (exact `RICH_PLAIN` output with error code and source span; no `regex` allowed). Never use `error` for compile-time failures. Write the expected diagnostic directly (or bless with `-Dbatest.updateDiagnostics=true`), inspect every rendered span/code, and never leave `placeholder` blocks behind.
+  - `error`: strictly for expected **runtime** exceptions only (optional `# error regex` or `# error backend:wasm`).
   - `stderr`: expected **runtime** stderr only (compiler warnings always go in `diagnostic`).
   - `stacktrace`: expected demangled logical stack traces (`# stacktrace -O1,-O2` for `[inlined]` frames).
 - **IR goldens & behavioral equivalence:**

@@ -4,6 +4,8 @@ Back to [Babble Language Guide](../SKILL.md). Synthesizes [`BIP045`](../../../..
 
 Babble's shared structured HIR optimizer (`-O1` default, `-O2` full) runs a fixed-point loop (up to 3 rounds) benefiting both JVM (`V25`) and WebAssembly 3.0 (`WasmGC`). Knowing what becomes **zero-cost** lets you write clean, high-level code that runs at bare-metal speed.
 
+> **Compiler- & stdlib-first principle:** When optimizing dogfood apps (`babble-llm`, `babble-zstd`, `examples/`), prefer lifting improvements into generic compiler passes (HIR / AEGraph / e-graph rewrites), reusable `std/` primitives, or small generic native kernels rather than adding ad-hoc, app-specific micro-optimizations to `.ba` application code.
+
 ## 1. What Becomes Zero-Cost Automatically
 
 - **Local records, slices, and non-escaping classes (scalar replacement / SROA):** Unboxed directly into scalar registers—zero heap allocation.
