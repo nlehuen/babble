@@ -1,13 +1,14 @@
 ---
 name: babble-language
 description: >-
-  Progressive guide to writing readable, efficient, and compact Babble code
-  (.ba and .batest.md), covering syntax, types, control flow, nominal data
-  modeling, flagsets, bounded scalars, slices, tensors, ownership and mutability
-  capabilities, function effects, structured parallelism, stdlib portability,
-  compiler optimizations, testing, and tooling. Use whenever writing, editing,
-  reviewing, optimizing, or testing Babble source files (.ba) or specification
-  tests (.batest.md).
+  Progressive guide to writing readable, idiomatic, well-documented, efficient,
+  and compact Babble code (.ba and .batest.md), covering syntax, doc comments &
+  @deprecated conventions, types, control flow, nominal data modeling, flagsets,
+  bounded scalars, slices, tensors, ownership and mutability capabilities,
+  function effects, structured parallelism, stdlib portability, compiler
+  optimizations, testing, and tooling. Use whenever writing, documenting,
+  editing, reviewing, optimizing, or testing Babble source files (.ba) or
+  specification tests (.batest.md).
 ---
 
 # Babble Language Guide for Coding Agents
@@ -16,7 +17,7 @@ Ground-truth guide synchronized with [`docs/GRAMMAR.md`](../../../docs/GRAMMAR.m
 
 ## Progressive Reference Map
 
-Read this file once per Babble session for core syntax, control flow, functions, modules, and nominal types. Load the focused reference below only when your task touches that area:
+Read this file once per Babble session for core syntax, commenting/documentation rules, control flow, functions, modules, and nominal types. Load the focused reference below only when your task touches that area:
 
 |                                              Topic                                              |                                            Reference File                                            |
 |-------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------|
@@ -54,19 +55,72 @@ flowchart LR
 | `if m.containsKey(k) then (m.get(k)!) else (fallback)`                                  | `m.getOrDefault(k, fallback)`, `m.getOrBuild(k, fn () -> (...))`, or `m.getOrFill(k, fn () -> (...))` (single bucket lookup)                 |
 | Duplicating operator/lookup tables across `babble-syntax`, `babble-lsp`, `babblebabble` | Share a single canonical definition in the lowest common module (`babble-syntax` or `std/*`)                                                 |
 | Purely forwarding wrapper functions around `std/*`                                      | Call `std/*` directly                                                                                                                        |
+| Javadoc/JSDoc `@param`/`@return` tags or `##`/`/**` doc delimiters                      | Attach `#` / `#( ... #)` comments directly to each parameter and `: ReturnType` (`BIP103`, see §1.2)                                         |
+| Copy-pasting docs onto `export def X = m.X` re-exports or `interface` implementations   | Rely on automatic `BIP103` doc inheritance; add a comment only for facade- or implementation-specific behavior                               |
 
 ---
 
 ## Stage 1: Core Syntax, Bindings, Literals & Expressions
 
-### 1.1 Structure, Comments & Identifiers
+### 1.1 Structure & Identifiers
 
-- **Statements** are separated by newlines or `;`. Newlines are ignored after continuation tokens (operators, commas, `=`, `->`, `then`, `do`, `else`, `otherwise`, and `:` before a `fn` return type) and before `.` / `?.` (for multi-line chains), `otherwise`, or `->` in a `fn` header (`BIP103`). A newline before `(` is **not** ignored—it ends the statement (`foo\n(bar)` is two statements, not a call `foo(bar)`).
-- **Comments & LSP docs (`BIP103`):** `# single-line` and `#( multi-line #)` (Markdown; leading comment above a declaration or trailing same-line comment when no leading comment exists; `#@ ...` directives are skipped). Top-of-file comment blocks separated by a blank line document the module; parameters and `fn` return types attach comments directly to the syntax (no `@param`/`@return` tags); `@deprecated [reason]` marks deprecated APIs for LSP hover/completion/symbols and usage-site hints. Line 1 may start with `#!/usr/bin/env babble`.
+- **Statements** are separated by newlines or `;`. Newlines are ignored after continuation tokens (operators, commas, `=`, `->`, `then`, `do`, `else`, `otherwise`, and `:` before a `fn` return type) and before `.` / `?.` (for multi-line chains), `otherwise`, or `->` in a `fn` header (`BIP103`). A newline before `(` is **not** ignored—it ends the statement (`foo\n(bar)` is two statements, not a call `foo(bar)`). Line 1 may start with `#!/usr/bin/env babble`.
 - **Trailing commas:** Allowed in every comma-separated `(...)` list (except directly after a bare `...` keyword-only separator). Keep trailing commas on multi-line lists.
 - **Contextual names:** `io`, `sealed` (before `interface`), `slice`, `flagset`, `dim`, `shape`, `dyn`, `Send`, and `Sync` work as ordinary names where expected (`def io = import("std/io")`, `def sealed = 1`, `def flagset = 1`). After `.` / `?.`, in named arguments (`from: xs`), and on `export def` / class members, **any** keyword is a valid `memberName` (e.g., `tensor.where(...)`).
 
-### 1.2 `def` vs. `var` & Discard Bindings (`BIP034`, `BIP066`)
+### 1.2 Commenting & Documentation Guidelines (`BIP103`)
+
+Babble uses Go-style comment-driven documentation with **no special `##` or `/**` delimiter**: ordinary `#` single-line comments and non-nesting `#( ... #)` block comments render as Markdown across LSP hover, completions, `signatureHelp`, symbols, and `babble -mcp`.
+
+- **What to comment (high signal, zero noise):**
+  - **Modules & `export def` APIs:** Document every non-trivial `.ba` module (file header) and `export def` declaration (purpose, units/invariants, when a `T?` return yields `null`, or when an exception is thrown), following English punctuation (no space before `:` or `;`).
+  - **First paragraph = summary (`BIP103-D6`):** Make the opening paragraph (before the first blank line or code fence) a standalone 1–2 sentence summary—`babble -mcp`'s `babble_symbols` extracts it as each symbol's `doc` summary.
+  - **Never restate the static signature:** Do not repeat in prose what Babble types, nullability (`T` vs. `T?`), bounds (`int(> 0)`, `dim`), capabilities (`mut`, `shared`, `unique`), or effects (`io`, `volatile`, `nothrow`, `threadsafe`) already guarantee.
+  - **Internal remarks stay internal:** Comment *why* (invariants, bit layouts, capability/optimizer constraints, RFC/BIP citations, or the `# reason` required inside empty `catch` blocks by `W0015`), never *what* obvious code does. Keep implementation notes inside bodies—or separated by a blank line above a declaration—so they do not attach as public hover docs.
+- **Markdown normalization (`BIP103-D1`):** `#` strips `#` and **at most one** leading space (preserving extra indentation for Markdown lists and ```` ```babble ```` code blocks); `#( ... #)` trims outer blank lines and auto-dedents common interior horizontal whitespace.
+- **Module-header docs require a blank line (`BIP103-D2`):** Place a contiguous standalone comment block at the top of the file (after an optional line-1 `#!/usr/bin/env babble`; `#@` directives are skipped) **followed by at least one blank line** before the first code token (`def`, `export def`, etc.). Without a blank line, the top comment attaches to the first declaration instead of the module's `moduleDoc` (shown on `import("...")` string hover, import-binding hover, and import completions).
+- **Declaration attachment, precedence & directives (`BIP103-D1`, `BIP084`):**
+  - **Leading doc comments:** Contiguous standalone comment lines directly above a declaration with **zero blank lines** in between (follow section banners like `# --- Decoders ---` with a blank line so they do not attach to the next symbol). `#@ keep-sorted:*` and `#@ formatter:*` directives are skipped transparently without breaking a leading doc block above them.
+  - **Trailing same-line comments:** Attach to compact declarations (`record`/`class` fields, `fn`/`init` parameters, `enum` members, constants, single-line `interface` members) when only `,` or `;` separates the declaration from `#` (`def a = 1; def b = 2  # doc` attaches only to `b`, and trailing comments on code lines never leak onto the next line; `babble -format` uses two spaces before trailing `#` and column-aligns consecutive trailing comments).
+  - **Leading wins over trailing:** When a declaration has both a leading comment and a trailing same-line comment, **the leading comment wins** so trailing `# TODO` remarks never overwrite public docs.
+- **Syntax-attached parameter & return-type docs — NO `@param` / `@return` tags (`BIP103-D3`, `BIP103-I1`):**
+  - Never write `@param`, `@return`, `@returns`, or `@throws` tags (they are not parsed and leave `signatureHelp` parameter docs empty).
+  - **Parameters** (`fn`, `init`, `class`, `record`, and `interface` `fn`-type members): place a leading comment above each parameter or a trailing `# ...` comment on the parameter's line. This populates hover `**Parameters:**`, per-parameter Markdown `signatureHelp`, and call-site named-argument label hover (`area(width: 3.0)`).
+  - **Return types** (enabled by `BIP103-I1` optional newlines after `:` before a return type and before `->` in `fn` headers): attach via (1) a leading comment after `:` + newline, (2) a trailing `# ...` on the `: Ret` line (with `-> (` on the next line, or after `): Ret -> (` on a multiline body; note that on a single-line `interface` signature `def f: fn (): double # Doc` with no leading comment, the trailing comment documents `f` itself), or (3) an inline `#( ... #)` block comment adjacent to `Ret` (`: double #( Half of x. #) -> (...)`).
+- **`@deprecated [reason]` (`BIP103-D4`):** The **only** structured `@tag` in Babble—written at the start of a doc line outside ```` ``` ```` / `~~~` fences (case-sensitive, optional `:`/`-` stripped, reason continuing across non-blank lines until a blank line or fence). Renders a `> **Deprecated:** ...` hover banner, tags completions/symbols (`Deprecated`), sets `deprecated: true` in MCP `babble_symbols`, and emits usage-site LSP `Hint` diagnostics (automatically suppressed inside enclosing `@deprecated` declarations).
+- **Doc inheritance — never copy-paste prose (`BIP103-D5`):**
+  - **Re-exports** (`export def Reader = core.Reader`): inherit target body, parameter, return, overload, and `@deprecated` docs automatically; adding a comment on the alias overrides only the body overview while keeping target parameter/return docs and `@deprecated`.
+  - **`overload (...)`:** Put the shared summary on the outer `def` and concise arm-specific leading/param/return comments on each `fn` arm (`signatureHelp` merges outer + arm docs).
+  - **`interface` implementations & `init`:** Concrete `class`/`record`/`enum`/sub-`interface` members automatically inherit missing body, parameter, return, and `@deprecated` docs from parent interfaces (even across modules); `Type(...)` calls pull parameter docs from header params or matching `init (...) -> (...)` constructors.
+
+```babble
+# 2D geometry primitives and measurements.
+#
+# All linear units are meters unless noted otherwise.
+
+# Axis-aligned rectangle dimensions.
+export def Rect = record (
+    width: double,   # Horizontal extent in meters.
+    height: double,  # Vertical extent in meters.
+)
+
+# Computes the area of a rectangle.
+export def area = fn (
+    # Width in meters (must be finite).
+    width: double,
+    height: double,  # Height in meters (must be finite).
+):
+    # Area in square meters.
+    double -> (
+    width * height
+)
+
+# Legacy area helper kept for v1 callers.
+# @deprecated Use `area(r.width, r.height)` instead.
+export def rectArea = fn (r: Rect): double -> (area(r.width, r.height))
+```
+
+### 1.3 `def` vs. `var` & Discard Bindings (`BIP034`, `BIP066`)
 
 - **`def`** declares a non-reassignable binding; **`var`** declares a reassignable binding. Both require an initializer outside `interface` and `init`-initialized class fields.
 - **Default to `def` everywhere** (`W0018` warns on never-reassigned `var`):
@@ -77,7 +131,7 @@ flowchart LR
 - **Strictly `def`-only positions:** `export def`, `interface` members, `record` fields, public `static` members (only `private var` is allowed in `static`), generic `def f of T`, `type` aliases, `for` variables, `catch` variables, and `match` pattern variables.
 - **Discard unused bindings semantically:** use unnamed `_` (never collides with other `_` in the same scope) or `_name` across `def _ = expr`, `for _ in 0..<n do (...)`, `fn (_, x) -> (...)`, `catch _: Ex (...)`, and `else def _ (...)`.
 
-### 1.3 Core Scalars & Literals
+### 1.4 Core Scalars & Literals
 
 Babble has **11 non-nullable core scalars** (all unboxed on JVM and WasmGC except `string`, which is `@NotNull java.lang.String`):
 
@@ -112,7 +166,7 @@ def sql = """
     """
 ```
 
-### 1.4 Operator Precedence & Assignments
+### 1.5 Operator Precedence & Assignments
 
 From **tightest** to **loosest** (exact [`docs/GRAMMAR.md`](../../../docs/GRAMMAR.md) order):
 
@@ -133,7 +187,7 @@ From **tightest** to **loosest** (exact [`docs/GRAMMAR.md`](../../../docs/GRAMMA
 | 13    | `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `%=`, `&=`, `\|=`, `^=`, `<<=`, `>>=`, `>>>=`                                                                                     | Right. Receiver & index evaluated once; works on `.at(i)` l-values (`array`, `slice`, `list`).                                                                        |
 | 14    | `return [e]`, `break [e]`, `continue`, `throw e`                                                                                                                      | Prefix (no newline before operand).                                                                                                                                   |
 
-### 1.5 Everyday Essentials (Quick Bridge Before Stage 2)
+### 1.6 Everyday Essentials (Quick Bridge Before Stage 2)
 
 - **Functions & everyday effects at a glance:** `def add = fn (a: int, b: int): int -> (a + b)` (no shorthand `x -> x + 1` lambdas). Functions are **pure by default** and class methods default to read-only `this`—write **`fn io`** if the function calls `println` or performs I/O, **`fn mut`** on a class method that mutates `this`, and **`fn nothrow`** to guarantee no exceptions. Parameters default to immutable `def` (opt in to reassigning a parameter locally with `fn (var n: int)`).
 - **Coming from Java / Python / Rust / TS:**

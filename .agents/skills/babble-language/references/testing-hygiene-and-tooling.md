@@ -124,6 +124,7 @@ Babble runs 25 ErrorProne-inspired static bug and hygiene checks (always on; `--
   - `W0012` unparenthesized mixed `and`/`or` or bitwise+arithmetic → add explicit `(...)`
   - `W0015` empty `catch` → add an explanatory `# reason` comment inside the block
   - `W0016`–`W0019` unused bindings/imports/fields or never-reassigned `var` → use `_`/`_name`, delete dead imports, switch `var` to `def`
+- **Deprecation hints (`BIP103`):** Referencing a declaration documented with `@deprecated [reason]` emits an LSP/MCP `Hint` diagnostic (`code: "deprecated"`, `DiagnosticTag.Deprecated`, automatically suppressed inside enclosing `@deprecated` declarations; editor/MCP hints do not fail `--deny-warnings` builds).
 
 ---
 
@@ -133,6 +134,7 @@ Babble runs 25 ErrorProne-inspired static bug and hygiene checks (always on; `--
 
 - **`#@ keep-sorted:on` / `#@ keep-sorted:off`:** Lexicographically sorts homogeneous statement lists, exports, axioms, comma lists, `match` cases (excluding `else`), and `try` catches (excluding `finally`). Leading/inline comments travel with their item. Must be explicitly closed inside nested blocks/lists.
 - **`#@ formatter:off` / `#@ formatter:on`:** Preserves exact verbatim column alignment (lookup tables, bitfield matrices). Composes cleanly outside `#@ keep-sorted:on` (partial overlap across item boundaries is a formatter error—wrap the whole `keep-sorted` slice or stay strictly inside a single item).
+- **Doc-comment transparency (`BIP103`):** All `#@ ...` directive lines are transparently skipped by doc-comment extraction—they never appear in hover/symbol docs and never break a leading doc comment placed directly above `#@ keep-sorted:on` or `#@ formatter:off`.
 
 ---
 
@@ -140,9 +142,10 @@ Babble runs 25 ErrorProne-inspired static bug and hygiene checks (always on; `--
 
 *(Below, `babble` stands for `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar` after `mvn package`.)*
 
-1. **Read-Only MCP Intelligence Server (preferred for fast static inspection without running user code):**
-   - Launch via JVM (`babble -mcp --root <dir> [-I <dir>]`) or zero-JVM WasmGC on Node 24 LTS (`node --experimental-wasm-exnref babble-lsp/wasm/babble-lsp-node.mjs --mcp [--root <dir>] [-I <dir>]`).
+1. **Read-Only MCP Intelligence Server (`BIP086`, `BIP095`, `BIP103` — preferred for fast static inspection without running user code):**
+   - Launch via JVM (`babble -mcp --root <dir> [-I <dir>]`) or zero-JVM WasmGC on Node 24 LTS (`node --experimental-wasm-exnref babble-lsp/wasm/babble-lsp-node.mjs --mcp [--root <dir>] [-I <dir>]`), where the self-hosted `babble-syntax` checker enforces full `BIP095` static-analysis parity (capabilities, effects, `parallel` DRF, scalar bounds, tensors/dependent `dim`s, and `BIP066` hygiene).
    - Exposes 9 strictly read-only NDJSON stdio tools: `babble_diagnostics`, `babble_hover`, `babble_definition`, `babble_references`, `babble_symbols`, `babble_completions`, `babble_explain`, `babble_format`, `babble_rename_preview`.
+   - **Fast module API survey (`BIP103`):** `babble_symbols` includes each symbol's first-paragraph `doc` summary and `deprecated: true` flag (when deprecated), letting you inspect an entire module's public API (`exportedOnly: true`) in one call; `babble_hover` and `babble_completions` resolve inherited Markdown docs across re-exports, overloads, parent interfaces, `import("...")` module headers, named-argument `label:` sites, and bare built-ins.
 2. **CLI Commands (`babble ...`):**
    - Explain any diagnostic code with doctested examples: `--explain E0234` (or `:explain` in REPL).
    - Machine-readable diagnostics: `--error-format=json --deny-warnings script.ba`.
