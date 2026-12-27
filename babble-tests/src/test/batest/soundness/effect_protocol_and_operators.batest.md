@@ -1129,3 +1129,44 @@ error[E0302]: Function f violates deterministic guarantee: mark function as vola
 20 | | )
    | |^
 ```
+
+## Properties holds keys of any type, so its order and hash are volatile
+
+```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
+def text = fn (p: java.util.Properties): string -> (p.toString())
+def hash = fn (p: java.util.Properties): int -> (p.hashCode())
+def keys = fn (p: java.util.Properties): any -> (p.keySet().toString())
+```
+
+```diagnostic
+error[E0302]: Function text violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:14:12
+   |
+14 | def text = fn (p: java.util.Properties): string -> (p.toString())
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0302]: Function hash violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:15:12
+   |
+15 | def hash = fn (p: java.util.Properties): int -> (p.hashCode())
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0302]: Function keys violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:16:12
+   |
+16 | def keys = fn (p: java.util.Properties): any -> (p.keySet().toString())
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Reading a property is deterministic
+
+```babble
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: stuck: No such name: java
+# skip wasm: not portable: java.*
+def get = fn (p: java.util.Properties): string? -> (p.getProperty("a"))
+def text = fn volatile (p: java.util.Properties): string -> (p.toString())
+assert(get(java.util.Properties()) == null)
+assert(text(java.util.Properties()) == "{}")
+```

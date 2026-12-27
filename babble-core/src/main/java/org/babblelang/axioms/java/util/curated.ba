@@ -117,8 +117,8 @@ axiom java.util.Formattable: class (
     def formatTo: fn volatile (formatter: mut java.util.Formatter?, flags: int, width: int, precision: int): void
 )
 
-# unordered: HashMap, HashSet, Hashtable, IdentityHashMap and WeakHashMap iterate in hash-bucket
-# order, which is volatile unless the keys hash deterministically (BIP032 J2, BIP054-D1).
+# unordered: HashMap, HashSet, Hashtable, IdentityHashMap, Properties and WeakHashMap iterate in
+# hash-bucket order, which is volatile unless the keys hash deterministically (BIP032 J2, BIP054-D1).
 axiom java.util.HashMap of (K, V): class unordered static (
     def new: fn shared
 )
@@ -321,7 +321,7 @@ axiom java.util.PriorityQueue of E: class static (
     def new: fn shared
 )
 
-axiom java.util.Properties: class (
+axiom java.util.Properties: class unordered (
     def getProperty: fn (key: string!): string?
     def getProperty: fn (key: string!, defaultValue: string?): string?
 )
