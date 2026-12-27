@@ -1170,3 +1170,13 @@ def text = fn volatile (p: java.util.Properties): string -> (p.toString())
 assert(get(java.util.Properties()) == null)
 assert(text(java.util.Properties()) == "{}")
 ```
+
+## Values of a sealed interface of plain records still compare without throwing
+
+```babble
+def Shape = sealed interface ()
+def Dot = record (x: int) implements Shape
+def Bar = record (n: int, s: string) implements Shape
+def eq = fn nothrow (a: Shape, b: Shape): bool -> (a == b)
+assert(eq(Dot(1), Dot(1)) and not eq(Dot(1), Bar(1, "a")))
+```

@@ -90,6 +90,22 @@ public final class ModalKindTable {
             return crossed.isEmpty();
         }
 
+        /** Whether every instantiation for which {@code other} crosses makes this kind cross. */
+        boolean crossesWhenever(ModalKind other) {
+            if (other.isNever()) {
+                return true;
+            }
+            if (isNever() || !other.strictDeps.containsAll(strictDeps)) {
+                return false;
+            }
+            for (TypeVar dep : deps) {
+                if (!other.deps.contains(dep) && !other.strictDeps.contains(dep)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         /** Both kinds' requirements at once (a union, the fields of a record). */
         public ModalKind meet(ModalKind other) {
             if (isNever() || other.isNever()) {
@@ -682,15 +698,16 @@ public final class ModalKindTable {
 
     /**
      * Returns the first field name of {@code node} that violates {@code Send} (or {@code null} if
-     * all fields are {@code Send}).
+     * all fields are {@code Send}), assuming that {@code view}, unless null, is {@code Send}.
      */
-    public String firstNonSendField(TypeDescriptor node) {
+    public String firstNonSendField(TypeDescriptor node, Type view) {
+        ModalKind assumption = view == null ? ModalKind.ALWAYS : sendKindOf(view);
         for (TypeDescriptor.Member member : node.members.values()) {
             if (member.isMethod() || member.hasFunction) {
                 continue;
             }
             Type mt = types.memberType(node, member);
-            if (mt == Type.ERROR || !sendKindOf(mt).crossesUnconditionally(Axis.PORTABILITY)) {
+            if (mt == Type.ERROR || !sendKindOf(mt).crossesWhenever(assumption)) {
                 return member.name;
             }
         }
@@ -699,9 +716,11 @@ public final class ModalKindTable {
 
     /**
      * Returns the first field or mut-method name of {@code node} that violates {@code Sync} (or
-     * {@code null} if {@code node} satisfies {@code Sync}).
+     * {@code null} if {@code node} satisfies {@code Sync}), assuming that {@code view}, unless
+     * null, is {@code Sync}.
      */
-    public String firstNonSyncMember(TypeDescriptor node) {
+    public String firstNonSyncMember(TypeDescriptor node, Type view) {
+        ModalKind assumption = view == null ? ModalKind.ALWAYS : syncKindOf(view);
         for (TypeDescriptor.Member member : node.members.values()) {
             if (member.isMethod() || member.hasFunction) {
                 if (member.isMethod()
@@ -719,15 +738,25 @@ public final class ModalKindTable {
                 return member.name;
             }
             boolean mutField = member.capability != null && member.capability.isMut();
-            boolean ok =
-                    mutField
-                            ? syncKindOf(mt).crossesUnconditionally(Axis.CONTENTION)
-                            : sendKindOf(mt).crossesUnconditionally(Axis.PORTABILITY);
-            if (!ok) {
+            ModalKind kind = mutField ? syncKindOf(mt) : sendKindOf(mt);
+            if (!kind.crossesWhenever(assumption)) {
                 return member.name;
             }
         }
         return null;
+    }
+
+    /**
+     * Whether an instance of {@code type} is {@code Send} for all type arguments that make {@code
+     * view}, a supertype its values are passed as, {@code Send}.
+     */
+    public boolean isSendWhenever(Type type, Type view) {
+        return sendKindOf(type).crossesWhenever(sendKindOf(view));
+    }
+
+    /** As {@link #isSendWhenever}, for {@code Sync}. */
+    public boolean isSyncWhenever(Type type, Type view) {
+        return syncKindOf(type).crossesWhenever(syncKindOf(view));
     }
 
     private ModalKind sendKindOf(Type type) {

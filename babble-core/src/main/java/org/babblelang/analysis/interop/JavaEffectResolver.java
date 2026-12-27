@@ -46,6 +46,7 @@ import org.babblelang.effects.Pure;
 import org.babblelang.effects.Shared;
 import org.babblelang.effects.Unique;
 import org.babblelang.effects.Volatile;
+import org.babblelang.runtime.jvm.CollectionEquality;
 
 /**
  * AST-free 7-tier Java effect resolver, reflection bridge, and built-in type effect profiles
@@ -596,7 +597,7 @@ public final class JavaEffectResolver {
             if (node.isEnum()) {
                 return PURE_DETERMINISTIC_NOTHROW;
             }
-            if (node.kind != ClassShape.Kind.VALUE_CLASS) {
+            if (node.kind != ClassShape.Kind.VALUE_CLASS || !contentInterfaces(node).isEmpty()) {
                 return objectMethodProfile("hashCode");
             }
             if (!visiting.add(node)) {
@@ -663,6 +664,14 @@ public final class JavaEffectResolver {
             return acc;
         }
         if (type instanceof InstanceType inst) {
+            Set<Class<?>> contentInterfaces = contentInterfaces(inst.descriptor());
+            if (!contentInterfaces.isEmpty()) {
+                EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
+                for (Class<?> cls : contentInterfaces) {
+                    acc = acc.intersect(javaEqualsProfile(cls));
+                }
+                return acc;
+            }
             if (inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
                 EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
                 if (!visiting.add(inst.descriptor())) {
@@ -682,14 +691,13 @@ public final class JavaEffectResolver {
                     visiting.remove(inst.descriptor());
                 }
             }
+            if (inst.descriptor().isInterface()) {
+                return interfaceEqualityProfile(inst.descriptor(), visiting);
+            }
             return PURE_DETERMINISTIC_NOTHROW;
         }
         if (type instanceof JavaInstanceType ji) {
-            return resolveJavaMethodProfile(
-                            ji.type(),
-                            "equals",
-                            lookupPublicMethod(ji.type(), "equals", Object.class))
-                    .effects();
+            return javaEqualsProfile(ji.type());
         }
         if (type instanceof Type.Array arr) {
             return singleEqualityProfile(arr.element(), visiting);
@@ -700,12 +708,76 @@ public final class JavaEffectResolver {
         if (type instanceof TupleType tup) {
             return singleEqualityProfile(tup.elementUnion(), visiting);
         }
-        return EffectSet.ofInferred(
-                EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
-                false,
-                true,
-                false,
-                true);
+        return UNKNOWN_EQUALITY;
+    }
+
+    /**
+     * Equality of values known by an interface: any class may implement it, and the equality of a
+     * record or of a user's collection can throw. A sealed one is compared as its subtypes are.
+     */
+    private EffectSet interfaceEqualityProfile(TypeDescriptor node, Set<TypeDescriptor> visiting) {
+        if (!node.isSealed || node.permittedSubtypes.isEmpty()) {
+            return UNKNOWN_EQUALITY;
+        }
+        if (!visiting.add(node)) {
+            return PURE_DETERMINISTIC_NOTHROW;
+        }
+        try {
+            EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
+            for (TypeDescriptor sub : node.permittedSubtypes) {
+                acc =
+                        acc.intersect(
+                                sub.typeParameters.isEmpty()
+                                        ? singleEqualityProfile(new InstanceType(sub), visiting)
+                                        : UNKNOWN_EQUALITY);
+            }
+            return acc;
+        } finally {
+            visiting.remove(node);
+        }
+    }
+
+    /** Equality of values of an unknown class: pure, but it can throw. */
+    private static final EffectSet UNKNOWN_EQUALITY =
+            EffectSet.ofInferred(
+                    EnumSet.of(
+                            Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
+                    false,
+                    true,
+                    false,
+                    true);
+
+    private EffectSet javaEqualsProfile(Class<?> cls) {
+        return resolveJavaMethodProfile(
+                        cls, "equals", lookupPublicMethod(cls, "equals", Object.class))
+                .effects();
+    }
+
+    /**
+     * The Java collection and entry interfaces that make the instances of {@code node} compare by
+     * contents, through the methods of its class ({@link CollectionEquality}).
+     */
+    private static Set<Class<?>> contentInterfaces(TypeDescriptor node) {
+        Set<Class<?>> result = new java.util.LinkedHashSet<>();
+        if (!node.isEnum()) {
+            collectContentInterfaces(
+                    node, result, Collections.newSetFromMap(new IdentityHashMap<>()));
+        }
+        return result;
+    }
+
+    private static void collectContentInterfaces(
+            TypeDescriptor node, Set<Class<?>> result, Set<TypeDescriptor> seen) {
+        if (!seen.add(node)) {
+            return;
+        }
+        for (Object parent : node.parents) {
+            if (parent instanceof Class<?> cls && CollectionEquality.isByContents(cls)) {
+                result.add(cls);
+            } else if (parent instanceof TypeDescriptor iface) {
+                collectContentInterfaces(iface, result, seen);
+            }
+        }
     }
 
     public EffectSet comparisonProfile(Type left, Type right) {

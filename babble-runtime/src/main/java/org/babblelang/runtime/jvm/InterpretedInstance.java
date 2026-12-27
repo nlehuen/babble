@@ -200,6 +200,9 @@ public final class InterpretedInstance implements DynamicInstance, Comparable<Ob
     @Override
     public boolean equals(Object o) {
         o = Values.fromJava(o);
+        if (babbleClass.comparedByContents()) {
+            return CollectionEquality.equal(this, o);
+        }
         if (!babbleClass.shape().isValue()) {
             return this == o;
         }
@@ -217,6 +220,9 @@ public final class InterpretedInstance implements DynamicInstance, Comparable<Ob
 
     @Override
     public int hashCode() {
+        if (babbleClass.comparedByContents()) {
+            return CollectionEquality.hash(this);
+        }
         if (!babbleClass.shape().isValue()) {
             return System.identityHashCode(this);
         }

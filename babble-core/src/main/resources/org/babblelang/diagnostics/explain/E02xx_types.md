@@ -72,6 +72,8 @@ def b: Box of int = Box of int (1)
 
 A generic type argument does not satisfy the upper bound declared on its type parameter.
 
+A class also gets this error when it implements an interface marked `Send` or `Sync` but holds state that does not satisfy the marker. Java interfaces are marked in the axioms: `java.util.List`, `Set` and `Map` are `Send`, and `java.util.Map.Entry` is `Send` and `Sync`.
+
 ### Failing example
 
 ```babble fail=E0205

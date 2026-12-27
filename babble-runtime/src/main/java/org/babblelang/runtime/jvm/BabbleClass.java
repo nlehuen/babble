@@ -25,6 +25,7 @@ public final class BabbleClass extends BabbleType implements Callable {
     private final Map<String, BabbleInterface> babbleInterfaces;
     private final Map<String, Callable> defaults = new LinkedHashMap<>();
     private final Class<?>[] javaInterfaces;
+    private final boolean comparedByContents;
     private final Map<String, List<Method>> javaDefaults = new ConcurrentHashMap<>();
 
     /**
@@ -82,6 +83,7 @@ public final class BabbleClass extends BabbleType implements Callable {
             }
         });
         this.javaInterfaces = java.toArray(new Class<?>[0]);
+        this.comparedByContents = !shape.isEnum() && CollectionEquality.isByContents(java);
     }
 
     public Namespace closure() {
@@ -227,6 +229,11 @@ public final class BabbleClass extends BabbleType implements Callable {
     /** Every Java interface the class implements, directly or through a Babble interface. */
     public Class<?>[] javaInterfaces() {
         return javaInterfaces;
+    }
+
+    /** Whether instances are compared by contents ({@link CollectionEquality}). */
+    boolean comparedByContents() {
+        return comparedByContents;
     }
 
     /** Whether instances can be passed where Java expects {@code type}. */
