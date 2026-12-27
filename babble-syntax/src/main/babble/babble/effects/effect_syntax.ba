@@ -1,0 +1,166 @@
+# Expression queries for the effect checker: loop exits, self-calls, control flow, bound names, and proven int ranges (BIP095-I4).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def bnd = import("babble/types/bounds.ba")
+def m = import("babble/types/model.ba")
+def se = import("babble/types/scalar_eval.ba")
+
+export def isTrueLit = fn (e: ast.Expr): bool -> (
+    match e
+        case is ast.BoolLit then (e.value)
+        case is ast.BlockExpr then (e.exprs.size() == 1 and isTrueLit(e.exprs.get(0)))
+        else (false)
+)
+
+def loopExitIn = fn (expr: ast.Expr, inNested: bool): bool -> (
+    match expr
+        case is ast.ReturnExpr | ast.ThrowExpr then (true)
+        case is ast.BreakExpr then (not inNested)
+        case is ast.BlockExpr then (
+            for st in expr.exprs do (if loopExitIn(st, inNested) then (return true))
+            false
+        )
+        case is ast.LiterallyExpr then (loopExitIn(expr.body, inNested))
+        case is ast.ForeverExpr then (loopExitIn(expr.body, inNested))
+        case is ast.WhileExpr then (loopExitIn(expr.body, true))
+        case is ast.ForExpr then (loopExitIn(expr.body, true))
+        case is ast.IfExpr then (
+            loopExitIn(expr.thenBlock, inNested) or (expr.elseBranch != null and loopExitIn(expr.elseBranch, inNested))
+        )
+        case is ast.MatchExpr then (
+            for cc in expr.cases do (if loopExitIn(cc.body, inNested) then (return true))
+            expr.elseClause != null and loopExitIn(expr.elseClause.body, inNested)
+        )
+        case is ast.TryExpr then (
+            if loopExitIn(expr.tryBlock, inNested) then (return true)
+            for cc in expr.catches do (if loopExitIn(cc.body, inNested) then (return true))
+            expr.finallyBlock != null and loopExitIn(expr.finallyBlock, inNested)
+        )
+        case is ast.DefExpr then (expr.value != null and loopExitIn(expr.value, inNested))
+        case is ast.AssignExpr then (loopExitIn(expr.value, inNested))
+        else (false)
+)
+
+# Whether the body of a loop can leave that loop. A `break` in a nested loop only leaves the nested one,
+# while `return` and `throw` leave every enclosing loop.
+export def containsLoopExit = fn (body: ast.Expr): bool -> (loopExitIn(body, false))
+
+export def containsReturn = fn (expr: ast.Expr): bool -> (
+    match expr
+        case is ast.ReturnExpr then (true)
+        case is ast.FnExpr | ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then (false)
+        case is ast.BlockExpr then (
+            for st in expr.exprs do (if containsReturn(st) then (return true))
+            false
+        )
+        case is ast.LiterallyExpr then (containsReturn(expr.body))
+        case is ast.ForeverExpr then (containsReturn(expr.body))
+        case is ast.IfExpr then (
+            containsReturn(expr.thenBlock) or (expr.elseBranch != null and containsReturn(expr.elseBranch))
+        )
+        case is ast.MatchExpr then (
+            for cc in expr.cases do (if containsReturn(cc.body) then (return true))
+            expr.elseClause != null and containsReturn(expr.elseClause.body)
+        )
+        case is ast.WhileExpr then (containsReturn(expr.body))
+        case is ast.ForExpr then (containsReturn(expr.body))
+        case is ast.TryExpr then (
+            if containsReturn(expr.tryBlock) then (return true)
+            for cc in expr.catches do (if containsReturn(cc.body) then (return true))
+            expr.finallyBlock != null and containsReturn(expr.finallyBlock)
+        )
+        case is ast.DefExpr then (expr.value != null and containsReturn(expr.value))
+        case is ast.AssignExpr then (containsReturn(expr.value))
+        else (false)
+)
+
+export def isUnconditionalSelfCall = fn (expr: ast.Expr, fnName: string?): bool -> (
+    match expr
+        case is ast.BlockExpr then (
+            not expr.exprs.isEmpty() and isUnconditionalSelfCall(expr.exprs.get(expr.exprs.size() - 1), fnName)
+        )
+        case is ast.CallExpr then (
+            if expr.callee is ast.RecurseExpr then (return true)
+            if fnName != null and expr.callee is ast.IdentExpr and expr.callee.name == fnName then (return true)
+            false
+        )
+        else (false)
+)
+
+export def isControlFlowOrDecl = fn (e: ast.Expr): bool -> (
+    match e
+        case is ast.DefExpr | ast.DefDestrExpr | ast.AssignExpr | ast.ReturnExpr | ast.BreakExpr | ast.ContinueExpr | ast.ThrowExpr | ast.IfExpr | ast.MatchExpr | ast.WhileExpr | ast.ForExpr | ast.TryExpr | ast.ForeverExpr | ast.LiterallyExpr | ast.ParallelExpr | ast.BlockExpr | ast.AxiomExpr | ast.TypeAliasExpr | ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr | ast.InitExpr then (
+            true
+        )
+        else (false)
+)
+
+def argPatternNames = fn (args: ast.PatternArgsAst?, out: mut list of string): void -> (
+    if args == null then (return)
+    for pa in args.args do (addPatternNames(pa.pattern, out))
+    def rest = args.rest?.bindingName
+    if rest != null then (out.add(rest))
+)
+
+# Adds every name that a `match` pattern binds in its arm.
+export def addPatternNames = fn (pat: ast.PatternAst, out: mut list of string): void -> (
+    match pat
+        case is ast.BindingPattern then (
+            out.add(pat.name)
+            argPatternNames(pat.args, out)
+        )
+        case is ast.TypeOrDestructurePattern then (argPatternNames(pat.args, out))
+        case is ast.OrPattern then (for alt in pat.alternatives do (addPatternNames(alt, out)))
+        else ()
+)
+
+# Adds every name that a destructuring `def (a, b) = ...` binds.
+export def addDestrNames = fn (pat: ast.DefDestrPat, out: mut list of string): void -> (
+    match pat
+        case is ast.DefDestrBind then (out.add(pat.name))
+        case is ast.DefDestrTuple then (for el in pat.elems do (addDestrNames(el, out)))
+        case is ast.DefDestrRecord then (for el in pat.elems do (addDestrNames(el, out)))
+)
+
+export def isProvenNonZeroInt = fn (e: ast.Expr, ty: m.TType): bool -> (
+    def cv = se.evalConstChecked(e)
+    if cv.ok and not cv.overflowed and cv.val != 0L then (return true)
+    if e is ast.IntLit and e.text != "0" and e.text != "0x0" and e.text != "0b0" and e.text != "0o0" then (return true)
+    if e is ast.LongLit and e.text != "0L" then (return true)
+    if ty is m.TPrim and ty.bounds != null then (
+        return not bnd.contains(ty.bounds.intervals, 0L)
+    )
+    false
+)
+
+export def isProvenPositiveInt = fn (e: ast.Expr, ty: m.TType): bool -> (
+    def cv = se.evalConstChecked(e)
+    if cv.ok and not cv.overflowed and cv.val > 0L then (return true)
+    if ty is m.TPrim and ty.bounds != null and not bnd.isEmpty(ty.bounds.intervals) then (
+        return bnd.minVal(ty.bounds.intervals) > 0L
+    )
+    false
+)
+
+export def isProvenNonNegativeInt = fn (e: ast.Expr, ty: m.TType): bool -> (
+    def cv = se.evalConstChecked(e)
+    if cv.ok and not cv.overflowed and cv.val >= 0L then (return true)
+    if ty is m.TPrim and ty.bounds != null and not bnd.isEmpty(ty.bounds.intervals) then (
+        return bnd.minVal(ty.bounds.intervals) >= 0L
+    )
+    false
+)
+
+# Whether a function type that `ret` returns, at any depth, names the parameter `name` in its `calling` clause:
+# the effects of that callback then belong to the returned function, not to a contract that the callback breaks.
+export def callsLater = fn (ret: ast.TypeAst?, name: string): bool -> (
+    match ret
+        case is ast.FnTypeAst then (
+            def eff = ret.effects
+            if eff != null and eff.callingNames.contains(name) then (return true)
+            for p in ret.params do (if p.name == name then (return false))
+            callsLater(ret.returnType, name)
+        )
+        else (false)
+)

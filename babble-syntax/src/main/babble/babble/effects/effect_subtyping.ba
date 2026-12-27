@@ -1,0 +1,34 @@
+# Effect subtyping between function types: an implementation or a callback may not do more than its contract (BIP019, BIP095-I4).
+# Pure portable Babble (WASM_BARE-clean).
+
+def m = import("babble/types/model.ba")
+def em = import("babble/effects/effect_model.ba")
+
+export def EffectMismatch = record (code: string, message: string)
+
+def PURE_CONTRACT = em.EffectSummary(em.PURE_MAY_THROW_FLAGS.without(em.EffectFlag.THREADSAFE))
+
+# `nothrow (p0: int): int`, the way babble-core prints a function type.
+def formatSignature = fn (t: m.TFn, eff: em.EffectSummary): string -> (
+    def params = list of m.TFnParam ()
+    for i in 0..<t.params.size() do (
+        def p = t.params.get(i)
+        def name = if p.name.isEmpty() then ("p" + string(i)) else (p.name)
+        params.add(m.TFnParam(name, p.paramType, p.hasDefault, p.restKind, p.cap))
+    )
+    def sig = m.formatType(m.TFn(t.typeParams, freeze(params), t.kwOnlyStart, t.ret))
+    def words = em.formatDisplay(eff)
+    def shown = if sig.startsWith("fn (") then (sig.substring(3, sig.length())) else (sig)
+    if words == "pure" then (shown) else (words + " " + shown)
+)
+
+# The error for passing or implementing `expected` with a function whose inferred effects are `actual`.
+export def effectMismatch = fn (expected: m.TFn, got: m.TFn, actual: em.EffectSummary): EffectMismatch? -> (
+    if expected.effects.indexOf("calling") >= 0 then (return null)
+    def contract = em.fromDisplay(expected.effects) otherwise PURE_CONTRACT
+    if em.isEffectSubtype(actual, contract) then (return null)
+    # An inferred `nothrow` is not part of the signature that the author wrote.
+    def shown = if em.EffectFlag.NOTHROW in actual.declared then (actual) else (em.EffectSummary(actual.flags.without(em.EffectFlag.NOTHROW), actual.declared))
+    def message = "Type error: expected " + formatSignature(expected, contract) + ", got " + formatSignature(got, shown)
+    EffectMismatch(if message.indexOf("nothrow") >= 0 then ("E0307") else ("E0311"), message)
+)

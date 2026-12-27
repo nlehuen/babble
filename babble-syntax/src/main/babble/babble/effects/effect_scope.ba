@@ -1,0 +1,83 @@
+# State of the effect checker's walk: function descriptors, lexical scopes, and accumulated effects (BIP095-I4).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def em = import("babble/effects/effect_model.ba")
+def emod = import("babble/effects/effect_modifiers.ba")
+
+def Span = tok.Span
+
+# Suffix of the owner key of methods in a `static` body.
+export def STATIC_OWNER = "\nstatic"
+
+export def CallableInfo = record (
+    id: int,
+    name: string?,
+    nameSpan: Span?,
+    fnExpr: ast.FnExpr,
+    prefix: emod.ParsedPrefix,
+    isUntyped: bool,
+    isExport: bool,
+    isMethod: bool,
+    ownerKey: string?,
+    depth: int
+)
+
+export def VarEntry = record (
+    name: string,
+    isVar: bool,
+    depth: int,
+    callables: list of int = list(),
+    declStart: int = -1
+)
+
+export def EffScope = class (def parent: mut shared EffScope?) (
+    def entries: mut map of (string, VarEntry) = map()
+
+    def put = fn mut shared (e: VarEntry): void -> (
+        this.entries.put(e.name, e)
+    )
+
+    def lookup = fn mut shared (name: string): VarEntry? -> (
+        def hit = this.entries.get(name)
+        if hit != null then (return hit)
+        if this.parent != null then (return this.parent.lookup(name))
+        null
+    )
+)
+
+export def EvalAccum = class () (
+    var flags: em.EffectFlags = em.PURE_NOTHROW_FLAGS
+    var hasSideEffect: bool = false
+    var hadLocalThrow: bool = false
+    var hadEscapingThrow: bool = false
+
+    def merge = fn mut shared (other: em.EffectFlags): void -> (
+        # `mut` describes the receiver of the callee, not the receiver of the caller.
+        this.flags = em.combineEffects(this.flags, other.without(em.EffectFlag.MUT_THIS))
+        if em.EffectFlag.IO in other or em.EffectFlag.PURE not in other then (
+            this.hasSideEffect = true
+        )
+    )
+
+    def markIo = fn mut shared (): void -> (
+        this.flags = em.normalizeFlags(this.flags.with(em.EffectFlag.IO))
+        this.hasSideEffect = true
+    )
+
+    def markVolatile = fn mut shared (): void -> (
+        if em.EffectFlag.IO not in this.flags then (
+            this.flags = em.normalizeFlags(this.flags.with(em.EffectFlag.EXPLICIT_VOLATILE))
+        )
+    )
+
+    def markMayThrow = fn mut shared (): void -> (
+        this.flags = this.flags.without(em.EffectFlag.NOTHROW)
+    )
+)
+
+export def addTo = fn (index: mut shared map of (string, mut list of int), key: string, id: int): void -> (
+    def ids = index.get(key)
+    if ids != null then (ids.add(id)) else (index.put(key, list(id)))
+)
