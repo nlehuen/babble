@@ -292,8 +292,8 @@ final class Narrowing {
                 TypeEnv.PathKey path = narrowablePath(other);
                 if (path != null) {
                     Type current = checker.synth(other);
-                    if (!TypeChecker.isUnresolved(current) && Type.containsNull(current)) {
-                        Type nonNull = Type.withoutNull(current);
+                    Type nonNull = Type.knownNonNull(current);
+                    if (!TypeChecker.isUnresolved(current) && !nonNull.equals(current)) {
                         Map<TypeEnv.PathKey, Type> whenNotNull =
                                 nonNull != Type.NOTHING ? Map.of(path, nonNull) : Map.of();
                         TypeEnv.Refinement eqNull =
@@ -367,8 +367,8 @@ final class Narrowing {
         TypeEnv.PathKey path = narrowablePath(expr);
         if (path != null) {
             Type current = checker.synth(expr);
-            if (!TypeChecker.isUnresolved(current) && Type.containsNull(current)) {
-                Type nonNull = Type.withoutNull(current);
+            Type nonNull = Type.knownNonNull(current);
+            if (!TypeChecker.isUnresolved(current) && !nonNull.equals(current)) {
                 if (nonNull != Type.NOTHING) {
                     return new TypeEnv.Refinement(Map.of(path, nonNull), Map.of());
                 }

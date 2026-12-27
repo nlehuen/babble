@@ -808,10 +808,12 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                             value, valueCap, declaredRet, valType, retType, "return", siteKey);
                 }
             } else {
+                Capability returnCap =
+                        EffectEscapeRules.joinedViewCap(valueCap, valType, retType, this);
                 inferredReturnCap =
                         inferredReturnCap == null
-                                ? valueCap
-                                : Capability.join(inferredReturnCap, valueCap);
+                                ? returnCap
+                                : Capability.join(inferredReturnCap, returnCap);
             }
         }
     }
@@ -1250,7 +1252,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     if (brk.value() != null) {
                         acc.cap =
                                 EffectEscapeRules.joinBranchCap(
-                                        acc.cap, brkRes.cap(), effectiveType(brk.value()), this);
+                                        acc.cap,
+                                        brkRes.cap(),
+                                        effectiveType(brk.value()),
+                                        null,
+                                        this);
                     }
                 }
                 flow.structured.recordBreak(brk.targetLoop(), flow.snapshot());
@@ -1821,11 +1827,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         Capability joined =
                 EffectEscapeRules.joinBranchCap(
-                        null, thenCap, effectiveType(ctx.thenBranch()), this);
+                        null, thenCap, effectiveType(ctx.thenBranch()), ctx.type(), this);
         if (ctx.elseBranch() != null) {
             joined =
                     EffectEscapeRules.joinBranchCap(
-                            joined, elseCap, effectiveType(ctx.elseBranch()), this);
+                            joined, elseCap, effectiveType(ctx.elseBranch()), ctx.type(), this);
         }
         return EvalResult.of(
                 EffectEscapeRules.joinBranchValues(state, thenRef, elseRef),
@@ -1890,9 +1896,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             return EvalResult.of(
                     EffectEscapeRules.joinBranchValues(state, leftRef, rightRef), target.cap());
         }
-        Capability joined = EffectEscapeRules.joinBranchCap(null, leftCap, nonNullLeftType, this);
+        Capability joined =
+                EffectEscapeRules.joinBranchCap(null, leftCap, nonNullLeftType, ctx.type(), this);
         joined =
-                EffectEscapeRules.joinBranchCap(joined, rightCap, effectiveType(ctx.right()), this);
+                EffectEscapeRules.joinBranchCap(
+                        joined, rightCap, effectiveType(ctx.right()), ctx.type(), this);
         return EvalResult.of(
                 EffectEscapeRules.joinBranchValues(state, leftRef, rightRef),
                 joined != null ? joined : Capability.CONST_SHARED);

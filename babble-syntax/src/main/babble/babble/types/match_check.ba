@@ -484,7 +484,7 @@ export def lowerAndCheckPattern = fn io (
         case is ast.ValuePattern then (
             if pat.expr is ast.IdentExpr and pat.expr.name == "_" then (return WILD)
             if pat.expr is ast.NullLit then (
-                if not m.isUnknown(scrutT) and not m.isNullable(scrutT) and not (scrutT is m.TTypeVar) then (
+                if not m.isUnknown(scrutT) and not m.mayBeNull(scrutT) and not (scrutT is m.TTypeVar) then (
                     host.addErr("E0412", "Impossible pattern: " + m.formatType(scrutT) + " cannot match null", pat.span)
                 )
                 return PNull()

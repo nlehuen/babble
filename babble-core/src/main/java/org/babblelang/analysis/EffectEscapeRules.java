@@ -725,17 +725,71 @@ final class EffectEscapeRules {
     /**
      * Pairwise branch value join ({@code BIP032} R8, §5.3 rule 11): joins branch capabilities while
      * letting deeply-immutable / {@code null} / {@code nothing} branches cross modes without
-     * degrading the live branch's capability ({@code BIP053} §4.9).
+     * degrading the live branch's capability ({@code BIP053} §4.9). {@code joinedType} is the type
+     * of the joined value (see {@link #joinedViewCap}).
      */
     static Capability joinBranchCap(
-            Capability acc, Capability branchCap, Type branchType, EffectDiagnosticPort port) {
+            Capability acc,
+            Capability branchCap,
+            Type branchType,
+            Type joinedType,
+            EffectDiagnosticPort port) {
         if (branchType == null
                 || branchType == Type.NOTHING
                 || branchType == Type.NULL
                 || port.isDeeplyImmutable(branchType)) {
             return acc;
         }
-        return acc == null ? branchCap : Capability.join(acc, branchCap);
+        Capability cap = joinedViewCap(branchCap, branchType, joinedType, port);
+        return acc == null ? cap : Capability.join(acc, cap);
+    }
+
+    /**
+     * The capability of a branch seen at the type of the join. A join that weakens the elements of
+     * a container to {@code borrowed} ({@code list of Blob} and {@code list of mut Blob} give
+     * {@code list of borrowed Blob}) is a read-only view: writing through it could store a {@code
+     * const shared} element in the {@code mut} container ({@code BIP032-P1}).
+     */
+    static Capability joinedViewCap(
+            Capability cap, Type branchType, Type joinedType, EffectDiagnosticPort port) {
+        return joinedType != null
+                        && !joinedType.equals(branchType)
+                        && hasBorrowedElements(joinedType, port)
+                ? Capability.CONST_BORROWED
+                : cap;
+    }
+
+    /** Whether {@code type} may be a mutable container of mutable {@code borrowed} elements. */
+    private static boolean hasBorrowedElements(Type type, EffectDiagnosticPort port) {
+        return switch (type) {
+            case Type.Union union ->
+                    union.members().stream().anyMatch(m -> hasBorrowedElements(m, port));
+            case Type.Array array ->
+                    array.elementCapability() == Capability.CONST_BORROWED
+                            && !port.isDeeplyImmutable(array.element());
+            case Type.Slice slice ->
+                    slice.elementCapability() == Capability.CONST_BORROWED
+                            && !port.isDeeplyImmutable(slice.element());
+            case Type.Instance instance ->
+                    hasBorrowedArgument(
+                            instance.typeArguments(), instance.typeArgCapabilities(), port);
+            case Type.JavaInstance java ->
+                    hasBorrowedArgument(java.typeArguments(), java.typeArgCapabilities(), port);
+            case Type.CoreCollection core ->
+                    hasBorrowedArgument(core.typeArguments(), core.typeArgCapabilities(), port);
+            default -> false;
+        };
+    }
+
+    private static boolean hasBorrowedArgument(
+            List<Type> arguments, List<Capability> capabilities, EffectDiagnosticPort port) {
+        for (int i = 0; i < Math.min(arguments.size(), capabilities.size()); i++) {
+            if (capabilities.get(i) == Capability.CONST_BORROWED
+                    && !port.isDeeplyImmutable(arguments.get(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static ValueRef joinBranchValues(EffectFlowState state, ValueRef a, ValueRef b) {

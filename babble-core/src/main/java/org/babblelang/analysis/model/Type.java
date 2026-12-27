@@ -358,7 +358,8 @@ public sealed interface Type {
     /**
      * The normal form of an intersection (BIP022-D2): nested intersections flattened, {@code any}
      * and duplicates dropped, and a member another member implies dropped ({@code Shape & Base} is
-     * {@code Shape} when {@code Shape extends Base}); one member left is that member.
+     * {@code Shape} when {@code Shape extends Base}); one member left is that member. {@code any}
+     * stays beside a lone marker, which admits {@code null} ({@code any & Send}).
      */
     static Type intersection(Collection<? extends Type> types) {
         List<Type> flat = new ArrayList<>();
@@ -366,11 +367,11 @@ public sealed interface Type {
             if (t == ERROR || t == NOTHING) {
                 return t;
             }
-            if (t instanceof Intersection i) {
-                flat.addAll(i.members());
-            } else if (t != ANY) {
-                flat.add(t);
-            }
+            flat.addAll(t instanceof Intersection i ? i.members() : List.of(t));
+        }
+        if ((flat.removeIf(t -> t == ANY) || flat.isEmpty())
+                && flat.stream().allMatch(Type::isParallelMarker)) {
+            flat.add(0, ANY);
         }
         List<Type> kept = new ArrayList<>(flat.size());
         for (int i = 0; i < flat.size(); i++) {
@@ -386,9 +387,6 @@ public sealed interface Type {
             if (!redundant) {
                 kept.add(candidate);
             }
-        }
-        if (kept.isEmpty()) {
-            return ANY;
         }
         return kept.size() == 1 ? kept.get(0) : new Intersection(List.copyOf(kept));
     }
@@ -1821,7 +1819,7 @@ public sealed interface Type {
             }
         }
         if (hasAny) {
-            return hasNull ? NULLABLE_ANY : ANY;
+            return hasNull || nonNull.stream().anyMatch(Type::admitsNull) ? NULLABLE_ANY : ANY;
         }
         if (nonNull.isEmpty()) {
             return hasNull ? NULL : NOTHING;
@@ -1842,6 +1840,31 @@ public sealed interface Type {
 
     static boolean containsNull(Type type) {
         return type == NULL || (type instanceof Union union && union.members().contains(NULL));
+    }
+
+    /**
+     * Whether {@code null} is a value of {@code type}: of a type variable without a non-null bound,
+     * and of {@code Send} and {@code Sync}, since {@code null} crosses threads.
+     */
+    static boolean admitsNull(Type type) {
+        return switch (type) {
+            case Union union -> union.members().stream().anyMatch(Type::admitsNull);
+            case Intersection inter -> inter.members().stream().allMatch(Type::admitsNull);
+            case TypeVar tv -> tv.owner() != null && (tv.bound() == null || admitsNull(tv.bound()));
+            default -> type == NULL || isParallelMarker(type);
+        };
+    }
+
+    /** What a value of {@code type} is once it is known not to be {@code null}. */
+    static Type knownNonNull(Type type) {
+        Type nonNull = withoutNull(type);
+        if (isParallelMarker(nonNull)) {
+            return intersection(ANY, nonNull);
+        }
+        return nonNull instanceof Union union
+                        && union.members().stream().anyMatch(Type::isParallelMarker)
+                ? union(union.members().stream().map(Type::knownNonNull).toList())
+                : nonNull;
     }
 
     static Type withoutNull(Type type) {

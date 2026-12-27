@@ -78,7 +78,7 @@ fn [of TypeParams] [axiom] [const|mut] [borrowed|shared] [pure|volatile|io] [not
 
 Babble delivers Lean-4-verified data-race-free parallelism with zero locks or `async`/`await` (runs on threads on JVM & Interpreter, deterministic sequential lowering on Wasm):
 
-- **`Send` & `Sync`** are pre-bound, erased, auto-derived marker interfaces (`T: Send`, `interface Hittable extends Sync`, `any & Sync`). Any `const shared T` (with `T: Send`) is automatically `Sync`. Pure Babble `record`s and `def`-only `class`es of `Send` fields are `Send & Sync`; mutable collections are `Send` but not `Sync` until frozen.
+- **`Send` & `Sync`** are pre-bound, erased, auto-derived marker interfaces (`T: Send`, `interface Hittable extends Sync`, `any & Sync`). They admit `null`, so they convert to `any?`, not `any`; `any & Send` is non-null, and `v != null`, `v!` or `v otherwise d` narrows a `Send` to it. Any `const shared T` (with `T: Send`) is automatically `Sync`. Pure Babble `record`s and `def`-only `class`es of `Send` fields are `Send & Sync`; mutable collections are `Send` but not `Sync` until frozen.
 - **Fork-join `parallel (...) [then (...)]`:** Each top-level statement inside `parallel (...)` runs as an independent concurrent branch (`def` bindings are visible only inside the optional `then (...)` join block; omitting `then (...)` evaluates to `null`). Every branch must be `threadsafe`, every `def` result must be `Send`, and siblings may share `Sync` bindings, scoped-borrow caller-owned `mut unique` `Send` bindings read-only, or `move(...)` disjoint `mut unique` `Send` locals:
 
   ```babble

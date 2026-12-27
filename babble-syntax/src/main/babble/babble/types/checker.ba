@@ -492,7 +492,7 @@ export def Checker = class (
             )
             case is ast.NonNullExpr then (
                 def t = this.checkExpr(expr.target, scope, null)
-                if not m.isUnknown(t) and not m.isNullable(t) and not m.isVoidType(t) and not m.isNothingType(t) and not (t is m.TTypeVar and t.bound == null) then (
+                if not m.isUnknown(t) and not m.mayBeNull(t) then (
                     this.addWarn("W0004", "Redundant non-null assertion: " + m.formatType(t), expr.span)
                 )
                 this.recordExprType(expr.span, m.stripNullable(t))
@@ -500,7 +500,7 @@ export def Checker = class (
             case is ast.NullCoalesceExpr then (
                 def lt = this.checkExpr(expr.left, scope, null)
                 def rt = this.checkExpr(expr.right, scope, expected)
-                if not m.isUnknown(lt) and not m.isNullable(lt) and not m.isVoidType(lt) and not m.isNothingType(lt) and not (lt is m.TTypeVar and lt.bound == null) then (
+                if not m.isUnknown(lt) and not m.mayBeNull(lt) then (
                     this.addWarn("W0004", "Redundant 'otherwise': left-hand side of type '" + m.formatType(lt) + "' is never null", expr.span, "never null")
                 )
                 this.recordExprType(expr.span, sub.lub(m.stripNullable(lt), rt, this.hierarchy))
@@ -824,7 +824,7 @@ export def Checker = class (
         if m.isUnknown(recT) then (return this.recordExprType(e.span, m.T_UNKNOWN))
         if m.isNullable(recT) and not e.safe then (
             this.addErr("E0212", "Not a scope: " + df.compactExpr(e.target), e.span)
-        ) else if not m.isNullable(recT) and not m.isVoidType(recT) and not m.isNothingType(recT) and not (recT is m.TTypeVar and recT.bound == null) and e.safe then (
+        ) else if not m.mayBeNull(recT) and e.safe then (
             this.addWarn("W0004", "Redundant safe navigation '?.' on non-nullable type '" + m.formatType(recT) + "'", e.span, "never null")
         )
         def sig = tr.lookupMember(recT, e.member, this.hierarchy)

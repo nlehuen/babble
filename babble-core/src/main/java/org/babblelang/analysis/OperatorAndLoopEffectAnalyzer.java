@@ -62,6 +62,7 @@ final class OperatorAndLoopEffectAnalyzer {
                                                 bodyCap[0],
                                                 bodyRes.cap(),
                                                 w.effectiveType(ctx.body()),
+                                                ctx.type(),
                                                 w);
                                 return w.flow.snapshot();
                             });
@@ -74,7 +75,9 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         Capability finalCap = bodyCap[0];
         if (breakAcc.cap != null) {
-            finalCap = finalCap == null ? breakAcc.cap : Capability.join(finalCap, breakAcc.cap);
+            Capability breakCap =
+                    EffectEscapeRules.joinedViewCap(breakAcc.cap, null, ctx.type(), w);
+            finalCap = finalCap == null ? breakCap : Capability.join(finalCap, breakCap);
         }
         ValueRef finalRef =
                 breakAcc.ref != null
@@ -161,6 +164,7 @@ final class OperatorAndLoopEffectAnalyzer {
                                                 bodyCap[0],
                                                 iterBodyCap,
                                                 w.effectiveType(ctx.body()),
+                                                ctx.type(),
                                                 w);
                                 return w.flow.snapshot();
                             });
@@ -213,7 +217,9 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         Capability finalCap = bodyCap[0];
         if (breakAcc.cap != null) {
-            finalCap = finalCap == null ? breakAcc.cap : Capability.join(finalCap, breakAcc.cap);
+            Capability breakCap =
+                    EffectEscapeRules.joinedViewCap(breakAcc.cap, null, ctx.type(), w);
+            finalCap = finalCap == null ? breakCap : Capability.join(finalCap, breakCap);
         }
         ValueRef finalRef =
                 breakAcc.ref != null
