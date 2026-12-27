@@ -48,7 +48,7 @@
     </pluginRepositories>
 
     <dependencies>
-        <!-- Sole runtime dependency: java.base-only babble-runtime (BIP033-P6). -->
+        <!-- Sole runtime dependency: java.base-only babble-runtime (BIP033-I6). -->
         <dependency>
             <groupId>org.babblelang</groupId>
             <artifactId>babble-runtime</artifactId>

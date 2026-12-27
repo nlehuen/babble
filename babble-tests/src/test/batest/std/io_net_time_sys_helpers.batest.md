@@ -1,4 +1,4 @@
-# Standard Library Layer 2–3 `BIP083-P2` Portable Core Expansions (`std/io`, `std/net`, `std/time`, `std/sys`)
+# Standard Library Layer 2–3 `BIP083-I2` Portable Core Expansions (`std/io`, `std/net`, `std/time`, `std/sys`)
 
 ```babble
 # babble preamble

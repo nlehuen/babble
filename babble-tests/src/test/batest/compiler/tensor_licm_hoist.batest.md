@@ -1,4 +1,4 @@
-# Contiguous Tensor LICM Hoisting (`BIP076-P4`, `BIP076-D5`)
+# Contiguous Tensor LICM Hoisting (`BIP076-I4`, `BIP076-D5`)
 
 Verifies counted-loop hoisting of `OP_HOIST_CONTIG_FLOAT` and `META_DIM`, rewriting of 1-D and
 2-D `float` `OP_GET` to `OP_GET_HOISTED_FLOAT`, outer-loop floating across nested counted loops,

@@ -1,4 +1,4 @@
-# Dimensionally-safe Transformer neural network primitives (BIP033-P6).
+# Dimensionally-safe Transformer neural network primitives (BIP033-I6).
 # Demonstrates compile-time dimensional safety (H == Hkv * G), zero-copy views,
 # dual RoPE, pre-/post-RMSNorm, GeGLU FFN, and const unique FBIP in-place reuse.
 
@@ -145,7 +145,7 @@ export def gqaDecodeStep of (
     outBuilder.build()
 )
 
-# Functional-but-in-place SGD update step on a const unique weight tensor (BIP033-P5/P6).
+# Functional-but-in-place SGD update step on a const unique weight tensor (BIP033-I5/I6).
 export def sgdUpdate of (N: dim) = fn (
     w: const unique tensor of (float, N),
     grad: tensor of (float, N),

@@ -18,7 +18,7 @@ import org.babblelang.runtime.jvm.BabbleException;
 /**
  * Lowers path-dependent {@link DimExpr} expressions, unproven constructor {@code where} checks, and
  * refined {@code is}/{@code as} dim-field tests into portable HIR nodes that run identically on JVM
- * ({@code -O0/-O1/-O2}) and WebAssembly 3.0 ({@code BIP079-P3}).
+ * ({@code -O0/-O1/-O2}) and WebAssembly 3.0 ({@code BIP079-I3}).
  */
 final class DependentDimLowering {
     private static final LoweringTargets.JavaConstructorTarget BABBLE_EXN_STRING_CTOR =

@@ -17,7 +17,7 @@ import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirIntrinsic;
 
 /**
- * {@code BIP089-D8} / {@code BIP089-P5}: WebAssembly 3.0 shadow-stack linear-memory lowering for
+ * {@code BIP089-D8} / {@code BIP089-I5}: WebAssembly 3.0 shadow-stack linear-memory lowering for
  * escape-analyzed non-escaping {@code mut unique} primitive {@code array of T (n)} definitions
  * marked {@link HirIntrinsic.ArrayCreate#linearStackEligible()} by {@code HirLinearEscapePass}.
  *

@@ -1,4 +1,4 @@
-# Flagset HIR, Optimizer, and WebAssembly 3.0 Lowering (`BIP082-P2`)
+# Flagset HIR, Optimizer, and WebAssembly 3.0 Lowering (`BIP082-I2`)
 
 Verifies unboxed `int`/`long` (`I`/`J` on JVM, `i32`/`i64` on WasmGC) representation, constant folding, `bitCount`/`popcnt` for `size()`, `trailingZeros`/`ctz` + `m &= m - 1` bit-scan loops, and `BIP047` `size()` bounds.
 

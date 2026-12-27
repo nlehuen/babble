@@ -1,4 +1,4 @@
-# `SpinPool`, parallel `java.base` tensor kernels, and shared `fastExpFloat` (`BIP076-P2`)
+# `SpinPool`, parallel `java.base` tensor kernels, and shared `fastExpFloat` (`BIP076-I2`)
 
 Exercises `fastExpFloat` edge cases and strict-`exp` boundaries across contiguous and strided
 `float` vs `double` tensors, nested `std/parallel` (`SpinPool` + `ForkJoinPool` fallback),

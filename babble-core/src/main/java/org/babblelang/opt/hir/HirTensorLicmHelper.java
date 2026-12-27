@@ -30,7 +30,7 @@ import org.babblelang.opt.HirRewriter;
 
 /**
  * Counted-loop contiguous {@code float} tensor LICM hoisting helper ({@code BIP076-D5}, {@code
- * BIP076-P4}).
+ * BIP076-I4}).
  *
  * <p>Inside any counted {@code for} loop ({@code f.countedRange() != null}) in a frame-scoped
  * function, detects loop-invariant 1-D and 2-D {@link OpKind#OP_GET} reads of {@code float}

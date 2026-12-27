@@ -102,7 +102,7 @@ flowchart TD
    - **`packFourCC(s: string): int` & `unpackFourCC(v: int): string`:** 4-byte ASCII magic/FourCC packing and unpacking (`examples/doom/play/save.ba`, `wad/wad.ba`).
    - **`ForwardBitReader` & `ForwardBitWriter`:** General-purpose LSB-first bitstream reader/writer lifted from `babble-zstd/fse.ba`. *(RFC 8878 sentinel-1-bit `BackBitReader`/`BackBitWriter` remain in `babble-zstd`.)*
    - **`ByteRingBuffer(maxCapacity: int)`:** Lazily-growing capped circular byte buffer (`reset`, `size`, `capacity`, `append(src, off, len)`, `getBack(dist)`) generalized from `babble-zstd/seq.ba:RingWindow`.
-   - *Future `BIP077` synergy:* Once `BIP077-P1` lands `byte.wrap`, `toUnsignedInt`, `arr.get*LE`/`set*LE`, and `arr.copyTo`, `std/binary`'s internal loops immediately simplify onto those intrinsics with zero public API change.
+   - *`BIP077` synergy:* With `BIP077-I1`'s `byte.wrap`, `toUnsignedInt`, `arr.get*LE`/`set*LE`, and `arr.copyTo`, `std/binary`'s internal loops can simplify onto those intrinsics with zero public API change.
 2. **`std/cli`** (Layer 1; depends on `std/atoms`, `std/text`, `std/collections`):
    - Declarative **`ArgParser`** operating on any explicit `argv: list of string` (making it 100% pure, `wasm-bare`-clean, and trivially unit-testable, while CLI apps pass `sys.args`):
      - `CliError` record (kind, flag/arg name, message).

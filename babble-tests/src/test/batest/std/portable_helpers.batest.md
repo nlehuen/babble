@@ -1,4 +1,4 @@
-# Standard Library Layer-1 `BIP083-P2` Expansions (`std/math`, `std/text`, `std/collections`, `std/func`)
+# Standard Library Layer-1 `BIP083-I2` Expansions (`std/math`, `std/text`, `std/collections`, `std/func`)
 
 ```babble
 # babble preamble

@@ -26,7 +26,7 @@ import org.babblelang.ir.hir.HirVar;
 /**
  * Lowers extracted tensor {@link EGraph.ExtractedDag}s back into verified, Wasm-portable {@link
  * HirExpr.TensorOp} trees while memoizing shared e-classes via {@code $cse} {@link HirExpr.Def}
- * bindings so multi-use subgraphs are never duplicated ({@code BIP076-D3}, {@code BIP076-P3}).
+ * bindings so multi-use subgraphs are never duplicated ({@code BIP076-D3}, {@code BIP076-I3}).
  */
 final class HirTensorLowerer {
     private final Map<String, HirExpr> leaves;

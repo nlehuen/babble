@@ -41,7 +41,7 @@ import org.babblelang.opt.HirEffectAnalysis;
 
 /**
  * Soundness-checked HIR-to-{@link EGraph} lifter for {@code -O2} {@link TensorOptPass} ({@code
- * BIP076-D3}, {@code BIP076-P3}).
+ * BIP076-D3}, {@code BIP076-I3}).
  *
  * <p>Lifts straight-line tensor computation segments (including multi-{@code def} chains such as
  * {@code applyNormBatch} and multi-statement softmax) and standalone tensor expressions into the
