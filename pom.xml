@@ -335,6 +335,7 @@
                             <exclude>**/.venv/**</exclude>
                             <exclude>**/node_modules/**</exclude>
                             <exclude>**/dist/**</exclude>
+                            <exclude>**/.lake/**</exclude>
                         </excludes>
                         <flexmark>
                             <emulationProfile>GITHUB</emulationProfile>
@@ -354,6 +355,7 @@
                             <exclude>**/.venv/**</exclude>
                             <exclude>**/node_modules/**</exclude>
                             <exclude>**/dist/**</exclude>
+                            <exclude>**/.lake/**</exclude>
                         </excludes>
                         <eclipseCdt>
                             <file>${project.basedir}/src/tools/eclipse-cdt-formatter.properties</file>

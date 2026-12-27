@@ -8,7 +8,7 @@
 #   - Phase 1: file-size audit, Spotless check, full reactor install (-DskipTests),
 #              and Babble formatter check
 #   - Phase 2: 6 parallel test jobs with wider per-JVM JUnit thread budgets:
-#       * unit-modules           (runtime, core, backend-jvm, backend-wasm, crib, maven-plugin)
+#       * unit-modules           (runtime, core, backend-jvm, backend-wasm, syntax, lsp, crib, maven-plugin)
 #       * unit-compiler-jvm-O1   (cli + tests, compile -O1 + verify)
 #       * batest-interpreter     (all .batest.md specs, no JaCoCo)
 #       * batest-compiler-jvm-O1 (all .batest.md specs, -O1 + verify, no JaCoCo)
@@ -16,9 +16,10 @@
 #       * batest-compiler-wasm-O1 (portable .batest.md specs on Wasm 3.0)
 #
 # Pass --full (or --coverage) for the full GitHub CI parity gate inside the
-# cached babble-ci:jdk25-node24 container: all 11 parallel test jobs + the
+# cached babble-ci:jdk25-node24 container: all 12 parallel test jobs + the
 # 7-scope JaCoCo coverage gate (>= 80% from .batest.md alone, >= 90% combined
-# with the Java unit-test shard) and 4-way behavioral parity gate. On hosts
+# with the Java unit-test shard), 4-way behavioral parity gate, and BIP067
+# engine gate over the recorded JVM + Wasm engines. On hosts
 # with <= 2 CPUs, --full automatically delegates to GitHub Actions via
 # `gh workflow run maven.yml --ref <branch>` + `gh run watch` (pass --local
 # to force local execution, or --github to delegate explicitly from any host).
@@ -28,12 +29,13 @@
 #
 # Options:
 #   --full, --coverage   Run the full CI parity gate: cached JDK 25 + Node 24 container
-#                        (unless --host is also passed), all 11 parallel jobs (4 unit modes,
-#                        4 JVM batest modes with JaCoCo, Wasm -O1 & -O2, unit-coverage), and
-#                        Phase 3 7-scope JaCoCo coverage & 4-way parity gate.
+#                        (unless --host is also passed), all 12 parallel jobs (4 unit modes,
+#                        4 JVM batest modes with JaCoCo, Wasm -O0/-O1/-O2 with JaCoCo,
+#                        unit-coverage), and Phase 3 7-scope JaCoCo coverage, 4-way parity,
+#                        and BIP067 engine gate.
 #   --fast               Fast local mode without JaCoCo/Phase 3 [default]. When combined with
-#                        --full, runs all 10 non-coverage jobs (all 4 unit modes, 4 JVM batest
-#                        modes, and Wasm -O1 & -O2) without JaCoCo instrumentation/reporting.
+#                        --full, runs all 11 non-coverage jobs (all 4 unit modes, 4 JVM batest
+#                        modes, and Wasm -O0/-O1/-O2) without JaCoCo instrumentation/reporting.
 #   --host               Run natively on the host toolchain (--no-container) [default for fast mode].
 #   --container          Run inside the CI-parity container (JDK 25 + Maven 3.9 + Node 24)
 #                        using podman (preferred) or docker, building/caching babble-ci:jdk25-node24
@@ -52,7 +54,7 @@
 #                        wasm-O1, wasm-O2 (aliases: jvm, wasm). Great for tight inner-loop
 #                        iteration (e.g., --mode wasm-O1 --batest-filter foo).
 #   --modules <pl>       Comma-separated Maven reactor modules for Phase 1 build (and --test),
-#                        e.g. --modules babble-core,babble-tests (skips full 8-module install).
+#                        e.g. --modules babble-core,babble-tests (skips full 10-module install).
 #   --skip-build         Skip Phase 1 build/Spotless/Babblefmt/file-size check (reuse compiled jars).
 #   --skip-spotless      Skip Spotless and Babblefmt during Phase 1 for faster inner-loop builds.
 #   --report-only        Skip Phase 1 and Phase 2 and re-run Phase 3 batest-report on existing
@@ -63,8 +65,8 @@
 #   --unit-only          Run only Java unit tests in parallel (single pass across all modules in
 #                        fast mode, or all 4 modes with --full; skips batest).
 #   --batest-only        Run only batest in parallel (interpret, O1, O2, wasm-O1 in fast mode;
-#                        all 4 JVM modes with JaCoCo + Wasm O1/O2 + unit-coverage + Phase 3
-#                        coverage gate with --full).
+#                        all 4 JVM modes with JaCoCo + Wasm O0/O1/O2 + unit-coverage + Phase 3
+#                        coverage & engine gate with --full).
 #   --coverage-scope <scopes>
 #                        Hill-climb a single (or comma-separated) JaCoCo coverage scope(s):
 #                        interpreter, compiler (O0), optimizer (opt/O1), optimizerO2 (opt-O2/O2),
@@ -81,9 +83,28 @@
 #                        examples/doom (Wasm selftest + index.html CSP smoke),
 #                        examples/babblebabble, babble-llm, and babble-zstd (standalone unless
 #                        combined with --full/--unit-only/--batest-only/--mode).
-#   --no-auto-dogfood    Disable automatic standalone dogfood / plugin-IT inclusion when
-#                        default broad gate runs detect changes under examples/, babble-llm/,
-#                        babble-zstd/, or plugin.
+#   --no-auto-dogfood    Disable automatic standalone dogfood / plugin-IT / vscode / formal
+#                        inclusion when default broad gate runs detect changes under examples/,
+#                        babble-llm/, babble-zstd/, babble-syntax/, babble-lsp/, editors/vscode/,
+#                        formal/, or babble-maven-plugin/.
+#   --formal             Run Lean 4 proofs, kernel axiom audit, Babble Core / Featherweight
+#                        ratchets, Z3 SMT suite (./formal/verify.sh), and record Lean BIP067
+#                        outcomes (standalone unless combined with other job flags).
+#   --babblebabble-engines
+#                        Record BIP067 outcomes for interpreter-babble-jvm-o2 and
+#                        interpreter-babble-wasm-o2 (standalone unless combined with other flags).
+#   --engine-gate        Record BIP067 outcomes and enforce BatestEngineGate in Phase 3.
+#                        Standalone runs all 11 engines (4 JVM, 3 Wasm, 2 babblebabble, 2 Lean
+#                        when lake is available); combine with --mode, --formal,
+#                        --babblebabble-engines, and/or --batest-filter to judge a subset.
+#   --vscode             Run editors/vscode typecheck, build, license check, and WasmGC LSP tests
+#                        matching CI's vscode-and-wasm-lsp job (standalone unless combined).
+#   --jdk27-canary       Run CI's JDK 27 JEP 500 canary (--illegal-final-field-mutation=deny)
+#                        on host JDK 27+ (standalone unless combined).
+#   --require-browser    Require headless Chrome/Chromium for raytracer, doom, and babblebabble
+#                        CSP smoke checks (default: auto-enabled whenever Chromium is detected).
+#   --no-require-browser Do not pass --require-browser / -Dbabble.requireBrowser=true even when
+#                        Chromium is detected.
 #   --skip-wasm          Skip WasmBatestTestCase and WasmCompilerTestCase (useful on host Node < 24).
 #   --protect-batest     Fail if babble-tests/src/test/batest has any working-tree or branch diff vs origin/master.
 #   --argon, --raytracer Build and render examples/raytracer/raytracer_ppm.ba and check
@@ -101,8 +122,8 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd -P)"
 cd "${REPO_ROOT}"
 
 # ------------------------------------------------------------------ defaults
@@ -133,9 +154,15 @@ RUN_PLUGIN_ITS=0
 RUN_DOGFOOD=0
 RUN_DOOM=0
 RUN_BABBLEBABBLE=0
+RUN_BABBLEBABBLE_ENGINES=0
+RUN_FORMAL=0
+RUN_ENGINE_GATE=0
+RUN_VSCODE=0
+RUN_JDK27_CANARY=0
 RUN_LLM=0
 RUN_ZSTD=0
 AUTO_DOGFOOD=1
+REQUIRE_BROWSER="auto"
 SKIP_WASM=0
 PROTECT_BATEST=0
 RUN_ARGON=0
@@ -329,6 +356,41 @@ while [[ $# -gt 0 ]]; do
             FORWARD_ARGS+=("$1")
             shift
             ;;
+        --formal)
+            RUN_FORMAL=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --babblebabble-engines)
+            RUN_BABBLEBABBLE_ENGINES=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --engine-gate)
+            RUN_ENGINE_GATE=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --vscode)
+            RUN_VSCODE=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --jdk27-canary)
+            RUN_JDK27_CANARY=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --require-browser)
+            REQUIRE_BROWSER=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --no-require-browser)
+            REQUIRE_BROWSER=0
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
         --skip-wasm)
             SKIP_WASM=1
             FORWARD_ARGS+=("$1")
@@ -396,13 +458,18 @@ if [[ "${UNIT_ONLY}" -eq 1 && "${BATEST_ONLY}" -eq 1 ]]; then
     exit 2
 fi
 
-if [[ "${REPORT_ONLY}" -eq 1 && ( "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || -n "${COVERAGE_SCOPES}" || "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 ) ]]; then
-    echo "Error: --report-only cannot be combined with --unit-only, --batest-only, --batest-filter, --test, --mode, --coverage-scope, --plugin-its, --dogfood, or --argon" >&2
+if [[ "${REPORT_ONLY}" -eq 1 && ( "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || -n "${COVERAGE_SCOPES}" || "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 || "${RUN_DOOM}" -eq 1 || "${RUN_FORMAL}" -eq 1 || "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 || "${RUN_ENGINE_GATE}" -eq 1 || "${RUN_VSCODE}" -eq 1 || "${RUN_JDK27_CANARY}" -eq 1 ) ]]; then
+    echo "Error: --report-only cannot be combined with --unit-only, --batest-only, --batest-filter, --test, --mode, --coverage-scope, --plugin-its, --dogfood, --argon, --doom, --formal, --babblebabble-engines, --engine-gate, --vscode, or --jdk27-canary" >&2
     exit 2
 fi
 
-if [[ -n "${COVERAGE_SCOPES}" && ( "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" ) ]]; then
-    echo "Error: --coverage-scope cannot be combined with --fast, --unit-only, --batest-filter, --test, or --mode" >&2
+if [[ -n "${COVERAGE_SCOPES}" && ( "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || "${RUN_ENGINE_GATE}" -eq 1 ) ]]; then
+    echo "Error: --coverage-scope cannot be combined with --fast, --unit-only, --batest-filter, --test, --mode, or --engine-gate" >&2
+    exit 2
+fi
+
+if [[ "${RUN_ENGINE_GATE}" -eq 1 && "${UNIT_ONLY}" -eq 1 && "${RUN_FORMAL}" -eq 0 && "${RUN_BABBLEBABBLE_ENGINES}" -eq 0 ]]; then
+    echo "Error: --engine-gate cannot be combined with --unit-only (unless --formal or --babblebabble-engines is also specified)" >&2
     exit 2
 fi
 
@@ -417,7 +484,7 @@ if [[ "${DELEGATE_GITHUB}" -eq 1 && "${FORCE_LOCAL}" -eq 1 ]]; then
 fi
 
 IS_NARROWED=0
-if [[ "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || -n "${COVERAGE_SCOPES}" || "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || -n "${BUILD_MODULES}" || "${SKIP_BUILD}" -eq 1 || "${SKIP_SPOTLESS}" -eq 1 || "${REPORT_ONLY}" -eq 1 ]]; then
+if [[ "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || -n "${COVERAGE_SCOPES}" || "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_FORMAL}" -eq 1 || "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 || "${RUN_ENGINE_GATE}" -eq 1 || "${RUN_VSCODE}" -eq 1 || "${RUN_JDK27_CANARY}" -eq 1 || -n "${BUILD_MODULES}" || "${SKIP_BUILD}" -eq 1 || "${SKIP_SPOTLESS}" -eq 1 || "${REPORT_ONLY}" -eq 1 ]]; then
     IS_NARROWED=1
 fi
 
@@ -656,6 +723,69 @@ run_github_ci_gate() {
     exit 1
 }
 
+detect_browser() {
+    if [[ -n "${CHROME_BIN:-}" && -x "${CHROME_BIN}" ]]; then
+        printf '%s\n' "${CHROME_BIN}"
+        return 0
+    fi
+    local cand p
+    for cand in google-chrome google-chrome-stable chromium chromium-browser; do
+        if p="$(command -v "${cand}" 2>/dev/null)"; then
+            printf '%s\n' "${p}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+augment_host_toolchain_path() {
+    local d
+    for d in /home/linuxbrew/.linuxbrew/bin /opt/homebrew/bin "${HOME}/.local/bin" "${HOME}/.elan/bin"; do
+        if [[ -d "${d}" && ":${PATH}:" != *":${d}:"* ]]; then
+            PATH="${PATH}:${d}"
+        fi
+    done
+
+    local cur_node_major=0 cur_node_ver=""
+    if command -v node >/dev/null 2>&1; then
+        cur_node_ver="$(node -v 2>/dev/null || true)"
+        if [[ "${cur_node_ver}" =~ ^v([0-9]+)\. ]]; then
+            cur_node_major="${BASH_REMATCH[1]}"
+        fi
+    fi
+    if (( cur_node_major < 24 )); then
+        local nvm_root="${NVM_DIR:-${HOME}/.nvm}/versions/node"
+        if [[ -d "${nvm_root}" ]]; then
+            local cand_dir="" cand_ver=""
+            while IFS= read -r cand_dir; do
+                [[ -x "${cand_dir}/node" ]] || continue
+                cand_ver="$("${cand_dir}/node" -v 2>/dev/null || true)"
+                if [[ "${cand_ver}" =~ ^v([0-9]+)\. ]] && (( BASH_REMATCH[1] >= 24 )); then
+                    PATH="${cand_dir}:${PATH}"
+                    break
+                fi
+            done < <(find "${nvm_root}" -maxdepth 2 -mindepth 2 -type d -name bin 2>/dev/null | sort -V -r)
+        fi
+    fi
+
+    export PATH
+
+    if ! detect_browser >/dev/null 2>&1; then
+        local pw_root="${HOME}/.cache/ms-playwright"
+        if [[ -d "${pw_root}" ]]; then
+            local pw_chrome=""
+            pw_chrome="$(find "${pw_root}" -maxdepth 3 -type f -name chrome -perm -111 2>/dev/null | sort -V -r | head -n 1 || true)"
+            if [[ -n "${pw_chrome}" ]]; then
+                export CHROME_BIN="${pw_chrome}"
+            fi
+        fi
+    fi
+}
+
+if [[ "${IN_CONTAINER}" -ne 1 ]]; then
+    augment_host_toolchain_path
+fi
+
 NUM_CPUS="$(detect_cpus)"
 RAM_MB="$(detect_ram_mb)"
 
@@ -671,6 +801,19 @@ fi
 
 # ------------------------------------------------------------------ container trampoline
 if [[ "${USE_CONTAINER}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
+    if [[ "${RUN_FORMAL}" -eq 1 ]]; then
+        echo "Error: --formal requires Lean 4 (lake), which is not installed in ${IMAGE_NAME}; run on the host (--host)." >&2
+        exit 2
+    fi
+    if [[ "${RUN_VSCODE}" -eq 1 ]]; then
+        echo "Error: --vscode requires npm, which is not installed in ${IMAGE_NAME}; run on the host (--host)." >&2
+        exit 2
+    fi
+    if [[ "${RUN_JDK27_CANARY}" -eq 1 ]]; then
+        echo "Error: --jdk27-canary requires JDK 27+ (${IMAGE_NAME} runs JDK 25); run on the host (--host)." >&2
+        exit 2
+    fi
+
     if command -v podman >/dev/null 2>&1; then
         RUNTIME="podman"
     elif command -v docker >/dev/null 2>&1; then
@@ -688,9 +831,11 @@ if [[ "${USE_CONTAINER}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
             "${REPO_ROOT}/src/tools"
     fi
 
+    # Mount the worktree at its canonical host path (${REPO_ROOT}) so Spotless/Equo P2
+    # serialized bundle-pool paths cached in .m2/repository stay valid across host and container.
     mkdir -p "${HOME}/.m2/repository"
     VOL_FLAGS=(
-        -v "${REPO_ROOT}:/work:z"
+        -v "${REPO_ROOT}:${REPO_ROOT}:z"
         -v "${HOME}/.m2:/m2:ro,z"
     )
     # Support git worktrees whose .git file points to an external common git dir.
@@ -703,7 +848,7 @@ if [[ "${USE_CONTAINER}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
         --rm
         --init
         --entrypoint ""
-        -w /work
+        -w "${REPO_ROOT}"
         -e HOME=/tmp
         -e BABBLE_CI_IN_CONTAINER=1
         -e BABBLE_CI_M2_TAIL=/m2/repository
@@ -729,7 +874,7 @@ if [[ "${USE_CONTAINER}" -eq 1 && "${IN_CONTAINER}" -ne 1 ]]; then
     CONTAINER_RC=0
     "${RUNTIME}" run --name "${CONTAINER_NAME}" "${RUNTIME_FLAGS[@]}" "${VOL_FLAGS[@]}" \
         "${IMAGE_NAME}" \
-        bash /work/src/tools/ci_gate.sh "${FORWARD_ARGS[@]}" || CONTAINER_RC=$?
+        bash "${REPO_ROOT}/src/tools/ci_gate.sh" "${FORWARD_ARGS[@]}" || CONTAINER_RC=$?
     exit "${CONTAINER_RC}"
 fi
 
@@ -744,12 +889,25 @@ if [[ -n "${BABBLE_CI_M2:-}" ]]; then
     MVN_BASE+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
 fi
 
-# Check Node availability & version for Wasm tests.
+# Check Node, Java, and headless browser availability.
 NODE_VERSION="none"
 if command -v node >/dev/null 2>&1; then
     NODE_VERSION="$(node -v 2>/dev/null || echo unknown)"
 fi
-JAVA_VER_LINE="$(java -version 2>&1 | head -n 1)"
+NODE_MAJOR=0
+if [[ "${NODE_VERSION}" =~ ^v([0-9]+)\. ]]; then
+    NODE_MAJOR="${BASH_REMATCH[1]}"
+fi
+JAVA_VER_LINE="$(java -version 2>&1 | head -n 1 || echo "java: not found")"
+JAVA_MAJOR=0
+if [[ "${JAVA_VER_LINE}" =~ \"([0-9]+) ]]; then
+    JAVA_MAJOR="${BASH_REMATCH[1]}"
+fi
+BROWSER_BIN="$(detect_browser 2>/dev/null || true)"
+HAS_LAKE=0
+command -v lake >/dev/null 2>&1 && HAS_LAKE=1
+HAS_NPM=0
+command -v npm >/dev/null 2>&1 && HAS_NPM=1
 
 # Parse --mode filter into allowed mode flags.
 declare -A ALLOWED_MODES=()
@@ -844,14 +1002,19 @@ fi
 # Count how many parallel jobs will run in Phase 2 so we budget CPU/RAM cleanly.
 PLANNED_JOBS=()
 AUTO_ENABLED_JOBS=()
+ENGINE_GATE_AUTO_SKIPPED_FORMAL=0
+RECORD_OUTCOMES=0
+if [[ "${RUN_COVERAGE}" -eq 1 || "${RUN_ENGINE_GATE}" -eq 1 ]]; then
+    RECORD_OUTCOMES=1
+fi
 if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     RUN_UNIT_JOBS=0
     RUN_BATEST_JOBS=0
     HAS_STANDALONE_EXTRAS=0
-    if [[ "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 || "${RUN_DOOM}" -eq 1 || "${RUN_BABBLEBABBLE}" -eq 1 || "${RUN_LLM}" -eq 1 || "${RUN_ZSTD}" -eq 1 ]]; then
+    if [[ "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 || "${RUN_DOOM}" -eq 1 || "${RUN_BABBLEBABBLE}" -eq 1 || "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 || "${RUN_FORMAL}" -eq 1 || "${RUN_VSCODE}" -eq 1 || "${RUN_JDK27_CANARY}" -eq 1 || "${RUN_LLM}" -eq 1 || "${RUN_ZSTD}" -eq 1 ]]; then
         HAS_STANDALONE_EXTRAS=1
     fi
-    if [[ "${AUTO_DOGFOOD}" -eq 1 && "${HAS_STANDALONE_EXTRAS}" -eq 0 && "${UNIT_ONLY}" -eq 0 && "${BATEST_ONLY}" -eq 0 && -z "${COVERAGE_SCOPES}" && -z "${UNIT_TEST_FILTER}" && -z "${BATEST_FILTER}" && -z "${MODE_FILTER}" && -z "${BUILD_MODULES}" ]]; then
+    if [[ "${AUTO_DOGFOOD}" -eq 1 && "${HAS_STANDALONE_EXTRAS}" -eq 0 && "${RUN_ENGINE_GATE}" -eq 0 && "${UNIT_ONLY}" -eq 0 && "${BATEST_ONLY}" -eq 0 && -z "${COVERAGE_SCOPES}" && -z "${UNIT_TEST_FILTER}" && -z "${BATEST_FILTER}" && -z "${MODE_FILTER}" && -z "${BUILD_MODULES}" ]]; then
         CHANGED_PATHS="$({ git diff --name-only origin/master...HEAD 2>/dev/null || true; git status --porcelain=v1 2>/dev/null | sed 's/^...//' || true; } | awk 'NF && !seen[$0]++')"
         while IFS= read -r _p; do
             case "${_p}" in
@@ -871,6 +1034,10 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
                     ;;
                 babble-syntax/*|babble-lsp/*)
                     RUN_BABBLEBABBLE=1
+                    [[ "${HAS_NPM}" -eq 1 ]] && RUN_VSCODE=1
+                    ;;
+                editors/vscode/*)
+                    [[ "${HAS_NPM}" -eq 1 ]] && RUN_VSCODE=1
                     ;;
                 examples/babblebabble/*)
                     RUN_BABBLEBABBLE=1
@@ -881,26 +1048,53 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
                 babble-zstd/*)
                     RUN_ZSTD=1
                     ;;
+                formal/*)
+                    [[ "${HAS_LAKE}" -eq 1 ]] && RUN_FORMAL=1
+                    ;;
             esac
         done <<< "${CHANGED_PATHS}"
         [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(plugin-its)
         [[ "${RUN_ARGON}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(argon)
         [[ "${RUN_DOOM}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(doom)
         [[ "${RUN_BABBLEBABBLE}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babblebabble)
+        [[ "${RUN_VSCODE}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(vscode)
+        [[ "${RUN_FORMAL}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(formal)
         [[ "${RUN_LLM}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babble-llm)
         [[ "${RUN_ZSTD}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babble-zstd)
     fi
+
     if [[ -n "${COVERAGE_SCOPES}" ]]; then
         RUN_BATEST_JOBS=1
+    elif [[ "${RUN_ENGINE_GATE}" -eq 1 && "${FULL_MODE}" -eq 0 && "${UNIT_ONLY}" -eq 0 ]]; then
+        # --engine-gate runs selected engines if --mode / --formal / --babblebabble-engines
+        # were specified, or all 11 engines when invoked standalone.
+        if [[ -n "${MODE_FILTER}" ]]; then
+            RUN_BATEST_JOBS=1
+        elif [[ "${RUN_FORMAL}" -eq 1 || "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 ]]; then
+            [[ "${BATEST_ONLY}" -eq 1 ]] && RUN_BATEST_JOBS=1
+        else
+            RUN_BATEST_JOBS=1
+            RUN_BABBLEBABBLE_ENGINES=1
+            if [[ "${HAS_LAKE}" -eq 1 ]]; then
+                RUN_FORMAL=1
+            else
+                ENGINE_GATE_AUTO_SKIPPED_FORMAL=1
+            fi
+        fi
     elif [[ -n "${UNIT_TEST_FILTER}" && -n "${BATEST_FILTER}" ]]; then
         RUN_UNIT_JOBS=1
         RUN_BATEST_JOBS=1
     elif [[ -n "${UNIT_TEST_FILTER}" ]]; then
         RUN_UNIT_JOBS=1
     elif [[ -n "${BATEST_FILTER}" ]]; then
-        RUN_BATEST_JOBS=1
+        if [[ "${HAS_STANDALONE_EXTRAS}" -eq 1 && "${FULL_MODE}" -eq 0 && "${UNIT_ONLY}" -eq 0 && "${BATEST_ONLY}" -eq 0 && -z "${MODE_FILTER}" && "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 ]]; then
+            RUN_BATEST_JOBS=0
+        else
+            RUN_BATEST_JOBS=1
+        fi
     elif [[ "${HAS_STANDALONE_EXTRAS}" -eq 1 && "${FULL_MODE}" -eq 0 && "${UNIT_ONLY}" -eq 0 && "${BATEST_ONLY}" -eq 0 && -z "${MODE_FILTER}" ]]; then
-        # Standalone --plugin-its / --dogfood / --argon runs only those requested targets.
+        # Standalone --plugin-its / --dogfood / --argon / --formal / --vscode / --jdk27-canary /
+        # --babblebabble-engines runs only those requested targets.
         RUN_UNIT_JOBS=0
         RUN_BATEST_JOBS=0
     else
@@ -917,7 +1111,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
         elif [[ -n "${BUILD_MODULES}" ]]; then
             PLANNED_JOBS+=(unit-interpreter)
         else
-            # Fast local mode runs every unit test class once across all 8 modules:
+            # Fast local mode runs every unit test class once across all 10 modules:
             # multi-mode modules (cli, tests) in compile -O1 + single-mode modules in default-test.
             # Ordered longest-first (LPT) so the heaviest jobs start immediately.
             PLANNED_JOBS+=(unit-compiler-jvm-O1 unit-modules)
@@ -932,7 +1126,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
             [[ -n "${SCOPED_BATEST_MODES[O1]:-}" ]] && PLANNED_JOBS+=(batest-compiler-jvm-O1)
             [[ -n "${SCOPED_BATEST_MODES[O0]:-}" ]] && PLANNED_JOBS+=(batest-compiler-jvm-O0)
             [[ -n "${SCOPED_BATEST_MODES[interpret]:-}" ]] && PLANNED_JOBS+=(batest-interpreter)
-        elif [[ "${FULL_MODE}" -eq 1 || -n "${MODE_FILTER}" ]]; then
+        elif [[ "${FULL_MODE}" -eq 1 || "${RUN_ENGINE_GATE}" -eq 1 || -n "${MODE_FILTER}" ]]; then
             # Start the heaviest coverage shard first (LPT) when running the full gate.
             if [[ "${NEED_UNIT_COVERAGE}" -eq 1 ]]; then
                 PLANNED_JOBS=(unit-coverage "${PLANNED_JOBS[@]}")
@@ -957,15 +1151,80 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     [[ "${RUN_PLUGIN_ITS}" -eq 1 ]] && PLANNED_JOBS+=(plugin-its)
     [[ "${RUN_ARGON}" -eq 1 ]] && PLANNED_JOBS+=(argon)
     [[ "${RUN_DOOM}" -eq 1 ]] && PLANNED_JOBS+=(doom)
-    [[ "${RUN_BABBLEBABBLE}" -eq 1 ]] && PLANNED_JOBS+=(babblebabble)
+    if [[ "${RUN_BABBLEBABBLE}" -eq 1 ]]; then
+        # When both babblebabble verify and babblebabble-engines are requested, serialize them
+        # inside the babblebabble job so two Maven runs never touch examples/babblebabble/target/.
+        PLANNED_JOBS+=(babblebabble)
+    elif [[ "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 ]]; then
+        PLANNED_JOBS+=(babblebabble-engines)
+    fi
+    [[ "${RUN_VSCODE}" -eq 1 ]] && PLANNED_JOBS+=(vscode)
+    [[ "${RUN_FORMAL}" -eq 1 ]] && PLANNED_JOBS+=(formal)
+    [[ "${RUN_JDK27_CANARY}" -eq 1 ]] && PLANNED_JOBS+=(jdk27-canary)
     [[ "${RUN_LLM}" -eq 1 ]] && PLANNED_JOBS+=(babble-llm)
     [[ "${RUN_ZSTD}" -eq 1 ]] && PLANNED_JOBS+=(babble-zstd)
 fi
 
 TOTAL_JOBS="${#PLANNED_JOBS[@]}"
 if [[ "${REPORT_ONLY}" -eq 0 && "${TOTAL_JOBS}" -eq 0 ]]; then
-    echo "Error: no jobs matched the selected filters (--mode '${MODE_FILTER}', --skip-wasm=${SKIP_WASM})" >&2
+    if [[ -n "${UNIT_TEST_FILTER}" && -z "${BATEST_FILTER}" && "${MODE_FILTER}" =~ wasm ]]; then
+        echo "Error: --mode '${MODE_FILTER}' applies to .batest.md specs, not Java unit tests (--test). Use --batest-filter (or --batest-only) for Wasm modes, or --mode interpret|O0|O1|O2 for --test." >&2
+    else
+        echo "Error: no jobs matched the selected filters (--mode '${MODE_FILTER}', --skip-wasm=${SKIP_WASM})" >&2
+    fi
     exit 2
+fi
+
+# Validate runtime prerequisites for explicitly requested specialized jobs.
+if [[ "${RUN_FORMAL}" -eq 1 && "${HAS_LAKE}" -eq 0 ]]; then
+    echo "Error: --formal requires Lean 4 ('lake') on PATH or in ~/.elan/bin." >&2
+    exit 1
+fi
+if [[ "${RUN_VSCODE}" -eq 1 && "${HAS_NPM}" -eq 0 ]]; then
+    echo "Error: --vscode requires 'npm' (and Node 24+) on PATH." >&2
+    exit 1
+fi
+if [[ "${RUN_JDK27_CANARY}" -eq 1 && "${JAVA_MAJOR}" -lt 27 ]]; then
+    echo "Error: --jdk27-canary requires JDK 27+ (current: ${JAVA_VER_LINE})." >&2
+    exit 1
+fi
+
+EFFECTIVE_REQUIRE_BROWSER=0
+if [[ "${REQUIRE_BROWSER}" == "1" ]]; then
+    EFFECTIVE_REQUIRE_BROWSER=1
+elif [[ "${REQUIRE_BROWSER}" == "auto" && -n "${BROWSER_BIN}" ]]; then
+    EFFECTIVE_REQUIRE_BROWSER=1
+fi
+HAS_BROWSER_JOBS=0
+if [[ "${SKIP_WASM}" -eq 0 && ( "${RUN_ARGON}" -eq 1 || "${RUN_DOOM}" -eq 1 || "${RUN_BABBLEBABBLE}" -eq 1 ) ]]; then
+    HAS_BROWSER_JOBS=1
+fi
+if [[ "${REQUIRE_BROWSER}" == "1" && "${HAS_BROWSER_JOBS}" -eq 1 && -z "${BROWSER_BIN}" ]]; then
+    echo "Error: --require-browser was requested, but no Chrome/Chromium binary was found on PATH or CHROME_BIN." >&2
+    exit 1
+fi
+
+# Determine which BIP067 engine IDs will be recorded in this run.
+RECORDED_ENGINES=()
+if [[ "${RECORD_OUTCOMES}" -eq 1 ]]; then
+    for _j in "${PLANNED_JOBS[@]}"; do
+        case "${_j}" in
+            batest-interpreter)        RECORDED_ENGINES+=(interpreter-java-jvm) ;;
+            batest-compiler-jvm-O0)    RECORDED_ENGINES+=(compiler-jvm-o0) ;;
+            batest-compiler-jvm-O1)    RECORDED_ENGINES+=(compiler-jvm-o1) ;;
+            batest-compiler-jvm-O2)    RECORDED_ENGINES+=(compiler-jvm-o2) ;;
+            batest-compiler-wasm-O0)   RECORDED_ENGINES+=(compiler-wasm-o0) ;;
+            batest-compiler-wasm-O1)   RECORDED_ENGINES+=(compiler-wasm-o1) ;;
+            batest-compiler-wasm-O2)   RECORDED_ENGINES+=(compiler-wasm-o2) ;;
+            formal)                    RECORDED_ENGINES+=(interpreter-lean verifier-lean) ;;
+            babblebabble|babblebabble-engines)
+                if [[ "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 ]]; then
+                    RECORDED_ENGINES+=(interpreter-babble-jvm-o2)
+                    [[ "${SKIP_WASM}" -eq 0 ]] && RECORDED_ENGINES+=(interpreter-babble-wasm-o2)
+                fi
+                ;;
+        esac
+    done
 fi
 
 EFFECTIVE_JOBS="${TOTAL_JOBS}"
@@ -1004,7 +1263,12 @@ GC_THREADS="${THREADS_PER_JOB}"
 (( GC_THREADS < 2 )) && GC_THREADS=2
 (( GC_THREADS > 8 )) && GC_THREADS=8
 
-SUREFIRE_JVM_ARGS="-Xmx${HEAP_MB}m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow -XX:ParallelGCThreads=${GC_THREADS} -Djunit.jupiter.execution.parallel.config.strategy=fixed -Djunit.jupiter.execution.parallel.config.fixed.parallelism=${THREADS_PER_JOB}"
+JDK27_EXTRA_FLAGS=""
+if (( JAVA_MAJOR >= 27 )); then
+    JDK27_EXTRA_FLAGS=" --illegal-final-field-mutation=deny --enable-native-access=ALL-UNNAMED"
+fi
+
+SUREFIRE_JVM_ARGS="-Xmx${HEAP_MB}m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow -XX:ParallelGCThreads=${GC_THREADS}${JDK27_EXTRA_FLAGS} -Djunit.jupiter.execution.parallel.config.strategy=fixed -Djunit.jupiter.execution.parallel.config.fixed.parallelism=${THREADS_PER_JOB}"
 
 START_ALL="$(now_s)"
 LOG_DIR="${REPO_ROOT}/target/ci-local"
@@ -1014,17 +1278,24 @@ GATE_LABEL="fast local (pass --full for container + 7-scope JaCoCo gate)"
 if [[ -n "${COVERAGE_SCOPES}" ]]; then
     GATE_LABEL="scoped JaCoCo coverage (${COVERAGE_SCOPES})"
 elif [[ "${RUN_COVERAGE}" -eq 1 ]]; then
-    GATE_LABEL="full CI parity (11 jobs + 7-scope JaCoCo coverage gate)"
+    GATE_LABEL="full CI parity (${TOTAL_JOBS} jobs + 7-scope JaCoCo & BIP067 engine gate)"
+elif [[ "${RUN_ENGINE_GATE}" -eq 1 ]]; then
+    GATE_LABEL="BIP067 engine gate (${#RECORDED_ENGINES[@]} engine(s))"
 elif [[ "${FULL_MODE}" -eq 1 ]]; then
     GATE_LABEL="full matrix (no JaCoCo coverage gate)"
 elif [[ "${REPORT_ONLY}" -eq 1 ]]; then
     GATE_LABEL="report-only (existing JaCoCo data)"
 fi
 
+BROWSER_LABEL="none"
+if [[ -n "${BROWSER_BIN}" ]]; then
+    BROWSER_LABEL="$(basename "${BROWSER_BIN}")"
+fi
+
 echo "${C_BOLD}Babble Local CI Gate${C_RESET} — ${GATE_LABEL}"
 echo "  Hardware: ${NUM_CPUS} CPUs, $(( RAM_MB / 1024 )) GiB RAM"
 echo "  Budget:   ${MAX_CONCURRENT} concurrent JVMs x ${THREADS_PER_JOB} JUnit threads, -Xmx${HEAP_MB}m each"
-echo "  Runtime:  ${JAVA_VER_LINE} | node ${NODE_VERSION}"
+echo "  Runtime:  ${JAVA_VER_LINE} | node ${NODE_VERSION} | browser ${BROWSER_LABEL}$( (( JAVA_MAJOR >= 27 )) && printf ' | JEP500=deny' )"
 echo "  Jobs (${TOTAL_JOBS}): ${PLANNED_JOBS[*]}"
 if (( ${#AUTO_ENABLED_JOBS[@]} > 0 )); then
     echo "  Auto-dogfood: ${AUTO_ENABLED_JOBS[*]}"
@@ -1032,13 +1303,14 @@ fi
 if [[ "${REUSED_UNIT_COVERAGE}" -eq 1 ]]; then
     echo "  Unit cov: reusing fresh babble-tests/target/jacoco-unit.exec (pass --refresh-unit-coverage to re-run)"
 fi
-
-NODE_MAJOR=0
-if [[ "${NODE_VERSION}" =~ ^v([0-9]+)\. ]]; then
-    NODE_MAJOR="${BASH_REMATCH[1]}"
+if [[ "${ENGINE_GATE_AUTO_SKIPPED_FORMAL}" -eq 1 ]]; then
+    echo "${C_YELLOW}  Note:     Lean 4 ('lake') not found; skipping interpreter-lean & verifier-lean in --engine-gate.${C_RESET}"
+fi
+if [[ "${HAS_BROWSER_JOBS}" -eq 1 && "${EFFECTIVE_REQUIRE_BROWSER}" -eq 0 ]]; then
+    echo "${C_YELLOW}  Note:     Headless Chrome/Chromium not found; browser CSP smoke tests will be skipped (pass --require-browser to fail instead).${C_RESET}"
 fi
 if [[ "${SKIP_WASM}" -eq 0 && "${NODE_MAJOR}" -lt 24 ]]; then
-    echo "${C_YELLOW}  Note:     Wasm 3.0 tests require Node 24+ (current: ${NODE_VERSION}). Pass --container for JDK 21 + Node 24 parity, or --skip-wasm.${C_RESET}"
+    echo "${C_YELLOW}  Note:     Wasm 3.0 tests require Node 24+ (current: ${NODE_VERSION}). Pass --container for JDK 25 + Node 24 parity, or --skip-wasm.${C_RESET}"
 fi
 
 # ------------------------------------------------------------------ trap & process-tree cleanup
@@ -1119,7 +1391,31 @@ fi
 # ------------------------------------------------------------------ Phase 1: build once + hygiene
 P1_START="$(now_s)"
 P1_END="${P1_START}"
-if [[ "${REPORT_ONLY}" -eq 0 && "${SKIP_BUILD}" -eq 0 ]]; then
+NEEDS_JAVA_BUILD=1
+if [[ "${REPORT_ONLY}" -eq 0 && "${TOTAL_JOBS}" -eq 1 && "${PLANNED_JOBS[0]}" == "formal" && "${RUN_ENGINE_GATE}" -eq 0 ]]; then
+    NEEDS_JAVA_BUILD=0
+fi
+
+# Guard against stale Spotless/Equo P2 query caches serialized under a different root path
+# (e.g. /work vs canonical host path or a moved worktree).
+if [[ "${REPORT_ONLY}" -eq 0 && "${SKIP_BUILD}" -eq 0 && "${SKIP_SPOTLESS}" -eq 0 && "${NEEDS_JAVA_BUILD}" -eq 1 ]]; then
+    if [[ -d .m2/repository/dev/equo/p2-data/queries ]]; then
+        _p2_stale=0
+        for _qf in .m2/repository/dev/equo/p2-data/queries/*/content; do
+            [[ -f "${_qf}" ]] || continue
+            if ! grep -qaF "${REPO_ROOT}/.m2/repository/dev/equo/p2-data/bundle-pool" "${_qf}"; then
+                _p2_stale=1
+                break
+            fi
+        done
+        if [[ "${_p2_stale}" -eq 1 ]]; then
+            echo "${C_YELLOW}Refreshing stale Spotless Equo P2 query cache for ${REPO_ROOT}${C_RESET}"
+            rm -rf .m2/repository/dev/equo/p2-data/queries
+        fi
+    fi
+fi
+
+if [[ "${REPORT_ONLY}" -eq 0 && "${SKIP_BUILD}" -eq 0 && "${NEEDS_JAVA_BUILD}" -eq 1 ]]; then
     if [[ -n "${BUILD_MODULES}" ]]; then
         banner "Phase 1: Build selected modules (${BUILD_MODULES})${SKIP_SPOTLESS:+ (spotless skipped)}"
     elif [[ "${SKIP_SPOTLESS}" -eq 1 ]]; then
@@ -1143,9 +1439,13 @@ if [[ "${REPORT_ONLY}" -eq 0 && "${SKIP_BUILD}" -eq 0 ]]; then
     fi
     P1_END="$(now_s)"
     echo "${C_GREEN}✓${C_RESET} Build$( (( SKIP_SPOTLESS == 0 )) && printf ' + Spotless' ) passed ($(fmt_duration $((P1_END - P1_START))))"
+elif [[ "${NEEDS_JAVA_BUILD}" -eq 0 && "${REPORT_ONLY}" -eq 0 ]]; then
+    echo "${C_YELLOW}Skipping Phase 1 Maven build (formal-only run)${C_RESET}"
 elif [[ "${SKIP_BUILD}" -eq 1 && "${REPORT_ONLY}" -eq 0 ]]; then
     echo "${C_YELLOW}Skipping Phase 1 build (--skip-build)${C_RESET}"
 fi
+
+OUTCOMES_DIR="${REPO_ROOT}/babble-tests/target/batest-report"
 
 # Clean stale coverage/outcomes before parallel fan-out (preserve when --report-only).
 if [[ "${REPORT_ONLY}" -eq 0 ]]; then
@@ -1159,6 +1459,9 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
         [[ -n "${SCOPED_BATEST_MODES[O0]:-}" ]] && rm -f babble-tests/target/jacoco-compile-O0.exec
         [[ -n "${SCOPED_BATEST_MODES[O1]:-}" ]] && rm -f babble-tests/target/jacoco-compile.exec
         [[ -n "${SCOPED_BATEST_MODES[O2]:-}" ]] && rm -f babble-tests/target/jacoco-compile-O2.exec
+        mkdir -p babble-tests/target/batest-report "${LOG_DIR}"
+    elif [[ "${RECORD_OUTCOMES}" -eq 1 ]]; then
+        rm -rf babble-tests/target/batest-report "${LOG_DIR}"
         mkdir -p babble-tests/target/batest-report "${LOG_DIR}"
     else
         rm -rf "${LOG_DIR}"
@@ -1200,10 +1503,102 @@ UNIT_INTERP_PL=()
 ABORT_FILE="${LOG_DIR}/.abort"
 rm -f "${ABORT_FILE}"
 
+run_babblebabble_engines_body() {
+    local skip_compile="${1:-0}"
+    local bb_mvn=(mvn -B -f examples/babblebabble/pom.xml)
+    if [[ -n "${BABBLE_CI_M2:-}" ]]; then
+        bb_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
+    fi
+    local bb_out="${OUTCOMES_DIR}/babblebabble"
+    mkdir -p "${bb_out}"
+    local filter_args=()
+    [[ -n "${BATEST_FILTER}" ]] && filter_args+=(-Dbatest.filter="${BATEST_FILTER}")
+
+    if [[ "${RUN_COVERAGE}" -eq 1 ]]; then
+        "${bb_mvn[@]}" -Pjacoco test \
+            -Dtest=BabbleBabbleJvmEngineTestCase \
+            -Dbatest.record="${bb_out}" \
+            "${filter_args[@]}"
+        if [[ -f examples/babblebabble/target/jacoco-interpreter-babble-jvm-o2.exec ]]; then
+            mkdir -p babble-tests/target/batest-shards/babblebabble
+            cp examples/babblebabble/target/jacoco-interpreter-babble-jvm-o2.exec \
+                babble-tests/target/batest-shards/babblebabble/
+        fi
+        if [[ "${SKIP_WASM}" -eq 0 ]]; then
+            "${bb_mvn[@]}" surefire:test \
+                -Dtest=BabbleBabbleWasmEngineTestCase \
+                -Dbatest.record="${bb_out}" \
+                "${filter_args[@]}"
+        fi
+        return 0
+    fi
+
+    if [[ "${skip_compile}" -eq 0 ]]; then
+        "${bb_mvn[@]}" test-compile
+    fi
+
+    if [[ -n "${BATEST_FILTER}" ]]; then
+        "${bb_mvn[@]}" surefire:test \
+            -Dtest=BabbleBabbleJvmEngineTestCase \
+            -Dbatest.record="${bb_out}" \
+            "${filter_args[@]}"
+        if [[ "${SKIP_WASM}" -eq 0 ]]; then
+            "${bb_mvn[@]}" surefire:test \
+                -Dtest=BabbleBabbleWasmEngineTestCase \
+                -Dbatest.record="${bb_out}" \
+                "${filter_args[@]}"
+        fi
+    else
+        # Unfiltered corpus (~8,500 cases): fan out 4 shards in parallel with isolated
+        # temp/report/outcome dirs, matching .github/workflows/maven.yml's babblebabble-engines.
+        local shard_pids=() s
+        for s in 0 1 2 3; do
+            mkdir -p "${bb_out}/jvm-s${s}"
+            "${bb_mvn[@]}" surefire:test \
+                -DtempDir="surefire-bb-jvm-s${s}" \
+                -DreportsDirectory="target/surefire-reports-bb-jvm-s${s}" \
+                -Dtest=BabbleBabbleJvmEngineTestCase \
+                -Dbatest.record="${bb_out}/jvm-s${s}" \
+                -Dbatest.shard="${s}/4" &
+            shard_pids+=($!)
+        done
+        local sp fail_shard=0
+        for sp in "${shard_pids[@]}"; do
+            wait "${sp}" || fail_shard=1
+        done
+        if [[ "${fail_shard}" -ne 0 ]]; then
+            return 1
+        fi
+        if [[ "${SKIP_WASM}" -eq 0 ]]; then
+            shard_pids=()
+            for s in 0 1 2 3; do
+                mkdir -p "${bb_out}/wasm-s${s}"
+                "${bb_mvn[@]}" surefire:test \
+                    -DtempDir="surefire-bb-wasm-s${s}" \
+                    -DreportsDirectory="target/surefire-reports-bb-wasm-s${s}" \
+                    -Dtest=BabbleBabbleWasmEngineTestCase \
+                    -Dbatest.record="${bb_out}/wasm-s${s}" \
+                    -Dbatest.shard="${s}/4" &
+                shard_pids+=($!)
+            done
+            for sp in "${shard_pids[@]}"; do
+                wait "${sp}" || fail_shard=1
+            done
+            if [[ "${fail_shard}" -ne 0 ]]; then
+                return 1
+            fi
+        fi
+    fi
+}
+
 run_job_cmd() {
     local job="$1"
     local log="${LOG_DIR}/${job}.log"
     local sf_tmp="-DtempDir=surefire-${job}"
+    local record_args=()
+    [[ "${RECORD_OUTCOMES}" -eq 1 ]] && record_args+=(-Dbatest.record="${OUTCOMES_DIR}")
+    local browser_smoke_args=()
+    [[ "${EFFECTIVE_REQUIRE_BROWSER}" -eq 1 ]] && browser_smoke_args+=(--require-browser)
     local t0 t1 rc
     t0="$(now_s)"
     rc=0
@@ -1251,6 +1646,7 @@ run_job_cmd() {
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@default-test" \
                     "${sf_tmp}" -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
+                    "${record_args[@]}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
                 "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
@@ -1264,6 +1660,7 @@ run_job_cmd() {
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests" \
                     "${sf_tmp}" -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
+                    "${record_args[@]}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
                 "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
@@ -1277,6 +1674,7 @@ run_job_cmd() {
                 "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O0" \
                     "${sf_tmp}" -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
+                    "${record_args[@]}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
                 "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
@@ -1290,6 +1688,7 @@ run_job_cmd() {
                 "${MVN_BASE[@]}" -PO2 -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests-O2" \
                     "${sf_tmp}" -Dtest=BatestTestCase \
                     -Dbatest.filter="${BATEST_FILTER}" \
+                    "${record_args[@]}" \
                     -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             else
                 "${MVN_BASE[@]}" -Pbatest -pl babble-tests \
@@ -1316,6 +1715,7 @@ run_job_cmd() {
                 "${SUREFIRE_PLUGIN}:test@${wasm_exec}" \
                 "${sf_tmp}" -Dtest=WasmBatestTestCase \
                 -Dbatest.filter="${BATEST_FILTER}" \
+                "${record_args[@]}" \
                 -Dsurefire.jvmArgs="${SUREFIRE_JVM_ARGS}" >"${log}" 2>&1 || rc=$?
             ;;
         plugin-its)
@@ -1338,7 +1738,7 @@ run_job_cmd() {
                     fi
                     node "${node_args[@]}" examples/raytracer/target/raytracer-ppm.mjs > "${LOG_DIR}/raytracer-wasm.ppm"
                     cmp -s "${LOG_DIR}/raytracer-wasm.ppm" examples/raytracer/assets/scene.ppm
-                    node src/tools/smoke_browser_pages.mjs --raytracer examples/raytracer
+                    node src/tools/smoke_browser_pages.mjs --raytracer examples/raytracer "${browser_smoke_args[@]}"
                 fi
             ) >"${log}" 2>&1 || rc=$?
             ;;
@@ -1350,7 +1750,7 @@ run_job_cmd() {
                 fi
                 if [[ "${SKIP_WASM}" -eq 0 ]]; then
                     "${doom_mvn[@]}" verify
-                    node src/tools/smoke_browser_pages.mjs --doom examples/doom
+                    node src/tools/smoke_browser_pages.mjs --doom examples/doom "${browser_smoke_args[@]}"
                 else
                     "${doom_mvn[@]}" package
                 fi
@@ -1365,7 +1765,56 @@ run_job_cmd() {
                 if [[ "${SKIP_WASM}" -eq 1 ]]; then
                     bb_mvn+=(-Dbabble.skipWasm=true)
                 fi
+                if [[ "${EFFECTIVE_REQUIRE_BROWSER}" -eq 1 ]]; then
+                    bb_mvn+=(-Dbabble.requireBrowser=true)
+                fi
                 "${bb_mvn[@]}" verify
+                if [[ "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 ]]; then
+                    run_babblebabble_engines_body 1
+                fi
+            ) >"${log}" 2>&1 || rc=$?
+            ;;
+        babblebabble-engines)
+            (
+                run_babblebabble_engines_body 0
+            ) >"${log}" 2>&1 || rc=$?
+            ;;
+        formal)
+            (
+                ./formal/verify.sh
+                if [[ "${RECORD_OUTCOMES}" -eq 1 ]]; then
+                    mkdir -p "${OUTCOMES_DIR}/lean"
+                    (
+                        cd formal
+                        ./.lake/build/bin/babble-core --batest ../babble-tests/src/test/batest --featherweight \
+                            --root ../babble-tests/src/test/batest \
+                            --outcomes "${OUTCOMES_DIR}/lean/outcomes-lean.jsonl"
+                    )
+                fi
+            ) >"${log}" 2>&1 || rc=$?
+            ;;
+        vscode)
+            (
+                cd editors/vscode
+                if [[ ! -d node_modules || ! -f node_modules/.package-lock.json || package-lock.json -nt node_modules/.package-lock.json ]]; then
+                    npm ci
+                fi
+                npm run typecheck
+                npm run build
+                npm run check:licenses
+                npm test
+            ) >"${log}" 2>&1 || rc=$?
+            ;;
+        jdk27-canary)
+            (
+                local jdk27_args="-Xmx${HEAP_MB}m -XX:+UseParallelGC -XX:-OmitStackTraceInFastThrow --illegal-final-field-mutation=deny --enable-native-access=ALL-UNNAMED"
+                "${MVN_BASE[@]}" test -pl babble-runtime,babble-core,babble-backend-jvm,babble-cli \
+                    -Dspotless.check.skip=true "${sf_tmp}" \
+                    -Dsurefire.jvmArgs="${jdk27_args}"
+                "${MVN_BASE[@]}" -pl babble-tests "${SUREFIRE_PLUGIN}:test@compiled-tests" \
+                    "${sf_tmp}" \
+                    -Dtest=AxiomsTestCase,BytecodeEffectAnalyzerTestCase,CallableHandlesAndNamesTestCase \
+                    -Dsurefire.jvmArgs="${jdk27_args}"
             ) >"${log}" 2>&1 || rc=$?
             ;;
         babble-llm)
@@ -1482,7 +1931,7 @@ ACTIVE_PIDS=()
 P2_END="$(now_s)"
 fi
 
-# ------------------------------------------------------------------ Phase 3: coverage & parity gate
+# ------------------------------------------------------------------ Phase 3: coverage & BIP067 engine gate
 RUN_REPORT=0
 if [[ "${REPORT_ONLY}" -eq 1 || "${RUN_COVERAGE}" -eq 1 ]]; then
     if (( ${#FAILED_JOBS[@]} == 0 )); then
@@ -1492,7 +1941,17 @@ if [[ "${REPORT_ONLY}" -eq 1 || "${RUN_COVERAGE}" -eq 1 ]]; then
     fi
 fi
 
+RUN_ENGINE_GATE_PHASE=0
+if [[ "${REPORT_ONLY}" -eq 0 && ( "${RUN_ENGINE_GATE}" -eq 1 || ( "${RUN_COVERAGE}" -eq 1 && -z "${COVERAGE_SCOPES}" ) ) && "${#RECORDED_ENGINES[@]}" -gt 0 ]]; then
+    if (( ${#FAILED_JOBS[@]} == 0 )); then
+        RUN_ENGINE_GATE_PHASE=1
+    else
+        echo "${C_YELLOW}Skipping Phase 3 batest-engine-gate due to Phase 2 failure(s)${C_RESET}"
+    fi
+fi
+
 REPORT_RC=0
+ENGINE_GATE_RC=0
 P3_DUR=0
 if [[ "${RUN_REPORT}" -eq 1 ]]; then
     if [[ -n "${COVERAGE_SCOPES}" ]]; then
@@ -1523,10 +1982,10 @@ if [[ "${RUN_REPORT}" -eq 1 ]]; then
         REPORT_RC=$?
     fi
     P3_END="$(now_s)"
-    P3_DUR=$((P3_END - P3_START))
+    P3_DUR=$((P3_DUR + P3_END - P3_START))
 
     if [[ "${REPORT_RC}" -eq 0 ]]; then
-        echo "${C_GREEN}✓${C_RESET} batest-report passed ($(fmt_duration "${P3_DUR}"))"
+        echo "${C_GREEN}✓${C_RESET} batest-report passed ($(fmt_duration $((P3_END - P3_START))))"
         if [[ "${QUIET_REPORT}" -eq 0 && -f "${REPORT_LOG}" ]]; then
             echo ""
             if [[ -n "${INSPECT_CLASSES}" ]]; then
@@ -1536,7 +1995,7 @@ if [[ "${RUN_REPORT}" -eq 1 ]]; then
             fi
         fi
     else
-        echo "${C_RED}✗${C_RESET} batest-report FAILED ($(fmt_duration "${P3_DUR}"), exit ${REPORT_RC})"
+        echo "${C_RED}✗${C_RESET} batest-report FAILED ($(fmt_duration $((P3_END - P3_START))), exit ${REPORT_RC})"
         if [[ -n "${INSPECT_CLASSES}" && -f "${REPORT_LOG}" ]]; then
             awk '/^=== INSPECT:/{p=1} p' "${REPORT_LOG}"
         fi
@@ -1544,11 +2003,47 @@ if [[ "${RUN_REPORT}" -eq 1 ]]; then
     fi
 fi
 
+if [[ "${RUN_ENGINE_GATE_PHASE}" -eq 1 && ( "${FAIL_FAST}" -eq 0 || "${#FAILED_JOBS[@]}" -eq 0 ) ]]; then
+    ENGINES_CSV="$(IFS=,; printf '%s' "${RECORDED_ENGINES[*]}")"
+    banner "Phase 3: BIP067 engine gate (${ENGINES_CSV})"
+    EG_START="$(now_s)"
+    EG_LOG="${LOG_DIR}/batest-engine-gate.log"
+    EG_CMD=(
+        "${MVN_BASE[@]}" -Pbatest -pl babble-tests
+        org.codehaus.mojo:exec-maven-plugin:java@batest-engine-gate
+        -Dbatest.engines="${ENGINES_CSV}"
+        -Dbatest.outcomes="${OUTCOMES_DIR}"
+    )
+    if [[ -n "${BATEST_FILTER}" ]]; then
+        EG_CMD+=(-Dbatest.filter="${BATEST_FILTER}")
+    fi
+    if "${EG_CMD[@]}" >"${EG_LOG}" 2>&1; then
+        ENGINE_GATE_RC=0
+    else
+        ENGINE_GATE_RC=$?
+    fi
+    EG_END="$(now_s)"
+    P3_DUR=$((P3_DUR + EG_END - EG_START))
+
+    if [[ "${ENGINE_GATE_RC}" -eq 0 ]]; then
+        echo "${C_GREEN}✓${C_RESET} batest-engine-gate passed ($(fmt_duration $((EG_END - EG_START))))"
+        if [[ "${QUIET_REPORT}" -eq 0 && -f "${EG_LOG}" ]]; then
+            awk '/^BIP067 engine matrix/{p=1} /^\[INFO\]/{if(p) exit} p' "${EG_LOG}"
+        fi
+    else
+        echo "${C_RED}✗${C_RESET} batest-engine-gate FAILED ($(fmt_duration $((EG_END - EG_START))), exit ${ENGINE_GATE_RC})"
+        if [[ -f "${EG_LOG}" ]]; then
+            grep -E '^(BIP067|  engine|  interpreter-|  compiler-|  verifier-|PROBLEM |FLOOR )' "${EG_LOG}" | head -n 60 || true
+        fi
+        FAILED_JOBS+=("batest-engine-gate")
+    fi
+fi
+
 # ------------------------------------------------------------------ summary
 END_ALL="$(now_s)"
 TOTAL_DUR=$((END_ALL - START_ALL))
 
-banner "Summary (total $(fmt_duration "${TOTAL_DUR}"): build $(fmt_duration $((P1_END - P1_START))), parallel $(fmt_duration $((P2_END - P2_START)))$( (( RUN_REPORT )) && printf ', report %s' "$(fmt_duration "${P3_DUR}")" ))"
+banner "Summary (total $(fmt_duration "${TOTAL_DUR}"): build $(fmt_duration $((P1_END - P1_START))), parallel $(fmt_duration $((P2_END - P2_START)))$( (( RUN_REPORT || RUN_ENGINE_GATE_PHASE )) && printf ', report %s' "$(fmt_duration "${P3_DUR}")" ))"
 
 if (( ${#FAILED_JOBS[@]} == 0 )); then
     echo "${C_BOLD}${C_GREEN}ALL CI CHECKS PASSED${C_RESET}"
