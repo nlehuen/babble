@@ -103,12 +103,19 @@ export def typeAt = fn io (doc: wsMod.DocState, declared: wsMod.ResolvedSymbol?,
         return tr.lookupMember(receiver, t.text, hierarchyOf(doc))?.ty
     )
     def isDeclaration = declared != null and declared.uri == doc.uri and declared.symbol.nameSpan.start == t.start
+    def isBareRecurse = t.kind == tok.TokenKind.TK_RECURSE and (at == 0 or (tokens.get(at - 1).kind != tok.TokenKind.TK_DOT and tokens.get(at - 1).kind != tok.TokenKind.TK_SAFE_DOT))
     # A use can have a narrower type than the declaration.
-    if not isDeclaration and endsExpression(doc, at) then (
+    if not isDeclaration and not isBareRecurse and endsExpression(doc, at) then (
         def used = doc.typeRes.exprTypes.get(t.start)
         if used != null and not tm.isUnknown(used) then (return used)
     )
-    if declared != null and declared.uri == doc.uri then (declaredType(doc, declared.symbol)) else (null)
+    if declared != null and declared.uri == doc.uri then (return declaredType(doc, declared.symbol))
+    if isBareRecurse then (
+        def sid = scopeAt(doc.index, t.start)
+        def fnStart = if sid >= 0 and sid < doc.index.scopes.size() then (doc.index.scopes.get(sid).fnSpanStart) else (-1)
+        if fnStart >= 0 then (return doc.typeRes.exprTypes.get(fnStart))
+    )
+    null
 )
 
 # Capability string (e.g. `const shared`, `mut unique`) at `offset` from the portable capability pass (BIP095-I3).
@@ -139,6 +146,11 @@ export def effectAt = fn (doc: wsMod.DocState, declared: wsMod.ResolvedSymbol?, 
     if declared != null and declared.uri == doc.uri then (
         def be = doc.typeRes.bindingEffects.get(declared.symbol.nameSpan.start) otherwise doc.typeRes.bindingEffects.get(declared.symbol.span.start)
         if be != null then (return be)
+    )
+    if t.kind == tok.TokenKind.TK_RECURSE and (at == 0 or (tokens.get(at - 1).kind != tok.TokenKind.TK_DOT and tokens.get(at - 1).kind != tok.TokenKind.TK_SAFE_DOT)) then (
+        def sid = scopeAt(doc.index, t.start)
+        def fnStart = if sid >= 0 and sid < doc.index.scopes.size() then (doc.index.scopes.get(sid).fnSpanStart) else (-1)
+        if fnStart >= 0 then (return doc.typeRes.exprEffects.get(fnStart))
     )
     doc.typeRes.exprEffects.get(t.start)
 )

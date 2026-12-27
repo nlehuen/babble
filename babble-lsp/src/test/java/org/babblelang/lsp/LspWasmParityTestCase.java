@@ -84,6 +84,10 @@ class LspWasmParityTestCase {
                 def u = import("util.ba")
                 def p = u.Point(3, 4)
                 def s = u.add(p.sum(), 5)
+                # Counts down recursively.
+                def down = fn (n: int, acc: int = 0): int -> (
+                    if n <= 0 then (acc) else (recurse(n - 1, acc + n))
+                )
                 """;
         Files.writeString(utilFile, utilSrc, StandardCharsets.UTF_8);
         Files.writeString(mainFile, mainSrc, StandardCharsets.UTF_8);
@@ -163,7 +167,31 @@ class LspWasmParityTestCase {
                                         "method",
                                         "textDocument/formatting",
                                         "params",
-                                        Map.of("textDocument", Map.of("uri", mainUri)))));
+                                        Map.of("textDocument", Map.of("uri", mainUri)))),
+                        JSON.std.asString(
+                                Map.of(
+                                        "jsonrpc",
+                                        "2.0",
+                                        "id",
+                                        6,
+                                        "method",
+                                        "textDocument/hover",
+                                        "params",
+                                        Map.of(
+                                                "textDocument", Map.of("uri", mainUri),
+                                                "position", Map.of("line", 5, "character", 34)))),
+                        JSON.std.asString(
+                                Map.of(
+                                        "jsonrpc",
+                                        "2.0",
+                                        "id",
+                                        7,
+                                        "method",
+                                        "textDocument/signatureHelp",
+                                        "params",
+                                        Map.of(
+                                                "textDocument", Map.of("uri", mainUri),
+                                                "position", Map.of("line", 5, "character", 47)))));
 
         List<String> mcpMessages =
                 List.of(

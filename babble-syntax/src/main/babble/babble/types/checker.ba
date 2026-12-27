@@ -358,8 +358,11 @@ export def Checker = class (
         isTopLevel: bool = false
     ): shared m.TType -> (
         match expr
-            case is ast.ErrorExpr | ast.TypeAliasExpr | ast.RecurseExpr then (
+            case is ast.ErrorExpr | ast.TypeAliasExpr then (
                 this.recordExprType(expr.span, m.T_UNKNOWN)
+            )
+            case is ast.RecurseExpr then (
+                this.recordExprType(expr.span, scope.currentFnType() otherwise m.T_UNKNOWN)
             )
             case is ast.InterfaceExpr then (hier.checkInterfaceBody(this, expr, null, scope))
             case is ast.EnumExpr then (hier.checkEnumBody(this, expr, null, scope))
@@ -474,7 +477,7 @@ export def Checker = class (
                 if not scope.isClass then (
                     this.addErr("E0403", "init is only allowed in a class, record, or object body", expr.span)
                 )
-                def initScope = env.TypeScope(scope, true, false, false, scope.enclosingNominal())
+                def initScope = env.TypeScope(scope, true, false, false, scope.enclosingNominal(), false, true)
                 if expr.params != null then (
                     for p in expr.params do (
                         def pt = if p.paramType != null then (tr.resolveTypeAst(p.paramType, initScope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)

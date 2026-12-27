@@ -303,6 +303,19 @@ export def checkFnExpr = fn io (
     ) else (
         null
     )
+    def frozenTps = freeze(tps)
+    def frozenPs = freeze(ps)
+    var hasMut = false
+    if f.effects != null then (for w in f.effects.words do (if w == "mut" then (hasMut = true)))
+    def effWords = tr.formatEffectWords(f.effects)
+    def recRet: shared m.TType = declRet otherwise m.T_UNKNOWN
+    def recRetCore = m.stripNullable(recRet)
+    def recRc = if f.returnType != null and (cm.hasExplicitQual(f.returnType) or not (recRetCore is m.TTypeVar)) then (
+        cm.display(cm.resolveAstCap(cm.CapPos.RETURN, f.returnType) otherwise cm.Capability.CONST_BORROWED)
+    ) else (
+        ""
+    )
+    fnScope.enclosingFn = m.TFn(frozenTps, frozenPs, f.kwOnlyStart, recRet, recRc, hasMut, effWords)
     def prevRet = host.getCurrentReturnType()
     host.setCurrentReturnType(declRet)
     host.pushInferredReturn()
@@ -335,9 +348,7 @@ export def checkFnExpr = fn io (
     ) else (
         ""
     )
-    var hasMut = false
-    if f.effects != null then (for w in f.effects.words do (if w == "mut" then (hasMut = true)))
-    host.recordExprType(f.span, m.TFn(freeze(tps), freeze(ps), f.kwOnlyStart, ret, rc, hasMut, tr.formatEffectWords(f.effects)))
+    host.recordExprType(f.span, m.TFn(frozenTps, frozenPs, f.kwOnlyStart, ret, rc, hasMut, effWords))
 )
 
 export def checkClassBody = fn io (

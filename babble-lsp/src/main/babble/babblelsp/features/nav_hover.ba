@@ -134,6 +134,7 @@ export def computeHover = fn io (
 
     def sb = text.StringBuilder()
     var docMarkdown = ""
+    var anonRecurseSig: string? = null
 
     if target != null then (
         def sym = target.symbol
@@ -158,9 +159,21 @@ export def computeHover = fn io (
             sb.append("\n```")
             if lbHit.doc != null and lbHit.doc.length() > 0 then (docMarkdown = lbHit.doc)
         ) else (
-            # Bare prelude built-in function hover (print, println, assert, import, same, classof, freeze, move)
             def bt = bareTokenAt(doc, offset)
-            if bt != null then (
+            if bt != null and bt.kind == tok.TokenKind.TK_RECURSE then (
+                def sid = types.scopeAt(doc.index, offset)
+                def fnStart = if sid >= 0 and sid < doc.index.scopes.size() then (doc.index.scopes.get(sid).fnSpanStart) else (-1)
+                def arm = if fnStart >= 0 then (doc.index.anonFns.get(fnStart)) else (null)
+                if arm != null then (
+                    anonRecurseSig = arm.sigText
+                    sb.append("```babble\n")
+                    sb.append(arm.sigText)
+                    sb.append("\n```")
+                    def rd = docsMod.ResolvedDoc(arm.doc, arm.isDeprecated, arm.deprecatedReason, arm.paramNames, arm.paramTypes, arm.paramDocs, arm.returnDoc, list())
+                    docMarkdown = docsMod.renderDocMarkdown(rd, true)
+                )
+            ) else if bt != null then (
+                # Bare prelude built-in function hover (print, println, assert, import, same, classof, freeze, move)
                 def bm = tl.lookupBuiltinFunction(bt.text)
                 if bm != null then (
                     sb.append("```babble\n")
@@ -209,7 +222,7 @@ export def computeHover = fn io (
                 sb.append("```babble\n")
                 sb.append(fmtT)
                 sb.append("\n```")
-            ) else if target == null or (target.symbol.sigText == null and target.symbol.typeText != fmtT) then (
+            ) else if anonRecurseSig == null and (target == null or (target.symbol.sigText == null and target.symbol.typeText != fmtT)) then (
                 sb.append("\n\n**Inferred type:** `")
                 sb.append(fmtT)
                 sb.append("`")
@@ -281,7 +294,17 @@ export def computeDefinition = fn io (
     )
     # 2. Symbol / member definition
     def target = occ.resolveTargetAt(ws, uri, offset)
-    if target == null then (return j.JNULL)
+    if target == null then (
+        def bt = bareTokenAt(doc!, offset)
+        if bt != null and bt.kind == tok.TokenKind.TK_RECURSE then (
+            def sid = types.scopeAt(doc!.index, offset)
+            def fnStart = if sid >= 0 and sid < doc!.index.scopes.size() then (doc!.index.scopes.get(sid).fnSpanStart) else (-1)
+            if fnStart >= 0 then (
+                return makeLocation(uri, pos.spanToRange(doc!.lineIndex, tok.Span(0, 0, fnStart, fnStart + 2, 0, 0), ws.utf8Positions))
+            )
+        )
+        return j.JNULL
+    )
     def tdoc = ws.getDoc(target!.uri)
     if tdoc == null then (return j.JNULL)
     def r = pos.spanToRange(tdoc!.lineIndex, target!.symbol.nameSpan, ws.utf8Positions)
@@ -355,7 +378,7 @@ export def computeReferences = fn io (
     for u in occ.candidateUris(ws, target.uri, target.symbol) do (
         def d = ws.getDoc(u)
         if d == null then (continue)
-        for o in occ.scanDoc(ws, d, target.symbol.name, keys).occurrences do (
+        for o in occ.scanDoc(ws, d, target.symbol.name, keys, true).occurrences do (
             if o.isDecl and not includeDecl then (continue)
             locs.add(makeLocation(u, pos.spanToRange(d.lineIndex, o.span, ws.utf8Positions)))
         )
@@ -376,7 +399,7 @@ export def computeDocumentHighlight = fn io (
     if target == null then (return j.JsonArr(list()))
     def out = list of j.JsonVal ()
     def keys = freeze(set of string (occ.declKey(target.uri, target.symbol)))
-    for o in occ.scanDoc(ws, doc, target.symbol.name, keys).occurrences do (
+    for o in occ.scanDoc(ws, doc, target.symbol.name, keys, true).occurrences do (
         def h = map of (string, j.JsonVal) ()
         h.put("range", pos.rangeToJson(pos.spanToRange(doc.lineIndex, o.span, ws.utf8Positions)))
         h.put("kind", j.JsonInt(if o.isWrite then (3L) else (2L)))
