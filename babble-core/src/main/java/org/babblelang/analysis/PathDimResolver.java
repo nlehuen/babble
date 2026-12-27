@@ -11,12 +11,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.SymbolId;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.DimRoot;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.DimAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.parser.NumericLiterals;
@@ -33,7 +39,7 @@ final class PathDimResolver {
     private final TypeChecker checker;
 
     /** Stable AST-free symbol identity per local/param/module declaration. */
-    private final Map<AstNode, Type.SymbolId> declSymbols = new IdentityHashMap<>();
+    private final Map<AstNode, SymbolId> declSymbols = new IdentityHashMap<>();
 
     /** Local declarations referenced inside type-level dimension paths (for unused-var hygiene). */
     private final Set<AstNode> referencedDimDecls =
@@ -78,9 +84,8 @@ final class PathDimResolver {
         return referencedDimDecls;
     }
 
-    Type.SymbolId symbolFor(AstNode decl, String name) {
-        return declSymbols.computeIfAbsent(
-                decl, d -> new Type.SymbolId("dim$" + name + "@" + d.line()));
+    SymbolId symbolFor(AstNode decl, String name) {
+        return declSymbols.computeIfAbsent(decl, d -> new SymbolId("dim$" + name + "@" + d.line()));
     }
 
     void pushDepFnParams() {
@@ -115,7 +120,7 @@ final class PathDimResolver {
         return activePathConstraints.isEmpty() ? List.of() : activePathConstraints;
     }
 
-    Map<AstNode, Type.SymbolId> declSymbols() {
+    Map<AstNode, SymbolId> declSymbols() {
         return declSymbols.isEmpty() ? Map.of() : declSymbols;
     }
 
@@ -177,7 +182,7 @@ final class PathDimResolver {
      * cfg.hiddenDim}).
      */
     void recordConstructorDefAliases(
-            AstExpr.Def def, String defName, AstExpr initExpr, Type.Instance inst) {
+            AstExpr.Def def, String defName, AstExpr initExpr, InstanceType inst) {
         if (!(initExpr instanceof AstExpr.Call call)) {
             return;
         }
@@ -186,7 +191,7 @@ final class PathDimResolver {
             return;
         }
         TypeDescriptor desc = inst.descriptor();
-        List<Type.Parameter> params = checker.constructorParameters(desc, ctorIdx);
+        List<CallableParam> params = checker.constructorParameters(desc, ctorIdx);
         List<AstExpr.CallArg> args = call.args();
         DimExpr.Path defPath = canonicalDeclPath(def, defName);
         for (int i = 0; i < args.size(); i++) {
@@ -198,7 +203,7 @@ final class PathDimResolver {
             if (pIdx < 0) {
                 continue;
             }
-            Type.Parameter p = params.get(pIdx);
+            CallableParam p = params.get(pIdx);
             TypeDescriptor.Member m = desc.members.get(p.name());
             if (m == null || m.isMutable()) {
                 continue;
@@ -212,7 +217,7 @@ final class PathDimResolver {
             } else {
                 DimExpr.Path argPath = exprToStablePath(arg.value());
                 Type argType = checker.walk.types.get(arg.value());
-                if (argPath != null && argType instanceof Type.Instance argInst) {
+                if (argPath != null && argType instanceof InstanceType argInst) {
                     linkRecordFieldPaths(fieldPath, argPath, argInst, 0);
                 }
             }
@@ -220,13 +225,13 @@ final class PathDimResolver {
     }
 
     private void linkRecordFieldPaths(
-            DimExpr.Path lhsBase, DimExpr.Path rhsBase, Type.Instance inst, int depth) {
+            DimExpr.Path lhsBase, DimExpr.Path rhsBase, InstanceType inst, int depth) {
         if (depth > 2 || lhsBase.equals(rhsBase)) {
             return;
         }
         registerInstancePathConstraints(lhsBase, inst);
         TypeDescriptor desc = inst.descriptor();
-        Map<Type.TypeVar, Type> env = checker.algebra.instanceEnv(inst);
+        Map<TypeVar, Type> env = checker.algebra.instanceEnv(inst);
         for (TypeDescriptor.Member m : desc.members.values()) {
             if (m.isMutable() || m.isMethod() || m.isPrivate()) {
                 continue;
@@ -235,7 +240,7 @@ final class PathDimResolver {
             if (Type.isDimCompatible(mt)) {
                 activePathConstraints.add(
                         new DimConstraint(lhsBase.append(m.name), rhsBase.append(m.name)));
-            } else if (mt instanceof Type.Instance childInst) {
+            } else if (mt instanceof InstanceType childInst) {
                 linkRecordFieldPaths(
                         lhsBase.append(m.name), rhsBase.append(m.name), childInst, depth + 1);
             }
@@ -247,12 +252,12 @@ final class PathDimResolver {
      * path {@code basePath} (and transitively for immutable record fields like {@code
      * model.config}).
      */
-    void registerInstancePathConstraints(DimExpr.Path basePath, Type.Instance inst) {
+    void registerInstancePathConstraints(DimExpr.Path basePath, InstanceType inst) {
         registerInstancePathConstraints(basePath, inst, 0);
     }
 
     private void registerInstancePathConstraints(
-            DimExpr.Path basePath, Type.Instance inst, int depth) {
+            DimExpr.Path basePath, InstanceType inst, int depth) {
         if (depth > MAX_CONSTRAINT_DEPTH || !registeredPathRoots.add(basePath)) {
             return;
         }
@@ -272,13 +277,13 @@ final class PathDimResolver {
         }
         // 3. Transitively register immutable record/class fields (e.g. model.config)
         if (depth < MAX_CONSTRAINT_DEPTH) {
-            Map<Type.TypeVar, Type> env = checker.algebra.instanceEnv(inst);
+            Map<TypeVar, Type> env = checker.algebra.instanceEnv(inst);
             for (TypeDescriptor.Member m : desc.members.values()) {
                 if (m.isMutable() || m.isMethod() || m.isPrivate()) {
                     continue;
                 }
                 Type mt = memberDeclaredTypeQuick(desc, m, env);
-                if (mt instanceof Type.Instance childInst
+                if (mt instanceof InstanceType childInst
                         && (!childInst.descriptor().dimConstraints.isEmpty()
                                 || !childInst.dimRefinements().isEmpty())) {
                     registerInstancePathConstraints(basePath.append(m.name), childInst, depth + 1);
@@ -313,7 +318,7 @@ final class PathDimResolver {
     }
 
     Type memberDeclaredTypeQuick(
-            TypeDescriptor desc, TypeDescriptor.Member m, Map<Type.TypeVar, Type> env) {
+            TypeDescriptor desc, TypeDescriptor.Member m, Map<TypeVar, Type> env) {
         TypeNode tn = checker.pass.typeNode(desc);
         if (tn != null) {
             TypeNode.Member astM = tn.members.get(m.name);
@@ -372,7 +377,7 @@ final class PathDimResolver {
             }
             return walkPathFields(
                     new DimExpr.Path(new DimRoot.This(desc.id), List.of()),
-                    new Type.Instance(desc),
+                    new InstanceType(desc),
                     fields,
                     site,
                     true,
@@ -417,7 +422,7 @@ final class PathDimResolver {
                 allFields.addAll(fields);
                 return walkPathFields(
                         new DimExpr.Path(new DimRoot.This(desc.id), List.of()),
-                        new Type.Instance(desc),
+                        new InstanceType(desc),
                         allFields,
                         site,
                         true,
@@ -457,7 +462,7 @@ final class PathDimResolver {
         if (narrowed != null && narrowed != Type.ERROR) {
             rootType = narrowed;
         }
-        if (rootType instanceof Type.Instance rootInst) {
+        if (rootType instanceof InstanceType rootInst) {
             registerInstancePathConstraints(canonical.path(), rootInst);
         }
         if (fields.isEmpty()) {
@@ -516,7 +521,7 @@ final class PathDimResolver {
         Type curType = baseType;
         for (int i = 0; i < fields.size(); i++) {
             String field = fields.get(i);
-            if (curType == null || TypeChecker.isUnresolved(curType)) {
+            if (curType == null || Type.isUnresolved(curType)) {
                 return null;
             }
             if (Type.containsNull(curType)) {
@@ -526,7 +531,7 @@ final class PathDimResolver {
                                 + curPath.format(),
                         site);
             }
-            if (!(curType instanceof Type.Instance inst)) {
+            if (!(curType instanceof InstanceType inst)) {
                 return failPath(
                         silent,
                         "Cannot select dimension field '"
@@ -565,7 +570,7 @@ final class PathDimResolver {
     }
 
     private Type resolveMemberType(
-            MemberTypes.ResolvedMember rm, Type.Instance recvInst, DimExpr.Path recvPath) {
+            MemberTypes.ResolvedMember rm, InstanceType recvInst, DimExpr.Path recvPath) {
         Type raw = memberDeclaredTypeQuick(rm.owner(), rm.member(), rm.env());
         if (raw == null || raw == Type.ERROR) {
             raw = checker.memberType(rm.owner(), rm.member());
@@ -620,7 +625,7 @@ final class PathDimResolver {
             if (recvType == null) {
                 recvType = resolvePathTypeFromExpr(sel.target());
             }
-            if (!(recvType instanceof Type.Instance inst)) {
+            if (!(recvType instanceof InstanceType inst)) {
                 return null;
             }
             TypeDescriptor.Member m =
@@ -718,7 +723,7 @@ final class PathDimResolver {
         }
         if (expr instanceof AstExpr.This thisExpr) {
             TypeDescriptor desc = currentThisDescriptor(checker.occurrenceScope(thisExpr));
-            return desc != null ? new Type.Instance(desc) : null;
+            return desc != null ? new InstanceType(desc) : null;
         }
         if (expr instanceof AstExpr.Ident id) {
             Object resolved = TypeChecker.resolveName(null, id.name(), checker.occurrenceScope(id));
@@ -730,7 +735,7 @@ final class PathDimResolver {
         }
         if (expr instanceof AstExpr.Select sel && !sel.safe()) {
             Type recvType = resolvePathTypeFromExpr(sel.target());
-            if (!(recvType instanceof Type.Instance inst)) {
+            if (!(recvType instanceof InstanceType inst)) {
                 return null;
             }
             MemberTypes.ResolvedMember rm = checker.members.findMember(inst, sel.member());
@@ -751,7 +756,7 @@ final class PathDimResolver {
      * when the receiver is a temporary or mutable {@code var} ({@code BIP079-D4}).
      */
     Type projectMemberType(
-            Type.Instance recvInst,
+            InstanceType recvInst,
             TypeDescriptor memberOwner,
             Type memberType,
             AstNode receiverExpr) {
@@ -784,15 +789,15 @@ final class PathDimResolver {
      * rejecting non-path arguments when a subsequent parameter depends on them ({@code E0245},
      * {@code BIP079-D4}), and widening non-path arguments safely in the return type.
      */
-    Type.Function instantiateDependentFunction(
-            Type.Function fn, List<AstExpr.CallArg> args, AstNode callSite) {
+    FunctionType instantiateDependentFunction(
+            FunctionType fn, List<AstExpr.CallArg> args, AstNode callSite) {
         if (!PathDimTransforms.hasAnyParamPath(fn)) {
             return fn;
         }
         // Map each parameter index i -> actual stable path or static DimExpr (if available)
         Map<Integer, DimExpr.Path> argPaths = new HashMap<>();
         Map<Integer, DimExpr> argDims = new HashMap<>();
-        List<Type.Parameter> params = fn.parameters();
+        List<CallableParam> params = fn.parameters();
         for (int i = 0; i < args.size() && i < params.size(); i++) {
             AstExpr.CallArg arg = args.get(i);
             if (arg.spread()) {
@@ -812,9 +817,9 @@ final class PathDimResolver {
             }
         }
         // Substitute Param(j) inside every parameter type p_i (for j < i)
-        List<Type.Parameter> newParams = new ArrayList<>(params.size());
+        List<CallableParam> newParams = new ArrayList<>(params.size());
         for (int i = 0; i < params.size(); i++) {
-            Type.Parameter p = params.get(i);
+            CallableParam p = params.get(i);
             Type pt = p.type();
             if (PathDimTransforms.hasAnyParamPath(pt)) {
                 // Check every referenced Param(j) has a concrete substitution (contravariant:
@@ -841,7 +846,7 @@ final class PathDimResolver {
         // Substitute Param(j) in return type; any non-path arg widens safely to `dyn` in covariant
         // positions!
         Type newRet = PathDimTransforms.substituteParamPaths(fn.result(), argPaths, argDims, true);
-        return new Type.Function(
+        return new FunctionType(
                 fn.typeParameters(),
                 newParams,
                 newRet,
@@ -852,7 +857,7 @@ final class PathDimResolver {
                 fn.dimConstraints());
     }
 
-    static int resolveArgParamIndex(List<Type.Parameter> params, AstExpr.CallArg arg, int pos) {
+    static int resolveArgParamIndex(List<CallableParam> params, AstExpr.CallArg arg, int pos) {
         String name = arg.label();
         if (name == null) {
             return pos < params.size() ? pos : -1;
@@ -878,9 +883,9 @@ final class PathDimResolver {
                 || !PathDimTransforms.hasAnyPath(type)) {
             return type;
         }
-        Set<Type.SymbolId> departingSyms = new HashSet<>();
+        Set<SymbolId> departingSyms = new HashSet<>();
         for (AstNode decl : departingDecls) {
-            Type.SymbolId sym = declSymbols.get(decl);
+            SymbolId sym = declSymbols.get(decl);
             if (sym != null) {
                 departingSyms.add(sym);
             }

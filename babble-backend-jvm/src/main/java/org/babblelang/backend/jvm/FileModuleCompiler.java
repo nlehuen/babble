@@ -77,7 +77,7 @@ public final class FileModuleCompiler implements ModuleCompiler {
         engine.put(BabbleScriptEngine.MODE, "compile");
         org.babblelang.engine.ModuleSource effective =
                 engine.getEffectiveModuleSource(
-                        source, org.babblelang.analysis.CompilationTarget.JVM);
+                        source, org.babblelang.analysis.model.CompilationTarget.JVM);
         return new Engine(engine, effective);
     }
 }

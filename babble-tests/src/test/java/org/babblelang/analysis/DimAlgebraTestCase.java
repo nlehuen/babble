@@ -9,12 +9,22 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.SymbolId;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
+import org.babblelang.analysis.model.TupleElem;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.DimAlgebra;
+import org.babblelang.analysis.types.TensorTypeAlgebra;
 import org.babblelang.common.ClassShape;
 import org.junit.jupiter.api.Test;
 
@@ -24,22 +34,20 @@ import org.junit.jupiter.api.Test;
  */
 class DimAlgebraTestCase {
 
-    private static Type.TypeVar dimVar(String name, int idx) {
-        return new Type.TypeVar(
-                new Type.SymbolId("test"), name, idx, null, false, Type.TypeVar.Kind.DIM);
+    private static TypeVar dimVar(String name, int idx) {
+        return new TypeVar(new SymbolId("test"), name, idx, null, false, TypeVar.Kind.DIM);
     }
 
-    private static Type.TypeVar shapeVar(String name, int idx) {
-        return new Type.TypeVar(
-                new Type.SymbolId("test"), name, idx, null, false, Type.TypeVar.Kind.SHAPE);
+    private static TypeVar shapeVar(String name, int idx) {
+        return new TypeVar(new SymbolId("test"), name, idx, null, false, TypeVar.Kind.SHAPE);
     }
 
     @Test
     void polynomialIdentitiesAndConvFormulas() {
-        Type.TypeVar h = dimVar("H", 0);
-        Type.TypeVar a = dimVar("A", 1);
-        Type.TypeVar b = dimVar("B", 2);
-        Type.TypeVar k = dimVar("K", 3);
+        TypeVar h = dimVar("H", 0);
+        TypeVar a = dimVar("A", 1);
+        TypeVar b = dimVar("B", 2);
+        TypeVar k = dimVar("K", 3);
 
         // (T - 1) + 1 == T
         DimExpr tMinus1Plus1 =
@@ -114,14 +122,14 @@ class DimAlgebraTestCase {
 
     @Test
     void egraphEqualitySaturationUnderConstraints() {
-        Type.TypeVar b = dimVar("B", 0);
-        Type.TypeVar h = dimVar("H", 1);
-        Type.TypeVar k = dimVar("K", 2);
-        Type.TypeVar d = dimVar("D", 3);
-        Type.TypeVar m = dimVar("M", 4);
-        Type.TypeVar n = dimVar("N", 5);
-        Type.TypeVar p = dimVar("P", 6);
-        Type.TypeVar q = dimVar("Q", 7);
+        TypeVar b = dimVar("B", 0);
+        TypeVar h = dimVar("H", 1);
+        TypeVar k = dimVar("K", 2);
+        TypeVar d = dimVar("D", 3);
+        TypeVar m = dimVar("M", 4);
+        TypeVar n = dimVar("N", 5);
+        TypeVar p = dimVar("P", 6);
+        TypeVar q = dimVar("Q", 7);
 
         // D == H * K => B * D == B * H * K
         DimConstraint c1 =
@@ -163,7 +171,7 @@ class DimAlgebraTestCase {
         assertFalse(DimAlgebra.productsEqual(mn, pq, List.of()));
 
         // Batch... prefix cancels on both sides of reshape
-        Type.TypeVar batch = shapeVar("Batch", 8);
+        TypeVar batch = shapeVar("Batch", 8);
         TensorShape sOld =
                 new TensorShape(
                         List.of(
@@ -180,8 +188,8 @@ class DimAlgebraTestCase {
 
     @Test
     void monomialUnificationAndValidationAndDynNeverSelfEqual() {
-        Type.TypeVar h = dimVar("H", 0);
-        Map<Type.TypeVar, DimExpr> bindings = new LinkedHashMap<>();
+        TypeVar h = dimVar("H", 0);
+        Map<TypeVar, DimExpr> bindings = new LinkedHashMap<>();
         // H * 64 == 768 => H = 12
         assertTrue(
                 DimAlgebra.unify(
@@ -192,7 +200,7 @@ class DimAlgebraTestCase {
         assertEquals(OptionalLong.of(12), DimAlgebra.tryConstEval(bindings.get(h)));
 
         // Non-divisible: H * 64 == 700 fails
-        Map<Type.TypeVar, DimExpr> bad = new LinkedHashMap<>();
+        Map<TypeVar, DimExpr> bad = new LinkedHashMap<>();
         assertFalse(
                 DimAlgebra.unify(
                         new DimExpr.Mul(new DimExpr.Var(h), new DimExpr.Const(64)),
@@ -215,7 +223,7 @@ class DimAlgebraTestCase {
 
     @Test
     void directionalAxisLabelsAndOneWayDynSubtyping() {
-        Type.TypeVar b = dimVar("B", 0);
+        TypeVar b = dimVar("B", 0);
         ShapeItem.Axis batchB = new ShapeItem.Axis("batch", new DimExpr.Var(b));
         ShapeItem.Axis seqB = new ShapeItem.Axis("seq", new DimExpr.Var(b));
         ShapeItem.Axis unlabB = new ShapeItem.Axis(null, new DimExpr.Var(b));
@@ -245,10 +253,10 @@ class DimAlgebraTestCase {
         // Distinct Local symbols with the same display name never unify.
         DimExpr.Path locA =
                 new DimExpr.Path(
-                        new TensorShape.DimRoot.Local(new Type.SymbolId("c@1"), "c"), List.of("D"));
+                        new TensorShape.DimRoot.Local(new SymbolId("c@1"), "c"), List.of("D"));
         DimExpr.Path locB =
                 new DimExpr.Path(
-                        new TensorShape.DimRoot.Local(new Type.SymbolId("c@2"), "c"), List.of("D"));
+                        new TensorShape.DimRoot.Local(new SymbolId("c@2"), "c"), List.of("D"));
         assertFalse(DimAlgebra.areEquivalent(locA, locB, List.of()));
 
         // Path-dependent E-graph constraint saturation:
@@ -270,8 +278,7 @@ class DimAlgebraTestCase {
     void pathDimTransformsLawTests() {
         TensorShape.DimRoot.This th = new TensorShape.DimRoot.This("Rec#1");
         TensorShape.DimRoot.Param p0 = new TensorShape.DimRoot.Param(0, "cfg");
-        TensorShape.DimRoot.Local loc =
-                new TensorShape.DimRoot.Local(new Type.SymbolId("x@1"), "x");
+        TensorShape.DimRoot.Local loc = new TensorShape.DimRoot.Local(new SymbolId("x@1"), "x");
         DimExpr.Path thisD = new DimExpr.Path(th, List.of("D"));
         DimExpr.Path paramD = new DimExpr.Path(p0, List.of("D"));
         DimExpr.Path locPath = new DimExpr.Path(loc, List.of());
@@ -284,16 +291,16 @@ class DimAlgebraTestCase {
                         Type.FLOAT, new TensorShape(List.of(new ShapeItem.Axis(null, paramD))));
         TypeDescriptor td =
                 new TypeDescriptor("Rec#1", ClassShape.Kind.VALUE_CLASS, "Rec", List.of("T"), true);
-        Type.Instance refined =
-                new Type.Instance(
+        InstanceType refined =
+                new InstanceType(
                         td,
                         List.of(tenThis),
                         List.of(org.babblelang.analysis.model.Capability.CONST_SHARED),
                         java.util.Map.of("D", thisD));
-        Type.Tuple tup =
-                new Type.Tuple(
+        TupleType tup =
+                new TupleType(
                         List.of(
-                                new Type.TupleElem(
+                                new TupleElem(
                                         tenParam,
                                         org.babblelang.analysis.model.Capability.CONST_SHARED)));
         Type.Array arr =
@@ -301,15 +308,15 @@ class DimAlgebraTestCase {
         Type.Slice sl =
                 new Type.Slice(tenParam, org.babblelang.analysis.model.Capability.CONST_SHARED);
         Type.Union un = (Type.Union) Type.union(List.of(tenParam, Type.NULL));
-        Type.JavaInstance ji =
-                new Type.JavaInstance(
+        JavaInstanceType ji =
+                new JavaInstanceType(
                         List.class,
                         List.of(tenParam),
                         List.of(org.babblelang.analysis.model.Capability.CONST_SHARED));
-        Type.Function fn =
-                new Type.Function(
+        FunctionType fn =
+                new FunctionType(
                         List.of(),
-                        List.of(new Type.Parameter("t", tenParam, false, false, false, true)),
+                        List.of(new CallableParam("t", tenParam, false, false, false, true)),
                         tenParam);
 
         assertFalse(PathDimTransforms.hasAnyPath(null));
@@ -332,12 +339,12 @@ class DimAlgebraTestCase {
                 PathDimTransforms.substituteThisInType(
                         refined, "Rec#1", locPath, java.util.Map.of("D", new DimExpr.Const(4)));
         assertTrue(
-                sub1 instanceof Type.Instance si
+                sub1 instanceof InstanceType si
                         && si.dimRefinements().get("D").equals(new DimExpr.Const(4)));
         Type sub2 =
                 PathDimTransforms.substituteThisInType(
                         refined, "Rec#1", locPath, java.util.Map.of());
-        assertTrue(sub2 instanceof Type.Instance);
+        assertTrue(sub2 instanceof InstanceType);
         assertEquals(
                 refined,
                 PathDimTransforms.applyRefinementsToThis(refined, "Rec#1", java.util.Map.of()));
@@ -345,7 +352,7 @@ class DimAlgebraTestCase {
                 PathDimTransforms.applyRefinementsToThis(
                         refined, "Rec#1", java.util.Map.of("D", new DimExpr.Const(8)));
         assertTrue(
-                refApplied instanceof Type.Instance si
+                refApplied instanceof InstanceType si
                         && si.dimRefinements().get("D").equals(new DimExpr.Const(8)));
         assertEquals(
                 new DimExpr.Path(loc, List.of("D")),
@@ -386,7 +393,7 @@ class DimAlgebraTestCase {
 
         // mapDimsInType drops Dyn refinements cleanly
         Type dropped = PathDimTransforms.mapDimsInType(refined, d -> TensorShape.DYN_DIM);
-        assertTrue(dropped instanceof Type.Instance di && di.dimRefinements().isEmpty());
+        assertTrue(dropped instanceof InstanceType di && di.dimRefinements().isEmpty());
         assertNull(PathDimTransforms.mapDimsInType(null, d -> d));
     }
 }

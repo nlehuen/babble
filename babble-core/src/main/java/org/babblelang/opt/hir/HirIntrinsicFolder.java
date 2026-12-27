@@ -2,8 +2,8 @@ package org.babblelang.opt.hir;
 
 import java.lang.reflect.Method;
 import java.util.List;
-import org.babblelang.analysis.BuiltinAxioms;
-import org.babblelang.analysis.CoreRuntimeTypes;
+import org.babblelang.analysis.interop.AxiomRegistry;
+import org.babblelang.analysis.model.CoreRuntimeTypes;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -390,7 +390,7 @@ final class HirIntrinsicFolder {
         Method m = jm.target().method();
         if (jm.target().isStatic()
                 && jm.pureStaticReceiver()
-                && BuiltinAxioms.current().isFoldable(m)) {
+                && AxiomRegistry.current().isFoldable(m)) {
             if (c.meta().checkedType() != null) {
                 return null;
             }
@@ -421,7 +421,7 @@ final class HirIntrinsicFolder {
             }
         }
         if (!jm.target().isStatic()
-                && BuiltinAxioms.current().isFoldable(m)
+                && AxiomRegistry.current().isFoldable(m)
                 && HirEffectAnalysis.isStringCheckedType(c.meta().checkedType())
                 && c.args().isEmpty()) {
             HirExpr recv = HirRewriter.unwrapTransparent(c.receiver());

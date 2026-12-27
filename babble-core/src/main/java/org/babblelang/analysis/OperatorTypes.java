@@ -1,15 +1,18 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.types.PureOperatorRules;
+import org.babblelang.analysis.types.TypeAlgebra;
+import org.babblelang.analysis.types.TypeDisplay;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
-import org.babblelang.effects.Effect;
 import org.babblelang.runtime.jvm.Operators;
 
 /**
@@ -72,13 +75,13 @@ final class OperatorTypes {
                         && (op == AstExpr.BinaryOp.BIT_AND
                                 || op == AstExpr.BinaryOp.BIT_OR
                                 || op == AstExpr.BinaryOp.BIT_XOR);
-        if (method != null && left instanceof Type.Instance && !enumOpFlagSet) {
+        if (method != null && left instanceof InstanceType && !enumOpFlagSet) {
             return operatorCall(left, method, rightAt, right, ctx, leftText);
         }
         if (method != null
                 && left instanceof Type.Union union
                 && !Type.containsNull(union)
-                && union.members().stream().allMatch(m -> m instanceof Type.Instance)) {
+                && union.members().stream().allMatch(m -> m instanceof InstanceType)) {
             List<Type> results = new ArrayList<>(union.members().size());
             for (Type m : union.members()) {
                 Type r = operatorCall(m, method, rightAt, right, ctx, leftText);
@@ -94,7 +97,7 @@ final class OperatorTypes {
                 if (left == Type.STRING) {
                     return Type.STRING;
                 }
-                if (TypeChecker.isUnresolved(left)
+                if (Type.isUnresolved(left)
                         && !(seeding && left == Type.NOTHING && isNumber(right))) {
                     return left;
                 }
@@ -121,9 +124,7 @@ final class OperatorTypes {
                     return Type.ERROR;
                 }
                 if (op == AstExpr.BinaryOp.DIV) {
-                    if (!numbers
-                            || TypeChecker.isUnresolved(left)
-                            || TypeChecker.isUnresolved(right)) {
+                    if (!numbers || Type.isUnresolved(left) || Type.isUnresolved(right)) {
                         return Type.DOUBLE;
                     }
                     return divisionResult(left, right);
@@ -136,7 +137,7 @@ final class OperatorTypes {
                         return left;
                     }
                 }
-                if (!numbers || TypeChecker.isUnresolved(left) || TypeChecker.isUnresolved(right)) {
+                if (!numbers || Type.isUnresolved(left) || Type.isUnresolved(right)) {
                     return Type.ERROR;
                 }
                 Type arithRes = arithmeticResult(left, right);
@@ -160,7 +161,7 @@ final class OperatorTypes {
                         return integralDivisionResult(left, Type.INT);
                     }
                 }
-                if (!ints || TypeChecker.isUnresolved(left) || TypeChecker.isUnresolved(right)) {
+                if (!ints || Type.isUnresolved(left) || Type.isUnresolved(right)) {
                     return Type.ERROR;
                 }
                 if (isLiteralZero(rightAt)) {
@@ -178,7 +179,7 @@ final class OperatorTypes {
                 if (left == Type.ERROR) {
                     return Type.ERROR;
                 }
-                Type fsBit = FlagSetMemberTypes.binaryBitwiseResult(checker, op, left, right, ctx);
+                Type fsBit = flagSetBinaryBitwiseResult(checker, op, left, right, ctx);
                 if (fsBit != null) {
                     return fsBit;
                 }
@@ -200,7 +201,7 @@ final class OperatorTypes {
                         return integralDivisionResult(left, Type.INT);
                     }
                 }
-                if (!bitInts || TypeChecker.isUnresolved(left) || TypeChecker.isUnresolved(right)) {
+                if (!bitInts || Type.isUnresolved(left) || Type.isUnresolved(right)) {
                     return Type.ERROR;
                 }
                 NumericAndBitwiseBugChecker.checkBitwiseAndXor(
@@ -224,9 +225,7 @@ final class OperatorTypes {
                         return integralUnaryResult(left);
                     }
                 }
-                if (!shiftInts
-                        || TypeChecker.isUnresolved(left)
-                        || TypeChecker.isUnresolved(right)) {
+                if (!shiftInts || Type.isUnresolved(left) || Type.isUnresolved(right)) {
                     return Type.ERROR;
                 }
                 NumericAndBitwiseBugChecker.checkShift(
@@ -236,8 +235,8 @@ final class OperatorTypes {
                 return shiftRes;
             default:
                 if (!comparable(left, right, checker.algebra)) {
-                    if (left instanceof Type.Instance li
-                            && right instanceof Type.Instance ri
+                    if (left instanceof InstanceType li
+                            && right instanceof InstanceType ri
                             && li.descriptor().isEnum()
                             && ri.descriptor().isEnum()) {
                         checker.warn(
@@ -298,7 +297,7 @@ final class OperatorTypes {
             Type lu = Type.unrefined(l);
             boolean isLong =
                     lu == Type.LONG
-                            || (lu instanceof Type.JavaInstance jl && jl.type() == Long.class);
+                            || (lu instanceof JavaInstanceType jl && jl.type() == Long.class);
             results.add(isLong ? Type.LONG : Type.INT);
         }
         return Type.union(results);
@@ -311,7 +310,7 @@ final class OperatorTypes {
         if (type == Type.BOOL) {
             return true;
         }
-        return type instanceof Type.JavaInstance ji && ji.type() == Boolean.class;
+        return type instanceof JavaInstanceType ji && ji.type() == Boolean.class;
     }
 
     static Type integralDivisionResult(Type left, Type right) {
@@ -323,8 +322,8 @@ final class OperatorTypes {
                 boolean isLong =
                         lu == Type.LONG
                                 || ru == Type.LONG
-                                || (lu instanceof Type.JavaInstance jl && jl.type() == Long.class)
-                                || (ru instanceof Type.JavaInstance jr && jr.type() == Long.class);
+                                || (lu instanceof JavaInstanceType jl && jl.type() == Long.class)
+                                || (ru instanceof JavaInstanceType jr && jr.type() == Long.class);
                 results.add(isLong ? Type.LONG : Type.INT);
             }
         }
@@ -367,86 +366,14 @@ final class OperatorTypes {
         return Type.union(results);
     }
 
-    static final EffectSet PURE_DET_NOTHROW =
-            EffectSet.ofInferred(
-                    EnumSet.of(
-                            Effect.PURE,
-                            Effect.HERMETIC,
-                            Effect.DETERMINISTIC,
-                            Effect.NOTHROW,
-                            Effect.THREADSAFE),
-                    false,
-                    false,
-                    false,
-                    true);
-    static final EffectSet PURE_DET_NOTHROW_UNIQUE =
-            EffectSet.ofInferred(
-                    EnumSet.of(
-                            Effect.PURE,
-                            Effect.HERMETIC,
-                            Effect.DETERMINISTIC,
-                            Effect.NOTHROW,
-                            Effect.THREADSAFE),
-                    false,
-                    false,
-                    true,
-                    true);
-
-    private static final Type.TypeVar MOVE_TV = new Type.TypeVar(new Type.SymbolId("move"), "T", 0);
-    private static final Type.TypeVar FREEZE_TV =
-            new Type.TypeVar(new Type.SymbolId("freeze"), "T", 0);
-    static final Type.Function MOVE_FUNCTION =
-            new Type.Function(
-                    List.of(MOVE_TV),
-                    List.of(
-                            new Type.Parameter(
-                                    "value",
-                                    MOVE_TV,
-                                    false,
-                                    false,
-                                    false,
-                                    org.babblelang.analysis.model.Capability.MUT_UNIQUE)),
-                    MOVE_TV,
-                    org.babblelang.analysis.model.Capability.MUT_UNIQUE,
-                    PURE_DET_NOTHROW_UNIQUE,
-                    Set.of(),
-                    Set.of());
-    static final Type.Function FREEZE_FUNCTION =
-            new Type.Function(
-                    List.of(FREEZE_TV),
-                    List.of(
-                            new Type.Parameter(
-                                    "value",
-                                    FREEZE_TV,
-                                    false,
-                                    false,
-                                    false,
-                                    org.babblelang.analysis.model.Capability.MUT_UNIQUE)),
-                    FREEZE_TV,
-                    org.babblelang.analysis.model.Capability.CONST_UNIQUE,
-                    PURE_DET_NOTHROW_UNIQUE,
-                    Set.of(),
-                    Set.of());
-    static final Type.Function DISCARD_FUNCTION =
-            new Type.Function(
-                    List.of(),
-                    List.of(
-                            new Type.Parameter(
-                                    "value",
-                                    Type.NULLABLE_ANY,
-                                    false,
-                                    false,
-                                    false,
-                                    org.babblelang.analysis.model.Capability.CONST_BORROWED)),
-                    Type.NULL,
-                    org.babblelang.analysis.model.Capability.CONST_SHARED,
-                    PURE_DET_NOTHROW,
-                    Set.of(),
-                    Set.of());
-    static final Type.Function IMPORT_FUNCTION =
-            new Type.Function(List.of(new Type.Parameter("name", Type.STRING, false)), Type.ANY);
-    static final Type STDOUT_TYPE = new Type.JavaInstance(java.io.PrintWriter.class);
-    static final Type ARGS_TYPE = new Type.JavaInstance(java.util.List.class, List.of(Type.STRING));
+    static final EffectSet PURE_DET_NOTHROW = PureOperatorRules.PURE_DET_NOTHROW;
+    static final EffectSet PURE_DET_NOTHROW_UNIQUE = PureOperatorRules.PURE_DET_NOTHROW_UNIQUE;
+    static final FunctionType MOVE_FUNCTION = PureOperatorRules.MOVE_FUNCTION;
+    static final FunctionType FREEZE_FUNCTION = PureOperatorRules.FREEZE_FUNCTION;
+    static final FunctionType DISCARD_FUNCTION = PureOperatorRules.DISCARD_FUNCTION;
+    static final FunctionType IMPORT_FUNCTION = PureOperatorRules.IMPORT_FUNCTION;
+    static final Type STDOUT_TYPE = PureOperatorRules.STDOUT_TYPE;
+    static final Type ARGS_TYPE = PureOperatorRules.ARGS_TYPE;
 
     /**
      * A name the analysis doesn't declare: a root Java package, special forms ({@code move}, {@code
@@ -486,10 +413,7 @@ final class OperatorTypes {
     }
 
     static boolean isNumber(Type type) {
-        if (type instanceof Type.Union union) {
-            return union.members().stream().allMatch(OperatorTypes::isNumber);
-        }
-        return Type.isNumericScalar(type);
+        return PureOperatorRules.isNumber(type);
     }
 
     /** Whether an operand can be a number, reporting it when it can't. */
@@ -498,16 +422,11 @@ final class OperatorTypes {
     }
 
     static boolean isNumeric(Type type) {
-        if (type instanceof Type.Union union) {
-            return union.members().stream().allMatch(OperatorTypes::isNumeric);
-        }
-        return Type.isNumericScalar(type)
-                || (type instanceof Type.JavaInstance instance
-                        && Number.class.isAssignableFrom(instance.type()));
+        return PureOperatorRules.isNumeric(type);
     }
 
     boolean number(Type type, String text, AstNode at) {
-        if (TypeChecker.isUnresolved(type) || isNumeric(type)) {
+        if (Type.isUnresolved(type) || isNumeric(type)) {
             return true;
         }
         checker.warn("Not a number: " + text, at);
@@ -515,21 +434,11 @@ final class OperatorTypes {
     }
 
     static boolean isIntegral(Type type) {
-        if (type instanceof Type.Union union) {
-            return union.members().stream().allMatch(OperatorTypes::isIntegral);
-        }
-        if (Type.isIntegralScalar(type)) {
-            return true;
-        }
-        if (type instanceof Type.JavaInstance instance) {
-            Class<?> c = instance.type();
-            return c == Byte.class || c == Short.class || c == Integer.class || c == Long.class;
-        }
-        return false;
+        return PureOperatorRules.isIntegral(type);
     }
 
     boolean integer(Type type, String text, AstNode at) {
-        if (TypeChecker.isUnresolved(type) || isIntegral(type)) {
+        if (Type.isUnresolved(type) || isIntegral(type)) {
             return true;
         }
         checker.warn("Not an integer: " + text, at);
@@ -538,96 +447,11 @@ final class OperatorTypes {
 
     /** {@code Operators.compare}: two numbers, or a Comparable and a value of its class. */
     static boolean comparable(Type left, Type right) {
-        return comparable(left, right, null);
+        return PureOperatorRules.comparable(left, right);
     }
 
     static boolean comparable(Type left, Type right, TypeAlgebra algebra) {
-        if (TypeChecker.isUnresolved(left) || TypeChecker.isUnresolved(right)) {
-            return true;
-        }
-        if (left instanceof Type.TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
-            return comparable(tv.bound(), right, algebra);
-        }
-        if (right instanceof Type.TypeVar tv && tv.bound() != null && tv.bound() != Type.ERROR) {
-            return comparable(left, tv.bound(), algebra);
-        }
-        if (left instanceof Type.Union uLeft) {
-            return uLeft.members().stream().allMatch(m -> comparable(m, right, algebra));
-        }
-        if (right instanceof Type.Union uRight) {
-            return uRight.members().stream().allMatch(m -> comparable(left, m, algebra));
-        }
-        if (isNumeric(left) && isNumeric(right)) {
-            return true;
-        }
-        if (left instanceof Type.Tuple lt && right instanceof Type.Tuple rt) {
-            if (algebra != null) {
-                if (!TuplePackAlgebra.isComparableTuple(algebra, lt)
-                        || !TuplePackAlgebra.isComparableTuple(algebra, rt)) {
-                    return false;
-                }
-            } else {
-                for (Type.TupleElem e : lt.elements()) {
-                    if (!comparable(e.type(), e.type(), null)) {
-                        return false;
-                    }
-                }
-                for (Type.TupleElem e : rt.elements()) {
-                    if (!comparable(e.type(), e.type(), null)) {
-                        return false;
-                    }
-                }
-            }
-            if (lt.isConcrete() && rt.isConcrete()) {
-                int min = Math.min(lt.size(), rt.size());
-                for (int i = 0; i < min; i++) {
-                    if (!comparable(
-                            lt.elements().get(i).type(), rt.elements().get(i).type(), algebra)) {
-                        return false;
-                    }
-                }
-            } else {
-                int fixedMin = Math.min(lt.fixedPrefixCount(), rt.fixedPrefixCount());
-                for (int i = 0; i < fixedMin; i++) {
-                    if (!comparable(
-                            lt.elements().get(i).type(), rt.elements().get(i).type(), algebra)) {
-                        return false;
-                    }
-                }
-                for (int i = fixedMin; i < lt.elements().size(); i++) {
-                    Type ltElem = tupleElemUpperType(lt.elements().get(i));
-                    for (int j = fixedMin; j < rt.elements().size(); j++) {
-                        Type rtElem = tupleElemUpperType(rt.elements().get(j));
-                        if (!comparable(ltElem, rtElem, algebra)) {
-                            return false;
-                        }
-                    }
-                }
-            }
-            return true;
-        }
-        if (left instanceof Type.Tuple || right instanceof Type.Tuple) {
-            return false;
-        }
-        if (left instanceof Type.Instance li
-                && right instanceof Type.Instance ri
-                && li.descriptor().isEnum()
-                && ri.descriptor().isEnum()) {
-            return li.descriptor() == ri.descriptor();
-        }
-        Class<?> leftClass = JavaTypeBridge.javaClassOf(left);
-        Class<?> rightClass = JavaTypeBridge.javaClassOf(right);
-        return leftClass != null
-                && rightClass != null
-                && Comparable.class.isAssignableFrom(leftClass)
-                && leftClass.isAssignableFrom(rightClass);
-    }
-
-    private static Type tupleElemUpperType(Type.TupleElem elem) {
-        if (elem.spread() && elem.type() instanceof Type.TypeVar tv) {
-            return tv.effectiveBound();
-        }
-        return elem.type();
+        return PureOperatorRules.comparable(left, right, algebra);
     }
 
     /**
@@ -648,11 +472,53 @@ final class OperatorTypes {
     // ---------------------------------------------------------------- EffectChecker bridge
 
     /** Whether a function type is one of the built-in functions'. */
-    static boolean isBuiltinFunction(Type.Function fn) {
-        return fn == MOVE_FUNCTION
-                || fn == FREEZE_FUNCTION
-                || fn == DISCARD_FUNCTION
-                || fn == IMPORT_FUNCTION
-                || BuiltinAxioms.current().isBuiltinFunction(fn);
+    static boolean isBuiltinFunction(FunctionType fn) {
+        return PureOperatorRules.isBuiltinFunction(fn);
+    }
+
+    private static Type flagSetBinaryBitwiseResult(
+            TypeChecker checker, AstExpr.BinaryOp op, Type left, Type right, AstNode ctx) {
+        if (op != AstExpr.BinaryOp.BIT_OR
+                && op != AstExpr.BinaryOp.BIT_AND
+                && op != AstExpr.BinaryOp.BIT_XOR) {
+            return null;
+        }
+        if (left instanceof Type.FlagSet lf) {
+            if (right == Type.ERROR || right == Type.NOTHING) {
+                return right == Type.NOTHING ? lf : Type.ERROR;
+            }
+            if (right instanceof Type.FlagSet rf) {
+                if (lf.enumDescriptor() == rf.enumDescriptor()) {
+                    return lf;
+                }
+                checker.warn("Cannot combine " + lf + " and " + rf, ctx);
+                return Type.ERROR;
+            }
+            if (right instanceof InstanceType ri && ri.descriptor() == lf.enumDescriptor()) {
+                return lf;
+            }
+            checker.warn("Cannot combine " + lf + " with " + TypeDisplay.display(right), ctx);
+            return Type.ERROR;
+        }
+        if (right instanceof Type.FlagSet rf) {
+            if (left == Type.ERROR || left == Type.NOTHING) {
+                return left == Type.NOTHING ? rf : Type.ERROR;
+            }
+            if (left instanceof InstanceType li && li.descriptor() == rf.enumDescriptor()) {
+                return rf;
+            }
+            checker.warn("Cannot combine " + TypeDisplay.display(left) + " with " + rf, ctx);
+            return Type.ERROR;
+        }
+        if (left instanceof InstanceType li
+                && li.descriptor().isEnum()
+                && right instanceof InstanceType ri
+                && ri.descriptor().isEnum()) {
+            checker.warn(
+                    "Bitwise operators cannot be applied to bare enum constants; use flagset(...) instead",
+                    ctx);
+            return Type.ERROR;
+        }
+        return null;
     }
 }

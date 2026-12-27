@@ -6,14 +6,23 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.model.CoreCollectionSpec;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.typed.ArgumentBinder;
 import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.ResolvedTarget;
 import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.typed.TypedOverloadResolution;
 import org.babblelang.analysis.typed.TypedPattern;
+import org.babblelang.analysis.types.JavaCallTargetResolver;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstPattern;
@@ -22,7 +31,7 @@ import org.babblelang.common.SourceSpan;
 
 /**
  * Call-dispatch and match-pattern emitter for {@link TypingPass} / {@link TypedTreeEmitter} ({@code
- * BIP053-I1}, {@code BIP015-I4}).
+ * BIP053-I1}, {@code BIP015-I4}, {@code BIP098-D6}).
  */
 final class TypedCallAndPatternEmitter {
     private final TypedTreeEmitter b;
@@ -32,8 +41,10 @@ final class TypedCallAndPatternEmitter {
     }
 
     TypedExpr buildCall(AstExpr.Call ctx) {
-        List<TypedExpr.CallArg> args = buildCallArgs(ctx);
-        LoweringTargets.ArgumentBinding argBinding = b.pass.analysis.calls().argumentBinding(ctx);
+        CallSolver.CallSiteResolution site = b.checker.callSolver.resolution(ctx);
+        LoweringTargets.SpreadAdapt[] spreadAdapts = site.spreadAdapts();
+        PrimitiveKind restKind = site.restKind();
+        List<TypedExpr.CallArg> args = buildCallArgs(ctx, spreadAdapts);
         String checkedType = b.results.callChecks.get(ctx);
         Type callType = b.typeOf(ctx);
         AstExpr calleeExpr = ctx.callee();
@@ -47,22 +58,42 @@ final class TypedCallAndPatternEmitter {
                     b.resolution != null && b.resolution.variable(sel) != null
                             ? b.bindings.resolveResolutionVar(b.resolution.variable(sel), sel)
                             : null;
+            int callNid = b.nextNodeId++;
+            TypedExpr.SuperRef supRef = (TypedExpr.SuperRef) b.buildExpr(sup);
+            LoweringTargets.ArgumentBinding supBinding = null;
+            ResolvedTarget.Call supTarget = null;
+            if (calleeType instanceof Type.Overloaded) {
+                supTarget = overloadTarget(ctx, restKind);
+            } else {
+                supBinding =
+                        deriveBinding(calleeType, args, restKind, spreadAdapts, false, null, -1);
+                if (supBinding != null && supBinding.isPackRest()) {
+                    supBinding = null;
+                }
+                if (calleeType instanceof FunctionType fn && hasNoValueTypeParameters(fn)) {
+                    supTarget = new ResolvedTarget.Call.Babble(fn, supBinding);
+                }
+            }
             return new TypedExpr.CallSuper(
-                    b.nextNodeId++,
-                    (TypedExpr.SuperRef) b.buildExpr(sup),
+                    callNid,
+                    supRef,
                     sel.member(),
                     selBinding,
                     calleeSpan,
                     calleeType,
                     b.origin(sel),
                     args,
+                    supBinding,
+                    spreadAdapts,
+                    supTarget,
+                    checkedType,
                     callType,
                     b.span(ctx),
                     b.origin(ctx));
         }
 
-        Method javaMethod = b.checker.callSolver.resolvedMethod(ctx);
-        Constructor<?> javaCtor = b.checker.callSolver.resolvedConstructor(ctx);
+        Method javaMethod = site.method();
+        Constructor<?> javaCtor = site.constructor();
         if (javaMethod != null || javaCtor != null) {
             TypedExpr recv;
             boolean hasRecvSel = false;
@@ -79,6 +110,7 @@ final class TypedCallAndPatternEmitter {
                 recv = b.buildExpr(calleeExpr);
                 recvSpan = calleeSpan;
             }
+            boolean isVarArgs = site.varArgs();
             TypedExpr.JavaMemberRef ref =
                     javaMethod != null
                             ? new TypedExpr.JavaMemberRef(
@@ -92,6 +124,22 @@ final class TypedCallAndPatternEmitter {
             if (javaMethod != null && !Modifier.isStatic(javaMethod.getModifiers()) && hasRecvSel) {
                 TypedExpr.CollectionReceiverKind colKind = classifyCollectionReceiver(recv.type());
                 if (colKind != null) {
+                    LoweringTargets.SpreadAdapt[] colSpreads = spreadAdapts;
+                    ResolvedTarget.Call colTarget = null;
+                    if (!safe
+                            && colKind == TypedExpr.CollectionReceiverKind.LIST
+                            && "toArray".equals(javaMethod.getName())
+                            && args.isEmpty()
+                            && callType instanceof Type.Array resArr) {
+                        colSpreads = null;
+                        colTarget = new ResolvedTarget.Call.ListToArray(resArr);
+                    } else if (!safe) {
+                        LoweringTargets.JavaCallTarget jct =
+                                resolveJavaMethodTarget(javaMethod, isVarArgs, recv, args);
+                        if (jct != null) {
+                            colTarget = new ResolvedTarget.Call.JavaMethod(jct);
+                        }
+                    }
                     return new TypedExpr.CallCollection(
                             b.nextNodeId++,
                             recv,
@@ -100,18 +148,65 @@ final class TypedCallAndPatternEmitter {
                             specForReceiverKind(colKind),
                             javaMethod.getName(),
                             ref,
-                            b.checker.callSolver.isResolvedVarArgs(ctx),
+                            isVarArgs,
                             calleeType,
                             b.origin(calleeExpr),
                             calleeSpan,
                             calleeLine,
                             calleeCheckedType,
                             args,
+                            colSpreads,
+                            colTarget,
                             checkedType,
                             recvSpan,
                             callType,
                             b.span(ctx),
                             b.origin(ctx));
+                }
+            }
+            LoweringTargets.SpreadAdapt[] cjSpreads = spreadAdapts;
+            ResolvedTarget.Call cjTarget = null;
+            boolean shortCircuited = false;
+            if (!safe && hasRecvSel && recv != null) {
+                if ("toArray".equals(ref.name())
+                        && args.isEmpty()
+                        && callType instanceof Type.Array resArr
+                        && TypedExpr.rawType(recv) instanceof JavaInstanceType ji
+                        && java.util.List.class.isAssignableFrom(ji.type())) {
+                    cjSpreads = null;
+                    cjTarget = new ResolvedTarget.Call.ListToArray(resArr);
+                    shortCircuited = true;
+                } else {
+                    ResolvedTarget.Call coreOp =
+                            resolveCoreArrayOrSliceTarget(recv, ref.name(), args);
+                    if (coreOp != null) {
+                        cjSpreads = null;
+                        cjTarget = coreOp;
+                        shortCircuited = true;
+                    }
+                }
+            }
+            if (!shortCircuited) {
+                if (ref.method() != null && !safe && hasRecvSel) {
+                    if (Type.rangeElement(TypedExpr.rawType(recv)) != null) {
+                        cjTarget =
+                                new ResolvedTarget.Call.JavaMethod(
+                                        new LoweringTargets.JavaCallTarget(
+                                                ref.method(), false, false));
+                    } else {
+                        LoweringTargets.JavaCallTarget jct =
+                                resolveJavaMethodTarget(ref.method(), isVarArgs, recv, args);
+                        if (jct != null) {
+                            cjTarget = new ResolvedTarget.Call.JavaMethod(jct);
+                        }
+                    }
+                } else if (ref.constructor() != null && !safe) {
+                    LoweringTargets.JavaConstructorTarget jctor =
+                            JavaCallTargetResolver.resolveConstructor(
+                                    ref.constructor(), isVarArgs, rawArgTypesForJava(args));
+                    if (jctor != null) {
+                        cjTarget = new ResolvedTarget.Call.JavaConstructor(jctor);
+                    }
                 }
             }
             return new TypedExpr.CallJava(
@@ -120,13 +215,15 @@ final class TypedCallAndPatternEmitter {
                     hasRecvSel,
                     safe,
                     ref,
-                    b.checker.callSolver.isResolvedVarArgs(ctx),
+                    isVarArgs,
                     calleeType,
                     b.origin(calleeExpr),
                     calleeSpan,
                     calleeLine,
                     calleeCheckedType,
                     args,
+                    cjSpreads,
+                    cjTarget,
                     checkedType,
                     recvSpan,
                     callType,
@@ -140,7 +237,8 @@ final class TypedCallAndPatternEmitter {
             if (rangeElem != null) {
                 String mName = sel.member();
                 Method rangeMethod =
-                        DispatchTargetDeriver.resolveRangeJavaMethod(rangeElem, mName, args.size());
+                        JavaCallTargetResolver.resolveRangeJavaMethod(
+                                rangeElem, mName, args.size());
                 if (rangeMethod != null) {
                     TypedExpr recv = b.buildExpr(sel.target());
                     TypedExpr.JavaMemberRef ref =
@@ -150,6 +248,12 @@ final class TypedCallAndPatternEmitter {
                                     rangeMethod,
                                     null,
                                     false);
+                    ResolvedTarget.Call rangeTarget =
+                            !sel.safe() && Type.rangeElement(TypedExpr.rawType(recv)) != null
+                                    ? new ResolvedTarget.Call.JavaMethod(
+                                            new LoweringTargets.JavaCallTarget(
+                                                    rangeMethod, false, false))
+                                    : null;
                     return new TypedExpr.CallJava(
                             b.nextNodeId++,
                             recv,
@@ -163,6 +267,8 @@ final class TypedCallAndPatternEmitter {
                             calleeLine,
                             calleeCheckedType,
                             args,
+                            spreadAdapts,
+                            rangeTarget,
                             checkedType,
                             b.span(sel.target()),
                             callType,
@@ -173,15 +279,17 @@ final class TypedCallAndPatternEmitter {
         }
 
         if (calleeType instanceof Type.ArrayOfFactory aof) {
+            int callNid = b.nextNodeId++;
+            TypedExpr builtCallee = b.buildExpr(calleeExpr);
             return new TypedExpr.ArrayNew(
-                    b.nextNodeId++,
+                    callNid,
                     aof.element(),
                     true,
-                    b.buildExpr(calleeExpr),
+                    builtCallee,
                     calleeType,
                     b.origin(calleeExpr),
                     calleeSpan,
-                    b.pass.analysis.lowering().arrayCreationTarget(ctx),
+                    ArgumentBinder.resolveArrayCreationKind(true, args),
                     args,
                     callType,
                     b.span(ctx),
@@ -203,18 +311,17 @@ final class TypedCallAndPatternEmitter {
             String memberName = sel.member();
             Type recvType = b.typeOf(sel.target());
             if (recvType instanceof Type.CoreFlagSet cf && cf.enumType() != null) {
-                LoweringTargets.FlagSetOpKind fsKind =
-                        switch (memberName) {
-                            case "of" -> LoweringTargets.FlagSetOpKind.OF;
-                            case "fromBits" -> LoweringTargets.FlagSetOpKind.FROM_BITS;
-                            case "fromBitsTruncating" ->
-                                    LoweringTargets.FlagSetOpKind.FROM_BITS_TRUNCATING;
-                            default -> null;
-                        };
-                if (fsKind != null) {
+                org.babblelang.analysis.model.CoreOpSpec spec =
+                        org.babblelang.analysis.model.CoreMemberRegistry.lookup(cf, memberName);
+                if (spec != null
+                        && spec.loweringSpec()
+                                instanceof
+                                org.babblelang.analysis.model.CoreOpSpec.CoreLoweringSpec.FlagSetOp
+                                        fsOp
+                        && !fsOp.isProperty()) {
                     return new TypedExpr.FlagSetOp(
                             b.nextNodeId++,
-                            fsKind,
+                            fsOp.kind(),
                             new Type.FlagSet(cf.enumType()),
                             null,
                             args,
@@ -225,24 +332,17 @@ final class TypedCallAndPatternEmitter {
                 }
             }
             if (Type.withoutNull(recvType) instanceof Type.FlagSet fs) {
-                LoweringTargets.FlagSetOpKind fsKind =
-                        switch (memberName) {
-                            case "has" -> LoweringTargets.FlagSetOpKind.HAS;
-                            case "hasAll" -> LoweringTargets.FlagSetOpKind.HAS_ALL;
-                            case "hasAny" -> LoweringTargets.FlagSetOpKind.HAS_ANY;
-                            case "with" -> LoweringTargets.FlagSetOpKind.WITH;
-                            case "without" -> LoweringTargets.FlagSetOpKind.WITHOUT;
-                            case "isEmpty" -> LoweringTargets.FlagSetOpKind.IS_EMPTY;
-                            case "size" -> LoweringTargets.FlagSetOpKind.SIZE;
-                            case "toString" -> LoweringTargets.FlagSetOpKind.TO_STRING;
-                            case "hashCode" -> LoweringTargets.FlagSetOpKind.HASH_CODE;
-                            case "equals" -> LoweringTargets.FlagSetOpKind.EQUALS;
-                            default -> null;
-                        };
-                if (fsKind != null) {
+                org.babblelang.analysis.model.CoreOpSpec spec =
+                        org.babblelang.analysis.model.CoreMemberRegistry.lookup(fs, memberName);
+                if (spec != null
+                        && spec.loweringSpec()
+                                instanceof
+                                org.babblelang.analysis.model.CoreOpSpec.CoreLoweringSpec.FlagSetOp
+                                        fsOp
+                        && !fsOp.isProperty()) {
                     return new TypedExpr.FlagSetOp(
                             b.nextNodeId++,
-                            fsKind,
+                            fsOp.kind(),
                             fs,
                             b.buildExpr(sel.target()),
                             args,
@@ -269,15 +369,17 @@ final class TypedCallAndPatternEmitter {
         if (calleeType instanceof Type.CoreCollection cc) {
             if ("array".equals(cc.kind())) {
                 Type elem = cc.typeArguments().isEmpty() ? Type.ANY : cc.typeArguments().get(0);
+                int callNid = b.nextNodeId++;
+                TypedExpr builtCallee = b.buildExpr(calleeExpr);
                 return new TypedExpr.ArrayNew(
-                        b.nextNodeId++,
+                        callNid,
                         elem,
                         false,
-                        b.buildExpr(calleeExpr),
+                        builtCallee,
                         calleeType,
                         b.origin(calleeExpr),
                         calleeSpan,
-                        b.pass.analysis.lowering().arrayCreationTarget(ctx),
+                        ArgumentBinder.resolveArrayCreationKind(false, args),
                         args,
                         callType,
                         b.span(ctx),
@@ -304,17 +406,48 @@ final class TypedCallAndPatternEmitter {
         if (b.pass.analysis.calls().isDelegatingThisCall(ctx)) {
             int ctorIdx = b.results.resolvedConstructorIndices.getOrDefault(ctx, 0);
             int ownerTid = b.typeDeclStack.isEmpty() ? -1 : b.typeDeclStack.peek();
+            int callNid = b.nextNodeId++;
+            TypedExpr builtCallee = b.buildExpr(calleeExpr);
+            ResolvedTarget.Call.ModuleImport modImp = moduleImportTarget(ctx);
+            LoweringTargets.ArgumentBinding delBinding = null;
+            ResolvedTarget.Call delTarget = null;
+            if (modImp != null) {
+                delTarget = modImp;
+            } else {
+                Type rawCallee = TypedExpr.rawType(builtCallee);
+                if (rawCallee instanceof Type.Overloaded) {
+                    delTarget = overloadTarget(ctx, restKind);
+                } else {
+                    delBinding =
+                            deriveBinding(
+                                    rawCallee,
+                                    args,
+                                    restKind,
+                                    spreadAdapts,
+                                    true,
+                                    b.typeDescById.get(ownerTid),
+                                    ctorIdx);
+                    if (delBinding != null && delBinding.isPackRest()) {
+                        delBinding = null;
+                    }
+                    if (rawCallee instanceof FunctionType fn && hasNoValueTypeParameters(fn)) {
+                        delTarget = new ResolvedTarget.Call.Babble(fn, delBinding);
+                    }
+                }
+            }
             return new TypedExpr.CallBabble(
-                    b.nextNodeId++,
+                    callNid,
                     -1,
-                    b.buildExpr(calleeExpr),
+                    builtCallee,
                     calleeSpan,
                     false,
                     true,
                     ctorIdx,
                     ownerTid,
                     args,
-                    argBinding,
+                    delBinding,
+                    spreadAdapts,
+                    delTarget,
                     List.of(),
                     callType,
                     b.span(ctx),
@@ -331,16 +464,28 @@ final class TypedCallAndPatternEmitter {
                     whereChecks.add(new TensorShape.DimConstraint(rc.left(), rc.right()));
                 }
             }
+            int callNid = b.nextNodeId++;
+            TypedExpr classExpr = b.buildExpr(calleeExpr);
+            LoweringTargets.ArgumentBinding nbBinding =
+                    deriveBinding(
+                            TypedExpr.rawType(classExpr),
+                            args,
+                            restKind,
+                            spreadAdapts,
+                            false,
+                            null,
+                            ctorIdx);
             return new TypedExpr.NewBabble(
-                    b.nextNodeId++,
+                    callNid,
                     cv.descriptor(),
                     b.typeNodeIds.getOrDefault(cv.descriptor(), -1),
                     ctorIdx,
                     cv.descriptor().kind == ClassShape.Kind.VALUE_CLASS,
-                    b.buildExpr(calleeExpr),
+                    classExpr,
                     calleeSpan,
                     args,
-                    argBinding,
+                    nbBinding,
+                    spreadAdapts,
                     cv.typeArguments(),
                     whereChecks,
                     callType,
@@ -354,7 +499,7 @@ final class TypedCallAndPatternEmitter {
             TypeDescriptor ownerNode = null;
             TypeDescriptor.Member m = null;
             boolean isStatic = false;
-            if (recvNonNull instanceof Type.Instance inst) {
+            if (recvNonNull instanceof InstanceType inst) {
                 ownerNode = inst.descriptor();
                 m = MemberTypes.findMember(ownerNode, mName);
             } else if (recvNonNull instanceof Type.ClassValue cv) {
@@ -368,6 +513,31 @@ final class TypedCallAndPatternEmitter {
                         astMem != null && astMem.function != null
                                 ? b.callableIds.getOrDefault(astMem.function, -1)
                                 : -1;
+                boolean markPublicStaticDef = false;
+                if (!sel.safe() && TypedExpr.rawType(recv) instanceof Type.ClassValue rcv) {
+                    TypeDescriptor.Member rsm = rcv.descriptor().statics.get(mName);
+                    markPublicStaticDef = rsm != null && !rsm.isPrivate() && !rsm.isMutable();
+                }
+                Type effCallee =
+                        sel.safe() && calleeType != null
+                                ? Type.withoutNull(calleeType)
+                                : calleeType;
+                LoweringTargets.ArgumentBinding cmBinding = null;
+                ResolvedTarget.Call cmTarget = null;
+                if (effCallee instanceof Type.Overloaded) {
+                    cmTarget = overloadTarget(ctx, restKind);
+                } else {
+                    cmBinding =
+                            deriveBinding(effCallee, args, restKind, spreadAdapts, false, null, -1);
+                    if (cmBinding != null && cmBinding.isPackRest()) {
+                        cmBinding = null;
+                    }
+                    if (!sel.safe()
+                            && effCallee instanceof FunctionType fn
+                            && hasNoValueTypeParameters(fn)) {
+                        cmTarget = new ResolvedTarget.Call.Babble(fn, cmBinding);
+                    }
+                }
                 return new TypedExpr.CallMethod(
                         b.nextNodeId++,
                         recv,
@@ -377,13 +547,16 @@ final class TypedCallAndPatternEmitter {
                         targetCid,
                         isStatic,
                         false,
+                        markPublicStaticDef,
                         calleeType,
                         b.origin(sel),
                         calleeSpan,
                         calleeLine,
                         calleeCheckedType,
                         args,
-                        argBinding,
+                        cmBinding,
+                        spreadAdapts,
+                        cmTarget,
                         List.of(),
                         b.span(sel.target()),
                         callType,
@@ -393,13 +566,38 @@ final class TypedCallAndPatternEmitter {
         }
         TypedExpr callee = b.buildExpr(calleeExpr);
         int targetCid = -1;
-        if (calleeType instanceof Type.Function fn) {
-            AstExpr.Fn lit = b.results.literalOf(fn);
+        AstExpr.Fn lit = null;
+        if (calleeType instanceof FunctionType fn) {
+            lit = b.results.literalOf(fn);
             if (lit != null) {
                 targetCid = b.callableIds.getOrDefault(lit, -1);
             }
         }
+        ResolvedTarget.Call.ModuleImport modImp = moduleImportTarget(ctx);
         if (targetCid > 0) {
+            LoweringTargets.ArgumentBinding cbBinding = null;
+            ResolvedTarget.Call cbTarget = null;
+            if (modImp != null) {
+                cbTarget = modImp;
+            } else {
+                Type rawCallee = TypedExpr.rawType(callee);
+                if (rawCallee instanceof Type.Overloaded) {
+                    cbTarget = overloadTarget(ctx, restKind);
+                } else {
+                    cbBinding =
+                            deriveBinding(rawCallee, args, restKind, spreadAdapts, false, null, -1);
+                    boolean hasPackRest =
+                            lit != null
+                                    && b.typeOf(lit) instanceof FunctionType litSig
+                                    && litSig.packRestIndex() >= 0;
+                    if (cbBinding != null && cbBinding.isPackRest() && !hasPackRest) {
+                        cbBinding = null;
+                    }
+                    if (rawCallee instanceof FunctionType fn && hasNoValueTypeParameters(fn)) {
+                        cbTarget = new ResolvedTarget.Call.Babble(fn, cbBinding);
+                    }
+                }
+            }
             return new TypedExpr.CallBabble(
                     b.nextNodeId++,
                     targetCid,
@@ -410,11 +608,75 @@ final class TypedCallAndPatternEmitter {
                     -1,
                     -1,
                     args,
-                    argBinding,
+                    cbBinding,
+                    spreadAdapts,
+                    cbTarget,
                     List.of(),
                     callType,
                     b.span(ctx),
                     b.origin(ctx));
+        }
+
+        TypedExpr unwrappedCallee = TypedExpr.unwrapWiden(callee);
+        boolean safe = false;
+        TypedExpr selRecv = null;
+        String selName = null;
+        if (unwrappedCallee instanceof TypedExpr.FieldRead fr) {
+            safe = fr.safeNull();
+            selRecv = fr.receiver();
+            selName = fr.fieldName();
+        } else if (unwrappedCallee instanceof TypedExpr.BoundMethod bm) {
+            safe = bm.safeNull();
+            selRecv = bm.receiver();
+            selName = bm.methodName();
+        } else if (unwrappedCallee instanceof TypedExpr.JavaFieldRead jfr) {
+            safe = jfr.safeNull();
+            selRecv = jfr.receiver();
+            selName = jfr.fieldName();
+        }
+
+        LoweringTargets.SpreadAdapt[] ivSpreads = spreadAdapts;
+        LoweringTargets.ArgumentBinding ivBinding = null;
+        ResolvedTarget.Call ivTarget = null;
+        if (!safe
+                && args.size() == 1
+                && args.get(0).namedParam() == null
+                && checkedType == null
+                && unwrappedCallee instanceof TypedExpr.VarRef vr
+                && vr.binding() == null
+                && vr.refKind() == TypedExpr.VarRefKind.IMPLICIT
+                && ("move".equals(vr.name()) || "freeze".equals(vr.name()))) {
+            ivSpreads = null;
+            ivTarget = new ResolvedTarget.Call.BuiltinOwnership(vr.name());
+        } else {
+            ResolvedTarget.Call coreOp =
+                    !safe && selRecv != null
+                            ? resolveCoreArrayOrSliceTarget(selRecv, selName, args)
+                            : null;
+            if (coreOp != null) {
+                ivSpreads = null;
+                ivTarget = coreOp;
+            } else if (modImp != null) {
+                ivTarget = modImp;
+            } else {
+                Type rawCallee = TypedExpr.rawType(callee);
+                Type effCallee =
+                        safe && rawCallee != null ? Type.withoutNull(rawCallee) : rawCallee;
+                if (effCallee instanceof Type.Overloaded) {
+                    ivTarget = overloadTarget(ctx, restKind);
+                } else {
+                    ivBinding =
+                            deriveBinding(effCallee, args, restKind, spreadAdapts, false, null, -1);
+                    if (ivBinding != null && ivBinding.isPackRest()) {
+                        ivBinding = null;
+                    }
+                    if (!safe
+                            && effCallee instanceof FunctionType fn
+                            && hasNoValueTypeParameters(fn)) {
+                        ivTarget = new ResolvedTarget.Call.Babble(fn, ivBinding);
+                    }
+                }
+            }
         }
         return new TypedExpr.InvokeValue(
                 b.nextNodeId++,
@@ -423,11 +685,118 @@ final class TypedCallAndPatternEmitter {
                 calleeLine,
                 calleeCheckedType,
                 args,
-                argBinding,
+                ivBinding,
+                ivSpreads,
+                ivTarget,
                 checkedType,
                 callType,
                 b.span(ctx),
                 b.origin(ctx));
+    }
+
+    private ResolvedTarget.Call.ModuleImport moduleImportTarget(AstExpr.Call ctx) {
+        ModuleInterface importedMod = b.pass.modules.get(ctx);
+        boolean nonCyclic = b.pass.analysis.isNonCyclicStaticImport(ctx);
+        if (importedMod == null && !nonCyclic) {
+            return null;
+        }
+        return new ResolvedTarget.Call.ModuleImport(
+                importedMod != null ? importedMod.descriptor() : null, nonCyclic);
+    }
+
+    private LoweringTargets.ArgumentBinding deriveBinding(
+            Type callee,
+            List<TypedExpr.CallArg> args,
+            PrimitiveKind restKind,
+            LoweringTargets.SpreadAdapt[] spreadAdapts,
+            boolean isDelegatingThis,
+            TypeDescriptor delegatingOwner,
+            int ctorIdx) {
+        return ArgumentBinder.deriveCalleeBinding(
+                callee,
+                args,
+                restKind,
+                spreadAdapts,
+                isDelegatingThis,
+                delegatingOwner,
+                ctorIdx,
+                b.checker::constructorParameters);
+    }
+
+    private ResolvedTarget.Call.Overload overloadTarget(AstExpr.Call ctx, PrimitiveKind restKind) {
+        TypeChecker.ResolvedOverloadCall ov = b.results.resolvedOverloadCalls.get(ctx);
+        TypedOverloadResolution typed = ov != null ? b.decls.toTypedOverloadResolution(ov) : null;
+        return new ResolvedTarget.Call.Overload(typed, restKind);
+    }
+
+    private static boolean hasNoValueTypeParameters(FunctionType fn) {
+        for (TypeVar tp : fn.typeParameters()) {
+            if (tp.kind() != TypeVar.Kind.DIM) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<Type> rawArgTypesForJava(List<TypedExpr.CallArg> args) {
+        if (args.isEmpty()) {
+            return List.of();
+        }
+        List<Type> out = new ArrayList<>(args.size());
+        for (TypedExpr.CallArg arg : args) {
+            if (arg.namedParam() != null) {
+                return null;
+            }
+            out.add(TypedExpr.rawType(arg.expr()));
+        }
+        return out;
+    }
+
+    private static LoweringTargets.JavaCallTarget resolveJavaMethodTarget(
+            Method best, boolean varArgs, TypedExpr receiver, List<TypedExpr.CallArg> args) {
+        if (receiver == null) {
+            return null;
+        }
+        boolean isSuper = TypedExpr.unwrapWiden(receiver) instanceof TypedExpr.SuperRef;
+        return JavaCallTargetResolver.resolveMethod(
+                best, varArgs, TypedExpr.rawType(receiver), isSuper, rawArgTypesForJava(args));
+    }
+
+    private static ResolvedTarget.Call resolveCoreArrayOrSliceTarget(
+            TypedExpr receiver, String name, List<TypedExpr.CallArg> args) {
+        if (receiver == null) {
+            return null;
+        }
+        boolean isSuper = TypedExpr.unwrapWiden(receiver) instanceof TypedExpr.SuperRef;
+        Type rawRecv = TypedExpr.rawType(receiver);
+        if (!(rawRecv instanceof Type.Array) && !(rawRecv instanceof Type.Slice)) {
+            return null;
+        }
+        boolean hasSpread = false;
+        boolean hasNamed = false;
+        for (TypedExpr.CallArg arg : args) {
+            if (arg.isSpread()) {
+                hasSpread = true;
+                break;
+            }
+            if (arg.namedParam() != null) {
+                hasNamed = true;
+            }
+        }
+        if (rawRecv instanceof Type.Array) {
+            JavaCallTargetResolver.ResolvedArrayOp arrOp =
+                    JavaCallTargetResolver.resolveArrayOp(
+                            rawRecv, isSuper, name, hasSpread, hasNamed, args.size());
+            if (arrOp != null) {
+                return new ResolvedTarget.Call.ArrayOp(arrOp.opId(), arrOp.target());
+            }
+        }
+        JavaCallTargetResolver.ResolvedSliceOp sliceOp =
+                JavaCallTargetResolver.resolveSliceOp(
+                        rawRecv, isSuper, name, hasSpread, hasNamed, args.size());
+        return sliceOp != null
+                ? new ResolvedTarget.Call.SliceOp(sliceOp.opId(), sliceOp.target())
+                : null;
     }
 
     private boolean isDirectJavaMethodSelector(AstExpr.Select sel, Method javaMethod) {
@@ -442,7 +811,7 @@ final class TypedCallAndPatternEmitter {
         if (recvType instanceof Type.Module) {
             return false;
         }
-        if (recvType instanceof Type.Instance inst
+        if (recvType instanceof InstanceType inst
                 && MemberTypes.findMember(inst.descriptor(), selName) != null) {
             return false;
         }
@@ -467,7 +836,7 @@ final class TypedCallAndPatternEmitter {
             return null;
         }
         Type base = Type.withoutNull(recvType);
-        if (base instanceof Type.JavaInstance ji) {
+        if (base instanceof JavaInstanceType ji) {
             Class<?> c = ji.type();
             if (java.util.List.class.isAssignableFrom(c)) {
                 return TypedExpr.CollectionReceiverKind.LIST;
@@ -506,9 +875,9 @@ final class TypedCallAndPatternEmitter {
         };
     }
 
-    private List<TypedExpr.CallArg> buildCallArgs(AstExpr.Call ctx) {
+    private List<TypedExpr.CallArg> buildCallArgs(
+            AstExpr.Call ctx, LoweringTargets.SpreadAdapt[] adapts) {
         List<AstExpr.CallArg> rawArgs = ctx.args();
-        LoweringTargets.SpreadAdapt[] adapts = b.checker.callSolver.resolvedSpreadAdapts(ctx);
         List<TypedExpr.CallArg> out = new ArrayList<>(rawArgs.size());
         for (int i = 0; i < rawArgs.size(); i++) {
             AstExpr.CallArg cp = rawArgs.get(i);

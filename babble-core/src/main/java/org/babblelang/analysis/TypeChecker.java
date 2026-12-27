@@ -11,18 +11,43 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.effects.CapabilityVerifier;
+import org.babblelang.analysis.effects.EffectChecker;
+import org.babblelang.analysis.effects.EffectHost;
+import org.babblelang.analysis.interop.AxiomData;
+import org.babblelang.analysis.interop.JavaCapabilityEnv;
+import org.babblelang.analysis.interop.JavaNullability;
+import org.babblelang.analysis.lowering.FieldInitAnalysis;
+import org.babblelang.analysis.lowering.LoweringAnalyzer;
+import org.babblelang.analysis.lowering.LoweringContext;
+import org.babblelang.analysis.lowering.TailCalls;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.CallableSummary;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.ForIterableInfo;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.JavaMethodType;
 import org.babblelang.analysis.model.LoweringTargets;
-import org.babblelang.analysis.model.ModuleDescriptor;
+import org.babblelang.analysis.model.ModuleSummary;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.QualType;
+import org.babblelang.analysis.model.SymbolId;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
+import org.babblelang.analysis.model.TupleElem;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.analysis.typed.BindingId;
-import org.babblelang.analysis.typed.LoweringSink;
 import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.ModalKindTable;
+import org.babblelang.analysis.types.TypeAlgebra;
+import org.babblelang.analysis.types.TypeDisplay;
+import org.babblelang.analysis.types.TypeVariance;
 import org.babblelang.ast.AstAxiom;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstFile;
@@ -71,16 +96,6 @@ final class TypeChecker {
         }
     }
 
-    record Diagnostic(
-            int line,
-            int column,
-            String message,
-            org.babblelang.diagnostics.Diagnostic structured) {
-        Diagnostic(int line, int column, String message) {
-            this(line, column, message, null);
-        }
-    }
-
     record Widening(Type type, int line) {}
 
     final BlockScopes pass;
@@ -88,16 +103,6 @@ final class TypeChecker {
     TypingPass walk = new TypingPass();
     final DiagnosticSink diagSink = new DiagnosticSink();
     final ExpressionTyper typer = new ExpressionTyper(this);
-
-    record ForIterableInfo(
-            LoweringTargets.ForKind kind,
-            Class<?> arrayClass,
-            Type elemType,
-            Type.Instance babbleIterable,
-            Type.Instance babbleIterator,
-            Type.Function iteratorFn,
-            Type.Function hasNextFn,
-            Type.Function nextFn) {}
 
     static final class LoopContext {
         final Type expected;
@@ -124,7 +129,7 @@ final class TypeChecker {
     record ResolvedSplitBranch(
             List<LoweringTargets.OverloadSplitCheck> checks,
             int altIndex,
-            Type.Function altType,
+            FunctionType altType,
             boolean exactSet,
             AstExpr.Fn directTarget,
             Type resultType,
@@ -134,7 +139,7 @@ final class TypeChecker {
     /** Resolution result for a call to an overload set (single alternative or union split). */
     record ResolvedOverloadCall(
             int altIndex,
-            Type.Function altType,
+            FunctionType altType,
             boolean exactSet,
             AstExpr.Fn directTarget,
             Type resultType,
@@ -207,114 +212,18 @@ final class TypeChecker {
     private Map<AstNode, Integer> emittedCallableIds = Map.of();
     private Map<AstNode, BindingId> emittedDeclBindings = Map.of();
 
-    final TypeVariance variance =
-            new TypeVariance(
-                    new TypeVariance.Lookup() {
-                        @Override
-                        public List<Type.TypeVar> typeParameters(TypeDescriptor node) {
-                            return annotator.typeVarsOf(node);
-                        }
+    final TypeVariance variance = TypeCheckerEffectHost.createTypeVariance(this);
 
-                        @Override
-                        public Type parentType(TypeDescriptor node, int index) {
-                            return annotator.parentAnnotation(node, index);
-                        }
+    final TypeAlgebra algebra = TypeCheckerEffectHost.createTypeAlgebra(this);
 
-                        @Override
-                        public Type memberType(TypeDescriptor owner, TypeDescriptor.Member member) {
-                            return varianceMemberType(owner, member);
-                        }
-
-                        @Override
-                        public boolean isJavaMethodMut(Class<?> owner, Method method) {
-                            return JavaEffectResolver.isJavaMethodMutForVariance(
-                                    pass.hostEffects, owner, method);
-                        }
-                    });
-
-    final TypeAlgebra algebra =
-            new TypeAlgebra(
-                    new TypeAlgebra.Env() {
-                        @Override
-                        public List<Type.TypeVar> typeParameters(TypeDescriptor node) {
-                            return annotator.typeVarsOf(node);
-                        }
-
-                        @Override
-                        public Type parentType(TypeDescriptor node, int index) {
-                            return annotator.parentAnnotation(node, index);
-                        }
-
-                        @Override
-                        public Type.Function samFunctionType(Type.JavaInstance java) {
-                            return JavaTypeBridge.samFunctionType(java, effectChecker);
-                        }
-
-                        @Override
-                        public boolean checkingEffects() {
-                            return checkingEffects;
-                        }
-
-                        @Override
-                        public boolean callableSatisfies(Type from, Type.Function target) {
-                            return effectChecker == null
-                                    || effectChecker.callableSatisfies(from, target);
-                        }
-
-                        @Override
-                        public List<Type.Function> callableSignatures(Type from) {
-                            return TypeChecker.this.callableSignatures(from);
-                        }
-
-                        @Override
-                        public boolean isDeeplyImmutable(Type type) {
-                            return TypeChecker.this.isDeeplyImmutable(type);
-                        }
-
-                        @Override
-                        public boolean isSend(Type type) {
-                            return modalKinds.isSend(type);
-                        }
-
-                        @Override
-                        public boolean isSync(Type type) {
-                            return modalKinds.isSync(type);
-                        }
-
-                        @Override
-                        public List<DimConstraint> activeDimConstraints() {
-                            return TypeChecker.this.activeDimConstraints();
-                        }
-
-                        @Override
-                        public void derived(Type.Function from, Type.Function to) {
-                            AstExpr.Fn literal = walk.functionLiterals.get(from);
-                            if (literal != null) {
-                                walk.functionLiterals.put(to, literal);
-                            }
-                        }
-
-                        @Override
-                        public boolean isBabbleParamCovariant(
-                                TypeDescriptor node, int paramIndex, boolean readOnly) {
-                            return variance.isBabbleParamCovariant(node, paramIndex, readOnly);
-                        }
-
-                        @Override
-                        public boolean isJavaParamCovariant(
-                                Class<?> raw, int paramIndex, boolean readOnly) {
-                            return variance.isJavaParamCovariant(raw, paramIndex, readOnly);
-                        }
-                    });
-
-    List<Type.Function> callableSignatures(Type from) {
-        if (from instanceof Type.JavaMethod jm) {
+    List<FunctionType> callableSignatures(Type from) {
+        if (from instanceof JavaMethodType jm) {
             Map<TypeVariable<?>, Type> ownerEnv =
                     JavaTypeBridge.javaTypeEnv(jm.owner(), jm.typeArguments());
             Map<TypeVariable<?>, Capability> ownerCapEnv =
                     JavaCapabilityEnv.build(jm.owner(), jm.typeArgCapabilities());
             List<Method> methods = JavaTypes.methods(jm.owner(), jm.name());
-            List<Type.Function> sigs = new ArrayList<>(methods.size());
+            List<FunctionType> sigs = new ArrayList<>(methods.size());
             for (Method m : methods) {
                 if (!JavaTypes.isAccessible(m.getDeclaringClass())
                         && JavaTypes.accessible(m) == null) {
@@ -322,19 +231,19 @@ final class TypeChecker {
                 }
                 TypeVariable<?>[] mTypeParams = m.getTypeParameters();
                 Map<TypeVariable<?>, Type> mEnv = ownerEnv;
-                List<Type.TypeVar> tvList = List.of();
+                List<TypeVar> tvList = List.of();
                 if (mTypeParams.length > 0) {
                     mEnv = new HashMap<>(ownerEnv);
                     tvList = new ArrayList<>(mTypeParams.length);
-                    Type.SymbolId sym = new Type.SymbolId(m.toString());
+                    SymbolId sym = new SymbolId(m.toString());
                     for (int tIdx = 0; tIdx < mTypeParams.length; tIdx++) {
                         TypeVariable<?> tv = mTypeParams[tIdx];
-                        Type.TypeVar btv = new Type.TypeVar(sym, tv.getName(), tIdx);
+                        TypeVar btv = new TypeVar(sym, tv.getName(), tIdx);
                         tvList.add(btv);
                         mEnv.put(tv, btv);
                     }
                 }
-                Type.Function raw = JavaTypeBridge.javaMethodFunctionType(m, mEnv);
+                FunctionType raw = JavaTypeBridge.javaMethodFunctionType(m, mEnv);
                 Capability retCap = JavaCapabilityEnv.capOf(m.getGenericReturnType(), ownerCapEnv);
                 if (retCap == null) {
                     retCap = raw.returnCapability();
@@ -343,7 +252,7 @@ final class TypeChecker {
                         JavaCapabilityEnv.applyCaps(
                                 raw.result(), m.getGenericReturnType(), ownerCapEnv);
                 sigs.add(
-                        new Type.Function(
+                        new FunctionType(
                                 tvList,
                                 raw.parameters(),
                                 cappedRet,
@@ -353,11 +262,11 @@ final class TypeChecker {
                                 Set.of()));
                 if (m.isVarArgs() && !raw.parameters().isEmpty()) {
                     int last = raw.parameters().size() - 1;
-                    List<Type.Parameter> vaParams = new ArrayList<>(raw.parameters());
+                    List<CallableParam> vaParams = new ArrayList<>(raw.parameters());
                     Type elem = JavaTypeBridge.javaVarArgParamType(m, last, mEnv);
                     vaParams.set(
                             last,
-                            new Type.Parameter(
+                            new CallableParam(
                                     "p" + last,
                                     elem,
                                     false,
@@ -368,7 +277,7 @@ final class TypeChecker {
                                     false,
                                     false));
                     sigs.add(
-                            new Type.Function(
+                            new FunctionType(
                                     tvList,
                                     vaParams,
                                     cappedRet,
@@ -385,31 +294,31 @@ final class TypeChecker {
             if (node.isInterface()) {
                 return List.of();
             }
-            List<Type.TypeVar> classVars = annotator.typeVarsOf(node);
+            List<TypeVar> classVars = annotator.typeVarsOf(node);
             int count = constructorCount(node);
-            List<Type.Function> sigs = new ArrayList<>(count);
+            List<FunctionType> sigs = new ArrayList<>(count);
             for (int ctorIdx = 0; ctorIdx < count; ctorIdx++) {
-                List<Type.Parameter> params = constructorParameters(node, ctorIdx);
+                List<CallableParam> params = constructorParameters(node, ctorIdx);
                 if (!cv.typeArguments().isEmpty()) {
-                    Map<Type.TypeVar, Type> env = new HashMap<>();
+                    Map<TypeVar, Type> env = new HashMap<>();
                     for (int i = 0; i < cv.typeArguments().size() && i < classVars.size(); i++) {
                         env.put(classVars.get(i), cv.typeArguments().get(i));
                     }
-                    List<Type.Parameter> subParams = new ArrayList<>(params.size());
-                    for (Type.Parameter p : params) {
+                    List<CallableParam> subParams = new ArrayList<>(params.size());
+                    for (CallableParam p : params) {
                         subParams.add(p.withType(algebra.substitute(p.type(), env)));
                     }
                     sigs.add(
-                            new Type.Function(
-                                    subParams, new Type.Instance(node, cv.typeArguments())));
+                            new FunctionType(
+                                    subParams, new InstanceType(node, cv.typeArguments())));
                 } else if (!classVars.isEmpty()) {
                     sigs.add(
-                            new Type.Function(
+                            new FunctionType(
                                     classVars,
                                     params,
-                                    new Type.Instance(node, List.copyOf(classVars))));
+                                    new InstanceType(node, List.copyOf(classVars))));
                 } else {
-                    sigs.add(new Type.Function(params, new Type.Instance(node)));
+                    sigs.add(new FunctionType(params, new InstanceType(node)));
                 }
             }
             return sigs;
@@ -421,18 +330,16 @@ final class TypeChecker {
      * A member's type as the variance analysis sees it: what is known so far, null for a member
      * still being typed (which it treats as invariant), never starting to type one in progress.
      */
-    private Type varianceMemberType(TypeDescriptor owner, TypeDescriptor.Member member) {
+    Type varianceMemberType(TypeDescriptor owner, TypeDescriptor.Member member) {
         return memberType(owner, member, true);
     }
 
+    JavaTypeBridge.SamEffectAdapter samEffectAdapter() {
+        return effectChecker != null ? effectChecker.javaResolver()::applySamJavaEffects : null;
+    }
+
     /** Deep immutability and Send/Sync mode crossing (BIP027-I5, BIP043). */
-    final ModalKindTable modalKinds =
-            new ModalKindTable(
-                    cls ->
-                            effectChecker != null
-                                    ? effectChecker.isJavaClassDeeplyImmutable(cls)
-                                    : BuiltinAxioms.current().isDeeplyImmutable(cls),
-                    this);
+    final ModalKindTable modalKinds = TypeCheckerEffectHost.createModalKindTable(this);
 
     boolean isDeeplyImmutable(Type type) {
         return modalKinds.isDeeplyImmutable(type);
@@ -499,7 +406,8 @@ final class TypeChecker {
     }
 
     void run(AstFile file) {
-        BuiltinAxioms.runWithCurrent(pass.hostEffects.builtinAxioms(), () -> runWithAxioms(file));
+        BuiltinAxioms.runWithCurrent(
+                BuiltinAxioms.wrap(pass.hostEffects.axiomRegistry()), () -> runWithAxioms(file));
     }
 
     private void runWithAxioms(AstFile file) {
@@ -513,6 +421,8 @@ final class TypeChecker {
         EffectHost effectHost = new TypeCheckerEffectHost(pass, this);
         this.effectChecker = new EffectChecker(effectHost);
         boolean captureAstOrigins = pass.loweringSink.wantsAstOrigin();
+        org.babblelang.analysis.typed.SourceTokens sourceTokens =
+                TypedTreeEmitter.sourceTokensOf(file.source());
         JavaNullability.runWithContext(
                 effectModifiers.localAxioms(),
                 pass.hostEffects.bytecodeEffectAnalysis(),
@@ -523,13 +433,14 @@ final class TypeChecker {
                     slots.rank(file);
                     slots.converge(file);
                     effectModifiers.collectDeclarations(file);
-                    TypedProgramTree inferredTree = emitTypedTree(file, captureAstOrigins);
+                    TypedProgramTree inferredTree =
+                            emitTypedTree(file, sourceTokens, captureAstOrigins);
                     // Fields have settled: record kinds can be cached while effects are inferred.
                     modalKinds.setCaching(true);
                     effectChecker.inferAll(inferredTree);
                     modalKinds.setCaching(false);
                     // The function types the slots hold now carry their inferred effects.
-                    convergeWithEffects(file);
+                    convergeWithEffects(file, sourceTokens, captureAstOrigins);
                     this.checkingEffects = true;
                     startNewPass();
                     diagSink.flushDemoteDiagnostics();
@@ -545,7 +456,8 @@ final class TypeChecker {
                     members.checkInterfaces();
                     diag.checkMissingTypes(file);
                     reportSilentRecursiveResults();
-                    TypedProgramTree finalTree = emitTypedTree(file, captureAstOrigins);
+                    TypedProgramTree finalTree =
+                            emitTypedTree(file, sourceTokens, captureAstOrigins);
                     FieldInitAnalysis.run(finalTree, diag::warn, FieldInitAnalysis.InitSink.NOOP);
                     modalKinds.setCaching(true);
                     effectModifiers.validateForVerify(file, effectChecker.algebraic());
@@ -573,8 +485,12 @@ final class TypeChecker {
                 });
     }
 
-    private TypedProgramTree emitTypedTree(AstFile file, boolean captureAstOrigins) {
-        TypedProgramTree tree = TypedTreeEmitter.emit(pass, this, file, captureAstOrigins);
+    private TypedProgramTree emitTypedTree(
+            AstFile file,
+            org.babblelang.analysis.typed.SourceTokens sourceTokens,
+            boolean captureAstOrigins) {
+        TypedProgramTree tree =
+                TypedTreeEmitter.emit(pass, this, file, sourceTokens, captureAstOrigins);
         walk.typedTree = tree;
         this.emittedCallableIds = walk.callableIds;
         this.emittedDeclBindings = walk.declBindings;
@@ -583,77 +499,7 @@ final class TypeChecker {
     }
 
     private LoweringContext createLoweringContext(TypedProgramTree tree) {
-        return new LoweringContext() {
-            @Override
-            public TypedProgramTree tree() {
-                return tree;
-            }
-
-            @Override
-            public LoweringSink sink() {
-                return pass.loweringSink;
-            }
-
-            @Override
-            public TypeAlgebra algebra() {
-                return algebra;
-            }
-
-            @Override
-            public Type memberType(TypeDescriptor owner, TypeDescriptor.Member member) {
-                return TypeChecker.this.memberType(owner, member);
-            }
-
-            @Override
-            public List<Type.TypeVar> typeVarsOf(TypeDescriptor node) {
-                return annotator.typeVarsOf(node);
-            }
-
-            @Override
-            public List<Type.Parameter> constructorParameters(TypeDescriptor node, int ctorIdx) {
-                return TypeChecker.this.constructorParameters(node, ctorIdx);
-            }
-
-            @Override
-            public boolean isDeeplyImmutable(Type type) {
-                return TypeChecker.this.isDeeplyImmutable(type);
-            }
-
-            @Override
-            public boolean hasValueIdentity(Type type) {
-                return TypeChecker.this.hasValueIdentity(type);
-            }
-
-            @Override
-            public Capability exprCapability(int nodeId) {
-                return effectChecker != null ? effectChecker.capabilityOf(nodeId) : null;
-            }
-
-            @Override
-            public boolean isNonCyclicModule(ModuleDescriptor mod) {
-                return pass.analysis.isNonCyclicModule(mod);
-            }
-
-            @Override
-            public boolean isNonCyclicNonDynamicTarget(ModuleDescriptor mod) {
-                return pass.analysis.isNonCyclicNonDynamicTarget(mod);
-            }
-
-            @Override
-            public void onTypeHierarchy(String typeId, LoweringTargets.TypeHierarchyInfo info) {
-                tree.lowering().setTypeHierarchy(typeId, info);
-                pass.analysis.hierarchy().setTypeHierarchy(typeId, info);
-            }
-
-            @Override
-            public void finishTypeHierarchies() {
-                if (pass.analysis.moduleInterface() != null) {
-                    pass.analysis
-                            .moduleInterface()
-                            .setTypeHierarchies(pass.analysis.hierarchy().typeHierarchies());
-                }
-            }
-        };
+        return TypeCheckerEffectHost.createLoweringContext(this, tree);
     }
 
     private void publishTailCalls(TypedProgramTree tree) {
@@ -698,7 +544,10 @@ final class TypeChecker {
      * were inferred from types that no longer hold: infer them again, until the shapes stop
      * changing.
      */
-    private void convergeWithEffects(AstFile file) {
+    private void convergeWithEffects(
+            AstFile file,
+            org.babblelang.analysis.typed.SourceTokens sourceTokens,
+            boolean captureAstOrigins) {
         Map<AstNode, Type> inferredFrom = slotShapes();
         slots.converge(file);
         for (int round = 0; ; round++) {
@@ -707,7 +556,7 @@ final class TypeChecker {
                 return;
             }
             inferredFrom = shapes;
-            TypedProgramTree roundTree = emitTypedTree(file, pass.loweringSink.wantsAstOrigin());
+            TypedProgramTree roundTree = emitTypedTree(file, sourceTokens, captureAstOrigins);
             modalKinds.setCaching(true);
             effectChecker.inferAll(roundTree);
             modalKinds.setCaching(false);
@@ -752,12 +601,12 @@ final class TypeChecker {
         return Type.mapTypes(
                 t,
                 x -> {
-                    if (x instanceof Type.Function f) {
-                        List<Type.Parameter> ps = new ArrayList<>();
-                        for (Type.Parameter q : f.parameters()) {
-                            ps.add(new Type.Parameter(q.name(), shape(q.type()), q.optional()));
+                    if (x instanceof FunctionType f) {
+                        List<CallableParam> ps = new ArrayList<>();
+                        for (CallableParam q : f.parameters()) {
+                            ps.add(new CallableParam(q.name(), shape(q.type()), q.optional()));
                         }
-                        return new Type.Function(f.typeParameters(), ps, shape(f.result()));
+                        return new FunctionType(f.typeParameters(), ps, shape(f.result()));
                     }
                     return null;
                 });
@@ -951,7 +800,7 @@ final class TypeChecker {
             return valType;
         }
         AxiomParser.ErrorSink sink = reportErrors ? this::warn : (msg, at) -> {};
-        Type.Function fn =
+        FunctionType fn =
                 AxiomParser.parseBabbleAxiomFunction(
                         ctx, t -> annotator.annotation(t, scope), sink);
         if (fn != null) {
@@ -1075,14 +924,14 @@ final class TypeChecker {
                                 scopeOf(declaration),
                                 Capability.Position.PARAM);
                 declared = qt.type();
-                if (declared instanceof Type.TypeVar tv && tv.isVariadic()) {
+                if (declared instanceof TypeVar tv && tv.isVariadic()) {
                     Capability elemCap =
                             qt.capability().isMut()
                                     ? Capability.MUT_SHARED
                                     : qt.capability().isBorrowed()
                                             ? Capability.CONST_BORROWED
                                             : Capability.CONST_SHARED;
-                    declared = new Type.Tuple(List.of(new Type.TupleElem(tv, elemCap, true)));
+                    declared = new TupleType(List.of(new TupleElem(tv, elemCap, true)));
                 } else if (declared != Type.ERROR) {
                     if (ScopeAnalysis.isParamRestNullable(declaration)) {
                         declared = Type.nullable(declared);
@@ -1092,7 +941,7 @@ final class TypeChecker {
                                     ? Capability.MUT_SHARED
                                     : Capability.CONST_SHARED;
                     declared =
-                            new Type.JavaInstance(
+                            new JavaInstanceType(
                                     Iterable.class, List.of(declared), List.of(storedElemCap));
                 }
             } else {
@@ -1179,7 +1028,7 @@ final class TypeChecker {
             } else if (ScopeAnalysis.isParamDecl(declaration)
                     && ScopeAnalysis.paramDefault(declaration) != null) {
                 Type valueType = synth(ScopeAnalysis.paramDefault(declaration));
-                if (valueType != Type.NULL && !isUnresolved(valueType)) {
+                if (valueType != Type.NULL && !Type.isUnresolved(valueType)) {
                     type = valueType;
                 }
             }
@@ -1266,7 +1115,7 @@ final class TypeChecker {
                 // and parameters are all known already has its signature; otherwise its
                 // signature depends on the default being typed, a cycle.
                 if (literal.returnType() != null) {
-                    Type.Function declared = declaredSignature(literal);
+                    FunctionType declared = declaredSignature(literal);
                     if (declared.parameters().stream().noneMatch(p -> p.type() == Type.ERROR)) {
                         return declared;
                     }
@@ -1303,7 +1152,7 @@ final class TypeChecker {
         }
     }
 
-    private Type.Function recordFunctionLiteral(Type.Function fn, AstExpr.Fn literal) {
+    private FunctionType recordFunctionLiteral(FunctionType fn, AstExpr.Fn literal) {
         if (inFile(literal)) {
             walk.functionLiterals.put(fn, literal);
         }
@@ -1311,10 +1160,10 @@ final class TypeChecker {
     }
 
     /** The type of a function literal: its parameters and annotated or inferred result. */
-    Type.Function signature(AstExpr.Fn literal, Type expected) {
+    FunctionType signature(AstExpr.Fn literal, Type expected) {
         callableTyper.applyContextualType(literal, expected);
         pathDims.pushDepFnParams();
-        List<Type.Parameter> params;
+        List<CallableParam> params;
         Type result;
         Capability retCap;
         try {
@@ -1340,9 +1189,9 @@ final class TypeChecker {
         } finally {
             pathDims.popDepFnParams();
         }
-        List<Type.TypeVar> tparams = effectiveTypeParams(literal);
+        List<TypeVar> tparams = effectiveTypeParams(literal);
         return recordFunctionLiteral(
-                new Type.Function(
+                new FunctionType(
                         tparams,
                         params,
                         result,
@@ -1369,9 +1218,9 @@ final class TypeChecker {
      * The signature of a literal with an annotated result, from its parameters and annotation
      * alone, without typing its default values or body.
      */
-    private Type.Function declaredSignature(AstExpr.Fn literal) {
+    private FunctionType declaredSignature(AstExpr.Fn literal) {
         pathDims.pushDepFnParams();
-        List<Type.Parameter> params;
+        List<CallableParam> params;
         QualType qt;
         try {
             params = callableTyper.functionParameters(literal);
@@ -1382,7 +1231,7 @@ final class TypeChecker {
             pathDims.popDepFnParams();
         }
         return recordFunctionLiteral(
-                new Type.Function(
+                new FunctionType(
                         effectiveTypeParams(literal),
                         params,
                         qt.type(),
@@ -1394,17 +1243,17 @@ final class TypeChecker {
                 literal);
     }
 
-    private List<Type.TypeVar> effectiveTypeParams(AstExpr.Fn literal) {
-        List<Type.TypeVar> declared = annotator.typeVarsOf(literal);
+    private List<TypeVar> effectiveTypeParams(AstExpr.Fn literal) {
+        List<TypeVar> declared = annotator.typeVarsOf(literal);
         if (!declared.isEmpty()) {
             return declared;
         }
         return walk.contextualTypeParams.getOrDefault(literal, List.of());
     }
 
-    Type.Function recursiveSignature(AstExpr.Fn literal) {
-        List<Type.TypeVar> tparams = effectiveTypeParams(literal);
-        List<Type.Parameter> params = callableTyper.functionParameters(literal);
+    FunctionType recursiveSignature(AstExpr.Fn literal) {
+        List<TypeVar> tparams = effectiveTypeParams(literal);
+        List<CallableParam> params = callableTyper.functionParameters(literal);
         EffectSet effs = literalEffectSet(literal);
         Set<Integer> forwarded = TypeAnnotations.resolveForwardedParams(literal.effects(), params);
         Set<String> captured =
@@ -1421,7 +1270,7 @@ final class TypeChecker {
         ResultInference.Frame frame = results.frame(literal);
         if (frame != null && frame.provisional != null) {
             return recordFunctionLiteral(
-                    new Type.Function(
+                    new FunctionType(
                             tparams, params, frame.provisional, retCap, effs, forwarded, captured),
                     literal);
         }
@@ -1432,7 +1281,7 @@ final class TypeChecker {
                 result = Type.NOTHING;
             }
             return recordFunctionLiteral(
-                    new Type.Function(tparams, params, result, retCap, effs, forwarded, captured),
+                    new FunctionType(tparams, params, result, retCap, effs, forwarded, captured),
                     literal);
         }
         for (AstExpr.Fn fn : results.through(literal)) {
@@ -1445,7 +1294,7 @@ final class TypeChecker {
             }
         }
         return recordFunctionLiteral(
-                new Type.Function(tparams, params, Type.ERROR, retCap, effs, forwarded, captured),
+                new FunctionType(tparams, params, Type.ERROR, retCap, effs, forwarded, captured),
                 literal);
     }
 
@@ -1472,8 +1321,8 @@ final class TypeChecker {
         return ctx == null ? -1 : emittedCallableIds.getOrDefault(ctx, -1);
     }
 
-    TypedModuleSummary.CallableEffectTemplate buildCallableTemplate(
-            AstExpr.Fn literal, Type.Function fnType) {
+    ModuleSummary.CallableEffectTemplate buildCallableTemplate(
+            AstExpr.Fn literal, FunctionType fnType) {
         if (effectChecker == null || literal == null) {
             return null;
         }
@@ -1695,7 +1544,7 @@ final class TypeChecker {
 
     // ---------------------------------------------------------------- calls
 
-    List<? extends AstNode> parameterDecls(Type.Function fn) {
+    List<? extends AstNode> parameterDecls(FunctionType fn) {
         AstExpr.Fn lit = walk.functionLiterals.get(fn);
         return lit != null ? lit.params() : null;
     }
@@ -1707,7 +1556,7 @@ final class TypeChecker {
         if (!node.constructors.isEmpty()) {
             return node.constructors.size();
         }
-        List<TypedModuleSummary.ConstructorSignature> sigs = imported().constructorSignatures(node);
+        List<ModuleSummary.ConstructorSignature> sigs = imported().constructorSignatures(node);
         if (sigs != null && !sigs.isEmpty()) {
             return sigs.size();
         }
@@ -1721,7 +1570,7 @@ final class TypeChecker {
         if (ctorIndex < node.constructors.size()) {
             return node.constructors.get(ctorIndex).isPrivate;
         }
-        List<TypedModuleSummary.ConstructorSignature> sigs = imported().constructorSignatures(node);
+        List<ModuleSummary.ConstructorSignature> sigs = imported().constructorSignatures(node);
         if (sigs != null && ctorIndex < sigs.size()) {
             return sigs.get(ctorIndex).isPrivate();
         }
@@ -1729,14 +1578,14 @@ final class TypeChecker {
     }
 
     /** Parameters of constructor {@code ctorIndex} of {@code node} ({@code BIP040}). */
-    List<Type.Parameter> constructorParameters(TypeDescriptor node, int ctorIndex) {
+    List<CallableParam> constructorParameters(TypeDescriptor node, int ctorIndex) {
         return callSolver.constructors().constructorParameters(node, ctorIndex);
     }
 
-    Type.Function constructorFunctionType(
+    FunctionType constructorFunctionType(
             TypeDescriptor node,
             int ctorIndex,
-            List<Type.TypeVar> classVars,
+            List<TypeVar> classVars,
             List<Type> explicitTypeArgs) {
         return callSolver
                 .constructors()
@@ -1773,7 +1622,7 @@ final class TypeChecker {
         AstExpr defVal = ScopeAnalysis.paramDefault(parameter);
         if (defVal != null) {
             defType = synth(defVal);
-            if (defType != Type.NULL && !isUnresolved(defType)) {
+            if (defType != Type.NULL && !Type.isUnresolved(defType)) {
                 walk.declarationTypes.put(parameter, defType);
                 return defType;
             }
@@ -1792,10 +1641,6 @@ final class TypeChecker {
             }
         }
         return Type.ERROR;
-    }
-
-    static boolean isUnresolved(Type type) {
-        return type == Type.ERROR || type == Type.NOTHING;
     }
 
     void effectDiagnostic(String message, AstNode at) {

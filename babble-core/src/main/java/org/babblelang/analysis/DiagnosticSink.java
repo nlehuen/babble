@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.NavigableSet;
 import java.util.Set;
 import java.util.TreeSet;
+import org.babblelang.analysis.model.AnalysisDiagnostic;
 import org.babblelang.ast.AstNode;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.Diagnostic;
@@ -18,16 +19,16 @@ import org.babblelang.diagnostics.Severity;
  * ScopeAnalysis.Warning} and structured diagnostics to {@link ScopeAnalysis}.
  */
 final class DiagnosticSink {
-    private static final Comparator<TypeChecker.Diagnostic> ORDER =
-            Comparator.comparingInt(TypeChecker.Diagnostic::line)
-                    .thenComparingInt(TypeChecker.Diagnostic::column)
-                    .thenComparing(TypeChecker.Diagnostic::message);
+    private static final Comparator<AnalysisDiagnostic> ORDER =
+            Comparator.comparingInt(AnalysisDiagnostic::line)
+                    .thenComparingInt(AnalysisDiagnostic::column)
+                    .thenComparing(AnalysisDiagnostic::message);
 
-    final NavigableSet<TypeChecker.Diagnostic> diagnostics = new TreeSet<>(ORDER);
-    final Set<TypeChecker.Diagnostic> effectDiagnostics = new TreeSet<>(ORDER);
-    final Set<TypeChecker.Diagnostic> warnings = new TreeSet<>(ORDER);
-    final Set<TypeChecker.Diagnostic> postTypingWarnings = new TreeSet<>(ORDER);
-    final List<TypeChecker.Diagnostic> demoteDiagnostics = new ArrayList<>();
+    final NavigableSet<AnalysisDiagnostic> diagnostics = new TreeSet<>(ORDER);
+    final Set<AnalysisDiagnostic> effectDiagnostics = new TreeSet<>(ORDER);
+    final Set<AnalysisDiagnostic> warnings = new TreeSet<>(ORDER);
+    final Set<AnalysisDiagnostic> postTypingWarnings = new TreeSet<>(ORDER);
+    final List<AnalysisDiagnostic> demoteDiagnostics = new ArrayList<>();
 
     void clearWalkDiagnostics() {
         diagnostics.clear();
@@ -36,47 +37,43 @@ final class DiagnosticSink {
     }
 
     void addDiagnostic(int line, int column, String message) {
-        diagnostics.add(new TypeChecker.Diagnostic(line, column, message, null));
+        diagnostics.add(new AnalysisDiagnostic(line, column, message, null));
     }
 
     void addDiagnostic(Diagnostic structured) {
         SourceSpan sp = structured.primarySpan();
         diagnostics.add(
-                new TypeChecker.Diagnostic(
-                        sp.line(), sp.column(), structured.message(), structured));
+                new AnalysisDiagnostic(sp.line(), sp.column(), structured.message(), structured));
     }
 
     void addEffectDiagnostic(int line, int column, String message) {
-        effectDiagnostics.add(new TypeChecker.Diagnostic(line, column, message, null));
+        effectDiagnostics.add(new AnalysisDiagnostic(line, column, message, null));
     }
 
     void addEffectDiagnostic(Diagnostic structured) {
         SourceSpan sp = structured.primarySpan();
         effectDiagnostics.add(
-                new TypeChecker.Diagnostic(
-                        sp.line(), sp.column(), structured.message(), structured));
+                new AnalysisDiagnostic(sp.line(), sp.column(), structured.message(), structured));
     }
 
     void addWarning(int line, int column, String message) {
-        warnings.add(new TypeChecker.Diagnostic(line, column, message, null));
+        warnings.add(new AnalysisDiagnostic(line, column, message, null));
     }
 
     void addWarning(Diagnostic structured) {
         SourceSpan sp = structured.primarySpan();
         warnings.add(
-                new TypeChecker.Diagnostic(
-                        sp.line(), sp.column(), structured.message(), structured));
+                new AnalysisDiagnostic(sp.line(), sp.column(), structured.message(), structured));
     }
 
     void addPostTypingWarning(Diagnostic structured) {
         SourceSpan sp = structured.primarySpan();
         postTypingWarnings.add(
-                new TypeChecker.Diagnostic(
-                        sp.line(), sp.column(), structured.message(), structured));
+                new AnalysisDiagnostic(sp.line(), sp.column(), structured.message(), structured));
     }
 
     void addDemoteDiagnostic(int line, int column, String message) {
-        demoteDiagnostics.add(new TypeChecker.Diagnostic(line, column, message, null));
+        demoteDiagnostics.add(new AnalysisDiagnostic(line, column, message, null));
     }
 
     void flushDemoteDiagnostics() {
@@ -90,7 +87,7 @@ final class DiagnosticSink {
 
     void publishTo(ScopeAnalysis analysis) {
         String sourceName = analysis.sourceName();
-        for (TypeChecker.Diagnostic warning : warnings) {
+        for (AnalysisDiagnostic warning : warnings) {
             analysis.warn(warning.message(), warning.line(), warning.column());
             Diagnostic structured =
                     warning.structured() != null
@@ -102,7 +99,7 @@ final class DiagnosticSink {
                                     sourceName);
             analysis.addStructuredDiagnostic(structured);
         }
-        for (TypeChecker.Diagnostic diagnostic : diagnostics) {
+        for (AnalysisDiagnostic diagnostic : diagnostics) {
             analysis.typeDiagnostic(diagnostic.message(), diagnostic.line(), diagnostic.column());
             Diagnostic structured =
                     diagnostic.structured() != null
@@ -123,7 +120,7 @@ final class DiagnosticSink {
         }
         boolean hadPriorWarnings = !analysis.warnings().isEmpty();
         String sourceName = analysis.sourceName();
-        for (TypeChecker.Diagnostic warning : postTypingWarnings) {
+        for (AnalysisDiagnostic warning : postTypingWarnings) {
             analysis.warn(warning.message(), warning.line(), warning.column());
             Diagnostic structured =
                     warning.structured() != null
@@ -161,8 +158,8 @@ final class DiagnosticSink {
     }
 
     private boolean hasDiagnosticInRange(int startLine, int startCol, int endLine, int endCol) {
-        TypeChecker.Diagnostic first =
-                diagnostics.ceiling(new TypeChecker.Diagnostic(startLine, startCol, "", null));
+        AnalysisDiagnostic first =
+                diagnostics.ceiling(new AnalysisDiagnostic(startLine, startCol, "", null));
         return first != null
                 && (first.line() < endLine
                         || (first.line() == endLine && first.column() <= endCol));

@@ -9,8 +9,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.effects.AlgebraicTermExtractor;
+import org.babblelang.analysis.effects.EffectChecker;
+import org.babblelang.analysis.interop.AxiomData;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.types.JavaTypeBridge;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstFile;
 import org.babblelang.ast.AstNode;
@@ -749,7 +755,7 @@ final class EffectModifiers {
     private void validateCallingClauses(AstNode tree) {
         if (tree instanceof AstExpr.Fn fn) {
             Type rawType = rawTypeOf(fn);
-            if (rawType instanceof Type.Function tf) {
+            if (rawType instanceof FunctionType tf) {
                 validateCallingClause(fn.effects(), declaredBorrows(fn, tf.parameters()));
             }
         } else if (tree instanceof AstExpr.Init init && init.hasParams()) {
@@ -764,7 +770,7 @@ final class EffectModifiers {
                     }
                 }
                 if (ctorIdx >= 0) {
-                    List<Type.Parameter> params =
+                    List<CallableParam> params =
                             checker.constructorParameters(node.descriptor, ctorIdx);
                     if (params != null) {
                         validateCallingClause(init.effects(), declaredBorrows(init, params));
@@ -781,7 +787,7 @@ final class EffectModifiers {
         }
         if (tree instanceof AstType.Function ft) {
             Type t = checker.annotator.annotation(ft, checker.scopeOf(ft), false);
-            if (t instanceof Type.Function fn) {
+            if (t instanceof FunctionType fn) {
                 EffectChecker.ParsedPrefix prefix =
                         parseFunctionTypePrefix(
                                 ft,
@@ -800,7 +806,7 @@ final class EffectModifiers {
         AstWalk.forEachChild(tree, child -> validateAllFunctionTypes(child, algebraic));
     }
 
-    void validateCallingClause(AstExpr.EffectPrefix effectPrefix, List<Type.Parameter> params) {
+    void validateCallingClause(AstExpr.EffectPrefix effectPrefix, List<CallableParam> params) {
         if (effectPrefix == null || effectPrefix.callingClause() == null) {
             return;
         }
@@ -813,8 +819,8 @@ final class EffectModifiers {
                         effectPrefix.callingClause());
                 continue;
             }
-            Type.Parameter matched = null;
-            for (Type.Parameter p : params) {
+            CallableParam matched = null;
+            for (CallableParam p : params) {
                 if (name.equals(p.name())) {
                     matched = p;
                     break;
@@ -833,7 +839,7 @@ final class EffectModifiers {
                     Type capturedType = capturedParameterType(captured);
                     if (capturedType != null
                             && capturedType != Type.ERROR
-                            && !(capturedType instanceof Type.Function)) {
+                            && !(capturedType instanceof FunctionType)) {
                         checker.effectDiagnostic(
                                 "Parameter in calling clause must be a function: " + name,
                                 effectPrefix.callingClause());
@@ -850,7 +856,7 @@ final class EffectModifiers {
                 }
                 continue;
             }
-            if (matched.type() != Type.ERROR && !(matched.type() instanceof Type.Function)) {
+            if (matched.type() != Type.ERROR && !(matched.type() instanceof FunctionType)) {
                 checker.effectDiagnostic(
                         "Parameter in calling clause must be a function: " + name,
                         effectPrefix.callingClause());
@@ -869,14 +875,14 @@ final class EffectModifiers {
      * {@code unique}) rather than as inferred, so that a callback of a {@code calling} clause that
      * escapes is reported once, as escaping, and not also as not borrowed.
      */
-    List<Type.Parameter> declaredBorrows(AstExpr.Fn fn, List<Type.Parameter> params) {
+    List<CallableParam> declaredBorrows(AstExpr.Fn fn, List<CallableParam> params) {
         List<AstExpr.Param> decls = fn.params();
         if (decls.size() != params.size()) {
             return params;
         }
-        List<Type.Parameter> result = new ArrayList<>(params.size());
+        List<CallableParam> result = new ArrayList<>(params.size());
         for (int i = 0; i < params.size(); i++) {
-            Type.Parameter p = params.get(i);
+            CallableParam p = params.get(i);
             EffectChecker.ParamMods declared = parseParamMods(decls.get(i), false);
             boolean borrow = !declared.shared() && !declared.unique();
             result.add(p.withModes(p.mut(), borrow, p.explicitShared(), p.unique()));
@@ -890,7 +896,7 @@ final class EffectModifiers {
                 && checker.parent(typeParam) instanceof AstType.FnTypeParams list
                 && checker.parent(list) instanceof AstType.Function ft
                 && checker.annotator.annotation(ft, checker.scopeOf(ft), false)
-                        instanceof Type.Function fn) {
+                        instanceof FunctionType fn) {
             int index = -1;
             List<AstType.FnTypeParam> ps = list.params();
             for (int i = 0; i < ps.size(); i++) {
@@ -993,7 +999,7 @@ final class EffectModifiers {
         return indices.isEmpty() ? Set.of() : Set.copyOf(indices);
     }
 
-    List<Type.Parameter> declaredBorrows(AstExpr.Init init, List<Type.Parameter> params) {
+    List<CallableParam> declaredBorrows(AstExpr.Init init, List<CallableParam> params) {
         if (!init.hasParams()) {
             return params;
         }
@@ -1001,9 +1007,9 @@ final class EffectModifiers {
         if (decls.size() != params.size()) {
             return params;
         }
-        List<Type.Parameter> result = new ArrayList<>(params.size());
+        List<CallableParam> result = new ArrayList<>(params.size());
         for (int i = 0; i < params.size(); i++) {
-            Type.Parameter p = params.get(i);
+            CallableParam p = params.get(i);
             EffectChecker.ParamMods declared = parseParamMods(decls.get(i), false);
             boolean borrow = !declared.shared() && !declared.unique();
             result.add(p.withModes(p.mut(), borrow, p.explicitShared(), p.unique()));

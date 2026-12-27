@@ -7,7 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.BuiltinAxioms;
+import org.babblelang.analysis.interop.AxiomRegistry;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -253,7 +253,7 @@ final class HirENodeSupport {
         boolean isWhitelistedStr =
                 allowWhitelistedStrCheck
                         && jm.target().method().getDeclaringClass() == String.class
-                        && BuiltinAxioms.current().isFoldable(jm.target().method());
+                        && AxiomRegistry.current().isFoldable(jm.target().method());
         if (c.meta().checkedType() != null
                 && !(isWhitelistedStr
                         && HirEffectAnalysis.isStringCheckedType(c.meta().checkedType()))) {

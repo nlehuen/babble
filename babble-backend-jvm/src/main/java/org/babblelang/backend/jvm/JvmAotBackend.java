@@ -3,7 +3,7 @@ package org.babblelang.backend.jvm;
 import java.io.IOException;
 import java.util.Set;
 import javax.script.ScriptException;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.compiler.AotBackend;
 import org.babblelang.compiler.AotRequest;
 import org.babblelang.compiler.AotResult;

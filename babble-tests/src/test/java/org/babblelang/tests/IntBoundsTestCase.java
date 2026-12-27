@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
-import org.babblelang.analysis.AxiomDumper;
 import org.babblelang.analysis.BuiltinAxioms;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.interop.AxiomDumper;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.IntBounds.CmpOp;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -671,13 +671,14 @@ public class IntBoundsTestCase {
         assertNull(BuiltinAxioms.EMPTY.returnBounds(intRangeStep, PrimitiveKind.INT));
 
         // AxiomDumper emits canonical surface `int(>= 0)` and `nonneg`/`positive` keywords.
-        String strDump = AxiomDumper.dumpClass(String.class, BuiltinAxioms.standard());
+        String strDump = AxiomDumper.dumpClass(String.class, BuiltinAxioms.standard().registry());
         assertTrue(
                 strDump.contains("def length: fn nothrow foldable (): int(>= 0)"),
                 "Expected int(>= 0) on String.length:\n" + strDump);
         String rangeDump =
                 AxiomDumper.dumpClass(
-                        org.babblelang.runtime.jvm.IntRange.class, BuiltinAxioms.standard());
+                        org.babblelang.runtime.jvm.IntRange.class,
+                        BuiltinAxioms.standard().registry());
         assertTrue(
                 rangeDump.contains("def step: fn nothrow positive (): int"),
                 "Expected positive on IntRange.step:\n" + rangeDump);

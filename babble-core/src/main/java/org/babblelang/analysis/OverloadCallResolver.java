@@ -9,10 +9,23 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import org.babblelang.analysis.lowering.LoweringAnalyzer;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.IntersectionType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.typed.ArgumentBinder;
+import org.babblelang.analysis.types.ConstraintStore;
+import org.babblelang.analysis.types.OverloadSolver;
+import org.babblelang.analysis.types.TuplePackAlgebra;
+import org.babblelang.analysis.types.TypeAlgebra;
+import org.babblelang.analysis.types.TypeDisplay;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
@@ -28,11 +41,11 @@ final class OverloadCallResolver {
 
     private record OverloadCandidate(
             int index,
-            Type.Function alt,
+            FunctionType alt,
             ArgumentBinder.BindResult bind,
             List<Type> effectiveParams,
             int maxSpreadRank,
-            Map<Type.TypeVar, Type> genericEnv,
+            Map<TypeVar, Type> genericEnv,
             LoweringTargets.SpreadAdapt[] spreadAdapts) {}
 
     private enum ResolutionKind {
@@ -67,12 +80,12 @@ final class OverloadCallResolver {
             Type argumentType,
             AstNode at,
             String receiverText) {
-        if (argument != null && TypeChecker.isUnresolved(argumentType)) {
+        if (argument != null && Type.isUnresolved(argumentType)) {
             return Type.ERROR;
         }
         boolean exactSet = false;
         List<AstExpr.Fn> altLiterals = null;
-        if (receiver instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
+        if (receiver instanceof InstanceType inst && !inst.descriptor().isInterface()) {
             TypeNode tn = checker.pass.typeNode(inst.descriptor());
             TypeNode.Member member = tn != null ? tn.members.get(method) : null;
             if (member != null
@@ -138,7 +151,7 @@ final class OverloadCallResolver {
             String method,
             boolean exactSet,
             List<AstExpr.Fn> altLiterals) {
-        Type.Function alt = set.alternatives().get(chosen);
+        FunctionType alt = set.alternatives().get(chosen);
         Type resultType = alt.result();
         Type expectedParam = argument != null ? alt.parameters().getFirst().type() : null;
         if (!alt.typeParameters().isEmpty()) {
@@ -153,14 +166,14 @@ final class OverloadCallResolver {
                         store,
                         borrowReadOnly,
                         false);
-                Map<Type.TypeVar, Type> env = new LinkedHashMap<>();
-                for (Type.TypeVar tv : alt.typeParameters()) {
+                Map<TypeVar, Type> env = new LinkedHashMap<>();
+                for (TypeVar tv : alt.typeParameters()) {
                     Type sol = store.solution(tv);
                     if (sol != null && sol != Type.ERROR) {
                         env.put(tv, sol);
                     }
                 }
-                for (Type.TypeVar tv : alt.typeParameters()) {
+                for (TypeVar tv : alt.typeParameters()) {
                     Type arg = env.get(tv);
                     Type promoted = solver.promoteCallableToSamBound(arg, tv.bound(), env);
                     if (promoted != arg) {
@@ -179,9 +192,8 @@ final class OverloadCallResolver {
                 expectedParam = checker.algebra.substitute(expectedParam, env);
                 resultType = checker.algebra.substitute(resultType, env);
             }
-            Set<Type.TypeVar> ownVars = Set.copyOf(alt.typeParameters());
-            if (Type.anyMatch(
-                    resultType, t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
+            Set<TypeVar> ownVars = Set.copyOf(alt.typeParameters());
+            if (Type.anyMatch(resultType, t -> t instanceof TypeVar tv && ownVars.contains(tv))) {
                 checker.warn(
                         "Missing type: cannot infer type arguments for "
                                 + receiverText
@@ -311,7 +323,7 @@ final class OverloadCallResolver {
         for (int idx : order) {
             Type comp = components.get(idx);
             int altIdx = compAlts.get(idx);
-            Type.Function alt = set.alternatives().get(altIdx);
+            FunctionType alt = set.alternatives().get(altIdx);
             Type branchResult = compResults.get(idx);
             List<String> descs = OverloadSolver.runtimeTestDescriptors(comp);
             LoweringTargets.OverloadSplitCheck check =
@@ -339,7 +351,7 @@ final class OverloadCallResolver {
         return joined;
     }
 
-    private Type instantiateOperatorBranchResult(Type.Function alt, Type comp) {
+    private Type instantiateOperatorBranchResult(FunctionType alt, Type comp) {
         if (alt.typeParameters().isEmpty()) {
             return alt.result();
         }
@@ -353,8 +365,8 @@ final class OverloadCallResolver {
                 store,
                 borrowReadOnly,
                 false);
-        Map<Type.TypeVar, Type> env = new LinkedHashMap<>();
-        for (Type.TypeVar tv : alt.typeParameters()) {
+        Map<TypeVar, Type> env = new LinkedHashMap<>();
+        for (TypeVar tv : alt.typeParameters()) {
             Type sol = store.solution(tv);
             if (sol != null && sol != Type.ERROR) {
                 env.put(tv, sol);
@@ -365,8 +377,8 @@ final class OverloadCallResolver {
             return null;
         }
         Type substituted = checker.algebra.substitute(alt.result(), env);
-        Set<Type.TypeVar> ownVars = Set.copyOf(alt.typeParameters());
-        if (Type.anyMatch(substituted, t -> t instanceof Type.TypeVar tv && ownVars.contains(tv))) {
+        Set<TypeVar> ownVars = Set.copyOf(alt.typeParameters());
+        if (Type.anyMatch(substituted, t -> t instanceof TypeVar tv && ownVars.contains(tv))) {
             return null;
         }
         return substituted;
@@ -377,14 +389,14 @@ final class OverloadCallResolver {
 
     Type overloadedConstructorCall(
             TypeDescriptor node,
-            List<Type.TypeVar> classVars,
+            List<TypeVar> classVars,
             List<Type> explicitTypeArgs,
             List<AstExpr.CallArg> arguments,
             AstExpr.Call ctx,
             Type expected,
             boolean delegating) {
         int ctorCount = checker.constructorCount(node);
-        List<Type.Function> alts = new ArrayList<>(ctorCount);
+        List<FunctionType> alts = new ArrayList<>(ctorCount);
         for (int k = 0; k < ctorCount; k++) {
             alts.add(checker.constructorFunctionType(node, k, classVars, explicitTypeArgs));
         }
@@ -569,7 +581,7 @@ final class OverloadCallResolver {
             Type[] argTypes,
             boolean[] untypedLambda) {
         List<OverloadCandidate> applicable = new ArrayList<>();
-        List<Type.Function> alts = set.alternatives();
+        List<FunctionType> alts = set.alternatives();
         for (int i = 0; i < alts.size(); i++) {
             OverloadCandidate cand =
                     matchOverloadAlternative(
@@ -641,12 +653,12 @@ final class OverloadCallResolver {
 
     private OverloadCandidate matchOverloadAlternative(
             int index,
-            Type.Function alt,
+            FunctionType alt,
             List<AstExpr.CallArg> arguments,
             String[] argNames,
             Type[] argTypes,
             boolean[] untypedLambda) {
-        List<Type.Parameter> params = alt.parameters();
+        List<CallableParam> params = alt.parameters();
         ArgumentBinder.BindResult bind = CallSolver.bindArguments(params, argNames);
         if (bind.hasErrors(params)) {
             return null;
@@ -659,12 +671,12 @@ final class OverloadCallResolver {
 
     private OverloadCandidate matchNonGenericAlternative(
             int index,
-            Type.Function alt,
+            FunctionType alt,
             ArgumentBinder.BindResult bind,
             List<AstExpr.CallArg> arguments,
             Type[] argTypes,
             boolean[] untypedLambda) {
-        List<Type.Parameter> params = alt.parameters();
+        List<CallableParam> params = alt.parameters();
         int argCount = arguments.size();
         LoweringTargets.SpreadAdapt[] adapts = null;
         int maxSpreadRank = 0;
@@ -675,10 +687,10 @@ final class OverloadCallResolver {
             if (pIdx < 0) {
                 return null;
             }
-            Type.Parameter param = params.get(pIdx);
+            CallableParam param = params.get(pIdx);
             Type paramType = relaxForCalling(alt, pIdx, param.type());
             if (untypedLambda[i]) {
-                if (!(paramType instanceof Type.Function pf)
+                if (!(paramType instanceof FunctionType pf)
                         || !untypedLambdaMatchesShape((AstExpr.Fn) arguments.get(i).value(), pf)) {
                     return null;
                 }
@@ -707,29 +719,29 @@ final class OverloadCallResolver {
 
     private OverloadCandidate matchGenericAlternative(
             int index,
-            Type.Function alt,
+            FunctionType alt,
             ArgumentBinder.BindResult bind,
             List<AstExpr.CallArg> arguments,
             Type[] argTypes,
             boolean[] untypedLambda) {
-        List<Type.Parameter> params = alt.parameters();
+        List<CallableParam> params = alt.parameters();
         int argCount = arguments.size();
         List<Type> effectiveParams = new ArrayList<>(argCount);
         int maxSpreadRank = 0;
 
         // Generic alternative (BIP021-D21): solve type vars against non-lambda arguments and check
         // bounds.
-        Set<Type.TypeVar> solving = new LinkedHashSet<>(alt.typeParameters());
+        Set<TypeVar> solving = new LinkedHashSet<>(alt.typeParameters());
         ConstraintStore store = checker.algebra.store(solving, false);
         for (int i = 0; i < argCount; i++) {
             int pIdx = paramIndexForArg(bind, i);
             if (pIdx < 0) {
                 return null;
             }
-            Type.Parameter param = params.get(pIdx);
+            CallableParam param = params.get(pIdx);
             Type pattern = relaxForCalling(alt, pIdx, param.type());
             if (untypedLambda[i]) {
-                if (!(pattern instanceof Type.Function pf)
+                if (!(pattern instanceof FunctionType pf)
                         || !untypedLambdaMatchesShape((AstExpr.Fn) arguments.get(i).value(), pf)) {
                     return null;
                 }
@@ -746,7 +758,7 @@ final class OverloadCallResolver {
             effectiveParams.add(pattern);
         }
 
-        Map<Type.TypeVar, Type> solved = solveAndValidateGenericBounds(alt, store);
+        Map<TypeVar, Type> solved = solveAndValidateGenericBounds(alt, store);
         if (solved == null) {
             return null;
         }
@@ -759,7 +771,7 @@ final class OverloadCallResolver {
                 continue;
             }
             int pIdx = paramIndexForArg(bind, i);
-            Type.Parameter param = params.get(pIdx);
+            CallableParam param = params.get(pIdx);
             Type instParam =
                     relaxForCalling(alt, pIdx, checker.algebra.substitute(param.type(), solved));
             ConcreteArgOutcome outcome =
@@ -779,15 +791,15 @@ final class OverloadCallResolver {
                 index, alt, bind, effectiveParams, maxSpreadRank, solved, adapts);
     }
 
-    private static Type relaxForCalling(Type.Function alt, int pIdx, Type paramType) {
-        if (alt.forwardedEffectParams().contains(pIdx) && paramType instanceof Type.Function cb) {
+    private static Type relaxForCalling(FunctionType alt, int pIdx, Type paramType) {
+        if (alt.forwardedEffectParams().contains(pIdx) && paramType instanceof FunctionType cb) {
             return cb.withEffects(cb.effects().relaxedForForwardedCallback());
         }
         return paramType;
     }
 
     private int collectGenericArgConstraint(
-            Type.Parameter param,
+            CallableParam param,
             Type pattern,
             AstExpr.CallArg arg,
             Type argType,
@@ -848,18 +860,17 @@ final class OverloadCallResolver {
                 : -1;
     }
 
-    private Map<Type.TypeVar, Type> solveAndValidateGenericBounds(
-            Type.Function alt, ConstraintStore store) {
-        Map<Type.TypeVar, Type> solved =
-                OverloadSolver.solveConstraints(store, alt.typeParameters());
-        for (Type.TypeVar tv : alt.typeParameters()) {
+    private Map<TypeVar, Type> solveAndValidateGenericBounds(
+            FunctionType alt, ConstraintStore store) {
+        Map<TypeVar, Type> solved = OverloadSolver.solveConstraints(store, alt.typeParameters());
+        for (TypeVar tv : alt.typeParameters()) {
             Type arg = solved.get(tv);
             Type promoted = solver.promoteCallableToSamBound(arg, tv.bound(), solved);
             if (promoted != arg) {
                 solved.put(tv, promoted);
             }
         }
-        for (Type.TypeVar tv : alt.typeParameters()) {
+        for (TypeVar tv : alt.typeParameters()) {
             Type inferred = solved.get(tv);
             if (inferred == null || inferred == Type.NOTHING) {
                 continue;
@@ -876,7 +887,7 @@ final class OverloadCallResolver {
                 }
             }
         }
-        for (Type.Parameter p : alt.parameters()) {
+        for (CallableParam p : alt.parameters()) {
             if (checker.algebra.findPrimitiveArraySubstitution(p.type(), solved) != null) {
                 return null;
             }
@@ -889,7 +900,7 @@ final class OverloadCallResolver {
 
     /** Verifies one concrete argument against its (possibly instantiated) parameter type. */
     private ConcreteArgOutcome verifyConcreteArg(
-            Type.Parameter param,
+            CallableParam param,
             Type paramType,
             AstExpr.CallArg arg,
             Type argType,
@@ -1311,7 +1322,7 @@ final class OverloadCallResolver {
 
     private static boolean isIterableDirectly(Type t) {
         Type base = Type.withoutNull(t);
-        return base instanceof Type.JavaInstance ji && Iterable.class.isAssignableFrom(ji.type());
+        return base instanceof JavaInstanceType ji && Iterable.class.isAssignableFrom(ji.type());
     }
 
     private static boolean hasUntypedParam(AstExpr.Fn lit) {
@@ -1327,7 +1338,7 @@ final class OverloadCallResolver {
         return null;
     }
 
-    private static boolean untypedLambdaMatchesShape(AstExpr.Fn lit, Type.Function expected) {
+    private static boolean untypedLambdaMatchesShape(AstExpr.Fn lit, FunctionType expected) {
         return lit.params().size() == expected.parameters().size();
     }
 
@@ -1355,26 +1366,26 @@ final class OverloadCallResolver {
     }
 
     private static Type canonicalizeIntersection(Type t) {
-        if (!(t instanceof Type.Intersection inter)) {
+        if (!(t instanceof IntersectionType inter)) {
             return t;
         }
         List<Type> sorted = new ArrayList<>(inter.members());
         sorted.sort(
                 Comparator.comparing(Type::toString)
                         .thenComparingInt(m ->
-                                m instanceof Type.Instance inst
+                                m instanceof InstanceType inst
                                         ? System.identityHashCode(inst.descriptor())
-                                        : (m instanceof Type.JavaInstance ji
+                                        : (m instanceof JavaInstanceType ji
                                                 ? System.identityHashCode(ji.type())
                                                 : 0)));
-        return new Type.Intersection(List.copyOf(sorted));
+        return new IntersectionType(List.copyOf(sorted));
     }
 
     private static boolean sameSplitType(Type a, Type b) {
         if (a.equals(b)) {
             return true;
         }
-        if (a instanceof Type.Intersection ia && b instanceof Type.Intersection ib) {
+        if (a instanceof IntersectionType ia && b instanceof IntersectionType ib) {
             List<Type> ma = ia.members();
             List<Type> mb = ib.members();
             return ma.size() == mb.size() && allMembersMatch(ma, mb) && allMembersMatch(mb, ma);
@@ -1408,13 +1419,13 @@ final class OverloadCallResolver {
     }
 
     private static boolean isRuntimeInterfaceLike(Type t) {
-        if (t instanceof Type.Instance i) {
+        if (t instanceof InstanceType i) {
             return i.descriptor().isInterface();
         }
-        if (t instanceof Type.JavaInstance j) {
+        if (t instanceof JavaInstanceType j) {
             return j.type().isInterface();
         }
-        return t instanceof Type.Intersection;
+        return t instanceof IntersectionType;
     }
 
     private static boolean containsCombo(List<Type[]> combos, Type[] candidate) {

@@ -59,7 +59,7 @@ public record TensorShape(List<ShapeItem> items) {
         /**
          * A rank-polymorphic shape spread ({@code Batch...}) or dynamic spread ({@code dyn...}).
          */
-        record Spread(Type.TypeVar var) implements ShapeItem {
+        record Spread(TypeVar var) implements ShapeItem {
             public boolean isDynSpread() {
                 return var == null;
             }
@@ -85,7 +85,7 @@ public record TensorShape(List<ShapeItem> items) {
             Objects.requireNonNull(right, "right");
         }
 
-        public DimConstraint substitute(Map<Type.TypeVar, Type> env) {
+        public DimConstraint substitute(Map<TypeVar, Type> env) {
             if (env == null || env.isEmpty()) {
                 return this;
             }
@@ -94,7 +94,7 @@ public record TensorShape(List<ShapeItem> items) {
             return (nl == left && nr == right) ? this : new DimConstraint(nl, nr);
         }
 
-        public void collectVars(Set<Type.TypeVar> out) {
+        public void collectVars(Set<TypeVar> out) {
             left.collectVars(out);
             right.collectVars(out);
         }
@@ -115,7 +115,7 @@ public record TensorShape(List<ShapeItem> items) {
      */
     public sealed interface DimRoot {
         /** Immutable local {@code def} binding or constructor parameter. */
-        record Local(Type.SymbolId symbol, String name) implements DimRoot {
+        record Local(SymbolId symbol, String name) implements DimRoot {
             public Local {
                 Objects.requireNonNull(symbol, "symbol");
                 Objects.requireNonNull(name, "name");
@@ -203,7 +203,7 @@ public record TensorShape(List<ShapeItem> items) {
             }
         }
 
-        record Var(Type.TypeVar var) implements DimExpr {
+        record Var(TypeVar var) implements DimExpr {
             public Var {
                 Objects.requireNonNull(var, "var");
             }
@@ -373,7 +373,7 @@ public record TensorShape(List<ShapeItem> items) {
             };
         }
 
-        default void collectVars(Set<Type.TypeVar> out) {
+        default void collectVars(Set<TypeVar> out) {
             switch (this) {
                 case Var v -> out.add(v.var());
                 case Add a -> {
@@ -452,7 +452,7 @@ public record TensorShape(List<ShapeItem> items) {
             };
         }
 
-        default DimExpr substitute(Map<Type.TypeVar, Type> env) {
+        default DimExpr substitute(Map<TypeVar, Type> env) {
             if (env == null || env.isEmpty()) {
                 return this;
             }
@@ -536,7 +536,7 @@ public record TensorShape(List<ShapeItem> items) {
         return new TensorShape(out);
     }
 
-    public void collectVars(Set<Type.TypeVar> out) {
+    public void collectVars(Set<TypeVar> out) {
         for (ShapeItem item : items) {
             if (item instanceof ShapeItem.Axis a) {
                 a.dim().collectVars(out);
@@ -551,7 +551,7 @@ public record TensorShape(List<ShapeItem> items) {
      * nominal axis labels when a bare unlabeled {@code DimVar} or {@code ShapeVar} is instantiated
      * ({@code BIP033-D6}).
      */
-    public TensorShape substitute(Map<Type.TypeVar, Type> env) {
+    public TensorShape substitute(Map<TypeVar, Type> env) {
         if (env == null || env.isEmpty() || items.isEmpty()) {
             return this;
         }
@@ -605,8 +605,8 @@ public record TensorShape(List<ShapeItem> items) {
             return false;
         }
         Type u = Type.unrefined(t);
-        if (u instanceof Type.TypeVar tv) {
-            return tv.kind() == Type.TypeVar.Kind.TYPE;
+        if (u instanceof TypeVar tv) {
+            return tv.kind() == TypeVar.Kind.TYPE;
         }
         return u == Type.BYTE
                 || u == Type.SHORT

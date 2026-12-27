@@ -10,7 +10,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.babblelang.analysis.BuiltinAxioms;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;

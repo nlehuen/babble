@@ -7,12 +7,23 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.effects.EffectChecker;
+import org.babblelang.analysis.model.AnalysisDiagnostic;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.CallableSummary;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.QualType;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.OverloadSolver;
+import org.babblelang.analysis.types.TypeAlgebra;
+import org.babblelang.analysis.types.TypeDisplay;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstPattern;
@@ -116,7 +127,7 @@ final class CallableTyper {
         return false;
     }
 
-    List<Type.Parameter> functionParameters(AstExpr.Fn literal) {
+    List<CallableParam> functionParameters(AstExpr.Fn literal) {
         ScopeNode scope = checker.scopeOf(literal);
         CallableSummary summary = checker.visibleSummaryOf(literal);
         if (checker.effectModifiers != null && checker.checkingEffects && checker.inFile(literal)) {
@@ -127,7 +138,7 @@ final class CallableTyper {
                         && checker.effectModifiers.isCompletelyUntyped(literal);
         List<AstExpr.Param> decls = literal.params();
         int kwStart = ScopeAnalysis.keywordOnlyStart(decls, literal.kwOnlyStart());
-        List<Type.Parameter> result = new ArrayList<>(decls.size());
+        List<CallableParam> result = new ArrayList<>(decls.size());
         for (int i = 0; i < decls.size(); i++) {
             AstExpr.Param parameter = decls.get(i);
             boolean hasRest = ScopeAnalysis.isParamRest(parameter);
@@ -147,7 +158,7 @@ final class CallableTyper {
                         hasRest
                                 ? restElementType(parameter, scope)
                                 : checker.parameterType(parameter, scope);
-                if (hasRest && type instanceof Type.TypeVar tv && tv.isVariadic()) {
+                if (hasRest && type instanceof TypeVar tv && tv.isVariadic()) {
                     packRest =
                             TupleTypeAnnotations.isPackRestParam(
                                     checker.annotator,
@@ -200,7 +211,7 @@ final class CallableTyper {
                 checker.pathDims.bindDepFnParam(i, paramName, type, parameter);
             }
             result.add(
-                    new Type.Parameter(
+                    new CallableParam(
                             paramName,
                             type,
                             parameter.defaultValue() != null,
@@ -223,7 +234,7 @@ final class CallableTyper {
     Type restElementType(AstExpr.Param parameter, ScopeNode scope) {
         Type elem = checker.annotator.annotation(parameter.type(), scope);
         if (elem != Type.ERROR
-                && !(elem instanceof Type.TypeVar tv && tv.isVariadic())
+                && !(elem instanceof TypeVar tv && tv.isVariadic())
                 && ScopeAnalysis.isParamRestNullable(parameter)) {
             elem = Type.nullable(elem);
         }
@@ -267,15 +278,15 @@ final class CallableTyper {
         Type base = Type.withoutNull(expected);
         List<Type> expectedParamTypes = null;
         Type expectedResult = null;
-        if (base instanceof Type.Function fn) {
-            expectedParamTypes = fn.parameters().stream().map(Type.Parameter::type).toList();
+        if (base instanceof FunctionType fn) {
+            expectedParamTypes = fn.parameters().stream().map(CallableParam::type).toList();
             expectedResult = fn.result();
         } else if (JavaTypeBridge.resolveJavaSam(base)
                 instanceof JavaTypeBridge.JavaSamResolution.Valid valid) {
-            Type.Function sam =
-                    JavaTypeBridge.samFunctionType(valid.samType(), checker.effectChecker);
+            FunctionType sam =
+                    JavaTypeBridge.samFunctionType(valid.samType(), checker.samEffectAdapter());
             if (sam != null) {
-                expectedParamTypes = sam.parameters().stream().map(Type.Parameter::type).toList();
+                expectedParamTypes = sam.parameters().stream().map(CallableParam::type).toList();
                 expectedResult = sam.result();
             }
         }
@@ -315,13 +326,13 @@ final class CallableTyper {
         if (literal.returnType() == null
                 && expectedResult != null
                 && expectedResult != Type.NULL
-                && !TypeChecker.isUnresolved(expectedResult)
+                && !Type.isUnresolved(expectedResult)
                 && !Type.hasSyntheticTypeVar(expectedResult)) {
             checker.walk.contextualReturnTypes.putIfAbsent(literal, expectedResult);
             appliedAny = true;
         }
         if (appliedAny
-                && base instanceof Type.Function fn
+                && base instanceof FunctionType fn
                 && !fn.typeParameters().isEmpty()
                 && literal.typeParams().isEmpty()
                 && checker.annotator.typeVarsOf(checker.owningDef(literal)).isEmpty()) {
@@ -437,7 +448,7 @@ final class CallableTyper {
         return Type.anyMatch(
                 type,
                 t ->
-                        t instanceof Type.Function fn
+                        t instanceof FunctionType fn
                                 && checker.walk.functionLiterals.get(fn) == literal);
     }
 
@@ -475,7 +486,7 @@ final class CallableTyper {
             returnTypes.add(retType);
             Type next = checker.algebra.join(result, retType);
             if (next == null) {
-                if (!TypeChecker.isUnresolved(result) && !TypeChecker.isUnresolved(retType)) {
+                if (!Type.isUnresolved(result) && !Type.isUnresolved(retType)) {
                     checker.warn(
                             "Type error: incompatible return checker.walk.types: "
                                     + result
@@ -602,7 +613,7 @@ final class CallableTyper {
             }
             if (resolved instanceof AstNode decl) {
                 Type declType = checker.annotator.declaredType(decl);
-                return declType instanceof Type.Function fn && !fn.typeParameters().isEmpty();
+                return declType instanceof FunctionType fn && !fn.typeParameters().isEmpty();
             }
             return false;
         }
@@ -610,7 +621,7 @@ final class CallableTyper {
                 && (sel.target() instanceof AstExpr.Ident
                         || sel.target() instanceof AstExpr.Select)) {
             Type t = checker.typer.selectUninstantiated(sel);
-            return t instanceof Type.Function fn && !fn.typeParameters().isEmpty();
+            return t instanceof FunctionType fn && !fn.typeParameters().isEmpty();
         }
         return false;
     }
@@ -703,7 +714,7 @@ final class CallableTyper {
         if (site != null && actual instanceof Type.Overloaded ov && target != null) {
             Type targetBase = Type.withoutNull(target);
             int idx = -1;
-            if (targetBase instanceof Type.Function targetFn) {
+            if (targetBase instanceof FunctionType targetFn) {
                 idx =
                         OverloadSolver.selectAlternativeForFunction(
                                 checker.algebra, ov, targetFn, checker.checkingEffects);
@@ -712,7 +723,7 @@ final class CallableTyper {
                 idx = OverloadSolver.selectAlternativeForSam(checker.algebra, ov, valid.samType());
             }
             if (idx >= 0) {
-                Type.Function chosen = ov.alternatives().get(idx);
+                FunctionType chosen = ov.alternatives().get(idx);
                 AstNode exprSite =
                         site instanceof AstExpr.Def def && def.value() != null
                                 ? def.value()
@@ -766,9 +777,7 @@ final class CallableTyper {
             }
             for (Type member : u.members()) {
                 Type mb = Type.withoutNull(member);
-                if (mb instanceof Type.Function
-                        || mb instanceof Type.Overloaded
-                        || mb == Type.ANY) {
+                if (mb instanceof FunctionType || mb instanceof Type.Overloaded || mb == Type.ANY) {
                     for (Type c : callableAlts) {
                         if (checker.algebra.assignable(c, member)) {
                             return null;
@@ -900,9 +909,7 @@ final class CallableTyper {
             boolean hasSam = false;
             for (Type member : u.members()) {
                 Type mb = Type.withoutNull(member);
-                if (mb instanceof Type.Function
-                        || mb instanceof Type.Overloaded
-                        || mb == Type.ANY) {
+                if (mb instanceof FunctionType || mb instanceof Type.Overloaded || mb == Type.ANY) {
                     return false;
                 }
                 if (JavaTypeBridge.resolveJavaSam(member)
@@ -931,7 +938,7 @@ final class CallableTyper {
                     if (isScopeInside(pending.scope(), fnScope)) {
                         SourceSpan sp = pending.ctx().span();
                         checker.diagSink.demoteDiagnostics.add(
-                                new TypeChecker.Diagnostic(
+                                new AnalysisDiagnostic(
                                         sp.line(),
                                         sp.hasColumn() ? sp.column() : 1,
                                         "super outside of a method"));
@@ -955,7 +962,7 @@ final class CallableTyper {
                         int line = sp.line();
                         int col = owner.ctx != null && sp.hasColumn() ? sp.column() : 1;
                         checker.diagSink.demoteDiagnostics.add(
-                                new TypeChecker.Diagnostic(
+                                new AnalysisDiagnostic(
                                         line,
                                         col,
                                         owner.name
@@ -1046,7 +1053,7 @@ final class CallableTyper {
                 return mod.module().isExactOverloadExport(memberName);
             }
             TypeNode.Member member = null;
-            if (recv instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
+            if (recv instanceof InstanceType inst && !inst.descriptor().isInterface()) {
                 TypeNode tn = checker.pass.typeNode(inst.descriptor());
                 if (tn == null) {
                     TypeDescriptor.Member dm = inst.descriptor().members.get(memberName);
@@ -1100,7 +1107,7 @@ final class CallableTyper {
             Type recv = checker.walk.types.get(sel.target());
             String memberName = sel.member();
             TypeNode.Member member = null;
-            if (recv instanceof Type.Instance inst && !inst.descriptor().isInterface()) {
+            if (recv instanceof InstanceType inst && !inst.descriptor().isInterface()) {
                 TypeNode tn = checker.pass.typeNode(inst.descriptor());
                 member = tn != null ? tn.members.get(memberName) : null;
             } else if (recv instanceof Type.ClassValue cv) {
@@ -1147,8 +1154,8 @@ final class CallableTyper {
                 && JavaTypeBridge.resolveJavaSam(expected)
                         instanceof JavaTypeBridge.JavaSamResolution.NotFunctional nf) {
             checker.warn("Not a functional interface: " + nf.intersection(), at);
-        } else if (actual instanceof Type.Function aFn
-                && expected instanceof Type.Function eFn
+        } else if (actual instanceof FunctionType aFn
+                && expected instanceof FunctionType eFn
                 && (checker.algebra.assignableIgnoringEffects(aFn, eFn)
                         || !eFn.typeParameters().isEmpty()
                         || !aFn.typeParameters().isEmpty())) {
@@ -1187,10 +1194,10 @@ final class CallableTyper {
         if (thisScope.kind == ScopeNode.Kind.STATIC_BODY) {
             return new Type.ClassValue(thisScope.type.descriptor);
         }
-        List<Type.TypeVar> vars = checker.annotator.typeVarsOf(thisScope.type);
+        List<TypeVar> vars = checker.annotator.typeVarsOf(thisScope.type);
         return vars.isEmpty()
-                ? new Type.Instance(thisScope.type.descriptor)
-                : new Type.Instance(thisScope.type.descriptor, List.copyOf(vars));
+                ? new InstanceType(thisScope.type.descriptor)
+                : new InstanceType(thisScope.type.descriptor, List.copyOf(vars));
     }
 
     void recordInferredDef(AstNode decl, Type valueType, AstNode at) {
@@ -1212,7 +1219,7 @@ final class CallableTyper {
 
     void recordInferredParam(AstNode decl, Type valueType, AstNode at) {
         valueType = Type.unrefined(valueType);
-        if (TypeChecker.isUnresolved(valueType) || containsUnresolved(valueType)) {
+        if (Type.isUnresolved(valueType) || containsUnresolved(valueType)) {
             return;
         }
         if (hasForeignTypeVar(valueType, decl)) {
@@ -1230,17 +1237,16 @@ final class CallableTyper {
                 || Type.anyMatch(
                         type,
                         t ->
-                                TypeChecker.isUnresolved(t)
-                                        || (t instanceof Type.TypeVar tv && tv.owner() == null));
+                                Type.isUnresolved(t)
+                                        || (t instanceof TypeVar tv && tv.owner() == null));
     }
 
     private boolean hasForeignTypeVar(Type type, AstNode decl) {
         return type != null
-                && Type.anyMatch(
-                        type, t -> t instanceof Type.TypeVar tv && !isTypeVarInScope(tv, decl));
+                && Type.anyMatch(type, t -> t instanceof TypeVar tv && !isTypeVarInScope(tv, decl));
     }
 
-    private boolean isTypeVarInScope(Type.TypeVar tv, AstNode decl) {
+    private boolean isTypeVarInScope(TypeVar tv, AstNode decl) {
         if (tv.owner() == null) {
             return false;
         }
@@ -1267,7 +1273,7 @@ final class CallableTyper {
         boolean classSafe = role.isClassSafe();
         if (!callee || !classSafe) {
             for (Type member : Type.membersOf(result)) {
-                if (member instanceof Type.Function fn) {
+                if (member instanceof FunctionType fn) {
                     AstExpr.Fn lit = checker.walk.functionLiterals.get(fn);
                     if (lit != null && checker.inFile(lit) && !callee) {
                         checker.walk.nextEscapingTargets.add(lit);

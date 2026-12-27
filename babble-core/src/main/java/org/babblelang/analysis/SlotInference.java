@@ -420,7 +420,7 @@ final class SlotInference {
     void contribute(int slots, AstNode decl, Type valueType, AstNode at) {
         Map<AstNode, SlotCell> cells = this.cells.get(slots);
         boolean isParam = slots == PARAMS;
-        if (TypeChecker.isUnresolved(valueType)) {
+        if (Type.isUnresolved(valueType)) {
             checker.walk.failedDefs.add(decl);
             return;
         }

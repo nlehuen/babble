@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.interop.HostEffects;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.ast.AstExpr;

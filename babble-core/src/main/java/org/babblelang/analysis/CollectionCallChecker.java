@@ -8,9 +8,19 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.BoundedScalarType;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.CoreCollectionSpec;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.IntersectionType;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.ConstraintStore;
+import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstType;
 
@@ -40,10 +50,10 @@ final class CollectionCallChecker {
             return checkArrayCall(explicitArgs, explicitElemCap, ctx, expected);
         }
         if ("tuple".equals(kind)) {
-            Type.Tuple explicitTuple =
+            TupleType explicitTuple =
                     explicitArgs != null
                                     && explicitArgs.size() == 1
-                                    && explicitArgs.getFirst() instanceof Type.Tuple t
+                                    && explicitArgs.getFirst() instanceof TupleType t
                             ? t
                             : null;
             return TupleTypeChecker.checkTupleCall(checker, explicitTuple, ctx, expected);
@@ -123,7 +133,7 @@ final class CollectionCallChecker {
                     return Type.ERROR;
                 }
             }
-            if (TypeChecker.isUnresolved(elem)) {
+            if (Type.isUnresolved(elem)) {
                 return Type.ERROR;
             }
             for (int i = 0; i < exprs.size(); i++) {
@@ -152,10 +162,10 @@ final class CollectionCallChecker {
             return null;
         }
         Type base = Type.withoutNull(expected);
-        if (base instanceof Type.JavaInstance ji) {
+        if (base instanceof JavaInstanceType ji) {
             Type projected =
                     checker.algebra.projectToJava(
-                            new Type.JavaInstance(targetClass, List.of()), ji.type());
+                            new JavaInstanceType(targetClass, List.of()), ji.type());
             if (projected != null
                     && ji.typeArguments().size() == arity
                     && ji.type().isAssignableFrom(targetClass)) {
@@ -176,7 +186,7 @@ final class CollectionCallChecker {
             return null;
         }
         Type base = Type.withoutNull(expected);
-        if (base instanceof Type.JavaInstance ji && ji.typeArgCapabilities().size() == arity) {
+        if (base instanceof JavaInstanceType ji && ji.typeArgCapabilities().size() == arity) {
             if (ji.type().isAssignableFrom(targetClass)
                     || (arity == 1
                             && (ji.type() == Iterable.class || ji.type() == Collection.class))) {
@@ -215,21 +225,18 @@ final class CollectionCallChecker {
 
     static boolean dependsOnTypeVar(Type t) {
         return switch (t) {
-            case Type.TypeVar ignored -> true;
+            case TypeVar ignored -> true;
             case Type.Array a -> dependsOnTypeVar(a.element());
             case Type.Union u ->
                     u.members().stream().anyMatch(CollectionCallChecker::dependsOnTypeVar);
-            case Type.Intersection i ->
+            case IntersectionType i ->
                     i.members().stream().anyMatch(CollectionCallChecker::dependsOnTypeVar);
             default -> false;
         };
     }
 
     static boolean hasDefaultElement(Type elem) {
-        if (elem instanceof Type.BoundedScalar bs) {
-            return bs.bounds().contains(0L);
-        }
-        return Type.isPrimitiveScalar(elem) || Type.containsNull(elem);
+        return org.babblelang.analysis.types.PureOperatorRules.hasDefaultElement(elem);
     }
 
     private Type checkArrayCall(
@@ -278,7 +285,7 @@ final class CollectionCallChecker {
                     elem = expectedElem;
                     checker.coerce(arg1.value(), initType, elem);
                 } else {
-                    if (TypeChecker.isUnresolved(initType)) {
+                    if (Type.isUnresolved(initType)) {
                         return Type.ERROR;
                     }
                     elem = Type.unrefined(initType);
@@ -299,13 +306,13 @@ final class CollectionCallChecker {
             if (name1 == null) {
                 Type expectedFn =
                         hintElem != null
-                                ? new Type.Function(
-                                        List.of(new Type.Parameter("i", Type.INT, false)), hintElem)
-                                : new Type.Function(
-                                        List.of(new Type.Parameter("i", Type.INT, false)),
+                                ? new FunctionType(
+                                        List.of(new CallableParam("i", Type.INT, false)), hintElem)
+                                : new FunctionType(
+                                        List.of(new CallableParam("i", Type.INT, false)),
                                         Type.NULLABLE_ANY);
                 Type fnType = checker.check(arg1.value(), expectedFn);
-                if (TypeChecker.isUnresolved(fnType)) {
+                if (Type.isUnresolved(fnType)) {
                     return hintElem != null ? new Type.Array(hintElem) : Type.ERROR;
                 }
                 Type retType = extractArrayInitFnReturn(fnType, arg1.value());
@@ -335,10 +342,10 @@ final class CollectionCallChecker {
         if ("from".equals(name0)) {
             Type fromHint =
                     hintElem != null
-                            ? new Type.JavaInstance(Iterable.class, List.of(hintElem))
+                            ? new JavaInstanceType(Iterable.class, List.of(hintElem))
                             : null;
             Type srcType = checker.check(arg0.value(), fromHint);
-            if (TypeChecker.isUnresolved(srcType)) {
+            if (Type.isUnresolved(srcType)) {
                 return hintElem != null ? new Type.Array(hintElem) : Type.ERROR;
             }
             Type srcElem =
@@ -352,7 +359,7 @@ final class CollectionCallChecker {
             }
             Type elem = hintElem != null ? hintElem : srcElem;
             if (hintElem != null
-                    && !TypeChecker.isUnresolved(srcElem)
+                    && !Type.isUnresolved(srcElem)
                     && !checker.algebra.assignable(srcElem, hintElem)) {
                 checker.warn(
                         "Type error: expected " + hintElem + " elements, got " + srcElem,
@@ -401,9 +408,9 @@ final class CollectionCallChecker {
                 checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
                 return Type.ERROR;
             }
-            if (!TypeChecker.isUnresolved(elem) && !hasDefaultElement(elem)) {
+            if (!Type.isUnresolved(elem) && !hasDefaultElement(elem)) {
                 String reason =
-                        elem instanceof Type.BoundedScalar
+                        elem instanceof BoundedScalarType
                                 ? "does not include 0"
                                 : "has non-null elements";
                 checker.warn("No default element: " + new Type.Array(elem) + " " + reason, ctx);
@@ -418,11 +425,11 @@ final class CollectionCallChecker {
     }
 
     private Type extractArrayInitFnReturn(Type fnType, AstExpr at) {
-        if (fnType instanceof Type.Function f) {
+        if (fnType instanceof FunctionType f) {
             int required = 0;
             int max = f.parameters().size();
             boolean hasRest = false;
-            for (Type.Parameter p : f.parameters()) {
+            for (CallableParam p : f.parameters()) {
                 if (p.rest()) {
                     hasRest = true;
                     break;
@@ -446,7 +453,7 @@ final class CollectionCallChecker {
             return f.result();
         }
         if (fnType instanceof Type.Overloaded ov) {
-            for (Type.Function f : ov.alternatives()) {
+            for (FunctionType f : ov.alternatives()) {
                 if (f.parameters().size() >= 1
                         && !f.parameters().getFirst().rest()
                         && checker.algebra.assignable(Type.INT, f.parameters().getFirst().type())) {
@@ -517,12 +524,12 @@ final class CollectionCallChecker {
             checker.subsumes(args.get(keyIdx).value(), k, explicitArgs.get(0));
             checker.subsumes(args.get(valIdx).value(), v, explicitArgs.get(1));
             return resolvedCaps != null
-                    ? new Type.JavaInstance(Map.Entry.class, explicitArgs, resolvedCaps)
-                    : new Type.JavaInstance(Map.Entry.class, explicitArgs);
+                    ? new JavaInstanceType(Map.Entry.class, explicitArgs, resolvedCaps)
+                    : new JavaInstanceType(Map.Entry.class, explicitArgs);
         }
         return resolvedCaps != null
-                ? new Type.JavaInstance(Map.Entry.class, List.of(k, v), resolvedCaps)
-                : new Type.JavaInstance(Map.Entry.class, List.of(k, v));
+                ? new JavaInstanceType(Map.Entry.class, List.of(k, v), resolvedCaps)
+                : new JavaInstanceType(Map.Entry.class, List.of(k, v));
     }
 
     /**
@@ -609,10 +616,10 @@ final class CollectionCallChecker {
             Type expectedSource =
                     isMap
                             ? ((hint0 != null && hint1 != null)
-                                    ? new Type.JavaInstance(Map.class, List.of(hint0, hint1))
+                                    ? new JavaInstanceType(Map.class, List.of(hint0, hint1))
                                     : null)
                             : (hint0 != null
-                                    ? new Type.JavaInstance(Iterable.class, List.of(hint0))
+                                    ? new JavaInstanceType(Iterable.class, List.of(hint0))
                                     : null);
             Type fromType = checker.check(args.get(fromIdx).value(), expectedSource);
             if (isMap) {
@@ -632,7 +639,7 @@ final class CollectionCallChecker {
                 return Type.ERROR;
             }
             if (primaryType == null || (isMap && secondaryType == null)) {
-                if (!TypeChecker.isUnresolved(fromType)) {
+                if (!Type.isUnresolved(fromType)) {
                     checker.warn(
                             "Type error: expected "
                                     + (isMap ? "map" : "java.lang.Iterable")
@@ -651,23 +658,22 @@ final class CollectionCallChecker {
             Type borrowTarget =
                     isMap
                             ? (resolvedCaps != null && resolvedCaps.size() == 2
-                                    ? new Type.JavaInstance(
+                                    ? new JavaInstanceType(
                                             Map.class,
                                             List.of(primaryType, secondaryType),
                                             resolvedCaps)
-                                    : new Type.JavaInstance(
+                                    : new JavaInstanceType(
                                             Map.class, List.of(primaryType, secondaryType)))
                             : (resolvedCaps != null && resolvedCaps.size() == 1
-                                    ? new Type.JavaInstance(
+                                    ? new JavaInstanceType(
                                             Iterable.class, List.of(primaryType), resolvedCaps)
-                                    : new Type.JavaInstance(Iterable.class, List.of(primaryType)));
+                                    : new JavaInstanceType(Iterable.class, List.of(primaryType)));
             checker.callableTyper.subsumesBorrow(args.get(fromIdx).value(), fromType, borrowTarget);
             if (count == 2) {
                 int compIdx = 1 - fromIdx;
                 hasComparator = true;
                 Type compPattern =
-                        Type.nullable(
-                                new Type.JavaInstance(Comparator.class, List.of(primaryType)));
+                        Type.nullable(new JavaInstanceType(Comparator.class, List.of(primaryType)));
                 Type compType = checker.check(args.get(compIdx).value(), compPattern);
                 checker.subsumes(args.get(compIdx).value(), compType, compPattern);
                 comparatorIsNull = compType == Type.NULL;
@@ -688,7 +694,7 @@ final class CollectionCallChecker {
                 primaryType = hint0;
                 checker.coerce(initExpr, initType, primaryType);
             } else {
-                if (TypeChecker.isUnresolved(initType)) {
+                if (Type.isUnresolved(initType)) {
                     return Type.ERROR;
                 }
                 primaryType = Type.unrefined(initType);
@@ -700,7 +706,7 @@ final class CollectionCallChecker {
             if (elemCap != null && elemCap.isUnique() && !checker.isDeeplyImmutable(primaryType)) {
                 checker.warn(
                         "Cannot initialize unique elements from a single init value: "
-                                + new Type.JavaInstance(
+                                + new JavaInstanceType(
                                         javaClass, List.of(primaryType), resolvedCaps),
                         initExpr);
                 return Type.ERROR;
@@ -714,7 +720,7 @@ final class CollectionCallChecker {
             AstExpr fnExpr = args.get(1).value();
             Type lenType = checker.check(arg0, explicitArgs != null ? Type.INT : null);
             if (explicitArgs == null
-                    && !TypeChecker.isUnresolved(lenType)
+                    && !Type.isUnresolved(lenType)
                     && !checker.algebra.assignable(lenType, Type.INT)) {
                 Type t1 = checker.check(fnExpr, hint0);
                 primaryType = finishTwoElementListLiteral(args, explicitArgs, hint0, lenType, t1);
@@ -722,15 +728,15 @@ final class CollectionCallChecker {
                 checker.subsumes(arg0, lenType, Type.INT);
                 Type expectedFn =
                         hint0 != null
-                                ? new Type.Function(
-                                        List.of(new Type.Parameter("i", Type.INT, false)), hint0)
-                                : new Type.Function(
-                                        List.of(new Type.Parameter("i", Type.INT, false)),
+                                ? new FunctionType(
+                                        List.of(new CallableParam("i", Type.INT, false)), hint0)
+                                : new FunctionType(
+                                        List.of(new CallableParam("i", Type.INT, false)),
                                         Type.NULLABLE_ANY);
                 Type fnType = checker.check(fnExpr, expectedFn);
-                if (TypeChecker.isUnresolved(fnType)) {
+                if (Type.isUnresolved(fnType)) {
                     return hint0 != null
-                            ? new Type.JavaInstance(javaClass, List.of(hint0))
+                            ? new JavaInstanceType(javaClass, List.of(hint0))
                             : Type.ERROR;
                 }
                 Type retType = extractArrayInitFnReturn(fnType, fnExpr);
@@ -778,9 +784,7 @@ final class CollectionCallChecker {
             }
         }
 
-        if (isSorted
-                && (!hasComparator || comparatorIsNull)
-                && !TypeChecker.isUnresolved(primaryType)) {
+        if (isSorted && (!hasComparator || comparatorIsNull) && !Type.isUnresolved(primaryType)) {
             if (!isNaturallyComparable(primaryType)) {
                 checker.warn(
                         "Type error: " + primaryType + " is not Comparable (pass comparator: ...)",
@@ -790,8 +794,8 @@ final class CollectionCallChecker {
         }
         List<Type> resArgs = isMap ? List.of(primaryType, secondaryType) : List.of(primaryType);
         return resolvedCaps != null && resolvedCaps.size() == resArgs.size()
-                ? new Type.JavaInstance(javaClass, resArgs, resolvedCaps)
-                : new Type.JavaInstance(javaClass, resArgs);
+                ? new JavaInstanceType(javaClass, resArgs, resolvedCaps)
+                : new JavaInstanceType(javaClass, resArgs);
     }
 
     private static boolean hintAllowsFunction(Type hint) {
@@ -799,7 +803,7 @@ final class CollectionCallChecker {
             return false;
         }
         Type base = Type.withoutNull(hint);
-        if (base instanceof Type.Function || base instanceof Type.Overloaded) {
+        if (base instanceof FunctionType || base instanceof Type.Overloaded) {
             return true;
         }
         if (base instanceof Type.Union u) {
@@ -840,7 +844,7 @@ final class CollectionCallChecker {
     }
 
     private Type tryExtractInitFnReturnSilent(Type fnType) {
-        if (fnType instanceof Type.Function f) {
+        if (fnType instanceof FunctionType f) {
             if (f.typeParameters().isEmpty()
                     && f.parameters().size() == 1
                     && !f.parameters().getFirst().rest()
@@ -848,7 +852,7 @@ final class CollectionCallChecker {
                 return f.result();
             }
         } else if (fnType instanceof Type.Overloaded ov) {
-            for (Type.Function f : ov.alternatives()) {
+            for (FunctionType f : ov.alternatives()) {
                 if (f.typeParameters().isEmpty()
                         && f.parameters().size() == 1
                         && !f.parameters().getFirst().rest()
@@ -981,7 +985,7 @@ final class CollectionCallChecker {
         int count = args.size();
         Type entryHint =
                 (hintK != null && hintV != null)
-                        ? new Type.JavaInstance(Map.Entry.class, List.of(hintK, hintV))
+                        ? new JavaInstanceType(Map.Entry.class, List.of(hintK, hintV))
                         : null;
         List<AstExpr> exprs = new ArrayList<>(count);
         List<Type> actuals = new ArrayList<>(count);
@@ -990,7 +994,7 @@ final class CollectionCallChecker {
             actuals.add(checker.check(arg.value(), entryHint));
         }
         if (explicitArgs != null) {
-            Type expectedEntry = new Type.JavaInstance(Map.Entry.class, explicitArgs);
+            Type expectedEntry = new JavaInstanceType(Map.Entry.class, explicitArgs);
             for (int i = 0; i < count; i++) {
                 checker.subsumes(exprs.get(i), actuals.get(i), expectedEntry);
             }
@@ -1000,11 +1004,11 @@ final class CollectionCallChecker {
         Type valType = null;
         for (int i = 0; i < count; i++) {
             Type argType = actuals.get(i);
-            if (TypeChecker.isUnresolved(argType)) {
+            if (Type.isUnresolved(argType)) {
                 return null;
             }
             Type projected = checker.algebra.projectToJava(argType, Map.Entry.class);
-            if (!(projected instanceof Type.JavaInstance entryInst)
+            if (!(projected instanceof JavaInstanceType entryInst)
                     || entryInst.typeArguments().size() != 2) {
                 checker.warn("Type error: expected entry, got " + argType, exprs.get(i));
                 return null;
@@ -1027,17 +1031,17 @@ final class CollectionCallChecker {
 
     private Type checkComparatorArg(AstExpr compExpr, Type hintT, String kind, AstExpr.Call ctx) {
         if (hintT != null) {
-            Type compPattern = new Type.JavaInstance(Comparator.class, List.of(hintT));
+            Type compPattern = new JavaInstanceType(Comparator.class, List.of(hintT));
             Type compType = checker.check(compExpr, compPattern);
             checker.subsumes(compExpr, compType, compPattern);
             return hintT;
         }
-        Type.TypeVar tv = new Type.TypeVar(null, "T", 0);
-        Set<Type.TypeVar> solving = Set.of(tv);
-        Type compPattern = new Type.JavaInstance(Comparator.class, List.of(tv));
+        TypeVar tv = new TypeVar(null, "T", 0);
+        Set<TypeVar> solving = Set.of(tv);
+        Type compPattern = new JavaInstanceType(Comparator.class, List.of(tv));
         ConstraintStore store = checker.algebra.store(solving, true);
         Type actualComp = checker.check(compExpr, compPattern);
-        if (TypeChecker.isUnresolved(actualComp)) {
+        if (Type.isUnresolved(actualComp)) {
             return Type.ERROR;
         }
         checker.algebra.relate(actualComp, compPattern, TypeAlgebra.RelateMode.ASSIGNABLE, store);
@@ -1047,7 +1051,7 @@ final class CollectionCallChecker {
             return Type.ERROR;
         }
         checker.subsumes(
-                compExpr, actualComp, new Type.JavaInstance(Comparator.class, List.of(solved)));
+                compExpr, actualComp, new JavaInstanceType(Comparator.class, List.of(solved)));
         return solved;
     }
 
@@ -1056,22 +1060,22 @@ final class CollectionCallChecker {
      * (as for a spread, {@code CallSolver.extractSequenceElement}).
      */
     Type extractIterableElement(Type type) {
-        if (TypeChecker.isUnresolved(type)) {
+        if (Type.isUnresolved(type)) {
             return null;
         }
         Type projected = checker.algebra.projectToJava(type, Iterable.class);
-        if (projected instanceof Type.JavaInstance ji && ji.typeArguments().size() == 1) {
+        if (projected instanceof JavaInstanceType ji && ji.typeArguments().size() == 1) {
             return ji.typeArguments().getFirst();
         }
         return null;
     }
 
     private List<Type> extractMapEntries(Type type) {
-        if (TypeChecker.isUnresolved(type)) {
+        if (Type.isUnresolved(type)) {
             return null;
         }
         Type projected = checker.algebra.projectToJava(type, Map.class);
-        if (projected instanceof Type.JavaInstance ji && ji.typeArguments().size() == 2) {
+        if (projected instanceof JavaInstanceType ji && ji.typeArguments().size() == 2) {
             return List.of(ji.typeArguments().get(0), ji.typeArguments().get(1));
         }
         return null;
@@ -1079,7 +1083,7 @@ final class CollectionCallChecker {
 
     private boolean checkFromElements(
             AstExpr source, Type sourceType, boolean isMap, Type hint0, Type hint1) {
-        if (TypeChecker.isUnresolved(sourceType)) {
+        if (Type.isUnresolved(sourceType)) {
             return true;
         }
         List<Type> actual =
@@ -1093,7 +1097,7 @@ final class CollectionCallChecker {
             Type got = actual.get(i);
             if (want != null
                     && got != null
-                    && !TypeChecker.isUnresolved(got)
+                    && !Type.isUnresolved(got)
                     && !checker.algebra.assignable(got, want)) {
                 checker.warn("Type error: expected " + want + " elements, got " + got, source);
                 return false;
@@ -1124,22 +1128,22 @@ final class CollectionCallChecker {
                 || type == Type.STRING) {
             return true;
         }
-        if (type instanceof Type.JavaInstance ji) {
+        if (type instanceof JavaInstanceType ji) {
             return Comparable.class.isAssignableFrom(ji.type());
         }
-        if (type instanceof Type.Instance inst) {
+        if (type instanceof InstanceType inst) {
             return TypeAlgebra.implementsJava(inst.descriptor(), Comparable.class);
         }
         return false;
     }
 
     private List<Capability> inferFromContainerCaps(Type fromType, boolean isMap) {
-        if (TypeChecker.isUnresolved(fromType)) {
+        if (Type.isUnresolved(fromType)) {
             return null;
         }
         if (isMap) {
             Type projected = checker.algebra.projectToJava(fromType, Map.class);
-            if (projected instanceof Type.JavaInstance ji && ji.typeArgCapabilities().size() == 2) {
+            if (projected instanceof JavaInstanceType ji && ji.typeArgCapabilities().size() == 2) {
                 Capability kCap =
                         ji.typeArgCapabilities().get(0) == Capability.MUT_SHARED
                                 ? Capability.MUT_SHARED
@@ -1167,7 +1171,7 @@ final class CollectionCallChecker {
         if (base instanceof Type.Array arr) {
             return arr.elementCapability();
         }
-        if (base instanceof Type.JavaInstance ji && !ji.typeArgCapabilities().isEmpty()) {
+        if (base instanceof JavaInstanceType ji && !ji.typeArgCapabilities().isEmpty()) {
             return ji.typeArgCapabilities().getFirst();
         }
         if (base instanceof Type.CoreCollection cc && !cc.typeArgCapabilities().isEmpty()) {

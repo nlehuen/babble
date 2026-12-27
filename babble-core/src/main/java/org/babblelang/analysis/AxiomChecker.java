@@ -16,7 +16,12 @@ import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
+import org.babblelang.analysis.model.BoundedScalarType;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.ast.AstExpr;
@@ -148,11 +153,11 @@ public final class AxiomChecker {
                 skipped.add(new Skipped(name, "binding not callable"));
                 continue;
             }
-            if (!(cand.rawType() instanceof Type.Function fnType)) {
+            if (!(cand.rawType() instanceof FunctionType fnType)) {
                 skipped.add(new Skipped(name, "unknown function type"));
                 continue;
             }
-            List<Type> paramTypes = fnType.parameters().stream().map(Type.Parameter::type).toList();
+            List<Type> paramTypes = fnType.parameters().stream().map(CallableParam::type).toList();
             String unsupported = firstUnsupportedParam(paramTypes, analysis, runtime);
             if (unsupported != null) {
                 skipped.add(new Skipped(name, "unsupported parameter type: " + unsupported));
@@ -441,7 +446,7 @@ public final class AxiomChecker {
         if (t instanceof Type.Union u) {
             return u.members().stream().allMatch(m -> isSupported(m, analysis, rt, depth + 1));
         }
-        if (t instanceof Type.JavaInstance ji) {
+        if (t instanceof JavaInstanceType ji) {
             Class<?> cls = ji.type();
             if (cls == List.class || cls == Set.class || cls == SortedSet.class) {
                 return ji.typeArguments().size() == 1
@@ -454,7 +459,7 @@ public final class AxiomChecker {
             }
             return customGenerators.containsKey(cls.getName());
         }
-        if (t instanceof Type.Instance inst
+        if (t instanceof InstanceType inst
                 && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
             if (customGenerators.containsKey(inst.descriptor().name)) {
                 return true;
@@ -523,7 +528,7 @@ public final class AxiomChecker {
         if (t == Type.NULL) {
             return null;
         }
-        if (t instanceof Type.BoundedScalar bs) {
+        if (t instanceof BoundedScalarType bs) {
             org.babblelang.analysis.model.IntBounds b = bs.bounds();
             long v =
                     switch (sampleIdx) {
@@ -663,7 +668,7 @@ public final class AxiomChecker {
             return generate(
                     pick, sampleIdx / Math.max(1, members.size()), analysis, rt, rng, depth + 1);
         }
-        if (t instanceof Type.JavaInstance ji) {
+        if (t instanceof JavaInstanceType ji) {
             Class<?> cls = ji.type();
             Function<Random, Object> clsGen = customGenerators.get(cls.getName());
             if (clsGen != null) {
@@ -728,7 +733,7 @@ public final class AxiomChecker {
                         generate(vt, sampleIdx + 1, analysis, rt, rng, depth + 1));
             }
         }
-        if (t instanceof Type.Instance inst
+        if (t instanceof InstanceType inst
                 && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
             Function<Random, Object> recGen = customGenerators.get(inst.descriptor().name);
             if (recGen != null) {

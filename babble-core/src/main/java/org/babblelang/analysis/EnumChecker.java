@@ -4,12 +4,20 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.CoreRuntimeTypes;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.QualType;
+import org.babblelang.analysis.model.TupleElem;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.types.TypeDisplay;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstText;
 import org.babblelang.ast.AstType;
@@ -58,8 +66,8 @@ final class EnumChecker {
                     false,
                     false);
 
-    private static final Type.Function TO_STRING_TYPE =
-            new Type.Function(
+    private static final FunctionType TO_STRING_TYPE =
+            new FunctionType(
                     List.of(),
                     List.of(),
                     Type.STRING,
@@ -68,16 +76,16 @@ final class EnumChecker {
                     Set.of(),
                     Set.of());
 
-    static Type.Function builtinToStringType() {
+    static FunctionType builtinToStringType() {
         return TO_STRING_TYPE;
     }
 
-    static Type.Function builtinCompareToType(TypeDescriptor owner) {
-        Type self = new Type.Instance(owner);
-        return new Type.Function(
+    static FunctionType builtinCompareToType(TypeDescriptor owner) {
+        Type self = new InstanceType(owner);
+        return new FunctionType(
                 List.of(),
                 List.of(
-                        new Type.Parameter(
+                        new CallableParam(
                                 "other", self, false, false, false, Capability.CONST_SHARED)),
                 Type.INT,
                 Capability.CONST_SHARED,
@@ -114,14 +122,14 @@ final class EnumChecker {
         }
         if (owner.enumOrdinal(name) >= 0) {
             memberDesc.capability = Capability.CONST_SHARED;
-            return new Type.Instance(owner);
+            return new InstanceType(owner);
         }
-        Type self = new Type.Instance(owner);
+        Type self = new InstanceType(owner);
         if ("values".equals(name)) {
             Type listType =
-                    new Type.JavaInstance(
+                    new JavaInstanceType(
                             java.util.List.class, List.of(self), List.of(Capability.CONST_SHARED));
-            return new Type.Function(
+            return new FunctionType(
                     List.of(),
                     List.of(),
                     listType,
@@ -131,10 +139,10 @@ final class EnumChecker {
                     Set.of());
         }
         if ("valueOf".equals(name)) {
-            return new Type.Function(
+            return new FunctionType(
                     List.of(),
                     List.of(
-                            new Type.Parameter(
+                            new CallableParam(
                                     "name",
                                     Type.STRING,
                                     false,
@@ -151,10 +159,10 @@ final class EnumChecker {
             Type valType = ensureBackingTypeResolved(checker, owner);
             EffectSet effs =
                     isNothrowEqualityType(valType) ? PURE_NOTHROW_TERMINATING : PURE_TERMINATING;
-            return new Type.Function(
+            return new FunctionType(
                     List.of(),
                     List.of(
-                            new Type.Parameter(
+                            new CallableParam(
                                     "value",
                                     valType,
                                     false,
@@ -229,7 +237,7 @@ final class EnumChecker {
             return;
         }
         TypeDescriptor desc = node.descriptor;
-        Type self = new Type.Instance(desc);
+        Type self = new InstanceType(desc);
         if (ctx.valueType() == null) {
             desc.enumValueType = null;
             desc.enumValueOrder = TypeDescriptor.ValueOrder.NONE;
@@ -359,8 +367,8 @@ final class EnumChecker {
         if (Type.isFloatingScalar(t)) {
             return true;
         }
-        if (t instanceof Type.Tuple tup) {
-            for (Type.TupleElem e : tup.elements()) {
+        if (t instanceof TupleType tup) {
+            for (TupleElem e : tup.elements()) {
                 if (containsFloatOrDouble(e.type())) {
                     return true;
                 }
@@ -380,14 +388,14 @@ final class EnumChecker {
         if (t instanceof Type.Array arr) {
             return arr.elementCapability().isMut() || hasMutableNestedCap(arr.element());
         }
-        if (t instanceof Type.Tuple tup) {
-            for (Type.TupleElem e : tup.elements()) {
+        if (t instanceof TupleType tup) {
+            for (TupleElem e : tup.elements()) {
                 if (e.capability().isMut() || hasMutableNestedCap(e.type())) {
                     return true;
                 }
             }
         }
-        if (t instanceof Type.JavaInstance ji) {
+        if (t instanceof JavaInstanceType ji) {
             for (Capability c : ji.typeArgCapabilities()) {
                 if (c.isMut()) {
                     return true;
@@ -399,7 +407,7 @@ final class EnumChecker {
                 }
             }
         }
-        if (t instanceof Type.Instance inst) {
+        if (t instanceof InstanceType inst) {
             for (Capability c : inst.typeArgCapabilities()) {
                 if (c.isMut()) {
                     return true;
@@ -424,7 +432,7 @@ final class EnumChecker {
     private static boolean isDisallowedBackingType(Type t, TypeDescriptor self) {
         if (t == Type.ANY
                 || t == Type.NOTHING
-                || t instanceof Type.Function
+                || t instanceof FunctionType
                 || t instanceof Type.Overloaded
                 || t instanceof Type.ClassValue
                 || t instanceof Type.JavaClassValue
@@ -435,15 +443,15 @@ final class EnumChecker {
                 || t instanceof Type.ArrayOfFactory) {
             return true;
         }
-        if (t instanceof Type.Tuple tup) {
-            for (Type.TupleElem e : tup.elements()) {
+        if (t instanceof TupleType tup) {
+            for (TupleElem e : tup.elements()) {
                 if (isDisallowedBackingType(e.type(), self)) {
                     return true;
                 }
             }
             return false;
         }
-        if (t instanceof Type.Instance inst) {
+        if (t instanceof InstanceType inst) {
             if (inst.descriptor() == self) {
                 return true;
             }
@@ -454,7 +462,7 @@ final class EnumChecker {
             }
             return false;
         }
-        if (t instanceof Type.JavaInstance ji) {
+        if (t instanceof JavaInstanceType ji) {
             if (ji.type() == void.class || ji.type() == Void.class || ji.type() == Object.class) {
                 return true;
             }
@@ -490,10 +498,10 @@ final class EnumChecker {
         if (t instanceof Type.Union u) {
             return u.members().stream().allMatch(EnumChecker::isNothrowEqualityType);
         }
-        if (t instanceof Type.Instance inst) {
+        if (t instanceof InstanceType inst) {
             return inst.descriptor().isEnum() || inst.descriptor().isRecord();
         }
-        if (t instanceof Type.JavaInstance ji) {
+        if (t instanceof JavaInstanceType ji) {
             return ji.type().isEnum() || CoreRuntimeTypes.isRange(ji.type());
         }
         return false;

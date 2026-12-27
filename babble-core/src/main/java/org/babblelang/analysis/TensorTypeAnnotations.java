@@ -4,11 +4,14 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.model.SymbolId;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.DimAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
@@ -23,14 +26,14 @@ import org.babblelang.parser.NumericLiterals;
 final class TensorTypeAnnotations {
     private TensorTypeAnnotations() {}
 
-    /** Builds kinded {@link Type.TypeVar}s for a {@code typeParameters} list. */
-    static List<Type.TypeVar> buildTypeVars(Type.SymbolId id, List<AstType.TypeParam> tpList) {
+    /** Builds kinded {@link TypeVar}s for a {@code typeParameters} list. */
+    static List<TypeVar> buildTypeVars(SymbolId id, List<AstType.TypeParam> tpList) {
         List<AstType.TypeParam.Named> named = ScopeAnalysis.namedTypeParams(tpList);
-        List<Type.TypeVar> list = new ArrayList<>(named.size());
+        List<TypeVar> list = new ArrayList<>(named.size());
         for (int i = 0; i < named.size(); i++) {
             AstType.TypeParam.Named ntp = named.get(i);
-            Type.TypeVar.Kind kind = typeParamKind(ntp);
-            list.add(new Type.TypeVar(id, ntp.name(), i, null, ntp.variadic(), kind));
+            TypeVar.Kind kind = typeParamKind(ntp);
+            list.add(new TypeVar(id, ntp.name(), i, null, ntp.variadic(), kind));
         }
         return List.copyOf(list);
     }
@@ -39,11 +42,11 @@ final class TensorTypeAnnotations {
     static List<DimConstraint> resolveBoundsAndConstraints(
             TypeAnnotations ann,
             List<AstType.TypeParam> tpList,
-            List<Type.TypeVar> vars,
+            List<TypeVar> vars,
             ScopeNode scope) {
         List<AstType.TypeParam.Named> named = ScopeAnalysis.namedTypeParams(tpList);
         for (int i = 0; i < vars.size() && i < named.size(); i++) {
-            Type.TypeVar tv = vars.get(i);
+            TypeVar tv = vars.get(i);
             if (tv.isDim() || tv.isShape()) {
                 tv.setBound(null);
                 continue;
@@ -82,22 +85,22 @@ final class TensorTypeAnnotations {
      * Classifies the {@code index}-th named type parameter as {@code TYPE}, {@code DIM}, or {@code
      * SHAPE}.
      */
-    static Type.TypeVar.Kind typeParamKind(List<AstType.TypeParam> tpList, int index) {
+    static TypeVar.Kind typeParamKind(List<AstType.TypeParam> tpList, int index) {
         List<AstType.TypeParam.Named> named = ScopeAnalysis.namedTypeParams(tpList);
         return index >= 0 && index < named.size()
                 ? typeParamKind(named.get(index))
-                : Type.TypeVar.Kind.TYPE;
+                : TypeVar.Kind.TYPE;
     }
 
-    static Type.TypeVar.Kind typeParamKind(AstType.TypeParam.Named ntp) {
+    static TypeVar.Kind typeParamKind(AstType.TypeParam.Named ntp) {
         String bare = bareUnqualifiedId(ntp.bound());
         if ("dim".equals(bare)) {
-            return Type.TypeVar.Kind.DIM;
+            return TypeVar.Kind.DIM;
         }
         if ("shape".equals(bare)) {
-            return Type.TypeVar.Kind.SHAPE;
+            return TypeVar.Kind.SHAPE;
         }
-        return Type.TypeVar.Kind.TYPE;
+        return TypeVar.Kind.TYPE;
     }
 
     /** Returns the bare identifier text if {@code ctx} is a plain unqualified {@code ID} type. */
@@ -116,7 +119,7 @@ final class TensorTypeAnnotations {
     static List<DimConstraint> resolveDimConstraints(
             TypeAnnotations ann,
             List<AstType.TypeParam> tpList,
-            List<Type.TypeVar> vars,
+            List<TypeVar> vars,
             ScopeNode scope) {
         if (tpList == null || tpList.isEmpty()) {
             return List.of();
@@ -125,7 +128,7 @@ final class TensorTypeAnnotations {
         List<AstType.TypeParam.Named> named = ScopeAnalysis.namedTypeParams(tpList);
         for (int i = 0; i < named.size() && i < vars.size(); i++) {
             AstType.TypeParam.Named ntp = named.get(i);
-            Type.TypeVar tv = vars.get(i);
+            TypeVar tv = vars.get(i);
             if (ntp.boundEqDim() != null) {
                 if (!tv.isDim()) {
                     ann.checker.warn(
@@ -281,8 +284,7 @@ final class TensorTypeAnnotations {
                             items.add(new ShapeItem.Spread(null));
                             continue;
                         }
-                        Type.TypeVar sv =
-                                bare != null ? ann.resolveTypeVar(bare, ref, scope) : null;
+                        TypeVar sv = bare != null ? ann.resolveTypeVar(bare, ref, scope) : null;
                         if (sv != null && sv.isShape()) {
                             items.add(new ShapeItem.Spread(sv));
                             continue;
@@ -298,7 +300,7 @@ final class TensorTypeAnnotations {
                         continue;
                     }
                     if (bare != null) {
-                        Type.TypeVar dv = ann.resolveTypeVar(bare, ref, scope);
+                        TypeVar dv = ann.resolveTypeVar(bare, ref, scope);
                         if (dv != null) {
                             if (dv.isDim()) {
                                 items.add(new ShapeItem.Axis(null, new DimExpr.Var(dv)));
@@ -365,10 +367,7 @@ final class TensorTypeAnnotations {
 
     /** Parses an {@link AstType.DimExpr} node into an AST-free validated {@link DimExpr}. */
     static DimExpr resolveDimExpr(
-            TypeAnnotations ann,
-            AstType.DimExpr ctx,
-            ScopeNode scope,
-            List<Type.TypeVar> localVars) {
+            TypeAnnotations ann, AstType.DimExpr ctx, ScopeNode scope, List<TypeVar> localVars) {
         DimExpr cur = resolveDimNode(ann, ctx, scope, localVars);
         if (cur == null) {
             return null;
@@ -377,10 +376,7 @@ final class TensorTypeAnnotations {
     }
 
     private static DimExpr resolveDimNode(
-            TypeAnnotations ann,
-            AstType.DimExpr ctx,
-            ScopeNode scope,
-            List<Type.TypeVar> localVars) {
+            TypeAnnotations ann, AstType.DimExpr ctx, ScopeNode scope, List<TypeVar> localVars) {
         return switch (ctx) {
             case AstType.DimExpr.IntConst ic -> parseIntDim(ann, ic.rawText(), ic);
             case AstType.DimExpr.Path p -> {
@@ -414,12 +410,12 @@ final class TensorTypeAnnotations {
             List<String> fields,
             AstNode site,
             ScopeNode scope,
-            List<Type.TypeVar> localVars) {
+            List<TypeVar> localVars) {
         if (fields.isEmpty() && !"this".equals(root)) {
             if ("dyn".equals(root)) {
                 return TensorShape.DYN_DIM;
             }
-            for (Type.TypeVar tv : localVars) {
+            for (TypeVar tv : localVars) {
                 if (root.equals(tv.name())) {
                     if (tv.isDim()) {
                         return new DimExpr.Var(tv);
@@ -429,7 +425,7 @@ final class TensorTypeAnnotations {
                     return null;
                 }
             }
-            Type.TypeVar tv = ann.resolveTypeVar(root, site, scope);
+            TypeVar tv = ann.resolveTypeVar(root, site, scope);
             if (tv != null) {
                 if (tv.isDim()) {
                     return new DimExpr.Var(tv);

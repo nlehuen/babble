@@ -1,7 +1,7 @@
 package org.babblelang.opt;
 
 import java.util.Map;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.common.TestOnly;
 import org.babblelang.ir.hir.HirFunction;
 

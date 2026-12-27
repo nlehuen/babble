@@ -92,7 +92,7 @@ public sealed interface HirArrayElementType
         if (cls == String.class) {
             return new StringType();
         }
-        if (org.babblelang.analysis.CoreRuntimeTypes.isException(cls)) {
+        if (org.babblelang.analysis.model.CoreRuntimeTypes.isException(cls)) {
             return new CoreException();
         }
         if (cls.isArray()) {
@@ -126,8 +126,8 @@ public sealed interface HirArrayElementType
         if (cls == java.util.SortedMap.class || cls == java.util.TreeMap.class) return "sortedmap";
         if (cls == java.util.Map.class || cls == java.util.LinkedHashMap.class) return "map";
         if (cls == java.util.Map.Entry.class) return "entry";
-        if (org.babblelang.analysis.CoreRuntimeTypes.ofClass(cls)
-                == org.babblelang.analysis.CoreRuntimeTypes.Kind.RANGE) return "range";
+        if (org.babblelang.analysis.model.CoreRuntimeTypes.ofClass(cls)
+                == org.babblelang.analysis.model.CoreRuntimeTypes.Kind.RANGE) return "range";
         return null;
     }
 }

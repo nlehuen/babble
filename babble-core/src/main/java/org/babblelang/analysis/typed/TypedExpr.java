@@ -5,6 +5,8 @@ import java.lang.reflect.Method;
 import java.util.List;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.CoreCollectionSpec;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -26,6 +28,107 @@ public sealed interface TypedExpr {
     SourceSpan span();
 
     Object astOrigin();
+
+    static TypedExpr unwrapWiden(TypedExpr expr) {
+        TypedExpr cur = expr;
+        while (cur instanceof Widen w) {
+            cur = w.expr();
+        }
+        return cur;
+    }
+
+    static Type rawType(TypedExpr expr) {
+        TypedExpr inner = unwrapWiden(expr);
+        return inner != null ? inner.type() : null;
+    }
+
+    static TypedExpr unwrapSingleExprBlock(TypedExpr expr) {
+        TypedExpr cur = unwrapWiden(expr);
+        while (cur instanceof Block b && b.statements().size() == 1) {
+            cur = unwrapWiden(b.statements().get(0));
+        }
+        return cur;
+    }
+
+    static TypedOverloadResolution overloadResolutionOf(TypedExpr expr) {
+        return switch (expr) {
+            case CallBabble cb
+                    when cb.resolvedTarget() instanceof ResolvedTarget.Call.Overload ov ->
+                    ov.resolution();
+            case CallMethod cm
+                    when cm.resolvedTarget() instanceof ResolvedTarget.Call.Overload ov ->
+                    ov.resolution();
+            case CallSuper cs when cs.resolvedTarget() instanceof ResolvedTarget.Call.Overload ov ->
+                    ov.resolution();
+            case InvokeValue iv
+                    when iv.resolvedTarget() instanceof ResolvedTarget.Call.Overload ov ->
+                    ov.resolution();
+            case UnaryOp u when u.methodDispatch() != null ->
+                    u.methodDispatch().overloadResolution();
+            case BinaryOp b when b.methodDispatch() != null ->
+                    b.methodDispatch().overloadResolution();
+            case Assign a when a.compoundMethod() != null ->
+                    a.compoundMethod().overloadResolution();
+            case FieldWrite fw when fw.compoundMethod() != null ->
+                    fw.compoundMethod().overloadResolution();
+            case IndexWrite iw when iw.compoundMethod() != null ->
+                    iw.compoundMethod().overloadResolution();
+            case null, default -> null;
+        };
+    }
+
+    static LoweringTargets.SpreadAdapt[] spreadAdaptsOf(TypedExpr expr) {
+        return switch (expr) {
+            case CallBabble cb -> cb.spreadAdapts();
+            case CallMethod cm -> cm.spreadAdapts();
+            case CallJava cj -> cj.spreadAdapts();
+            case CallCollection cc -> cc.spreadAdapts();
+            case CallSuper cs -> cs.spreadAdapts();
+            case InvokeValue iv -> iv.spreadAdapts();
+            case NewBabble nb -> nb.spreadAdapts();
+            case null, default -> null;
+        };
+    }
+
+    static ResolvedTarget.Call.ModuleImport moduleImportOf(TypedExpr expr) {
+        return switch (expr) {
+            case CallBabble cb
+                    when cb.resolvedTarget() instanceof ResolvedTarget.Call.ModuleImport mi ->
+                    mi;
+            case InvokeValue iv
+                    when iv.resolvedTarget() instanceof ResolvedTarget.Call.ModuleImport mi ->
+                    mi;
+            case null, default -> null;
+        };
+    }
+
+    static LoweringTargets.JavaFieldTarget javaFieldTargetOf(TypedExpr expr) {
+        return switch (expr) {
+            case JavaFieldRead jfr when jfr.resolvedTarget() != null ->
+                    jfr.resolvedTarget().target();
+            case FieldRead fr
+                    when fr.resolvedTarget() instanceof ResolvedTarget.Member.JavaField jf ->
+                    jf.target();
+            case BoundMethod bm
+                    when bm.resolvedTarget() instanceof ResolvedTarget.Member.JavaField jf ->
+                    jf.target();
+            case null, default -> null;
+        };
+    }
+
+    static String checkedTypeOf(TypedExpr expr) {
+        return switch (expr) {
+            case VarRef vr -> vr.checkedType();
+            case FieldRead fr -> fr.checkedType();
+            case JavaFieldRead jfr -> jfr.checkedType();
+            case BoundMethod bm -> bm.checkedType();
+            case CallJava cj -> cj.checkedType();
+            case CallCollection cc -> cc.checkedType();
+            case CallSuper cs -> cs.checkedType();
+            case InvokeValue iv -> iv.checkedType();
+            case null, default -> null;
+        };
+    }
 
     enum LiteralKind {
         NULL,
@@ -99,9 +202,29 @@ public sealed interface TypedExpr {
             boolean isOverload,
             int overloadAltIndex,
             TypeDescriptor ownerType,
-            Method javaMethod) {
+            Method javaMethod,
+            TypedOverloadResolution overloadResolution) {
         public ResolvedOperator {
             targetCallableIds = TypedTreeWalk.copyList(targetCallableIds);
+        }
+
+        public ResolvedOperator(
+                String methodName,
+                int targetCallableId,
+                List<Integer> targetCallableIds,
+                boolean isOverload,
+                int overloadAltIndex,
+                TypeDescriptor ownerType,
+                Method javaMethod) {
+            this(
+                    methodName,
+                    targetCallableId,
+                    targetCallableIds,
+                    isOverload,
+                    overloadAltIndex,
+                    ownerType,
+                    javaMethod,
+                    null);
         }
     }
 
@@ -142,11 +265,11 @@ public sealed interface TypedExpr {
             LoweringTargets.ForKind kind,
             Class<?> arrayClass,
             Type elemType,
-            Type.Instance babbleIterable,
-            Type.Instance babbleIterator,
-            Type.Function iteratorFn,
-            Type.Function hasNextFn,
-            Type.Function nextFn) {}
+            InstanceType babbleIterable,
+            InstanceType babbleIterator,
+            FunctionType iteratorFn,
+            FunctionType hasNextFn,
+            FunctionType nextFn) {}
 
     /** A single {@code catch} clause in a {@link Try} expression. */
     record TypedCatch(
@@ -206,6 +329,7 @@ public sealed interface TypedExpr {
             LiteralKind kind,
             Object value,
             String rawText,
+            boolean contextResolved,
             Type type,
             SourceSpan span,
             Object astOrigin)
@@ -214,10 +338,21 @@ public sealed interface TypedExpr {
                 int nodeId,
                 LiteralKind kind,
                 Object value,
+                String rawText,
                 Type type,
                 SourceSpan span,
                 Object astOrigin) {
-            this(nodeId, kind, value, null, type, span, astOrigin);
+            this(nodeId, kind, value, rawText, false, type, span, astOrigin);
+        }
+
+        public Literal(
+                int nodeId,
+                LiteralKind kind,
+                Object value,
+                Type type,
+                SourceSpan span,
+                Object astOrigin) {
+            this(nodeId, kind, value, null, false, type, span, astOrigin);
         }
     }
 
@@ -230,10 +365,38 @@ public sealed interface TypedExpr {
             boolean isDefinitelyDefinedExternal,
             boolean resolvesToFileScope,
             Capability axiomCapability,
+            String checkedType,
             Type type,
             SourceSpan span,
             Object astOrigin)
             implements TypedExpr {
+        public VarRef(
+                int nodeId,
+                BindingId binding,
+                String name,
+                VarRefKind refKind,
+                boolean isFinalName,
+                boolean isDefinitelyDefinedExternal,
+                boolean resolvesToFileScope,
+                Capability axiomCapability,
+                Type type,
+                SourceSpan span,
+                Object astOrigin) {
+            this(
+                    nodeId,
+                    binding,
+                    name,
+                    refKind,
+                    isFinalName,
+                    isDefinitelyDefinedExternal,
+                    resolvesToFileScope,
+                    axiomCapability,
+                    null,
+                    type,
+                    span,
+                    astOrigin);
+        }
+
         public VarRef(
                 int nodeId,
                 BindingId binding,
@@ -253,6 +416,7 @@ public sealed interface TypedExpr {
                     isFinalName,
                     isDefinitelyDefinedExternal,
                     resolvesToFileScope,
+                    null,
                     null,
                     type,
                     span,
@@ -359,10 +523,44 @@ public sealed interface TypedExpr {
             TypedExpr rhs,
             SourceSpan receiverSpan,
             SourceSpan valueSpan,
+            ResolvedTarget.Member resolvedTarget,
             Type type,
             SourceSpan span,
             Object astOrigin)
-            implements TypedExpr {}
+            implements TypedExpr {
+        public FieldWrite(
+                int nodeId,
+                TypedExpr receiver,
+                boolean isThisReceiver,
+                int ownerTypeDeclId,
+                int fieldIndex,
+                String fieldName,
+                String compoundOp,
+                ResolvedOperator compoundMethod,
+                TypedExpr rhs,
+                SourceSpan receiverSpan,
+                SourceSpan valueSpan,
+                Type type,
+                SourceSpan span,
+                Object astOrigin) {
+            this(
+                    nodeId,
+                    receiver,
+                    isThisReceiver,
+                    ownerTypeDeclId,
+                    fieldIndex,
+                    fieldName,
+                    compoundOp,
+                    compoundMethod,
+                    rhs,
+                    receiverSpan,
+                    valueSpan,
+                    null,
+                    type,
+                    span,
+                    astOrigin);
+        }
+    }
 
     /** Indexed assignment {@code recv.at(index) = rhs} or {@code op= rhs} ({@code BIP077-D4}). */
     record IndexWrite(
@@ -391,6 +589,7 @@ public sealed interface TypedExpr {
             TypedExpr rhs,
             SourceSpan receiverSpan,
             SourceSpan valueSpan,
+            ResolvedTarget.Member resolvedTarget,
             Type type,
             SourceSpan span,
             Object astOrigin)
@@ -585,6 +784,8 @@ public sealed interface TypedExpr {
             int ownerTypeDeclId,
             List<CallArg> args,
             LoweringTargets.ArgumentBinding argBinding,
+            LoweringTargets.SpreadAdapt[] spreadAdapts,
+            ResolvedTarget.Call resolvedTarget,
             List<Type> typeArgs,
             Type type,
             SourceSpan span,
@@ -593,6 +794,40 @@ public sealed interface TypedExpr {
         public CallBabble {
             args = TypedTreeWalk.copyList(args);
             typeArgs = TypedTreeWalk.copyList(typeArgs);
+        }
+
+        public CallBabble(
+                int nodeId,
+                int targetCallableId,
+                TypedExpr calleeExpr,
+                SourceSpan calleeSpan,
+                boolean isSelfTailCandidate,
+                boolean isDelegatingThis,
+                int delegatedCtorIndex,
+                int ownerTypeDeclId,
+                List<CallArg> args,
+                LoweringTargets.ArgumentBinding argBinding,
+                List<Type> typeArgs,
+                Type type,
+                SourceSpan span,
+                Object astOrigin) {
+            this(
+                    nodeId,
+                    targetCallableId,
+                    calleeExpr,
+                    calleeSpan,
+                    isSelfTailCandidate,
+                    isDelegatingThis,
+                    delegatedCtorIndex,
+                    ownerTypeDeclId,
+                    args,
+                    argBinding,
+                    null,
+                    null,
+                    typeArgs,
+                    type,
+                    span,
+                    astOrigin);
         }
     }
 
@@ -605,6 +840,7 @@ public sealed interface TypedExpr {
             int targetCallableId,
             boolean isStatic,
             boolean isPublicStaticDef,
+            boolean markPublicStaticDefSelect,
             Type calleeType,
             Object calleeAstOrigin,
             SourceSpan calleeSpan,
@@ -612,6 +848,8 @@ public sealed interface TypedExpr {
             String calleeCheckedType,
             List<CallArg> args,
             LoweringTargets.ArgumentBinding argBinding,
+            LoweringTargets.SpreadAdapt[] spreadAdapts,
+            ResolvedTarget.Call resolvedTarget,
             List<Type> typeArgs,
             SourceSpan receiverSpan,
             Type type,
@@ -637,6 +875,8 @@ public sealed interface TypedExpr {
             int calleeLine,
             String calleeCheckedType,
             List<CallArg> args,
+            LoweringTargets.SpreadAdapt[] spreadAdapts,
+            ResolvedTarget.Call resolvedTarget,
             String checkedType,
             SourceSpan receiverSpan,
             Type type,
@@ -668,6 +908,8 @@ public sealed interface TypedExpr {
             int calleeLine,
             String calleeCheckedType,
             List<CallArg> args,
+            LoweringTargets.SpreadAdapt[] spreadAdapts,
+            ResolvedTarget.Call resolvedTarget,
             String checkedType,
             SourceSpan receiverSpan,
             Type type,
@@ -688,6 +930,10 @@ public sealed interface TypedExpr {
             Type calleeType,
             Object calleeAstOrigin,
             List<CallArg> args,
+            LoweringTargets.ArgumentBinding argBinding,
+            LoweringTargets.SpreadAdapt[] spreadAdapts,
+            ResolvedTarget.Call resolvedTarget,
+            String checkedType,
             Type type,
             SourceSpan span,
             Object astOrigin)
@@ -705,6 +951,8 @@ public sealed interface TypedExpr {
             String calleeCheckedType,
             List<CallArg> args,
             LoweringTargets.ArgumentBinding argBinding,
+            LoweringTargets.SpreadAdapt[] spreadAdapts,
+            ResolvedTarget.Call resolvedTarget,
             String checkedType,
             Type type,
             SourceSpan span,
@@ -725,6 +973,7 @@ public sealed interface TypedExpr {
             SourceSpan calleeSpan,
             List<CallArg> args,
             LoweringTargets.ArgumentBinding argBinding,
+            LoweringTargets.SpreadAdapt[] spreadAdapts,
             List<Type> typeArgs,
             List<org.babblelang.analysis.model.TensorShape.DimConstraint> runtimeWhereChecks,
             Type type,
@@ -761,6 +1010,7 @@ public sealed interface TypedExpr {
                     calleeSpan,
                     args,
                     argBinding,
+                    null,
                     typeArgs,
                     List.of(),
                     type,
@@ -777,7 +1027,7 @@ public sealed interface TypedExpr {
             Type calleeType,
             Object calleeAstOrigin,
             SourceSpan calleeSpan,
-            LoweringTargets.ArrayCreationTarget arrayTarget,
+            LoweringTargets.ArrayCreationKind creationKind,
             List<CallArg> args,
             Type type,
             SourceSpan span,
@@ -866,10 +1116,89 @@ public sealed interface TypedExpr {
             boolean isMutable,
             boolean isPrivate,
             SourceSpan receiverSpan,
+            ResolvedTarget.Member resolvedTarget,
+            String checkedType,
             Type type,
             SourceSpan span,
             Object astOrigin)
-            implements TypedExpr {}
+            implements TypedExpr {
+        public FieldRead(
+                int nodeId,
+                TypedExpr receiver,
+                boolean safeNull,
+                String fieldName,
+                TypeDescriptor ownerType,
+                int ownerTypeDeclId,
+                int fieldIndex,
+                boolean isStatic,
+                boolean isPublicStaticDef,
+                boolean isRecordField,
+                boolean isMutable,
+                boolean isPrivate,
+                SourceSpan receiverSpan,
+                ResolvedTarget.Member resolvedTarget,
+                Type type,
+                SourceSpan span,
+                Object astOrigin) {
+            this(
+                    nodeId,
+                    receiver,
+                    safeNull,
+                    fieldName,
+                    ownerType,
+                    ownerTypeDeclId,
+                    fieldIndex,
+                    isStatic,
+                    isPublicStaticDef,
+                    isRecordField,
+                    isMutable,
+                    isPrivate,
+                    receiverSpan,
+                    resolvedTarget,
+                    null,
+                    type,
+                    span,
+                    astOrigin);
+        }
+
+        public FieldRead(
+                int nodeId,
+                TypedExpr receiver,
+                boolean safeNull,
+                String fieldName,
+                TypeDescriptor ownerType,
+                int ownerTypeDeclId,
+                int fieldIndex,
+                boolean isStatic,
+                boolean isPublicStaticDef,
+                boolean isRecordField,
+                boolean isMutable,
+                boolean isPrivate,
+                SourceSpan receiverSpan,
+                Type type,
+                SourceSpan span,
+                Object astOrigin) {
+            this(
+                    nodeId,
+                    receiver,
+                    safeNull,
+                    fieldName,
+                    ownerType,
+                    ownerTypeDeclId,
+                    fieldIndex,
+                    isStatic,
+                    isPublicStaticDef,
+                    isRecordField,
+                    isMutable,
+                    isPrivate,
+                    receiverSpan,
+                    null,
+                    null,
+                    type,
+                    span,
+                    astOrigin);
+        }
+    }
 
     record JavaFieldRead(
             int nodeId,
@@ -879,6 +1208,8 @@ public sealed interface TypedExpr {
             String fieldName,
             boolean isStatic,
             SourceSpan receiverSpan,
+            ResolvedTarget.Member.JavaField resolvedTarget,
+            String checkedType,
             Type type,
             SourceSpan span,
             Object astOrigin)
@@ -909,6 +1240,8 @@ public sealed interface TypedExpr {
             int targetCallableId,
             boolean isStatic,
             SourceSpan receiverSpan,
+            ResolvedTarget.Member resolvedTarget,
+            String checkedType,
             Type type,
             SourceSpan span,
             Object astOrigin)

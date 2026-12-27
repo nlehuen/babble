@@ -4,6 +4,7 @@ import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
@@ -212,7 +213,7 @@ final class DependentDimLowering {
         if (base instanceof Type.Tensor tensor && hasDynamicAxisDims(tensor)) {
             return lowerTensorPathIs(b, tt, tensor, nullable);
         }
-        if (!(base instanceof Type.Instance inst) || inst.dimRefinements().isEmpty()) {
+        if (!(base instanceof InstanceType inst) || inst.dimRefinements().isEmpty()) {
             return null;
         }
         int line = tt.span().line();
@@ -295,7 +296,7 @@ final class DependentDimLowering {
         if (base instanceof Type.Tensor tensor && hasDynamicAxisDims(tensor)) {
             return lowerTensorPathAs(b, tc, tensor, nullable);
         }
-        if (!(base instanceof Type.Instance inst) || inst.dimRefinements().isEmpty()) {
+        if (!(base instanceof InstanceType inst) || inst.dimRefinements().isEmpty()) {
             return null;
         }
         int line = tc.span().line();
@@ -358,7 +359,7 @@ final class DependentDimLowering {
         for (var it : tensor.shape().items()) {
             if (it instanceof org.babblelang.analysis.model.TensorShape.ShapeItem.Axis ax
                     && !(ax.dim() instanceof DimExpr.Dyn)
-                    && org.babblelang.analysis.DimAlgebra.tryConstEval(ax.dim()).isEmpty()) {
+                    && org.babblelang.analysis.types.DimAlgebra.tryConstEval(ax.dim()).isEmpty()) {
                 return true;
             }
         }
@@ -411,7 +412,8 @@ final class DependentDimLowering {
                     (org.babblelang.analysis.model.TensorShape.ShapeItem.Axis)
                             tensor.shape().items().get(i);
             if (ax.dim() instanceof DimExpr.Dyn
-                    || org.babblelang.analysis.DimAlgebra.tryConstEval(ax.dim()).isPresent()) {
+                    || org.babblelang.analysis.types.DimAlgebra.tryConstEval(ax.dim())
+                            .isPresent()) {
                 continue;
             }
             HirExpr eq =
@@ -467,7 +469,8 @@ final class DependentDimLowering {
                     (org.babblelang.analysis.model.TensorShape.ShapeItem.Axis)
                             tensor.shape().items().get(i);
             if (ax.dim() instanceof DimExpr.Dyn
-                    || org.babblelang.analysis.DimAlgebra.tryConstEval(ax.dim()).isPresent()) {
+                    || org.babblelang.analysis.types.DimAlgebra.tryConstEval(ax.dim())
+                            .isPresent()) {
                 continue;
             }
             HirExpr neq =

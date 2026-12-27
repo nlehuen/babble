@@ -1,7 +1,10 @@
 package org.babblelang.analysis;
 
 import java.math.BigDecimal;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.types.TypeDisplay;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
@@ -345,8 +348,8 @@ final class NumericAndBitwiseBugChecker {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
                 || EqualityAndTestChecks.isInsideLiterally(checker, ctx)
-                || TypeChecker.isUnresolved(left)
-                || TypeChecker.isUnresolved(right)) {
+                || Type.isUnresolved(left)
+                || Type.isUnresolved(right)) {
             return;
         }
         if (checkOutOfRangeComparison(checker, op, operator, ctx, leftAt, left, rightAt, right)) {
@@ -573,10 +576,10 @@ final class NumericAndBitwiseBugChecker {
         if (recv == Type.STRING
                 || recv instanceof Type.Array
                 || recv instanceof Type.Slice
-                || recv instanceof Type.Tuple) {
+                || recv instanceof TupleType) {
             return true;
         }
-        if (recv instanceof Type.JavaInstance ji) {
+        if (recv instanceof JavaInstanceType ji) {
             Class<?> raw = ji.type();
             return java.util.Collection.class.isAssignableFrom(raw)
                     || java.util.Map.class.isAssignableFrom(raw)

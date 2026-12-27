@@ -1499,7 +1499,7 @@ public final class WasmCallEmitter {
         WasmCodeBuilder c = ctx.code;
         String owner = jc.target().constructor().getDeclaringClass().getName();
         int line = call.meta().line();
-        if (org.babblelang.analysis.CoreRuntimeTypes.isExceptionName(owner)) {
+        if (org.babblelang.analysis.model.CoreRuntimeTypes.isExceptionName(owner)) {
             if (!jc.pureStaticCallee() && call.receiver() != null) {
                 fe.emitVoid(call.receiver());
             }

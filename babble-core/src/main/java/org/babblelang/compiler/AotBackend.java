@@ -3,7 +3,7 @@ package org.babblelang.compiler;
 import java.io.IOException;
 import java.util.Set;
 import javax.script.ScriptException;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 
 /**
  * {@link java.util.ServiceLoader} SPI for ahead-of-time compilation backends ({@code BIP055-D2}).

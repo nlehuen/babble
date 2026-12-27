@@ -9,9 +9,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.ForIterableInfo;
+import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.ast.AstExpr;
@@ -29,10 +32,10 @@ final class TypingPass {
     final Map<AstNode, Integer> widened = new IdentityHashMap<>();
     final Map<AstNode, Object> resolvedLiterals = new IdentityHashMap<>();
     final Map<AstNode, String> callChecks = new IdentityHashMap<>();
-    final Map<AstExpr.For, TypeChecker.ForIterableInfo> forInfos = new IdentityHashMap<>();
+    final Map<AstExpr.For, ForIterableInfo> forInfos = new IdentityHashMap<>();
     final Map<AstExpr.Is, Type> isTargetTypes = new IdentityHashMap<>();
     final Map<AstExpr.CatchClause, Type> catchTargetTypes = new IdentityHashMap<>();
-    final Map<Type.Function, AstExpr.Fn> functionLiterals = new IdentityHashMap<>();
+    final Map<FunctionType, AstExpr.Fn> functionLiterals = new IdentityHashMap<>();
     final Map<AstExpr.Overload, List<AstExpr.Fn>> overloadAltLiterals = new IdentityHashMap<>();
     final Map<AstNode, LoweringTargets.OverloadSelection> overloadSelections =
             new IdentityHashMap<>();
@@ -52,7 +55,7 @@ final class TypingPass {
             Collections.newSetFromMap(new IdentityHashMap<>());
     final Deque<TypeChecker.LoopContext> loopStack = new ArrayDeque<>();
     final Map<AstExpr.Fn, Type> contextualReturnTypes = new IdentityHashMap<>();
-    final Map<AstExpr.Fn, List<Type.TypeVar>> contextualTypeParams = new IdentityHashMap<>();
+    final Map<AstExpr.Fn, List<TypeVar>> contextualTypeParams = new IdentityHashMap<>();
     final Set<AstNode> nextEscapingTargets = Collections.newSetFromMap(new IdentityHashMap<>());
     final Set<AstNode> p7Params = Collections.newSetFromMap(new IdentityHashMap<>());
     final Set<AstNode> failedDefs = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -94,7 +97,7 @@ final class TypingPass {
         return callChecks.containsKey(ctx);
     }
 
-    TypeChecker.ForIterableInfo forIterableInfo(AstExpr.For ctx) {
+    ForIterableInfo forIterableInfo(AstExpr.For ctx) {
         return forInfos.get(ctx);
     }
 
@@ -102,7 +105,7 @@ final class TypingPass {
         return catchTargetTypes.get(ctx);
     }
 
-    AstExpr.Fn literalOf(Type.Function fn) {
+    AstExpr.Fn literalOf(FunctionType fn) {
         return functionLiterals.get(fn);
     }
 

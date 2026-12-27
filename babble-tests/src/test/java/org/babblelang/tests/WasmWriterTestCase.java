@@ -218,18 +218,18 @@ public class WasmWriterTestCase {
     @Test
     public void compilationTargetParsingAndDeferredWasiMessage() {
         Assertions.assertEquals(
-                org.babblelang.analysis.CompilationTarget.JVM,
-                org.babblelang.analysis.CompilationTarget.parse("jvm"));
+                org.babblelang.analysis.model.CompilationTarget.JVM,
+                org.babblelang.analysis.model.CompilationTarget.parse("jvm"));
         Assertions.assertEquals(
-                org.babblelang.analysis.CompilationTarget.WASM_JS,
-                org.babblelang.analysis.CompilationTarget.parse("wasm-js"));
+                org.babblelang.analysis.model.CompilationTarget.WASM_JS,
+                org.babblelang.analysis.model.CompilationTarget.parse("wasm-js"));
         Assertions.assertEquals(
-                org.babblelang.analysis.CompilationTarget.WASM_BARE,
-                org.babblelang.analysis.CompilationTarget.parse("wasm-bare"));
+                org.babblelang.analysis.model.CompilationTarget.WASM_BARE,
+                org.babblelang.analysis.model.CompilationTarget.parse("wasm-bare"));
         IllegalArgumentException wasi =
                 Assertions.assertThrows(
                         IllegalArgumentException.class,
-                        () -> org.babblelang.analysis.CompilationTarget.parse("wasm-wasi"));
+                        () -> org.babblelang.analysis.model.CompilationTarget.parse("wasm-wasi"));
         Assertions.assertTrue(wasi.getMessage().contains("deferred"), wasi.getMessage());
     }
 
@@ -243,13 +243,13 @@ public class WasmWriterTestCase {
                 engine.compileSourceToHir(
                         "def f = fn io () -> (java.io.File(\"x\"))\nf()",
                         "bad.ba",
-                        org.babblelang.analysis.CompilationTarget.WASM_JS);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_JS);
         var badDiags =
                 org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         badMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
-                        org.babblelang.analysis.CompilationTarget.WASM_JS);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_JS);
         Assertions.assertFalse(badDiags.isEmpty(), "Expected portability error for java.io.File");
         Assertions.assertTrue(
                 badDiags.get(0).format().contains("Not supported on target wasm"),
@@ -260,13 +260,13 @@ public class WasmWriterTestCase {
                 engine.compileSourceToHir(
                         "println(42)",
                         "bare.ba",
-                        org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         var bareDiags =
                 org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         bareMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
-                        org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         Assertions.assertFalse(bareDiags.isEmpty(), "Expected wasm-bare to reject println");
 
         // Pure core/ and scenes/ of examples/raytracer must be 100% portable even under wasm-bare
@@ -280,7 +280,7 @@ public class WasmWriterTestCase {
                                 .toAbsolutePath()
                                 .normalize()
                                 .toString(),
-                        org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         Assertions.assertTrue(
                 coreAndScenesMods.size() >= 20,
                 "Expected full core + scenes module graph, got " + coreAndScenesMods.size());
@@ -289,7 +289,7 @@ public class WasmWriterTestCase {
                         coreAndScenesMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
-                        org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         Assertions.assertEquals(
                 List.of(),
                 bareCoreDiags,
@@ -301,7 +301,7 @@ public class WasmWriterTestCase {
                     engine.compileProgramToHir(
                             rtSource,
                             rtRoot.resolve(entry).toAbsolutePath().normalize().toString(),
-                            org.babblelang.analysis.CompilationTarget.WASM_JS);
+                            org.babblelang.analysis.model.CompilationTarget.WASM_JS);
             var diags =
                     org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                             mods.stream()
@@ -310,7 +310,7 @@ public class WasmWriterTestCase {
                                                             .HirProgramModule
                                                     ::hir)
                                     .toList(),
-                            org.babblelang.analysis.CompilationTarget.WASM_JS);
+                            org.babblelang.analysis.model.CompilationTarget.WASM_JS);
             Assertions.assertEquals(
                     List.of(), diags, "Raytracer " + entry + " wasm-js errors: " + diags);
         }
@@ -333,14 +333,16 @@ public class WasmWriterTestCase {
 
         var jvmHir =
                 engine.compileSourceToHir(
-                                code, "reuse.ba", org.babblelang.analysis.CompilationTarget.JVM)
+                                code,
+                                "reuse.ba",
+                                org.babblelang.analysis.model.CompilationTarget.JVM)
                         .get(0)
                         .hir();
         var wasmHir =
                 engine.compileSourceToHir(
                                 code,
                                 "reuse.ba",
-                                org.babblelang.analysis.CompilationTarget.WASM_BARE)
+                                org.babblelang.analysis.model.CompilationTarget.WASM_BARE)
                         .get(0)
                         .hir();
 
@@ -553,13 +555,13 @@ public class WasmWriterTestCase {
                 engine.compileSourceToHir(
                         "axiom STDIN: any; def x = STDIN; x",
                         "stdin.ba",
-                        org.babblelang.analysis.CompilationTarget.WASM_JS);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_JS);
         var stdinDiags =
                 org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         stdinMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
-                        org.babblelang.analysis.CompilationTarget.WASM_JS);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_JS);
         Assertions.assertFalse(stdinDiags.isEmpty(), "Expected STDIN to be rejected on wasm-js");
 
         // Non-portable Java interface rejected
@@ -567,13 +569,13 @@ public class WasmWriterTestCase {
                 engine.compileSourceToHir(
                         "def R = class () implements java.lang.Runnable (def run = fn () -> (null)); R()",
                         "run.ba",
-                        org.babblelang.analysis.CompilationTarget.WASM_JS);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_JS);
         var runDiags =
                 org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         runMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
-                        org.babblelang.analysis.CompilationTarget.WASM_JS);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_JS);
         Assertions.assertFalse(
                 runDiags.isEmpty(), "Expected java.lang.Runnable to be rejected on wasm-js");
 
@@ -582,13 +584,13 @@ public class WasmWriterTestCase {
                 engine.compileSourceToHir(
                         "def print = fn (): int -> (42); print()",
                         "shadow.ba",
-                        org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         var shadowDiags =
                 org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         shadowMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
-                        org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         Assertions.assertEquals(
                 List.of(),
                 shadowDiags,
@@ -599,13 +601,13 @@ public class WasmWriterTestCase {
                 engine.compileSourceToHir(
                         "axiom wasm.host.bad: fn (xs: list of int): int\nwasm.host.bad(list(1))",
                         "abi.ba",
-                        org.babblelang.analysis.CompilationTarget.WASM_JS);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_JS);
         var abiDiags =
                 org.babblelang.backend.wasm.WasmPortabilityChecker.check(
                         abiMods.stream()
                                 .map(org.babblelang.engine.BabbleScriptEngine.HirProgramModule::hir)
                                 .toList(),
-                        org.babblelang.analysis.CompilationTarget.WASM_JS);
+                        org.babblelang.analysis.model.CompilationTarget.WASM_JS);
         Assertions.assertFalse(
                 abiDiags.isEmpty(),
                 "Expected non-primitive wasm host import parameter to be rejected");
@@ -789,10 +791,10 @@ public class WasmWriterTestCase {
         WasmModule mod = new WasmModule("lin_alloc_test");
         var ts =
                 new org.babblelang.backend.wasm.WasmTypeSystem(
-                        mod, org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                        mod, org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         var rt =
                 new org.babblelang.runtime.wasm.WasmRuntimeGen(
-                        mod, ts, org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                        mod, ts, org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         var lin = new org.babblelang.runtime.wasm.WasmLinearMemoryGen(mod, ts, rt);
         int fnAlloc = lin.ensureHeapAlloc();
         int fnFree = lin.ensureHeapFree();
@@ -874,10 +876,10 @@ public class WasmWriterTestCase {
         WasmModule mod = new WasmModule("simd_q8_test");
         var ts =
                 new org.babblelang.backend.wasm.WasmTypeSystem(
-                        mod, org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                        mod, org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         var rt =
                 new org.babblelang.runtime.wasm.WasmRuntimeGen(
-                        mod, ts, org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                        mod, ts, org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         var lin = new org.babblelang.runtime.wasm.WasmLinearMemoryGen(mod, ts, rt);
         var simd = new org.babblelang.runtime.wasm.WasmSimdKernelsGen(mod, ts, lin);
         int fnQ8 = simd.ensureSimdDotQ8_0();
@@ -977,7 +979,7 @@ public class WasmWriterTestCase {
         Assumptions.assumeTrue(NodeWasmRunner.isNodeAvailable());
         WasmModule mod = new WasmModule();
         WasmTypeSystem ts =
-                new WasmTypeSystem(mod, org.babblelang.analysis.CompilationTarget.WASM_BARE);
+                new WasmTypeSystem(mod, org.babblelang.analysis.model.CompilationTarget.WASM_BARE);
         org.babblelang.runtime.wasm.WasmSharedMemGen shared =
                 new org.babblelang.runtime.wasm.WasmSharedMemGen(mod, ts);
         int shMem = shared.ensureSharedMemory(4, 16);

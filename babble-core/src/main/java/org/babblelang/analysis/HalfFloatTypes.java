@@ -2,6 +2,7 @@ package org.babblelang.analysis;
 
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.types.PureOperatorRules;
 import org.babblelang.ast.AstNode;
 import org.babblelang.parser.NumericLiterals;
 import org.babblelang.runtime.jvm.BFloat16;
@@ -105,20 +106,7 @@ final class HalfFloatTypes {
      * bfloat16} or {@code float16} and {@code int}).
      */
     static Type numericWideningJoin(Type a, Type b) {
-        Type ba = Type.unrefined(Type.withoutNull(a));
-        Type bb = Type.unrefined(Type.withoutNull(b));
-        if (!Type.isNumericScalar(ba) || !Type.isNumericScalar(bb) || ba == bb) {
-            return null;
-        }
-        Type joined;
-        if (Type.isWideningNumeric(ba, bb)) {
-            joined = bb;
-        } else if (Type.isWideningNumeric(bb, ba)) {
-            joined = ba;
-        } else {
-            return null;
-        }
-        return (Type.containsNull(a) || Type.containsNull(b)) ? Type.nullable(joined) : joined;
+        return PureOperatorRules.numericWideningJoin(a, b);
     }
 
     /**
@@ -127,18 +115,16 @@ final class HalfFloatTypes {
      * float} or {@code double}).
      */
     static Type.Simple commonRangeNumeric(Type a, Type b) {
-        Type ua = Type.unrefined(a);
-        Type ub = Type.unrefined(b);
-        if (ua == ub && ua instanceof Type.Simple s) {
-            return s;
-        }
-        if (Type.isHalfFloat(ua) || Type.isHalfFloat(ub)) {
-            return (ua == Type.DOUBLE || ub == Type.DOUBLE) ? Type.DOUBLE : Type.FLOAT;
-        }
-        return Type.numericOfRank(Math.max(Type.numericRank(ua), Type.numericRank(ub)));
+        return PureOperatorRules.commonRangeNumeric(a, b);
     }
 
     static Type checkFloat16Literal(TypeChecker checker, AstNode ctx, String raw, boolean negated) {
+        if (!negated && ctx instanceof org.babblelang.ast.AstExpr.Float16Lit lit) {
+            if (Float16.isInfiniteBits(lit.bits())) {
+                checker.warn("Float16 literal overflows finite range (-65504..65504): " + raw, ctx);
+            }
+            return Type.FLOAT16;
+        }
         String clean = NumericLiterals.stripUnderscores(raw.substring(0, raw.length() - 3));
         double d = Double.parseDouble(negated ? "-" + clean : clean);
         if (!NumericLiterals.fitsInFloat16(d) || Double.isInfinite(d)) {
@@ -155,6 +141,12 @@ final class HalfFloatTypes {
 
     static Type checkBFloat16Literal(
             TypeChecker checker, AstNode ctx, String raw, boolean negated) {
+        if (!negated && ctx instanceof org.babblelang.ast.AstExpr.BFloat16Lit lit) {
+            if (BFloat16.isInfiniteBits(lit.bits())) {
+                checker.warn("Out of bfloat16 range: " + raw, ctx);
+            }
+            return Type.BFLOAT16;
+        }
         String clean = NumericLiterals.stripUnderscores(raw.substring(0, raw.length() - 4));
         double d = Double.parseDouble(negated ? "-" + clean : clean);
         short bits = BFloat16.fromDoubleBits(d);
@@ -213,18 +205,7 @@ final class HalfFloatTypes {
     }
 
     static Type.Simple numericMeet(Type a, Type b) {
-        Type ua = Type.unrefined(a);
-        Type ub = Type.unrefined(b);
-        if (ua == ub && ua instanceof Type.Simple s) {
-            return s;
-        }
-        if (Type.isWideningNumeric(ua, ub) && ua instanceof Type.Simple s) {
-            return s;
-        }
-        if (Type.isWideningNumeric(ub, ua) && ub instanceof Type.Simple s) {
-            return s;
-        }
-        return null;
+        return PureOperatorRules.numericMeet(a, b);
     }
 
     static boolean isHalfKind(PrimitiveKind k) {

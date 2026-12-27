@@ -289,8 +289,8 @@ final class WasmControlAndTypeEmitter {
                         c.localGet(valLocal).refTest(ts.hostStreamType);
                     }
                     default -> {
-                        org.babblelang.analysis.CoreRuntimeTypes.Kind coreKind =
-                                org.babblelang.analysis.CoreRuntimeTypes.ofClassName(fqcn);
+                        org.babblelang.analysis.model.CoreRuntimeTypes.Kind coreKind =
+                                org.babblelang.analysis.model.CoreRuntimeTypes.ofClassName(fqcn);
                         if (coreKind != null) {
                             switch (coreKind) {
                                 case RANGE -> c.localGet(valLocal).refTest(ts.rangeBaseType);

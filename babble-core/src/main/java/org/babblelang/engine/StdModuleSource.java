@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.common.LogicalPaths;
 import org.babblelang.runtime.jvm.BabbleException;
 import org.babblelang.runtime.jvm.Module;

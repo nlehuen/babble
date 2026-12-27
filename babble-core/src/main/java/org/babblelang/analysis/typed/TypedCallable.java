@@ -1,6 +1,7 @@
 package org.babblelang.analysis.typed;
 
 import java.util.List;
+import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.common.SourceSpan;
 
@@ -12,7 +13,7 @@ public record TypedCallable(
         int id,
         CallableKind kind,
         String displayName,
-        Type.Function signature,
+        FunctionType signature,
         Type declaredReturnType,
         boolean inFile,
         List<TypedParam> params,

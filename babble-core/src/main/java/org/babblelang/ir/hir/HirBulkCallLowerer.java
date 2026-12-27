@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -160,7 +161,7 @@ final class HirBulkCallLowerer {
             return null;
         }
         Type rt = sel.receiver().type();
-        if (!(rt instanceof Type.JavaInstance ji)) {
+        if (!(rt instanceof JavaInstanceType ji)) {
             return null;
         }
         Class<?> cls = ji.type();
@@ -208,7 +209,7 @@ final class HirBulkCallLowerer {
             return null;
         }
         Type rt = sel.receiver().type();
-        if (!(rt instanceof Type.JavaInstance ji)
+        if (!(rt instanceof JavaInstanceType ji)
                 || !java.util.List.class.isAssignableFrom(ji.type())
                 || hasJavaMethod(ji.type(), "slice", 0)) {
             return null;

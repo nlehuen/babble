@@ -63,7 +63,7 @@ public class BatestCoverageReporterTestCase {
                 BatestCoverageReporter.scopeOf("org.babblelang.analysis.TypeChecker"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.FRONT_END,
-                BatestCoverageReporter.scopeOf("org.babblelang.analysis.EffectChecker"));
+                BatestCoverageReporter.scopeOf("org.babblelang.analysis.effects.EffectChecker"));
         Assertions.assertEquals(
                 BatestCoverageReporter.Scope.FRONT_END,
                 BatestCoverageReporter.scopeOf("org.babblelang.effects.Effect"));

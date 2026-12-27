@@ -2,17 +2,21 @@ package org.babblelang.analysis;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.ConstraintStore;
+import org.babblelang.analysis.types.DimAlgebra;
+import org.babblelang.analysis.types.TensorTypeAlgebra;
+import org.babblelang.analysis.types.TuplePackAlgebra;
+import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
@@ -38,354 +42,21 @@ final class TensorCallSolver {
             Type sub,
             Type.Tensor target,
             TypeAlgebra.RelateMode mode) {
-        if (!(sub instanceof Type.Tensor src)) {
-            return false;
-        }
-        List<DimConstraint> constraints = algebra.activeDimConstraints();
-        if (store == null) {
-            if (!src.element().equals(target.element())) {
-                return false;
-            }
-            return TensorTypeAlgebra.checkShapeSubtype(src.shape(), target.shape(), constraints)
-                    .ok();
-        }
-        // Element dtype unification / exact match (tensor dtypes are strictly invariant!).
-        Type se = src.element();
-        Type te = target.element();
-        if (store.isSolving(te)) {
-            Type.TypeVar tv = (Type.TypeVar) te;
-            Type prev = store.lower(tv);
-            if (prev != null && !prev.equals(se)) {
-                return false;
-            }
-            if (!store.addLower(tv, se)) {
-                return false;
-            }
-        } else if (store.isSolving(se)) {
-            Type.TypeVar tv = (Type.TypeVar) se;
-            if (!store.addUpper(tv, te)) {
-                return false;
-            }
-        } else if (!se.equals(te)) {
-            return false;
-        }
-        return unifyShapes(store, src.shape(), target.shape(), constraints);
+        return TensorTypeAlgebra.relateTensor(algebra, store, sub, target, mode);
     }
 
     static boolean relateDimArg(
             TypeAlgebra algebra, ConstraintStore store, Type sub, Type.DimArg target) {
-        if (!(sub instanceof Type.DimArg src)) {
-            return false;
-        }
-        if (store == null) {
-            return TensorTypeAlgebra.checkAxisSubtype(
-                            new ShapeItem.Axis(src.label(), src.dim()),
-                            new ShapeItem.Axis(target.label(), target.dim()),
-                            algebra.activeDimConstraints())
-                    .ok();
-        }
-        return unifyAxis(
-                store,
-                new ShapeItem.Axis(src.label(), src.dim()),
-                new ShapeItem.Axis(target.label(), target.dim()),
-                algebra.activeDimConstraints());
+        return TensorTypeAlgebra.relateDimArg(algebra, store, sub, target);
     }
 
     static boolean relateShapeArg(
             TypeAlgebra algebra, ConstraintStore store, Type sub, Type.ShapeArg target) {
-        if (!(sub instanceof Type.ShapeArg src)) {
-            return false;
-        }
-        if (store == null) {
-            return TensorTypeAlgebra.checkShapeSubtype(
-                            src.shape(), target.shape(), algebra.activeDimConstraints())
-                    .ok();
-        }
-        return unifyShapes(store, src.shape(), target.shape(), algebra.activeDimConstraints());
+        return TensorTypeAlgebra.relateShapeArg(algebra, store, sub, target);
     }
 
-    private static boolean unifyShapes(
-            ConstraintStore store,
-            TensorShape src,
-            TensorShape target,
-            List<DimConstraint> constraints) {
-        if (target.isDynRank()) {
-            return true;
-        }
-        int tgtSpread = target.spreadIndex();
-        int srcSpread = src.spreadIndex();
-        if (tgtSpread < 0 && srcSpread < 0) {
-            if (src.items().size() != target.items().size()) {
-                return false;
-            }
-            for (int i = 0; i < src.items().size(); i++) {
-                if (!unifyAxis(
-                        store,
-                        (ShapeItem.Axis) src.items().get(i),
-                        (ShapeItem.Axis) target.items().get(i),
-                        constraints)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        if (tgtSpread >= 0) {
-            ShapeItem.Spread ts = (ShapeItem.Spread) target.items().get(tgtSpread);
-            int prefixLen = tgtSpread;
-            int suffixLen = target.items().size() - tgtSpread - 1;
-            if (srcSpread < 0) {
-                if (src.items().size() < prefixLen + suffixLen) {
-                    return false;
-                }
-                for (int i = 0; i < prefixLen; i++) {
-                    if (!unifyAxis(
-                            store,
-                            (ShapeItem.Axis) src.items().get(i),
-                            (ShapeItem.Axis) target.items().get(i),
-                            constraints)) {
-                        return false;
-                    }
-                }
-                for (int i = 0; i < suffixLen; i++) {
-                    if (!unifyAxis(
-                            store,
-                            (ShapeItem.Axis) src.items().get(src.items().size() - suffixLen + i),
-                            (ShapeItem.Axis) target.items().get(tgtSpread + 1 + i),
-                            constraints)) {
-                        return false;
-                    }
-                }
-                if (ts.var() != null && store.isSolving(ts.var())) {
-                    List<ShapeItem> middle =
-                            src.items().subList(prefixLen, src.items().size() - suffixLen);
-                    return bindShapeVar(store, ts.var(), new TensorShape(middle), constraints);
-                }
-                return ts.isDynSpread();
-            }
-            // Both have spreads: match prefix/suffix around spread.
-            if (srcSpread < prefixLen || (src.items().size() - srcSpread - 1) < suffixLen) {
-                return false;
-            }
-            for (int i = 0; i < prefixLen; i++) {
-                if (!unifyAxis(
-                        store,
-                        (ShapeItem.Axis) src.items().get(i),
-                        (ShapeItem.Axis) target.items().get(i),
-                        constraints)) {
-                    return false;
-                }
-            }
-            for (int i = 0; i < suffixLen; i++) {
-                if (!unifyAxis(
-                        store,
-                        (ShapeItem.Axis) src.items().get(src.items().size() - suffixLen + i),
-                        (ShapeItem.Axis) target.items().get(tgtSpread + 1 + i),
-                        constraints)) {
-                    return false;
-                }
-            }
-            if (ts.var() != null && store.isSolving(ts.var())) {
-                List<ShapeItem> middle =
-                        src.items().subList(prefixLen, src.items().size() - suffixLen);
-                return bindShapeVar(store, ts.var(), new TensorShape(middle), constraints);
-            }
-            return ts.isDynSpread()
-                    || Objects.equals(
-                            ts.var(), ((ShapeItem.Spread) src.items().get(srcSpread)).var());
-        }
-        return false;
-    }
-
-    private static boolean bindShapeVar(
-            ConstraintStore store,
-            Type.TypeVar sv,
-            TensorShape actual,
-            List<DimConstraint> constraints) {
-        Type prev = store.lower(sv);
-        if (prev instanceof Type.ShapeArg prevSa) {
-            return TensorTypeAlgebra.checkShapeSubtype(actual, prevSa.shape(), constraints).ok()
-                    && TensorTypeAlgebra.checkShapeSubtype(prevSa.shape(), actual, constraints)
-                            .ok();
-        }
-        return store.setExact(sv, new Type.ShapeArg(actual));
-    }
-
-    private static boolean unifyAxis(
-            ConstraintStore store,
-            ShapeItem.Axis src,
-            ShapeItem.Axis target,
-            List<DimConstraint> constraints) {
-        // Explicit target label must match source label (directional labels, BIP033-D6).
-        if (target.label() != null) {
-            if (src.label() == null || !target.label().equals(src.label())) {
-                return false;
-            }
-        }
-        if (target.dim() instanceof DimExpr.Dyn) {
-            return true;
-        }
-        // Single-variable target dim: direct binding + single-dyn existential capture (BIP033-D4).
-        if (target.dim() instanceof DimExpr.Var tv && store.isSolving(tv.var())) {
-            return bindDimVar(store, tv.var(), src.dim(), src.label(), constraints);
-        }
-        // Compound target dim expression containing solving dim vars (e.g., H * 64 vs 768).
-        if (mentionsSolvingDim(store, target.dim())) {
-            if (src.dim() instanceof DimExpr.Dyn) {
-                return false;
-            }
-            Map<Type.TypeVar, DimExpr> dimMap = new LinkedHashMap<>();
-            for (Type.TypeVar sv : store.solving()) {
-                if (sv.isDim() && store.lower(sv) instanceof Type.DimArg da) {
-                    dimMap.put(sv, da.dim());
-                }
-            }
-            if (!DimAlgebra.unify(target.dim(), src.dim(), dimMap, constraints)) {
-                // Defer multi-variable compound equations (e.g. H * D == 12) until later
-                // parameters bind one of the factors.
-                if (countUnboundSolvingDims(store, target.dim()) > 1) {
-                    store.addDeferredDimEq(target.dim(), src.dim());
-                    return true;
-                }
-                return false;
-            }
-            for (Map.Entry<Type.TypeVar, DimExpr> e : dimMap.entrySet()) {
-                if (store.isSolving(e.getKey()) && store.lower(e.getKey()) == null) {
-                    if (!store.setExact(e.getKey(), new Type.DimArg(e.getValue(), null))) {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
-        return TensorTypeAlgebra.checkAxisSubtype(src, target, constraints).ok();
-    }
-
-    /**
-     * Resolves deferred multi-variable dimension equations (e.g. {@code H * D == 12} after {@code H
-     * = 3} is learned from another parameter) in a fixed-point loop.
-     */
     static boolean resolveDeferredDimEqs(ConstraintStore store, List<DimConstraint> constraints) {
-        List<ConstraintStore.DimEquation> eqs = store.deferredDimEqs();
-        if (eqs.isEmpty()) {
-            return true;
-        }
-        List<ConstraintStore.DimEquation> pending = new ArrayList<>(eqs);
-        boolean progress = true;
-        while (progress && !pending.isEmpty()) {
-            progress = false;
-            Map<Type.TypeVar, DimExpr> dimMap = new LinkedHashMap<>();
-            for (Type.TypeVar sv : store.solving()) {
-                if (sv.isDim() && store.lower(sv) instanceof Type.DimArg da) {
-                    dimMap.put(sv, da.dim());
-                }
-            }
-            List<ConstraintStore.DimEquation> remaining = new ArrayList<>();
-            for (ConstraintStore.DimEquation eq : pending) {
-                Map<Type.TypeVar, DimExpr> copy = new LinkedHashMap<>(dimMap);
-                if (DimAlgebra.unify(eq.target(), eq.actual(), copy, constraints)) {
-                    for (Map.Entry<Type.TypeVar, DimExpr> e : copy.entrySet()) {
-                        if (store.isSolving(e.getKey()) && store.lower(e.getKey()) == null) {
-                            if (!store.setExact(e.getKey(), new Type.DimArg(e.getValue(), null))) {
-                                return false;
-                            }
-                            dimMap.put(e.getKey(), e.getValue());
-                            progress = true;
-                        }
-                    }
-                } else {
-                    remaining.add(eq);
-                }
-            }
-            pending = remaining;
-        }
-        return pending.isEmpty();
-    }
-
-    private static int countUnboundSolvingDims(ConstraintStore store, DimExpr expr) {
-        Set<Type.TypeVar> vars = new HashSet<>();
-        collectUnboundSolvingDims(store, expr, vars);
-        return vars.size();
-    }
-
-    private static void collectUnboundSolvingDims(
-            ConstraintStore store, DimExpr expr, Set<Type.TypeVar> out) {
-        switch (expr) {
-            case DimExpr.Var v -> {
-                if (store.isSolving(v.var()) && store.lower(v.var()) == null) {
-                    out.add(v.var());
-                }
-            }
-            case DimExpr.Add a -> {
-                collectUnboundSolvingDims(store, a.left(), out);
-                collectUnboundSolvingDims(store, a.right(), out);
-            }
-            case DimExpr.Sub s -> {
-                collectUnboundSolvingDims(store, s.left(), out);
-                collectUnboundSolvingDims(store, s.right(), out);
-            }
-            case DimExpr.Mul m -> {
-                collectUnboundSolvingDims(store, m.left(), out);
-                collectUnboundSolvingDims(store, m.right(), out);
-            }
-            case DimExpr.Div d -> {
-                collectUnboundSolvingDims(store, d.left(), out);
-                collectUnboundSolvingDims(store, d.right(), out);
-            }
-            case DimExpr.Const ignored -> {}
-            case DimExpr.Dyn ignored -> {}
-            case DimExpr.Path ignored -> {}
-        }
-    }
-
-    private static boolean bindDimVar(
-            ConstraintStore store,
-            Type.TypeVar dv,
-            DimExpr actualDim,
-            String actualLabel,
-            List<DimConstraint> constraints) {
-        Type prev = store.lower(dv);
-        if (actualDim instanceof DimExpr.Dyn) {
-            // Single-occurrence dyn existential capture (BIP033-D4): allowed ONLY if dv has not
-            // been bound before! Second occurrence (dyn vs dyn or static vs dyn) is REJECTED.
-            if (prev != null || store.isDynCaptured(dv)) {
-                store.recordDynConflict(dv.name());
-                return false;
-            }
-            store.markDynCaptured(dv);
-            return store.setExact(dv, new Type.DimArg(TensorShape.DYN_DIM, actualLabel));
-        }
-        if (store.isDynCaptured(dv)) {
-            store.recordDynConflict(dv.name());
-            return false;
-        }
-        if (prev instanceof Type.DimArg prevDa) {
-            if (!DimAlgebra.areEquivalent(prevDa.dim(), actualDim, constraints)) {
-                return false;
-            }
-            // If two positions bind the same dim var with different labels, drop captured label.
-            if (!Objects.equals(prevDa.label(), actualLabel) && prevDa.label() != null) {
-                return store.setExact(dv, new Type.DimArg(prevDa.dim(), null));
-            }
-            return true;
-        }
-        return store.setExact(dv, new Type.DimArg(DimAlgebra.simplify(actualDim), actualLabel));
-    }
-
-    private static boolean mentionsSolvingDim(ConstraintStore store, DimExpr expr) {
-        return switch (expr) {
-            case DimExpr.Var v -> store.isSolving(v.var());
-            case DimExpr.Add a ->
-                    mentionsSolvingDim(store, a.left()) || mentionsSolvingDim(store, a.right());
-            case DimExpr.Sub s ->
-                    mentionsSolvingDim(store, s.left()) || mentionsSolvingDim(store, s.right());
-            case DimExpr.Mul m ->
-                    mentionsSolvingDim(store, m.left()) || mentionsSolvingDim(store, m.right());
-            case DimExpr.Div d ->
-                    mentionsSolvingDim(store, d.left()) || mentionsSolvingDim(store, d.right());
-            case DimExpr.Const ignored -> false;
-            case DimExpr.Dyn ignored -> false;
-            case DimExpr.Path ignored -> false;
-        };
+        return TensorTypeAlgebra.resolveDeferredDimEqs(store, constraints);
     }
 
     /**
@@ -395,7 +66,7 @@ final class TensorCallSolver {
     static boolean checkDimConstraints(
             TypeChecker checker,
             List<DimConstraint> constraints,
-            Map<Type.TypeVar, Type> env,
+            Map<TypeVar, Type> env,
             ConstraintStore store,
             AstNode site) {
         if (store != null && store.dynConflictName() != null) {
@@ -441,12 +112,12 @@ final class TensorCallSolver {
      */
     static boolean validateAndNormalizeKindedArgs(
             TypeChecker checker,
-            List<Type.TypeVar> vars,
+            List<TypeVar> vars,
             List<Type> args,
             AstType.TypeArgs typeArgsCtx,
             AstNode fallbackSite) {
         for (int i = 0; i < vars.size() && i < args.size(); i++) {
-            Type.TypeVar tv = vars.get(i);
+            TypeVar tv = vars.get(i);
             Type arg = args.get(i);
             AstNode errNode =
                     typeArgsCtx != null
@@ -456,7 +127,7 @@ final class TensorCallSolver {
                 if (arg instanceof Type.DimArg) {
                     continue;
                 }
-                if (arg instanceof Type.TypeVar av && av.isDim()) {
+                if (arg instanceof TypeVar av && av.isDim()) {
                     args.set(i, new Type.DimArg(new DimExpr.Var(av), null));
                     continue;
                 }
@@ -472,7 +143,7 @@ final class TensorCallSolver {
                 if (arg instanceof Type.ShapeArg) {
                     continue;
                 }
-                if (arg instanceof Type.TypeVar av && av.isShape()) {
+                if (arg instanceof TypeVar av && av.isShape()) {
                     args.set(
                             i,
                             new Type.ShapeArg(new TensorShape(List.of(new ShapeItem.Spread(av)))));
@@ -513,12 +184,12 @@ final class TensorCallSolver {
         return "Type error: expected " + expected + ", got " + got;
     }
 
-    /** Applies explicit type/dim/shape arguments to a generic {@link Type.Function}. */
+    /** Applies explicit type/dim/shape arguments to a generic {@link FunctionType}. */
     static Type applyFunctionTypes(
             CallSolver solver,
             TypeChecker checker,
             AstExpr.TypeApply ctx,
-            Type.Function fn,
+            FunctionType fn,
             List<Type> explicitTypeArgs) {
         if (fn.typeParameters().isEmpty()) {
             checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
@@ -538,7 +209,7 @@ final class TensorCallSolver {
                 checker, fn.typeParameters(), mutableArgs, ctx.typeArgs(), ctx)) {
             return Type.ERROR;
         }
-        Map<Type.TypeVar, Type> env = new HashMap<>();
+        Map<TypeVar, Type> env = new HashMap<>();
         for (int i = 0; i < mutableArgs.size(); i++) {
             env.put(fn.typeParameters().get(i), mutableArgs.get(i));
         }
@@ -549,7 +220,7 @@ final class TensorCallSolver {
             return Type.ERROR;
         }
         TypeAlgebra.BadArraySubstitution badFnArr = null;
-        for (Type.Parameter p : fn.parameters()) {
+        for (CallableParam p : fn.parameters()) {
             badFnArr = checker.algebra.findPrimitiveArraySubstitution(p.type(), env);
             if (badFnArr != null) {
                 break;
@@ -565,11 +236,11 @@ final class TensorCallSolver {
                     TypeAnnotations.typeArgumentNode(ctx.typeArgs(), Math.max(0, idx)));
             return Type.ERROR;
         }
-        List<Type.Parameter> substitutedParams =
+        List<CallableParam> substitutedParams =
                 TuplePackAlgebra.substituteFunctionParams(checker.algebra, fn, env);
         Type substitutedResult = checker.algebra.substitute(fn.result(), env);
-        Type.Function specialized =
-                new Type.Function(
+        FunctionType specialized =
+                new FunctionType(
                         List.of(),
                         substitutedParams,
                         substitutedResult,

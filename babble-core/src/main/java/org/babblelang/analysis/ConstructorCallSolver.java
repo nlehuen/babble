@@ -5,12 +5,22 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.effects.EffectChecker;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.CallableSummary;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.ModuleSummary;
 import org.babblelang.analysis.model.QualType;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.OverloadSolver;
+import org.babblelang.analysis.types.TuplePackAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
@@ -50,7 +60,7 @@ final class ConstructorCallSolver {
             Type expected,
             boolean delegating) {
         int ctorCount = checker.constructorCount(node);
-        List<Type.TypeVar> classVars = checker.annotator.typeVarsOf(node);
+        List<TypeVar> classVars = checker.annotator.typeVarsOf(node);
         if (ctorCount <= 1) {
             checkConstructorVisibility(node, 0, ctx);
             checker.recordConstructorCall(ctx, 0, delegating);
@@ -67,16 +77,16 @@ final class ConstructorCallSolver {
         Type res =
                 overloads.overloadedConstructorCall(
                         node, classVars, explicitTypeArgs, arguments, ctx, expected, delegating);
-        if (res instanceof Type.Instance inst
+        if (res instanceof InstanceType inst
                 && explicitTypeArgCaps != null
                 && explicitTypeArgCaps.size() == inst.typeArguments().size()) {
-            return new Type.Instance(inst.descriptor(), inst.typeArguments(), explicitTypeArgCaps);
+            return new InstanceType(inst.descriptor(), inst.typeArguments(), explicitTypeArgCaps);
         }
         return res;
     }
 
     Type callDelegatingConstructor(
-            TypeDescriptor node, List<Type.TypeVar> classVars, AstExpr.Call ctx, Type expected) {
+            TypeDescriptor node, List<TypeVar> classVars, AstExpr.Call ctx, Type expected) {
         List<Type> rigidArgs = classVars.isEmpty() ? List.of() : List.copyOf(classVars);
         return callClassConstructor(node, rigidArgs, ctx.args(), ctx, expected, true);
     }
@@ -97,7 +107,7 @@ final class ConstructorCallSolver {
     Type bindSingleConstructor(
             TypeDescriptor node,
             int ctorIndex,
-            List<Type.TypeVar> classVars,
+            List<TypeVar> classVars,
             List<Type> explicitTypeArgs,
             List<AstExpr.CallArg> arguments,
             AstExpr.Call ctx,
@@ -109,13 +119,13 @@ final class ConstructorCallSolver {
     Type bindSingleConstructor(
             TypeDescriptor node,
             int ctorIndex,
-            List<Type.TypeVar> classVars,
+            List<TypeVar> classVars,
             List<Type> explicitTypeArgs,
             List<Capability> explicitTypeArgCaps,
             List<AstExpr.CallArg> arguments,
             AstExpr.Call ctx,
             Type expected) {
-        List<Type.Parameter> parameters = checker.constructorParameters(node, ctorIndex);
+        List<CallableParam> parameters = checker.constructorParameters(node, ctorIndex);
         List<? extends AstNode> decls = constructorParamDecls(node, ctorIndex);
         Set<Integer> forwarded = constructorForwardedParams(node, ctorIndex, parameters);
         CallableSummary cs =
@@ -124,23 +134,23 @@ final class ConstructorCallSolver {
                         : null;
         boolean uniqueResult = cs != null && cs.effects().uniqueResult();
         if (explicitTypeArgs != null && !explicitTypeArgs.isEmpty()) {
-            Map<Type.TypeVar, Type> env = new HashMap<>();
+            Map<TypeVar, Type> env = new HashMap<>();
             for (int i = 0; i < explicitTypeArgs.size() && i < classVars.size(); i++) {
                 env.put(classVars.get(i), explicitTypeArgs.get(i));
             }
-            List<Type.Parameter> substituted = new ArrayList<>(parameters.size());
-            for (Type.Parameter p : parameters) {
+            List<CallableParam> substituted = new ArrayList<>(parameters.size());
+            for (CallableParam p : parameters) {
                 substituted.add(p.withType(checker.algebra.substitute(p.type(), env)));
             }
             DependentRecordChecker.DependentCtorResult dep =
                     DependentRecordChecker.prepareConstructorCall(
                             checker, node, substituted, arguments, ctx);
             recordWhereChecks(ctx, dep.runtimeChecks());
-            Type.Instance result =
+            InstanceType result =
                     explicitTypeArgCaps != null
                                     && explicitTypeArgCaps.size() == explicitTypeArgs.size()
-                            ? new Type.Instance(node, explicitTypeArgs, explicitTypeArgCaps)
-                            : new Type.Instance(node, explicitTypeArgs);
+                            ? new InstanceType(node, explicitTypeArgs, explicitTypeArgCaps)
+                            : new InstanceType(node, explicitTypeArgs);
             solver.bind(dep.substitutedParams(), decls, arguments, ctx, true, forwarded);
             return result.withDimRefinements(dep.synthesizedRefinements());
         }
@@ -149,7 +159,7 @@ final class ConstructorCallSolver {
                     DependentRecordChecker.prepareConstructorCall(
                             checker, node, parameters, arguments, ctx);
             recordWhereChecks(ctx, dep.runtimeChecks());
-            Type.Instance result = new Type.Instance(node);
+            InstanceType result = new InstanceType(node);
             solver.bind(dep.substitutedParams(), decls, arguments, ctx, true, forwarded);
             return result.withDimRefinements(dep.synthesizedRefinements());
         }
@@ -162,7 +172,7 @@ final class ConstructorCallSolver {
                         classVars,
                         dep.substitutedParams(),
                         decls,
-                        new Type.Instance(node, List.copyOf(classVars)),
+                        new InstanceType(node, List.copyOf(classVars)),
                         uniqueResult,
                         forwarded,
                         node,
@@ -170,16 +180,16 @@ final class ConstructorCallSolver {
                         ctx,
                         node.name,
                         expected);
-        if (inferred instanceof Type.Instance inst) {
+        if (inferred instanceof InstanceType inst) {
             if (expected != null
-                    && Type.withoutNull(expected) instanceof Type.Instance expInst
+                    && Type.withoutNull(expected) instanceof InstanceType expInst
                     && expInst.descriptor() == inst.descriptor()
                     && expInst.typeArgCapabilities().size() == inst.typeArguments().size()) {
                 List<Capability> inherited = new ArrayList<>(expInst.typeArgCapabilities().size());
                 for (Capability c : expInst.typeArgCapabilities()) {
                     inherited.add(c.isBorrowed() ? Capability.CONST_SHARED : c);
                 }
-                inst = new Type.Instance(inst.descriptor(), inst.typeArguments(), inherited);
+                inst = new InstanceType(inst.descriptor(), inst.typeArguments(), inherited);
             }
             return inst.withDimRefinements(dep.synthesizedRefinements());
         }
@@ -213,7 +223,7 @@ final class ConstructorCallSolver {
     }
 
     private Set<Integer> constructorForwardedParams(
-            TypeDescriptor desc, int ctorIndex, List<Type.Parameter> parameters) {
+            TypeDescriptor desc, int ctorIndex, List<CallableParam> parameters) {
         TypeNode node = checker.pass.typeNode(desc);
         if (node == null || ctorIndex < 0 || ctorIndex >= node.constructors.size()) {
             return Set.of();
@@ -226,19 +236,19 @@ final class ConstructorCallSolver {
     }
 
     /** Parameters of constructor {@code ctorIndex} of {@code node} ({@code BIP040}). */
-    List<Type.Parameter> constructorParameters(TypeDescriptor node, int ctorIndex) {
+    List<CallableParam> constructorParameters(TypeDescriptor node, int ctorIndex) {
         if (node == null) {
             return List.of();
         }
         TypeNode tn = checker.pass.typeNode(node);
         if (tn == null || !(tn.ctx instanceof AstExpr.ClassDef cls) || !checker.isLocal(cls)) {
-            List<TypedModuleSummary.ConstructorSignature> sigs =
+            List<ModuleSummary.ConstructorSignature> sigs =
                     checker.imported().constructorSignatures(node);
             if (sigs != null && ctorIndex >= 0 && ctorIndex < sigs.size()) {
                 return sigs.get(ctorIndex).params();
             }
             if (ctorIndex == 0) {
-                List<Type.Parameter> importedParams = checker.imported().constructorParams(node);
+                List<CallableParam> importedParams = checker.imported().constructorParams(node);
                 return importedParams != null ? importedParams : List.of();
             }
             return List.of();
@@ -254,7 +264,7 @@ final class ConstructorCallSolver {
             }
             ScopeNode scope = checker.scopeOf(cls);
             int kwStart = ScopeAnalysis.keywordOnlyStart(cls);
-            List<Type.Parameter> result = new ArrayList<>(decls.size());
+            List<CallableParam> result = new ArrayList<>(decls.size());
             checker.pathDims.pushDepHeader(node);
             try {
                 for (int i = 0; i < decls.size(); i++) {
@@ -287,7 +297,7 @@ final class ConstructorCallSolver {
                     }
                     checkConstructorDefault(parameter.defaultValue(), type);
                     result.add(
-                            new Type.Parameter(
+                            new CallableParam(
                                     paramName,
                                     type,
                                     parameter.defaultValue() != null,
@@ -309,7 +319,7 @@ final class ConstructorCallSolver {
                         : null;
         List<AstExpr.Param> decls = initCtx.params();
         int kwStart = ScopeAnalysis.keywordOnlyStart(decls, initCtx.kwOnlyStart());
-        List<Type.Parameter> result = new ArrayList<>(decls.size());
+        List<CallableParam> result = new ArrayList<>(decls.size());
         for (int i = 0; i < decls.size(); i++) {
             AstExpr.Param parameter = decls.get(i);
             boolean rest = ScopeAnalysis.isParamRest(parameter);
@@ -333,7 +343,7 @@ final class ConstructorCallSolver {
                                         parameter,
                                         checker.checkingEffects && checker.inFile(initCtx))
                                 : EffectChecker.ParamMods.NONE;
-                Type.Parameter p =
+                CallableParam p =
                         constructorParameter(
                                 parameter.name(),
                                 type,
@@ -348,7 +358,7 @@ final class ConstructorCallSolver {
             }
             checkConstructorDefault(parameter.defaultValue(), type);
             result.add(
-                    new Type.Parameter(
+                    new CallableParam(
                             parameter.name(),
                             type,
                             parameter.defaultValue() != null,
@@ -374,7 +384,7 @@ final class ConstructorCallSolver {
      * Constructor parameter {@code i}: its modifiers from the constructor's inferred summary where
      * it has one, else from its declaration ({@code borrowByDefault} when undeclared).
      */
-    private static Type.Parameter constructorParameter(
+    private static CallableParam constructorParameter(
             String name,
             Type type,
             boolean optional,
@@ -391,34 +401,34 @@ final class ConstructorCallSolver {
                         : borrowByDefault;
         boolean unique =
                 (cs != null && i < cs.uniqueParams().length) ? cs.uniqueParams()[i] : pm.unique();
-        return new Type.Parameter(
+        return new CallableParam(
                 name, type, optional, keywordOnly, rest, mut, borrow, pm.shared(), unique);
     }
 
-    Type.Function constructorFunctionType(
+    FunctionType constructorFunctionType(
             TypeDescriptor node,
             int ctorIndex,
-            List<Type.TypeVar> classVars,
+            List<TypeVar> classVars,
             List<Type> explicitTypeArgs) {
-        List<Type.Parameter> params = constructorParameters(node, ctorIndex);
+        List<CallableParam> params = constructorParameters(node, ctorIndex);
         Type result;
-        List<Type.TypeVar> freeVars;
+        List<TypeVar> freeVars;
         if (explicitTypeArgs != null && !explicitTypeArgs.isEmpty()) {
-            Map<Type.TypeVar, Type> env = new HashMap<>();
+            Map<TypeVar, Type> env = new HashMap<>();
             for (int i = 0; i < explicitTypeArgs.size() && i < classVars.size(); i++) {
                 env.put(classVars.get(i), explicitTypeArgs.get(i));
             }
             params =
                     TuplePackAlgebra.substituteFunctionParams(
-                            checker.algebra, new Type.Function(params, Type.ANY), env);
+                            checker.algebra, new FunctionType(params, Type.ANY), env);
             freeVars = List.of();
-            result = new Type.Instance(node, explicitTypeArgs);
+            result = new InstanceType(node, explicitTypeArgs);
         } else if (classVars.isEmpty()) {
             freeVars = List.of();
-            result = new Type.Instance(node);
+            result = new InstanceType(node);
         } else {
             freeVars = classVars;
-            result = new Type.Instance(node, List.copyOf(classVars));
+            result = new InstanceType(node, List.copyOf(classVars));
         }
         CallableSummary cs =
                 checker.effectChecker != null
@@ -428,15 +438,15 @@ final class ConstructorCallSolver {
         Set<Integer> forwarded = constructorForwardedParams(node, ctorIndex, params);
         Capability retCap =
                 checker.isDeeplyImmutable(result) ? Capability.CONST_SHARED : Capability.MUT_UNIQUE;
-        return new Type.Function(freeVars, params, result, retCap, effs, forwarded, Set.of());
+        return new FunctionType(freeVars, params, result, retCap, effs, forwarded, Set.of());
     }
 
     void checkConstructorOverloadConflicts(TypeNode node) {
         if (node == null || node.constructors.size() < 2) {
             return;
         }
-        List<Type.TypeVar> classVars = checker.annotator.typeVarsOf(node.descriptor);
-        List<Type.Function> alts = new ArrayList<>(node.constructors.size());
+        List<TypeVar> classVars = checker.annotator.typeVarsOf(node.descriptor);
+        List<FunctionType> alts = new ArrayList<>(node.constructors.size());
         for (int i = 0; i < node.constructors.size(); i++) {
             alts.add(constructorFunctionType(node.descriptor, i, classVars, List.of()));
         }
@@ -454,7 +464,7 @@ final class ConstructorCallSolver {
             return Type.ERROR;
         }
         TypeDescriptor node = cv.descriptor();
-        List<Type.TypeVar> classVars = checker.annotator.typeVarsOf(node);
+        List<TypeVar> classVars = checker.annotator.typeVarsOf(node);
         if (classVars.size() != explicitTypeArgs.size()) {
             checker.warn(
                     "Wrong number of type arguments: expected "
@@ -464,7 +474,7 @@ final class ConstructorCallSolver {
                     ctx.typeArgs());
             return Type.ERROR;
         }
-        Map<Type.TypeVar, Type> classEnv = new HashMap<>();
+        Map<TypeVar, Type> classEnv = new HashMap<>();
         for (int i = 0; i < explicitTypeArgs.size(); i++) {
             classEnv.put(classVars.get(i), explicitTypeArgs.get(i));
         }

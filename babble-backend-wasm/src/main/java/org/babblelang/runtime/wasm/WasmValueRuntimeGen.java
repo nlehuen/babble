@@ -1,6 +1,6 @@
 package org.babblelang.runtime.wasm;
 
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.backend.wasm.WasmCodeBuilder;
 import org.babblelang.backend.wasm.WasmInstr;
 import org.babblelang.backend.wasm.WasmModule;

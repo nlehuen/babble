@@ -16,7 +16,7 @@ import java.util.stream.Stream;
 import javax.script.ScriptContext;
 import javax.script.SimpleScriptContext;
 import org.babblelang.Main;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.backend.wasm.WasmCompiler;
 import org.babblelang.backend.wasm.WasmProgramLinker;
 import org.babblelang.compiler.Babblec;

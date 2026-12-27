@@ -9,8 +9,11 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Queue;
 import java.util.Set;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedFieldDecl;
 import org.babblelang.analysis.typed.TypedParam;
@@ -94,7 +97,7 @@ final class DeclarationHygieneChecks {
             if (def.value() instanceof AstExpr.TypeAlias) {
                 Type aliasType = checker.annotator.aliasOf(def);
                 if (aliasType instanceof Type.TypeAlias alias) {
-                    for (Type.TypeVar tv : alias.typeParameters()) {
+                    for (TypeVar tv : alias.typeParameters()) {
                         if (reportIfExposed(exportName, tv.bound(), defSpan)) {
                             break;
                         }
@@ -118,7 +121,7 @@ final class DeclarationHygieneChecks {
         if (localNode == null || !checker.inFile(localNode.ctx)) {
             return;
         }
-        for (Type.TypeVar tv : checker.annotator.typeVarsOf(desc)) {
+        for (TypeVar tv : checker.annotator.typeVarsOf(desc)) {
             if (reportIfExposed(exportName, tv.bound(), fallbackSpan)) {
                 return;
             }
@@ -194,7 +197,7 @@ final class DeclarationHygieneChecks {
         Type.anyMatch(
                 type,
                 t -> {
-                    if (t instanceof Type.Instance inst && isUnexportedLocal(inst.descriptor())) {
+                    if (t instanceof InstanceType inst && isUnexportedLocal(inst.descriptor())) {
                         found[0] = inst.descriptor();
                         return true;
                     }
@@ -210,8 +213,8 @@ final class DeclarationHygieneChecks {
                                 return true;
                             }
                         }
-                    } else if (t instanceof Type.Function fn) {
-                        for (Type.TypeVar tv : fn.typeParameters()) {
+                    } else if (t instanceof FunctionType fn) {
+                        for (TypeVar tv : fn.typeParameters()) {
                             TypeDescriptor sub = findFirstUnexportedLocalType(tv.bound());
                             if (sub != null) {
                                 found[0] = sub;
@@ -269,7 +272,7 @@ final class DeclarationHygieneChecks {
                 continue;
             }
             SourceSpan span = AstSpans.of(sourceName, tp.span());
-            Type.TypeVar outerTv =
+            TypeVar outerTv =
                     outerScope != null
                             ? checker.annotator.resolveTypeVar(name, outerAt, outerScope)
                             : null;

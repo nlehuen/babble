@@ -2,8 +2,8 @@ package org.babblelang.ir.egraph;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.babblelang.analysis.DimAlgebra;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
+import org.babblelang.analysis.types.DimAlgebra;
 
 /**
  * Strictly bit-exact view/layout algebra and view–op/view–reduction commutation rules ({@code

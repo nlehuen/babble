@@ -3,8 +3,8 @@ package org.babblelang.ir.egraph;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import org.babblelang.analysis.DimAlgebra;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
+import org.babblelang.analysis.types.DimAlgebra;
 
 /**
  * Strictly integral-only ({@code "int"} / {@code "long"}) tensor ring, matmul, and reduction

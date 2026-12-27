@@ -3,10 +3,24 @@ package org.babblelang.analysis;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.babblelang.analysis.lowering.CallArgumentBugAnalyzer;
+import org.babblelang.analysis.lowering.GenericTypeParamAnalyzer;
+import org.babblelang.analysis.lowering.LoweringAnalyzer;
+import org.babblelang.analysis.lowering.TypedBugPatternAnalyzer;
+import org.babblelang.analysis.lowering.UnusedDeclarationAnalyzer;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.IntersectionType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.TupleElem;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.TypedProgramTree;
+import org.babblelang.analysis.types.TensorTypeAlgebra;
+import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstFile;
 import org.babblelang.ast.AstNode;
@@ -103,7 +117,7 @@ final class TypeCheckDiagnostics {
             return found[0];
         }
         if (tree instanceof AstExpr.Call call
-                && checker.walk.types.get(call.callee()) instanceof Type.Function fn) {
+                && checker.walk.types.get(call.callee()) instanceof FunctionType fn) {
             AstExpr.Fn lit = checker.walk.functionLiterals.get(fn);
             if (lit != null) {
                 for (AstExpr.Param param : lit.params()) {
@@ -409,16 +423,14 @@ final class TypeCheckDiagnostics {
                                         || kind == LoweringTargets.DefKind.STATIC)
                                 ? checker.slots.inferredType(SlotInference.MEMBERS, def)
                                 : checker.slots.inferredType(SlotInference.DEFS, def);
-                if (inferred == null
-                        || TypeChecker.isUnresolved(inferred)
-                        || inferred == Type.NULL) {
+                if (inferred == null || Type.isUnresolved(inferred) || inferred == Type.NULL) {
                     warn("Missing type: " + def.name(), def);
                 }
             }
         } else if (ScopeAnalysis.isParamDecl(node)) {
             Type type = checker.walk.declarationTypes.get(node);
             if (ScopeAnalysis.paramType(node) == null
-                    && (type == null || TypeChecker.isUnresolved(type))
+                    && (type == null || Type.isUnresolved(type))
                     && !checker.walk.failedDefs.contains(node)) {
                 warn("Missing type: " + ScopeAnalysis.paramName(node), node);
             }
@@ -474,8 +486,7 @@ final class TypeCheckDiagnostics {
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
         }
-        if (Type.anyMatch(
-                target, t -> t instanceof Type.TypeVar tv && tv.kind() == Type.TypeVar.Kind.TYPE)) {
+        if (Type.anyMatch(target, t -> t instanceof TypeVar tv && tv.kind() == TypeVar.Kind.TYPE)) {
             warn("Cannot test type parameter with 'is': " + target, targetAst);
             checker.walk.isTargetTypes.put(ctx, Type.ERROR);
             return Type.ERROR;
@@ -507,7 +518,7 @@ final class TypeCheckDiagnostics {
         }
         checker.pass.analysis.lowering().setCheckedType(ctx, LoweringAnalyzer.descriptor(target));
         Type targetBase = Type.withoutNull(target);
-        if (targetBase instanceof Type.Instance inst && !inst.dimRefinements().isEmpty()) {
+        if (targetBase instanceof InstanceType inst && !inst.dimRefinements().isEmpty()) {
             checker.pass.analysis.lowering().setDimRefinements(ctx, inst.dimRefinements());
         } else if (targetBase instanceof Type.Tensor ten
                 && PathDimTransforms.shapeHasPath(ten.shape())) {
@@ -527,8 +538,8 @@ final class TypeCheckDiagnostics {
         if (target == null || target == Type.ERROR) {
             return null;
         }
-        if (target instanceof Type.Tuple tup) {
-            for (Type.TupleElem elem : tup.elements()) {
+        if (target instanceof TupleType tup) {
+            for (TupleElem elem : tup.elements()) {
                 String name = findErasedGenericName(elem.type());
                 if (name != null) {
                     return name;
@@ -545,7 +556,7 @@ final class TypeCheckDiagnostics {
             }
             return null;
         }
-        if (target instanceof Type.Intersection inter) {
+        if (target instanceof IntersectionType inter) {
             for (Type m : inter.members()) {
                 String name = findErasedGenericName(m);
                 if (name != null) {
@@ -559,10 +570,10 @@ final class TypeCheckDiagnostics {
             // cast warnings.
             return null;
         }
-        if (target instanceof Type.Instance inst && hasNonWildcardTypeArgs(inst.typeArguments())) {
+        if (target instanceof InstanceType inst && hasNonWildcardTypeArgs(inst.typeArguments())) {
             return inst.descriptor().name != null ? inst.descriptor().name : inst.toString();
         }
-        if (target instanceof Type.JavaInstance ji && hasNonWildcardTypeArgs(ji.typeArguments())) {
+        if (target instanceof JavaInstanceType ji && hasNonWildcardTypeArgs(ji.typeArguments())) {
             if (ji.type() == java.util.List.class) {
                 return "list";
             }
@@ -590,29 +601,7 @@ final class TypeCheckDiagnostics {
     }
 
     static boolean isArrayTypeErasedAtRuntime(Type.Array array) {
-        Type elem = array.element();
-        if (Type.isPrimitiveScalar(elem)) {
-            return false;
-        }
-        Type base = Type.withoutNull(elem);
-        if (Type.containsNull(elem) && Type.isPrimitiveScalar(base)) {
-            return false;
-        }
-        if (!Type.containsNull(elem)) {
-            return true;
-        }
-        if (base instanceof Type.JavaInstance ji) {
-            for (Type arg : ji.typeArguments()) {
-                if (!Type.NULLABLE_ANY.equals(arg)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        if (base instanceof Type.Array inner) {
-            return isArrayTypeErasedAtRuntime(inner);
-        }
-        return base != Type.STRING && base != Type.ANY;
+        return org.babblelang.analysis.types.RuntimeTypeOps.isArrayTypeErasedAtRuntime(array);
     }
 
     private static boolean containsErasedArray(Type target) {
@@ -632,9 +621,9 @@ final class TypeCheckDiagnostics {
                             || Type.containsBoundedScalar(s.element());
             case Type.Union u ->
                     u.members().stream().anyMatch(TypeCheckDiagnostics::containsErasedArray);
-            case Type.Intersection i ->
+            case IntersectionType i ->
                     i.members().stream().anyMatch(TypeCheckDiagnostics::containsErasedArray);
-            case Type.Tuple t -> t.elements().stream().anyMatch(e -> containsErasedArray(e.type()));
+            case TupleType t -> t.elements().stream().anyMatch(e -> containsErasedArray(e.type()));
             default -> false;
         };
     }
@@ -714,11 +703,11 @@ final class TypeCheckDiagnostics {
         if (node instanceof AstExpr.Def def
                 && inFile(def)
                 && def.value() instanceof AstExpr.TypeAlias) {
-            List<Type.TypeVar> vars = checker.annotator.typeVarsOf(def);
+            List<TypeVar> vars = checker.annotator.typeVarsOf(def);
             if (!vars.isEmpty()) {
                 Type resolved = checker.annotator.aliasOf(def);
                 if (resolved instanceof Type.TypeAlias alias && alias.aliased() != Type.ERROR) {
-                    for (Type.TypeVar tv : vars) {
+                    for (TypeVar tv : vars) {
                         String n = tv.name();
                         if (n == null || n.isEmpty() || n.startsWith("_")) {
                             continue;

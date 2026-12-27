@@ -139,7 +139,7 @@ flowchart LR
 
 #### A. Stale `checkedType` on `def` / `var` / `assign`
 
-In [`LoweringAnalyzer.java`](../../../babble-core/src/main/java/org/babblelang/analysis/LoweringAnalyzer.java) (`recordDefCheck` lines 383–417 and `recordAssignCheck` lines 419–440), Babble unconditionally records `lowering.setCheckedType(nodeId, descriptor(declaredType))` on every type-annotated `def`/`var` and assignment — and even on unannotated numeric declarations. `HirBuilder` copies `lowering.checkedType(nodeId)` directly into `ExprMeta.checkedType()`.
+In [`LoweringAnalyzer.java`](../../../babble-core/src/main/java/org/babblelang/analysis/lowering/LoweringAnalyzer.java) (`recordDefCheck` lines 383–417 and `recordAssignCheck` lines 419–440), Babble unconditionally records `lowering.setCheckedType(nodeId, descriptor(declaredType))` on every type-annotated `def`/`var` and assignment — and even on unannotated numeric declarations. `HirBuilder` copies `lowering.checkedType(nodeId)` directly into `ExprMeta.checkedType()`.
 
 Under mandatory static typing ([BIP008](bip008_static-typing.md)), [`AssignAndMemberEmitter.emitDef`](../../../babble-backend-jvm/src/main/java/org/babblelang/backend/jvm/AssignAndMemberEmitter.java) **never emits `Types.check`** for a frame-variable `Def`: the type checker has already statically verified assignability, and runtime `Types.check` remains only at `as` casts, `is` checks, and untyped external/collection boundaries. Yet almost every HIR optimizer pass defensively treats `meta.checkedType() != null` as a throwing runtime type check:
 

@@ -5,13 +5,21 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.babblelang.analysis.interop.AxiomData;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.OverloadSolver;
+import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.ast.AstAxiom;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
@@ -28,7 +36,7 @@ final class AxiomBuiltinParser {
             new TypeAlgebra(
                     new TypeAlgebra.Env() {
                         @Override
-                        public List<Type.TypeVar> typeParameters(TypeDescriptor node) {
+                        public List<TypeVar> typeParameters(TypeDescriptor node) {
                             return List.of();
                         }
 
@@ -38,7 +46,7 @@ final class AxiomBuiltinParser {
                         }
 
                         @Override
-                        public Type.Function samFunctionType(Type.JavaInstance java) {
+                        public FunctionType samFunctionType(JavaInstanceType java) {
                             return null;
                         }
 
@@ -48,7 +56,7 @@ final class AxiomBuiltinParser {
                         }
 
                         @Override
-                        public boolean callableSatisfies(Type from, Type.Function target) {
+                        public boolean callableSatisfies(Type from, FunctionType target) {
                             return false;
                         }
 
@@ -62,7 +70,7 @@ final class AxiomBuiltinParser {
 
     /**
      * Parses a {@code builtins.ba} Babble-name axiom ({@code axiom foo: fn ...} or {@code axiom
-     * foo: overload (fn ..., fn ...)}) into a {@link Type.Function} or {@link Type.Overloaded}.
+     * foo: overload (fn ..., fn ...)}) into a {@link FunctionType} or {@link Type.Overloaded}.
      */
     static Type parseBabbleBuiltinAxiom(AstExpr.Axiom ctx, AxiomParser.ErrorSink errors) {
         if (AxiomParser.isBabbleFunctionAxiom(ctx)) {
@@ -86,13 +94,13 @@ final class AxiomBuiltinParser {
 
     private static Type parseStandaloneOverload(
             String setName, List<AstType> typeList, AstNode at, AxiomParser.ErrorSink errors) {
-        List<Type.Function> alts = new ArrayList<>();
+        List<FunctionType> alts = new ArrayList<>();
         boolean failed = false;
         for (AstType operand : typeList) {
             Type t = resolveStandaloneType(operand, errors);
             if (t == Type.ERROR) {
                 failed = true;
-            } else if (t instanceof Type.Function fn) {
+            } else if (t instanceof FunctionType fn) {
                 alts.add(fn);
             } else if (t instanceof Type.Overloaded nested) {
                 alts.addAll(nested.alternatives());
@@ -114,10 +122,10 @@ final class AxiomBuiltinParser {
 
     /**
      * Parses a Babble-name axiom ({@code axiom foo: fn ... (params): ret}) or Wasm host-import
-     * axiom ({@code axiom wasm.<mod>.<name>: fn ...}) into a {@link Type.Function} using {@code
+     * axiom ({@code axiom wasm.<mod>.<name>: fn ...}) into a {@link FunctionType} using {@code
      * typeResolver} to resolve each parameter/return {@link AstType}.
      */
-    static Type.Function parseBabbleAxiomFunction(
+    static FunctionType parseBabbleAxiomFunction(
             AstExpr.Axiom ctx,
             java.util.function.Function<AstType, Type> typeResolver,
             AxiomParser.ErrorSink errors) {
@@ -158,7 +166,7 @@ final class AxiomBuiltinParser {
                 errors);
     }
 
-    private static Type.Function buildFunctionType(
+    private static FunctionType buildFunctionType(
             List<AstExpr.WordToken> effectWords,
             String babbleAxiomName,
             AstType.FnTypeParams fnParams,
@@ -213,7 +221,7 @@ final class AxiomBuiltinParser {
             }
         }
 
-        List<Type.Parameter> params = new ArrayList<>();
+        List<CallableParam> params = new ArrayList<>();
         boolean anyMutParam = false;
         int kwStart = ScopeAnalysis.keywordOnlyStart(fnParams);
         int index = 0;
@@ -233,7 +241,7 @@ final class AxiomBuiltinParser {
             String pName = p.name() != null ? p.name() : "p" + index;
             boolean optional = p.optional();
             boolean keywordOnly = index >= kwStart;
-            params.add(new Type.Parameter(pName, pt, optional, keywordOnly, rest, pCap));
+            params.add(new CallableParam(pName, pt, optional, keywordOnly, rest, pCap));
             index++;
         }
 
@@ -290,7 +298,7 @@ final class AxiomBuiltinParser {
                                 false);
             }
         }
-        return new Type.Function(
+        return new FunctionType(
                 List.of(),
                 params,
                 retType,
@@ -373,7 +381,7 @@ final class AxiomBuiltinParser {
                         case "char" -> Type.CHAR;
                         case "string" -> Type.STRING;
                         case "exception" ->
-                                new Type.JavaInstance(
+                                new JavaInstanceType(
                                         org.babblelang.runtime.jvm.BabbleException.class);
                         case "any" -> Type.ANY;
                         case "void" -> Type.NULL;
@@ -409,10 +417,7 @@ final class AxiomBuiltinParser {
                         }
                     }
                 }
-                base =
-                        args.isEmpty()
-                                ? new Type.JavaInstance(cls)
-                                : new Type.JavaInstance(cls, args);
+                base = args.isEmpty() ? new JavaInstanceType(cls) : new JavaInstanceType(cls, args);
             }
         }
         if (base == null) {
@@ -422,7 +427,7 @@ final class AxiomBuiltinParser {
         return applyStandaloneNullMod(base, simple.nullMod(), simple, errors);
     }
 
-    private static Type.Function parseStandaloneFunctionType(
+    private static FunctionType parseStandaloneFunctionType(
             AstType.Function fnCtx, AxiomParser.ErrorSink errors) {
         return buildFunctionType(
                 effectPrefixWords(fnCtx.effects()),
@@ -463,7 +468,7 @@ final class AxiomBuiltinParser {
 
     static void recordWasmImportSpec(
             AstExpr.Axiom ctx,
-            Type.Function fn,
+            FunctionType fn,
             LoweringMetadata lowering,
             AxiomParser.ErrorSink errors) {
         String mod = AxiomParser.wasmImportModule(ctx);
@@ -508,7 +513,7 @@ final class AxiomBuiltinParser {
                         mods.computeIfAbsent(modEntry.getKey(), k -> new LinkedHashMap<>());
                 for (var fnEntry : modEntry.getValue().entrySet()) {
                     if (!fnMap.containsKey(fnEntry.getKey())) {
-                        if (parser.apply(fnEntry.getValue(), s) instanceof Type.Function fn) {
+                        if (parser.apply(fnEntry.getValue(), s) instanceof FunctionType fn) {
                             fnMap.put(fnEntry.getKey(), fn);
                         }
                     }

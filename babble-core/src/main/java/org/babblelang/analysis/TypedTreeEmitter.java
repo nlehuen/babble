@@ -5,17 +5,19 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.ForIterableInfo;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
-import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.SymbolId;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.Type;
@@ -23,14 +25,15 @@ import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
 import org.babblelang.analysis.typed.LoopId;
+import org.babblelang.analysis.typed.ResolvedTarget;
 import org.babblelang.analysis.typed.SourceTokens;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
-import org.babblelang.analysis.typed.TypedOverloadResolution;
 import org.babblelang.analysis.typed.TypedPattern;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.analysis.typed.TypedTypingFacts;
+import org.babblelang.analysis.types.JavaCallTargetResolver;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstFile;
 import org.babblelang.ast.AstNode;
@@ -38,6 +41,7 @@ import org.babblelang.ast.AstPattern;
 import org.babblelang.ast.AstText;
 import org.babblelang.ast.AstType;
 import org.babblelang.ast.AstWalk;
+import org.babblelang.common.ClassShape;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.parser.AstLexer;
 import org.babblelang.parser.LexToken;
@@ -71,25 +75,16 @@ final class TypedTreeEmitter {
     final Map<AstNode, Integer> callableIds = new IdentityHashMap<>();
     final Map<AstNode, Integer> typeDeclIds = new IdentityHashMap<>();
     final Map<TypeDescriptor, Integer> typeNodeIds = new IdentityHashMap<>();
+    final Map<Integer, TypeDescriptor> typeDescById = new HashMap<>();
     final Map<Object, BindingId> bindingIds = new IdentityHashMap<>();
     final Map<AstNode, BindingId> declBindings = new IdentityHashMap<>();
     final Map<BindingId, BindingInfo> bindingInfos = new LinkedHashMap<>();
     final Map<BindingId, Integer> boundCallableIds = new LinkedHashMap<>();
     final Map<AstNode, TypedExpr> exprByCtx = new IdentityHashMap<>();
 
-    final Map<Integer, Object> resolvedLiterals = new HashMap<>();
-    final Map<Integer, String> exprCallChecks = new HashMap<>();
     final Map<Integer, LoweringTargets.JavaSamTarget> exprSamTargets = new HashMap<>();
     final Map<Integer, LoweringTargets.OverloadSelection> exprOverloadSelections = new HashMap<>();
-    final Map<Integer, TypedOverloadResolution> resolvedOverloadCalls = new HashMap<>();
-    final Map<Integer, PrimitiveKind> resolvedRestKinds = new HashMap<>();
-    final Map<Integer, LoweringTargets.SpreadAdapt[]> resolvedSpreadAdapts = new HashMap<>();
-    final Map<Type.Function, Integer> functionLiteralIds = new IdentityHashMap<>();
-    final Set<Integer> moduleImportNodeIds = new HashSet<>();
-    final Set<Integer> nonCyclicStaticImportNodeIds = new HashSet<>();
-    final Map<Integer, ModuleDescriptor> staticImportedModules = new HashMap<>();
-    final Map<Integer, LoweringTargets.JavaFieldTarget> exprJavaFieldTargets = new HashMap<>();
-    final Map<Integer, TypedExpr> exprByNodeId = new HashMap<>();
+    final Map<FunctionType, Integer> functionLiteralIds = new IdentityHashMap<>();
     final Map<AstExpr.Init, Integer> initBlockCallableIds = new IdentityHashMap<>();
 
     final Map<AstNode, Type> inferredDefsSnapshot;
@@ -143,6 +138,7 @@ final class TypedTreeEmitter {
         for (TypeNode node : pass.types) {
             int tid = nextTypeDeclId++;
             typeNodeIds.put(node.descriptor, tid);
+            typeDescById.put(tid, node.descriptor);
             if (node.ctx != null) {
                 typeDeclIds.put(node.ctx, tid);
             }
@@ -171,7 +167,7 @@ final class TypedTreeEmitter {
                 decls.buildFunctionCallable(fn, -1, null, false);
             }
         }
-        for (Map.Entry<Type.Function, AstExpr.Fn> entry : results.functionLiterals.entrySet()) {
+        for (Map.Entry<FunctionType, AstExpr.Fn> entry : results.functionLiterals.entrySet()) {
             AstExpr.Fn lit = entry.getValue();
             if (lit != null && checker.inFile(lit)) {
                 int cid = callableIds.getOrDefault(lit, -1);
@@ -182,7 +178,7 @@ final class TypedTreeEmitter {
         }
 
         Map<BindingId, TensorShape.DimRoot> bindingDimRoots = new HashMap<>();
-        for (Map.Entry<AstNode, Type.SymbolId> e : checker.pathDims.declSymbols().entrySet()) {
+        for (Map.Entry<AstNode, SymbolId> e : checker.pathDims.declSymbols().entrySet()) {
             BindingId bid = declBindings.get(e.getKey());
             if (bid != null) {
                 bindingDimRoots.put(bid, new TensorShape.DimRoot.Local(e.getValue(), bid.name()));
@@ -191,19 +187,7 @@ final class TypedTreeEmitter {
 
         TypedTypingFacts typingFacts =
                 new TypedTypingFacts(
-                        resolvedLiterals,
-                        exprCallChecks,
-                        exprSamTargets,
-                        exprOverloadSelections,
-                        resolvedOverloadCalls,
-                        resolvedRestKinds,
-                        resolvedSpreadAdapts,
                         functionLiteralIds,
-                        moduleImportNodeIds,
-                        nonCyclicStaticImportNodeIds,
-                        staticImportedModules,
-                        exprJavaFieldTargets,
-                        exprByNodeId,
                         checker.pathDims.activePathConstraints(),
                         bindingDimRoots);
         int fileStartLine = file.line() > 0 ? file.line() : 1;
@@ -231,6 +215,8 @@ final class TypedTreeEmitter {
                         boundCallableIds,
                         typingFacts);
         tree.lowering().setWasmImports(pass.analysis.lowering().wasmImports());
+        exprSamTargets.forEach(tree.lowering()::setSamTarget);
+        exprOverloadSelections.forEach(tree.lowering()::setOverloadSelection);
         if (session != null && session.laterInputsFollow()) {
             tree.markSessionInput();
         }
@@ -327,27 +313,15 @@ final class TypedTreeEmitter {
         if (widenedType == null) {
             return inner;
         }
-        TypedExpr wrapped =
-                new TypedExpr.Widen(
-                        nextNodeId++, inner, rank, widenedType, inner.span(), origin(originCtx));
-        exprByNodeId.put(wrapped.nodeId(), wrapped);
-        return wrapped;
+        return new TypedExpr.Widen(
+                nextNodeId++, inner, rank, widenedType, inner.span(), origin(originCtx));
     }
 
     private void recordExprFacts(AstNode ctx, TypedExpr node) {
-        if (ctx == null || node == null) {
+        if (ctx == null || node == null || !checker.inFile(ctx)) {
             return;
         }
         int nid = node.nodeId();
-        exprByNodeId.put(nid, node);
-        Object rl = results.resolvedLiterals.get(ctx);
-        if (rl != null) {
-            resolvedLiterals.put(nid, rl);
-        }
-        String cc = results.callChecks.get(ctx);
-        if (cc != null) {
-            exprCallChecks.put(nid, cc);
-        }
         LoweringTargets.JavaSamTarget sam = results.samTargets.get(ctx);
         if (sam != null) {
             exprSamTargets.put(nid, sam);
@@ -355,35 +329,6 @@ final class TypedTreeEmitter {
         LoweringTargets.OverloadSelection ovSel = results.overloadSelections.get(ctx);
         if (ovSel != null) {
             exprOverloadSelections.put(nid, ovSel);
-        }
-        TypeChecker.ResolvedOverloadCall ov = results.resolvedOverloadCalls.get(ctx);
-        if (ov != null) {
-            resolvedOverloadCalls.put(nid, decls.toTypedOverloadResolution(ov));
-        }
-        if (ctx instanceof AstExpr.Call call) {
-            PrimitiveKind rk = checker.callSolver.resolvedRestKind(call);
-            if (rk != null) {
-                resolvedRestKinds.put(nid, rk);
-            }
-            LoweringTargets.SpreadAdapt[] sa = checker.callSolver.resolvedSpreadAdapts(call);
-            if (sa != null) {
-                resolvedSpreadAdapts.put(nid, sa);
-            }
-            ModuleInterface importedMod = pass.modules.get(call);
-            if (importedMod != null) {
-                moduleImportNodeIds.add(nid);
-                staticImportedModules.put(nid, importedMod.descriptor());
-            }
-            if (pass.analysis.isNonCyclicStaticImport(call)) {
-                nonCyclicStaticImportNodeIds.add(nid);
-            }
-        } else if (ctx instanceof AstExpr.Select sel) {
-            Type recvType = typeOf(sel.target());
-            LoweringTargets.JavaFieldTarget jft =
-                    LoweringAnalyzer.fieldReadTarget(recvType, sel.member(), checker.algebra);
-            if (jft != null) {
-                exprJavaFieldTargets.put(nid, jft);
-            }
         }
     }
 
@@ -497,14 +442,7 @@ final class TypedTreeEmitter {
                     literal(c, TypedExpr.LiteralKind.LONG, decls.parseLongLit(c), c.rawText());
             case AstExpr.IntLit c -> {
                 Object val = decls.parseIntLit(c);
-                yield new TypedExpr.Literal(
-                        nextNodeId++,
-                        literalKindForNumber(val, typeOf(c)),
-                        val,
-                        c.rawText(),
-                        typeOf(c),
-                        span(c),
-                        origin(c));
+                yield literal(c, literalKindForNumber(val, typeOf(c)), val, c.rawText());
             }
             case AstExpr.Float16Lit c ->
                     literal(
@@ -716,7 +654,7 @@ final class TypedTreeEmitter {
         TypedExpr iterable = buildExpr(ctx.iterable());
         BindingId binding =
                 bindings.registerBinding(ctx, ctx.name(), BindingId.BindingKind.FOR_VAR);
-        TypeChecker.ForIterableInfo info = results.forInfos.get(ctx);
+        ForIterableInfo info = results.forInfos.get(ctx);
         TypedExpr.ForInfo forInfo =
                 info != null
                         ? new TypedExpr.ForInfo(
@@ -925,7 +863,7 @@ final class TypedTreeEmitter {
                             ? arr.element()
                             : (recv.type() instanceof Type.Slice sl
                                     ? sl.element()
-                                    : (recv.type() instanceof Type.JavaInstance ji
+                                    : (recv.type() instanceof JavaInstanceType ji
                                                     && !ji.typeArguments().isEmpty()
                                             ? ji.typeArguments().get(0)
                                             : typeOf(ctx)));
@@ -979,8 +917,10 @@ final class TypedTreeEmitter {
                     origin(ctx));
         }
         TypedExpr recv = buildExpr(recvCtx);
+        Type assignType = typeOf(ctx);
+        ResolvedTarget.Member writeTarget = resolveFieldWriteTarget(recv, name, assignType);
         LoweringTargets.JavaFieldTarget jft =
-                LoweringAnalyzer.fieldReadTarget(recv.type(), name, checker.algebra);
+                JavaCallTargetResolver.resolveFieldRead(recv.type(), name, checker.algebra);
         if (jft != null) {
             return new TypedExpr.JavaFieldWrite(
                     nextNodeId++,
@@ -992,28 +932,29 @@ final class TypedTreeEmitter {
                     rhs,
                     recvSpan,
                     valueSpan,
-                    typeOf(ctx),
+                    writeTarget,
+                    assignType,
                     span(ctx),
                     origin(ctx));
         }
         int ownerTid = -1;
         int fieldIdx = -1;
         List<Type> fieldLhsTypes = new ArrayList<>();
-        if (Type.withoutNull(recv.type()) instanceof Type.Instance inst) {
+        if (Type.withoutNull(recv.type()) instanceof InstanceType inst) {
             ownerTid = typeNodeIds.getOrDefault(inst.descriptor(), -1);
             TypeDescriptor.Member m = MemberTypes.findMember(inst.descriptor(), name);
             fieldIdx = m != null ? m.index : -1;
         }
         if (compoundMethodName != null) {
             for (Type m : Type.membersOf(recv.type())) {
-                if (m instanceof Type.Instance inst) {
+                if (m instanceof InstanceType inst) {
                     TypeDescriptor.Member mem = MemberTypes.findMember(inst.descriptor(), name);
                     if (mem != null) {
                         fieldLhsTypes.add(checker.memberType(inst.descriptor(), mem));
                     }
                 }
             }
-            fieldLhsTypes.add(typeOf(ctx));
+            fieldLhsTypes.add(assignType);
         }
         TypedExpr.ResolvedOperator resolvedOp =
                 bindings.resolveOperatorDispatch(
@@ -1030,9 +971,78 @@ final class TypedTreeEmitter {
                 rhs,
                 recvSpan,
                 valueSpan,
-                typeOf(ctx),
+                writeTarget,
+                assignType,
                 span(ctx),
                 origin(ctx));
+    }
+
+    ResolvedTarget.Member resolveMemberReadTarget(TypedExpr recvExpr, String name) {
+        if (recvExpr == null) {
+            return null;
+        }
+        Type receiver = TypedExpr.rawType(recvExpr);
+        if (receiver == null || receiver == Type.ERROR) {
+            return null;
+        }
+        if (receiver instanceof Type.Module module) {
+            ModuleDescriptor targetMod = module.module();
+            int index = targetMod.exportIndex(name);
+            if (targetMod.isTyped() && targetMod.exports().contains(name) && index >= 0) {
+                return new ResolvedTarget.Member.ModuleExport(
+                        targetMod, index, name, targetMod.exportedType(name));
+            }
+            return null;
+        }
+        if (receiver instanceof Type.ClassValue cv) {
+            TypeDescriptor.Member sm = cv.descriptor().statics.get(name);
+            if (sm != null && !sm.isPrivate() && !sm.isMutable()) {
+                return new ResolvedTarget.Member.PublicStaticDef(cv.descriptor(), name);
+            }
+            return null;
+        }
+        LoweringTargets.JavaFieldTarget jft =
+                JavaCallTargetResolver.resolveFieldRead(receiver, name, checker.algebra);
+        if (jft != null) {
+            return new ResolvedTarget.Member.JavaField(jft);
+        }
+        if (!(TypedExpr.unwrapWiden(recvExpr) instanceof TypedExpr.ThisRef)
+                && receiver instanceof InstanceType inst
+                && !inst.descriptor().isInterface()) {
+            TypeDescriptor.Member member = inst.descriptor().members.get(name);
+            if (member != null && !member.isMethod()) {
+                return new ResolvedTarget.Member.ClassField(
+                        inst.descriptor(), name, member.index, member.isMutable());
+            }
+        }
+        return null;
+    }
+
+    private ResolvedTarget.Member resolveFieldWriteTarget(
+            TypedExpr recvExpr, String fieldName, Type assignType) {
+        if (recvExpr == null) {
+            return null;
+        }
+        Type recvType = TypedExpr.rawType(recvExpr);
+        if (recvType == null || recvType == Type.ERROR) {
+            return null;
+        }
+        LoweringTargets.JavaFieldTarget jft =
+                JavaCallTargetResolver.resolveFieldWrite(recvType, fieldName, assignType);
+        if (jft != null) {
+            return new ResolvedTarget.Member.JavaField(jft);
+        }
+        if (!(TypedExpr.unwrapWiden(recvExpr) instanceof TypedExpr.ThisRef)
+                && recvType instanceof InstanceType inst
+                && !inst.descriptor().isInterface()
+                && inst.descriptor().kind == ClassShape.Kind.CLASS) {
+            TypeDescriptor.Member member = inst.descriptor().members.get(fieldName);
+            if (member != null && !member.isMethod() && member.isMutable()) {
+                return new ResolvedTarget.Member.ClassField(
+                        inst.descriptor(), fieldName, member.index, true);
+            }
+        }
+        return null;
     }
 
     private TypedExpr buildThis(AstExpr.This ctx) {
@@ -1068,8 +1078,8 @@ final class TypedTreeEmitter {
         return new TypedExpr.SuperRef(
                 nextNodeId++,
                 t,
-                t instanceof Type.Instance inst ? inst.descriptor() : null,
-                t instanceof Type.JavaInstance ji ? ji.type() : null,
+                t instanceof InstanceType inst ? inst.descriptor() : null,
+                t instanceof JavaInstanceType ji ? ji.type() : null,
                 enclosingTid,
                 info,
                 decls.buildTypeRef(pass.analysis.hierarchy().superTarget(ctx), ctx),
@@ -1130,6 +1140,7 @@ final class TypedTreeEmitter {
                 !isFrame && pass.analysis.isDefinitelyDefinedFromSessionOrPrelude(ctx, name),
                 !isFrame && pass.analysis.resolvesToFileScope(ctx, name),
                 axiomCap,
+                results.callChecks.get(ctx),
                 typeOf(ctx),
                 span(ctx),
                 origin(ctx));
@@ -1139,12 +1150,16 @@ final class TypedTreeEmitter {
         String name = ctx.member();
         TypedExpr recv = buildExpr(ctx.target());
         if (recv.type() instanceof Type.CoreFlagSet cf && cf.enumType() != null) {
-            if ("empty".equals(name) || "all".equals(name)) {
+            org.babblelang.analysis.model.CoreOpSpec spec =
+                    org.babblelang.analysis.model.CoreMemberRegistry.lookup(cf, name);
+            if (spec != null
+                    && spec.loweringSpec()
+                            instanceof
+                            org.babblelang.analysis.model.CoreOpSpec.CoreLoweringSpec.FlagSetOp fsOp
+                    && fsOp.isProperty()) {
                 return new TypedExpr.FlagSetOp(
                         nextNodeId++,
-                        "empty".equals(name)
-                                ? LoweringTargets.FlagSetOpKind.EMPTY
-                                : LoweringTargets.FlagSetOpKind.ALL,
+                        fsOp.kind(),
                         new Type.FlagSet(cf.enumType()),
                         null,
                         List.of(),
@@ -1154,36 +1169,45 @@ final class TypedTreeEmitter {
                         origin(ctx));
             }
         }
-        if (Type.withoutNull(recv.type()) instanceof Type.FlagSet fs && "bits".equals(name)) {
-            return new TypedExpr.FlagSetOp(
-                    nextNodeId++,
-                    LoweringTargets.FlagSetOpKind.BITS,
-                    fs,
-                    recv,
-                    List.of(),
-                    ctx.safe(),
-                    typeOf(ctx),
-                    span(ctx),
-                    origin(ctx));
-        }
-        boolean safe = ctx.safe();
-        SourceSpan recvSpan = span(ctx.target());
-        if (!safe) {
-            LoweringTargets.JavaFieldTarget jft =
-                    LoweringAnalyzer.fieldReadTarget(recv.type(), name, checker.algebra);
-            if (jft != null) {
-                return new TypedExpr.JavaFieldRead(
+        if (Type.withoutNull(recv.type()) instanceof Type.FlagSet fs) {
+            org.babblelang.analysis.model.CoreOpSpec spec =
+                    org.babblelang.analysis.model.CoreMemberRegistry.lookup(fs, name);
+            if (spec != null
+                    && spec.loweringSpec()
+                            instanceof
+                            org.babblelang.analysis.model.CoreOpSpec.CoreLoweringSpec.FlagSetOp fsOp
+                    && fsOp.isProperty()) {
+                return new TypedExpr.FlagSetOp(
                         nextNodeId++,
+                        fsOp.kind(),
+                        fs,
                         recv,
-                        false,
-                        jft.field().getDeclaringClass(),
-                        name,
-                        jft.isStatic(),
-                        recvSpan,
+                        List.of(),
+                        ctx.safe(),
                         typeOf(ctx),
                         span(ctx),
                         origin(ctx));
             }
+        }
+        boolean safe = ctx.safe();
+        SourceSpan recvSpan = span(ctx.target());
+        String checkedType = results.callChecks.get(ctx);
+        ResolvedTarget.Member memberTarget = resolveMemberReadTarget(recv, name);
+        if (!safe && memberTarget instanceof ResolvedTarget.Member.JavaField jf) {
+            LoweringTargets.JavaFieldTarget jft = jf.target();
+            return new TypedExpr.JavaFieldRead(
+                    nextNodeId++,
+                    recv,
+                    false,
+                    jft.field().getDeclaringClass(),
+                    name,
+                    jft.isStatic(),
+                    recvSpan,
+                    jf,
+                    checkedType,
+                    typeOf(ctx),
+                    span(ctx),
+                    origin(ctx));
         }
         TypeDescriptor ownerNode = null;
         int fieldIdx = -1;
@@ -1192,7 +1216,7 @@ final class TypedTreeEmitter {
         boolean isMethod = false;
         Type recvType = Type.withoutNull(recv.type());
         TypeDescriptor.Member member = null;
-        if (recvType instanceof Type.Instance inst) {
+        if (recvType instanceof InstanceType inst) {
             ownerNode = inst.descriptor();
             member = MemberTypes.findMember(ownerNode, name);
         } else if (recvType instanceof Type.ClassValue cv) {
@@ -1234,6 +1258,8 @@ final class TypedTreeEmitter {
                     methodCid,
                     isStatic,
                     recvSpan,
+                    memberTarget,
+                    checkedType,
                     typeOf(ctx),
                     span(ctx),
                     origin(ctx));
@@ -1262,6 +1288,8 @@ final class TypedTreeEmitter {
                 isMutable,
                 isPrivate,
                 recvSpan,
+                memberTarget,
+                checkedType,
                 typeOf(ctx),
                 span(ctx),
                 origin(ctx));
@@ -1513,7 +1541,14 @@ final class TypedTreeEmitter {
     private TypedExpr literal(
             AstNode ctx, TypedExpr.LiteralKind kind, Object value, String rawText) {
         return new TypedExpr.Literal(
-                nextNodeId++, kind, value, rawText, typeOf(ctx), span(ctx), origin(ctx));
+                nextNodeId++,
+                kind,
+                value,
+                rawText,
+                results.resolvedLiterals.containsKey(ctx),
+                typeOf(ctx),
+                span(ctx),
+                origin(ctx));
     }
 
     private TypedExpr noOp(AstNode ctx, TypedExpr.NoOpKind kind) {
@@ -1525,7 +1560,7 @@ final class TypedTreeEmitter {
                 nextNodeId++, kind, name, false, false, false, typeOf(ctx), span(ctx), origin(ctx));
     }
 
-    private static TypedExpr.ForProtocol mapForProtocol(TypeChecker.ForIterableInfo info) {
+    private static TypedExpr.ForProtocol mapForProtocol(ForIterableInfo info) {
         if (info == null || info.kind() == null) {
             return TypedExpr.ForProtocol.DYNAMIC;
         }

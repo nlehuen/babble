@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.List;
 import java.util.NoSuchElementException;
 import org.babblelang.analysis.model.FlagSetLayout;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
@@ -158,9 +159,9 @@ public class FlagSetTestCase {
     @Test
     public void testTypeFlagSetDisplayAndEquality() {
         TypeDescriptor permDesc = symbolicEnum("e#perm", "Perm", 2);
-        Type.FlagSet fsType = new Type.FlagSet(new Type.Instance(permDesc));
+        Type.FlagSet fsType = new Type.FlagSet(new InstanceType(permDesc));
         assertEquals("flagset of Perm", fsType.toString());
-        assertEquals(fsType, new Type.FlagSet(new Type.Instance(permDesc)));
+        assertEquals(fsType, new Type.FlagSet(new InstanceType(permDesc)));
         assertNotNull(fsType.layout());
         assertEquals(2, fsType.layout().constantCount());
     }

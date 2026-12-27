@@ -4,7 +4,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
+import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -134,7 +135,7 @@ public final class WasmHostExports {
             }
             LoweringTargets.ExportedFunctionTarget eft =
                     entry.input.hir().ownExportedFunctions().get(name);
-            Type.Function fnType = unwrapFunctionType(eft != null ? eft.callableType() : null);
+            FunctionType fnType = unwrapFunctionType(eft != null ? eft.callableType() : null);
             if (fnType == null
                     || !fnType.typeParameters().isEmpty()
                     || fnType.parameters().size() != fi.hir.params().size()) {
@@ -182,9 +183,9 @@ public final class WasmHostExports {
         return fi.hir.returnKind().isHalfFloat();
     }
 
-    private static Type.Function unwrapFunctionType(Type raw) {
+    private static FunctionType unwrapFunctionType(Type raw) {
         Type cur = unwrapAliases(raw);
-        return cur instanceof Type.Function f ? f : null;
+        return cur instanceof FunctionType f ? f : null;
     }
 
     private static Type unwrapAliases(Type type) {
@@ -210,7 +211,7 @@ public final class WasmHostExports {
     }
 
     private static HostExportSpec classifyExtendedJsAbi(
-            String name, WasmProgramLinker.FuncInfo fi, Type.Function fnType) {
+            String name, WasmProgramLinker.FuncInfo fi, FunctionType fnType) {
         List<AbiKind> params = new ArrayList<>(fi.hir.params().size());
         boolean usesBytes = false;
         for (int i = 0; i < fi.hir.params().size(); i++) {

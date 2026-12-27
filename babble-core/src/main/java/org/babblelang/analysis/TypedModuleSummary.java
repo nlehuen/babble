@@ -7,29 +7,27 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.interop.AxiomData;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.CallableSummary;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.ModuleSummary;
+import org.babblelang.analysis.model.ModuleSummary.CallableEffectTemplate;
+import org.babblelang.analysis.model.ModuleSummary.ConstructorSignature;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.common.SourceSpan;
 
 /**
- * AST-detached, immutable type and effect summary published by a finished module (or committed REPL
- * input) so importers and subsequent inputs never retain another file's {@link TypeChecker}, {@link
- * EffectChecker}, or AST ({@code BIP010} §4.6, {@code BIP010-D3}).
+ * Front-end module and REPL session summary combining the AST-free cross-module {@link
+ * ModuleSummary} with exported Java interop axioms and optional REPL AST {@link Session} maps
+ * ({@code BIP010} §4.6, {@code BIP010-D3}, {@code BIP098-D3}).
  */
 final class TypedModuleSummary {
-
-    /**
-     * AST-free higher-order effect specialization template for an exported or session-committed
-     * callable, backed by {@link SymbolicEffectSummary} ({@code BIP027-I4}).
-     */
-    record CallableEffectTemplate(SymbolicEffectSummary summary) {
-        CallableSummary base() {
-            return summary.base;
-        }
-    }
 
     /**
      * What the following inputs of a session read of an input's declarations: the types of its defs
@@ -43,82 +41,22 @@ final class TypedModuleSummary {
             AxiomData.AxiomTable axioms,
             Map<AstNode, CallableSummary> callableSummaries) {}
 
-    /** AST-free summary of one constructor overload ({@code BIP040}). */
-    record ConstructorSignature(
-            boolean isPrimary,
-            boolean isPrivate,
-            List<Type.Parameter> params,
-            CallableSummary summary) {
-        ConstructorSignature {
-            params = params != null ? List.copyOf(params) : List.of();
-        }
-    }
-
     static final TypedModuleSummary EMPTY =
-            new TypedModuleSummary(
-                    Map.of(),
-                    Map.of(),
-                    Set.of(),
-                    Map.of(),
-                    Map.of(),
-                    Map.of(),
-                    Map.of(),
-                    Map.of(),
-                    Map.of(),
-                    Map.of(),
-                    Map.of(),
-                    Map.of(),
-                    Map.of(),
-                    AxiomData.AxiomTable.EMPTY,
-                    null);
+            new TypedModuleSummary(ModuleSummary.EMPTY, AxiomData.AxiomTable.EMPTY, null);
 
-    private final Map<String, Type> exports;
-    private final Map<String, Capability> exportCapabilities;
-    private final Set<String> exactOverloadExports;
-    private final Map<String, SourceSpan> exportSpans;
-    private final Map<String, Object> staticSingletons;
-    private final Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars;
-    private final Map<TypeDescriptor, List<Type>> parentTypes;
-    private final Map<TypeDescriptor, Map<String, Type>> memberTypes;
-    private final Map<TypeDescriptor, Map<String, SourceSpan>> memberSpans;
-    private final Map<TypeDescriptor, List<Type.Parameter>> constructorParams;
-    private final Map<TypeDescriptor, CallableSummary> constructorSummaries;
-    private final Map<TypeDescriptor, List<ConstructorSignature>> constructorSignatures;
-    private final Map<Type.Function, CallableEffectTemplate> callableTemplates;
+    private final ModuleSummary summary;
     private final AxiomData.AxiomTable exportedAxioms;
     private final Session session;
 
     TypedModuleSummary(
-            Map<String, Type> exports,
-            Map<String, Capability> exportCapabilities,
-            Set<String> exactOverloadExports,
-            Map<String, SourceSpan> exportSpans,
-            Map<String, Object> staticSingletons,
-            Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars,
-            Map<TypeDescriptor, List<Type>> parentTypes,
-            Map<TypeDescriptor, Map<String, Type>> memberTypes,
-            Map<TypeDescriptor, Map<String, SourceSpan>> memberSpans,
-            Map<TypeDescriptor, List<Type.Parameter>> constructorParams,
-            Map<TypeDescriptor, CallableSummary> constructorSummaries,
-            Map<TypeDescriptor, List<ConstructorSignature>> constructorSignatures,
-            Map<Type.Function, CallableEffectTemplate> callableTemplates,
-            AxiomData.AxiomTable exportedAxioms,
-            Session session) {
-        this.session = session;
-        this.exports = Map.copyOf(exports);
-        this.exportCapabilities = Map.copyOf(exportCapabilities);
-        this.exactOverloadExports = Set.copyOf(exactOverloadExports);
-        this.exportSpans = Map.copyOf(exportSpans);
-        this.staticSingletons = Map.copyOf(staticSingletons);
-        this.typeNodeVars = typeNodeVars;
-        this.parentTypes = parentTypes;
-        this.memberTypes = memberTypes;
-        this.memberSpans = memberSpans;
-        this.constructorParams = constructorParams;
-        this.constructorSummaries = constructorSummaries;
-        this.constructorSignatures = constructorSignatures;
-        this.callableTemplates = callableTemplates;
+            ModuleSummary summary, AxiomData.AxiomTable exportedAxioms, Session session) {
+        this.summary = summary;
         this.exportedAxioms = exportedAxioms;
+        this.session = session;
+    }
+
+    ModuleSummary moduleSummary() {
+        return summary;
     }
 
     /**
@@ -163,17 +101,17 @@ final class TypedModuleSummary {
                 }
             }
         }
-        Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVars = new IdentityHashMap<>();
+        Map<TypeDescriptor, List<TypeVar>> typeNodeVars = new IdentityHashMap<>();
         Map<TypeDescriptor, List<Type>> parentTypes = new IdentityHashMap<>();
         Map<TypeDescriptor, Map<String, Type>> memberTypes = new IdentityHashMap<>();
         Map<TypeDescriptor, Map<String, SourceSpan>> memberSpans = new IdentityHashMap<>();
-        Map<TypeDescriptor, List<Type.Parameter>> constructorParams = new IdentityHashMap<>();
+        Map<TypeDescriptor, List<CallableParam>> constructorParams = new IdentityHashMap<>();
         Map<TypeDescriptor, CallableSummary> constructorSummaries = new IdentityHashMap<>();
         Map<TypeDescriptor, List<ConstructorSignature>> constructorSignatures =
                 new IdentityHashMap<>();
         for (TypeNode node : pass.types) {
             TypeDescriptor desc = node.descriptor;
-            List<Type.TypeVar> vars = checker.annotator.typeVarsOf(desc);
+            List<TypeVar> vars = checker.annotator.typeVarsOf(desc);
             if (!vars.isEmpty()) {
                 typeNodeVars.put(desc, vars);
             }
@@ -219,7 +157,7 @@ final class TypedModuleSummary {
                 memberSpans.put(desc, Map.copyOf(mSpans));
             }
             if (node.ctx instanceof AstExpr.ClassDef) {
-                List<Type.Parameter> params = checker.constructorParameters(desc, 0);
+                List<CallableParam> params = checker.constructorParameters(desc, 0);
                 if (params != null) {
                     constructorParams.put(desc, List.copyOf(params));
                 }
@@ -234,7 +172,7 @@ final class TypedModuleSummary {
                     List<ConstructorSignature> sigs = new ArrayList<>(ctorCount);
                     for (int ci = 0; ci < ctorCount; ci++) {
                         TypeDescriptor.Constructor c = desc.constructors.get(ci);
-                        List<Type.Parameter> cp = checker.constructorParameters(desc, ci);
+                        List<CallableParam> cp = checker.constructorParameters(desc, ci);
                         CallableSummary csum =
                                 checker.effectChecker != null
                                         ? checker.effectChecker.constructorSummary(desc, ci)
@@ -245,13 +183,12 @@ final class TypedModuleSummary {
                 }
             }
         }
-        Map<Type.Function, TypedModuleSummary.CallableEffectTemplate> callableTemplates =
-                new IdentityHashMap<>();
+        Map<FunctionType, CallableEffectTemplate> callableTemplates = new IdentityHashMap<>();
         if (checker.effectChecker != null) {
-            for (Map.Entry<Type.Function, AstExpr.Fn> entry :
+            for (Map.Entry<FunctionType, AstExpr.Fn> entry :
                     checker.walk.functionLiterals.entrySet()) {
                 if (checker.inFile(entry.getValue())) {
-                    TypedModuleSummary.CallableEffectTemplate tpl =
+                    CallableEffectTemplate tpl =
                             checker.buildCallableTemplate(entry.getValue(), entry.getKey());
                     if (tpl != null) {
                         callableTemplates.put(entry.getKey(), tpl);
@@ -260,9 +197,9 @@ final class TypedModuleSummary {
             }
             for (Type expType : exports.values()) {
                 if (expType instanceof Type.Overloaded ov) {
-                    for (Type.Function alt : ov.alternatives()) {
+                    for (FunctionType alt : ov.alternatives()) {
                         if (!callableTemplates.containsKey(alt)) {
-                            TypedModuleSummary.CallableEffectTemplate importedTpl =
+                            CallableEffectTemplate importedTpl =
                                     checker.imported().callableTemplate(alt);
                             if (importedTpl != null) {
                                 callableTemplates.put(alt, importedTpl);
@@ -272,20 +209,23 @@ final class TypedModuleSummary {
                 }
             }
         }
+        ModuleSummary modSummary =
+                new ModuleSummary(
+                        exports,
+                        exportCapabilities,
+                        exactOverloadExports,
+                        exportSpans,
+                        staticSingletons,
+                        typeNodeVars,
+                        parentTypes,
+                        memberTypes,
+                        memberSpans,
+                        constructorParams,
+                        constructorSummaries,
+                        constructorSignatures,
+                        callableTemplates);
         return new TypedModuleSummary(
-                exports,
-                exportCapabilities,
-                exactOverloadExports,
-                exportSpans,
-                staticSingletons,
-                typeNodeVars,
-                parentTypes,
-                memberTypes,
-                memberSpans,
-                constructorParams,
-                constructorSummaries,
-                constructorSignatures,
-                callableTemplates,
+                modSummary,
                 checker.exportedAxioms(),
                 pass.session == null
                         ? null
@@ -306,7 +246,7 @@ final class TypedModuleSummary {
         Map<AstNode, Type> frozen = new IdentityHashMap<>();
         for (Map.Entry<AstNode, Type> entry : checker.walk.declarationTypes.entrySet()) {
             if (checker.inFile(entry.getKey())
-                    && !TypeChecker.isUnresolved(entry.getValue())
+                    && !Type.isUnresolved(entry.getValue())
                     && entry.getValue() != Type.NULL) {
                 frozen.put(entry.getKey(), entry.getValue());
             }
@@ -314,7 +254,7 @@ final class TypedModuleSummary {
         for (Map.Entry<AstNode, Type> entry :
                 checker.slots.inferredSnapshot(SlotInference.DEFS).entrySet()) {
             if (checker.inFile(entry.getKey())
-                    && !TypeChecker.isUnresolved(entry.getValue())
+                    && !Type.isUnresolved(entry.getValue())
                     && entry.getValue() != Type.NULL) {
                 frozen.put(entry.getKey(), entry.getValue());
             }
@@ -342,105 +282,101 @@ final class TypedModuleSummary {
             Map<AstNode, Type> frozen) {
         if (checker.inFile(member.declaration)) {
             Type type = checker.memberType(owner.descriptor, member.descriptor);
-            if (!TypeChecker.isUnresolved(type) && type != Type.NULL) {
+            if (!Type.isUnresolved(type) && type != Type.NULL) {
                 frozen.put(member.declaration, type);
             }
         }
     }
 
     Map<String, Type> exports() {
-        return exports;
+        return summary.exports();
     }
 
-    /** The capability importers read each export with, by name. */
     Map<String, Capability> exportCapabilities() {
-        return exportCapabilities;
+        return summary.exportCapabilities();
     }
 
     Set<String> exactOverloadExports() {
-        return exactOverloadExports;
+        return summary.exactOverloadExports();
     }
 
-    /** The session part, or null when the file isn't a session input. */
     Session session() {
         return session;
     }
 
     Type exportType(String name) {
-        return exports.get(name);
+        return summary.exportType(name);
     }
 
     SourceSpan exportSpan(String name) {
-        return exportSpans.get(name);
+        return summary.exportSpan(name);
     }
 
     SourceSpan memberSpan(TypeDescriptor node, String member) {
-        Map<String, SourceSpan> spans = memberSpans.get(node);
-        return spans != null ? spans.get(member) : null;
+        return summary.memberSpan(node, member);
     }
 
     Object staticSingleton(String name) {
-        return staticSingletons.get(name);
+        return summary.staticSingleton(name);
     }
 
-    List<Type.TypeVar> typeVarsOf(TypeDescriptor node) {
-        return typeNodeVars.get(node);
+    List<TypeVar> typeVarsOf(TypeDescriptor node) {
+        return summary.typeVarsOf(node);
     }
 
     List<Type> parentTypesOf(TypeDescriptor node) {
-        return parentTypes.get(node);
+        return summary.parentTypesOf(node);
     }
 
     Type memberType(TypeDescriptor node, String name) {
-        Map<String, Type> map = memberTypes.get(node);
-        return map != null ? map.get(name) : null;
+        return summary.memberType(node, name);
     }
 
-    List<Type.Parameter> constructorParams(TypeDescriptor node) {
-        return constructorParams.get(node);
+    List<CallableParam> constructorParams(TypeDescriptor node) {
+        return summary.constructorParams(node);
     }
 
     CallableSummary constructorSummary(TypeDescriptor node) {
-        return constructorSummaries.get(node);
+        return summary.constructorSummary(node);
     }
 
     List<ConstructorSignature> constructorSignatures(TypeDescriptor node) {
-        return constructorSignatures.get(node);
+        return summary.constructorSignatures(node);
     }
 
-    CallableEffectTemplate callableTemplate(Type.Function fn) {
-        return callableTemplates.get(fn);
+    CallableEffectTemplate callableTemplate(FunctionType fn) {
+        return summary.callableTemplate(fn);
     }
 
     AxiomData.AxiomTable exportedAxioms() {
         return exportedAxioms;
     }
 
-    Map<TypeDescriptor, List<Type.TypeVar>> typeNodeVarsMap() {
-        return typeNodeVars;
+    Map<TypeDescriptor, List<TypeVar>> typeNodeVarsMap() {
+        return summary.typeNodeVarsMap();
     }
 
     Map<TypeDescriptor, List<Type>> parentTypesMap() {
-        return parentTypes;
+        return summary.parentTypesMap();
     }
 
     Map<TypeDescriptor, Map<String, Type>> memberTypesMap() {
-        return memberTypes;
+        return summary.memberTypesMap();
     }
 
-    Map<TypeDescriptor, List<Type.Parameter>> constructorParamsMap() {
-        return constructorParams;
+    Map<TypeDescriptor, List<CallableParam>> constructorParamsMap() {
+        return summary.constructorParamsMap();
     }
 
     Map<TypeDescriptor, CallableSummary> constructorSummariesMap() {
-        return constructorSummaries;
+        return summary.constructorSummariesMap();
     }
 
     Map<TypeDescriptor, List<ConstructorSignature>> constructorSignaturesMap() {
-        return constructorSignatures;
+        return summary.constructorSignaturesMap();
     }
 
-    Map<Type.Function, CallableEffectTemplate> callableTemplatesMap() {
-        return callableTemplates;
+    Map<FunctionType, CallableEffectTemplate> callableTemplatesMap() {
+        return summary.callableTemplatesMap();
     }
 }

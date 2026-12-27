@@ -72,87 +72,6 @@ public class ArchitectureBoundaryTestCase {
     private static final Pattern DESCRIPTOR_CLASS = Pattern.compile("L([A-Za-z_$][\\w/$]*);");
     private static final Set<String> SOURCE_EXTENSIONS = Set.of(".java", ".g4", ".ba");
 
-    private static final Set<String> AST_FREE_ANALYSIS_CORES =
-            Set.of(
-                    "org/babblelang/analysis/model/Type",
-                    "org/babblelang/analysis/model/TypeWalk",
-                    "org/babblelang/analysis/model/TensorShape",
-                    "org/babblelang/analysis/model/TensorCallPlan",
-                    "org/babblelang/analysis/DimAlgebra",
-                    "org/babblelang/analysis/TensorTypeAlgebra",
-                    "org/babblelang/analysis/model/TypeDescriptor",
-                    "org/babblelang/analysis/model/ModuleDescriptor",
-                    "org/babblelang/analysis/model/VariableKind",
-                    "org/babblelang/analysis/model/EffectSet",
-                    "org/babblelang/analysis/model/CoreCollectionSpec",
-                    "org/babblelang/analysis/model/PrimitiveKind",
-                    "org/babblelang/analysis/model/IntBounds",
-                    "org/babblelang/analysis/model/IntBoundsArithmetic",
-                    "org/babblelang/analysis/model/LoweringTargets",
-                    "org/babblelang/analysis/AxiomData",
-                    "org/babblelang/analysis/FieldInitAnalysis",
-                    "org/babblelang/analysis/TailCalls",
-                    "org/babblelang/analysis/TypeHierarchyIndex",
-                    "org/babblelang/analysis/ArgumentBinder",
-                    "org/babblelang/analysis/LoweringContext",
-                    "org/babblelang/analysis/LoweringAnalyzer",
-                    "org/babblelang/analysis/DispatchTargetDeriver",
-                    "org/babblelang/analysis/TypedEffectContext",
-                    "org/babblelang/analysis/EffectHost",
-                    "org/babblelang/analysis/EffectChecker",
-                    "org/babblelang/analysis/CallableSummary",
-                    "org/babblelang/analysis/JavaCallProfile",
-                    "org/babblelang/analysis/ClosureEscapeClassifier",
-                    "org/babblelang/analysis/CoreEffectAnalyzer",
-                    "org/babblelang/analysis/MemberReadEffectAnalyzer",
-                    "org/babblelang/analysis/BorrowLiveness",
-                    "org/babblelang/analysis/CallTargetResolver",
-                    "org/babblelang/analysis/BabbleCallContracts",
-                    "org/babblelang/analysis/CalleeEffectResolver",
-                    "org/babblelang/analysis/JavaCallLowering",
-                    "org/babblelang/analysis/InitEffectAnalyzer",
-                    "org/babblelang/analysis/AssignEffectAnalyzer",
-                    "org/babblelang/analysis/MatchEffectAnalyzer",
-                    "org/babblelang/analysis/OperatorAndLoopEffectAnalyzer",
-                    "org/babblelang/analysis/TryEffectAnalyzer",
-                    "org/babblelang/analysis/CollectionEffectAnalyzer",
-                    "org/babblelang/analysis/InheritedAxiomChecker",
-                    "org/babblelang/analysis/EffectCallGraph",
-                    "org/babblelang/analysis/AlgebraicTermExtractor",
-                    "org/babblelang/analysis/ScpTerminationExtractor",
-                    "org/babblelang/analysis/CompilationTarget",
-                    "org/babblelang/analysis/CoreRuntimeTypes",
-                    "org/babblelang/analysis/TypeAlgebra",
-                    "org/babblelang/analysis/TypeVariance",
-                    "org/babblelang/analysis/JavaTypeBridge",
-                    "org/babblelang/analysis/JavaApplicability",
-                    "org/babblelang/analysis/TypeDisplay",
-                    "org/babblelang/analysis/OverloadSolver",
-                    "org/babblelang/analysis/AliasHeap",
-                    "org/babblelang/analysis/CaptureInfo",
-                    "org/babblelang/analysis/EffectDiagnosticPort",
-                    "org/babblelang/analysis/EffectFlowState",
-                    "org/babblelang/analysis/EvalResult",
-                    "org/babblelang/analysis/CapabilityVerifier",
-                    "org/babblelang/analysis/EffectEscapeRules",
-                    "org/babblelang/analysis/CallContract",
-                    "org/babblelang/analysis/CallTransfer",
-                    "org/babblelang/analysis/CallbackTransfer",
-                    "org/babblelang/analysis/JavaEffectResolver",
-                    "org/babblelang/analysis/EffectFixpointDriver",
-                    "org/babblelang/analysis/SymbolicEffectSummary",
-                    "org/babblelang/analysis/ModalKindTable",
-                    "org/babblelang/analysis/Purity",
-                    "org/babblelang/analysis/HostEffects",
-                    "org/babblelang/analysis/AlgebraicVerifier",
-                    "org/babblelang/analysis/SizeChangeTermination",
-                    "org/babblelang/analysis/MatchExhaustiveness",
-                    "org/babblelang/analysis/ValueEqualityOverlap",
-                    "org/babblelang/analysis/TypedBugPatternAnalyzer",
-                    "org/babblelang/analysis/UnusedDeclarationAnalyzer",
-                    "org/babblelang/analysis/GenericTypeParamAnalyzer",
-                    "org/babblelang/analysis/CallArgumentBugAnalyzer");
-
     private static final Set<String> HIR_BRIDGE_CLASSES =
             Set.of("org/babblelang/compiler/BabbleCompiler");
 
@@ -317,7 +236,10 @@ public class ArchitectureBoundaryTestCase {
         for (CompiledClass cc : compiledClassesUnder("org/babblelang/analysis")) {
             if (cc.internalName().startsWith("org/babblelang/analysis/typed/")
                     || cc.internalName().startsWith("org/babblelang/analysis/model/")
-                    || AST_FREE_ANALYSIS_CORES.contains(topLevelClass(cc.internalName()))) {
+                    || cc.internalName().startsWith("org/babblelang/analysis/types/")
+                    || cc.internalName().startsWith("org/babblelang/analysis/interop/")
+                    || cc.internalName().startsWith("org/babblelang/analysis/effects/")
+                    || cc.internalName().startsWith("org/babblelang/analysis/lowering/")) {
                 classes.add(cc);
             }
         }
@@ -337,6 +259,72 @@ public class ArchitectureBoundaryTestCase {
             }
         }
         Assertions.assertEquals(List.of(), violations);
+    }
+
+    private static String analysisSubpackageOf(String internalName) {
+        if (!internalName.startsWith("org/babblelang/analysis/")) {
+            return null;
+        }
+        String rest = internalName.substring("org/babblelang/analysis/".length());
+        int slash = rest.indexOf('/');
+        return slash < 0 ? "analysis" : rest.substring(0, slash);
+    }
+
+    @Test
+    public void analysisSubpackagesFormAcyclicDag() throws Exception {
+        Map<String, Set<String>> allowedDeps =
+                Map.of(
+                        "model", Set.of("model"),
+                        "typed", Set.of("typed", "model"),
+                        "types", Set.of("types", "model"),
+                        "interop", Set.of("interop", "types", "model"),
+                        "effects", Set.of("effects", "interop", "types", "typed", "model"),
+                        "lowering",
+                                Set.of(
+                                        "lowering",
+                                        "effects",
+                                        "interop",
+                                        "types",
+                                        "typed",
+                                        "model"));
+        List<CompiledClass> allAnalysis = compiledClassesUnder("org/babblelang/analysis");
+        Assertions.assertFalse(allAnalysis.isEmpty());
+
+        List<String> violations = new ArrayList<>();
+        int checked = 0;
+        for (CompiledClass cc : allAnalysis) {
+            String srcSub = analysisSubpackageOf(cc.internalName());
+            Set<String> allowed = allowedDeps.get(srcSub);
+            if (allowed == null) {
+                continue;
+            }
+            checked++;
+            try (InputStream in = Files.newInputStream(cc.classFile())) {
+                for (String ref : referencedClasses(in)) {
+                    if (isAstReference(ref) || ref.startsWith("org/babblelang/engine/")) {
+                        violations.add(cc.internalName() + " -> " + ref);
+                        continue;
+                    }
+                    String dstSub = analysisSubpackageOf(ref);
+                    if (dstSub != null && !allowed.contains(dstSub)) {
+                        violations.add(
+                                cc.internalName()
+                                        + " ("
+                                        + srcSub
+                                        + ") -> "
+                                        + ref
+                                        + " ("
+                                        + dstSub
+                                        + ")");
+                    }
+                }
+            }
+        }
+        Assertions.assertTrue(checked > 0, "Expected compiled analysis subpackage classes");
+        Assertions.assertEquals(
+                List.of(),
+                violations.stream().sorted().toList(),
+                "Analysis subpackages must obey strict acyclic DAG (model < {typed, types} < interop < effects < lowering)");
     }
 
     @Test
@@ -563,27 +551,36 @@ public class ArchitectureBoundaryTestCase {
 
     @Test
     public void effectCheckerIsolatesReflection() throws Exception {
-        Set<String> reflectionFreeEffectClasses =
+        Set<String> allowedReflectionInteropAdapters =
                 Set.of(
-                        "org/babblelang/analysis/EffectChecker",
-                        "org/babblelang/analysis/CoreEffectAnalyzer",
-                        "org/babblelang/analysis/AssignEffectAnalyzer",
-                        "org/babblelang/analysis/CallableSummary",
-                        "org/babblelang/analysis/JavaCallProfile",
-                        "org/babblelang/analysis/MemberReadEffectAnalyzer",
-                        "org/babblelang/analysis/BorrowLiveness",
-                        "org/babblelang/analysis/EffectFlowState",
-                        "org/babblelang/analysis/EffectEscapeRules",
-                        "org/babblelang/analysis/EffectDiagnosticPort",
-                        "org/babblelang/analysis/CallContract",
-                        "org/babblelang/analysis/CallTransfer",
-                        "org/babblelang/analysis/CallbackTransfer",
-                        "org/babblelang/analysis/CallTargetResolver");
+                        "org/babblelang/analysis/effects/JavaCallLowering",
+                        "org/babblelang/analysis/effects/JavaSamLowering",
+                        "org/babblelang/analysis/effects/CalleeEffectResolver",
+                        "org/babblelang/analysis/effects/CollectionEffectAnalyzer",
+                        "org/babblelang/analysis/effects/InheritedAxiomChecker",
+                        "org/babblelang/analysis/effects/MatchEffectAnalyzer",
+                        "org/babblelang/analysis/effects/AlgebraicTermExtractor",
+                        "org/babblelang/analysis/effects/ScpTerminationExtractor");
+        Set<String> extraReflectionFreeModelClasses =
+                Set.of(
+                        "org/babblelang/analysis/model/CallableSummary",
+                        "org/babblelang/analysis/model/JavaCallProfile",
+                        "org/babblelang/analysis/model/CallContract",
+                        "org/babblelang/analysis/model/CoreMemberRegistry",
+                        "org/babblelang/analysis/model/ArraySliceCoreSpecs",
+                        "org/babblelang/analysis/model/CoreOpSpec");
         List<String> violations = new ArrayList<>();
+        int checked = 0;
         for (CompiledClass cc : compiledClassesUnder("org/babblelang/analysis")) {
-            if (!reflectionFreeEffectClasses.contains(topLevelClass(cc.internalName()))) {
+            String top = topLevelClass(cc.internalName());
+            boolean inEffects = cc.internalName().startsWith("org/babblelang/analysis/effects/");
+            if (inEffects && allowedReflectionInteropAdapters.contains(top)) {
                 continue;
             }
+            if (!inEffects && !extraReflectionFreeModelClasses.contains(top)) {
+                continue;
+            }
+            checked++;
             try (InputStream in = Files.newInputStream(cc.classFile())) {
                 for (String ref : referencedClasses(in)) {
                     if (ref.startsWith("java/lang/reflect/")) {
@@ -592,6 +589,7 @@ public class ArchitectureBoundaryTestCase {
                 }
             }
         }
+        Assertions.assertTrue(checked > 0, "Expected reflection-free effect classes to scan");
         Assertions.assertEquals(List.of(), violations);
     }
 

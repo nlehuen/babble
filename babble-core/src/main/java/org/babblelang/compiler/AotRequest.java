@@ -4,7 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import javax.script.ScriptContext;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 
 /**
  * Immutable ahead-of-time compilation request dispatched through {@link AotBackend} ({@code

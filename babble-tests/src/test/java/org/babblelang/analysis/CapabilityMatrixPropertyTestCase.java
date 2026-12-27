@@ -25,11 +25,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.interop.JavaCapabilityEnv;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.Capability.Mutability;
 import org.babblelang.analysis.model.Capability.Ownership;
 import org.babblelang.analysis.model.Capability.Position;
 import org.babblelang.analysis.model.Capability.TransferKind;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.QualType;
 import org.babblelang.analysis.model.Type;
 import org.junit.jupiter.api.Test;
@@ -410,7 +412,7 @@ public class CapabilityMatrixPropertyTestCase {
         assertNull(JavaCapabilityEnv.capOf(unboundedPt.getActualTypeArguments()[0], env));
 
         // applyCaps guards
-        Type listOfObj = new Type.JavaInstance(List.class, List.of(Type.ANY));
+        Type listOfObj = new JavaInstanceType(List.class, List.of(Type.ANY));
         assertSame(listOfObj, JavaCapabilityEnv.applyCaps(listOfObj, null, env));
         assertSame(listOfObj, JavaCapabilityEnv.applyCaps(listOfObj, upperPt, null));
         assertSame(listOfObj, JavaCapabilityEnv.applyCaps(listOfObj, upperPt, Map.of()));
@@ -419,17 +421,17 @@ public class CapabilityMatrixPropertyTestCase {
         // ParameterizedType + nullable + unchanged + nested
         Type updatedUpper = JavaCapabilityEnv.applyCaps(Type.nullable(listOfObj), upperPt, env);
         assertTrue(Type.containsNull(updatedUpper));
-        Type.JavaInstance unwrappedUpper = (Type.JavaInstance) Type.withoutNull(updatedUpper);
+        JavaInstanceType unwrappedUpper = (JavaInstanceType) Type.withoutNull(updatedUpper);
         assertEquals(List.of(MUT_SHARED), unwrappedUpper.typeArgCapabilities());
 
         Type unchangedUnbounded = JavaCapabilityEnv.applyCaps(listOfObj, unboundedPt, env);
         assertSame(listOfObj, unchangedUnbounded);
 
-        Type nestedBabble = new Type.JavaInstance(List.class, List.of(listOfObj));
+        Type nestedBabble = new JavaInstanceType(List.class, List.of(listOfObj));
         Type updatedNested =
                 JavaCapabilityEnv.applyCaps(nestedBabble, nestedM.getGenericReturnType(), env);
-        Type.JavaInstance outerJi = (Type.JavaInstance) updatedNested;
-        Type.JavaInstance innerJi = (Type.JavaInstance) outerJi.typeArguments().get(0);
+        JavaInstanceType outerJi = (JavaInstanceType) updatedNested;
+        JavaInstanceType innerJi = (JavaInstanceType) outerJi.typeArguments().get(0);
         assertEquals(List.of(MUT_SHARED), innerJi.typeArgCapabilities());
 
         // Wildcard recursion at top-level applyCaps
@@ -460,7 +462,7 @@ public class CapabilityMatrixPropertyTestCase {
         Type.Array updatedListArrTyped = (Type.Array) updatedListArr;
         assertEquals(
                 List.of(MUT_SHARED),
-                ((Type.JavaInstance) updatedListArrTyped.element()).typeArgCapabilities());
+                ((JavaInstanceType) updatedListArrTyped.element()).typeArgCapabilities());
 
         // Fallback when javaType doesn't match babbleType
         assertSame(Type.INT, JavaCapabilityEnv.applyCaps(Type.INT, String.class, env));

@@ -8,10 +8,21 @@ import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import org.babblelang.analysis.model.BoundedScalarType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.Nullness;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.TupleElem;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.MatchExhaustiveness;
+import org.babblelang.analysis.types.TypeAlgebra;
+import org.babblelang.analysis.types.ValueEqualityOverlap;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstPattern;
@@ -225,7 +236,7 @@ final class MatchTyper {
 
         // Exhaustiveness, reachability, and redundant-else checks (BIP038-I4)
         boolean exhaustive = hasElse;
-        if (scrutineeType != Type.ERROR && !TypeChecker.isUnresolved(scrutineeType)) {
+        if (scrutineeType != Type.ERROR && !Type.isUnresolved(scrutineeType)) {
             List<MatchExhaustiveness.Arm> exArms = new ArrayList<>(clauses.size());
             for (int ci = 0; ci < clauses.size(); ci++) {
                 AstExpr.CaseClause clause = clauses.get(ci);
@@ -319,7 +330,7 @@ final class MatchTyper {
         }
         Type boundedRef = null;
         for (Type bt : branchTypes) {
-            if (bt instanceof Type.BoundedScalar) {
+            if (bt instanceof BoundedScalarType) {
                 boundedRef = bt;
                 break;
             }
@@ -406,7 +417,7 @@ final class MatchTyper {
                 valueExpected != null
                         ? checker.check(vp.expr(), valueExpected)
                         : checker.synth(vp.expr());
-        if (patType == Type.ERROR || TypeChecker.isUnresolved(domain) || domain == Type.ERROR) {
+        if (patType == Type.ERROR || Type.isUnresolved(domain) || domain == Type.ERROR) {
             return new PatternTyping(remaining, remaining);
         }
         if (!overlapsValue(domain, patType)) {
@@ -452,7 +463,7 @@ final class MatchTyper {
         return patType == Type.BOOL
                 || patType == Type.STRING
                 || patType == Type.CHAR
-                || (patType instanceof Type.Instance inst
+                || (patType instanceof InstanceType inst
                         && !inst.descriptor().isInterface()
                         && inst.typeArguments().isEmpty());
     }
@@ -493,7 +504,7 @@ final class MatchTyper {
             return new PatternTyping(remaining, remaining);
         }
         Type nonNullRem = Type.withoutNull(active);
-        boolean isAnyOrVar = nonNullRem == Type.ANY || nonNullRem instanceof Type.TypeVar;
+        boolean isAnyOrVar = nonNullRem == Type.ANY || nonNullRem instanceof TypeVar;
         boolean hasRange = false;
         boolean hasNonRange = false;
         for (Type m : Type.membersOf(nonNullRem)) {
@@ -579,7 +590,7 @@ final class MatchTyper {
             stringElem = true;
         }
         String enumTypeId = null;
-        if (nonNullRem instanceof Type.Instance ei && ei.descriptor().isEnum()) {
+        if (nonNullRem instanceof InstanceType ei && ei.descriptor().isEnum()) {
             enumTypeId = ei.descriptor().id;
         }
         if (extracted.step() != null) {
@@ -638,7 +649,7 @@ final class MatchTyper {
                 expectedRhs != null
                         ? checker.check(rp.rhs(), expectedRhs)
                         : checker.synth(rp.rhs());
-        if (rhsType == Type.ERROR || TypeChecker.isUnresolved(domain) || domain == Type.ERROR) {
+        if (rhsType == Type.ERROR || Type.isUnresolved(domain) || domain == Type.ERROR) {
             return new PatternTyping(remaining, remaining);
         }
         String patText = op.symbol() + AstText.compact(rp.rhs());
@@ -659,7 +670,7 @@ final class MatchTyper {
             checker.warn("Impossible pattern: " + active + " cannot match " + patText, rp);
             return new PatternTyping(Type.ERROR, remaining);
         }
-        if (nonNullActive instanceof Type.Instance ei && ei.descriptor().isEnum()) {
+        if (nonNullActive instanceof InstanceType ei && ei.descriptor().isEnum()) {
             LoweringTargets.PatternConst rhsConst = resolvePatternConst(rp.rhs(), rhsType);
             if (rhsConst != null
                     && rhsConst.isBabbleEnum()
@@ -721,7 +732,7 @@ final class MatchTyper {
     private Boolean typeMembership(
             AstNode site, AstExpr container, Type domain, String impossible) {
         Type containerType = checker.synth(container);
-        if (TypeChecker.isUnresolved(containerType)) {
+        if (Type.isUnresolved(containerType)) {
             return null;
         }
         Type unwrapped = containerType;
@@ -744,12 +755,12 @@ final class MatchTyper {
             elemType = arr.element();
             elemKind = PrimitiveKind.of(arr.element());
         } else if (checker.algebra.projectToJava(unwrapped, Collection.class)
-                instanceof Type.JavaInstance col) {
+                instanceof JavaInstanceType col) {
             kind = LoweringTargets.MembershipKind.COLLECTION;
             elemType =
                     col.typeArguments().isEmpty() ? Type.NULLABLE_ANY : col.typeArguments().get(0);
         } else if (checker.algebra.projectToJava(unwrapped, Map.class)
-                instanceof Type.JavaInstance map) {
+                instanceof JavaInstanceType map) {
             kind = LoweringTargets.MembershipKind.MAP;
             elemType =
                     map.typeArguments().isEmpty() ? Type.NULLABLE_ANY : map.typeArguments().get(0);
@@ -773,7 +784,7 @@ final class MatchTyper {
                         || kind == LoweringTargets.MembershipKind.COLLECTION
                         || kind == LoweringTargets.MembershipKind.MAP
                         || kind == LoweringTargets.MembershipKind.FLAGSET;
-        if (!TypeChecker.isUnresolved(domain)
+        if (!Type.isUnresolved(domain)
                 && !(javaEquality
                         ? overlapsByJavaEquality(domain, elemType)
                         : overlapsValue(domain, elemType))) {
@@ -803,7 +814,7 @@ final class MatchTyper {
             return destructurer.typeDestructurePattern(
                     tp, target, tp.args(), domain, remaining, null);
         }
-        if (!TypeChecker.isUnresolved(domain)
+        if (!Type.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn("Impossible pattern: " + domain + " cannot match is " + target, tp);
@@ -814,11 +825,11 @@ final class MatchTyper {
                         ? remaining
                         : domain;
         Type matched =
-                !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
+                !Type.isUnresolved(narrowBase) && narrowBase != Type.ERROR
                         ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         Type subtracted =
-                !TypeChecker.isUnresolved(remaining) && remaining != Type.ERROR
+                !Type.isUnresolved(remaining) && remaining != Type.ERROR
                         ? checker.algebra.subtractType(remaining, target)
                         : remaining;
         warnUncheckedArrayPattern(narrowBase, target, tp);
@@ -849,7 +860,7 @@ final class MatchTyper {
             return destructurer.typeDestructurePattern(
                     bp, target, bp.args(), domain, remaining, bp);
         }
-        if (!TypeChecker.isUnresolved(domain)
+        if (!Type.isUnresolved(domain)
                 && domain != Type.ERROR
                 && !checker.algebra.overlapsErased(domain, target)) {
             checker.warn(
@@ -868,11 +879,11 @@ final class MatchTyper {
                         ? remaining
                         : domain;
         Type matched =
-                !TypeChecker.isUnresolved(narrowBase) && narrowBase != Type.ERROR
+                !Type.isUnresolved(narrowBase) && narrowBase != Type.ERROR
                         ? checker.algebra.narrowTarget(narrowBase, target)
                         : target;
         Type subtracted =
-                !TypeChecker.isUnresolved(remaining) && remaining != Type.ERROR
+                !Type.isUnresolved(remaining) && remaining != Type.ERROR
                         ? checker.algebra.subtractType(remaining, target)
                         : remaining;
         warnUncheckedArrayPattern(narrowBase, target, bp);
@@ -883,7 +894,7 @@ final class MatchTyper {
 
     /** A type pattern narrowing to an element-erased array is unchecked, as {@code is} (BIP032). */
     private void warnUncheckedArrayPattern(Type source, Type target, AstNode at) {
-        if (!TypeChecker.isUnresolved(source)
+        if (!Type.isUnresolved(source)
                 && source != Type.ERROR
                 && checker.diag.isUncheckedArrayCheck(source, target)) {
             checker.analysisWarn("Unchecked cast: " + target, at);
@@ -1153,18 +1164,17 @@ final class MatchTyper {
     // translation (BIP038-I4)
 
     private List<Type> recordFieldTypesForExhaustiveness(Type recordType) {
-        if (recordType instanceof Type.Tuple tup && tup.isConcrete()) {
+        if (recordType instanceof TupleType tup && tup.isConcrete()) {
             List<Type> out = new ArrayList<>(tup.size());
-            for (Type.TupleElem e : tup.elements()) {
+            for (TupleElem e : tup.elements()) {
                 out.add(e.type());
             }
             return out;
         }
-        if (recordType instanceof Type.Instance inst
+        if (recordType instanceof InstanceType inst
                 && inst.descriptor().kind == ClassShape.Kind.VALUE_CLASS) {
             TypeDescriptor node = inst.descriptor();
-            Map<Type.TypeVar, Type> subst =
-                    destructurer.inferBabbleRecordSubst(node, inst, recordType);
+            Map<TypeVar, Type> subst = destructurer.inferBabbleRecordSubst(node, inst, recordType);
             List<Type> out = new ArrayList<>(node.parameters.size());
             for (String p : node.parameters) {
                 TypeDescriptor.Member m = node.members.get(p);
@@ -1177,7 +1187,7 @@ final class MatchTyper {
             }
             return out;
         }
-        if (recordType instanceof Type.JavaInstance ji && ji.type().isRecord()) {
+        if (recordType instanceof JavaInstanceType ji && ji.type().isRecord()) {
             Map<TypeVariable<?>, Type> jenv =
                     destructurer.inferJavaRecordEnv(ji.type(), ji, recordType);
             RecordComponent[] comps = ji.type().getRecordComponents();
@@ -1190,7 +1200,7 @@ final class MatchTyper {
                                 jenv,
                                 true,
                                 false,
-                                JavaNullability.Nullness.UNSPECIFIED,
+                                Nullness.UNSPECIFIED,
                                 false);
                 out.add(ft);
             }
@@ -1301,7 +1311,7 @@ final class MatchTyper {
                 elems.add(toExhaustivenessPat(arg.pattern()));
             }
             if (seq.isTuple()
-                    && seq.targetType() instanceof Type.Tuple tup
+                    && seq.targetType() instanceof TupleType tup
                     && tup.isConcrete()
                     && (seq.hasRest() ? elems.size() <= tup.size() : elems.size() == tup.size())) {
                 MatchExhaustiveness.Pat[] canonical = new MatchExhaustiveness.Pat[tup.size()];
@@ -1677,7 +1687,7 @@ final class MatchTyper {
 
     private TypeDescriptor resolveBabbleEnumDescriptor(AstExpr expr, String typeId) {
         Type t = checker.walk.types.get(expr);
-        if (t instanceof Type.Instance inst && inst.descriptor().id.equals(typeId)) {
+        if (t instanceof InstanceType inst && inst.descriptor().id.equals(typeId)) {
             return inst.descriptor();
         }
         for (TypeNode tn : checker.pass.types) {
@@ -1771,7 +1781,7 @@ final class MatchTyper {
             java.util.BitSet bs = covered.computeIfAbsent(ed, k -> new java.util.BitSet());
             bs.set(bc.ordinal());
             if (bs.cardinality() >= ed.enumConstants.size() && !ed.enumConstants.isEmpty()) {
-                return checker.algebra.subtractType(remaining, new Type.Instance(ed));
+                return checker.algebra.subtractType(remaining, new InstanceType(ed));
             }
             return remaining;
         }

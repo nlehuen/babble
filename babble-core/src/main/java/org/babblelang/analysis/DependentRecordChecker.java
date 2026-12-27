@@ -5,12 +5,16 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.DimRoot;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.DimAlgebra;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstType;
@@ -39,7 +43,7 @@ final class DependentRecordChecker {
             return;
         }
         List<DimConstraint> resolved = new ArrayList<>();
-        List<Type.TypeVar> classVars = checker.annotator.typeVarsOf(desc);
+        List<TypeVar> classVars = checker.annotator.typeVarsOf(desc);
         checker.pathDims.pushDepHeader(desc);
         try {
             // Seed all known immutable members of desc into header frame so `where` can reference
@@ -76,7 +80,7 @@ final class DependentRecordChecker {
      * where} dimension constraints declared on {@code parentInst} ({@code BIP079-D2}).
      */
     static void checkInterfaceWhereConformance(
-            TypeChecker checker, TypeDescriptor childDesc, Type.Instance parentInst, AstNode site) {
+            TypeChecker checker, TypeDescriptor childDesc, InstanceType parentInst, AstNode site) {
         if (childDesc.isInterface()) {
             return;
         }
@@ -86,7 +90,7 @@ final class DependentRecordChecker {
         if (parentCons.isEmpty()) {
             return;
         }
-        Map<Type.TypeVar, Type> env = checker.algebra.instanceEnv(parentInst);
+        Map<TypeVar, Type> env = checker.algebra.instanceEnv(parentInst);
         // Check only childDesc's OWN declared `where` constraints (plus any other non-parent
         // refinements), never inheriting parentDesc's own constraint tautologically!
         List<DimConstraint> childCons = new ArrayList<>(childDesc.dimConstraints);
@@ -120,22 +124,22 @@ final class DependentRecordChecker {
     /**
      * Substitutes {@link DimRoot.This} paths inside constructor parameters using actual arguments,
      * validates {@code where} constraints (hybrid static + runtime per {@code BIP079-D6}), and
-     * synthesizes named {@code dimRefinements} on the constructed {@link Type.Instance} ({@code
+     * synthesizes named {@code dimRefinements} on the constructed {@link InstanceType} ({@code
      * BIP079-D3}).
      */
     record DependentCtorResult(
-            List<Type.Parameter> substitutedParams,
+            List<CallableParam> substitutedParams,
             Map<String, DimExpr> synthesizedRefinements,
             List<RuntimeWhereCheck> runtimeChecks) {}
 
     static DependentCtorResult prepareConstructorCall(
             TypeChecker checker,
             TypeDescriptor node,
-            List<Type.Parameter> parameters,
+            List<CallableParam> parameters,
             List<AstExpr.CallArg> arguments,
             AstExpr.Call ctx) {
         boolean hasDepParams = false;
-        for (Type.Parameter p : parameters) {
+        for (CallableParam p : parameters) {
             if (PathDimTransforms.hasAnyPath(p.type())) {
                 hasDepParams = true;
                 break;
@@ -143,7 +147,7 @@ final class DependentRecordChecker {
         }
         boolean hasWhere = !node.dimConstraints.isEmpty();
         boolean hasDimField = false;
-        for (Type.Parameter p : parameters) {
+        for (CallableParam p : parameters) {
             TypeDescriptor.Member m = node.members.get(p.name());
             if (Type.isDimCompatible(p.type()) && m != null && !m.isMutable()) {
                 hasDimField = true;
@@ -167,7 +171,7 @@ final class DependentRecordChecker {
             if (paramIdx < 0) {
                 continue;
             }
-            Type.Parameter p = parameters.get(paramIdx);
+            CallableParam p = parameters.get(paramIdx);
             DimExpr.Path sp = checker.pathDims.exprToStablePath(arg.value());
             if (sp != null) {
                 argPaths.put(p.name(), sp);
@@ -183,10 +187,10 @@ final class DependentRecordChecker {
         }
 
         // Substitute `This(node.id)` inside subsequent parameter types!
-        List<Type.Parameter> substituted = parameters;
+        List<CallableParam> substituted = parameters;
         if (hasDepParams) {
             substituted = new ArrayList<>(parameters.size());
-            for (Type.Parameter p : parameters) {
+            for (CallableParam p : parameters) {
                 Type pt = p.type();
                 if (PathDimTransforms.hasAnyPath(pt)) {
                     pt = substituteCtorThis(pt, node.id, argPaths, argDims);

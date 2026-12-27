@@ -807,7 +807,7 @@ Replaces general floored `%` and `//` calls (`Math.floorMod` / `Math.floorDiv`) 
 
 ### Z9.4 — Constant-Space Self Tail-Call Elimination (TCE)
 
-*Level: `-O0`, `-O1`, `-O2` (and Interpreter) | Targets: JVM, Wasm, Interpreter | Component: [`TailCalls.java`](../../../babble-core/src/main/java/org/babblelang/analysis/TailCalls.java), [`CallEmitter.java`](../../../babble-backend-jvm/src/main/java/org/babblelang/backend/jvm/CallEmitter.java), [`WasmCallEmitter.java`](../../../babble-backend-wasm/src/main/java/org/babblelang/backend/wasm/WasmCallEmitter.java)*
+*Level: `-O0`, `-O1`, `-O2` (and Interpreter) | Targets: JVM, Wasm, Interpreter | Component: [`TailCalls.java`](../../../babble-core/src/main/java/org/babblelang/analysis/lowering/TailCalls.java), [`CallEmitter.java`](../../../babble-backend-jvm/src/main/java/org/babblelang/backend/jvm/CallEmitter.java), [`WasmCallEmitter.java`](../../../babble-backend-wasm/src/main/java/org/babblelang/backend/wasm/WasmCallEmitter.java)*
 
 Rewrites self-recursive calls in strict tail position into a parameter reassignment and jump back to function entry on JVM (and `return_call` on WebAssembly 3.0), executing arbitrarily deep tail recursion in $O(1)$ stack space.
 

@@ -11,8 +11,9 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.babblelang.analysis.ScopeAnalysis;
-import org.babblelang.analysis.TypeDisplay;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
@@ -23,6 +24,7 @@ import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.analysis.types.TypeDisplay;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.parser.TokenKind;
 
@@ -186,7 +188,7 @@ final class TypedTreeOffsetIndex {
         }
         String typeStr = TypeDisplay.display(t);
         String eff = "";
-        if (t instanceof Type.Function fn && fn.effects() != null) {
+        if (t instanceof FunctionType fn && fn.effects() != null) {
             eff = fn.effects().toString();
         }
         String capText = formatCapability(explicitCap, info.isVar());
@@ -226,7 +228,7 @@ final class TypedTreeOffsetIndex {
         if (sp != null && sp.hasLocation() && t != null) {
             String typeStr = TypeDisplay.display(t);
             String eff = "";
-            if (t instanceof Type.Function fn && fn.effects() != null) {
+            if (t instanceof FunctionType fn && fn.effects() != null) {
                 eff = fn.effects().toString();
             }
             addEntry(sp, t, typeStr, eff, capText, "", declaredName);
@@ -335,7 +337,7 @@ final class TypedTreeOffsetIndex {
             return null;
         }
         return switch (unwrapNullable(e.rawType())) {
-            case Type.JavaInstance instance -> new JavaTypeHit(instance.type(), false);
+            case JavaInstanceType instance -> new JavaTypeHit(instance.type(), false);
             case Type.JavaClassValue value -> new JavaTypeHit(value.type(), true);
             default -> null;
         };

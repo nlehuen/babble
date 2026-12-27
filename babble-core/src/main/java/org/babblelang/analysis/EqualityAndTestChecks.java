@@ -1,7 +1,11 @@
 package org.babblelang.analysis;
 
+import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.types.TypeAlgebra;
+import org.babblelang.analysis.types.TypeDisplay;
+import org.babblelang.analysis.types.ValueEqualityOverlap;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.common.SourceSpan;
@@ -44,8 +48,8 @@ final class EqualityAndTestChecks {
             Type right) {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
-                || TypeChecker.isUnresolved(left)
-                || TypeChecker.isUnresolved(right)) {
+                || Type.isUnresolved(left)
+                || Type.isUnresolved(right)) {
             return;
         }
         String src = checker.pass.analysis.sourceName();
@@ -123,7 +127,7 @@ final class EqualityAndTestChecks {
         if (!checker.inFile(ctx)
                 || checker.seedingRecursion()
                 || isInsideLiterally(checker, ctx)
-                || TypeChecker.isUnresolved(source)
+                || Type.isUnresolved(source)
                 || target == null
                 || target == Type.ERROR
                 || Type.hasTypeVar(source)) {
@@ -165,7 +169,7 @@ final class EqualityAndTestChecks {
             return false;
         }
         if (!Type.isFloatingScalar(type)
-                && !(type instanceof Type.JavaInstance ji
+                && !(type instanceof JavaInstanceType ji
                         && (ji.type() == Double.class
                                 || ji.type() == Float.class
                                 || ji.type() == org.babblelang.runtime.jvm.Float16.class

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.TensorShape.DimConstraint;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.ast.AstNode;
 
 /**

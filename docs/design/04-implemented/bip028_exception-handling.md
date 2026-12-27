@@ -380,7 +380,7 @@ For every `catchClause` with type annotation `C`:
 
 ### 5.6 Interaction with self tail calls & `forever` (`BIP024`)
 
-[`TailCalls`](../../../babble-core/src/main/java/org/babblelang/analysis/TailCalls.java) must respect exception handlers and cleanup:
+[`TailCalls`](../../../babble-core/src/main/java/org/babblelang/analysis/lowering/TailCalls.java) must respect exception handlers and cleanup:
 * **`tryBlock` is NEVER in tail position:** `try (recurse(n - 1)) catch ...` and `try (recurse(n - 1)) finally (...)` must keep the stack frame active so the `catch`/`finally` handler executes if `recurse` throws or returns.
 * **`catchBlock` without `finally` IS in tail position** (when the `try` expression itself is in tail position): once inside `catch`, the `try` handler is no longer active and there is no cleanup left to run, so `try (...) catch e: E then (recurse(n - 1))` can tail-call cleanly.
 * **`catchBlock` WITH `finally` is NEVER in tail position:** `finally` must run after `catch` finishes.

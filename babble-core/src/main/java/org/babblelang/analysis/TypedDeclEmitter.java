@@ -7,7 +7,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.effects.EffectChecker;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.ParsedEffectPrefix;
@@ -41,6 +43,7 @@ final class TypedDeclEmitter {
 
     int ensureTypeDeclBuilt(TypeNode node) {
         int tid = b.typeNodeIds.computeIfAbsent(node.descriptor, k -> b.nextTypeDeclId++);
+        b.typeDescById.put(tid, node.descriptor);
         for (TypedTypeDecl existing : b.builtTypes) {
             if (existing.id() == tid) {
                 return tid;
@@ -298,7 +301,7 @@ final class TypedDeclEmitter {
         b.insideFunctionDepth++;
 
         Type rawType = b.typeOf(fn);
-        Type.Function sig = rawType instanceof Type.Function f ? f : null;
+        FunctionType sig = rawType instanceof FunctionType f ? f : null;
         Type declaredReturn =
                 fn.returnType() != null
                         ? b.checker

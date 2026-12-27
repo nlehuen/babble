@@ -1,7 +1,7 @@
 package org.babblelang.tests;
 
 import java.util.List;
-import org.babblelang.analysis.CompilationTarget;
+import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.engine.ClassPathModuleSource;
 import org.babblelang.engine.MapModuleSource;
 import org.babblelang.engine.ModuleId;

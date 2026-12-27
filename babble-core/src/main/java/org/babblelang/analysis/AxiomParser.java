@@ -9,14 +9,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.babblelang.analysis.AxiomData.ClassAxiom;
-import org.babblelang.analysis.AxiomData.MemberAxiom;
-import org.babblelang.analysis.AxiomData.MemberKind;
-import org.babblelang.analysis.AxiomData.ReturnBound;
+import org.babblelang.analysis.interop.AxiomData;
+import org.babblelang.analysis.interop.AxiomData.ClassAxiom;
+import org.babblelang.analysis.interop.AxiomData.MemberAxiom;
+import org.babblelang.analysis.interop.AxiomData.MemberKind;
+import org.babblelang.analysis.interop.AxiomData.ReturnBound;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.IntBounds;
+import org.babblelang.analysis.model.Nullness;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.types.JavaTypeBridge;
 import org.babblelang.ast.AstAxiom;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
@@ -51,7 +55,7 @@ final class AxiomParser {
             ClassAxiom classAxiom,
             MemberAxiom memberAxiom,
             String babbleName,
-            Type.Function babbleType) {
+            FunctionType babbleType) {
         boolean isJava() {
             return classAxiom != null || memberAxiom != null;
         }
@@ -435,16 +439,16 @@ final class AxiomParser {
 
         boolean hasSignature = fnParams != null;
         List<String> paramDescriptors = List.of();
-        JavaNullability.Nullness[] paramNullness = new JavaNullability.Nullness[0];
-        JavaNullability.Nullness[] paramElementNullness = new JavaNullability.Nullness[0];
+        Nullness[] paramNullness = new Nullness[0];
+        Nullness[] paramElementNullness = new Nullness[0];
         boolean[] mutParams = new boolean[0];
         boolean[] borrowParams = new boolean[0];
         boolean[] uniqueParams = new boolean[0];
         boolean[] sharedParams = new boolean[0];
         IntBounds[] paramScalarBounds = new IntBounds[0];
         String returnDescriptor = null;
-        JavaNullability.Nullness returnNullness = null;
-        JavaNullability.Nullness returnElementNullness = null;
+        Nullness returnNullness = null;
+        Nullness returnElementNullness = null;
         IntBounds returnScalarBounds = null;
         boolean anyParamMut = false;
         boolean anyParamEffectMod = false;
@@ -453,8 +457,8 @@ final class AxiomParser {
             List<AstType.FnTypeParam> params = fnParams.params();
             int n = params.size();
             List<String> descs = new ArrayList<>(n);
-            paramNullness = new JavaNullability.Nullness[n];
-            paramElementNullness = new JavaNullability.Nullness[n];
+            paramNullness = new Nullness[n];
+            paramElementNullness = new Nullness[n];
             paramScalarBounds = new IntBounds[n];
             mutParams = new boolean[n];
             borrowParams = new boolean[n];
@@ -636,28 +640,25 @@ final class AxiomParser {
 
     record TypeErasure(
             String descriptor,
-            JavaNullability.Nullness nullness,
+            Nullness nullness,
             boolean isTypeVar,
-            JavaNullability.Nullness elementNullness,
+            Nullness elementNullness,
             boolean isNull,
             IntBounds scalarBounds) {
-        TypeErasure(String descriptor, JavaNullability.Nullness nullness, boolean isTypeVar) {
+        TypeErasure(String descriptor, Nullness nullness, boolean isTypeVar) {
             this(descriptor, nullness, isTypeVar, null, false, null);
         }
 
         TypeErasure(
-                String descriptor,
-                JavaNullability.Nullness nullness,
-                boolean isTypeVar,
-                JavaNullability.Nullness elementNullness) {
+                String descriptor, Nullness nullness, boolean isTypeVar, Nullness elementNullness) {
             this(descriptor, nullness, isTypeVar, elementNullness, false, null);
         }
 
         TypeErasure(
                 String descriptor,
-                JavaNullability.Nullness nullness,
+                Nullness nullness,
                 boolean isTypeVar,
-                JavaNullability.Nullness elementNullness,
+                Nullness elementNullness,
                 boolean isNull) {
             this(descriptor, nullness, isTypeVar, elementNullness, isNull, null);
         }
@@ -695,15 +696,14 @@ final class AxiomParser {
                         eraseType(m, typeVars, classResolver, errors, memberNullSpecified));
             }
             if (nonNullMembers.isEmpty()) {
-                return new TypeErasure(
-                        "Ljava/lang/Object;", JavaNullability.Nullness.NULLABLE, false, null, true);
+                return new TypeErasure("Ljava/lang/Object;", Nullness.NULLABLE, false, null, true);
             }
             if (nonNullMembers.size() == 1) {
                 TypeErasure only = nonNullMembers.getFirst();
                 if (hasNull) {
                     return new TypeErasure(
                             boxDescriptor(only.descriptor()),
-                            JavaNullability.Nullness.NULLABLE,
+                            Nullness.NULLABLE,
                             false,
                             only.elementNullness(),
                             only.isNull(),
@@ -715,13 +715,10 @@ final class AxiomParser {
             boolean anyNullable =
                     hasNull
                             || nonNullMembers.stream()
-                                    .anyMatch(
-                                            m -> m.nullness() == JavaNullability.Nullness.NULLABLE);
+                                    .anyMatch(m -> m.nullness() == Nullness.NULLABLE);
             return new TypeErasure(
                     "Ljava/lang/Object;",
-                    anyNullable
-                            ? JavaNullability.Nullness.NULLABLE
-                            : JavaNullability.Nullness.NON_NULL,
+                    anyNullable ? Nullness.NULLABLE : Nullness.NON_NULL,
                     false,
                     null,
                     allNull);
@@ -758,7 +755,7 @@ final class AxiomParser {
                 if (paren.nullMod() == AstType.NullMod.NULLABLE) {
                     return new TypeErasure(
                             boxDescriptor(inner.descriptor()),
-                            JavaNullability.Nullness.NULLABLE,
+                            Nullness.NULLABLE,
                             false,
                             inner.elementNullness(),
                             inner.isNull(),
@@ -766,27 +763,21 @@ final class AxiomParser {
                 }
                 if (inner.isNull()) {
                     errors.report("Cannot make null non-nullable: null", paren);
-                    return new TypeErasure(
-                            "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
+                    return new TypeErasure("Ljava/lang/Object;", Nullness.UNSPECIFIED, false);
                 }
                 if (isPrimitiveDescriptor(inner.descriptor())) {
                     errors.report(
                             "Primitive type does not take ! in axiom: " + AstText.compact(paren),
                             paren);
-                    return new TypeErasure(
-                            inner.descriptor(), JavaNullability.Nullness.NON_NULL, false);
+                    return new TypeErasure(inner.descriptor(), Nullness.NON_NULL, false);
                 }
                 return new TypeErasure(
-                        inner.descriptor(),
-                        JavaNullability.Nullness.NON_NULL,
-                        false,
-                        inner.elementNullness());
+                        inner.descriptor(), Nullness.NON_NULL, false, inner.elementNullness());
             }
             return inner;
         }
         if (unwrapped instanceof AstType.Null) {
-            return new TypeErasure(
-                    "Ljava/lang/Object;", JavaNullability.Nullness.NULLABLE, false, null, true);
+            return new TypeErasure("Ljava/lang/Object;", Nullness.NULLABLE, false, null, true);
         }
         if (unwrapped instanceof AstType.Function || unwrapped instanceof AstType.Overload) {
             if (!outerNullSpecified) {
@@ -796,9 +787,7 @@ final class AxiomParser {
                         unwrapped);
             }
             return new TypeErasure(
-                    "Lorg/babblelang/runtime/jvm/Callable;",
-                    JavaNullability.Nullness.NON_NULL,
-                    false);
+                    "Lorg/babblelang/runtime/jvm/Callable;", Nullness.NON_NULL, false);
         }
         AstType.Simple simple = (AstType.Simple) unwrapped;
         return eraseSimple(simple, typeVars, classResolver, errors, outerNullSpecified);
@@ -812,20 +801,17 @@ final class AxiomParser {
         AstType.TypeArgs ta = simple.typeArgs();
         if (ta == null) {
             errors.report("Missing type arguments: array", simple);
-            return new TypeErasure(
-                    "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
+            return new TypeErasure("Ljava/lang/Object;", Nullness.UNSPECIFIED, false);
         }
         if (ta.args().size() != 1) {
             errors.report(
                     "Wrong number of type arguments: expected 1, got " + ta.args().size(), simple);
-            return new TypeErasure(
-                    "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
+            return new TypeErasure("Ljava/lang/Object;", Nullness.UNSPECIFIED, false);
         }
         AstType arg0 = ScopeAnalysis.typeArgType(ta.args().getFirst());
         if (arg0 == null) {
             errors.report("Expected type argument for array", ta.args().getFirst());
-            return new TypeErasure(
-                    "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
+            return new TypeErasure("Ljava/lang/Object;", Nullness.UNSPECIFIED, false);
         }
         return eraseType(arg0, typeVars, classResolver, errors, false);
     }
@@ -843,16 +829,12 @@ final class AxiomParser {
         if (path.size() == 1) {
             String single = path.getFirst();
             if (typeVars.containsKey(single)) {
-                JavaNullability.Nullness tvNullness =
+                Nullness tvNullness =
                         nullable
-                                ? JavaNullability.Nullness.NULLABLE
-                                : nonNull
-                                        ? JavaNullability.Nullness.NON_NULL
-                                        : JavaNullability.Nullness.PARAMETRIC;
+                                ? Nullness.NULLABLE
+                                : nonNull ? Nullness.NON_NULL : Nullness.PARAMETRIC;
                 return new TypeErasure(
-                        typeVars.get(single),
-                        tvNullness,
-                        tvNullness == JavaNullability.Nullness.PARAMETRIC);
+                        typeVars.get(single), tvNullness, tvNullness == Nullness.PARAMETRIC);
             }
             if ("array".equals(single)) {
                 if (!nullSpecified) {
@@ -863,9 +845,7 @@ final class AxiomParser {
                 TypeErasure elem = eraseArrayElement(simple, typeVars, classResolver, errors);
                 return new TypeErasure(
                         "[" + elem.descriptor(),
-                        nullable
-                                ? JavaNullability.Nullness.NULLABLE
-                                : JavaNullability.Nullness.NON_NULL,
+                        nullable ? Nullness.NULLABLE : Nullness.NON_NULL,
                         false,
                         elem.nullness());
             }
@@ -907,9 +887,7 @@ final class AxiomParser {
                 }
                 return new TypeErasure(
                         primitiveDesc,
-                        nullable
-                                ? JavaNullability.Nullness.NULLABLE
-                                : JavaNullability.Nullness.NON_NULL,
+                        nullable ? Nullness.NULLABLE : Nullness.NON_NULL,
                         false,
                         null,
                         false,
@@ -945,18 +923,13 @@ final class AxiomParser {
                 }
                 validateNestedTypeArgs(simple, typeVars, classResolver, errors);
                 return new TypeErasure(
-                        refBuiltinDesc,
-                        nullable
-                                ? JavaNullability.Nullness.NULLABLE
-                                : JavaNullability.Nullness.NON_NULL,
-                        false);
+                        refBuiltinDesc, nullable ? Nullness.NULLABLE : Nullness.NON_NULL, false);
             }
         }
         Class<?> cls = resolveClass(path, classResolver);
         if (cls == null) {
             errors.report("Unknown type: " + String.join(".", path), simple);
-            return new TypeErasure(
-                    "Ljava/lang/Object;", JavaNullability.Nullness.UNSPECIFIED, false);
+            return new TypeErasure("Ljava/lang/Object;", Nullness.UNSPECIFIED, false);
         }
         if (!nullSpecified) {
             errors.report(
@@ -967,7 +940,7 @@ final class AxiomParser {
         validateNestedTypeArgs(simple, typeVars, classResolver, errors);
         return new TypeErasure(
                 AxiomData.jvmDescriptor(cls),
-                nullable ? JavaNullability.Nullness.NULLABLE : JavaNullability.Nullness.NON_NULL,
+                nullable ? Nullness.NULLABLE : Nullness.NON_NULL,
                 false);
     }
 
@@ -1065,10 +1038,10 @@ final class AxiomParser {
 
     /**
      * Parses a Babble-name axiom ({@code axiom foo: fn ... (params): ret}) or Wasm host-import
-     * axiom ({@code axiom wasm.<mod>.<name>: fn ...}) into a {@link Type.Function} using {@code
+     * axiom ({@code axiom wasm.<mod>.<name>: fn ...}) into a {@link FunctionType} using {@code
      * typeResolver} to resolve each parameter/return {@link AstType}.
      */
-    static Type.Function parseBabbleAxiomFunction(
+    static FunctionType parseBabbleAxiomFunction(
             AstExpr.Axiom ctx,
             java.util.function.Function<AstType, Type> typeResolver,
             ErrorSink errors) {
@@ -1082,7 +1055,7 @@ final class AxiomParser {
 
     /**
      * Parses a {@code builtins.ba} Babble-name axiom ({@code fn ...} or {@code overload (fn ..., fn
-     * ...)}) into a {@link Type.Function} or {@link Type.Overloaded}.
+     * ...)}) into a {@link FunctionType} or {@link Type.Overloaded}.
      */
     static Type parseBabbleBuiltinAxiom(AstExpr.Axiom ctx, ErrorSink errors) {
         return AxiomBuiltinParser.parseBabbleBuiltinAxiom(ctx, errors);

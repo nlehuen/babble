@@ -272,8 +272,8 @@ public final class WasmCoreEmitter {
     }
 
     private static String mapJavaOwnerToCoreKind(String owner) {
-        org.babblelang.analysis.CoreRuntimeTypes.Kind coreKind =
-                org.babblelang.analysis.CoreRuntimeTypes.ofClassName(owner);
+        org.babblelang.analysis.model.CoreRuntimeTypes.Kind coreKind =
+                org.babblelang.analysis.model.CoreRuntimeTypes.ofClassName(owner);
         if (coreKind != null) {
             return coreKind.isRange() ? "range" : "exception";
         }

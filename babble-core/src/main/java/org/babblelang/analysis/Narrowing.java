@@ -7,9 +7,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.JavaMethodType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
+import org.babblelang.analysis.types.PureOperatorRules;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstPattern;
@@ -138,16 +144,16 @@ final class Narrowing {
         if (calleeType instanceof Type.ClassValue cv && cv.descriptor().isRecord()) {
             return true;
         }
-        if (calleeType instanceof Type.JavaMethod jm) {
+        if (calleeType instanceof JavaMethodType jm) {
             return isMutationFreeJavaCall(call, callee, jm);
         }
-        if (!(calleeType instanceof Type.Function fn)) {
+        if (!(calleeType instanceof FunctionType fn)) {
             return false;
         }
         if (!fn.effects().isHermetic() || fn.effects().has(Effect.MUT)) {
             return false;
         }
-        for (Type.Parameter p : fn.parameters()) {
+        for (CallableParam p : fn.parameters()) {
             if (p.mut()) {
                 return false;
             }
@@ -166,7 +172,7 @@ final class Narrowing {
             if (recvType instanceof Type.Module || recvType instanceof Type.ClassValue) {
                 return true;
             }
-            if (recvType instanceof Type.Instance inst
+            if (recvType instanceof InstanceType inst
                     && !inst.descriptor().isInterface()
                     && inst.descriptor().fileScope) {
                 return true;
@@ -184,17 +190,18 @@ final class Narrowing {
      * code that the method calls back (a comparator, a closure, an {@code equals}).
      */
     private boolean isMutationFreeJavaCall(
-            AstExpr.Call call, AstExpr callee, Type.JavaMethod method) {
+            AstExpr.Call call, AstExpr callee, JavaMethodType method) {
         if (!(callee instanceof AstExpr.Select sel) || sel.safe()) {
             return false;
         }
         Type receiver = checker.walk.types.get(sel.target());
         boolean coreReceiver =
                 receiver == Type.STRING
-                        || (receiver instanceof Type.JavaInstance ji
+                        || (receiver instanceof JavaInstanceType ji
                                 && (ji.type() == Map.Entry.class
                                         || (ji.type().getName().startsWith("java.util.")
-                                                && ArrayMemberTypes.collectionCopyKind(ji)
+                                                && org.babblelang.analysis.types.PureOperatorRules
+                                                                .collectionCopyKind(ji)
                                                         != null)));
         if (!coreReceiver) {
             return false;
@@ -293,7 +300,7 @@ final class Narrowing {
                 if (path != null) {
                     Type current = checker.synth(other);
                     Type nonNull = Type.knownNonNull(current);
-                    if (!TypeChecker.isUnresolved(current) && !nonNull.equals(current)) {
+                    if (!Type.isUnresolved(current) && !nonNull.equals(current)) {
                         Map<TypeEnv.PathKey, Type> whenNotNull =
                                 nonNull != Type.NOTHING ? Map.of(path, nonNull) : Map.of();
                         TypeEnv.Refinement eqNull =
@@ -346,16 +353,16 @@ final class Narrowing {
             Type current = checker.synth(isCtx.expr());
             if (target == null
                     || target == Type.ERROR
-                    || (!TypeChecker.isUnresolved(current)
+                    || (!Type.isUnresolved(current)
                             && checker.algebra.runtimeSubtype(current, target))) {
                 return TypeEnv.Refinement.EMPTY;
             }
             Type narrowedTrue =
-                    !TypeChecker.isUnresolved(current)
+                    !Type.isUnresolved(current)
                             ? checker.algebra.narrowTarget(current, target)
                             : rigidRawArguments(target);
             Type subtracted =
-                    !TypeChecker.isUnresolved(current)
+                    !Type.isUnresolved(current)
                             ? checker.algebra.subtractType(current, target)
                             : Type.NOTHING;
             Map<TypeEnv.PathKey, Type> whenFalse =
@@ -368,7 +375,7 @@ final class Narrowing {
         if (path != null) {
             Type current = checker.synth(expr);
             Type nonNull = Type.knownNonNull(current);
-            if (!TypeChecker.isUnresolved(current) && !nonNull.equals(current)) {
+            if (!Type.isUnresolved(current) && !nonNull.equals(current)) {
                 if (nonNull != Type.NOTHING) {
                     return new TypeEnv.Refinement(Map.of(path, nonNull), Map.of());
                 }
@@ -403,7 +410,7 @@ final class Narrowing {
         while (cur instanceof AstExpr.Select step && !step.safe()) {
             AstExpr recvExpr = step.target();
             Type recvType = checker.walk.types.get(recvExpr);
-            if (!(recvType instanceof Type.Instance inst)) {
+            if (!(recvType instanceof InstanceType inst)) {
                 return null;
             }
             TypeDescriptor desc = inst.descriptor();
@@ -496,11 +503,11 @@ final class Narrowing {
         if (cur == null) {
             ScopeNode scope = checker.scopeOf(key.root());
             if (scope != null && scope.type != null) {
-                cur = new Type.Instance(scope.type.descriptor);
+                cur = new InstanceType(scope.type.descriptor);
             }
         }
         for (String field : key.fields()) {
-            if (!(cur instanceof Type.Instance inst)) {
+            if (!(cur instanceof InstanceType inst)) {
                 return null;
             }
             MemberTypes.ResolvedMember resolved = checker.members.findMember(inst, field);
@@ -558,40 +565,6 @@ final class Narrowing {
      * {@code Sink of string}; BIP032 round 28).
      */
     static Type rigidRawArguments(Type target) {
-        return switch (target) {
-            case Type.Instance inst when inst.typeArguments().contains(Type.NULLABLE_ANY) -> {
-                List<Type> args = new ArrayList<>(inst.typeArguments());
-                TypeDescriptor node = inst.descriptor();
-                for (int i = 0; i < args.size(); i++) {
-                    if (Type.NULLABLE_ANY.equals(args.get(i)) && i < node.typeParameters.size()) {
-                        args.set(
-                                i,
-                                new Type.TypeVar(
-                                        node.rawTypeArgOwner, node.typeParameters.get(i), i));
-                    }
-                }
-                yield new Type.Instance(node, args, inst.typeArgCapabilities());
-            }
-            case Type.JavaInstance ji when ji.typeArguments().contains(Type.NULLABLE_ANY) -> {
-                List<Type> args = new ArrayList<>(ji.typeArguments());
-                Type rigid = JavaTypeBridge.rigidRawJavaInstance(ji.type());
-                List<Type> rigidArgs =
-                        rigid instanceof Type.JavaInstance r ? r.typeArguments() : List.of();
-                for (int i = 0; i < args.size() && i < rigidArgs.size(); i++) {
-                    if (Type.NULLABLE_ANY.equals(args.get(i))) {
-                        args.set(i, rigidArgs.get(i));
-                    }
-                }
-                yield new Type.JavaInstance(ji.type(), args, ji.typeArgCapabilities());
-            }
-            case Type.Union u -> {
-                List<Type> members = new ArrayList<>(u.members().size());
-                for (Type m : u.members()) {
-                    members.add(rigidRawArguments(m));
-                }
-                yield Type.union(members);
-            }
-            default -> target;
-        };
+        return PureOperatorRules.rigidRawArguments(target);
     }
 }
