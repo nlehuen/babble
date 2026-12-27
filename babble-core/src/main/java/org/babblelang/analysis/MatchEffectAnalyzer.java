@@ -103,7 +103,11 @@ final class MatchEffectAnalyzer {
             if (target == null) {
                 joinedArmCap =
                         EffectEscapeRules.joinBranchCap(
-                                joinedArmCap, armRes.cap(), w.effectiveType(arm.body()), w);
+                                joinedArmCap,
+                                armRes.cap(),
+                                w.effectiveType(arm.body()),
+                                ctx.type(),
+                                w);
             }
             armSnaps.add(w.flow.snapshot());
             armRefs.add(armRef);
@@ -127,7 +131,11 @@ final class MatchEffectAnalyzer {
             if (target == null) {
                 joinedArmCap =
                         EffectEscapeRules.joinBranchCap(
-                                joinedArmCap, elseRes.cap(), w.effectiveType(elseArm.body()), w);
+                                joinedArmCap,
+                                elseRes.cap(),
+                                w.effectiveType(elseArm.body()),
+                                ctx.type(),
+                                w);
             }
             armSnaps.add(w.flow.snapshot());
             armRefs.add(elseRef);

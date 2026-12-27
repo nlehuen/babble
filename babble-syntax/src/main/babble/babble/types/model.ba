@@ -220,6 +220,18 @@ export def isNullable = fn (t: TType): bool -> (
     false
 )
 
+# Whether null may be a value of t: also of an unbounded type variable, and of Send and Sync
+export def mayBeNull = fn (t: TType): bool -> (
+    if t is TUnion then (
+        for m in t.members do (
+            if mayBeNull(m) then (return true)
+        )
+    )
+    if t is TTypeVar then (return t.bound == null)
+    if t is TGeneric then (return t.base == "Send" or t.base == "Sync")
+    isNullable(t) or isVoidType(t) or isNothingType(t)
+)
+
 export def makeNullable = fn (t: shared TType): shared TType -> (
     if isUnknown(t) then (return T_UNKNOWN)
     if isNullable(t) then (return t)

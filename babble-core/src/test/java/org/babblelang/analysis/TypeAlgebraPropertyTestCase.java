@@ -52,14 +52,6 @@ class TypeAlgebraPropertyTestCase {
     private static final List<Type> POOL =
             List.copyOf(new LinkedHashSet<>(RAW.stream().map(WORLD::canonical).toList()));
 
-    /**
-     * The part of {@link #POOL} that does not mention {@code Send} or {@code Sync}. Both admit
-     * {@code null} and still convert to {@code any}, which breaks most laws below: the open
-     * jailbreak {@code types_t4_send_admits_null}.
-     */
-    private static final List<Type> UNMARKED =
-            POOL.stream().filter(t -> !Type.anyMatch(t, Type::isParallelMarker)).toList();
-
     // ---------------------------------------------------------------- reporting
 
     /** Collects the counterexamples of one law and fails with the smallest ones. */
@@ -139,13 +131,19 @@ class TypeAlgebraPropertyTestCase {
                 transitive(
                         relation.getKey(),
                         relation.getValue(),
-                        UNMARKED,
+                        POOL,
                         (from, to) ->
-                                owned
-                                        && Type.anyMatch(from, t -> isImmutableIterable(t))
-                                        && Type.anyMatch(to, t -> isIterable(t)));
+                                (relation.getKey().equals("runtimeSubtype") && !isTestable(to))
+                                        || (owned
+                                                && Type.anyMatch(from, t -> isImmutableIterable(t))
+                                                && Type.anyMatch(to, t -> isIterable(t))));
             }
         }
+    }
+
+    /** Whether {@code is} and {@code as} accept {@code type}: markers are erased. */
+    private static boolean isTestable(Type type) {
+        return !Type.containsParallelMarker(type);
     }
 
     private static boolean isImmutableIterable(Type type) {
@@ -193,11 +191,15 @@ class TypeAlgebraPropertyTestCase {
         Law erased = new Law("runtimeSubtype implies overlapsErased");
         Law borrowed = new Law("assignable implies borrowAssignable");
         Law effects = new Law("checking effects only rejects more");
-        for (Type a : UNMARKED) {
-            for (Type b : UNMARKED) {
+        for (Type a : POOL) {
+            for (Type b : POOL) {
                 for (TypeAlgebra algebra : ALGEBRAS) {
                     if (algebra.subtype(a, b)) {
-                        owned.check(algebra.assignable(a, b) && algebra.canCast(a, b), a, b);
+                        owned.check(
+                                algebra.assignable(a, b)
+                                        && (!isTestable(b) || algebra.canCast(a, b)),
+                                a,
+                                b);
                     }
                     if (algebra.runtimeSubtype(a, b)) {
                         erased.check(algebra.overlapsErased(a, b), a, b);
@@ -221,11 +223,11 @@ class TypeAlgebraPropertyTestCase {
     void nothingIsBottomAndNullableAnyIsTop() {
         Law law = new Law("nothing <= T <= any?, and T <= any unless T may be null");
         for (TypeAlgebra algebra : ALGEBRAS) {
-            for (Type t : UNMARKED) {
+            for (Type t : POOL) {
                 law.check(
                         algebra.subtype(Type.NOTHING, t)
                                 && algebra.subtype(t, Type.NULLABLE_ANY)
-                                && algebra.subtype(t, Type.ANY) == !Type.containsNull(t),
+                                && algebra.subtype(t, Type.ANY) == !Type.admitsNull(t),
                         t);
             }
         }
@@ -238,8 +240,8 @@ class TypeAlgebraPropertyTestCase {
      * A join is an upper bound: of {@code assignable}, except when it merges two containers that
      * differ only by the capability of their elements ({@code list of Blob} and {@code list of mut
      * Blob}). Their join, {@code list of borrowed Blob}, is a read-only view: only a borrow of
-     * either is one ({@code BIP053} §4.3.3). That a {@code mut} binding of the join still accepts
-     * writes is the open jailbreak {@code types_t1_join_of_element_capabilities}.
+     * either is one ({@code BIP053} §4.3.3). The effect checker makes the join a {@code borrowed}
+     * view.
      */
     @Test
     void joinIsACommutativeUpperBound() {
@@ -247,8 +249,8 @@ class TypeAlgebraPropertyTestCase {
         Law commutes = new Law("join commutes");
         Law absorbs = new Law("the join of a type and its supertype is the supertype");
         for (TypeAlgebra algebra : ALGEBRAS) {
-            for (Type a : UNMARKED) {
-                for (Type b : UNMARKED) {
+            for (Type a : POOL) {
+                for (Type b : POOL) {
                     Type join = algebra.join(a, b);
                     if (mergesConsumers(join)) {
                         continue;
@@ -310,8 +312,8 @@ class TypeAlgebraPropertyTestCase {
     @Test
     void reassignmentJoinIsAnUpperBound() {
         Law law = new Law("reassignmentJoin is an upper bound");
-        for (Type a : UNMARKED) {
-            for (Type b : UNMARKED) {
+        for (Type a : POOL) {
+            for (Type b : POOL) {
                 Type join = WORLD.effectBlind.reassignmentJoin(a, b);
                 if (join != null) {
                     law.check(
@@ -472,14 +474,14 @@ class TypeAlgebraPropertyTestCase {
         Law within = new Law("what remains after a failed test is within the tested type");
         Law whole = new Law("testing a supertype keeps the type and leaves nothing");
         for (TypeAlgebra algebra : ALGEBRAS) {
-            for (Type a : UNMARKED) {
-                for (Type b : UNMARKED) {
+            for (Type a : POOL) {
+                for (Type b : POOL) {
                     symmetric.check(
                             algebra.overlapsErased(a, b) == algebra.overlapsErased(b, a), a, b);
                     Type narrowed = algebra.narrowTarget(a, b);
                     Type rest = algebra.subtractType(a, b);
                     within.check(algebra.borrowAssignable(rest, a), a, b, rest);
-                    if (algebra.runtimeSubtype(a, b)) {
+                    if (isTestable(b) && algebra.runtimeSubtype(a, b)) {
                         whole.check(
                                 rest == Type.NOTHING
                                         && algebra.subtype(a, narrowed)
@@ -538,6 +540,12 @@ class TypeAlgebraPropertyTestCase {
                 if (s == Type.NOTHING) {
                     yield false;
                 }
+                if (Type.isParallelMarker(s)) {
+                    yield !(value instanceof Value.Obj(TypeWorld.Decl decl))
+                            || (s == Type.SEND
+                                    ? WORLD.algebra.assignable(decl.of(), Type.SEND)
+                                    : WORLD.algebra.assignable(decl.of(), Type.SYNC));
+                }
                 if (s == Type.NULL || value instanceof Value.Null) {
                     yield s == Type.NULL && value instanceof Value.Null;
                 }
@@ -578,6 +586,8 @@ class TypeAlgebraPropertyTestCase {
                 List.of(
                         Type.NULL,
                         Type.ANY,
+                        Type.SEND,
+                        Type.SYNC,
                         Type.INT,
                         Type.LONG,
                         Type.CHAR,
@@ -647,15 +657,23 @@ class TypeAlgebraPropertyTestCase {
                     subtype.check(onlyA.isEmpty(), a, b);
                 }
                 if (!both.isEmpty()) {
-                    overlap.check(algebra.overlapsErased(a, b) && algebra.canCast(a, b), a, b);
+                    overlap.check(
+                            algebra.overlapsErased(a, b)
+                                    && (!isTestable(b) || algebra.canCast(a, b)),
+                            a,
+                            b);
+                }
+                if (isTestable(b)) {
+                    Type rest = algebra.subtractType(a, b);
+                    subtract.check(within(onlyA, rest, values), a, b, rest);
+                }
+                if (isTestable(b) && !both.isEmpty()) {
                     Type narrowed = algebra.narrowTarget(a, b);
                     narrow.check(within(both, narrowed, values), a, b, narrowed);
                     BitSet outside = membersOf(narrowed, values);
                     outside.andNot(inB);
                     learn.check(outside.isEmpty(), a, b, narrowed);
                 }
-                Type rest = algebra.subtractType(a, b);
-                subtract.check(within(onlyA, rest, values), a, b, rest);
                 if (HalfFloatTypes.numericWideningJoin(a, b) == null) {
                     Type joined = algebra.join(a, b);
                     join.check(within(inA, joined, values), a, b, joined);
@@ -680,6 +698,32 @@ class TypeAlgebraPropertyTestCase {
 
     private static boolean within(BitSet subset, Type type, List<Value> values) {
         return subset.stream().allMatch(i -> has(values.get(i), type));
+    }
+
+    /** What may be null stays so when joined with {@code any}, and stops being so once tested. */
+    @Test
+    void nullabilityIsNotLost() {
+        Type.TypeVar free = new Type.TypeVar(new Type.SymbolId("f"), "T", 0);
+        Type.TypeVar bounded = new Type.TypeVar(new Type.SymbolId("f"), "U", 1, Type.ANY);
+        Type.TypeVar sendable = new Type.TypeVar(new Type.SymbolId("f"), "V", 2, Type.SEND);
+        for (Type nullable : List.of(Type.NULL, Type.SEND, Type.SYNC, free, sendable)) {
+            assertTrue(Type.admitsNull(nullable), nullable.toString());
+            assertEquals(Type.NULLABLE_ANY, Type.union(nullable, Type.ANY));
+            assertEquals(Type.NULLABLE_ANY, WORLD.algebra.join(Type.ANY, nullable));
+            assertFalse(WORLD.algebra.assignable(nullable, Type.ANY), nullable.toString());
+            assertTrue(WORLD.algebra.assignable(nullable, Type.NULLABLE_ANY), nullable.toString());
+            assertTrue(WORLD.algebra.overlapsErased(Type.NULL, nullable), nullable.toString());
+        }
+        assertFalse(Type.admitsNull(bounded));
+        assertEquals(Type.ANY, Type.union(bounded, Type.ANY));
+        for (Type marker : List.of(Type.SEND, Type.SYNC)) {
+            Type nonNull = Type.knownNonNull(marker);
+            assertEquals(Type.intersection(marker, Type.ANY), nonNull);
+            assertTrue(WORLD.algebra.assignable(nonNull, Type.ANY));
+            assertTrue(WORLD.algebra.assignable(nonNull, marker));
+            assertFalse(WORLD.algebra.assignable(Type.NULL, nonNull));
+            assertEquals(nonNull, Type.knownNonNull(Type.nullable(marker)));
+        }
     }
 
     // ---------------------------------------------------------------- variance
@@ -812,9 +856,9 @@ class TypeAlgebraPropertyTestCase {
         Law nested = new Law("a record of a union crosses when the records of its members do");
         Law unions = new Law("a union is Send or Sync when both members are");
         for (Type marker : List.of(Type.SEND, Type.SYNC)) {
-            for (Type a : UNMARKED) {
+            for (Type a : POOL) {
                 boolean crosses = WORLD.algebra.assignable(a, marker);
-                for (Type b : UNMARKED) {
+                for (Type b : POOL) {
                     if (WORLD.algebra.subtype(a, b) && WORLD.algebra.assignable(b, marker)) {
                         closed.check(crosses, a, b, marker);
                     }
@@ -863,15 +907,15 @@ class TypeAlgebraPropertyTestCase {
     @Test
     void thePoolIsTelling() {
         int related = 0;
-        for (Type a : UNMARKED) {
-            for (Type b : UNMARKED) {
+        for (Type a : POOL) {
+            for (Type b : POOL) {
                 if (!a.equals(b) && WORLD.algebra.assignable(a, b)) {
                     related++;
                 }
             }
         }
-        assertTrue(UNMARKED.size() > 200, "pool of " + UNMARKED.size());
-        assertTrue(related > 2 * UNMARKED.size(), related + " related pairs");
+        assertTrue(POOL.size() > 200, "pool of " + POOL.size());
+        assertTrue(related > 2 * POOL.size(), related + " related pairs");
         for (Capability used : List.of(CONST_BORROWED, MUT_BORROWED, MUT_SHARED, MUT_UNIQUE)) {
             assertTrue(
                     POOL.stream()

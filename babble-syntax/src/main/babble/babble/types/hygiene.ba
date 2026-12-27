@@ -381,8 +381,8 @@ export def checkBinaryHygiene = fn (
         )
         def lNull = m.isNullType(lt)
         def rNull = m.isNullType(rt)
-        def lCanNull = m.isNullable(lt) or m.isVoidType(lt) or m.isNothingType(lt) or (lt is m.TTypeVar and lt.bound == null)
-        def rCanNull = m.isNullable(rt) or m.isVoidType(rt) or m.isNothingType(rt) or (rt is m.TTypeVar and rt.bound == null)
+        def lCanNull = m.mayBeNull(lt)
+        def rCanNull = m.mayBeNull(rt)
         if lNull and not rNull and not m.isUnknown(rt) and not rCanNull then (
             def disp = m.formatType(rt)
             diags.add(env.TypeDiag(

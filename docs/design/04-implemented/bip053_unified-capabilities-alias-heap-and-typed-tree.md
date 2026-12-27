@@ -253,6 +253,8 @@ Branch results (`if`, `match`, `try`) and `var` reassignments join their capabil
 
 So `if c then mutSharedBox else constSharedBox` is a `const borrowed Box`: readable, not storable, and the storing site's diagnostic names the join.
 
+The same rule holds for the elements of a container, whose capabilities join too: `list of Blob` and `list of mut Blob` join to `list of borrowed Blob`. No owner of either list owns that type, since writing through it could store a `const shared Blob` in the `list of mut Blob`, so the join is a `const borrowed` view of both (`BIP032-P1`).
+
 ### 4.4 Viewpoint Adaptation: Field and Element Reads and Writes
 
 Reading `x.f` (or an element of `x`) yields `cap(x) ▷ cap(f)`. Fields and the elements of concrete collections are `const shared` or `mut shared` (§4.7); the elements of a collection *view* may also be `const borrowed` (§4.3.2). The table covers all three:

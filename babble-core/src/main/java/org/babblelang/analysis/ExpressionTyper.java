@@ -1103,7 +1103,7 @@ final class ExpressionTyper {
         Type rightType = checker.type(ctx.right(), rightExpected, role, borrowExpected);
         TypeEnv rightEnv = checker.walk.env;
 
-        Type nonNullLeft = leftType == Type.NULL ? Type.NOTHING : Type.withoutNull(leftType);
+        Type nonNullLeft = leftType == Type.NULL ? Type.NOTHING : Type.knownNonNull(leftType);
         if (leftType == Type.NULL) {
             checker.walk.env = rightEnv;
         } else if (rightType == Type.NOTHING) {
@@ -1300,11 +1300,11 @@ final class ExpressionTyper {
             checker.warn("Type error: expected any, got null", ctx.target());
             return Type.ERROR;
         }
-        if (!Type.containsNull(source)) {
+        if (!Type.admitsNull(source)) {
             checker.analysisWarn("Redundant non-null assertion: " + source, ctx);
             return source;
         }
-        Type nonNull = Type.withoutNull(source);
+        Type nonNull = Type.knownNonNull(source);
         checker.pass.analysis.lowering().setNonNullAssertionTarget(ctx, nonNull.toString());
         return nonNull;
     }

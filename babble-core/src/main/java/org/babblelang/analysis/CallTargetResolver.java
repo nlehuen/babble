@@ -1177,7 +1177,7 @@ final class CallTargetResolver {
             Capability branchCap = branchRes.cap();
             combinedCap =
                     EffectEscapeRules.joinBranchCap(
-                            combinedCap, branchCap, b.altType().result(), w);
+                            combinedCap, branchCap, b.altType().result(), resType, w);
             combinedOut = combinedOut.isEmpty() ? branchOut : ValueRef.join(combinedOut, branchOut);
             FlowSnapshot postBranch = w.flow.snapshot();
             mergedSnap =
@@ -1278,7 +1278,9 @@ final class CallTargetResolver {
                             resType);
             ValueRef memberOut = memberRes.ref();
             Capability branchCap = memberRes.cap();
-            combinedCap = EffectEscapeRules.joinBranchCap(combinedCap, branchCap, fn.result(), w);
+            combinedCap =
+                    EffectEscapeRules.joinBranchCap(
+                            combinedCap, branchCap, fn.result(), resType, w);
             combinedOut = combinedOut.isEmpty() ? memberOut : ValueRef.join(combinedOut, memberOut);
             FlowSnapshot postMember = w.flow.snapshot();
             mergedSnap =
@@ -1443,7 +1445,8 @@ final class CallTargetResolver {
             Capability c =
                     resolveBabbleReturnCap(
                             call, fn, t.summary(), resType, isMethodCall, recvCap, recvType);
-            joinedRetCap = EffectEscapeRules.joinBranchCap(joinedRetCap, c, fn.result(), w);
+            joinedRetCap =
+                    EffectEscapeRules.joinBranchCap(joinedRetCap, c, fn.result(), resType, w);
         }
         return EvalResult.of(out, joinedRetCap != null ? joinedRetCap : Capability.CONST_BORROWED);
     }

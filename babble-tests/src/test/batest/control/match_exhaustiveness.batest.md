@@ -639,7 +639,6 @@ assert(f(null) == 1 and g(true) == 1 and g(false) == 2)
 ## Error: unreachable second null case on null scrutinee
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (x: null): int -> (
     match x
     case null then (1)

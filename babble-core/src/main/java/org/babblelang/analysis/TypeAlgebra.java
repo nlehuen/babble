@@ -465,20 +465,19 @@ final class TypeAlgebra {
             }
             // Right-union existential search, in member order, rolling back failed members
             if (sup instanceof Type.Union union) {
-                return firstOf(union.members(), m -> rel(sub, m, mode, borrow, waive));
+                return Type.isParallelMarker(sub) && sup.equals(Type.NULLABLE_ANY)
+                        ? ID
+                        : firstOf(union.members(), m -> rel(sub, m, mode, borrow, waive));
             }
             // Left intersection: one member suffices (BIP022-D3); union members were distributed
             if (sub instanceof Type.Intersection intersection) {
                 return firstOf(intersection.members(), m -> rel(m, sup, mode, borrow, waive));
             }
-            if (sup == Type.SEND) {
-                return id(env.isSend(sub));
+            if (Type.isParallelMarker(sup)) {
+                return id(sup == Type.SEND ? env.isSend(sub) : env.isSync(sub));
             }
-            if (sup == Type.SYNC) {
-                return id(env.isSync(sub));
-            }
-            if (sub == Type.NULL) {
-                return id(sup == Type.NULL);
+            if (sub == Type.NULL || Type.isParallelMarker(sub)) {
+                return id(sup == sub);
             }
             if (sup == Type.ANY) {
                 if (mode != RelateMode.RUNTIME_EXACT
@@ -1238,7 +1237,9 @@ final class TypeAlgebra {
         if (a instanceof Type.TypeVar
                 || b instanceof Type.TypeVar
                 || a == Type.ANY
-                || b == Type.ANY) {
+                || b == Type.ANY
+                || Type.isParallelMarker(a)
+                || Type.isParallelMarker(b)) {
             return true;
         }
         if (a instanceof Type.Union u) {
@@ -1335,7 +1336,7 @@ final class TypeAlgebra {
             return intersection.members().stream().allMatch(member -> canCast(from, member));
         }
         if (from == Type.NULL || to == Type.NULL) {
-            return from == to;
+            return from == to || Type.isParallelMarker(from);
         }
         if (from instanceof Type.TypeVar || to instanceof Type.TypeVar || from == Type.ANY) {
             return true;
@@ -1878,11 +1879,8 @@ final class TypeAlgebra {
      * Whether a value of this type may be null (a type variable might be instantiated nullable).
      */
     static boolean canBeNull(Type type) {
-        if (type == Type.NULL || type instanceof Type.TypeVar) {
-            return true;
-        }
-        return type instanceof Type.Union union
-                && union.members().stream().anyMatch(TypeAlgebra::canBeNull);
+        return Type.membersOf(type).stream()
+                .anyMatch(m -> m instanceof Type.TypeVar || Type.admitsNull(m));
     }
 
     static boolean containsFunction(Type type) {

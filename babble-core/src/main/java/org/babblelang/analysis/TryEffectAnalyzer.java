@@ -174,7 +174,8 @@ final class TryEffectAnalyzer {
         ValueRef resultRef = tryType != Type.NOTHING ? tryRes.ref() : ValueRef.EMPTY;
         Capability joinedCap =
                 (tryType != Type.NOTHING && ctx.tryBody() != null)
-                        ? EffectEscapeRules.joinBranchCap(null, tryRes.cap(), tryType, w)
+                        ? EffectEscapeRules.joinBranchCap(
+                                null, tryRes.cap(), tryType, ctx.type(), w)
                         : null;
         List<ValueRef> resultParts = new ArrayList<>(List.of(resultRef));
 
@@ -262,7 +263,9 @@ final class TryEffectAnalyzer {
                 resultParts.add(catchRef);
                 resultRef = resultRef.isEmpty() ? catchRef : ValueRef.join(resultRef, catchRef);
                 Capability catchCap = cc.body() != null ? catchRes.cap() : Capability.CONST_SHARED;
-                joinedCap = EffectEscapeRules.joinBranchCap(joinedCap, catchCap, catchBlockType, w);
+                joinedCap =
+                        EffectEscapeRules.joinBranchCap(
+                                joinedCap, catchCap, catchBlockType, ctx.type(), w);
             }
         }
 
