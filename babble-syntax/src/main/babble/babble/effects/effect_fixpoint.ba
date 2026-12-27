@@ -2,7 +2,6 @@
 # Pure portable Babble (WASM_BARE-clean).
 
 def ast = import("babble/syntax/ast.ba")
-def em = import("babble/effects/effect_model.ba")
 
 # WTO element: either a single vertex id, or a component (head id + ordered member ids).
 export def WtoComponent = record (
@@ -73,13 +72,8 @@ def WtoBuilder = class (def edges: map of (int, list of int)) (
                 this.visit(n)
             )
         )
-        def topo = list of WtoComponent ()
-        var i = this.out.size() - 1
-        while i >= 0 do (
-            topo.add(this.out.get(i))
-            i -= 1
-        )
-        freeze(topo)
+        # Tarjan closes a component after every component it calls, so callees already come first.
+        freeze(this.out.copy())
     )
 )
 
@@ -91,101 +85,90 @@ export def computeWto = fn (
     WtoBuilder(edges).run(nodes)
 )
 
-# Collect direct call targets (by binding name -> callable id) inside an expression tree.
-export def collectCallNames = fn (expr: ast.Expr, out: mut shared set of string): void -> (
-    match expr
-        case is ast.RecurseExpr then (out.add("__recurse__"))
-        case is ast.CallExpr then (
-            if expr.callee is ast.IdentExpr then (out.add(expr.callee.name))
-            collectCallNames(expr.callee, out)
-            for a in expr.args do (collectCallNames(a.value, out))
-        )
-        case is ast.FnExpr then (collectCallNames(expr.body, out))
-        case is ast.BlockExpr then (for st in expr.exprs do (collectCallNames(st, out)))
-        case is ast.LiterallyExpr then (collectCallNames(expr.body, out))
-        case is ast.ForeverExpr then (collectCallNames(expr.body, out))
-        case is ast.DefExpr then (
-            if expr.value != null and not (expr.value is ast.ClassExpr) then (
-                collectCallNames(expr.value, out)
-            )
-        )
-        case is ast.DefDestrExpr then (collectCallNames(expr.value, out))
-        case is ast.AssignExpr then (
-            collectCallNames(expr.lhs, out)
-            collectCallNames(expr.value, out)
-        )
-        case is ast.IfExpr then (
-            collectCallNames(expr.test, out)
-            collectCallNames(expr.thenBlock, out)
-            if expr.elseBranch != null then (collectCallNames(expr.elseBranch, out))
-        )
-        case is ast.MatchExpr then (
-            collectCallNames(expr.scrutinee, out)
-            for cc in expr.cases do (
-                if cc.guard != null then (collectCallNames(cc.guard, out))
-                collectCallNames(cc.body, out)
-            )
-            if expr.elseClause != null then (collectCallNames(expr.elseClause.body, out))
-        )
-        case is ast.WhileExpr then (
-            collectCallNames(expr.test, out)
-            collectCallNames(expr.body, out)
-        )
-        case is ast.ForExpr then (
-            collectCallNames(expr.iterable, out)
-            collectCallNames(expr.body, out)
-        )
-        case is ast.TryExpr then (
-            collectCallNames(expr.tryBlock, out)
-            for cc in expr.catches do (collectCallNames(cc.body, out))
-            if expr.finallyBlock != null then (collectCallNames(expr.finallyBlock, out))
-        )
-        case is ast.ParallelExpr then (
-            collectCallNames(expr.parallelBlock, out)
-            if expr.joinBlock != null then (collectCallNames(expr.joinBlock, out))
-        )
-        case is ast.ReturnExpr then (if expr.value != null then (collectCallNames(expr.value, out)))
-        case is ast.BreakExpr then (if expr.value != null then (collectCallNames(expr.value, out)))
-        case is ast.ThrowExpr then (collectCallNames(expr.value, out))
-        case is ast.BinaryExpr then (collectCallNames(expr.left, out); collectCallNames(expr.right, out))
-        case is ast.BoolOpExpr then (collectCallNames(expr.left, out); collectCallNames(expr.right, out))
-        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (collectCallNames(expr.operand, out))
-        case is ast.MemberExpr then (collectCallNames(expr.target, out))
-        case is ast.NonNullExpr then (collectCallNames(expr.target, out))
-        case is ast.NullCoalesceExpr then (collectCallNames(expr.left, out); collectCallNames(expr.right, out))
-        case is ast.AsExpr then (collectCallNames(expr.expr, out))
-        case is ast.IsExpr then (collectCallNames(expr.expr, out))
-        case is ast.RangeExpr then (collectCallNames(expr.lo, out); collectCallNames(expr.hi, out))
-        case is ast.InExpr then (collectCallNames(expr.left, out); collectCallNames(expr.right, out))
-        else ()
+# Calls that a function body makes: by name, through a member, and with `recurse`.
+export def CallSites = class () (
+    def names: mut set of string = set()
+    def members: mut list of ast.MemberExpr = list()
+    var recurses: bool = false
 )
 
-# Iterate a monotone effect-summary evaluator over WTO components until fixed point.
-export def solveFixpoint = fn io (
-    wto: list of WtoComponent,
-    summaries: mut shared map of (int, em.EffectSummary),
-    recompute: fn io (int): em.EffectSummary
-): void -> (
-    for comp in wto do (
-        if not comp.isCycle then (
-            for id in comp.members do (
-                summaries.put(id, recompute(id))
-            )
-        ) else (
-            var iter = 0
-            while iter < 16 do (
-                iter += 1
-                var changed = false
-                for id in comp.members do (
-                    def prev = summaries.get(id)
-                    def next = recompute(id)
-                    if prev == null or prev.flags != next.flags then (
-                        summaries.put(id, next)
-                        changed = true
-                    )
-                )
-                if not changed then (break)
+# Collect call targets inside an expression tree.
+export def collectCalls = fn (expr: ast.Expr): CallSites -> (
+    def out = CallSites()
+    addCalls(expr, out)
+    out
+)
+
+def addCalls = fn (expr: ast.Expr, out: mut shared CallSites): void -> (
+    match expr
+        case is ast.RecurseExpr then (out.recurses = true)
+        case is ast.CallExpr then (
+            def callee = if expr.callee is ast.TypeApplyExpr then (expr.callee.target) else (expr.callee)
+            if callee is ast.IdentExpr then (out.names.add(callee.name))
+            if callee is ast.MemberExpr then (out.members.add(callee))
+            addCalls(expr.callee, out)
+            for a in expr.args do (
+                # A function passed to a `calling` parameter runs during the call.
+                if a.value is ast.IdentExpr then (out.names.add(a.value.name))
+                addCalls(a.value, out)
             )
         )
-    )
+        case is ast.FnExpr then (addCalls(expr.body, out))
+        case is ast.BlockExpr then (for st in expr.exprs do (addCalls(st, out)))
+        case is ast.LiterallyExpr then (addCalls(expr.body, out))
+        case is ast.ForeverExpr then (addCalls(expr.body, out))
+        case is ast.DefExpr then (
+            if expr.value != null and not (expr.value is ast.ClassExpr) then (
+                addCalls(expr.value, out)
+            )
+        )
+        case is ast.DefDestrExpr then (addCalls(expr.value, out))
+        case is ast.AssignExpr then (
+            addCalls(expr.lhs, out)
+            addCalls(expr.value, out)
+        )
+        case is ast.IfExpr then (
+            addCalls(expr.test, out)
+            addCalls(expr.thenBlock, out)
+            if expr.elseBranch != null then (addCalls(expr.elseBranch, out))
+        )
+        case is ast.MatchExpr then (
+            addCalls(expr.scrutinee, out)
+            for cc in expr.cases do (
+                if cc.guard != null then (addCalls(cc.guard, out))
+                addCalls(cc.body, out)
+            )
+            if expr.elseClause != null then (addCalls(expr.elseClause.body, out))
+        )
+        case is ast.WhileExpr then (
+            addCalls(expr.test, out)
+            addCalls(expr.body, out)
+        )
+        case is ast.ForExpr then (
+            addCalls(expr.iterable, out)
+            addCalls(expr.body, out)
+        )
+        case is ast.TryExpr then (
+            addCalls(expr.tryBlock, out)
+            for cc in expr.catches do (addCalls(cc.body, out))
+            if expr.finallyBlock != null then (addCalls(expr.finallyBlock, out))
+        )
+        case is ast.ParallelExpr then (
+            addCalls(expr.parallelBlock, out)
+            if expr.joinBlock != null then (addCalls(expr.joinBlock, out))
+        )
+        case is ast.ReturnExpr then (if expr.value != null then (addCalls(expr.value, out)))
+        case is ast.BreakExpr then (if expr.value != null then (addCalls(expr.value, out)))
+        case is ast.ThrowExpr then (addCalls(expr.value, out))
+        case is ast.BinaryExpr then (addCalls(expr.left, out); addCalls(expr.right, out))
+        case is ast.BoolOpExpr then (addCalls(expr.left, out); addCalls(expr.right, out))
+        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (addCalls(expr.operand, out))
+        case is ast.MemberExpr | ast.TypeApplyExpr then (addCalls(expr.target, out))
+        case is ast.NonNullExpr then (addCalls(expr.target, out))
+        case is ast.NullCoalesceExpr then (addCalls(expr.left, out); addCalls(expr.right, out))
+        case is ast.AsExpr then (addCalls(expr.expr, out))
+        case is ast.IsExpr then (addCalls(expr.expr, out))
+        case is ast.RangeExpr then (addCalls(expr.lo, out); addCalls(expr.hi, out))
+        case is ast.InExpr then (addCalls(expr.left, out); addCalls(expr.right, out))
+        else ()
 )
