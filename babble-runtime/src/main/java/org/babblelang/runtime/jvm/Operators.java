@@ -447,7 +447,7 @@ public final class Operators {
         if (ua != null && ub != null && ua.getClass().isArray() && ub.getClass().isArray()) {
             return ErrorFormat.deepEquals(ua, ub);
         }
-        return a.equals(b);
+        return equalObjects(a, b);
     }
 
     /**
@@ -467,7 +467,15 @@ public final class Operators {
         if (ua != null && ub != null && ua.getClass().isArray() && ub.getClass().isArray()) {
             return ErrorFormat.deepEquals(ua, ub);
         }
-        return a.equals(b);
+        return equalObjects(a, b);
+    }
+
+    /**
+     * {@code a.equals(b)}, where a Java object {@code a} sees the Java interfaces of an interpreted
+     * instance {@code b}, as it does those of a compiled one.
+     */
+    private static boolean equalObjects(Object a, Object b) {
+        return a.equals(a instanceof DynamicInstance ? b : CollectionEquality.view(b));
     }
 
     /**

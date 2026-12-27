@@ -778,26 +778,48 @@ final class MemberTypes {
 
     private void checkParallelMarkerConformance(TypeNode type, InstanceType selfInst) {
         if (type.descriptor.requiresSyncTransitive() && !checker.modalKinds.isSync(selfInst)) {
-            String bad = checker.modalKinds.firstNonSyncMember(type.descriptor);
-            String detail =
-                    bad != null
-                            ? "member '" + bad + "' is not Sync"
-                            : checker.capturesEnclosing(type.descriptor)
-                                    ? "captures enclosing state"
-                                    : "type parameters must be bounded by Sync";
-            checker.warn(type.name + " does not satisfy Sync: " + detail, type.ctx);
+            warnMarker(type, "Sync", "", null);
             return;
         }
         if (type.descriptor.requiresSendTransitive() && !checker.modalKinds.isSend(selfInst)) {
-            String bad = checker.modalKinds.firstNonSendField(type.descriptor);
-            String detail =
-                    bad != null
-                            ? "field '" + bad + "' is not Send"
-                            : checker.capturesEnclosing(type.descriptor)
-                                    ? "captures enclosing state"
-                                    : "type parameters must be bounded by Send";
-            checker.warn(type.name + " does not satisfy Send: " + detail, type.ctx);
+            warnMarker(type, "Send", "", null);
+            return;
         }
+        // An axiom can declare a Java interface Send or Sync: it holds for the classes implementing
+        // it too, because their instances are passed as the interface.
+        Set<Class<?>> javaIfaces = new java.util.LinkedHashSet<>();
+        collectJavaInterfaces(type, javaIfaces, Collections.newSetFromMap(new IdentityHashMap<>()));
+        for (Class<?> javaIface : javaIfaces) {
+            Type view = checker.algebra.projectToJava(selfInst, javaIface);
+            if (view == null) {
+                continue;
+            }
+            String declaredBy = ", declared by " + javaIface.getCanonicalName();
+            if (!checker.modalKinds.isSyncWhenever(selfInst, view)) {
+                warnMarker(type, "Sync", declaredBy, view);
+                return;
+            }
+            if (!checker.modalKinds.isSendWhenever(selfInst, view)) {
+                warnMarker(type, "Send", declaredBy, view);
+                return;
+            }
+        }
+    }
+
+    private void warnMarker(TypeNode type, String marker, String declaredBy, Type view) {
+        boolean sync = "Sync".equals(marker);
+        String bad =
+                sync
+                        ? checker.modalKinds.firstNonSyncMember(type.descriptor, view)
+                        : checker.modalKinds.firstNonSendField(type.descriptor, view);
+        String detail =
+                bad != null
+                        ? (sync ? "member '" : "field '") + bad + "' is not " + marker
+                        : checker.capturesEnclosing(type.descriptor)
+                                ? "captures enclosing state"
+                                : "type parameters must be bounded by " + marker;
+        checker.warn(
+                type.name + " does not satisfy " + marker + declaredBy + ": " + detail, type.ctx);
     }
 
     private void checkJavaInterfaceOverloads(

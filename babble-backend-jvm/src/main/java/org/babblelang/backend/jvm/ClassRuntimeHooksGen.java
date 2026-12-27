@@ -26,6 +26,10 @@ final class ClassRuntimeHooksGen {
         if (gen.primDefCount > 0) {
             isMemberDefinedMethod(gen);
         }
+        if (org.babblelang.runtime.jvm.CollectionEquality.isByContents(gen.javaInterfaces)) {
+            emitContentsEqualsAndHashCode(gen);
+            return;
+        }
         emitEqualsMethod(gen);
         if (gen.shape.isValue()) {
             emitRecordHashCode(gen);
@@ -271,6 +275,23 @@ final class ClassRuntimeHooksGen {
             m.aconst_null();
             m.areturn();
         }
+    }
+
+    /** A class implementing a Java collection or map entry is compared by contents. */
+    private static void emitContentsEqualsAndHashCode(ClassGen gen) {
+        JvmCodeWriter eq = gen.writer.beginMethod(ACC_PUBLIC, "equals", "(Ljava/lang/Object;)Z");
+        markGenerated(eq);
+        eq.aload(0);
+        eq.aload(1);
+        eq.invokestatic(RUNTIME + "Values", "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        eq.invokestatic(
+                RUNTIME + "CollectionEquality", "equal", "(Ljava/lang/Object;Ljava/lang/Object;)Z");
+        eq.ireturn();
+        JvmCodeWriter hash = gen.writer.beginMethod(ACC_PUBLIC, "hashCode", "()I");
+        markGenerated(hash);
+        hash.aload(0);
+        hash.invokestatic(RUNTIME + "CollectionEquality", "hash", "(Ljava/lang/Object;)I");
+        hash.ireturn();
     }
 
     private static void emitEqualsMethod(ClassGen gen) {

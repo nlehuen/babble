@@ -516,7 +516,9 @@ assert(eval(Add(Num(10), Num(32))) == 42)
 Java packages are reachable from `java` and `javax`, and any other one through
 `import("org")`. Java objects have their public methods and fields, whether Babble constructed
 them or a Java call returned them, and Java classes their public static fields. Babble functions
-convert to Java functional interfaces, and Babble classes can implement Java interfaces.
+convert to Java functional interfaces, and Babble classes can implement Java interfaces. A class
+that implements `java.util.List`, `Set`, `Map` or `Map.Entry` is compared by contents, like the
+built-in collections, and must satisfy the `Send` and `Sync` markers declared on the interface.
 
 ```
 def cores = java.lang.Runtime.getRuntime().availableProcessors()
