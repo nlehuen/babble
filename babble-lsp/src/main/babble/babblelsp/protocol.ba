@@ -526,6 +526,25 @@ export def dispatchLsp = fn io (
         res.put("markdown", if md != null then (j.JsonStr(md!)) else (j.JNULL))
         return jsonRpcResponse(idVal!, j.JsonObjFromMap(res))
     )
+    if m == "babble/collectImports" then (
+        def targetUri = extractTextDocUri(params) otherwise getUri(params)
+        if targetUri == null then (
+            return jsonRpcError(idVal!, -32602, "Missing uri")
+        )
+        def transitive = j.getBool(params, "transitive") otherwise true
+        def collected = ws.collectImports(targetUri!, transitive)
+        def localJson = list of j.JsonVal ()
+        for f in collected.localFiles do (localJson.add(j.JsonStr(f)))
+        def sysJson = list of j.JsonVal ()
+        for f in collected.systemImports do (sysJson.add(j.JsonStr(f)))
+        def stdJson = list of j.JsonVal ()
+        for f in collected.stdImports do (stdJson.add(j.JsonStr(f)))
+        def res = map of (string, j.JsonVal) ()
+        res.put("localFiles", j.JsonArr(freeze(localJson)))
+        res.put("systemImports", j.JsonArr(freeze(sysJson)))
+        res.put("stdImports", j.JsonArr(freeze(stdJson)))
+        return jsonRpcResponse(idVal!, j.JsonObj(freeze(res)))
+    )
 
     jsonRpcError(idVal!, -32601, "Method not found: " + m)
 )

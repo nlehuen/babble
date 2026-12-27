@@ -9,6 +9,7 @@ Its 16 core modules, and the `babble-syntax` lexer, parser and type checker they
 ```mermaid
 flowchart LR
     Core["src/main/babble/babblebabble/<br/>16 pure-Babble core modules (WASM_BARE)<br/>scopes, values, env, eval, session, api"]
+    PlayCore["src/main/babble/playground/<br/>playground-core.wasm (WASM_BARE, instance.babble)<br/>workspace VFS, PKZIP, permalinks, console & explain"]
     JVMBridge["jvm_bridge.ba + org.babblelang.babblebabble<br/>SelfHostedEngineBackend SPI (Launcher.open)"]
     JVMCli["jvm_cli.ba<br/>Standalone CLI JAR (babble:package-jar)"]
     WasmPlay["wasm_playground.ba + playground.html<br/>axiom wasm.playground.* (babble:compile-wasm)"]
@@ -20,6 +21,7 @@ flowchart LR
     JVMBridge --> Core
     JVMCli --> Core
     WasmPlay --> Core
+    WasmPlay -. "UI & VFS state" .-> PlayCore
     WasmPlay --> WasmRt
     WasmRt -- "Wasm-to-Wasm imports" --> RtWasm
     WasmPlay --> WasmDoom
@@ -32,10 +34,12 @@ flowchart LR
   - **Scopes**: `scopes.ba`.
   - **Evaluation & sessions**: `values.ba`, `env.ba`, `operators.ba`, `ranges_strings.ba`, `collections.ba`, `objects.ba`, `byte_binary.ba`, `slice_ops.ba`, `flagset_ops.ba`, `builtins.ba`, `match_eval.ba`, `class_eval.ba`, `eval.ba`, `session.ba`, `api.ba`.
   - **Imported from `babble-syntax`**: the lexer, string decoder, and LL(1)/LL(2) recursive-descent + Pratt parser of [`docs/GRAMMAR.md`](../../docs/GRAMMAR.md) with its AST and diagnostics (`babble/syntax/`), and the static type and hygiene checker (`babble/types/`).
+- **Pure-Babble playground core (`src/main/babble/playground/`, 5 modules, `WASM_BARE`-clean, [`BIP104`](../../docs/design/04-implemented/bip104_wasm-js-exports-stdlib-codecs-and-babble-playground-core.md))**:
+  - `zip.ba` (PKZIP `STORE` builder and CRC-32-verifying reader over `std/binary` & `std/hash`), `share.ba` (virtual path hygiene, comment/raw-string-aware lexical `import("...")` scanner, RFC 3986 URI codec, `#example`/`#code`/`#ws` permalink manifests), `console_explain.ba` (rolling 256 KB `ConsoleBuffer`, diagnostic `[E####]` & `file.ba:line:col` segment tokenizer, `--explain` Markdown parser), `workspace_state.ba` (`WorkspaceController`), and `wasm_core.ba` (`export def` `instance.babble.*` entry point compiled to `playground-core.wasm` and verified across `interpret`, `O2`, and `wasm-O2` by `src/test/babble/playground/playground_core_test.ba`).
 - **Thin host adapters**:
   - **JVM engine SPI**: `jvm_bridge.ba` + `src/main/java/org/babblelang/babblebabble/` (`BabbleBabbleEngineBackend`, `BabbleBabbleHost`, `BabbleBabbleScript`, `BabbleBabbleSession`) registering `org.babblelang.engine.SelfHostedEngineBackend` via `META-INF/services`.
   - **Standalone JVM CLI**: `jvm_cli.ba` packaged into an executable JAR (`target/babblebabble-cli.jar`).
-  - **Browser & Node.js WebAssembly 3.0 playground**: `wasm_playground.ba` (`axiom wasm.playground.*`) + `playground.html`, plus `wasm_raytracer.ba` (`axiom wasm.raytracer.*`) and [`guest/raytracer.ba`](guest/raytracer.ba) linking all seven shared scenes from [`examples/raytracer/scenes/`](../raytracer/scenes/), and `wasm_doom.ba` (`axiom wasm.doom.*`) + [`guest/doom.ba`](guest/doom.ba) launching [`examples/doom/`](../doom/README.md) (`doom.wasm`).
+  - **Browser & Node.js WebAssembly 3.0 playground**: `wasm_playground.ba` (`axiom wasm.playground.*`, including structured JSON diagnostics via `writeDiagnosticsJson`) + `playground-core.wasm` + thin strict-CSP browser host shell (`playground.html`, `playground.css`, `playground.js`, `playground-io.js`, `lsp-client.js`, `playground-worker.js`), plus `wasm_raytracer.ba` (`axiom wasm.raytracer.*`) and [`guest/raytracer.ba`](guest/raytracer.ba) linking all seven shared scenes from [`examples/raytracer/scenes/`](../raytracer/scenes/), and `wasm_doom.ba` (`axiom wasm.doom.*`) + [`guest/doom.ba`](guest/doom.ba) launching [`examples/doom/`](../doom/README.md) (`doom.wasm`).
 
 ## Prerequisites
 
@@ -57,7 +61,7 @@ Then build `examples/babblebabble`:
 # Fast build (skips the self-hosting/parity JUnit tests)
 mvn -B -f examples/babblebabble/pom.xml package -DskipTests
 
-# Full build + all JUnit unit tests & packaged/headless-Chrome playground integration tests
+# Full build + pure-Babble std/test suite + all JUnit unit tests & packaged/headless-Chrome playground integration tests
 # (portability, parse parity with the Java parser, portable .batest.md parity, M2 raytracer scene.ppm
 # parity, M3 Level-2 meta-circular self-hosting, and M5 Wasm playground + CSP browser gate)
 mvn -B -f examples/babblebabble/pom.xml verify
@@ -67,7 +71,8 @@ This produces:
 
 - `examples/babblebabble/target/babblebabble-1.0-SNAPSHOT.jar`: pre-compiled `-O2` classes, `.ba` sources, and `SelfHostedEngineBackend` SPI provider.
 - `examples/babblebabble/target/babblebabble-cli.jar`: standalone executable CLI JAR (`java -jar`).
-- `examples/babblebabble/target/babblebabble-playground.wasm` and `examples/babblebabble/target/babblebabble-playground.mjs`: WebAssembly 3.0 playground module and ES module loader compiled at `-O2`.
+- `examples/babblebabble/target/playground-core.wasm` and `examples/babblebabble/target/playground-core.mjs`: pure-Babble main-thread workspace VFS, PKZIP, permalink, rolling console, and `--explain` Markdown core compiled at `-O2` (`instance.babble.*`, [`BIP104`](../../docs/design/04-implemented/bip104_wasm-js-exports-stdlib-codecs-and-babble-playground-core.md)).
+- `examples/babblebabble/target/babblebabble-playground.wasm` and `examples/babblebabble/target/babblebabble-playground.mjs`: WebAssembly 3.0 playground interpreter module and ES module loader compiled at `-O2`.
 - `examples/babblebabble/target/raytracer.wasm` and `examples/babblebabble/target/raytracer.mjs`: the ray tracer the playground's raytracer demo links to, compiled at `-O2` from [`examples/raytracer/raytracer_link.ba`](../raytracer/raytracer_link.ba).
 - `examples/babblebabble/target/doom.wasm` and `examples/babblebabble/target/doom.mjs`: the pure-Babble Doom Episode 1 engine the playground's Doom preset launches, compiled at `-O2` from [`examples/doom/doom_wasm.ba`](../doom/doom_wasm.ba).
 - `examples/babblebabble/target/scenes/*.ba`: copies of the seven shared pure-Babble scene definitions from [`examples/raytracer/scenes/`](../raytracer/scenes/) served by `-dev-server -d examples/babblebabble`.
@@ -80,10 +85,10 @@ mvn -B -f examples/babblebabble/pom.xml test -Pfull-parity
 
 ## Starting the Browser Playground
 
-The browser playground (`playground.html`, `playground.css`, `playground.js`, `playground-io.js`, `lsp-client.js`, `playground-worker.js`) runs `babblebabble` and `babble-lsp` compiled to WebAssembly 3.0 (`WasmGC`) completely client-side inside dedicated Web Workers with zero backend server and no inline scripts or styles (strict CSP compatible):
+The browser playground (`playground.html`, `playground.css`, `playground.js`, `playground-io.js`, `lsp-client.js`, `playground-worker.js`) runs pure-Babble `playground-core.wasm` synchronously on the UI thread alongside `babblebabble` and `babble-lsp` compiled to WebAssembly 3.0 (`WasmGC`) inside dedicated Web Workers, with zero backend server and no inline scripts or styles (strict CSP compatible):
 
-- **Top header bar**: **Share** generates zero-server URL fragment permalinks (`#example=<path>` for unmodified presets, deflate-compressed `#code=<base64url>` for single scripts, or transitive `#ws=<base64url>` for multi-file virtual workspaces, auto-imported safely into `/workspace` without duplicate files on reload), alongside a direct link to the [`nlehuen/babble`](https://github.com/nlehuen/babble) GitHub repository.
-- **Left column (`1/6` default width, collapsible & resizable)**: `/workspace` virtual filesystem tree backed by IndexedDB (`babble-playground-workspace-v1`). Built-in presets live under `/workspace/examples/*.ba` (`weekend_cover.ba`, ..., `doom_launcher.ba`, `hello.ba`, `bitwise.ba`, `exceptions.ba`), **+ New** creates custom virtual `.ba` files, **Import** (or dragging `.ba` files onto `/workspace`) imports local scripts, **Export `.zip`** packages custom and modified `.ba` files into a zero-dependency `.zip` archive, per-file icons support one-click Download / Fork / Reset (plus **Reset All** when multiple presets are modified), and collapsible read-only **`system/`** (`raytracer.ba`, `doom.ba`) and **`std/`** sections let you browse or fork linked guest facades and portable Babble standard library modules.
+- **Top header bar**: **Share** generates zero-server URL fragment permalinks (`#example=<path>` for unmodified presets, deflate-compressed `#code=<base64url>` for single scripts, or transitive `#ws=<base64url>` for multi-file virtual workspaces resolved via `babble-lsp.wasm`'s AST-backed `babble/collectImports` with `playground-core.wasm` fallback, auto-imported safely into `/workspace` without duplicate files on reload), alongside a direct link to the [`nlehuen/babble`](https://github.com/nlehuen/babble) GitHub repository.
+- **Left column (`1/6` default width, collapsible & resizable)**: `/workspace` virtual filesystem tree backed by IndexedDB (`babble-playground-workspace-v1`). Built-in presets live under `/workspace/examples/*.ba` (`weekend_cover.ba`, ..., `doom_launcher.ba`, `hello.ba`, `bitwise.ba`, `exceptions.ba`), **+ New** creates custom virtual `.ba` files, **Import** (or dragging `.ba` files onto `/workspace`) imports local scripts, **Export `.zip`** packages custom and modified `.ba` files into a zero-dependency `.zip` archive built in pure Babble (`playground/zip.ba`), per-file icons support one-click Download / Fork / Reset (plus **Reset All** when multiple presets are modified), and collapsible read-only **`system/`** (`raytracer.ba`, `doom.ba`) and **`std/`** sections let you browse or fork linked guest facades and portable Babble standard library modules.
 - **Middle column (`1/3` default width, resizable & maximizable)**: single-row action toolbar (**Run (`Ctrl+Enter`)**, **Stop**, **Format (`Shift+Alt+F`)**, default-on **Types** inlay-hint toggle, confirmation-gated per-example **Reset**, **Load .WAD...** for Doom, and **Maximize**) above a read-only preview banner (with **`← Back`** and **Fork** when inspecting `system/*` or `std/*`) and the full-height CodeMirror 6 editor powered by `babble-lsp.wasm` (live diagnostics including `W0001`–`W0023` warnings, one-click Quick Fixes & `Explain E####` actions, cross-file `Ctrl/Cmd+Click` & `F12` Go-to-Definition into `/workspace/*`, `system/*`, and `std/*`, hover docs, completions, live `(` / `,` Signature Help, and inferred type inlay hints). Drag the vertical splitters between columns to resize them (double-click a splitter to restore `1/6 : 1/3 : 1/2`).
 - **Right column (`1/2` default width, resizable & maximizable)**: live-streaming rolling 256 KB **Console** on top (streaming `print`/`println` every ~32 ms so partial output survives **Stop**, reporting real `/workspace/...` paths and amber warnings, linkifying `file.ba:line:col` spans to jump the editor and `[E####]`/`[W####]` codes to open the sibling **`[Explain E#### ×]`** reference tab with **Copy** and **Open in Scratch** code actions) and conditional **Screen** framebuffer (`<canvas>`) below (with **Save PNG**, **Full screen**, and **Maximize**), separated by a horizontal drag splitter to resize console vs. screen height (hidden on console-only scripts so the console fills the right column).
 
@@ -101,7 +106,7 @@ The browser playground (`playground.html`, `playground.css`, `playground.js`, `p
    ```
 3. Open [http://127.0.0.1:8000/playground.html](http://127.0.0.1:8000/playground.html) in your browser, pick an example under `/workspace/examples/` or create a new virtual file in `/workspace/`, and press **Run** (`Ctrl+Enter` / `Cmd+Enter`) or **Stop** to cancel a running script.
 
-`playground.js` automatically loads `./babblebabble.mjs` and `./babblebabble.wasm` (and falls back to `./target/babblebabble-playground.mjs` / `./target/babblebabble-playground.wasm` when launched from the repo), then `./raytracer.mjs` and `./raytracer.wasm` (falling back to `./target/raytracer.*`) for the raytracer demo.
+`playground.js` automatically loads `./playground-core.{mjs,wasm}` (falling back to `./target/playground-core.*`), `./babblebabble.mjs` and `./babblebabble.wasm` (falling back to `./target/babblebabble-playground.*` when launched from the repo), then `./raytracer.{mjs,wasm}` (falling back to `./target/raytracer.*`) and `./doom.{mjs,wasm}` (falling back to `./target/doom.*`).
 
 ### Raytracer demo: an interpreted scene linked to a compiled ray tracer
 

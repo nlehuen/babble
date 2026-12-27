@@ -1,7 +1,9 @@
 package org.babblelang.opt.hir;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -35,16 +37,35 @@ public final class HirTryNormalize {
 
     public static HirModule normalize(HirModule module) {
         int[] nextVarId = {module.nextVarId()};
+        Set<String> wasmImports = collectUnshadowedWasmImports(module);
         return HirRewriter.rewriteModule(
                 module,
                 (ownerMethodId, currentFnId, stmts) ->
                         HirRewriter.rewriteList(
-                                stmts, s -> normalizeExpr(s, ownerMethodId, nextVarId)),
-                defaultExpr -> normalizeExpr(defaultExpr, 0, nextVarId),
+                                stmts,
+                                s -> normalizeExpr(s, ownerMethodId, nextVarId, wasmImports)),
+                defaultExpr -> normalizeExpr(defaultExpr, 0, nextVarId, wasmImports),
                 () -> nextVarId[0]);
     }
 
-    private static HirExpr normalizeExpr(HirExpr expr, int ownerId, int[] nextVarId) {
+    private static Set<String> collectUnshadowedWasmImports(HirModule module) {
+        if (module.wasmImports().isEmpty()) {
+            return Set.of();
+        }
+        for (String topName : module.topLevelDeclaredNames()) {
+            if ("wasm".equals(topName)) {
+                return Set.of();
+            }
+        }
+        Set<String> keys = new HashSet<>(module.wasmImports().size() * 2);
+        for (LoweringTargets.WasmImportSpec spec : module.wasmImports()) {
+            keys.add(spec.module() + "." + spec.name());
+        }
+        return keys;
+    }
+
+    private static HirExpr normalizeExpr(
+            HirExpr expr, int ownerId, int[] nextVarId, Set<String> wasmImports) {
         if (expr == null || !containsTryOrLoop(expr)) {
             return expr;
         }
@@ -52,11 +73,12 @@ public final class HirTryNormalize {
         // normalized.
         HirExpr cur =
                 HirRewriter.rewriteChildren(
-                        expr, child -> normalizeExpr(child, ownerId, nextVarId));
-        return spillIfNeeded(cur, ownerId, nextVarId);
+                        expr, child -> normalizeExpr(child, ownerId, nextVarId, wasmImports));
+        return spillIfNeeded(cur, ownerId, nextVarId, wasmImports);
     }
 
-    private static HirExpr spillIfNeeded(HirExpr expr, int ownerId, int[] nextVarId) {
+    private static HirExpr spillIfNeeded(
+            HirExpr expr, int ownerId, int[] nextVarId, Set<String> wasmImports) {
         return switch (expr) {
             case HirExpr.Def d -> {
                 if (d.var() == null && d.value() != null && containsTryOrLoop(d.value())) {
@@ -265,6 +287,10 @@ public final class HirTryNormalize {
                                     jc.pureStaticCallee() ? c.receiver() : s.hoist(c.receiver());
                             case HirCallTarget.JavaMethod jm ->
                                     jm.pureStaticReceiver() ? c.receiver() : s.hoist(c.receiver());
+                            case HirCallTarget.Dynamic _ ->
+                                    isPhantomDynamicCallee(c.receiver(), wasmImports)
+                                            ? c.receiver()
+                                            : s.hoist(c.receiver());
                             default -> s.hoist(c.receiver());
                         };
                 List<HirCallArg> na = s.hoistCallArgPrefix(c.args(), lastTry);
@@ -442,6 +468,54 @@ public final class HirTryNormalize {
                 || (callee instanceof HirExpr.NameRead n
                         && n.finalBinding()
                         && n.definitelyDefined());
+    }
+
+    /**
+     * Whether {@code callee} is a phantom {@code HirCallTarget.Dynamic} selector that pushes no
+     * operand-stack items ahead of its arguments and must remain attached to the call node for
+     * backend recognition (such as {@code axiom wasm.<mod>.<name>} host imports or core
+     * exception/collection references).
+     */
+    private static boolean isPhantomDynamicCallee(HirExpr callee, Set<String> wasmImports) {
+        if (callee == null) {
+            return true;
+        }
+        if (callee instanceof HirExpr.CoreExceptionRef) {
+            return true;
+        }
+        HirExpr unwrapped = callee;
+        while (unwrapped instanceof HirExpr.Annotation a
+                && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.TypeApply) {
+            unwrapped = a.operand();
+        }
+        if (unwrapped instanceof HirExpr.CoreCollectionRef) {
+            return true;
+        }
+        if (unwrapped instanceof HirExpr.FieldGet ds
+                && ds.target() instanceof HirFieldTarget.DynamicMember dm
+                && !dm.safe()
+                && ("of".equals(dm.memberName()) || "copyOf".equals(dm.memberName()))) {
+            HirExpr recv = ds.receiver();
+            while (recv instanceof HirExpr.Annotation a
+                    && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.TypeApply) {
+                recv = a.operand();
+            }
+            if (recv instanceof HirExpr.CoreCollectionRef) {
+                return true;
+            }
+        }
+        if (!wasmImports.isEmpty()
+                && callee instanceof HirExpr.FieldGet fnSel
+                && fnSel.target() instanceof HirFieldTarget.DynamicMember fnDm
+                && !fnDm.safe()
+                && fnSel.receiver() instanceof HirExpr.FieldGet modSel
+                && modSel.target() instanceof HirFieldTarget.DynamicMember modDm
+                && !modDm.safe()
+                && modSel.receiver() instanceof HirExpr.NameRead wasmNr
+                && "wasm".equals(wasmNr.name())) {
+            return wasmImports.contains(modDm.memberName() + "." + fnDm.memberName());
+        }
+        return false;
     }
 
     public static boolean containsTryOrLoop(HirExpr expr) {

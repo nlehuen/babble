@@ -261,7 +261,8 @@ public final class WasmCompiler {
                     new WasmJsGlueGen.DebugMetadata(
                             linked.spanTable().toJson(),
                             encodeFuncSymbolsJson(linked.userFuncSymbols()),
-                            sourceMapFile);
+                            sourceMapFile,
+                            WasmHostExports.toJson(linked.hostExports()));
             if (options.emitJsGlue()) {
                 jsGlue = WasmJsGlueGen.generate(effectiveWasmName, debugMeta);
             }

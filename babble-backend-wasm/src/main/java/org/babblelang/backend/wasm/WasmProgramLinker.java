@@ -53,13 +53,24 @@ public final class WasmProgramLinker {
 
     /** Result of linking a closed-world Wasm program with runtime span &amp; symbol metadata. */
     public record LinkResult(
-            WasmModule module, WasmSpanTableGen spanTable, Map<Integer, String[]> userFuncSymbols) {
+            WasmModule module,
+            WasmSpanTableGen spanTable,
+            Map<Integer, String[]> userFuncSymbols,
+            List<WasmHostExports.HostExportSpec> hostExports) {
         public LinkResult {
             userFuncSymbols =
                     userFuncSymbols != null
                             ? java.util.Collections.unmodifiableMap(
                                     new LinkedHashMap<>(userFuncSymbols))
                             : Map.of();
+            hostExports = hostExports != null ? List.copyOf(hostExports) : List.of();
+        }
+
+        public LinkResult(
+                WasmModule module,
+                WasmSpanTableGen spanTable,
+                Map<Integer, String[]> userFuncSymbols) {
+            this(module, spanTable, userFuncSymbols, List.of());
         }
     }
 
@@ -378,8 +389,11 @@ public final class WasmProgramLinker {
         WasmProgramLinker linker = new WasmProgramLinker(inputs, target, debug, optLevel);
         linker.build();
         linker.mod.pruneUnusedLocals();
-        return new LinkResult(linker.mod, linker.spanTable, linker.userFuncSymbols);
+        return new LinkResult(
+                linker.mod, linker.spanTable, linker.userFuncSymbols, linker.hostExports);
     }
+
+    private List<WasmHostExports.HostExportSpec> hostExports = List.of();
 
     public boolean isDebug() {
         return debug;
@@ -1449,13 +1463,22 @@ public final class WasmProgramLinker {
                     .call(rt.fnToExternStr)
                     .end();
             mod.addExport("_babble_error_js", WasmModule.ExportKind.FUNC, errJs.funcIndex());
+        }
 
-            if (usesByteArrayHostImports) {
-                WasmHostExports.exportByteArrayHostBridge(mod, ts, linearMem);
+        boolean exportUsesBytes = false;
+        if (!linkedModules.isEmpty()) {
+            this.hostExports =
+                    WasmHostExports.exportFunctions(
+                            mod, ts, rt, arrOps, linkedModules.get(0), target);
+            for (WasmHostExports.HostExportSpec s : this.hostExports) {
+                if (s.usesBytes()) {
+                    exportUsesBytes = true;
+                    break;
+                }
             }
         }
-        if (!linkedModules.isEmpty()) {
-            WasmHostExports.exportScalarFunctions(mod, linkedModules.get(0));
+        if (target == CompilationTarget.WASM_JS && (usesByteArrayHostImports || exportUsesBytes)) {
+            WasmHostExports.exportByteArrayHostBridge(mod, ts, linearMem);
         }
         return startFn;
     }

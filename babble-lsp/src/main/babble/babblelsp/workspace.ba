@@ -88,6 +88,30 @@ export def ResolvedSymbol = record (
     symbol: idxMod.Symbol
 )
 
+export def CollectedImports = record (
+    localFiles: list of string,
+    systemImports: list of string,
+    stdImports: list of string
+)
+
+def toWorkspaceRelPath = fn (root: string, uri: string): string -> (
+    def p = vfsMod.normalizePath(vfsMod.uriToPath(uri))
+    if root.length() > 0 then (
+        def prefix = if root.endsWith("/") then (root) else (root + "/")
+        if p.startsWith(prefix) then (
+            return p.substring(prefix.length(), p.length())
+        )
+    )
+    if p.startsWith("/") then (p.substring(1, p.length())) else (p)
+)
+
+def classifySystemImport = fn (spec: string): string? -> (
+    if spec == "raytracer.ba" or spec == "./raytracer.ba" then (return "raytracer.ba")
+    if spec == "doom.ba" or spec == "./doom.ba" then (return "doom.ba")
+    if spec.startsWith("system/") then (return spec)
+    null
+)
+
 export def Workspace = class (
     def vfs: mut vfsMod.OverlayVfs,
     def oracle: orc.HostSemanticOracle
@@ -632,5 +656,67 @@ export def Workspace = class (
             )
         )
         null
+    )
+
+    # Walks AST-indexed `import("...")` sites from `rootUri` across `OverlayVfs` (BIP104-I3).
+    def collectImports = fn mut io (rootUri: string, transitive: bool): CollectedImports -> (
+        def canonRoot = vfsMod.canonicalUri(rootUri)
+        def localFiles = list of string ()
+        def localSeen = set of string ()
+        def systemImports = list of string ()
+        def sysSeen = set of string ()
+        def stdImports = list of string ()
+        def stdSeen = set of string ()
+        def queue = list of string (canonRoot)
+        def visited = set of string (canonRoot)
+        var head = 0
+        while head < queue.size() do (
+            def curUri = queue.get(head)
+            head += 1
+            def doc = this.getDoc(curUri)
+            if doc != null then (
+                for imp in doc!.index.imports do (
+                    def spec = imp.spec
+                    if spec.startsWith("std/") then (
+                        def stdName = if spec.endsWith(".ba") then (spec.substring(0, spec.length() - 3)) else (spec)
+                        if not stdSeen.contains(stdName) then (
+                            stdSeen.add(stdName)
+                            stdImports.add(stdName)
+                        )
+                    ) else (
+                        def directSys = classifySystemImport(spec)
+                        if directSys != null then (
+                            if not sysSeen.contains(directSys!) then (
+                                sysSeen.add(directSys!)
+                                systemImports.add(directSys!)
+                            )
+                        ) else (
+                            def targetUri = this.vfs.resolveImport(curUri, spec)
+                            if targetUri != null and not targetUri!.startsWith(vfsMod.STD_SCHEME) then (
+                                def canonTarget = vfsMod.canonicalUri(targetUri!)
+                                def rel = toWorkspaceRelPath(this.vfs.workspaceRoot, canonTarget)
+                                def resolvedSys = classifySystemImport(rel)
+                                if resolvedSys != null then (
+                                    if not sysSeen.contains(resolvedSys!) then (
+                                        sysSeen.add(resolvedSys!)
+                                        systemImports.add(resolvedSys!)
+                                    )
+                                ) else (
+                                    if canonTarget != canonRoot and not localSeen.contains(rel) then (
+                                        localSeen.add(rel)
+                                        localFiles.add(rel)
+                                    )
+                                    if transitive and not visited.contains(canonTarget) then (
+                                        visited.add(canonTarget)
+                                        queue.add(canonTarget)
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        CollectedImports(freeze(localFiles), freeze(systemImports), freeze(stdImports))
     )
 )

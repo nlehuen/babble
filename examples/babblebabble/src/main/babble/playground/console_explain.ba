@@ -1,0 +1,510 @@
+# Pure-Babble rolling 256 KB console tail buffer, diagnostic `[E####]` / `file.ba:line:col`
+# segment tokenizer, and `--explain` Markdown block parser (BIP104-I4).
+# Zero host imports; runs identically on JVM, wasm-js, and wasm-bare.
+
+def json = import("std/json")
+def text = import("std/text")
+
+export def ROLLING_CONSOLE_MAX_CHARS: int = 262144
+
+# --- Rolling 256 KB Console Tail Buffer ---
+
+export def ConsoleDelta = record (
+    appendText: string,
+    dropHeadCount: int,
+    trimFirstRemainingTo: string?,
+    totalChars: int,
+    chunkCount: int
+)
+
+export def ConsoleBuffer = class (
+    private def maxChars: int = ROLLING_CONSOLE_MAX_CHARS
+) (
+    private def chunks: mut list of string = list()
+    private var total: int = 0
+
+    def reset = fn mut (): void -> (
+        this.chunks.clear()
+        this.total = 0
+    )
+
+    def totalChars = fn (): int -> (this.total)
+    def chunkCount = fn (): int -> (this.chunks.size())
+
+    def snapshotText = fn (): string -> (
+        def sb = text.StringBuilder()
+        for c in this.chunks do (sb.append(c))
+        sb.toString()
+    )
+
+    def append = fn mut (rawText: string): ConsoleDelta -> (
+        if rawText.length() == 0 then (
+            return ConsoleDelta("", 0, null, this.total, this.chunks.size())
+        )
+        var chunkText = rawText
+        if chunkText.length() > this.maxChars then (
+            def cut = chunkText.length() - this.maxChars
+            def nl = chunkText.indexOf("\n", cut)
+            chunkText = if nl >= 0 and nl < cut + 4096 then (
+                chunkText.substring(nl + 1, chunkText.length())
+            ) else (
+                chunkText.substring(cut, chunkText.length())
+            )
+        )
+        this.chunks.add(chunkText)
+        this.total += chunkText.length()
+
+        var dropped = 0
+        var trimmedHead: string? = null
+        while this.total > this.maxChars and this.chunks.size() > 1 do (
+            def head = this.chunks.get(0)
+            def excess = this.total - this.maxChars
+            if excess >= head.length() then (
+                this.chunks.remove(0)
+                this.total -= head.length()
+                dropped += 1
+            ) else (
+                def nl = head.indexOf("\n", excess)
+                def sliceAt = if nl >= 0 and nl < excess + 2048 then (nl + 1) else (excess)
+                if sliceAt >= head.length() then (
+                    this.chunks.remove(0)
+                    this.total -= head.length()
+                    dropped += 1
+                ) else (
+                    def nextText = head.substring(sliceAt, head.length())
+                    this.total -= head.length() - nextText.length()
+                    this.chunks.set(0, nextText)
+                    trimmedHead = nextText
+                    break
+                )
+            )
+        )
+        ConsoleDelta(chunkText, dropped, trimmedHead, this.total, this.chunks.size())
+    )
+)
+
+export def consoleDeltaToJson = fn (d: ConsoleDelta): string -> (
+    def m = map of (string, json.JsonVal) ()
+    m.put("appendText", json.JsonStr(d.appendText))
+    m.put("dropHeadCount", json.JsonInt(long(d.dropHeadCount)))
+    m.put(
+        "trimFirstRemainingTo",
+        if d.trimFirstRemainingTo != null then (json.JsonStr(d.trimFirstRemainingTo)) else (json.JNULL)
+    )
+    m.put("totalChars", json.JsonInt(long(d.totalChars)))
+    m.put("chunkCount", json.JsonInt(long(d.chunkCount)))
+    json.stringify(json.JsonObj(freeze(m)))
+)
+
+# --- Diagnostic `[E####]` / `[W####]` & Source-Span Segment Tokenizer ---
+
+export def DiagSeg = sealed interface ()
+export def TextSeg = record (text: string) implements DiagSeg
+export def CodeSeg = record (code: string) implements DiagSeg
+export def LocSeg = record (display: string, path: string, line: int, col: int) implements DiagSeg
+
+def isDiagPathChar = fn nothrow (c: char): bool -> (
+    (c >= 'A' and c <= 'Z') or
+        (c >= 'a' and c <= 'z') or
+        (c >= '0' and c <= '9') or
+        c == '_' or
+        c == '.' or
+        c == '/' or
+        c == '-'
+)
+
+export def isDiagCode = fn (s: string): bool -> (
+    if s.length() != 5 then (return false)
+    def c0 = s.charAt(0)
+    if c0 != 'E' and c0 != 'W' then (return false)
+    for i in 1..<5 do (
+        if not text.isAsciiDigit(s.charAt(i)) then (return false)
+    )
+    true
+)
+
+def matchBracketCodeAt = fn (src: string, pos: int): string? -> (
+    if pos + 7 > src.length() then (return null)
+    if src.charAt(pos) != '[' or src.charAt(pos + 6) != ']' then (return null)
+    def inner = src.substring(pos + 1, pos + 6)
+    if isDiagCode(inner) then (inner) else (null)
+)
+
+def parsePositiveDigitsAt = fn (src: string, pos: int): tuple? of (int, int) -> (
+    def n = src.length()
+    if pos >= n or not text.isAsciiDigit(src.charAt(pos)) then (return null)
+    var end = pos + 1
+    while end < n and text.isAsciiDigit(src.charAt(end)) do (
+        end += 1
+    )
+    def v = text.parseInt(src.substring(pos, end)) otherwise 1
+    tuple(if v > 0 then (v) else (1), end)
+)
+
+def startsWithAt = fn (src: string, prefix: string, pos: int): bool -> (
+    def pLen = prefix.length()
+    if pos < 0 or pos + pLen > src.length() then (return false)
+    for i in 0..<pLen do (
+        if src.charAt(pos + i) != prefix.charAt(i) then (return false)
+    )
+    true
+)
+
+def matchLocationSpanAt = fn (src: string, startPos: int): tuple? of (LocSeg, int) -> (
+    def n = src.length()
+    if startPos > 0 then (
+        def prev = src.charAt(startPos - 1)
+        if isDiagPathChar(prev) or prev == ':' then (
+            return null
+        )
+    )
+    var p = startPos
+    if startsWithAt(src, "/workspace/", p) then (
+        p += 11
+    ) else if startsWithAt(src, "babble-std://", p) then (
+        p += 13
+    )
+    def bodyStart = p
+    while p < n and isDiagPathChar(src.charAt(p)) do (
+        p += 1
+    )
+    if p <= bodyStart or p >= n or src.charAt(p) != ':' then (
+        return null
+    )
+    def body = src.substring(bodyStart, p)
+    def validPath = (body.startsWith("std/") and body.length() > 4) or
+        (body.endsWith(".ba") and body.length() > 3)
+    if not validPath then (
+        return null
+    )
+    def rawPath = src.substring(startPos, p)
+    def (lineNum, afterLine) = parsePositiveDigitsAt(src, p + 1) otherwise (return null)
+    var colNum = 1
+    var endPos = afterLine
+    if afterLine < n and src.charAt(afterLine) == ':' then (
+        def colParsed = parsePositiveDigitsAt(src, afterLine + 1)
+        if colParsed != null then (
+            def (cVal, afterCol) = colParsed
+            colNum = cVal
+            endPos = afterCol
+        )
+    )
+    def display = src.substring(startPos, endPos)
+    tuple(LocSeg(display, rawPath, lineNum, colNum), endPos)
+)
+
+def appendPlainTextSeg = fn (out: mut list of DiagSeg, chunk: string): void -> (
+    if chunk.length() == 0 then (return)
+    if not out.isEmpty() then (
+        def lastIdx = out.size() - 1
+        def last = out.get(lastIdx)
+        if last is TextSeg then (
+            out.set(lastIdx, TextSeg(last.text + chunk))
+            return
+        )
+    )
+    out.add(TextSeg(chunk))
+)
+
+export def tokenizeDiagnosticText = fn (rawText: string): shared list of DiagSeg -> (
+    def out = list of DiagSeg ()
+    def n = rawText.length()
+    var lastPlain = 0
+    var i = 0
+    while i < n do (
+        def code = matchBracketCodeAt(rawText, i)
+        if code != null then (
+            if i > lastPlain then (
+                appendPlainTextSeg(out, rawText.substring(lastPlain, i))
+            )
+            appendPlainTextSeg(out, "[")
+            out.add(CodeSeg(code))
+            appendPlainTextSeg(out, "]")
+            i += 7
+            lastPlain = i
+            continue
+        )
+        def c = rawText.charAt(i)
+        if c == '/' or isDiagPathChar(c) then (
+            def locMatch = matchLocationSpanAt(rawText, i)
+            if locMatch != null then (
+                def (locSeg, nextPos) = locMatch
+                if i > lastPlain then (
+                    appendPlainTextSeg(out, rawText.substring(lastPlain, i))
+                )
+                out.add(locSeg)
+                i = nextPos
+                lastPlain = i
+                continue
+            )
+        )
+        i += 1
+    )
+    if lastPlain < n then (
+        appendPlainTextSeg(out, rawText.substring(lastPlain, n))
+    )
+    freeze(out)
+)
+
+export def tokenizeDiagnosticJson = fn (rawText: string): string -> (
+    def items = list of json.JsonVal ()
+    for seg in tokenizeDiagnosticText(rawText) do (
+        def m = map of (string, json.JsonVal) ()
+        match seg
+            case is TextSeg(def t) then (
+                m.put("kind", json.JsonStr("text"))
+                m.put("text", json.JsonStr(t))
+            )
+            case is CodeSeg(def c) then (
+                m.put("kind", json.JsonStr("code"))
+                m.put("code", json.JsonStr(c))
+            )
+            case is LocSeg(def disp, def path, def line, def col) then (
+                m.put("kind", json.JsonStr("loc"))
+                m.put("display", json.JsonStr(disp))
+                m.put("path", json.JsonStr(path))
+                m.put("line", json.JsonInt(long(line)))
+                m.put("col", json.JsonInt(long(col)))
+            )
+        items.add(json.JsonObj(freeze(m)))
+    )
+    json.stringify(json.JsonArr(freeze(items)))
+)
+
+# --- `--explain` Markdown Block & Inline Span Parser ---
+
+export def InlineSpan = sealed interface ()
+export def PlainInline = record (text: string) implements InlineSpan
+export def CodeInline = record (code: string, isDiagCode: bool) implements InlineSpan
+export def StrongInline = record (text: string) implements InlineSpan
+
+export def ExplainBlock = sealed interface ()
+export def HeadingBlock = record (level: int, inlines: list of InlineSpan) implements ExplainBlock
+export def ParagraphBlock = record (inlines: list of InlineSpan) implements ExplainBlock
+export def ListBlock = record (items: list of (list of InlineSpan)) implements ExplainBlock
+export def CodeFenceBlock = record (lang: string, code: string, canOpenInScratch: bool) implements ExplainBlock
+
+export def parseInlineMarkdown = fn (line: string): shared list of InlineSpan -> (
+    def out = list of InlineSpan ()
+    def n = line.length()
+    var last = 0
+    var i = 0
+    while i < n do (
+        if line.charAt(i) == '`' then (
+            def close = line.indexOf("`", i + 1)
+            if close > i + 1 then (
+                if i > last then (
+                    out.add(PlainInline(line.substring(last, i)))
+                )
+                def codeStr = line.substring(i + 1, close)
+                out.add(CodeInline(codeStr, isDiagCode(codeStr)))
+                i = close + 1
+                last = i
+                continue
+            )
+        ) else if i + 1 < n and line.charAt(i) == '*' and line.charAt(i + 1) == '*' then (
+            def close = line.indexOf("**", i + 2)
+            if close > i + 2 then (
+                if i > last then (
+                    out.add(PlainInline(line.substring(last, i)))
+                )
+                out.add(StrongInline(line.substring(i + 2, close)))
+                i = close + 2
+                last = i
+                continue
+            )
+        )
+        i += 1
+    )
+    if last < n then (
+        out.add(PlainInline(line.substring(last, n)))
+    )
+    freeze(out)
+)
+
+def parseFenceHeader = fn (line: string): string? -> (
+    if not line.startsWith("```") then (return null)
+    def rest = line.substring(3, line.length()).trim()
+    for i in 0..<rest.length() do (
+        def c = rest.charAt(i)
+        def ok = text.isAsciiAlnum(c) or c == '_' or c == '-'
+        if not ok then (return null)
+    )
+    text.toAsciiLower(rest)
+)
+
+def isFenceClosing = fn (line: string): bool -> (
+    line.startsWith("```") and line.substring(3, line.length()).trim().length() == 0
+)
+
+def parseHeadingLine = fn (line: string): tuple? of (int, string) -> (
+    var hashes = 0
+    while hashes < line.length() and hashes < 5 and line.charAt(hashes) == '#' do (
+        hashes += 1
+    )
+    if hashes < 1 or hashes > 4 or hashes >= line.length() then (
+        return null
+    )
+    def sep = line.charAt(hashes)
+    if sep != ' ' and sep != '\t' then (
+        return null
+    )
+    def body = line.substring(hashes, line.length()).trim()
+    if body.length() == 0 then (null) else (tuple(hashes, body))
+)
+
+def parseBulletLine = fn (line: string): string? -> (
+    var i = 0
+    while i < line.length() and (line.charAt(i) == ' ' or line.charAt(i) == '\t') do (
+        i += 1
+    )
+    if i + 1 >= line.length() then (return null)
+    def marker = line.charAt(i)
+    def sep = line.charAt(i + 1)
+    if (marker != '-' and marker != '*') or (sep != ' ' and sep != '\t') then (
+        return null
+    )
+    def body = line.substring(i + 2, line.length()).trim()
+    if body.length() == 0 then (null) else (body)
+)
+
+def joinLines = fn (lines: list of string, sep: string): string -> (
+    def sb = text.StringBuilder()
+    for i in 0..<lines.size() do (
+        if i > 0 then (sb.append(sep))
+        sb.append(lines.get(i))
+    )
+    sb.toString()
+)
+
+def flushParaBlocks = fn (
+    blocks: mut list of ExplainBlock,
+    paraLines: mut list of string
+): void -> (
+    if not paraLines.isEmpty() then (
+        blocks.add(ParagraphBlock(parseInlineMarkdown(joinLines(paraLines, " "))))
+        paraLines.clear()
+    )
+)
+
+def flushListBlocks = fn (
+    blocks: mut list of ExplainBlock,
+    listItems: mut list of (list of InlineSpan)
+): void -> (
+    if not listItems.isEmpty() then (
+        def copy = list of (list of InlineSpan) ()
+        for it in listItems do (copy.add(it))
+        blocks.add(ListBlock(freeze(copy)))
+        listItems.clear()
+    )
+)
+
+export def parseExplainMarkdown = fn (markdown: string): shared list of ExplainBlock -> (
+    def lines = markdown.replace("\r\n", "\n").split("\n")
+    def blocks = list of ExplainBlock ()
+    def paraLines = list of string ()
+    def listItems = list of (list of InlineSpan) ()
+
+    var i = 0
+    while i < lines.size() do (
+        def line = lines.get(i)
+        def fenceLang = parseFenceHeader(line)
+        if fenceLang != null then (
+            flushParaBlocks(blocks, paraLines)
+            flushListBlocks(blocks, listItems)
+            def lang = fenceLang
+            i += 1
+            def codeLines = list of string ()
+            while i < lines.size() and not isFenceClosing(lines.get(i)) do (
+                codeLines.add(lines.get(i))
+                i += 1
+            )
+            if i < lines.size() then (i += 1)
+            def canScratch = lang.length() == 0 or lang == "babble" or lang == "ba"
+            blocks.add(CodeFenceBlock(lang, joinLines(codeLines, "\n"), canScratch))
+            continue
+        )
+        def heading = parseHeadingLine(line)
+        if heading != null then (
+            flushParaBlocks(blocks, paraLines)
+            flushListBlocks(blocks, listItems)
+            def (lvl, title) = heading
+            blocks.add(HeadingBlock(lvl, parseInlineMarkdown(title)))
+            i += 1
+            continue
+        )
+        def bullet = parseBulletLine(line)
+        if bullet != null then (
+            flushParaBlocks(blocks, paraLines)
+            listItems.add(parseInlineMarkdown(bullet))
+            i += 1
+            continue
+        )
+        if line.trim().length() == 0 then (
+            flushParaBlocks(blocks, paraLines)
+            flushListBlocks(blocks, listItems)
+            i += 1
+            continue
+        )
+        flushListBlocks(blocks, listItems)
+        paraLines.add(line.trim())
+        i += 1
+    )
+    flushParaBlocks(blocks, paraLines)
+    flushListBlocks(blocks, listItems)
+    freeze(blocks)
+)
+
+def inlineSpansToJson = fn (spans: list of InlineSpan): shared json.JsonVal -> (
+    def arr = list of json.JsonVal ()
+    for sp in spans do (
+        def m = map of (string, json.JsonVal) ()
+        match sp
+            case is PlainInline(def t) then (
+                m.put("kind", json.JsonStr("text"))
+                m.put("text", json.JsonStr(t))
+            )
+            case is CodeInline(def c, def isDiag) then (
+                m.put("kind", json.JsonStr("code"))
+                m.put("code", json.JsonStr(c))
+                m.put("isDiagCode", json.JsonBool(isDiag))
+            )
+            case is StrongInline(def t) then (
+                m.put("kind", json.JsonStr("strong"))
+                m.put("text", json.JsonStr(t))
+            )
+        arr.add(json.JsonObj(freeze(m)))
+    )
+    json.JsonArr(freeze(arr))
+)
+
+export def parseExplainMarkdownJson = fn (markdown: string): string -> (
+    def arr = list of json.JsonVal ()
+    for blk in parseExplainMarkdown(markdown) do (
+        def m = map of (string, json.JsonVal) ()
+        match blk
+            case is HeadingBlock(def lvl, def inl) then (
+                m.put("kind", json.JsonStr("heading"))
+                m.put("level", json.JsonInt(long(lvl)))
+                m.put("inlines", inlineSpansToJson(inl))
+            )
+            case is ParagraphBlock(def inl) then (
+                m.put("kind", json.JsonStr("paragraph"))
+                m.put("inlines", inlineSpansToJson(inl))
+            )
+            case is ListBlock(def items) then (
+                def jItems = list of json.JsonVal ()
+                for it in items do (jItems.add(inlineSpansToJson(it)))
+                m.put("kind", json.JsonStr("list"))
+                m.put("items", json.JsonArr(freeze(jItems)))
+            )
+            case is CodeFenceBlock(def lang, def code, def canScratch) then (
+                m.put("kind", json.JsonStr("code"))
+                m.put("lang", json.JsonStr(lang))
+                m.put("code", json.JsonStr(code))
+                m.put("canOpenInScratch", json.JsonBool(canScratch))
+            )
+        arr.add(json.JsonObj(freeze(m)))
+    )
+    json.stringify(json.JsonArr(freeze(arr)))
+)

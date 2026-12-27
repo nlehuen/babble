@@ -50,7 +50,8 @@ public class StdContractTestCase {
                     Map.entry("std/collections", Set.of("std/atoms")),
                     Map.entry("std/func", Set.of("std/atoms", "std/collections")),
                     Map.entry("std/binary", Set.of("std/atoms", "std/text")),
-                    Map.entry("std/hash", Set.of("std/atoms")),
+                    Map.entry("std/hash", Set.of("std/atoms", "std/text")),
+                    Map.entry("std/json", Set.of("std/atoms", "std/text")),
                     Map.entry("std/cli", Set.of("std/atoms", "std/text", "std/collections")),
                     Map.entry(
                             "std/test",
@@ -110,6 +111,7 @@ public class StdContractTestCase {
                     "std/func",
                     "std/binary",
                     "std/hash",
+                    "std/json",
                     "std/cli",
                     "std/test");
 

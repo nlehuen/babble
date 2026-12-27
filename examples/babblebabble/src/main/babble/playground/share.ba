@@ -1,0 +1,634 @@
+# Pure-Babble virtual path hygiene, comment/raw-string-aware lexical import scanner, and
+# `#example` / `#code` / `#ws` permalink codec for the playground (BIP104-I4).
+# Zero host imports; runs identically on JVM, wasm-js, and wasm-bare.
+
+def json = import("std/json")
+def text = import("std/text")
+
+export def MAX_SHARE_DECOMPRESSED_BYTES: int = 524288
+
+export def PathCheck = record (
+    ok: bool,
+    path: string,
+    error: string
+)
+
+export def isReservedSystemPath = fn (relPath: string): bool -> (
+    relPath == "raytracer.ba" or relPath == "doom.ba"
+)
+
+def isValidSegmentChar = fn nothrow (c: char): bool -> (
+    (c >= 'A' and c <= 'Z') or
+        (c >= 'a' and c <= 'z') or
+        (c >= '0' and c <= '9') or
+        c == '_' or
+        c == '-' or
+        c == '.'
+)
+
+export def collapseRelPath = fn (raw: string): string -> (
+    def parts = raw.replace("\\", "/").split("/")
+    def stack = list of string ()
+    for seg in parts do (
+        if seg.length() == 0 or seg == "." then (
+            continue
+        )
+        if seg == ".." then (
+            if not stack.isEmpty() then (
+                stack.remove(stack.size() - 1)
+            )
+        ) else (
+            stack.add(seg)
+        )
+    )
+    def sb = text.StringBuilder()
+    for i in 0..<stack.size() do (
+        if i > 0 then (sb.append("/"))
+        sb.append(stack.get(i))
+    )
+    sb.toString()
+)
+
+export def normalizeUserVirtualPath = fn (
+    rawInput: string,
+    presetPaths: set of string = set()
+): PathCheck -> (
+    var raw = rawInput.trim()
+    if raw.length() == 0 then (
+        return PathCheck(false, "", "Enter a file name (for example, main.ba).")
+    )
+    if raw.indexOf("\\") >= 0 then (
+        return PathCheck(false, "", "Use forward slashes (/) for folder paths.")
+    )
+    if raw.startsWith("/workspace/") then (
+        raw = raw.substring(11, raw.length())
+    ) else if raw.startsWith("workspace/") then (
+        raw = raw.substring(10, raw.length())
+    )
+    while raw.startsWith("/") do (
+        raw = raw.substring(1, raw.length())
+    )
+    if raw.length() == 0 or raw.endsWith("/") then (
+        return PathCheck(false, "", "File path cannot end with /.")
+    )
+    if not raw.endsWith(".ba") then (
+        raw = raw + ".ba"
+    )
+    def parts = raw.split("/")
+    def sb = text.StringBuilder()
+    for i in 0..<parts.size() do (
+        def part = parts.get(i)
+        if part.length() == 0 or part == "." or part == ".." then (
+            return PathCheck(false, "", "Relative \".\" or \"..\" path segments are not allowed.")
+        )
+        for k in 0..<part.length() do (
+            if not isValidSegmentChar(part.charAt(k)) then (
+                return PathCheck(false, "", "Use letters, digits, \"_\", \"-\", or \".\" in file names.")
+            )
+        )
+        if i > 0 then (sb.append("/"))
+        sb.append(part)
+    )
+    def normalized = sb.toString()
+    if isReservedSystemPath(normalized) then (
+        return PathCheck(false, "", "\"" + normalized + "\" is a reserved linked system module.")
+    )
+    if presetPaths.contains(normalized) or normalized.startsWith("examples/") then (
+        return PathCheck(
+            false,
+            "",
+            "Custom virtual files must be created outside the built-in examples/ folder."
+        )
+    )
+    PathCheck(true, normalized, "")
+)
+
+# --- Comment- and Raw-String-Aware Lexical `import("...")` Scanner ---
+
+def isIdentStart = fn nothrow (c: char): bool -> (
+    (c >= 'A' and c <= 'Z') or (c >= 'a' and c <= 'z') or c == '_'
+)
+
+def isIdentPart = fn nothrow (c: char): bool -> (
+    isIdentStart(c) or (c >= '0' and c <= '9')
+)
+
+def skipWhitespaceAndComments = fn (src: string, startPos: int): int -> (
+    def n = src.length()
+    var i = startPos
+    while i < n do (
+        def c = src.charAt(i)
+        if c == ' ' or c == '\t' or c == '\n' or c == '\r' then (
+            i += 1
+        ) else if c == '#' and i + 1 < n and src.charAt(i + 1) == '(' then (
+            var depth = 1
+            i += 2
+            while i < n and depth > 0 do (
+                if i + 1 < n and src.charAt(i) == '#' and src.charAt(i + 1) == '(' then (
+                    depth += 1
+                    i += 2
+                ) else if i + 1 < n and src.charAt(i) == '#' and src.charAt(i + 1) == ')' then (
+                    depth -= 1
+                    i += 2
+                ) else (
+                    i += 1
+                )
+            )
+        ) else if c == '#' then (
+            i += 1
+            while i < n and src.charAt(i) != '\n' do (
+                i += 1
+            )
+        ) else (
+            break
+        )
+    )
+    i
+)
+
+def parsePlainStringLiteral = fn (src: string, quotePos: int): tuple? of (string, int) -> (
+    def n = src.length()
+    if quotePos >= n or src.charAt(quotePos) != '"' then (return null)
+    if quotePos + 2 < n and src.charAt(quotePos + 1) == '"' and src.charAt(quotePos + 2) == '"' then (
+        return null
+    )
+    def sb = text.StringBuilder()
+    var i = quotePos + 1
+    while i < n do (
+        def c = src.charAt(i)
+        if c == '\n' or c == '\r' then (return null)
+        if c == '"' then (
+            return tuple(sb.toString(), i + 1)
+        )
+        if c == '\\' then (
+            if i + 1 >= n then (return null)
+            def esc = src.charAt(i + 1)
+            i += 2
+            match esc
+                case '"' then (sb.appendChar('"'))
+                case '\\' then (sb.appendChar('\\'))
+                case '/' then (sb.appendChar('/'))
+                case 'n' then (sb.appendChar('\n'))
+                case 'r' then (sb.appendChar('\r'))
+                case 't' then (sb.appendChar('\t'))
+                else (sb.appendChar(esc))
+        ) else (
+            sb.appendChar(c)
+            i += 1
+        )
+    )
+    null
+)
+
+def skipAnyStringOrCharLiteral = fn (src: string, pos: int): int -> (
+    def n = src.length()
+    def isRaw = src.charAt(pos) == 'r'
+    def qPos = if isRaw then (pos + 1) else (pos)
+    if qPos >= n then (return n)
+    def q = src.charAt(qPos)
+    if q == '"' and qPos + 2 < n and src.charAt(qPos + 1) == '"' and src.charAt(qPos + 2) == '"' then (
+        var i = qPos + 3
+        while i + 2 < n do (
+            if not isRaw and src.charAt(i) == '\\' then (
+                i += 2
+            ) else if src.charAt(i) == '"' and src.charAt(i + 1) == '"' and src.charAt(i + 2) == '"' then (
+                return i + 3
+            ) else (
+                i += 1
+            )
+        )
+        return n
+    )
+    var i = qPos + 1
+    while i < n do (
+        def c = src.charAt(i)
+        if not isRaw and c == '\\' then (
+            i += 2
+        ) else if c == q or c == '\n' then (
+            return i + 1
+        ) else (
+            i += 1
+        )
+    )
+    n
+)
+
+export def extractStaticImportSpecs = fn (source: string): shared list of string -> (
+    def specs = list of string ()
+    def n = source.length()
+    var i = 0
+    var prevWasDot = false
+    while i < n do (
+        i = skipWhitespaceAndComments(source, i)
+        if i >= n then (break)
+        def c = source.charAt(i)
+        if c == 'r' and i + 1 < n and source.charAt(i + 1) == '"' then (
+            i = skipAnyStringOrCharLiteral(source, i)
+            prevWasDot = false
+        ) else if c == '"' or c == '\'' then (
+            i = skipAnyStringOrCharLiteral(source, i)
+            prevWasDot = false
+        ) else if isIdentStart(c) then (
+            def start = i
+            i += 1
+            while i < n and isIdentPart(source.charAt(i)) do (
+                i += 1
+            )
+            def word = source.substring(start, i)
+            if word == "import" and not prevWasDot then (
+                def afterKw = skipWhitespaceAndComments(source, i)
+                if afterKw < n and source.charAt(afterKw) == '(' then (
+                    def afterParen = skipWhitespaceAndComments(source, afterKw + 1)
+                    var parsedStr: tuple? of (string, int) = null
+                    if afterParen < n and source.charAt(afterParen) == '"' then (
+                        parsedStr = parsePlainStringLiteral(source, afterParen)
+                    ) else if afterParen + 1 < n and source.charAt(afterParen) == 'r' and source.charAt(afterParen + 1) == '"' then (
+                        def endRaw = skipAnyStringOrCharLiteral(source, afterParen)
+                        if endRaw > afterParen + 2 and source.charAt(endRaw - 1) == '"' then (
+                            parsedStr = tuple(source.substring(afterParen + 2, endRaw - 1), endRaw)
+                        )
+                    )
+                    if parsedStr != null then (
+                        def (lit, afterLit) = parsedStr
+                        def afterArg = skipWhitespaceAndComments(source, afterLit)
+                        if afterArg < n and source.charAt(afterArg) == ')' and lit.length() > 0 then (
+                            specs.add(lit)
+                            i = afterArg + 1
+                        )
+                    )
+                )
+            )
+            prevWasDot = false
+        ) else (
+            prevWasDot = c == '.'
+            i += 1
+        )
+    )
+    freeze(specs)
+)
+
+def normalizeRelSpecCandidates = fn (fromPath: string, rawSpec: string): shared list of string -> (
+    def spec = rawSpec.trim()
+    if spec.length() == 0 or spec.startsWith("std/") then (
+        return list()
+    )
+    def withExt = if spec.endsWith(".ba") then (spec) else (spec + ".ba")
+    def out = list of string ()
+    def slash = fromPath.lastIndexOf("/")
+    if slash >= 0 then (
+        out.add(collapseRelPath(fromPath.substring(0, slash + 1) + withExt))
+    )
+    if not spec.startsWith("./") and not spec.startsWith("../") then (
+        out.add(collapseRelPath(withExt))
+    )
+    freeze(out)
+)
+
+export def collectTransitiveShareFiles = fn (
+    activePath: string,
+    activeSource: string,
+    shareableFiles: map of (string, string),
+    knownLocalDeps: list? of string = null
+): shared map of (string, string) -> (
+    def visited = map of (string, string) ()
+    visited.put(activePath, activeSource)
+    if knownLocalDeps != null then (
+        for dep in knownLocalDeps do (
+            def clean = collapseRelPath(dep)
+            if not visited.containsKey(clean) and shareableFiles.containsKey(clean) then (
+                visited.put(clean, shareableFiles.get(clean)!)
+            )
+        )
+        return freeze(visited)
+    )
+    def queuePaths = list of string (activePath)
+    def queueSources = list of string (activeSource)
+    var head = 0
+    while head < queuePaths.size() do (
+        def curPath = queuePaths.get(head)
+        def curSrc = queueSources.get(head)
+        head += 1
+        for spec in extractStaticImportSpecs(curSrc) do (
+            for cand in normalizeRelSpecCandidates(curPath, spec) do (
+                if visited.containsKey(cand) then (
+                    break
+                )
+                if shareableFiles.containsKey(cand) then (
+                    def depSrc = shareableFiles.get(cand)!
+                    visited.put(cand, depSrc)
+                    queuePaths.add(cand)
+                    queueSources.add(depSrc)
+                    break
+                )
+            )
+        )
+    )
+    freeze(visited)
+)
+
+# --- RFC 3986 Percent-Encoding & URL Hash Permalink Codec ---
+
+def isUriUnreserved = fn nothrow (b: int): bool -> (
+    (b >= int('A') and b <= int('Z')) or
+        (b >= int('a') and b <= int('z')) or
+        (b >= int('0') and b <= int('9')) or
+        b == int('-') or
+        b == int('_') or
+        b == int('.') or
+        b == int('!') or
+        b == int('~') or
+        b == int('*') or
+        b == int('\'') or
+        b == int('(') or
+        b == int(')')
+)
+
+def hexUpper = fn (n: int): char -> (
+    def d = n & 15
+    if d < 10 then (char(int('0') + d)) else (char(int('A') + d - 10))
+)
+
+def hexVal = fn nothrow (c: char): int -> (
+    if c >= '0' and c <= '9' then (
+        int(c) - int('0')
+    ) else if c >= 'a' and c <= 'f' then (
+        int(c) - int('a') + 10
+    ) else if c >= 'A' and c <= 'F' then (
+        int(c) - int('A') + 10
+    ) else (
+        -1
+    )
+)
+
+export def encodeUriComponent = fn (s: string): string -> (
+    def utf8 = text.encodeUtf8(s)
+    def sb = text.StringBuilder()
+    for i in 0..<utf8.size() do (
+        def b = utf8.getU8(i)
+        if isUriUnreserved(b) then (
+            sb.appendChar(char(b))
+        ) else (
+            sb.appendChar('%')
+            sb.appendChar(hexUpper((b >>> 4) & 15))
+            sb.appendChar(hexUpper(b & 15))
+        )
+    )
+    sb.toString()
+)
+
+export def decodeUriComponent = fn (s: string, plusAsSpace: bool = false): string -> (
+    def n = s.length()
+    def buf = array of byte (n * 3)
+    var outLen = 0
+    var i = 0
+    while i < n do (
+        def c = s.charAt(i)
+        if plusAsSpace and c == '+' then (
+            buf.at(outLen) = byte(int(' '))
+            outLen += 1
+            i += 1
+        ) else if c == '%' and i + 2 < n then (
+            def hi = hexVal(s.charAt(i + 1))
+            def lo = hexVal(s.charAt(i + 2))
+            if hi >= 0 and lo >= 0 then (
+                buf.at(outLen) = byte.wrap((hi << 4) | lo)
+                outLen += 1
+                i += 3
+            ) else (
+                def rawBytes = text.encodeUtf8(s.substring(i, i + 1))
+                rawBytes.copyTo(buf, outLen, 0, rawBytes.size())
+                outLen += rawBytes.size()
+                i += 1
+            )
+        ) else (
+            def rawBytes = text.encodeUtf8(s.substring(i, i + 1))
+            rawBytes.copyTo(buf, outLen, 0, rawBytes.size())
+            outLen += rawBytes.size()
+            i += 1
+        )
+    )
+    text.decodeUtf8Lossy(buf, 0, outLen)
+)
+
+def parseQueryParams = fn (query: string): shared map of (string, string) -> (
+    def out = map of (string, string) ()
+    for pair in query.split("&") do (
+        if pair.length() > 0 then (
+            def eq = pair.indexOf("=")
+            if eq >= 0 then (
+                def k = decodeUriComponent(pair.substring(0, eq), true)
+                def v = decodeUriComponent(pair.substring(eq + 1, pair.length()), true)
+                if not out.containsKey(k) then (
+                    out.put(k, v)
+                )
+            ) else (
+                def k = decodeUriComponent(pair, true)
+                if not out.containsKey(k) then (
+                    out.put(k, "")
+                )
+            )
+        )
+    )
+    freeze(out)
+)
+
+export def encodeShareManifestJson = fn (
+    activePath: string,
+    files: map of (string, string)
+): string -> (
+    def filesJson = map of (string, json.JsonVal) ()
+    for ent in files.entrySet() do (
+        filesJson.put(ent.getKey(), json.JsonStr(ent.getValue()))
+    )
+    def root = map of (string, json.JsonVal) ()
+    root.put("v", json.JsonInt(1L))
+    root.put("active", json.JsonStr(activePath))
+    root.put("files", json.JsonObj(freeze(filesJson)))
+    json.stringify(json.JsonObj(freeze(root)))
+)
+
+export def formatShareToken = fn (
+    rawBytes: array of byte,
+    deflatedBytes: array? of byte = null
+): string -> (
+    if deflatedBytes != null and deflatedBytes.size() < rawBytes.size() then (
+        "z." + text.encodeBase64Url(deflatedBytes)
+    ) else (
+        "u." + text.encodeBase64Url(rawBytes)
+    )
+)
+
+export def formatShareHash = fn (
+    kind: string,
+    activePath: string,
+    token: string
+): string -> (
+    if kind == "example" then (
+        "#example=" + encodeUriComponent(activePath)
+    ) else if kind == "ws" then (
+        "#ws=" + encodeUriComponent(token)
+    ) else (
+        def p = if activePath.length() > 0 then (activePath) else ("snippet.ba")
+        "#code=" + encodeUriComponent(token) + "&path=" + encodeUriComponent(p)
+    )
+)
+
+export def prepareSharePlanJson = fn (
+    activePath: string,
+    activeSource: string,
+    isUnmodifiedBuiltin: bool,
+    shareableFiles: map of (string, string),
+    knownLocalDeps: list? of string = null
+): string -> (
+    def deps = collectTransitiveShareFiles(activePath, activeSource, shareableFiles, knownLocalDeps)
+    def m = map of (string, json.JsonVal) ()
+    if deps.size() <= 1 and isUnmodifiedBuiltin then (
+        m.put("kind", json.JsonStr("example"))
+        m.put("path", json.JsonStr(activePath))
+        m.put("hash", json.JsonStr("#example=" + encodeUriComponent(activePath)))
+        m.put("payload", json.JsonStr(""))
+    ) else if deps.size() > 1 then (
+        m.put("kind", json.JsonStr("ws"))
+        m.put("path", json.JsonStr(activePath))
+        m.put("hash", json.JsonStr(""))
+        m.put("payload", json.JsonStr(encodeShareManifestJson(activePath, deps)))
+    ) else (
+        def p = if activePath.length() > 0 then (activePath) else ("snippet.ba")
+        m.put("kind", json.JsonStr("code"))
+        m.put("path", json.JsonStr(p))
+        m.put("hash", json.JsonStr(""))
+        m.put("payload", json.JsonStr(activeSource))
+    )
+    json.stringify(json.JsonObj(freeze(m)))
+)
+
+export def DecodedWorkspaceBundle = record (
+    active: string,
+    files: map of (string, string)
+)
+
+export def decodeWorkspaceManifest = fn (rawJson: string): DecodedWorkspaceBundle? -> (
+    def parsed = json.parse(rawJson) otherwise (return null)
+    def filesObj = json.asObj(json.getObj(parsed, "files")) otherwise (return null)
+    def files = map of (string, string) ()
+    var firstKey: string? = null
+    for ent in filesObj.entrySet() do (
+        def vStr = json.asStr(ent.getValue())
+        if vStr != null then (
+            files.put(ent.getKey(), vStr)
+            if firstKey == null then (firstKey = ent.getKey())
+        )
+    )
+    if files.isEmpty() or firstKey == null then (
+        return null
+    )
+    def activeRaw = json.getStr(parsed, "active")
+    def active = if activeRaw != null and files.containsKey(activeRaw) then (
+        activeRaw
+    ) else (
+        firstKey
+    )
+    DecodedWorkspaceBundle(active, freeze(files))
+)
+
+def shareErrorJson = fn (msg: string): string -> (
+    def m = map of (string, json.JsonVal) ()
+    m.put("ok", json.JsonBool(false))
+    m.put("error", json.JsonStr(msg))
+    json.stringify(json.JsonObj(freeze(m)))
+)
+
+export def inspectShareHashJson = fn (
+    rawHash: string,
+    maxBytes: int = MAX_SHARE_DECOMPRESSED_BYTES
+): string -> (
+    var clean = rawHash.trim()
+    if clean.startsWith("#") then (
+        clean = clean.substring(1, clean.length()).trim()
+    )
+    if clean.length() == 0 then (
+        def empty = map of (string, json.JsonVal) ()
+        empty.put("ok", json.JsonBool(true))
+        empty.put("kind", json.JsonStr("none"))
+        return json.stringify(json.JsonObj(freeze(empty)))
+    )
+    def params = parseQueryParams(clean)
+    def ex = params.get("example")
+    if ex != null and ex.length() > 0 then (
+        def m = map of (string, json.JsonVal) ()
+        m.put("ok", json.JsonBool(true))
+        m.put("kind", json.JsonStr("example"))
+        m.put("needsInflate", json.JsonBool(false))
+        m.put("path", json.JsonStr(ex))
+        return json.stringify(json.JsonObj(freeze(m)))
+    )
+    def codeTok = params.get("code")
+    def wsTok = params.get("ws")
+    def kind = if codeTok != null and codeTok.length() > 0 then (
+        "code"
+    ) else if wsTok != null and wsTok.length() > 0 then (
+        "ws"
+    ) else (
+        ""
+    )
+    if kind.length() == 0 then (
+        def empty = map of (string, json.JsonVal) ()
+        empty.put("ok", json.JsonBool(true))
+        empty.put("kind", json.JsonStr("none"))
+        return json.stringify(json.JsonObj(freeze(empty)))
+    )
+    def tok = if kind == "code" then (codeTok!) else (wsTok!)
+    def rawPath = params.get("path") otherwise ""
+    def pathHint = if rawPath.length() > 0 then (rawPath) else ("snippet.ba")
+    if tok.startsWith("u.") then (
+        def rawBytes = text.decodeBase64Url(tok.substring(2, tok.length())) otherwise (
+            return shareErrorJson("Invalid Base64URL share token")
+        )
+        if rawBytes.size() > maxBytes then (
+            return shareErrorJson("Shared link payload exceeds " + (maxBytes // 1024) + " KB limit")
+        )
+        def payload = text.decodeUtf8(rawBytes) otherwise (
+            return shareErrorJson("Shared link payload is not valid UTF-8")
+        )
+        if kind == "code" then (
+            def m = map of (string, json.JsonVal) ()
+            m.put("ok", json.JsonBool(true))
+            m.put("kind", json.JsonStr("code"))
+            m.put("needsInflate", json.JsonBool(false))
+            m.put("path", json.JsonStr(pathHint))
+            m.put("content", json.JsonStr(payload))
+            return json.stringify(json.JsonObj(freeze(m)))
+        )
+        def bundle = decodeWorkspaceManifest(payload) otherwise (
+            return shareErrorJson("Malformed #ws workspace share payload")
+        )
+        def filesJson = map of (string, json.JsonVal) ()
+        for ent in bundle.files.entrySet() do (
+            filesJson.put(ent.getKey(), json.JsonStr(ent.getValue()))
+        )
+        def m = map of (string, json.JsonVal) ()
+        m.put("ok", json.JsonBool(true))
+        m.put("kind", json.JsonStr("ws"))
+        m.put("needsInflate", json.JsonBool(false))
+        m.put("active", json.JsonStr(bundle.active))
+        m.put("files", json.JsonObj(freeze(filesJson)))
+        return json.stringify(json.JsonObj(freeze(m)))
+    )
+    if tok.startsWith("z.") then (
+        def b64 = tok.substring(2, tok.length())
+        def compBytes = text.decodeBase64Url(b64) otherwise (
+            return shareErrorJson("Invalid Base64URL share token")
+        )
+        if compBytes.size() > maxBytes then (
+            return shareErrorJson("Compressed share link exceeds size limit")
+        )
+        def m = map of (string, json.JsonVal) ()
+        m.put("ok", json.JsonBool(true))
+        m.put("kind", json.JsonStr(kind))
+        m.put("needsInflate", json.JsonBool(true))
+        m.put("path", json.JsonStr(pathHint))
+        m.put("compressedB64Url", json.JsonStr(b64))
+        return json.stringify(json.JsonObj(freeze(m)))
+    )
+    shareErrorJson("Unrecognized share token format")
+)

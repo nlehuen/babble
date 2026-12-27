@@ -89,9 +89,47 @@ public final class LoweringTargets {
             int staticSlotIndex,
             int overloadAltIndex,
             boolean captureFreeStatic,
-            int targetFunctionId) {
+            int targetFunctionId,
+            Type callableType) {
         public ExportedFunctionTarget {
             effects = effects != null ? effects : EffectSet.EMPTY;
+        }
+
+        public ExportedFunctionTarget(
+                String moduleKey,
+                String moduleName,
+                String exportName,
+                String ownerJvmName,
+                boolean ownerIsInterface,
+                String jvmMethodName,
+                FunctionSignature signature,
+                boolean hasMutParam,
+                EffectSet effects,
+                IntBounds returnBounds,
+                String staticOwnerTypeId,
+                String staticMemberName,
+                int staticSlotIndex,
+                int overloadAltIndex,
+                boolean captureFreeStatic,
+                int targetFunctionId) {
+            this(
+                    moduleKey,
+                    moduleName,
+                    exportName,
+                    ownerJvmName,
+                    ownerIsInterface,
+                    jvmMethodName,
+                    signature,
+                    hasMutParam,
+                    effects,
+                    returnBounds,
+                    staticOwnerTypeId,
+                    staticMemberName,
+                    staticSlotIndex,
+                    overloadAltIndex,
+                    captureFreeStatic,
+                    targetFunctionId,
+                    null);
         }
 
         public ExportedFunctionTarget(

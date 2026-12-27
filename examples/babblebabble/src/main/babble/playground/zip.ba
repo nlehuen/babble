@@ -1,0 +1,193 @@
+# Pure-Babble PKZIP (STORE, Method 0) archive builder and reader (BIP104-I4).
+# Zero host imports; runs identically on JVM, wasm-js, and wasm-bare.
+
+def bin = import("std/binary")
+def hash = import("std/hash")
+def text = import("std/text")
+
+def SIG_LOCAL: int = 0x0403_4B50
+def SIG_CENTRAL: int = 0x0201_4B50
+def SIG_EOCD: int = 0x0605_4B50
+def FLAG_UTF8: int = 0x0800
+
+export def ZipEntry = record (
+    name: string,
+    data: shared array of byte
+)
+
+def PreparedEntry = record (
+    cleanName: string,
+    nameBytes: shared array of byte,
+    dataBytes: shared array of byte,
+    crc: int,
+    localOffset: int
+)
+
+def sanitizeZipEntryName = fn (raw: string): string -> (
+    var s = raw.replace("\\", "/")
+    while s.startsWith("/") do (
+        s = s.substring(1, s.length())
+    )
+    s
+)
+
+export def packDosDate = fn (year: int, month: int, day: int): int -> (
+    def y = if year < 1980 then (1980) else if year > 2107 then (2107) else (year)
+    def m = if month < 1 then (1) else if month > 12 then (12) else (month)
+    def d = if day < 1 then (1) else if day > 31 then (31) else (day)
+    (((y - 1980) & 0x7F) << 9) | ((m & 0x0F) << 5) | (d & 0x1F)
+)
+
+export def packDosTime = fn (hour: int, minute: int, second: int): int -> (
+    def h = if hour < 0 then (0) else if hour > 23 then (23) else (hour)
+    def m = if minute < 0 then (0) else if minute > 59 then (59) else (minute)
+    def s = if second < 0 then (0) else if second > 59 then (59) else (second)
+    ((h & 0x1F) << 11) | ((m & 0x3F) << 5) | ((s >>> 1) & 0x1F)
+)
+
+export def buildStoreZip = fn (
+    entries: list of ZipEntry,
+    dosDate: int = 0x599B,
+    dosTime: int = 0
+): mut unique array of byte -> (
+    def sorted = list of ZipEntry ()
+    for e in entries do (
+        def clean = sanitizeZipEntryName(e.name)
+        if clean.length() > 0 then (
+            var pos = sorted.size()
+            while pos > 0 and sorted.get(pos - 1).name.compareTo(clean) > 0 do (
+                pos -= 1
+            )
+            sorted.add(pos, ZipEntry(clean, e.data))
+        )
+    )
+
+    def prepared = list of PreparedEntry ()
+    var localSize = 0
+    var centralSize = 0
+    for e in sorted do (
+        def nameBytes = freeze(text.encodeUtf8(e.name))
+        def dataBytes = e.data
+        def crc = hash.crc32(dataBytes)
+        prepared.add(PreparedEntry(e.name, nameBytes, dataBytes, crc, localSize))
+        localSize += 30 + nameBytes.size() + dataBytes.size()
+        centralSize += 46 + nameBytes.size()
+    )
+
+    def buf = bin.ByteBuf(localSize + centralSize + 22)
+    for e in prepared do (
+        buf.writeI32LE(SIG_LOCAL)
+        buf.writeI16LE(20)
+        buf.writeI16LE(FLAG_UTF8)
+        buf.writeI16LE(0)
+        buf.writeI16LE(dosTime)
+        buf.writeI16LE(dosDate)
+        buf.writeI32LE(e.crc)
+        buf.writeI32LE(e.dataBytes.size())
+        buf.writeI32LE(e.dataBytes.size())
+        buf.writeI16LE(e.nameBytes.size())
+        buf.writeI16LE(0)
+        buf.writeBytes(e.nameBytes)
+        buf.writeBytes(e.dataBytes)
+    )
+
+    def centralStart = buf.size()
+    for e in prepared do (
+        buf.writeI32LE(SIG_CENTRAL)
+        buf.writeI16LE(20)
+        buf.writeI16LE(20)
+        buf.writeI16LE(FLAG_UTF8)
+        buf.writeI16LE(0)
+        buf.writeI16LE(dosTime)
+        buf.writeI16LE(dosDate)
+        buf.writeI32LE(e.crc)
+        buf.writeI32LE(e.dataBytes.size())
+        buf.writeI32LE(e.dataBytes.size())
+        buf.writeI16LE(e.nameBytes.size())
+        buf.writeI16LE(0)
+        buf.writeI16LE(0)
+        buf.writeI16LE(0)
+        buf.writeI16LE(0)
+        buf.writeI32LE(0)
+        buf.writeI32LE(e.localOffset)
+        buf.writeBytes(e.nameBytes)
+    )
+
+    def count = prepared.size()
+    buf.writeI32LE(SIG_EOCD)
+    buf.writeI16LE(0)
+    buf.writeI16LE(0)
+    buf.writeI16LE(count)
+    buf.writeI16LE(count)
+    buf.writeI32LE(centralSize)
+    buf.writeI32LE(centralStart)
+    buf.writeI16LE(0)
+    buf.toBytes()
+)
+
+export def buildTextStoreZip = fn (
+    files: map of (string, string),
+    dosDate: int = 0x599B,
+    dosTime: int = 0
+): mut unique array of byte -> (
+    def entries = list of ZipEntry ()
+    for ent in files.entrySet() do (
+        entries.add(ZipEntry(ent.getKey(), freeze(text.encodeUtf8(ent.getValue()))))
+    )
+    buildStoreZip(freeze(entries), dosDate, dosTime)
+)
+
+# Reads and CRC-32-verifies a PKZIP STORE archive, returning null on corrupt headers or checksums.
+export def readStoreZip = fn (zipBytes: array of byte): shared list? of ZipEntry -> (
+    def total = zipBytes.size()
+    if total < 22 then (return null)
+    def out = list of ZipEntry ()
+    var pos = 0
+    while pos + 4 <= total do (
+        def sig = zipBytes.getI32LE(pos)
+        if sig == SIG_CENTRAL or sig == SIG_EOCD then (
+            break
+        )
+        if sig != SIG_LOCAL or pos + 30 > total then (
+            return null
+        )
+        def method = zipBytes.getU16LE(pos + 8)
+        if method != 0 then (return null)
+        def expectedCrc = zipBytes.getI32LE(pos + 14)
+        def compSize = zipBytes.getI32LE(pos + 18)
+        def uncompSize = zipBytes.getI32LE(pos + 22)
+        def nameLen = zipBytes.getU16LE(pos + 26)
+        def extraLen = zipBytes.getU16LE(pos + 28)
+        if compSize < 0 or compSize != uncompSize then (return null)
+        def nameStart = pos + 30
+        def dataStart = nameStart + nameLen + extraLen
+        def dataEnd = dataStart + compSize
+        if dataEnd > total or nameStart + nameLen > total then (return null)
+        def name = text.decodeUtf8(zipBytes, nameStart, nameLen) otherwise (return null)
+        def payload = array of byte (compSize)
+        zipBytes.copyTo(payload, 0, dataStart, compSize)
+        if hash.crc32(payload) != expectedCrc then (return null)
+        out.add(ZipEntry(name, freeze(payload)))
+        pos = dataEnd
+    )
+    # Verify trailing Central Directory entries and EOCD footer
+    var cdCount = 0
+    while pos + 4 <= total and zipBytes.getI32LE(pos) == SIG_CENTRAL do (
+        if pos + 46 > total then (return null)
+        def cdNameLen = zipBytes.getU16LE(pos + 28)
+        def cdExtraLen = zipBytes.getU16LE(pos + 30)
+        def cdCommentLen = zipBytes.getU16LE(pos + 32)
+        pos += 46 + cdNameLen + cdExtraLen + cdCommentLen
+        if pos > total then (return null)
+        cdCount += 1
+    )
+    if cdCount != out.size() or pos + 22 > total or zipBytes.getI32LE(pos) != SIG_EOCD then (
+        return null
+    )
+    def eocdCount = zipBytes.getU16LE(pos + 10)
+    def eocdCommentLen = zipBytes.getU16LE(pos + 20)
+    if eocdCount != out.size() or pos + 22 + eocdCommentLen != total then (
+        return null
+    )
+    freeze(out)
+)

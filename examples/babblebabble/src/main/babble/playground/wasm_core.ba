@@ -1,0 +1,313 @@
+# Main-thread pure-Babble `playground-core.wasm` entry module (BIP104-I4).
+# Zero `axiom wasm.*` host imports: runs both in the browser via `-target wasm-js` (`instance.babble.*`)
+# and natively on the JVM under `std/test`.
+
+def json = import("std/json")
+def text = import("std/text")
+def ce = import("./console_explain.ba")
+def share = import("./share.ba")
+def wsMod = import("./workspace_state.ba")
+
+def ws: mut wsMod.WorkspaceController = wsMod.WorkspaceController("examples/weekend_cover.ba")
+def consoleBuf: mut ce.ConsoleBuffer = ce.ConsoleBuffer(ce.ROLLING_CONSOLE_MAX_CHARS)
+
+def pathCheckToJson = fn (chk: share.PathCheck): string -> (
+    def m = map of (string, json.JsonVal) ()
+    m.put("ok", json.JsonBool(chk.ok))
+    m.put("path", json.JsonStr(chk.path))
+    m.put("error", json.JsonStr(chk.error))
+    json.stringify(json.JsonObj(freeze(m)))
+)
+
+def readOnlyViewToJson = fn (view: wsMod.ReadOnlyView): string -> (
+    def m = map of (string, json.JsonVal) ()
+    m.put("kind", json.JsonStr(view.kind))
+    m.put("key", json.JsonStr(view.key))
+    m.put("displayPath", json.JsonStr(view.displayPath))
+    m.put("lspUri", json.JsonStr(view.lspUri))
+    m.put("source", json.JsonStr(view.source))
+    json.stringify(json.JsonObj(freeze(m)))
+)
+
+# --- Workspace & VFS State Exports ---
+
+export def coreResetWorkspace = fn io (defaultPath: string): void -> (
+    ws.resetAll(defaultPath)
+)
+
+export def coreRegisterPreset = fn io (
+    path: string,
+    category: string,
+    title: string,
+    isDoom: bool,
+    initialSource: string?
+): void -> (
+    ws.registerPreset(path, category, title, isDoom, initialSource)
+)
+
+export def coreSetPristineSource = fn io (path: string, source: string): void -> (
+    ws.setPristineSource(path, source)
+)
+
+export def coreGetPristineSource = fn io (path: string): string? -> (
+    ws.getPristineSource(path)
+)
+
+export def corePutFile = fn io (path: string, content: string): bool -> (
+    ws.putFile(path, content)
+)
+
+export def coreGetFile = fn io (path: string): string? -> (
+    ws.getFile(path)
+)
+
+export def coreHasFile = fn io (path: string): bool -> (
+    ws.hasFile(path)
+)
+
+export def coreIsPreset = fn io (path: string): bool -> (
+    ws.isPreset(path)
+)
+
+export def coreIsPresetModified = fn io (path: string): bool -> (
+    ws.isPresetModified(path)
+)
+
+export def coreCountModifiedPresets = fn io (): int -> (
+    ws.countModifiedPresets()
+)
+
+export def coreIsDoomSelected = fn io (): bool -> (
+    ws.isDoomSelected()
+)
+
+export def coreRenameFile = fn io (oldPath: string, newPath: string): bool -> (
+    ws.renameFile(oldPath, newPath)
+)
+
+export def coreDeleteFile = fn io (relPath: string): string -> (
+    ws.deleteFile(relPath)
+)
+
+export def coreResetPreset = fn io (relPath: string): string? -> (
+    ws.resetPreset(relPath)
+)
+
+export def coreResetAllPresetsJson = fn io (): string -> (
+    def arr = list of json.JsonVal ()
+    for p in ws.resetAllPresets() do (arr.add(json.JsonStr(p)))
+    json.stringify(json.JsonArr(freeze(arr)))
+)
+
+export def coreRegisterSystemModule = fn io (name: string, source: string): void -> (
+    ws.registerSystemModule(name, source)
+)
+
+export def coreGetSystemModule = fn io (name: string): string? -> (
+    ws.getSystemModule(name)
+)
+
+export def coreRegisterStdBundleJson = fn io (bundleJson: string): int -> (
+    ws.registerStdBundleJson(bundleJson)
+)
+
+export def coreGetStdModule = fn io (key: string): string? -> (
+    ws.getStdModule(key)
+)
+
+export def coreSelectEditable = fn io (relPath: string): void -> (
+    ws.selectEditable(relPath)
+)
+
+export def coreOpenReadOnlySystemJson = fn io (sysName: string, source: string): string -> (
+    readOnlyViewToJson(ws.openReadOnlySystem(sysName, source))
+)
+
+export def coreOpenReadOnlyStdJson = fn io (stdKeyInput: string): string? -> (
+    def view = ws.openReadOnlyStd(stdKeyInput)
+    if view == null then (null) else (readOnlyViewToJson(view))
+)
+
+export def coreResolveNavTargetJson = fn io (rawTarget: string): string -> (
+    ws.resolveNavigationTargetJson(rawTarget)
+)
+
+export def coreUiSnapshotJson = fn io (): string -> (
+    ws.uiSnapshotJson()
+)
+
+export def coreWorkspaceFilesJson = fn io (): string -> (
+    ws.workspaceFilesJson()
+)
+
+export def coreExportableFileCount = fn io (): int -> (
+    ws.exportableFileCount()
+)
+
+export def coreBuildWorkerModulesJson = fn io (): string -> (
+    ws.buildWorkerModulesJson()
+)
+
+# --- Path Validation & Naming Exports ---
+
+export def coreValidateCreatePathJson = fn io (rawInput: string): string -> (
+    pathCheckToJson(ws.validateCreateOrForkPath(rawInput))
+)
+
+export def coreValidateRenamePathJson = fn io (oldPath: string, rawInput: string): string -> (
+    pathCheckToJson(ws.validateRenamePath(oldPath, rawInput))
+)
+
+export def coreNormalizeUserPathJson = fn io (rawInput: string): string -> (
+    def chk = share.normalizeUserVirtualPath(rawInput)
+    pathCheckToJson(
+        if chk.ok and ws.isPreset(chk.path) then (
+            share.PathCheck(
+                false,
+                "",
+                "Custom virtual files must be created outside the built-in examples/ folder."
+            )
+        ) else (
+            chk
+        )
+    )
+)
+
+export def coreSuggestNewFileName = fn io (): string -> (
+    ws.suggestNewFileName()
+)
+
+export def coreSuggestForkFileName = fn io (sourcePath: string): string -> (
+    ws.suggestForkFileName(sourcePath)
+)
+
+export def coreSuggestExplainScratchPath = fn io (diagCode: string): string -> (
+    ws.suggestExplainScratchPath(diagCode)
+)
+
+export def coreAllocateSharedPath = fn io (suggestedPath: string, content: string): string -> (
+    ws.allocateSharedPath(suggestedPath, content)
+)
+
+# --- Permalink, UTF-8 / Base64URL & PKZIP Archive Exports ---
+
+export def coreEncodeBase64Url = fn (data: array of byte): string -> (
+    text.encodeBase64Url(data)
+)
+
+export def coreDecodeBase64Url = fn (s: string): (array of byte)? -> (
+    text.decodeBase64Url(s)
+)
+
+export def coreEncodeUtf8 = fn (s: string): mut unique array of byte -> (
+    text.encodeUtf8(s)
+)
+
+export def coreDecodeUtf8 = fn (data: array of byte): string? -> (
+    text.decodeUtf8(data)
+)
+
+export def corePrepareShareJson = fn io (
+    activePath: string,
+    activeSource: string,
+    knownLocalDepsJson: string?
+): string -> (
+    var knownDeps: list? of string = null
+    if knownLocalDepsJson != null then (
+        def parsed = json.parse(knownLocalDepsJson)
+        def arr = json.asArr(parsed)
+        if arr != null then (
+            def tmp = list of string ()
+            for it in arr do (
+                def s = json.asStr(it)
+                if s != null then (tmp.add(s))
+            )
+            knownDeps = freeze(tmp)
+        )
+    )
+    def unmodifiedBuiltin = ws.isPreset(activePath) and not ws.isPresetModified(activePath)
+    share.prepareSharePlanJson(
+        activePath,
+        activeSource,
+        unmodifiedBuiltin,
+        ws.buildShareableFiles(),
+        knownDeps
+    )
+)
+
+export def coreFinishShareHash = fn (
+    kind: string,
+    activePath: string,
+    rawBytes: array of byte,
+    deflatedBytes: (array of byte)?
+): string -> (
+    def tok = share.formatShareToken(rawBytes, deflatedBytes)
+    share.formatShareHash(kind, activePath, tok)
+)
+
+export def coreInspectShareHashJson = fn io (rawHash: string): string -> (
+    def inspected = share.inspectShareHashJson(rawHash)
+    def parsed = json.parse(inspected) otherwise (return inspected)
+    def ok = json.getBool(parsed, "ok") otherwise false
+    def needsInflate = json.getBool(parsed, "needsInflate") otherwise false
+    def kind = json.getStr(parsed, "kind") otherwise ""
+    if ok and not needsInflate and kind == "ws" then (
+        return ws.planSharedWorkspaceImportJson(inspected)
+    )
+    inspected
+)
+
+export def coreFinalizeInflatedShareJson = fn io (
+    kind: string,
+    pathHint: string,
+    inflatedBytes: array of byte
+): string -> (
+    if inflatedBytes.size() > share.MAX_SHARE_DECOMPRESSED_BYTES then (
+        def err = map of (string, json.JsonVal) ()
+        err.put("ok", json.JsonBool(false))
+        err.put(
+            "error",
+            json.JsonStr("Shared link payload exceeds " + (share.MAX_SHARE_DECOMPRESSED_BYTES // 1024) + " KB limit")
+        )
+        return json.stringify(json.JsonObj(freeze(err)))
+    )
+    def payload = text.decodeUtf8(inflatedBytes)
+    if payload == null then (
+        def err = map of (string, json.JsonVal) ()
+        err.put("ok", json.JsonBool(false))
+        err.put("error", json.JsonStr("Shared link payload is not valid UTF-8"))
+        return json.stringify(json.JsonObj(freeze(err)))
+    )
+    if kind == "code" then (
+        def m = map of (string, json.JsonVal) ()
+        m.put("ok", json.JsonBool(true))
+        m.put("kind", json.JsonStr("code"))
+        m.put("needsInflate", json.JsonBool(false))
+        m.put("path", json.JsonStr(if pathHint.length() > 0 then (pathHint) else ("snippet.ba")))
+        m.put("content", json.JsonStr(payload))
+        return json.stringify(json.JsonObj(freeze(m)))
+    )
+    ws.planSharedWorkspaceImportJson(payload)
+)
+
+export def coreBuildWorkspaceZip = fn io (fallbackSource: string): mut unique array of byte -> (
+    ws.buildExportZipBytes(fallbackSource)
+)
+
+# --- Console Buffer, Diagnostic Segmenter & `--explain` Markdown Parser Exports ---
+
+export def coreConsoleReset = fn io (): void -> (
+    consoleBuf.reset()
+)
+
+export def coreConsoleAppendJson = fn io (chunk: string): string -> (
+    ce.consoleDeltaToJson(consoleBuf.append(chunk))
+)
+
+export def coreTokenizeDiagnosticJson = fn (rawText: string): string -> (
+    ce.tokenizeDiagnosticJson(rawText)
+)
+
+export def coreParseExplainMarkdownJson = fn (markdown: string): string -> (
+    ce.parseExplainMarkdownJson(markdown)
+)

@@ -1,0 +1,221 @@
+# Pure-Babble unit and property tests for `playground-core` (`BIP104-I4`).
+# Runs identically across interpreter, JVM `-O2`, and WebAssembly 3.0 `-O2`.
+
+def json = import("std/json")
+def test = import("std/test")
+def text = import("std/text")
+def ce = import("playground/console_explain.ba")
+def share = import("playground/share.ba")
+def core = import("playground/wasm_core.ba")
+def wsMod = import("playground/workspace_state.ba")
+def zip = import("playground/zip.ba")
+
+export def suite = test.suite("playground.core", fn (s: mut test.SuiteBuilder): void -> (
+    s.test("PKZIP STORE multi-file archive round-trips sorted entries and detects CRC corruption", fn (t: mut test.Context): void -> (
+        def files = map of (string, string) ()
+        files.put("/zeta.ba", "def z = 99\n")
+        files.put("lib/alpha.ba", "export def a = \"hello 🚀\"\n")
+        def archive = zip.buildTextStoreZip(freeze(files), zip.packDosDate(2026, 12, 27), zip.packDosTime(11, 30, 0))
+        t.assertTrue(archive.size() > 60, "archive should contain headers and payload")
+
+        def decoded = zip.readStoreZip(archive)
+        t.assertTrue(decoded != null, "valid archive must decode")
+        def entries = decoded!
+        t.assertEq(entries.size(), 2)
+        t.assertEq(entries.get(0).name, "lib/alpha.ba", "entries are sorted lexicographically")
+        t.assertEq(text.decodeUtf8(entries.get(0).data)!, "export def a = \"hello 🚀\"\n")
+        t.assertEq(entries.get(1).name, "zeta.ba", "leading slash is stripped")
+        t.assertEq(text.decodeUtf8(entries.get(1).data)!, "def z = 99\n")
+
+        # Flip one payload byte and verify CRC-32 check rejects the corrupted archive
+        def corrupted = archive.copyOf(archive.size())
+        def flipPos = 30 + "lib/alpha.ba".length()
+        corrupted.at(flipPos) = byte.wrap(corrupted.getU8(flipPos) ^ 0xFF)
+        t.assertTrue(zip.readStoreZip(corrupted) == null, "corrupt payload must fail CRC-32")
+    ))
+
+    s.property(
+        "PKZIP STORE round-trips arbitrary binary payloads",
+        test.genBytes(0, 128),
+        fn (t: mut test.Context, payload: array of byte): void -> (
+            def entries = list(zip.ZipEntry("bin/blob.ba", freeze(payload.copyOf(payload.size()))))
+            def rawZip = zip.buildStoreZip(freeze(entries))
+            def readBack = zip.readStoreZip(rawZip)
+            t.assertTrue(readBack != null)
+            t.assertEq(readBack!.size(), 1)
+            t.assertEq(readBack!.get(0).data.mismatch(payload), -1)
+        ),
+        trials: 40
+    )
+
+    s.test("virtual path hygiene rejects traversal, reserved modules, and examples/ collisions", fn (t: mut test.Context): void -> (
+        def presets = set("examples/hello.ba")
+        t.assertTrue(not share.normalizeUserVirtualPath("", presets).ok)
+        t.assertTrue(not share.normalizeUserVirtualPath("foo\\bar.ba", presets).ok)
+        t.assertTrue(not share.normalizeUserVirtualPath("../escape.ba", presets).ok)
+        t.assertTrue(not share.normalizeUserVirtualPath("raytracer.ba", presets).ok)
+        t.assertTrue(not share.normalizeUserVirtualPath("doom", presets).ok)
+        t.assertTrue(not share.normalizeUserVirtualPath("examples/custom.ba", presets).ok)
+        t.assertTrue(not share.normalizeUserVirtualPath("bad space.ba", presets).ok)
+
+        def ok1 = share.normalizeUserVirtualPath("/workspace/util/math_helper", presets)
+        t.assertTrue(ok1.ok)
+        t.assertEq(ok1.path, "util/math_helper.ba")
+    ))
+
+    s.test("lexical import scanner ignores comments, nested block comments, and raw strings", fn (t: mut test.Context): void -> (
+        def src = """
+            # import("in_line_comment.ba")
+            #( outer
+               #( nested import("in_nested_comment.ba") #)
+               import("still_commented.ba")
+            #)
+            def rawDoc = r\"\"\"
+            def fake = import("in_raw_triple.ba")
+            \"\"\"
+            def singleRaw = r"import(not_real.ba)"
+            def methodCall = obj.import("not_builtin_import.ba")
+            def m = import("std/math")
+            def h = import( "lib/helper.ba" )
+            def r = import(r"lib/raw_dep.ba")
+            """
+        def specs = share.extractStaticImportSpecs(src)
+        t.assertEq(specs.size(), 3)
+        t.assertEq(specs.get(0), "std/math")
+        t.assertEq(specs.get(1), "lib/helper.ba")
+        t.assertEq(specs.get(2), "lib/raw_dep.ba")
+    ))
+
+    s.test("permalink codec plans #example, #code, and multi-file #ws links and round-trips", fn io (t: mut test.Context): void -> (
+        core.coreResetWorkspace("examples/hello.ba")
+        core.coreRegisterPreset("examples/hello.ba", "Tour", "Hello", false, "println(1)\n")
+        core.coreSelectEditable("examples/hello.ba")
+
+        # 1. Unmodified preset -> #example=...
+        def planEx = json.parse(core.corePrepareShareJson("examples/hello.ba", "println(1)\n", null))!
+        t.assertEq(json.getStr(planEx, "kind")!, "example")
+        t.assertEq(json.getStr(planEx, "hash")!, "#example=examples%2Fhello.ba")
+        def decEx = json.parse(core.coreInspectShareHashJson("#example=examples%2Fhello.ba"))!
+        t.assertTrue(json.getBool(decEx, "ok")!)
+        t.assertEq(json.getStr(decEx, "kind")!, "example")
+        t.assertEq(json.getStr(decEx, "path")!, "examples/hello.ba")
+
+        # 2. Single modified script -> #code=u.<b64url>&path=...
+        def _ = core.corePutFile("scratch.ba", "println(\"hi 🚀\")\n")
+        def planCode = json.parse(core.corePrepareShareJson("scratch.ba", "println(\"hi 🚀\")\n", null))!
+        t.assertEq(json.getStr(planCode, "kind")!, "code")
+        def codePayloadBytes = core.coreEncodeUtf8(json.getStr(planCode, "payload")!)
+        def codeHash = core.coreFinishShareHash("code", "scratch.ba", codePayloadBytes, null)
+        t.assertTrue(codeHash.startsWith("#code=u."))
+        def decCode = json.parse(core.coreInspectShareHashJson(codeHash))!
+        t.assertTrue(json.getBool(decCode, "ok")!)
+        t.assertEq(json.getStr(decCode, "kind")!, "code")
+        t.assertEq(json.getStr(decCode, "path")!, "scratch.ba")
+        t.assertEq(json.getStr(decCode, "content")!, "println(\"hi 🚀\")\n")
+
+        # 3. Multi-file transitive workspace -> #ws=u.<b64url> + collision detection
+        def _ = core.corePutFile("lib/dep.ba", "export def k = 42\n")
+        def _ = core.corePutFile("app.ba", "def d = import(\"lib/dep.ba\")\nprintln(d.k)\n")
+        def planWs = json.parse(core.corePrepareShareJson("app.ba", "def d = import(\"lib/dep.ba\")\nprintln(d.k)\n", null))!
+        t.assertEq(json.getStr(planWs, "kind")!, "ws")
+        def wsBytes = core.coreEncodeUtf8(json.getStr(planWs, "payload")!)
+        def wsHash = core.coreFinishShareHash("ws", "app.ba", wsBytes, null)
+        t.assertTrue(wsHash.startsWith("#ws=u."))
+
+        # Mutate local app.ba so importing the shared bundle detects the collision
+        def _ = core.corePutFile("app.ba", "println(\"different local edit\")\n")
+        def decWs = json.parse(core.coreInspectShareHashJson(wsHash))!
+        t.assertTrue(json.getBool(decWs, "ok")!)
+        t.assertEq(json.getStr(decWs, "kind")!, "ws")
+        t.assertEq(json.getStr(decWs, "active")!, "app.ba")
+        def cols = json.getArr(decWs, "collisions")!
+        t.assertEq(cols.size(), 1)
+        t.assertEq(json.asStr(cols.get(0))!, "app.ba")
+    ))
+
+    s.property(
+        "URI component encoding round-trips arbitrary ASCII strings",
+        test.genAsciiString(0, 64),
+        fn (t: mut test.Context, raw: string): void -> (
+            t.assertEq(share.decodeUriComponent(share.encodeUriComponent(raw), false), raw)
+        ),
+        trials: 50
+    )
+
+    s.test("rolling console buffer enforces character cap and newline-aligned head trimming", fn (t: mut test.Context): void -> (
+        def buf = ce.ConsoleBuffer(20)
+        def d1 = buf.append("line-1\n")
+        t.assertEq(d1.dropHeadCount, 0)
+        t.assertEq(buf.totalChars(), 7)
+
+        def d2 = buf.append("line-2\n")
+        t.assertEq(d2.dropHeadCount, 0)
+        t.assertEq(buf.totalChars(), 14)
+
+        def d3 = buf.append("line-3-long\n")
+        t.assertEq(d3.dropHeadCount, 1)
+        t.assertTrue(buf.totalChars() <= 20)
+        t.assertTrue(buf.snapshotText().endsWith("line-3-long\n"))
+    ))
+
+    s.test("diagnostic tokenizer and --explain Markdown parser produce structured ASTs", fn (t: mut test.Context): void -> (
+        def diagText = "warning[W0018]: unused var\n --> /workspace/app.ba:12:5 and std/math:40"
+        def segs = ce.tokenizeDiagnosticText(diagText)
+        var sawCode = false
+        var sawWsLoc = false
+        var sawStdLoc = false
+        for seg in segs do (
+            match seg
+                case is ce.CodeSeg(def c) then (
+                    if c == "W0018" then (sawCode = true)
+                )
+                case is ce.LocSeg(_, def p, def ln, def cl) then (
+                    if p == "/workspace/app.ba" and ln == 12 and cl == 5 then (sawWsLoc = true)
+                    if p == "std/math" and ln == 40 and cl == 1 then (sawStdLoc = true)
+                )
+                case is ce.TextSeg then ()
+        )
+        t.assertTrue(sawCode and sawWsLoc and sawStdLoc, "expected W0018 + workspace & std loc spans")
+
+        def md = "# E0201: Type mismatch\n\nSee `W0018` and **bold** notes:\n- bullet `x`\n\n```babble\ndef x = 1\n```\n"
+        def blocks = ce.parseExplainMarkdown(md)
+        t.assertEq(blocks.size(), 4)
+        t.assertTrue(blocks.get(0) is ce.HeadingBlock)
+        t.assertTrue(blocks.get(1) is ce.ParagraphBlock)
+        t.assertTrue(blocks.get(2) is ce.ListBlock)
+        match blocks.get(3)
+            case is ce.CodeFenceBlock(def lang, def code, def canScratch) then (
+                t.assertEq(lang, "babble")
+                t.assertEq(code, "def x = 1")
+                t.assertTrue(canScratch)
+            )
+            else (t.assertTrue(false, "expected CodeFenceBlock"))
+    ))
+
+    s.test("WorkspaceController tracks modified presets, read-only previews, fork names, and delete/rename", fn (t: mut test.Context): void -> (
+        def ctl = wsMod.WorkspaceController("examples/weekend_cover.ba")
+        ctl.registerPreset("examples/weekend_cover.ba", "Raytracer", "Weekend", false, "pristine-1")
+        ctl.registerPreset("examples/doom_launcher.ba", "Doom", "Doom", true, "pristine-doom")
+        t.assertEq(ctl.countModifiedPresets(), 0)
+
+        t.assertTrue(ctl.putFile("examples/weekend_cover.ba", "edited-1"))
+        t.assertTrue(ctl.isPresetModified("examples/weekend_cover.ba"))
+        t.assertEq(ctl.countModifiedPresets(), 1)
+
+        ctl.selectEditable("examples/doom_launcher.ba")
+        t.assertTrue(ctl.isDoomSelected())
+
+        def _ = ctl.openReadOnlySystem("raytracer.ba", "export def render = 1")
+        t.assertEq(ctl.runTargetPath(), "examples/doom_launcher.ba", "Run executes lastEditablePath during read-only preview")
+
+        t.assertEq(ctl.suggestNewFileName(), "scratch.ba")
+        def _ = ctl.putFile("scratch.ba", "1")
+        t.assertEq(ctl.suggestNewFileName(), "scratch_2.ba")
+        t.assertEq(ctl.suggestForkFileName("std/json.jvm.ba"), "my_json.ba")
+
+        ctl.selectEditable("scratch.ba")
+        t.assertTrue(ctl.renameFile("scratch.ba", "main.ba"))
+        t.assertEq(ctl.activePath(), "main.ba")
+        t.assertEq(ctl.deleteFile("main.ba"), "examples/weekend_cover.ba")
+    ))
+))
