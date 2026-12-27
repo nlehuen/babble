@@ -250,3 +250,16 @@ export def formatCapTypeAst = fn (ta: ast.TypeAst): string -> (
         case is ast.DimArgTypeAst then (ta.rawText)
         else ("<type>")
 )
+
+# The parameter that argument `i` of a call binds, or -1 when it has none. Labels bind by name.
+export def paramIndexOf = fn (fnT: m.TFn, args: list of ast.CallArgAst, i: int): int -> (
+    def label = args.get(i).label
+    if label != null then (
+        for pi in 0..<fnT.params.size() do (if fnT.params.get(pi).name == label then (return pi))
+        return -1
+    )
+    if args.get(i).spread then (return -1)
+    var pos = 0
+    for j in 0..<i do (if args.get(j).label == null and not args.get(j).spread then (pos += 1))
+    if pos < fnT.params.size() then (pos) else (-1)
+)

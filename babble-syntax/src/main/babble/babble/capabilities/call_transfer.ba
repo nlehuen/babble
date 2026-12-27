@@ -101,12 +101,11 @@ export def checkFnCallExclusivity = fn (
         def rLbl = if recvExpr is ast.IdentExpr then (recvExpr.name) else ("receiver")
         parts.add(ExclusivityParticipant(mutRecvRef, true, true, rLbl, recvExpr.span, 0))
     )
-    var posIdx = 0
     for i in 0..<args.size() do (
         def a = args.get(i)
-        if a.label != null or a.spread then (continue)
-        if posIdx < fnT.params.size() then (
-            def p = fnT.params.get(posIdx)
+        def pi = cm.paramIndexOf(fnT, args, i)
+        if pi >= 0 then (
+            def p = fnT.params.get(pi)
             def aRef = argRefs.get(i)
             def aTy = spanTypes.get(string(a.value.span.start) + ":" + string(a.value.span.end)) otherwise m.T_UNKNOWN
             if not ah.isEmptyRef(aRef) and not mk.isDeeplyImmutable(aTy, h) then (
@@ -114,7 +113,6 @@ export def checkFnCallExclusivity = fn (
                 def aLbl = if a.value is ast.IdentExpr then (a.value.name) else ("arg#" + string(i))
                 parts.add(ExclusivityParticipant(aRef, isExcl, true, aLbl, a.span, i + 1))
             )
-            posIdx += 1
         )
     )
     def _ = checkExclusivity(heap, freeze(parts), diags)

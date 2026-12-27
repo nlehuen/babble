@@ -8,6 +8,8 @@ def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 def mk = import("babble/capabilities/modal_kind.ba")
+def esyn = import("babble/effects/effect_syntax.ba")
+def tr = import("babble/types/type_resolve.ba")
 
 def Span = tok.Span
 
@@ -16,16 +18,6 @@ export def OuterBindingInfo = record (
     ty: m.TType,
     cap: cm.Capability?,
     isVar: bool
-)
-
-def BranchUsage = class () (
-    def readOuter: mut set of string = set()
-    def mutatedOuter: mut set of string = set()
-    def movedOuter: mut set of string = set()
-    def movedSpans: mut map of (string, Span) = map()
-    def mutatedSpans: mut map of (string, Span) = map()
-    var mutatesThis: bool = false
-    var mutatesThisSpan: Span? = null
 )
 
 # Reject return/break/continue escaping directly out of a parallel branch (stops at nested loops/fns).
@@ -72,149 +64,6 @@ def checkBranchControlEscape = fn (
         else ()
 )
 
-def scanBranchUsage = fn (
-    expr: ast.Expr,
-    outerBindings: map of (string, OuterBindingInfo),
-    localNames: mut shared set of string,
-    usage: mut shared BranchUsage,
-    isMutMethodCheck: fn (string): bool
-): void -> (
-    match expr
-        case is ast.IdentExpr then (
-            if not localNames.contains(expr.name) and outerBindings.containsKey(expr.name) then (
-                usage.readOuter.add(expr.name)
-            )
-        )
-        case is ast.DefExpr then (
-            if expr.value != null then (scanBranchUsage(expr.value, outerBindings, localNames, usage, isMutMethodCheck))
-            localNames.add(expr.name)
-        )
-        case is ast.DefDestrExpr then (
-            scanBranchUsage(expr.value, outerBindings, localNames, usage, isMutMethodCheck)
-        )
-        case is ast.BlockExpr then (
-            def inner = localNames.copy()
-            for st in expr.exprs do (scanBranchUsage(st, outerBindings, inner, usage, isMutMethodCheck))
-        )
-        case is ast.LiterallyExpr then (scanBranchUsage(expr.body, outerBindings, localNames, usage, isMutMethodCheck))
-        case is ast.ForeverExpr then (scanBranchUsage(expr.body, outerBindings, localNames, usage, isMutMethodCheck))
-        case is ast.AssignExpr then (
-            scanBranchUsage(expr.value, outerBindings, localNames, usage, isMutMethodCheck)
-            match expr.lhs
-                case is ast.IdentExpr then (
-                    if not localNames.contains(expr.lhs.name) and outerBindings.containsKey(expr.lhs.name) then (
-                        usage.mutatedOuter.add(expr.lhs.name)
-                        usage.mutatedSpans.put(expr.lhs.name, expr.span)
-                    )
-                )
-                case is ast.MemberExpr then (
-                    def root = rootTarget(expr.lhs.target)
-                    if root is ast.ThisExpr then (
-                        usage.mutatesThis = true
-                        usage.mutatesThisSpan = expr.span
-                    ) else if root is ast.IdentExpr and not localNames.contains(root.name) and outerBindings.containsKey(root.name) then (
-                        usage.mutatedOuter.add(root.name)
-                        usage.mutatedSpans.put(root.name, expr.span)
-                    )
-                )
-                case is ast.CallExpr then (
-                    if expr.lhs.callee is ast.MemberExpr then (
-                        def root = rootTarget(expr.lhs.callee.target)
-                        if root is ast.IdentExpr and not localNames.contains(root.name) and outerBindings.containsKey(root.name) then (
-                            usage.mutatedOuter.add(root.name)
-                            usage.mutatedSpans.put(root.name, expr.span)
-                        )
-                        for a in expr.lhs.args do (scanBranchUsage(a.value, outerBindings, localNames, usage, isMutMethodCheck))
-                    )
-                )
-                else ()
-        )
-        case is ast.CallExpr then (
-            if expr.callee is ast.IdentExpr and expr.callee.name == "move" and expr.args.size() == 1 then (
-                def argE = expr.args.get(0).value
-                if argE is ast.IdentExpr and not localNames.contains(argE.name) and outerBindings.containsKey(argE.name) then (
-                    usage.movedOuter.add(argE.name)
-                    usage.movedSpans.put(argE.name, expr.span)
-                    return
-                )
-            )
-            if expr.callee is ast.MemberExpr and isMutMethodCheck(expr.callee.member) then (
-                def root = rootTarget(expr.callee.target)
-                if root is ast.ThisExpr then (
-                    usage.mutatesThis = true
-                    usage.mutatesThisSpan = expr.span
-                ) else if root is ast.IdentExpr and not localNames.contains(root.name) and outerBindings.containsKey(root.name) then (
-                    usage.mutatedOuter.add(root.name)
-                    usage.mutatedSpans.put(root.name, expr.span)
-                )
-            )
-            scanBranchUsage(expr.callee, outerBindings, localNames, usage, isMutMethodCheck)
-            for a in expr.args do (scanBranchUsage(a.value, outerBindings, localNames, usage, isMutMethodCheck))
-        )
-        case is ast.MemberExpr then (scanBranchUsage(expr.target, outerBindings, localNames, usage, isMutMethodCheck))
-        case is ast.TypeApplyExpr then (scanBranchUsage(expr.target, outerBindings, localNames, usage, isMutMethodCheck))
-        case is ast.BinaryExpr then (
-            scanBranchUsage(expr.left, outerBindings, localNames, usage, isMutMethodCheck)
-            scanBranchUsage(expr.right, outerBindings, localNames, usage, isMutMethodCheck)
-        )
-        case is ast.BoolOpExpr then (
-            scanBranchUsage(expr.left, outerBindings, localNames, usage, isMutMethodCheck)
-            scanBranchUsage(expr.right, outerBindings, localNames, usage, isMutMethodCheck)
-        )
-        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (
-            scanBranchUsage(expr.operand, outerBindings, localNames, usage, isMutMethodCheck)
-        )
-        case is ast.NonNullExpr then (scanBranchUsage(expr.target, outerBindings, localNames, usage, isMutMethodCheck))
-        case is ast.NullCoalesceExpr then (
-            scanBranchUsage(expr.left, outerBindings, localNames, usage, isMutMethodCheck)
-            scanBranchUsage(expr.right, outerBindings, localNames, usage, isMutMethodCheck)
-        )
-        case is ast.AsExpr then (scanBranchUsage(expr.expr, outerBindings, localNames, usage, isMutMethodCheck))
-        case is ast.IsExpr then (scanBranchUsage(expr.expr, outerBindings, localNames, usage, isMutMethodCheck))
-        case is ast.RangeExpr then (
-            scanBranchUsage(expr.lo, outerBindings, localNames, usage, isMutMethodCheck)
-            scanBranchUsage(expr.hi, outerBindings, localNames, usage, isMutMethodCheck)
-        )
-        case is ast.InExpr then (
-            scanBranchUsage(expr.left, outerBindings, localNames, usage, isMutMethodCheck)
-            scanBranchUsage(expr.right, outerBindings, localNames, usage, isMutMethodCheck)
-        )
-        case is ast.IfExpr then (
-            scanBranchUsage(expr.test, outerBindings, localNames, usage, isMutMethodCheck)
-            scanBranchUsage(expr.thenBlock, outerBindings, localNames, usage, isMutMethodCheck)
-            if expr.elseBranch != null then (scanBranchUsage(expr.elseBranch, outerBindings, localNames, usage, isMutMethodCheck))
-        )
-        case is ast.MatchExpr then (
-            scanBranchUsage(expr.scrutinee, outerBindings, localNames, usage, isMutMethodCheck)
-            for cc in expr.cases do (
-                if cc.guard != null then (scanBranchUsage(cc.guard, outerBindings, localNames, usage, isMutMethodCheck))
-                scanBranchUsage(cc.body, outerBindings, localNames, usage, isMutMethodCheck)
-            )
-            if expr.elseClause != null then (scanBranchUsage(expr.elseClause.body, outerBindings, localNames, usage, isMutMethodCheck))
-        )
-        case is ast.WhileExpr then (
-            scanBranchUsage(expr.test, outerBindings, localNames, usage, isMutMethodCheck)
-            scanBranchUsage(expr.body, outerBindings, localNames, usage, isMutMethodCheck)
-        )
-        case is ast.ForExpr then (
-            scanBranchUsage(expr.iterable, outerBindings, localNames, usage, isMutMethodCheck)
-            def inner = localNames.copy()
-            inner.add(expr.varName)
-            scanBranchUsage(expr.body, outerBindings, inner, usage, isMutMethodCheck)
-        )
-        case is ast.TryExpr then (
-            scanBranchUsage(expr.tryBlock, outerBindings, localNames, usage, isMutMethodCheck)
-            for cc in expr.catches do (scanBranchUsage(cc.body, outerBindings, localNames, usage, isMutMethodCheck))
-            if expr.finallyBlock != null then (scanBranchUsage(expr.finallyBlock, outerBindings, localNames, usage, isMutMethodCheck))
-        )
-        case is ast.FnExpr then (
-            def inner = localNames.copy()
-            for p in expr.params do (inner.add(p.name))
-            scanBranchUsage(expr.body, outerBindings, inner, usage, isMutMethodCheck)
-        )
-        else ()
-)
-
 def rootTarget = fn (e: ast.Expr): ast.Expr -> (
     match e
         case is ast.MemberExpr then (rootTarget(e.target))
@@ -222,32 +71,234 @@ def rootTarget = fn (e: ast.Expr): ast.Expr -> (
         else (e)
 )
 
-def isLikelyMutMethodName = fn (name: string): bool -> (
-    match name
-        case "add" or "addAll" or "set" or "put" or "putAll" or "remove" or "removeAt" or "clear" or "sort" or "reverse" or "push" or "pop" or "fill" or "swap" or "copyFrom" then (true)
-        else (false)
+# What one branch does with the bindings around the `parallel` block.
+def BranchScan = class (
+    def outer: map of (string, OuterBindingInfo),
+    def spanTypes: mut shared map of (string, m.TType),
+    def receiverTypes: mut shared map of (int, m.TType),
+    def hierarchy: mut shared sub.NominalHierarchy
+) (
+    def readOuter: mut set of string = set()
+    def mutatedOuter: mut set of string = set()
+    def movedOuter: mut set of string = set()
+    # The first reason why the branch is not threadsafe, in evaluation order.
+    var detail: string? = null
+
+    private def note = fn mut shared (reason: string): void -> (
+        if this.detail == null then (this.detail = reason)
+    )
+
+    private def isOuter = fn (name: string, localNames: set of string): bool -> (
+        not localNames.contains(name) and this.outer.containsKey(name)
+    )
+
+    private def typeAt = fn (sp: Span): shared m.TType -> (
+        this.spanTypes.get(string(sp.start) + ":" + string(sp.end)) otherwise m.T_UNKNOWN
+    )
+
+    private def isMutCall = fn (callee: ast.MemberExpr): bool -> (
+        def recT = this.receiverTypes.get(callee.span.end) otherwise this.typeAt(callee.target.span)
+        if cm.isBuiltinMutMethod(recT, callee.member) then (return true)
+        def sig = tr.lookupMember(recT, callee.member, this.hierarchy)
+        sig != null and sig.isMutMethod
+    )
+
+    private def readName = fn mut shared (name: string, localNames: set of string): void -> (
+        if not this.isOuter(name, localNames) then (return)
+        this.readOuter.add(name)
+        def info = this.outer.get(name)
+        if info == null then (return)
+        if info.isVar then (
+            this.note("captures mutable variable '" + name + "'")
+            return
+        )
+        def t = m.stripNullable(info.ty)
+        if m.isUnknown(t) or t is m.TFn or t is m.TOverload or t is m.TModule or t is m.TTypeValue then (return)
+        if mk.isQualSync(info.ty, info.cap, this.hierarchy) then (return)
+        # Several branches may read a `unique` or borrowed Send binding: the checks below keep it unwritten.
+        def cap = info.cap
+        if mk.isSend(info.ty, this.hierarchy) and (cap == null or cm.isUnique(cap) or cap == cm.Capability.CONST_BORROWED) then (return)
+        this.note("captures non-Sync variable '" + name + "'")
+    )
+
+    private def mutate = fn mut shared (target: ast.Expr, localNames: set of string): void -> (
+        def root = rootTarget(target)
+        if root is ast.ThisExpr then (
+            this.note("mutates 'this' inside parallel branch")
+        ) else if root is ast.IdentExpr and this.isOuter(root.name, localNames) then (
+            this.mutatedOuter.add(root.name)
+            def info = this.outer.get(root.name)
+            if info != null and not mk.isQualSync(info.ty, info.cap, this.hierarchy) then (
+                this.note("mutates outer variable '" + root.name + "' without move")
+            )
+        )
+    )
+
+    def scan = fn mut shared (expr: ast.Expr, localNames: mut shared set of string): void -> (
+        match expr
+            case is ast.IdentExpr then (
+                this.readName(expr.name, localNames)
+            )
+            case is ast.DefExpr then (
+                if expr.value != null then (this.scan(expr.value, localNames))
+                localNames.add(expr.name)
+            )
+            case is ast.DefDestrExpr then (
+                this.scan(expr.value, localNames)
+                def bound = list of string ()
+                esyn.addDestrNames(expr.pat, bound)
+                for nm in bound do (localNames.add(nm))
+            )
+            case is ast.BlockExpr then (
+                def inner = localNames.copy()
+                for st in expr.exprs do (this.scan(st, inner))
+            )
+            case is ast.LiterallyExpr then (this.scan(expr.body, localNames))
+            case is ast.ForeverExpr then (this.scan(expr.body, localNames))
+            case is ast.AssignExpr then (
+                this.scan(expr.value, localNames)
+                match expr.lhs
+                    case is ast.IdentExpr then (
+                        def name = expr.lhs.name
+                        if this.isOuter(name, localNames) then (
+                            # A compound assignment reads the variable before it writes it.
+                            if expr.op != "=" then (this.readName(name, localNames))
+                            this.mutatedOuter.add(name)
+                            this.note("writes outer variable '" + name + "'")
+                        )
+                    )
+                    case is ast.MemberExpr then (
+                        this.scan(expr.lhs.target, localNames)
+                        this.mutate(expr.lhs.target, localNames)
+                    )
+                    case is ast.CallExpr then (
+                        this.scan(expr.lhs, localNames)
+                        if expr.lhs.callee is ast.MemberExpr then (this.mutate(expr.lhs.callee.target, localNames))
+                    )
+                    else ()
+            )
+            case is ast.CallExpr then (
+                if expr.callee is ast.IdentExpr and expr.callee.name == "move" and expr.args.size() == 1 then (
+                    def argE = expr.args.get(0).value
+                    if argE is ast.IdentExpr and this.isOuter(argE.name, localNames) then (
+                        this.movedOuter.add(argE.name)
+                        return
+                    )
+                )
+                this.scan(expr.callee, localNames)
+                for a in expr.args do (this.scan(a.value, localNames))
+                if expr.callee is ast.MemberExpr and this.isMutCall(expr.callee) then (
+                    this.mutate(expr.callee.target, localNames)
+                )
+                def calleeT = this.typeAt(expr.callee.span)
+                if calleeT is m.TFn then (
+                    for i in 0..<expr.args.size() do (
+                        def pi = cm.paramIndexOf(calleeT, expr.args, i)
+                        if pi >= 0 and calleeT.params.get(pi).cap.startsWith("mut") then (
+                            this.mutate(expr.args.get(i).value, localNames)
+                        )
+                    )
+                )
+            )
+            case is ast.MemberExpr then (this.scan(expr.target, localNames))
+            case is ast.TypeApplyExpr then (this.scan(expr.target, localNames))
+            case is ast.BinaryExpr then (
+                this.scan(expr.left, localNames)
+                this.scan(expr.right, localNames)
+            )
+            case is ast.BoolOpExpr then (
+                this.scan(expr.left, localNames)
+                this.scan(expr.right, localNames)
+            )
+            case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (
+                this.scan(expr.operand, localNames)
+            )
+            case is ast.NonNullExpr then (this.scan(expr.target, localNames))
+            case is ast.NullCoalesceExpr then (
+                this.scan(expr.left, localNames)
+                this.scan(expr.right, localNames)
+            )
+            case is ast.AsExpr then (this.scan(expr.expr, localNames))
+            case is ast.IsExpr then (this.scan(expr.expr, localNames))
+            case is ast.RangeExpr then (
+                this.scan(expr.lo, localNames)
+                this.scan(expr.hi, localNames)
+            )
+            case is ast.InExpr then (
+                this.scan(expr.left, localNames)
+                this.scan(expr.right, localNames)
+            )
+            case is ast.IfExpr then (
+                this.scan(expr.test, localNames)
+                this.scan(expr.thenBlock, localNames)
+                if expr.elseBranch != null then (this.scan(expr.elseBranch, localNames))
+            )
+            case is ast.MatchExpr then (
+                this.scan(expr.scrutinee, localNames)
+                for cc in expr.cases do (
+                    def inner = localNames.copy()
+                    def bound = list of string ()
+                    esyn.addPatternNames(cc.pattern, bound)
+                    for nm in bound do (inner.add(nm))
+                    if cc.guard != null then (this.scan(cc.guard, inner))
+                    this.scan(cc.body, inner)
+                )
+                if expr.elseClause != null then (
+                    def inner = localNames.copy()
+                    if expr.elseClause.bindingName != null then (inner.add(expr.elseClause.bindingName))
+                    this.scan(expr.elseClause.body, inner)
+                )
+            )
+            case is ast.WhileExpr then (
+                this.scan(expr.test, localNames)
+                this.scan(expr.body, localNames)
+            )
+            case is ast.ForExpr then (
+                this.scan(expr.iterable, localNames)
+                def inner = localNames.copy()
+                inner.add(expr.varName)
+                for nm in expr.slotNames do (inner.add(nm))
+                this.scan(expr.body, inner)
+            )
+            case is ast.TryExpr then (
+                this.scan(expr.tryBlock, localNames)
+                for cc in expr.catches do (
+                    def inner = localNames.copy()
+                    if cc.name != null then (inner.add(cc.name))
+                    this.scan(cc.body, inner)
+                )
+                if expr.finallyBlock != null then (this.scan(expr.finallyBlock, localNames))
+            )
+            case is ast.FnExpr then (
+                def inner = localNames.copy()
+                for p in expr.params do (inner.add(p.name))
+                this.scan(expr.body, inner)
+            )
+            else ()
+    )
 )
 
 # Verify structured `parallel (...)` DRF, disjoint moves, Send/Sync, and scoped const borrowed captures (BIP043, BIP078-D1).
 # Returns set of outer variable names moved into parallel branches (to mark moved after parallel join).
 export def checkParallelExpr = fn (
     par: ast.ParallelExpr,
-    outerBindings: map of (string, OuterBindingInfo),
-    h: sub.NominalHierarchy,
+    outerBindings: shared map of (string, OuterBindingInfo),
+    spanTypes: mut shared map of (string, m.TType),
+    receiverTypes: mut shared map of (int, m.TType),
+    h: mut shared sub.NominalHierarchy,
     diags: mut shared list of env.TypeDiag
 ): set of string -> (
     def branches = par.parallelBlock.exprs
     def n = branches.size()
-    def usages = list of (mut shared BranchUsage) ()
+    def usages = list of (mut shared BranchScan) ()
     def branchValues = list of ast.Expr ()
     for i in 0..<n do (
         def st = branches.get(i)
         def valExpr: ast.Expr = if st is ast.DefExpr and st.value != null then (st.value) else (st)
         branchValues.add(valExpr)
         checkBranchControlEscape(valExpr, false, diags)
-        def u = BranchUsage()
-        def locals = set of string ()
-        scanBranchUsage(valExpr, outerBindings, locals, u, isLikelyMutMethodName)
+        def u = BranchScan(outerBindings, spanTypes, receiverTypes, h)
+        u.scan(valExpr, set of string ())
         usages.add(u)
     )
     def allMoved = set of string ()
@@ -271,31 +322,17 @@ export def checkParallelExpr = fn (
                 )
             )
         )
-        # 3. Check mutations of unmoved outer bindings inside parallel branch
-        for mutName in u.mutatedOuter do (
-            if u.movedOuter.contains(mutName) then (continue)
-            def info = outerBindings.get(mutName)
-            if info != null and not mk.isQualSync(info.ty, info.cap, h) then (
-                diags.add(env.TypeDiag("E0306", false, "Parallel branch must be threadsafe: mutates outer variable '" + mutName + "'", valE.span))
-            )
+        # 3. Report the first access that another branch could race with
+        def detail = u.detail
+        if detail != null then (
+            def code = if detail.startsWith("mutates") or detail.startsWith("captures mutable") then ("E0303") else ("E0201")
+            diags.add(env.TypeDiag(code, false, "Parallel branch must be threadsafe: " + detail, valE.span))
         )
-        if u.mutatesThis then (
-            diags.add(env.TypeDiag("E0306", false, "Parallel branch must be threadsafe: mutates 'this' inside parallel branch", valE.span))
-        )
-        # 4. Check reads of outer bindings: under BIP078-D1, const borrowed scoped reads require Sync OR (Send + not mutated/moved)
-        for rd in u.readOuter do (
-            if u.movedOuter.contains(rd) or u.mutatedOuter.contains(rd) then (continue)
-            def info = outerBindings.get(rd)
-            if info != null and not m.isUnknown(info.ty) then (
-                def capIsSync = mk.isQualSync(info.ty, info.cap, h)
-                def canScopedBorrow = not info.isVar and mk.isSend(info.ty, h)
-                if not capIsSync and not canScopedBorrow then (
-                    diags.add(env.TypeDiag("E0304", false, "Parallel branch must be threadsafe: captures non-Sync variable '" + rd + "'", valE.span))
-                )
-                # Returning a scoped-borrowed non-Sync outer variable directly from branch without move/freeze
-                if not capIsSync and canScopedBorrow and valE is ast.IdentExpr and valE.name == rd then (
-                    diags.add(env.TypeDiag("E0306", false, "Cannot return scoped-borrowed outer variable '" + rd + "' from parallel branch: use move(" + rd + ") or freeze(...)", valE.span))
-                )
+        # 4. A branch may read a scoped-borrowed outer variable (BIP078-D1), but not return it without move/freeze
+        if valE is ast.IdentExpr and u.readOuter.contains(valE.name) then (
+            def info = outerBindings.get(valE.name)
+            if info != null and not info.isVar and not m.isUnknown(info.ty) and not mk.isQualSync(info.ty, info.cap, h) and mk.isSend(info.ty, h) then (
+                diags.add(env.TypeDiag("E0306", false, "Cannot return scoped-borrowed outer variable '" + valE.name + "' from parallel branch: use move(" + valE.name + ") or freeze(...)", valE.span))
             )
         )
     )
