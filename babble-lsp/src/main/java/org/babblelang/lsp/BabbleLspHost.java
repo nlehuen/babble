@@ -43,6 +43,7 @@ public final class BabbleLspHost implements AutoCloseable {
                     "func.ba",
                     "hash.ba",
                     "io.ba",
+                    "json.ba",
                     "math.ba",
                     "net.ba",
                     "parallel.ba",

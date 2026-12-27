@@ -3,8 +3,9 @@
 # Host JS supplies `wasm.playground.getSource()`, `wasm.playground.getSourcePath()`,
 # `wasm.playground.loadModule(spec)`, `wasm.playground.writeOut(s)`,
 # `wasm.playground.writeWarning(s)`, `wasm.playground.writeResult(s)`, `wasm.playground.writeError(s)`,
+# `wasm.playground.writeDiagnosticsJson(json)`,
 # links `wasm.raytracer.*` (`wasm_raytracer.ba`) to `raytracer.wasm`, and links
-# `wasm.doom.*` (`wasm_doom.ba`) to `doom.wasm` (BIP080-I6).
+# `wasm.doom.*` (`wasm_doom.ba`) to `doom.wasm` (BIP080-I6, BIP104-I3).
 
 axiom wasm.playground.getSource: fn io (): string
 axiom wasm.playground.getSourcePath: fn io (): string
@@ -13,11 +14,40 @@ axiom wasm.playground.writeOut: fn io (text: string): void
 axiom wasm.playground.writeWarning: fn io (text: string): void
 axiom wasm.playground.writeResult: fn io (text: string): void
 axiom wasm.playground.writeError: fn io (text: string): void
+axiom wasm.playground.writeDiagnosticsJson: fn io (json: string): void
 
+def json = import("std/json")
 def api = import("api.ba")
 def vals = import("values.ba")
 def raytracer = import("wasm_raytracer.ba")
 def doom = import("wasm_doom.ba")
+
+def diagToJson = fn (d: api.Diagnostic): shared json.JsonVal -> (
+    def sp = d.primary.span
+    def sev = if d.severity == api.Severity.WARNING then ("warning") else ("error")
+    def el = if sp.endLine > 0 then (sp.endLine) else (sp.line)
+    def ec = if sp.endColumn > 0 then (sp.endColumn) else (sp.column)
+    def m = map of (string, json.JsonVal) ()
+    m.put("code", json.JsonStr(d.code))
+    m.put("severity", json.JsonStr(sev))
+    m.put("message", json.JsonStr(d.message))
+    m.put("file", if sp.file != null then (json.JsonStr(sp.file)) else (json.JNULL))
+    m.put("line", json.JsonInt(long(sp.line)))
+    m.put("col", json.JsonInt(long(sp.column)))
+    m.put("endLine", json.JsonInt(long(el)))
+    m.put("endCol", json.JsonInt(long(ec)))
+    json.JsonObj(freeze(m))
+)
+
+def serializeDiagnosticsJson = fn (
+    warnings: list of api.Diagnostic,
+    errors: list of api.Diagnostic
+): string -> (
+    def items = list of json.JsonVal ()
+    for w in warnings do (items.add(diagToJson(w)))
+    for e in errors do (items.add(diagToJson(e)))
+    json.stringify(json.JsonArr(freeze(items)))
+)
 
 def buildWasmNamespace = fn io (): vals.NamespaceVal -> (
     def ns = map of (string, vals.Val) ()
@@ -94,6 +124,9 @@ export def runPlayground = fn io (): void -> (
         sess.eval(src, evalPath)
     ) finally (
         sess.close()
+    )
+    if not res.warnings.isEmpty() or not res.errors.isEmpty() then (
+        wasm.playground.writeDiagnosticsJson(serializeDiagnosticsJson(res.warnings, res.errors))
     )
     if res.ok then (
         if res.renderedWarnings.length() > 0 then (

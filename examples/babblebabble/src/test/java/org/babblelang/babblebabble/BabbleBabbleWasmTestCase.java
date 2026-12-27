@@ -101,8 +101,11 @@ public class BabbleBabbleWasmTestCase {
             Assertions.assertTrue(
                     warnOut.contains("WARN:warning[W0018]")
                             && warnOut.contains("--> /workspace/app.ba:2:9")
+                            && warnOut.contains("DIAGS:")
+                            && warnOut.contains("\"code\":\"W0018\"")
+                            && warnOut.contains("\"file\":\"/workspace/app.ba\"")
                             && warnOut.contains("RES:42\n"),
-                    "Expected W0018 warning with /workspace/app.ba path and RES:42, got: "
+                    "Expected W0018 warning + structured JSON diagnostics + RES:42, got: "
                             + warnOut);
         }
     }
@@ -139,6 +142,7 @@ public class BabbleBabbleWasmTestCase {
                         writeWarning: (s) => out.push('WARN:' + String(s) + '\\n'),
                         writeResult: (s) => out.push('RES:' + String(s) + '\\n'),
                         writeError: (s) => out.push('ERR:' + String(s) + '\\n'),
+                        writeDiagnosticsJson: (s) => out.push('DIAGS:' + String(s) + '\\n'),
                       },
                     },
                   });
@@ -270,6 +274,7 @@ public class BabbleBabbleWasmTestCase {
                           writeWarning: () => {},
                           writeResult: (s) => { res = s; },
                           writeError: (s) => { throw new Error(name + ': ' + s); },
+                          writeDiagnosticsJson: () => {},
                         },
                       },
                     });
@@ -410,6 +415,7 @@ public class BabbleBabbleWasmTestCase {
                         writeWarning: () => {},
                         writeResult: (s) => { res = s; },
                         writeError: (s) => { throw new Error('guest error: ' + s); },
+                        writeDiagnosticsJson: () => {},
                       },
                     },
                   });
@@ -614,6 +620,27 @@ public class BabbleBabbleWasmTestCase {
         Files.createDirectories(tmp.resolve("scenes"));
         for (String scene : sceneNames) {
             Files.copy(scenesDir.resolve(scene + ".ba"), tmp.resolve("scenes/" + scene + ".ba"));
+        }
+
+        Path prebuiltCoreWasm = PLAYGROUND_HTML_DIR.resolve("target/playground-core.wasm");
+        Path prebuiltCoreMjs = PLAYGROUND_HTML_DIR.resolve("target/playground-core.mjs");
+        if (Files.isRegularFile(prebuiltCoreWasm) && Files.isRegularFile(prebuiltCoreMjs)) {
+            Files.copy(prebuiltCoreWasm, tmp.resolve("playground-core.wasm"));
+            Files.copy(prebuiltCoreMjs, tmp.resolve("playground-core.mjs"));
+        } else {
+            Path coreEntry =
+                    BabbleBabblePaths.resolve(
+                            "examples/babblebabble/src/main/babble/playground/wasm_core.ba");
+            Babblec.compileWasm(
+                    coreEntry,
+                    coreEntry.getParent(),
+                    tmp.resolve("playground-core.wasm"),
+                    CompilationTarget.WASM_JS,
+                    new SimpleScriptContext(),
+                    2,
+                    false,
+                    List.of(),
+                    null);
         }
 
         byte[] dummyWasm = new byte[] {0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00};

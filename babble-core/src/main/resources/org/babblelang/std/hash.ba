@@ -1,5 +1,7 @@
-# Layer 1: Pure Portable Non-Cryptographic Hashing (XXH64) (BIP083-D2).
+# Layer 1: Pure Portable Non-Cryptographic Hashing (XXH64, IEEE 802.3 CRC-32) (BIP083-D2, BIP104-I2).
 # Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+
+def text = import("std/text")
 
 def rotl64 = fn nothrow (x: long, k: int): long -> (java.lang.Long.rotateLeft(x, k))
 
@@ -154,4 +156,63 @@ export def xxh64 = fn (data: array of byte, off: int = 0, len: int = -1, seed: l
 
 export def xxh64Low32 = fn (data: array of byte, off: int = 0, len: int = -1, seed: long = 0L): int -> (
     int.wrap(xxh64(data, off, len, seed))
+)
+
+# IEEE 802.3 CRC-32 (reflected polynomial 0xEDB8_8320, BIP104-I2).
+def CRC32_POLY: int = int.wrap(0xEDB8_8320L)
+
+def buildCrc32Table = fn (): shared array of int -> (
+    def tbl = array of int (256)
+    for i in 0..<256 do (
+        var c = i
+        for _ in 0..<8 do (
+            c = if (c & 1) != 0 then ((c >>> 1) ^ CRC32_POLY) else (c >>> 1)
+        )
+        tbl.at(i) = c
+    )
+    freeze(tbl)
+)
+
+def CRC32_TABLE: shared array of int = buildCrc32Table()
+
+export def Crc32 = class () (
+    private var state: int = -1
+
+    def reset = fn mut nothrow (): void -> (
+        this.state = -1
+    )
+
+    def updateByte = fn mut (b: int): void -> (
+        this.state = (this.state >>> 8) ^ CRC32_TABLE.at((this.state ^ b) & 255)
+    )
+
+    def update = fn mut (data: array of byte, off: int = 0, len: int = -1): void -> (
+        def actualLen = if len < 0 then (data.size() - off) else (len)
+        for i in off..<(off + actualLen) do (
+            def b = data.getU8(i)
+            this.state = (this.state >>> 8) ^ CRC32_TABLE.at((this.state ^ b) & 255)
+        )
+    )
+
+    def digest = fn nothrow (): int -> (
+        ~this.state
+    )
+
+    def digestUnsigned = fn nothrow (): long -> (
+        (~this.state).toUnsignedLong()
+    )
+)
+
+export def crc32 = fn (data: array of byte, off: int = 0, len: int = -1): int -> (
+    def actualLen = if len < 0 then (data.size() - off) else (len)
+    var state: int = -1
+    for i in off..<(off + actualLen) do (
+        def b = data.getU8(i)
+        state = (state >>> 8) ^ CRC32_TABLE.at((state ^ b) & 255)
+    )
+    ~state
+)
+
+export def crc32Utf8 = fn (s: string): int -> (
+    crc32(text.encodeUtf8(s))
 )

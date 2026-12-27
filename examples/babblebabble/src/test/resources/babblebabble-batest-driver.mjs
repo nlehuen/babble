@@ -37,6 +37,7 @@ await loader.instantiateBabble(bytes, {
       writeWarning() {},
       writeResult() {},
       writeError() {},
+      writeDiagnosticsJson() {},
     },
   },
 });
@@ -66,6 +67,7 @@ for await (const line of lines) {
           writeWarning: (s) => err.push(String(s) + "\n"),
           writeResult: () => {},
           writeError: (s) => { error = (error ?? "") + String(s); },
+          writeDiagnosticsJson: () => {},
         },
       },
     });

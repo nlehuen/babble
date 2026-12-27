@@ -166,3 +166,28 @@ assert(t.decodeUtf8(bs(list(240, 128, 128, 128))) == null and t.decodeUtf8(bs(li
 def buf = array of byte (8)
 assert(t.encodeUtf8Into("hi", buf, 2) == 2 and t.decodeUtf8(buf, 2, -1)!.length() == 6)
 ```
+
+## Base64URL unpadded and padded encoding
+
+```babble
+assert(t.encodeBase64Url(array of byte (0)) == "" and t.decodeBase64Url("")!.size() == 0)
+assert(t.encodeBase64Url(t.encodeUtf8("a")) == "YQ" and t.encodeBase64Url(t.encodeUtf8("a"), true) == "YQ==")
+assert(t.encodeBase64Url(t.encodeUtf8("ab")) == "YWI" and t.encodeBase64Url(t.encodeUtf8("abc")) == "YWJj")
+```
+
+## Base64URL decoding and full URL-safe alphabet
+
+```babble
+assert(t.decodeUtf8(t.decodeBase64Url("YQ")!)! == "a" and t.decodeUtf8(t.decodeBase64Url("YQ==")!)! == "a")
+assert(t.decodeUtf8(t.decodeBase64Url("YWI")!)! == "ab" and t.decodeUtf8(t.decodeBase64Url("YWI=")!)! == "ab")
+def urlAll = t.decodeBase64Url("09AZaz-_")!
+assert(urlAll.size() == 6 and t.encodeBase64Url(urlAll) == "09AZaz-_")
+```
+
+## Base64URL malformed input rejection
+
+```babble
+assert(t.decodeBase64Url("a") == null and t.decodeBase64Url("abcde") == null)
+assert(t.decodeBase64Url("09AZaz+/") == null and t.decodeBase64Url("YQ=") == null)
+assert(t.decodeBase64Url("Y!") == null and t.decodeBase64Url("YW!") == null)
+```

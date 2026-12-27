@@ -34,6 +34,8 @@ public class BabbleBabblePlaygroundIT {
         Path targetDir = htmlDir.resolve("target");
         for (String asset :
                 List.of(
+                        "playground-core.wasm",
+                        "playground-core.mjs",
                         "babblebabble-playground.wasm",
                         "babblebabble-playground.mjs",
                         "raytracer.wasm",
@@ -423,6 +425,12 @@ public class BabbleBabblePlaygroundIT {
                 }
             }
         }
+        Files.copy(
+                targetDir.resolve("playground-core.mjs"),
+                stagedDir.resolve("playground-core.mjs"));
+        Files.copy(
+                targetDir.resolve("playground-core.wasm"),
+                stagedDir.resolve("playground-core.wasm"));
         Files.copy(
                 targetDir.resolve("babblebabble-playground.mjs"),
                 stagedDir.resolve("babblebabble.mjs"));

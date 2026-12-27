@@ -44,3 +44,25 @@ assert(s.digest() == hash.xxh64(array of byte (0)))
 def sDef = hash.Xxh64()
 assert(sDef.digest() == hash.xxh64(array of byte (0)))
 ```
+
+## IEEE 802.3 CRC-32 standard check value and empty buffer
+
+```babble
+assert(hash.crc32(array of byte (0)) == 0 and hash.crc32Utf8("") == 0)
+assert(hash.crc32Utf8("123456789") == int.wrap(0xCBF4_3926L))
+def raw = text.encodeUtf8("--123456789--")
+assert(hash.crc32(raw, 2, 9) == int.wrap(0xCBF4_3926L))
+assert(hash.crc32(raw, 2).toUnsignedLong() == hash.crc32Utf8("123456789--").toUnsignedLong())
+```
+
+## Streaming `Crc32` matches one-shot `crc32` across byte and slice updates
+
+```babble
+def c = hash.Crc32()
+assert(c.digest() == 0 and c.digestUnsigned() == 0L)
+def payload = text.encodeUtf8("123456789")
+c.updateByte(int('1')); c.update(payload, 1, 3); c.update(payload, 4)
+assert(c.digest() == int.wrap(0xCBF4_3926L) and c.digestUnsigned() == 0xCBF4_3926L)
+c.reset()
+assert(c.digest() == 0)
+```

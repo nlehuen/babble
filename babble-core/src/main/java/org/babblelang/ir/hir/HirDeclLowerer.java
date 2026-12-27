@@ -1781,6 +1781,11 @@ final class HirDeclLowerer {
         String ownerJvm =
                 fn.lambdaOwnerJvmName() != null ? fn.lambdaOwnerJvmName() : builder.className;
         boolean ownerIsIface = fn.lambdaOwnerJvmName() != null && fn.lambdaOwnerIsInterface();
+        ModuleDescriptor selfMod = builder.tree.moduleInterface();
+        org.babblelang.analysis.model.Type exportedCallableType =
+                selfMod != null && staticOwnerTypeId == null && overloadAltIndex < 0
+                        ? selfMod.exportedType(exportName)
+                        : null;
         return new LoweringTargets.ExportedFunctionTarget(
                 selfKey,
                 builder.sourceName,
@@ -1797,7 +1802,8 @@ final class HirDeclLowerer {
                 staticSlotIndex,
                 overloadAltIndex,
                 captureFreeStatic,
-                fn.id());
+                fn.id(),
+                exportedCallableType);
     }
 
     private static HirExpr unwrapTransparent(HirExpr expr) {

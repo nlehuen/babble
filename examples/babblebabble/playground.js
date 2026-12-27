@@ -1,15 +1,14 @@
 import {
-  appendRollingStdout,
-  buildLinkedDiagnosticElement,
-  buildStoreZipBytes,
-  createRollingConsoleState,
-  decodeShareHash,
+  appendRollingStdoutDom,
+  createRollingConsoleDomState,
+  deflateRawBytes,
   downloadBytesFile,
   downloadCanvasPng,
   downloadTextFile,
-  encodeShareHash,
-  renderExplainDocument,
-  resetRollingConsole,
+  inflateRawBytes,
+  renderDiagnosticSegmentsDom,
+  renderExplainBlocksDom,
+  resetRollingConsoleDom,
 } from './playground-io.js';
 
 const DEFAULT_EXAMPLE_PATH = 'examples/weekend_cover.ba';
@@ -280,6 +279,8 @@ const MAXIMIZE_CLASS_BY_PANE = {
 };
 
 const state = {
+  core: null,
+  coreWasmBytesLen: 0,
   mjsUrl: null,
   wasmBytes: null,
   rtMjsUrl: null,
@@ -294,15 +295,11 @@ const state = {
   doomAudioCtx: null,
   doomActiveVoices: 0,
   doomSfxBuffers: new Map(),
-  guestModules: {},
-  stdModules: new Map(),
   explainDocs: null,
   lspBaseUrl: null,
-  pristineExamples: new Map(),
-  workspaceFiles: new Map(),
   activePath: DEFAULT_EXAMPLE_PATH,
   lastEditablePath: DEFAULT_EXAMPLE_PATH,
-  readOnlyView: null, // null | { kind: 'system' | 'std', key: string, displayPath: string, lspUri: string, source: string }
+  readOnlyView: null,
   navCollapsed: false,
   maximizedPane: null, // null | 'editor' | 'console' | 'screen'
   colWeights: [1, 2, 3],
@@ -314,7 +311,7 @@ const state = {
   inlayHintsEnabled: true,
   activeConsoleTab: 'console',
   activeExplainCode: null,
-  rollingConsole: createRollingConsoleState(),
+  rollingConsole: createRollingConsoleDomState(),
   fileFormMode: null, // null | { kind: 'create' } | { kind: 'rename', oldPath: string } | { kind: 'fork', content: string }
   confirmAction: null,
   saveTimer: null,
@@ -545,78 +542,35 @@ function setScreenVisible(visible) {
   }
 }
 
-function isBuiltInExample(relPath) {
-  return EXAMPLES_BY_PATH.has(relPath);
-}
-
-function isExampleModified(relPath) {
-  if (!EXAMPLES_BY_PATH.has(relPath)) return false;
-  if (!state.pristineExamples.has(relPath) || !state.workspaceFiles.has(relPath)) return false;
-  return state.workspaceFiles.get(relPath) !== state.pristineExamples.get(relPath);
-}
-
-function countModifiedExamples() {
-  let count = 0;
-  for (const ex of EXAMPLE_LIST) {
-    if (isExampleModified(ex.path)) count++;
-  }
-  return count;
-}
-
 function isDoomSelected() {
-  const target = state.readOnlyView ? state.lastEditablePath : state.activePath;
-  const ex = EXAMPLES_BY_PATH.get(target);
-  return Boolean(ex && ex.isDoom);
+  return state.core ? state.core.coreIsDoomSelected() : false;
 }
 
-function updateActivePathUi() {
-  const ro = state.readOnlyView;
-  if (ro) {
-    if (activeFilePathEl) {
-      activeFilePathEl.textContent = ro.displayPath + ' (read-only)';
-    }
-    if (readOnlyBanner) {
-      readOnlyBanner.hidden = false;
-    }
-    if (readOnlyLabel) {
-      readOnlyLabel.textContent = 'Viewing ' + ro.displayPath + ' (read-only)';
-    }
-    if (readOnlyBackBtn) {
-      readOnlyBackBtn.textContent = '← Back to ' + state.lastEditablePath;
-    }
-    if (resetBtn) {
-      resetBtn.hidden = true;
-    }
-    if (runBtn) {
-      runBtn.title = 'Run /workspace/' + state.lastEditablePath + ' (Ctrl+Enter)';
-    }
-    if (editor) {
-      editor.readOnly = true;
-    }
+function updateActivePathUi(snapshot = null) {
+  if (!state.core) return;
+  const ui = snapshot || JSON.parse(state.core.coreUiSnapshotJson());
+  state.activePath = ui.activePath;
+  state.lastEditablePath = ui.lastEditablePath;
+  if (ui.isReadOnly) {
+    if (activeFilePathEl) activeFilePathEl.textContent = ui.headerLabel;
+    if (readOnlyBanner) readOnlyBanner.hidden = false;
+    if (readOnlyLabel) readOnlyLabel.textContent = ui.bannerLabel;
+    if (readOnlyBackBtn) readOnlyBackBtn.textContent = ui.backLabel;
+    if (resetBtn) resetBtn.hidden = true;
+    if (runBtn) runBtn.title = ui.runTitle;
+    if (editor) editor.readOnly = true;
   } else {
-    const modified = isExampleModified(state.activePath);
-    if (activeFilePathEl) {
-      activeFilePathEl.textContent =
-        '/workspace/' + state.activePath + (modified ? ' (modified)' : '');
-    }
-    if (readOnlyBanner) {
-      readOnlyBanner.hidden = true;
-    }
-    if (resetBtn) {
-      resetBtn.hidden = !isBuiltInExample(state.activePath);
-    }
-    if (runBtn) {
-      runBtn.title = 'Run /workspace/' + state.activePath + ' (Ctrl+Enter)';
-    }
-    if (editor) {
-      editor.readOnly = false;
-    }
+    if (activeFilePathEl) activeFilePathEl.textContent = ui.headerLabel;
+    if (readOnlyBanner) readOnlyBanner.hidden = true;
+    if (resetBtn) resetBtn.hidden = !ui.showResetBtn;
+    if (runBtn) runBtn.title = ui.runTitle;
+    if (editor) editor.readOnly = false;
   }
   if (resetAllExamplesBtn) {
-    resetAllExamplesBtn.hidden = countModifiedExamples() < 2;
+    resetAllExamplesBtn.hidden = !ui.showResetAllBtn;
   }
   if (wadBtn) {
-    wadBtn.hidden = !isDoomSelected() && !state.doomActive && !state.doomPendingWad;
+    wadBtn.hidden = !ui.isDoomSelected && !state.doomActive && !state.doomPendingWad;
   }
 }
 
@@ -811,19 +765,21 @@ function flushPendingSave() {
   }
   const pathToSave = state.pendingSavePath;
   state.pendingSavePath = null;
-  if (pathToSave && state.workspaceFiles.has(pathToSave)) {
-    const content = state.workspaceFiles.get(pathToSave);
-    idbPutWorkspaceFile(pathToSave, content);
+  if (pathToSave && state.core) {
+    const content = state.core.coreGetFile(pathToSave);
+    if (content !== null) {
+      idbPutWorkspaceFile(pathToSave, content);
+    }
   }
 }
 
 function scheduleWorkspaceSave(relPath, content) {
-  const wasModified = isExampleModified(relPath);
-  state.workspaceFiles.set(relPath, content);
-  const nowModified = isExampleModified(relPath);
-  if (wasModified !== nowModified) {
-    updateActivePathUi();
-    renderWorkspaceTree();
+  if (!state.core) return;
+  const modifiedFlipped = state.core.corePutFile(relPath, content);
+  if (modifiedFlipped) {
+    const ui = JSON.parse(state.core.coreUiSnapshotJson());
+    updateActivePathUi(ui);
+    renderWorkspaceTree(ui);
   }
   if (state.pendingSavePath && state.pendingSavePath !== relPath) {
     flushPendingSave();
@@ -836,63 +792,13 @@ function scheduleWorkspaceSave(relPath, content) {
     state.saveTimer = null;
     const p = state.pendingSavePath;
     state.pendingSavePath = null;
-    if (p && state.workspaceFiles.has(p)) {
-      idbPutWorkspaceFile(p, state.workspaceFiles.get(p));
+    if (p && state.core) {
+      const saved = state.core.coreGetFile(p);
+      if (saved !== null) {
+        idbPutWorkspaceFile(p, saved);
+      }
     }
   }, SAVE_DEBOUNCE_MS);
-}
-
-function normalizeUserVirtualPath(rawInput) {
-  let raw = String(rawInput || '').trim();
-  if (!raw) {
-    return { ok: false, error: 'Enter a file name (for example, main.ba).' };
-  }
-  if (raw.includes('\\')) {
-    return { ok: false, error: 'Use forward slashes (/) for folder paths.' };
-  }
-  if (raw.startsWith('/workspace/')) {
-    raw = raw.slice('/workspace/'.length);
-  } else if (raw.startsWith('workspace/')) {
-    raw = raw.slice('workspace/'.length);
-  }
-  raw = raw.replace(/^\/+/, '');
-  if (!raw || raw.endsWith('/')) {
-    return { ok: false, error: 'File path cannot end with /.' };
-  }
-  if (!raw.endsWith('.ba')) {
-    raw += '.ba';
-  }
-  const parts = raw.split('/');
-  const clean = [];
-  for (const part of parts) {
-    if (!part || part === '.' || part === '..') {
-      return { ok: false, error: 'Relative "." or ".." path segments are not allowed.' };
-    }
-    if (!/^[A-Za-z0-9_.-]+$/.test(part)) {
-      return { ok: false, error: 'Use letters, digits, "_", "-", or "." in file names.' };
-    }
-    clean.push(part);
-  }
-  const normalized = clean.join('/');
-  if (RESERVED_SYSTEM_PATHS.has(normalized)) {
-    return { ok: false, error: '"' + normalized + '" is a reserved linked system module.' };
-  }
-  if (EXAMPLES_BY_PATH.has(normalized) || normalized.startsWith('examples/')) {
-    return {
-      ok: false,
-      error: 'Custom virtual files must be created outside the built-in examples/ folder.',
-    };
-  }
-  return { ok: true, path: normalized };
-}
-
-function suggestNewFileName() {
-  if (!state.workspaceFiles.has('scratch.ba')) return 'scratch.ba';
-  let idx = 2;
-  while (state.workspaceFiles.has('scratch_' + idx + '.ba')) {
-    idx++;
-  }
-  return 'scratch_' + idx + '.ba';
 }
 
 function setNavCollapsed(collapsed) {
@@ -1056,34 +962,6 @@ function bindSplitter(el, { axis, captureBase, onDelta, onReset }) {
   });
 }
 
-function getUserFilePaths() {
-  const paths = [];
-  for (const relPath of state.workspaceFiles.keys()) {
-    if (!EXAMPLES_BY_PATH.has(relPath) && !RESERVED_SYSTEM_PATHS.has(relPath)) {
-      paths.push(relPath);
-    }
-  }
-  paths.sort();
-  return paths;
-}
-
-function suggestForkFileName(sourcePath) {
-  const base = String(sourcePath || 'copy.ba')
-    .replace(/^.*\//, '')
-    .replace(/\.jvm\.ba$/, '.ba')
-    .replace(/\.ba$/, '');
-  const cleanStem = base.replace(/[^A-Za-z0-9_-]/g, '_') || 'copy';
-  const candidate0 = 'my_' + cleanStem + '.ba';
-  if (!state.workspaceFiles.has(candidate0) && !RESERVED_SYSTEM_PATHS.has(candidate0)) {
-    return candidate0;
-  }
-  let idx = 2;
-  while (state.workspaceFiles.has('my_' + cleanStem + '_' + idx + '.ba')) {
-    idx++;
-  }
-  return 'my_' + cleanStem + '_' + idx + '.ba';
-}
-
 function createTreeActionIcon(label, title, danger, onClick) {
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -1137,39 +1015,33 @@ function createTreeItemButton(relPath, displayName, titleText, isModified, onSel
   return btn;
 }
 
-function getPortableStdModuleKeys() {
-  const keys = [];
-  for (const key of state.stdModules.keys()) {
-    if (key.endsWith('.ba') && !key.endsWith('.jvm.ba')) {
-      keys.push(key);
-    }
-  }
-  keys.sort();
-  return keys;
-}
-
 async function handleDownloadWorkspaceFile(relPath) {
-  const text = state.workspaceFiles.has(relPath)
-    ? state.workspaceFiles.get(relPath)
-    : await ensureWorkspaceFileLoaded(relPath);
-  const fileName = relPath.replace(/^.*\//, '');
+  if (!state.core) return;
+  const cached = state.core.coreGetFile(relPath);
+  const text = cached !== null ? cached : await ensureWorkspaceFileLoaded(relPath);
+  const slash = relPath.lastIndexOf('/');
+  const fileName = slash >= 0 ? relPath.slice(slash + 1) : relPath;
   if (downloadTextFile(document, text, fileName)) {
     status.textContent = 'Downloaded ' + fileName;
   }
 }
 
 async function handleForkWorkspaceFile(relPath) {
-  const text = state.workspaceFiles.has(relPath)
-    ? state.workspaceFiles.get(relPath)
-    : await ensureWorkspaceFileLoaded(relPath);
-  openFileForm({ kind: 'fork', content: text }, suggestForkFileName(relPath));
+  if (!state.core) return;
+  const cached = state.core.coreGetFile(relPath);
+  const text = cached !== null ? cached : await ensureWorkspaceFileLoaded(relPath);
+  openFileForm({ kind: 'fork', content: text }, state.core.coreSuggestForkFileName(relPath));
 }
 
-function renderWorkspaceTree() {
-  const isRo = Boolean(state.readOnlyView);
+function renderWorkspaceTree(snapshot = null) {
+  if (!state.core) return;
+  const ui = snapshot || JSON.parse(state.core.coreUiSnapshotJson());
+  const isRo = Boolean(ui.isReadOnly);
+  const modifiedSet = new Set(ui.modifiedPresets || []);
+
   if (userFilesList) {
     clearChildren(userFilesList);
-    const userPaths = getUserFilePaths();
+    const userPaths = ui.userFiles || [];
     if (userPaths.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'tree-empty';
@@ -1178,7 +1050,7 @@ function renderWorkspaceTree() {
     } else {
       for (const relPath of userPaths) {
         const row = document.createElement('div');
-        row.className = 'tree-row' + (!isRo && state.activePath === relPath ? ' active' : '');
+        row.className = 'tree-row' + (!isRo && ui.activePath === relPath ? ' active' : '');
         const btn = createTreeItemButton(relPath, relPath, '/workspace/' + relPath, false);
         row.appendChild(btn);
 
@@ -1212,7 +1084,7 @@ function renderWorkspaceTree() {
     }
   }
   if (resetAllExamplesBtn) {
-    resetAllExamplesBtn.hidden = countModifiedExamples() < 2;
+    resetAllExamplesBtn.hidden = !ui.showResetAllBtn;
   }
 
   if (examplesList) {
@@ -1227,9 +1099,9 @@ function renderWorkspaceTree() {
         cat.textContent = ex.category;
         examplesList.appendChild(cat);
       }
-      const modified = isExampleModified(ex.path);
+      const modified = modifiedSet.has(ex.path);
       const row = document.createElement('div');
-      row.className = 'tree-row' + (!isRo && state.activePath === ex.path ? ' active' : '');
+      row.className = 'tree-row' + (!isRo && ui.activePath === ex.path ? ' active' : '');
       const shortName = ex.path.slice('examples/'.length);
       const btn = createTreeItemButton(
         ex.path,
@@ -1273,7 +1145,7 @@ function renderWorkspaceTree() {
     systemList.hidden = !state.systemExpanded;
     clearChildren(systemList);
     for (const sysName of Object.keys(GUEST_MODULES)) {
-      const activeSys = isRo && state.readOnlyView.kind === 'system' && state.readOnlyView.key === sysName;
+      const activeSys = isRo && ui.readOnlyKind === 'system' && ui.readOnlyKey === sysName;
       const row = document.createElement('div');
       row.className = 'tree-row' + (activeSys ? ' active' : '');
       const btn = createTreeItemButton(
@@ -1289,8 +1161,8 @@ function renderWorkspaceTree() {
       actions.appendChild(
         createTreeActionIcon('⎘', 'Fork ' + sysName + ' to /workspace', false, async () => {
           const src = await ensureSystemModuleSource(sysName);
-          if (src !== null) {
-            openFileForm({ kind: 'fork', content: src }, suggestForkFileName(sysName));
+          if (src !== null && state.core) {
+            openFileForm({ kind: 'fork', content: src }, state.core.coreSuggestForkFileName(sysName));
           }
         }),
       );
@@ -1307,7 +1179,7 @@ function renderWorkspaceTree() {
     }
   }
 
-  const stdKeys = getPortableStdModuleKeys();
+  const stdKeys = ui.stdKeys || [];
   if (stdSection) {
     stdSection.hidden = stdKeys.length === 0;
   }
@@ -1322,7 +1194,7 @@ function renderWorkspaceTree() {
     clearChildren(stdList);
     for (const stdKey of stdKeys) {
       const shortName = stdKey.slice('std/'.length);
-      const activeStd = isRo && state.readOnlyView.kind === 'std' && state.readOnlyView.key === stdKey;
+      const activeStd = isRo && ui.readOnlyKind === 'std' && ui.readOnlyKey === stdKey;
       const row = document.createElement('div');
       row.className = 'tree-row' + (activeStd ? ' active' : '');
       const btn = createTreeItemButton(
@@ -1337,14 +1209,16 @@ function renderWorkspaceTree() {
       actions.className = 'tree-row-actions';
       actions.appendChild(
         createTreeActionIcon('⎘', 'Fork ' + shortName + ' to /workspace', false, () => {
-          const src = state.stdModules.get(stdKey) || '';
-          openFileForm({ kind: 'fork', content: src }, suggestForkFileName(shortName));
+          if (!state.core) return;
+          const src = state.core.coreGetStdModule(stdKey) || '';
+          openFileForm({ kind: 'fork', content: src }, state.core.coreSuggestForkFileName(shortName));
         }),
       );
       actions.appendChild(
         createTreeActionIcon('↓', 'Download ' + shortName, false, () => {
-          const src = state.stdModules.get(stdKey) || '';
-          if (downloadTextFile(document, src, shortName.replace(/\//g, '_'))) {
+          if (!state.core) return;
+          const src = state.core.coreGetStdModule(stdKey) || '';
+          if (downloadTextFile(document, src, shortName.split('/').join('_'))) {
             status.textContent = 'Downloaded ' + shortName;
           }
         }),
@@ -1356,8 +1230,10 @@ function renderWorkspaceTree() {
 }
 
 async function ensureSystemModuleSource(sysName) {
-  if (Object.hasOwn(state.guestModules, sysName)) {
-    return state.guestModules[sysName];
+  if (!state.core) return null;
+  const cached = state.core.coreGetSystemModule(sysName);
+  if (cached !== null) {
+    return cached;
   }
   const url = GUEST_MODULES[sysName];
   if (!url) return null;
@@ -1365,7 +1241,7 @@ async function ensureSystemModuleSource(sysName) {
     const resp = await fetch(url);
     if (!resp.ok) return null;
     const text = await resp.text();
-    state.guestModules[sysName] = text;
+    state.core.coreRegisterSystemModule(sysName, text);
     return text;
   } catch {
     return null;
@@ -1373,19 +1249,16 @@ async function ensureSystemModuleSource(sysName) {
 }
 
 async function openReadOnlySystemFile(sysName, revealPos = null) {
+  if (!state.core) return false;
   flushPendingSave();
   const src = await ensureSystemModuleSource(sysName);
   if (src === null) return false;
-  state.readOnlyView = {
-    kind: 'system',
-    key: sysName,
-    displayPath: '/workspace/' + sysName,
-    lspUri: 'file:///workspace/' + sysName,
-    source: src,
-  };
-  setEditorValue(src, true, 'file:///workspace/' + sysName, true);
-  updateActivePathUi();
-  renderWorkspaceTree();
+  const view = JSON.parse(state.core.coreOpenReadOnlySystemJson(sysName, src));
+  state.readOnlyView = view;
+  setEditorValue(view.source, true, view.lspUri, true);
+  const ui = JSON.parse(state.core.coreUiSnapshotJson());
+  updateActivePathUi(ui);
+  renderWorkspaceTree(ui);
   if (revealPos && state.cmEditor && typeof state.cmEditor.revealPosition === 'function') {
     state.cmEditor.revealPosition(revealPos.line, revealPos.col);
   }
@@ -1393,31 +1266,16 @@ async function openReadOnlySystemFile(sysName, revealPos = null) {
 }
 
 function openReadOnlyStdFile(stdKeyInput, revealPos = null) {
+  if (!state.core) return false;
   flushPendingSave();
-  let key = String(stdKeyInput || '').replace(/^babble-std:\/\//, '');
-  if (!key.startsWith('std/')) key = 'std/' + key;
-  let source = state.stdModules.get(key);
-  if (source === undefined && !key.endsWith('.ba')) {
-    if (state.stdModules.has(key + '.ba')) {
-      key = key + '.ba';
-      source = state.stdModules.get(key);
-    } else if (state.stdModules.has(key + '.jvm.ba')) {
-      key = key + '.jvm.ba';
-      source = state.stdModules.get(key);
-    }
-  }
-  if (source === undefined) return false;
-  const cleanDisplay = key.replace(/\.jvm\.ba$/, '.ba');
-  state.readOnlyView = {
-    kind: 'std',
-    key: cleanDisplay,
-    displayPath: cleanDisplay,
-    lspUri: 'babble-std://' + key,
-    source,
-  };
-  setEditorValue(source, true, 'babble-std://' + key, true);
-  updateActivePathUi();
-  renderWorkspaceTree();
+  const rawView = state.core.coreOpenReadOnlyStdJson(String(stdKeyInput || ''));
+  if (rawView === null) return false;
+  const view = JSON.parse(rawView);
+  state.readOnlyView = view;
+  setEditorValue(view.source, true, view.lspUri, true);
+  const ui = JSON.parse(state.core.coreUiSnapshotJson());
+  updateActivePathUi(ui);
+  renderWorkspaceTree(ui);
   if (revealPos && state.cmEditor && typeof state.cmEditor.revealPosition === 'function') {
     state.cmEditor.revealPosition(revealPos.line, revealPos.col);
   }
@@ -1425,58 +1283,60 @@ function openReadOnlyStdFile(stdKeyInput, revealPos = null) {
 }
 
 async function ensurePristineExampleLoaded(ex) {
-  if (state.pristineExamples.has(ex.path)) {
-    return state.pristineExamples.get(ex.path);
+  const existing = state.core.coreGetPristineSource(ex.path);
+  if (existing !== null) {
+    return existing;
   }
   if (typeof ex.source === 'string') {
-    state.pristineExamples.set(ex.path, ex.source);
+    state.core.coreSetPristineSource(ex.path, ex.source);
     return ex.source;
   }
   const fetched = await fetchSceneSource(ex);
-  state.pristineExamples.set(ex.path, fetched);
+  state.core.coreSetPristineSource(ex.path, fetched);
   return fetched;
 }
 
 async function ensureWorkspaceFileLoaded(relPath) {
-  if (state.workspaceFiles.has(relPath)) {
+  const current = state.core.coreGetFile(relPath);
+  if (current !== null) {
     const ex = EXAMPLES_BY_PATH.get(relPath);
-    if (ex && !state.pristineExamples.has(relPath)) {
+    if (ex && state.core.coreGetPristineSource(relPath) === null) {
       ensurePristineExampleLoaded(ex)
         .then(() => {
-          updateActivePathUi();
-          renderWorkspaceTree();
+          const ui = JSON.parse(state.core.coreUiSnapshotJson());
+          updateActivePathUi(ui);
+          renderWorkspaceTree(ui);
         })
         .catch(() => {});
     }
-    return state.workspaceFiles.get(relPath);
+    return current;
   }
   const ex = EXAMPLES_BY_PATH.get(relPath);
   if (!ex) return '';
   const text = await ensurePristineExampleLoaded(ex);
-  if (!state.workspaceFiles.has(relPath)) {
-    state.workspaceFiles.set(relPath, text);
-    if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
-      state.cmEditor.syncVirtualFile(relPath, text);
-    }
+  if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
+    state.cmEditor.syncVirtualFile(relPath, text);
   }
-  return state.workspaceFiles.get(relPath);
+  return state.core.coreGetFile(relPath) ?? text;
 }
 
 async function selectWorkspaceFile(relPath, fallbackToHello = false, revealPos = null) {
+  if (!state.core) return;
   flushPendingSave();
   resetOrbit();
   state.readOnlyView = null;
-  state.activePath = relPath;
-  state.lastEditablePath = relPath;
+  state.core.coreSelectEditable(relPath);
   storageSet(ACTIVE_PATH_STORAGE_KEY, relPath);
-  updateActivePathUi();
-  renderWorkspaceTree();
+  const ui0 = JSON.parse(state.core.coreUiSnapshotJson());
+  updateActivePathUi(ui0);
+  renderWorkspaceTree(ui0);
   try {
     const text = await ensureWorkspaceFileLoaded(relPath);
     if (!state.readOnlyView && state.activePath === relPath) {
       setEditorValue(text, true, relPath, false);
-      updateActivePathUi();
-      renderWorkspaceTree();
+      const ui1 = JSON.parse(state.core.coreUiSnapshotJson());
+      updateActivePathUi(ui1);
+      renderWorkspaceTree(ui1);
       if (revealPos && state.cmEditor && typeof state.cmEditor.revealPosition === 'function') {
         state.cmEditor.revealPosition(revealPos.line, revealPos.col);
       }
@@ -1493,50 +1353,37 @@ async function selectWorkspaceFile(relPath, fallbackToHello = false, revealPos =
 }
 
 async function navigateToSourceLocation(rawTarget, line1Based = 1, col1Based = 1) {
+  if (!state.core) return;
   const pos = { line: Math.max(1, line1Based | 0), col: Math.max(1, col1Based | 0) };
   if (state.maximizedPane === 'console' || state.maximizedPane === 'screen') {
     setMaximizedPane(null);
   }
-  const raw = String(rawTarget || '').trim();
-  if (!raw) return;
-  if (raw.startsWith('babble-std://') || raw.startsWith('std/')) {
-    openReadOnlyStdFile(raw, pos);
-    return;
-  }
-  let rel = raw;
-  if (rel.startsWith('file:///workspace/')) {
-    rel = decodeURIComponent(rel.slice('file:///workspace/'.length));
-  } else if (rel.startsWith('/workspace/')) {
-    rel = rel.slice('/workspace/'.length);
-  } else if (rel.startsWith('workspace/')) {
-    rel = rel.slice('workspace/'.length);
-  }
-  rel = rel.replace(/^\/+/, '');
-  if (RESERVED_SYSTEM_PATHS.has(rel)) {
-    await openReadOnlySystemFile(rel, pos);
-    return;
-  }
-  if (state.workspaceFiles.has(rel) || EXAMPLES_BY_PATH.has(rel)) {
-    await selectWorkspaceFile(rel, false, pos);
+  const nav = JSON.parse(state.core.coreResolveNavTargetJson(String(rawTarget || '')));
+  if (nav.kind === 'std') {
+    openReadOnlyStdFile(nav.target, pos);
+  } else if (nav.kind === 'system') {
+    await openReadOnlySystemFile(nav.target, pos);
+  } else if (nav.kind === 'workspace') {
+    await selectWorkspaceFile(nav.target, false, pos);
   }
 }
 
 async function preloadRemainingPristineExamples() {
+  if (!state.core) return;
   for (const ex of EXAMPLE_LIST) {
     try {
+      const hadFile = state.core.coreHasFile(ex.path);
       const pristine = await ensurePristineExampleLoaded(ex);
-      if (!state.workspaceFiles.has(ex.path)) {
-        state.workspaceFiles.set(ex.path, pristine);
-        if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
-          state.cmEditor.syncVirtualFile(ex.path, pristine);
-        }
+      if (!hadFile && state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
+        state.cmEditor.syncVirtualFile(ex.path, pristine);
       }
     } catch {
       // Optional scene file may be absent in minimal test fixtures
     }
   }
-  updateActivePathUi();
-  renderWorkspaceTree();
+  const ui = JSON.parse(state.core.coreUiSnapshotJson());
+  updateActivePathUi(ui);
+  renderWorkspaceTree(ui);
 }
 
 function openFileForm(mode, initialValue) {
@@ -1572,7 +1419,7 @@ function showFileFormError(msg) {
 
 async function saveAndOpenCustomFile(targetPath, content) {
   flushPendingSave();
-  state.workspaceFiles.set(targetPath, content);
+  state.core.corePutFile(targetPath, content);
   await idbPutWorkspaceFile(targetPath, content);
   if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
     await state.cmEditor.syncVirtualFile(targetPath, content);
@@ -1581,20 +1428,16 @@ async function saveAndOpenCustomFile(targetPath, content) {
 }
 
 async function submitFileForm() {
-  if (!state.fileFormMode || !fileNameInput) return;
-  const check = normalizeUserVirtualPath(fileNameInput.value);
-  if (!check.ok) {
-    showFileFormError(check.error);
-    return;
-  }
-  const targetPath = check.path;
+  if (!state.fileFormMode || !fileNameInput || !state.core) return;
   const mode = state.fileFormMode;
 
   if (mode.kind === 'create' || mode.kind === 'fork') {
-    if (state.workspaceFiles.has(targetPath)) {
-      showFileFormError('File "/workspace/' + targetPath + '" already exists.');
+    const check = JSON.parse(state.core.coreValidateCreatePathJson(fileNameInput.value));
+    if (!check.ok) {
+      showFileFormError(check.error);
       return;
     }
+    const targetPath = check.path;
     const content =
       mode.kind === 'fork' ? String(mode.content ?? '') : '# /workspace/' + targetPath + '\n\n';
     closeFileForm();
@@ -1604,18 +1447,19 @@ async function submitFileForm() {
 
   if (mode.kind === 'rename') {
     const oldPath = mode.oldPath;
+    const check = JSON.parse(state.core.coreValidateRenamePathJson(oldPath, fileNameInput.value));
+    if (!check.ok) {
+      showFileFormError(check.error);
+      return;
+    }
+    const targetPath = check.path;
     if (targetPath === oldPath) {
       closeFileForm();
       return;
     }
-    if (state.workspaceFiles.has(targetPath)) {
-      showFileFormError('File "/workspace/' + targetPath + '" already exists.');
-      return;
-    }
     flushPendingSave();
-    const content = state.workspaceFiles.get(oldPath) ?? '';
-    state.workspaceFiles.delete(oldPath);
-    state.workspaceFiles.set(targetPath, content);
+    const content = state.core.coreGetFile(oldPath) ?? '';
+    state.core.coreRenameFile(oldPath, targetPath);
     await idbDeleteWorkspaceFiles([oldPath]);
     await idbPutWorkspaceFile(targetPath, content);
     if (state.cmEditor) {
@@ -1630,11 +1474,9 @@ async function submitFileForm() {
     if (!state.readOnlyView && state.activePath === oldPath) {
       await selectWorkspaceFile(targetPath);
     } else {
-      if (state.lastEditablePath === oldPath) {
-        state.lastEditablePath = targetPath;
-      }
-      updateActivePathUi();
-      renderWorkspaceTree();
+      const ui = JSON.parse(state.core.coreUiSnapshotJson());
+      updateActivePathUi(ui);
+      renderWorkspaceTree(ui);
     }
   }
 }
@@ -1665,20 +1507,20 @@ function requestDeleteVirtualFile(relPath) {
     message: 'Delete "/workspace/' + relPath + '" from IndexedDB? This cannot be undone.',
     confirmLabel: 'Delete',
     onConfirm: async () => {
+      if (!state.core) return;
       flushPendingSave();
-      state.workspaceFiles.delete(relPath);
+      const wasActive = !state.readOnlyView && state.activePath === relPath;
+      const nextActive = state.core.coreDeleteFile(relPath);
       await idbDeleteWorkspaceFiles([relPath]);
       if (state.cmEditor && typeof state.cmEditor.removeVirtualFile === 'function') {
         await state.cmEditor.removeVirtualFile(relPath);
       }
-      if (!state.readOnlyView && state.activePath === relPath) {
-        await selectWorkspaceFile(DEFAULT_EXAMPLE_PATH, true);
+      if (wasActive) {
+        await selectWorkspaceFile(nextActive, true);
       } else {
-        if (state.lastEditablePath === relPath) {
-          state.lastEditablePath = DEFAULT_EXAMPLE_PATH;
-        }
-        updateActivePathUi();
-        renderWorkspaceTree();
+        const ui = JSON.parse(state.core.coreUiSnapshotJson());
+        updateActivePathUi(ui);
+        renderWorkspaceTree(ui);
       }
     },
   });
@@ -1695,6 +1537,7 @@ function requestResetActiveExample(targetRelPath = state.activePath) {
       '" to its pristine state? Other files in /workspace/ will not be affected.',
     confirmLabel: 'Reset Example',
     onConfirm: async () => {
+      if (!state.core) return;
       if (state.pendingSavePath === targetRelPath) {
         if (state.saveTimer !== null) {
           clearTimeout(state.saveTimer);
@@ -1706,15 +1549,16 @@ function requestResetActiveExample(targetRelPath = state.activePath) {
       }
       await idbDeleteWorkspaceFiles([targetRelPath]);
       const pristine = await ensurePristineExampleLoaded(ex);
-      state.workspaceFiles.set(targetRelPath, pristine);
+      state.core.coreResetPreset(targetRelPath);
       if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
         state.cmEditor.syncVirtualFile(targetRelPath, pristine);
       }
       if (!state.readOnlyView && state.activePath === targetRelPath) {
         setEditorValue(pristine, false, targetRelPath, false);
       }
-      updateActivePathUi();
-      renderWorkspaceTree();
+      const ui = JSON.parse(state.core.coreUiSnapshotJson());
+      updateActivePathUi(ui);
+      renderWorkspaceTree(ui);
       status.textContent = 'Restored /workspace/' + targetRelPath + ' to pristine state';
     },
   });
@@ -1727,6 +1571,7 @@ function requestResetAllExamples() {
       'Restore all examples in /workspace/examples/ to their pristine state? Your custom virtual files in /workspace/ will not be affected.',
     confirmLabel: 'Reset All',
     onConfirm: async () => {
+      if (!state.core) return;
       if (state.pendingSavePath && EXAMPLES_BY_PATH.has(state.pendingSavePath)) {
         if (state.saveTimer !== null) {
           clearTimeout(state.saveTimer);
@@ -1736,25 +1581,21 @@ function requestResetAllExamples() {
       } else {
         flushPendingSave();
       }
-      const examplePaths = EXAMPLE_LIST.map((ex) => ex.path);
+      const examplePaths = JSON.parse(state.core.coreResetAllPresetsJson());
       await idbDeleteWorkspaceFiles(examplePaths);
-      for (const ex of EXAMPLE_LIST) {
-        if (state.pristineExamples.has(ex.path)) {
-          const pristine = state.pristineExamples.get(ex.path);
-          state.workspaceFiles.set(ex.path, pristine);
-          if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
-            state.cmEditor.syncVirtualFile(ex.path, pristine);
-          }
-        } else {
-          state.workspaceFiles.delete(ex.path);
+      for (const p of examplePaths) {
+        const pristine = state.core.coreGetFile(p);
+        if (pristine !== null && state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
+          state.cmEditor.syncVirtualFile(p, pristine);
         }
       }
       if (!state.readOnlyView && EXAMPLES_BY_PATH.has(state.activePath)) {
         const text = await ensureWorkspaceFileLoaded(state.activePath);
         setEditorValue(text, false, state.activePath, false);
       }
-      updateActivePathUi();
-      renderWorkspaceTree();
+      const ui = JSON.parse(state.core.coreUiSnapshotJson());
+      updateActivePathUi(ui);
+      renderWorkspaceTree(ui);
       status.textContent = 'Restored /workspace/examples/ to pristine state';
     },
   });
@@ -1853,6 +1694,7 @@ async function copyTextToClipboard(text) {
 }
 
 async function openExplainForCode(rawCode) {
+  if (!state.core) return;
   const code = String(rawCode || '').trim().toUpperCase();
   if (!/^[EW]\d{4}$/.test(code)) return;
   if (state.maximizedPane === 'editor' || state.maximizedPane === 'screen') {
@@ -1868,7 +1710,7 @@ async function openExplainForCode(rawCode) {
   const content =
     md ||
     `# ${code}\n\nDetailed documentation for \`${code}\` is available via \`babble --explain ${code}\`.`;
-  renderExplainDocument(document, explainPane, code, content, {
+  renderExplainBlocksDom(document, explainPane, state.core, code, content, {
     onCopyCode: async (snippet, btn) => {
       const ok = await copyTextToClipboard(snippet);
       if (btn) {
@@ -1879,13 +1721,7 @@ async function openExplainForCode(rawCode) {
       }
     },
     onOpenInScratch: async (snippet, diagCode) => {
-      const stem = 'explain_' + String(diagCode || 'sample').toLowerCase();
-      let candidate = stem + '.ba';
-      let idx = 2;
-      while (state.workspaceFiles.has(candidate)) {
-        candidate = stem + '_' + idx + '.ba';
-        idx++;
-      }
+      const candidate = state.core.coreSuggestExplainScratchPath(String(diagCode || 'sample'));
       await saveAndOpenCustomFile(candidate, snippet.trim() + '\n');
       status.textContent = 'Opened ' + diagCode + ' example in /workspace/' + candidate;
     },
@@ -1895,33 +1731,41 @@ async function openExplainForCode(rawCode) {
   });
 }
 
-function buildShareableFilesSnapshot() {
-  const map = new Map();
-  for (const [relPath, content] of state.workspaceFiles.entries()) {
-    if (RESERVED_SYSTEM_PATHS.has(relPath)) continue;
-    if (!EXAMPLES_BY_PATH.has(relPath) || isExampleModified(relPath)) {
-      map.set(relPath, content);
-    }
-  }
-  return map;
-}
-
 async function handleShareClick() {
+  if (!state.core) return '';
   flushPendingSave();
   const targetPath = state.readOnlyView ? state.lastEditablePath : state.activePath;
   const targetSource = state.readOnlyView
-    ? (state.workspaceFiles.get(targetPath) ?? '')
+    ? (state.core.coreGetFile(targetPath) ?? '')
     : editor.value;
   if (!state.readOnlyView && targetPath) {
-    state.workspaceFiles.set(targetPath, targetSource);
+    state.core.corePutFile(targetPath, targetSource);
   }
-  const unmodifiedBuiltin = isBuiltInExample(targetPath) && !isExampleModified(targetPath);
-  const hash = await encodeShareHash({
-    activePath: targetPath,
-    activeSource: targetSource,
-    isUnmodifiedBuiltin: unmodifiedBuiltin,
-    shareableFilesMap: buildShareableFilesSnapshot(),
-  });
+
+  let knownLocalDepsJson = null;
+  if (state.cmEditor && typeof state.cmEditor.collectImports === 'function') {
+    try {
+      const lspDeps = await state.cmEditor.collectImports(targetPath, true);
+      if (lspDeps && Array.isArray(lspDeps.localFiles)) {
+        knownLocalDepsJson = JSON.stringify(lspDeps.localFiles);
+      }
+    } catch {
+      // Fall back to playground-core.wasm's comment/raw-string-aware lexical scanner
+    }
+  }
+
+  const plan = JSON.parse(
+    state.core.corePrepareShareJson(targetPath, targetSource, knownLocalDepsJson),
+  );
+  let hash;
+  if (plan.kind === 'example') {
+    hash = plan.hash;
+  } else {
+    const rawBytes = state.core.coreEncodeUtf8(plan.payload);
+    const deflated = await deflateRawBytes(rawBytes);
+    hash = state.core.coreFinishShareHash(plan.kind, plan.path, rawBytes, deflated);
+  }
+
   const baseHref =
     window.location && typeof window.location.href === 'string'
       ? window.location.href.split('#')[0]
@@ -1967,91 +1811,69 @@ function clearLocationHashQuietly() {
   }
 }
 
-function allocateSharedVirtualPath(rawSuggestedPath, content) {
-  const leaf = String(rawSuggestedPath || 'snippet.ba')
-    .replace(/^.*\//, '')
-    .replace(/[^A-Za-z0-9_.-]/g, '_')
-    .replace(/\.ba$/, '') || 'snippet';
-  const baseCandidate = 'shared/' + leaf + '.ba';
-  if (!state.workspaceFiles.has(baseCandidate) || state.workspaceFiles.get(baseCandidate) === content) {
-    return baseCandidate;
-  }
-  let idx = 2;
-  for (;;) {
-    const next = 'shared/' + leaf + '_' + idx + '.ba';
-    if (!state.workspaceFiles.has(next) || state.workspaceFiles.get(next) === content) {
-      return next;
-    }
-    idx++;
-  }
-}
-
-function coerceSharedBundlePath(rawPath) {
-  const check = normalizeUserVirtualPath(rawPath);
-  if (check.ok) return check.path;
-  const leaf = String(rawPath || 'snippet.ba')
-    .replace(/^.*\//, '')
-    .replace(/[^A-Za-z0-9_.-]/g, '_');
-  const fallback = normalizeUserVirtualPath('shared/' + leaf);
-  return fallback.ok ? fallback.path : 'shared/snippet.ba';
-}
-
 async function applyIncomingLocationHash() {
-  const rawHash = window.location && typeof window.location.hash === 'string' ? window.location.hash : '';
+  if (!state.core) return false;
+  const rawHash =
+    window.location && typeof window.location.hash === 'string' ? window.location.hash : '';
   if (!rawHash || rawHash === '#') return false;
-  let decoded;
+  let info;
   try {
-    decoded = await decodeShareHash(rawHash);
+    info = JSON.parse(state.core.coreInspectShareHashJson(rawHash));
+    if (!info.ok) {
+      throw new Error(info.error || 'Malformed share link');
+    }
+    if (info.kind === 'none') {
+      return false;
+    }
+    if (info.needsInflate) {
+      const compBytes = state.core.coreDecodeBase64Url(info.compressedB64Url);
+      const inflated = await inflateRawBytes(compBytes);
+      info = JSON.parse(
+        state.core.coreFinalizeInflatedShareJson(info.kind, info.path || '', inflated),
+      );
+      if (!info.ok) {
+        throw new Error(info.error || 'Malformed compressed share link');
+      }
+    }
   } catch (err) {
     status.textContent =
       'Invalid share link: ' + (err && err.message ? err.message : String(err));
     return false;
   }
-  if (!decoded) return false;
 
-  if (decoded.kind === 'example') {
-    if (EXAMPLES_BY_PATH.has(decoded.path)) {
-      await selectWorkspaceFile(decoded.path, false);
+  if (info.kind === 'example') {
+    if (EXAMPLES_BY_PATH.has(info.path)) {
+      await selectWorkspaceFile(info.path, false);
       return true;
     }
     return false;
   }
 
-  if (decoded.kind === 'code') {
+  if (info.kind === 'code') {
     clearLocationHashQuietly();
-    const targetPath = allocateSharedVirtualPath(decoded.path, decoded.content);
-    await saveAndOpenCustomFile(targetPath, decoded.content);
+    const targetPath = state.core.coreAllocateSharedPath(info.path, info.content);
+    await saveAndOpenCustomFile(targetPath, info.content);
     status.textContent = 'Opened shared snippet in /workspace/' + targetPath;
     return true;
   }
 
-  if (decoded.kind === 'ws') {
+  if (info.kind === 'ws') {
     clearLocationHashQuietly();
-    const normalizedEntries = [];
-    const mappedActiveCandidates = new Map();
-    for (const [origPath, content] of decoded.files.entries()) {
-      const targetPath = coerceSharedBundlePath(origPath);
-      normalizedEntries.push([targetPath, content]);
-      mappedActiveCandidates.set(origPath, targetPath);
-    }
-    const targetActive =
-      mappedActiveCandidates.get(decoded.active) || normalizedEntries[0][0];
-    const collisions = normalizedEntries
-      .filter(([p, c]) => state.workspaceFiles.has(p) && state.workspaceFiles.get(p) !== c)
-      .map(([p]) => p);
+    const entries = Object.entries(info.files || {});
+    const targetActive = info.active;
+    const collisions = info.collisions || [];
 
     const applyBundle = async () => {
       flushPendingSave();
-      for (const [p, c] of normalizedEntries) {
-        state.workspaceFiles.set(p, c);
+      for (const [p, c] of entries) {
+        state.core.corePutFile(p, c);
         await idbPutWorkspaceFile(p, c);
         if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
           await state.cmEditor.syncVirtualFile(p, c);
         }
       }
       await selectWorkspaceFile(targetActive, false);
-      status.textContent =
-        'Imported shared workspace (' + normalizedEntries.length + ' files)';
+      status.textContent = 'Imported shared workspace (' + entries.length + ' files)';
     };
 
     if (collisions.length > 0) {
@@ -2076,7 +1898,7 @@ async function applyIncomingLocationHash() {
 }
 
 async function handleImportedBaFiles(fileList) {
-  if (!fileList || fileList.length === 0) return;
+  if (!fileList || fileList.length === 0 || !state.core) return;
   const imported = [];
   for (const file of Array.from(fileList)) {
     if (!file || typeof file.text !== 'function') continue;
@@ -2086,9 +1908,11 @@ async function handleImportedBaFiles(fileList) {
       continue;
     }
     const text = await file.text();
-    const check = normalizeUserVirtualPath(rawName);
-    const targetPath = check.ok ? check.path : allocateSharedVirtualPath(rawName, text);
-    state.workspaceFiles.set(targetPath, text);
+    const check = JSON.parse(state.core.coreNormalizeUserPathJson(rawName));
+    const targetPath = check.ok
+      ? check.path
+      : state.core.coreAllocateSharedPath(rawName, text);
+    state.core.corePutFile(targetPath, text);
     await idbPutWorkspaceFile(targetPath, text);
     if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
       await state.cmEditor.syncVirtualFile(targetPath, text);
@@ -2105,16 +1929,16 @@ async function handleImportedBaFiles(fileList) {
 }
 
 function handleExportWorkspaceZip() {
+  if (!state.core) return;
   flushPendingSave();
-  const entries = buildShareableFilesSnapshot();
-  if (entries.size === 0) {
-    const active = state.readOnlyView ? state.lastEditablePath : state.activePath;
-    entries.set(active, state.workspaceFiles.get(active) ?? editor.value);
+  if (!state.readOnlyView && state.activePath) {
+    state.core.corePutFile(state.activePath, editor.value);
   }
-  const zipBytes = buildStoreZipBytes(entries.entries());
+  const fileCount = state.core.coreExportableFileCount();
+  const zipBytes = state.core.coreBuildWorkspaceZip(editor.value);
   if (downloadBytesFile(document, zipBytes, 'babble-workspace.zip', 'application/zip')) {
     status.textContent =
-      'Exported babble-workspace.zip (' + entries.size + (entries.size === 1 ? ' file)' : ' files)');
+      'Exported babble-workspace.zip (' + fileCount + (fileCount === 1 ? ' file)' : ' files)');
   }
 }
 
@@ -2238,21 +2062,14 @@ async function idbPutDoomWad(key, bytes) {
   });
 }
 
-function bytesToBase64(u8) {
-  let bin = '';
-  for (let i = 0; i < u8.length; i++) {
-    bin += String.fromCharCode(u8[i]);
-  }
-  return btoa(bin);
+function encodeDoomSaveSlot(u8) {
+  return state.core ? state.core.coreEncodeBase64Url(u8) : '';
 }
 
-function base64ToBytes(b64) {
-  const bin = atob(b64);
-  const u8 = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    u8[i] = bin.charCodeAt(i);
-  }
-  return u8;
+function decodeDoomSaveSlot(raw) {
+  if (!state.core || !raw) return null;
+  const normalized = String(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return state.core.coreDecodeBase64Url(normalized);
 }
 
 function loadDoomSavesFromStorage() {
@@ -2261,7 +2078,10 @@ function loadDoomSavesFromStorage() {
     const raw = storageGet('babble-doom-slot-' + slot);
     if (raw) {
       try {
-        out[slot] = base64ToBytes(raw);
+        const bytes = decodeDoomSaveSlot(raw);
+        if (bytes) {
+          out[slot] = bytes;
+        }
       } catch {
         // Ignore malformed save entry
       }
@@ -2483,7 +2303,7 @@ function ensureWorker() {
     if (type === 'doom_save') {
       if (typeof localStorage !== 'undefined') {
         try {
-          localStorage.setItem('babble-doom-slot-' + data.slot, bytesToBase64(data.bytes));
+          localStorage.setItem('babble-doom-slot-' + data.slot, encodeDoomSaveSlot(data.bytes));
         } catch {
           status.textContent =
             'Saved in session memory (browser localStorage quota full; reload will not persist)';
@@ -2505,7 +2325,7 @@ function ensureWorker() {
 
     if (id !== state.activeRunId) return;
     if (type === 'stdout') {
-      appendRollingStdout(document, state.rollingConsole, output, data.chunk);
+      appendRollingStdoutDom(document, state.rollingConsole, state.core, output, data.chunk);
       return;
     }
     if (type === 'begin') {
@@ -2546,11 +2366,11 @@ function ensureWorker() {
     state.canOrbit = !error && !doomPending && !canvas.hidden;
 
     if (stdout) {
-      appendRollingStdout(document, state.rollingConsole, output, stdout);
+      appendRollingStdoutDom(document, state.rollingConsole, state.core, output, stdout);
     }
     if (warning) {
       output.appendChild(
-        buildLinkedDiagnosticElement(document, warning, 'warn-line', {
+        renderDiagnosticSegmentsDom(document, state.core, warning, 'warn-line', {
           onClickCode: openExplainForCode,
           onClickLocation: navigateToSourceLocation,
         }),
@@ -2558,7 +2378,7 @@ function ensureWorker() {
     }
     if (error) {
       output.appendChild(
-        buildLinkedDiagnosticElement(document, 'Error: ' + error, 'error-line', {
+        renderDiagnosticSegmentsDom(document, state.core, 'Error: ' + error, 'error-line', {
           onClickCode: openExplainForCode,
           onClickLocation: navigateToSourceLocation,
         }),
@@ -2666,11 +2486,8 @@ function loadStdBundleFromBase(lspBaseUrl) {
       const stdUrl = resolveSiblingAssetUrl(lspBaseUrl, 'std-bundle.json');
       const resp = await fetch(stdUrl);
       if (!resp.ok) return;
-      const bundle = await resp.json();
-      if (bundle && typeof bundle === 'object') {
-        for (const [k, v] of Object.entries(bundle)) {
-          state.stdModules.set(String(k), String(v));
-        }
+      const rawJson = await resp.text();
+      if (state.core && state.core.coreRegisterStdBundleJson(rawJson) > 0) {
         renderWorkspaceTree();
       }
     } catch {
@@ -2707,7 +2524,9 @@ async function loadLinkedModules() {
       const head = await fetch(url, { method: 'HEAD' });
       if (!head.ok) continue;
       const resp = await fetch(url);
-      if (resp.ok) state.guestModules[spec] = await resp.text();
+      if (resp.ok && state.core) {
+        state.core.coreRegisterSystemModule(spec, await resp.text());
+      }
     } catch {
       // Guest module optional when absent in minimal test fixtures
     }
@@ -2715,20 +2534,7 @@ async function loadLinkedModules() {
 }
 
 function buildWorkerModules() {
-  const merged = {};
-  for (const [k, v] of state.stdModules.entries()) {
-    if (k.endsWith('.ba') && !k.endsWith('.jvm.ba')) {
-      merged[k] = v;
-      merged[k.slice(0, -3)] = v;
-    }
-  }
-  for (const [k, v] of state.workspaceFiles.entries()) {
-    merged[k] = v;
-  }
-  for (const [k, v] of Object.entries(state.guestModules)) {
-    merged[k] = v;
-  }
-  return merged;
+  return state.core ? JSON.parse(state.core.coreBuildWorkerModulesJson()) : {};
 }
 
 function runCode() {
@@ -2740,11 +2546,11 @@ function runCode() {
   const runPath = isRo ? state.lastEditablePath : state.activePath;
   let currentSource;
   if (isRo) {
-    currentSource = state.workspaceFiles.get(runPath) ?? '';
+    currentSource = (state.core && state.core.coreGetFile(runPath)) ?? '';
   } else {
     currentSource = editor.value;
-    if (runPath) {
-      state.workspaceFiles.set(runPath, currentSource);
+    if (runPath && state.core) {
+      state.core.corePutFile(runPath, currentSource);
     }
     if (state.cmEditor) {
       state.cmEditor.setDoc(currentSource);
@@ -2753,7 +2559,7 @@ function runCode() {
   flushPendingSave();
 
   setConsoleTab('console');
-  resetRollingConsole(state.rollingConsole, output);
+  resetRollingConsoleDom(state.rollingConsole, state.core, output);
   setScreenVisible(false);
   canvas.classList.remove('doom-canvas');
   state.imageData = null;
@@ -2939,7 +2745,8 @@ function wireEvents() {
   }
   if (newFileBtn) {
     newFileBtn.addEventListener('click', () => {
-      openFileForm({ kind: 'create' }, suggestNewFileName());
+      if (!state.core) return;
+      openFileForm({ kind: 'create' }, state.core.coreSuggestNewFileName());
     });
   }
   if (importFileBtn && importFileInput) {
@@ -3012,10 +2819,10 @@ function wireEvents() {
   }
   if (readOnlyForkBtn) {
     readOnlyForkBtn.addEventListener('click', () => {
-      if (!state.readOnlyView) return;
+      if (!state.readOnlyView || !state.core) return;
       openFileForm(
         { kind: 'fork', content: state.readOnlyView.source },
-        suggestForkFileName(state.readOnlyView.key),
+        state.core.coreSuggestForkFileName(state.readOnlyView.key),
       );
     });
   }
@@ -3030,7 +2837,7 @@ function wireEvents() {
   }
   if (clearOutputBtn) {
     clearOutputBtn.addEventListener('click', () => {
-      resetRollingConsole(state.rollingConsole, output);
+      resetRollingConsoleDom(state.rollingConsole, state.core, output);
     });
   }
   if (savePngBtn) {
@@ -3355,24 +3162,40 @@ function wireEvents() {
   });
 }
 
-async function initWorkspace() {
+async function initPlaygroundCore() {
+  const coreBundle = await loadWasm([
+    { mjs: './playground-core.mjs', wasm: './playground-core.wasm' },
+    { mjs: './target/playground-core.mjs', wasm: './target/playground-core.wasm' },
+  ]);
+  const coreMod = await import(coreBundle.mjsUrl);
+  const inst = await coreMod.instantiateBabble(coreBundle.bytes);
+  const core = inst.babble;
+  core.coreResetWorkspace(DEFAULT_EXAMPLE_PATH);
   for (const ex of EXAMPLE_LIST) {
-    if (typeof ex.source === 'string') {
-      state.pristineExamples.set(ex.path, ex.source);
-      state.workspaceFiles.set(ex.path, ex.source);
-    }
+    core.coreRegisterPreset(
+      ex.path,
+      ex.category,
+      ex.title,
+      Boolean(ex.isDoom),
+      typeof ex.source === 'string' ? ex.source : null,
+    );
   }
+  state.core = core;
+  state.coreWasmBytesLen = coreBundle.bytes.byteLength;
+}
+
+async function initWorkspace() {
   const saved = await idbLoadAllWorkspaceFiles();
   for (const [relPath, content] of saved.entries()) {
     if (!RESERVED_SYSTEM_PATHS.has(relPath)) {
-      state.workspaceFiles.set(relPath, content);
+      state.core.corePutFile(relPath, content);
     }
   }
   const handledByHash = await applyIncomingLocationHash();
   if (!handledByHash) {
     const remembered = storageGet(ACTIVE_PATH_STORAGE_KEY);
     const initialPath =
-      remembered && (state.workspaceFiles.has(remembered) || EXAMPLES_BY_PATH.has(remembered))
+      remembered && (state.core.coreHasFile(remembered) || EXAMPLES_BY_PATH.has(remembered))
         ? remembered
         : DEFAULT_EXAMPLE_PATH;
     await selectWorkspaceFile(initialPath, true);
@@ -3387,6 +3210,14 @@ async function init() {
   }
   state.inlayHintsEnabled = storageGet(INLAY_HINTS_STORAGE_KEY) !== '0';
   wireEvents();
+
+  try {
+    await initPlaygroundCore();
+  } catch (err) {
+    status.textContent = 'Build the Wasm playground first (see examples/babblebabble/README.md)';
+    output.textContent = String(err);
+    return;
+  }
   renderWorkspaceTree();
 
   const workspaceReady = initWorkspace();
@@ -3422,7 +3253,7 @@ async function init() {
           },
           getWorkspaceSnapshot: () => ({
             activePath: state.readOnlyView ? state.readOnlyView.lspUri : state.activePath,
-            files: Object.fromEntries(state.workspaceFiles),
+            files: state.core ? JSON.parse(state.core.coreWorkspaceFilesJson()) : {},
           }),
         });
       })
@@ -3466,6 +3297,9 @@ async function init() {
       'Ready (' +
       Math.round(state.wasmBytes.byteLength / 1024) +
       ' KB Wasm 3.0' +
+      (state.coreWasmBytesLen
+        ? ' + ' + Math.round(state.coreWasmBytesLen / 1024) + ' KB playground-core.wasm'
+        : '') +
       (state.rtWasmBytes
         ? ' + ' + Math.round(state.rtWasmBytes.byteLength / 1024) + ' KB raytracer.wasm'
         : '') +

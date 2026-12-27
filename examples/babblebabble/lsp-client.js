@@ -355,6 +355,15 @@ class PlaygroundLspBridge {
     return this.sendRequest("babble/explain", { code: String(code) });
   }
 
+  async collectImports(pathOrUri, transitive = true) {
+    if (!this.initialized) return null;
+    const uri = pathOrUri ? toDocUri(pathOrUri) : this.docUri;
+    return this.sendRequest("babble/collectImports", {
+      uri,
+      transitive: transitive !== false,
+    });
+  }
+
   async format() {
     if (!this.initialized) return null;
     const edits = await this.sendRequest("textDocument/formatting", {
@@ -1209,6 +1218,8 @@ export async function mountPlaygroundEditor({
     setInlayHintsEnabled,
     syncVirtualFile,
     removeVirtualFile,
+    collectImports: (pathOrUri, transitive = true) =>
+      bridge ? bridge.collectImports(pathOrUri, transitive) : Promise.resolve(null),
     bridge,
     workerUrl,
   };

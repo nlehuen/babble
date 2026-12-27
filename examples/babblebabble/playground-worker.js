@@ -491,6 +491,7 @@ function init() {
     let warningText = '';
     let resultText = '';
     let errorText = '';
+    let diagnosticsJson = '[]';
     const evalSourcePath = sourcePath
       ? sourcePath.startsWith('/') || sourcePath.startsWith('std/')
         ? sourcePath
@@ -568,6 +569,9 @@ function init() {
             writeError: (s) => {
               errorText = s;
             },
+            writeDiagnosticsJson: (json) => {
+              diagnosticsJson = String(json || '[]');
+            },
           },
           raytracer,
           doom: doomHost,
@@ -593,6 +597,7 @@ function init() {
       warning: warningText,
       result: resultText,
       error: errorText,
+      diagnosticsJson,
       ms,
       doomPending,
       doomWadName: doomPending ? doomReq.wadName : null,

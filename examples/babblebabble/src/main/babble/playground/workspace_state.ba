@@ -1,0 +1,598 @@
+# Pure-Babble playground virtual filesystem, modified-preset tracking, read-only preview state,
+# naming collision helpers, and `#ws=` import planner (BIP104-I4).
+# Zero host imports; runs identically on JVM, wasm-js, and wasm-bare.
+
+def json = import("std/json")
+def text = import("std/text")
+def share = import("./share.ba")
+def zip = import("./zip.ba")
+
+export def PresetMeta = record (
+    path: string,
+    category: string,
+    title: string,
+    isDoom: bool
+)
+
+export def ReadOnlyView = record (
+    kind: string,
+    key: string,
+    displayPath: string,
+    lspUri: string,
+    source: string
+)
+
+def sanitizeStem = fn (raw: string, fallback: string, allowDot: bool): string -> (
+    def sb = text.StringBuilder()
+    for i in 0..<raw.length() do (
+        def c = raw.charAt(i)
+        def ok = (c >= 'A' and c <= 'Z') or
+            (c >= 'a' and c <= 'z') or
+            (c >= '0' and c <= '9') or
+            c == '_' or
+            c == '-' or
+            (allowDot and c == '.')
+        sb.appendChar(if ok then (c) else ('_'))
+    )
+    def res = sb.toString()
+    if res.length() > 0 then (res) else (fallback)
+)
+
+def lastPathSegment = fn (p: string): string -> (
+    def slash = p.lastIndexOf("/")
+    if slash >= 0 then (p.substring(slash + 1, p.length())) else (p)
+)
+
+def sortStrings = fn (xs: list of string): shared list of string -> (
+    def sorted = list of string ()
+    for s in xs do (
+        var pos = sorted.size()
+        while pos > 0 and sorted.get(pos - 1).compareTo(s) > 0 do (
+            pos -= 1
+        )
+        sorted.add(pos, s)
+    )
+    freeze(sorted)
+)
+
+export def WorkspaceController = class (
+    initialDefaultPath: string = "examples/weekend_cover.ba"
+) (
+    private var defaultPath: string = initialDefaultPath
+    private def presets: mut list of PresetMeta = list()
+    private def presetsByPath: mut map of (string, PresetMeta) = map()
+    private def presetSet: mut set of string = set()
+    private def pristineExamples: mut map of (string, string) = map()
+    private def workspaceFiles: mut map of (string, string) = map()
+    private def systemModules: mut map of (string, string) = map()
+    private def stdModules: mut map of (string, string) = map()
+    private var activePathVal: string = initialDefaultPath
+    private var lastEditablePathVal: string = initialDefaultPath
+    private var readOnly: ReadOnlyView? = null
+
+    def resetAll = fn mut (newDefaultPath: string = this.defaultPath): void -> (
+        this.defaultPath = newDefaultPath
+        this.presets.clear()
+        this.presetsByPath.clear()
+        this.presetSet.clear()
+        this.pristineExamples.clear()
+        this.workspaceFiles.clear()
+        this.systemModules.clear()
+        this.stdModules.clear()
+        this.activePathVal = newDefaultPath
+        this.lastEditablePathVal = newDefaultPath
+        this.readOnly = null
+    )
+
+    def activePath = fn (): string -> (this.activePathVal)
+    def lastEditablePath = fn (): string -> (this.lastEditablePathVal)
+    def readOnlyView = fn (): ReadOnlyView? -> (this.readOnly)
+
+    def runTargetPath = fn (): string -> (
+        if this.readOnly != null then (this.lastEditablePathVal) else (this.activePathVal)
+    )
+
+    def registerPreset = fn mut (
+        path: string,
+        category: string,
+        title: string,
+        isDoom: bool,
+        initialSource: string? = null
+    ): void -> (
+        def meta = PresetMeta(path, category, title, isDoom)
+        if not this.presetsByPath.containsKey(path) then (
+            this.presets.add(meta)
+        )
+        this.presetsByPath.put(path, meta)
+        this.presetSet.add(path)
+        if initialSource != null then (
+            this.pristineExamples.put(path, initialSource)
+            if not this.workspaceFiles.containsKey(path) then (
+                this.workspaceFiles.put(path, initialSource)
+            )
+        )
+    )
+
+    def setPristineSource = fn mut (path: string, source: string): void -> (
+        this.pristineExamples.put(path, source)
+        if not this.workspaceFiles.containsKey(path) then (
+            this.workspaceFiles.put(path, source)
+        )
+    )
+
+    def getPristineSource = fn (path: string): string? -> (
+        this.pristineExamples.get(path)
+    )
+
+    def isPreset = fn (path: string): bool -> (
+        this.presetsByPath.containsKey(path)
+    )
+
+    def isPresetModified = fn (path: string): bool -> (
+        if not this.presetsByPath.containsKey(path) then (return false)
+        def pristine = this.pristineExamples.get(path)
+        def current = this.workspaceFiles.get(path)
+        if pristine == null or current == null then (return false)
+        current != pristine
+    )
+
+    def countModifiedPresets = fn (): int -> (
+        var count = 0
+        for p in this.presets do (
+            if this.isPresetModified(p.path) then (count += 1)
+        )
+        count
+    )
+
+    def isDoomSelected = fn (): bool -> (
+        def target = this.runTargetPath()
+        def meta = this.presetsByPath.get(target)
+        meta != null and meta.isDoom
+    )
+
+    # Stores `content` at `path`; returns true if modified-preset status flipped.
+    def putFile = fn mut (path: string, content: string): bool -> (
+        if share.isReservedSystemPath(path) then (return false)
+        def wasMod = this.isPresetModified(path)
+        this.workspaceFiles.put(path, content)
+        def nowMod = this.isPresetModified(path)
+        wasMod != nowMod
+    )
+
+    def getFile = fn (path: string): string? -> (
+        this.workspaceFiles.get(path)
+    )
+
+    def hasFile = fn (path: string): bool -> (
+        this.workspaceFiles.containsKey(path)
+    )
+
+    def registerSystemModule = fn mut (name: string, source: string): void -> (
+        this.systemModules.put(name, source)
+    )
+
+    def getSystemModule = fn (name: string): string? -> (
+        this.systemModules.get(name)
+    )
+
+    def registerStdBundleJson = fn mut (bundleJson: string): int -> (
+        def parsed = json.parse(bundleJson) otherwise (return 0)
+        def obj = json.asObj(parsed) otherwise (return 0)
+        var added = 0
+        for ent in obj.entrySet() do (
+            def v = json.asStr(ent.getValue())
+            if v != null then (
+                this.stdModules.put(ent.getKey(), v)
+                added += 1
+            )
+        )
+        added
+    )
+
+    def getStdModule = fn (key: string): string? -> (
+        this.stdModules.get(key)
+    )
+
+    def listPortableStdKeys = fn (): shared list of string -> (
+        def raw = list of string ()
+        for key in this.stdModules.keySet() do (
+            if key.endsWith(".ba") and not key.endsWith(".jvm.ba") then (
+                raw.add(key)
+            )
+        )
+        sortStrings(raw)
+    )
+
+    def getUserFilePaths = fn (): shared list of string -> (
+        def raw = list of string ()
+        for relPath in this.workspaceFiles.keySet() do (
+            if not this.presetsByPath.containsKey(relPath) and not share.isReservedSystemPath(relPath) then (
+                raw.add(relPath)
+            )
+        )
+        sortStrings(raw)
+    )
+
+    def selectEditable = fn mut (relPath: string): void -> (
+        this.readOnly = null
+        this.activePathVal = relPath
+        this.lastEditablePathVal = relPath
+    )
+
+    def openReadOnlySystem = fn mut (sysName: string, source: string): ReadOnlyView -> (
+        this.systemModules.put(sysName, source)
+        def view = ReadOnlyView(
+            "system",
+            sysName,
+            "/workspace/" + sysName,
+            "file:///workspace/" + sysName,
+            source
+        )
+        this.readOnly = view
+        view
+    )
+
+    def openReadOnlyStd = fn mut (stdKeyInput: string): ReadOnlyView? -> (
+        var key = stdKeyInput
+        if key.startsWith("babble-std://") then (
+            key = key.substring(13, key.length())
+        )
+        if not key.startsWith("std/") then (
+            key = "std/" + key
+        )
+        var source = this.stdModules.get(key)
+        if source == null and not key.endsWith(".ba") then (
+            if this.stdModules.containsKey(key + ".ba") then (
+                key = key + ".ba"
+                source = this.stdModules.get(key)
+            ) else if this.stdModules.containsKey(key + ".jvm.ba") then (
+                key = key + ".jvm.ba"
+                source = this.stdModules.get(key)
+            )
+        )
+        if source == null then (return null)
+        def cleanDisplay = if key.endsWith(".jvm.ba") then (
+            key.substring(0, key.length() - 7) + ".ba"
+        ) else (
+            key
+        )
+        def view = ReadOnlyView("std", cleanDisplay, cleanDisplay, "babble-std://" + key, source)
+        this.readOnly = view
+        view
+    )
+
+    def suggestNewFileName = fn (): string -> (
+        if not this.workspaceFiles.containsKey("scratch.ba") then (
+            return "scratch.ba"
+        )
+        var idx = 2
+        while this.workspaceFiles.containsKey("scratch_" + idx + ".ba") do (
+            idx += 1
+        )
+        "scratch_" + idx + ".ba"
+    )
+
+    def suggestForkFileName = fn (sourcePath: string): string -> (
+        var base = lastPathSegment(if sourcePath.length() > 0 then (sourcePath) else ("copy.ba"))
+        if base.endsWith(".jvm.ba") then (
+            base = base.substring(0, base.length() - 7)
+        ) else if base.endsWith(".ba") then (
+            base = base.substring(0, base.length() - 3)
+        )
+        def cleanStem = sanitizeStem(base, "copy", false)
+        def cand0 = "my_" + cleanStem + ".ba"
+        if not this.workspaceFiles.containsKey(cand0) and not share.isReservedSystemPath(cand0) then (
+            return cand0
+        )
+        var idx = 2
+        while this.workspaceFiles.containsKey("my_" + cleanStem + "_" + idx + ".ba") do (
+            idx += 1
+        )
+        "my_" + cleanStem + "_" + idx + ".ba"
+    )
+
+    def suggestExplainScratchPath = fn (diagCode: string): string -> (
+        def raw = if diagCode.length() > 0 then (text.toAsciiLower(diagCode)) else ("sample")
+        def stem = "explain_" + sanitizeStem(raw, "sample", false)
+        var cand = stem + ".ba"
+        var idx = 2
+        while this.workspaceFiles.containsKey(cand) do (
+            cand = stem + "_" + idx + ".ba"
+            idx += 1
+        )
+        cand
+    )
+
+    def allocateSharedPath = fn (rawSuggestedPath: string, content: string): string -> (
+        var leaf = lastPathSegment(if rawSuggestedPath.length() > 0 then (rawSuggestedPath) else ("snippet.ba"))
+        leaf = sanitizeStem(leaf, "snippet", true)
+        if leaf.endsWith(".ba") then (
+            leaf = leaf.substring(0, leaf.length() - 3)
+        )
+        if leaf.length() == 0 then (leaf = "snippet")
+        def baseCand = "shared/" + leaf + ".ba"
+        def existing0 = this.workspaceFiles.get(baseCand)
+        if existing0 == null or existing0 == content then (
+            return baseCand
+        )
+        var idx = 2
+        while true do (
+            def next = "shared/" + leaf + "_" + idx + ".ba"
+            def exNext = this.workspaceFiles.get(next)
+            if exNext == null or exNext == content then (
+                return next
+            )
+            idx += 1
+        )
+        baseCand
+    )
+
+    def coerceSharedBundlePath = fn (rawPath: string): string -> (
+        def check = share.normalizeUserVirtualPath(rawPath, this.presetSet)
+        if check.ok then (return check.path)
+        def leaf = sanitizeStem(
+            lastPathSegment(if rawPath.length() > 0 then (rawPath) else ("snippet.ba")),
+            "snippet.ba",
+            true
+        )
+        def fallback = share.normalizeUserVirtualPath("shared/" + leaf, this.presetSet)
+        if fallback.ok then (fallback.path) else ("shared/snippet.ba")
+    )
+
+    def validateCreateOrForkPath = fn (rawInput: string): share.PathCheck -> (
+        def check = share.normalizeUserVirtualPath(rawInput, this.presetSet)
+        if not check.ok then (return check)
+        if this.workspaceFiles.containsKey(check.path) then (
+            return share.PathCheck(
+                false,
+                "",
+                "File \"/workspace/" + check.path + "\" already exists."
+            )
+        )
+        check
+    )
+
+    def validateRenamePath = fn (oldPath: string, rawInput: string): share.PathCheck -> (
+        def check = share.normalizeUserVirtualPath(rawInput, this.presetSet)
+        if not check.ok then (return check)
+        if check.path != oldPath and this.workspaceFiles.containsKey(check.path) then (
+            return share.PathCheck(
+                false,
+                "",
+                "File \"/workspace/" + check.path + "\" already exists."
+            )
+        )
+        check
+    )
+
+    def renameFile = fn mut (oldPath: string, newPath: string): bool -> (
+        if oldPath == newPath then (return true)
+        def content = this.workspaceFiles.get(oldPath) otherwise (return false)
+        this.workspaceFiles.remove(oldPath)
+        this.workspaceFiles.put(newPath, content)
+        if this.readOnly == null and this.activePathVal == oldPath then (
+            this.activePathVal = newPath
+            this.lastEditablePathVal = newPath
+        ) else if this.lastEditablePathVal == oldPath then (
+            this.lastEditablePathVal = newPath
+        )
+        true
+    )
+
+    def deleteFile = fn mut (relPath: string): string -> (
+        this.workspaceFiles.remove(relPath)
+        if this.readOnly == null and this.activePathVal == relPath then (
+            this.activePathVal = this.defaultPath
+            this.lastEditablePathVal = this.defaultPath
+        ) else if this.lastEditablePathVal == relPath then (
+            this.lastEditablePathVal = this.defaultPath
+        )
+        this.activePathVal
+    )
+
+    def resetPreset = fn mut (relPath: string): string? -> (
+        def pristine = this.pristineExamples.get(relPath)
+        if pristine != null then (
+            this.workspaceFiles.put(relPath, pristine)
+            return pristine
+        )
+        this.workspaceFiles.remove(relPath)
+        null
+    )
+
+    def resetAllPresets = fn mut (): shared list of string -> (
+        def paths = list of string ()
+        for p in this.presets do (
+            paths.add(p.path)
+            def pristine = this.pristineExamples.get(p.path)
+            if pristine != null then (
+                this.workspaceFiles.put(p.path, pristine)
+            ) else (
+                this.workspaceFiles.remove(p.path)
+            )
+        )
+        freeze(paths)
+    )
+
+    def buildShareableFiles = fn (): shared map of (string, string) -> (
+        def out = map of (string, string) ()
+        for ent in this.workspaceFiles.entrySet() do (
+            def p = ent.getKey()
+            if not share.isReservedSystemPath(p) then (
+                if not this.presetsByPath.containsKey(p) or this.isPresetModified(p) then (
+                    out.put(p, ent.getValue())
+                )
+            )
+        )
+        freeze(out)
+    )
+
+    def exportableFileCount = fn (): int -> (
+        def n = this.buildShareableFiles().size()
+        if n > 0 then (n) else (1)
+    )
+
+    def workspaceFilesJson = fn (): string -> (
+        def m = map of (string, json.JsonVal) ()
+        for ent in this.workspaceFiles.entrySet() do (
+            m.put(ent.getKey(), json.JsonStr(ent.getValue()))
+        )
+        json.stringify(json.JsonObj(freeze(m)))
+    )
+
+    def buildExportZipBytes = fn (fallbackSource: string): mut unique array of byte -> (
+        def shareable = this.buildShareableFiles()
+        if not shareable.isEmpty() then (
+            return zip.buildTextStoreZip(shareable)
+        )
+        def single = map of (string, string) ()
+        def target = this.runTargetPath()
+        def src = this.workspaceFiles.get(target) otherwise fallbackSource
+        single.put(target, src)
+        zip.buildTextStoreZip(freeze(single))
+    )
+
+    def buildWorkerModulesJson = fn (): string -> (
+        def m = map of (string, json.JsonVal) ()
+        for ent in this.stdModules.entrySet() do (
+            def k = ent.getKey()
+            if k.endsWith(".ba") and not k.endsWith(".jvm.ba") then (
+                def jv = json.JsonStr(ent.getValue())
+                m.put(k, jv)
+                m.put(k.substring(0, k.length() - 3), jv)
+            )
+        )
+        for ent in this.workspaceFiles.entrySet() do (
+            m.put(ent.getKey(), json.JsonStr(ent.getValue()))
+        )
+        for ent in this.systemModules.entrySet() do (
+            m.put(ent.getKey(), json.JsonStr(ent.getValue()))
+        )
+        json.stringify(json.JsonObj(freeze(m)))
+    )
+
+    def resolveNavigationTargetJson = fn (rawTarget: string): string -> (
+        def raw = rawTarget.trim()
+        def m = map of (string, json.JsonVal) ()
+        if raw.length() == 0 then (
+            m.put("kind", json.JsonStr("none"))
+            m.put("target", json.JsonStr(""))
+            return json.stringify(json.JsonObj(freeze(m)))
+        )
+        if raw.startsWith("babble-std://") or raw.startsWith("std/") then (
+            m.put("kind", json.JsonStr("std"))
+            m.put("target", json.JsonStr(raw))
+            return json.stringify(json.JsonObj(freeze(m)))
+        )
+        var rel = raw
+        if rel.startsWith("file:///workspace/") then (
+            rel = share.decodeUriComponent(rel.substring(18, rel.length()), false)
+        ) else if rel.startsWith("/workspace/") then (
+            rel = rel.substring(11, rel.length())
+        ) else if rel.startsWith("workspace/") then (
+            rel = rel.substring(10, rel.length())
+        )
+        while rel.startsWith("/") do (
+            rel = rel.substring(1, rel.length())
+        )
+        if share.isReservedSystemPath(rel) then (
+            m.put("kind", json.JsonStr("system"))
+            m.put("target", json.JsonStr(rel))
+            return json.stringify(json.JsonObj(freeze(m)))
+        )
+        if this.workspaceFiles.containsKey(rel) or this.presetsByPath.containsKey(rel) then (
+            m.put("kind", json.JsonStr("workspace"))
+            m.put("target", json.JsonStr(rel))
+            return json.stringify(json.JsonObj(freeze(m)))
+        )
+        m.put("kind", json.JsonStr("none"))
+        m.put("target", json.JsonStr(rel))
+        json.stringify(json.JsonObj(freeze(m)))
+    )
+
+    def planSharedWorkspaceImportJson = fn (rawManifestJson: string): string -> (
+        def decoded = share.decodeWorkspaceManifest(rawManifestJson)
+        if decoded == null then (
+            def err = map of (string, json.JsonVal) ()
+            err.put("ok", json.JsonBool(false))
+            err.put("error", json.JsonStr("Malformed #ws workspace share payload"))
+            return json.stringify(json.JsonObj(freeze(err)))
+        )
+        def bundle = decoded
+        def filesOut = map of (string, json.JsonVal) ()
+        def mappedActive = map of (string, string) ()
+        def collisions = list of json.JsonVal ()
+        var firstTarget = ""
+        for ent in bundle.files.entrySet() do (
+            def origPath = ent.getKey()
+            def content = ent.getValue()
+            def targetPath = this.coerceSharedBundlePath(origPath)
+            if firstTarget.length() == 0 then (firstTarget = targetPath)
+            filesOut.put(targetPath, json.JsonStr(content))
+            mappedActive.put(origPath, targetPath)
+            def existing = this.workspaceFiles.get(targetPath)
+            if existing != null and existing != content then (
+                collisions.add(json.JsonStr(targetPath))
+            )
+        )
+        def targetActive = mappedActive.get(bundle.active) otherwise firstTarget
+        def m = map of (string, json.JsonVal) ()
+        m.put("ok", json.JsonBool(true))
+        m.put("kind", json.JsonStr("ws"))
+        m.put("active", json.JsonStr(targetActive))
+        m.put("files", json.JsonObj(freeze(filesOut)))
+        m.put("collisions", json.JsonArr(freeze(collisions)))
+        json.stringify(json.JsonObj(freeze(m)))
+    )
+
+    def uiSnapshotJson = fn (): string -> (
+        def ro = this.readOnly
+        def modCount = this.countModifiedPresets()
+        def m = map of (string, json.JsonVal) ()
+        m.put("activePath", json.JsonStr(this.activePathVal))
+        m.put("lastEditablePath", json.JsonStr(this.lastEditablePathVal))
+        m.put("runTargetPath", json.JsonStr(this.runTargetPath()))
+        m.put("isReadOnly", json.JsonBool(ro != null))
+        m.put("modifiedCount", json.JsonInt(long(modCount)))
+        m.put("showResetAllBtn", json.JsonBool(modCount >= 2))
+        m.put("isDoomSelected", json.JsonBool(this.isDoomSelected()))
+        if ro != null then (
+            def r = ro
+            m.put("readOnlyKind", json.JsonStr(r.kind))
+            m.put("readOnlyKey", json.JsonStr(r.key))
+            m.put("headerLabel", json.JsonStr(r.displayPath + " (read-only)"))
+            m.put("bannerLabel", json.JsonStr("Viewing " + r.displayPath + " (read-only)"))
+            m.put("backLabel", json.JsonStr("← Back to " + this.lastEditablePathVal))
+            m.put("runTitle", json.JsonStr("Run /workspace/" + this.lastEditablePathVal + " (Ctrl+Enter)"))
+            m.put("showResetBtn", json.JsonBool(false))
+        ) else (
+            def modified = this.isPresetModified(this.activePathVal)
+            m.put("readOnlyKind", json.JNULL)
+            m.put("readOnlyKey", json.JNULL)
+            m.put(
+                "headerLabel",
+                json.JsonStr("/workspace/" + this.activePathVal + (if modified then (" (modified)") else ("")))
+            )
+            m.put("bannerLabel", json.JsonStr(""))
+            m.put("backLabel", json.JsonStr(""))
+            m.put("runTitle", json.JsonStr("Run /workspace/" + this.activePathVal + " (Ctrl+Enter)"))
+            m.put("showResetBtn", json.JsonBool(this.isPreset(this.activePathVal)))
+        )
+
+        def userJson = list of json.JsonVal ()
+        for u in this.getUserFilePaths() do (userJson.add(json.JsonStr(u)))
+        m.put("userFiles", json.JsonArr(freeze(userJson)))
+
+        def modJson = list of json.JsonVal ()
+        for p in this.presets do (
+            if this.isPresetModified(p.path) then (modJson.add(json.JsonStr(p.path)))
+        )
+        m.put("modifiedPresets", json.JsonArr(freeze(modJson)))
+
+        def stdJson = list of json.JsonVal ()
+        for sk in this.listPortableStdKeys() do (stdJson.add(json.JsonStr(sk)))
+        m.put("stdKeys", json.JsonArr(freeze(stdJson)))
+
+        json.stringify(json.JsonObj(freeze(m)))
+    )
+)

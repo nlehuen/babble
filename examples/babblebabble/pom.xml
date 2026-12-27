@@ -248,6 +248,29 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>compile-wasm-playground-core</id>
+                        <phase>compile</phase>
+                        <goals>
+                            <goal>compile-wasm</goal>
+                        </goals>
+                        <configuration>
+                            <mainScript>playground/wasm_core.ba</mainScript>
+                            <outputFile>${project.build.directory}/playground-core.wasm</outputFile>
+                            <wasmTarget>wasm-js</wasmTarget>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>babble-tests</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <modes>interpret,O2,wasm-O2</modes>
+                            <parity>true</parity>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>compile-wasm-playground</id>
                         <goals>
                             <goal>compile-wasm</goal>

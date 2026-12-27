@@ -465,6 +465,97 @@ final class LspIdeFeaturesP12TestCase {
                         + missing);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void collectImportsTransitiveAndDirect(@TempDir Path tmp) throws Exception {
+        Files.createDirectories(tmp.resolve("lib"));
+        Files.writeString(
+                tmp.resolve("raytracer.ba"),
+                "export def render = fn (): int -> (0)\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                tmp.resolve("lib/leaf.ba"),
+                "def t = import(\"std/text\")\nexport def answer = 42\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                tmp.resolve("lib/util.ba"),
+                "def leaf = import(\"leaf.ba\")\n"
+                        + "def back = import(\"../main.ba\")\n"
+                        + "export def val = leaf.answer\n",
+                StandardCharsets.UTF_8);
+        String mainSrc =
+                """
+                # import("ignored_comment.ba")
+                def fake = r\"\"\"
+                def x = import("ignored_raw_string.ba")
+                \"\"\"
+                def m = import("std/math")
+                def rt = import("raytracer.ba")
+                def u = import("lib/util.ba")
+                export def entry = u.val + fake.length()
+                """;
+        Path mainPath = tmp.resolve("main.ba");
+        Files.writeString(mainPath, mainSrc, StandardCharsets.UTF_8);
+
+        WorkspaceDiscovery.WorkspaceLayout layout =
+                WorkspaceDiscovery.discover(tmp, List.of(), List.of());
+        try (BabbleLspHost host = new BabbleLspHost(layout, false, true)) {
+            host.handleLspMessage(
+                    JSON.std.asString(
+                            Map.of(
+                                    "jsonrpc",
+                                    "2.0",
+                                    "id",
+                                    1,
+                                    "method",
+                                    "initialize",
+                                    "params",
+                                    Map.of(
+                                            "rootUri",
+                                            tmp.toUri().toString(),
+                                            "capabilities",
+                                            Map.of()))));
+            String mainUri = mainPath.toUri().toString();
+            host.handleLspMessage(didOpen(mainUri, 1, mainSrc));
+
+            String transResp =
+                    host.handleLspMessage(
+                            JSON.std.asString(
+                                    Map.of(
+                                            "jsonrpc",
+                                            "2.0",
+                                            "id",
+                                            2,
+                                            "method",
+                                            "babble/collectImports",
+                                            "params",
+                                            Map.of("uri", mainUri, "transitive", true))));
+            Map<String, Object> transRes =
+                    (Map<String, Object>) JSON.std.mapFrom(transResp).get("result");
+            assertEquals(List.of("lib/util.ba", "lib/leaf.ba"), transRes.get("localFiles"));
+            assertEquals(List.of("raytracer.ba"), transRes.get("systemImports"));
+            assertEquals(List.of("std/math", "std/text"), transRes.get("stdImports"));
+
+            String directResp =
+                    host.handleLspMessage(
+                            JSON.std.asString(
+                                    Map.of(
+                                            "jsonrpc",
+                                            "2.0",
+                                            "id",
+                                            3,
+                                            "method",
+                                            "babble/collectImports",
+                                            "params",
+                                            Map.of("uri", mainUri, "transitive", false))));
+            Map<String, Object> directRes =
+                    (Map<String, Object>) JSON.std.mapFrom(directResp).get("result");
+            assertEquals(List.of("lib/util.ba"), directRes.get("localFiles"));
+            assertEquals(List.of("raytracer.ba"), directRes.get("systemImports"));
+            assertEquals(List.of("std/math"), directRes.get("stdImports"));
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static String extractMcpText(String rawJson) throws Exception {
         Map<String, Object> root = JSON.std.mapFrom(rawJson);
