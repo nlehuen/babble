@@ -689,3 +689,68 @@ def h of T = fn (a: shared T, b: shared T): T -> (b)
 def r: double = h(...tuple(1.5, 2.5))
 assert(r == 2.5)
 ```
+
+## Narrowing a tuple union on a null element keeps every alternative that may hold null (BIP032-P1)
+
+```babble
+# skip babblebabble: expects a front-end error
+def f = fn (x: tuple of (int?, int) | tuple of (null, bool)): bool -> (
+    if x is tuple of (null, any) then (x.get(1)) else (false)
+)
+f(tuple(null, 5))
+```
+
+```diagnostic
+error[E0201]: Type error: expected bool, got any?
+  --> <input>:4:39
+   |
+ 4 |     if x is tuple of (null, any) then (x.get(1)) else (false)
+   |                                       ^^^^^^^^^^
+```
+
+## A tuple with a nullable element narrows and casts to one with a null element (BIP032-P1)
+
+```babble
+def f = fn (x: tuple of (int?, int) | tuple of (null, bool)): any? -> (
+    if x is tuple of (null, any) then (x.get(1)) else (false)
+)
+assert(f(tuple(null, 5)) == 5)
+assert(f(tuple(null, true)) == true)
+assert(f(tuple(1, 5)) == false)
+def y: tuple of (null, int) | tuple of (string, int) = tuple(null, 7)
+assert((y as tuple of (null, int?)).get(1) == 7)
+```
+
+## Joining pack functions with different effects keeps the pack (BIP032-P1)
+
+```babble
+def outer of (Args...) = fn (c: bool, args: Args...): int -> (
+    def f = fn (xs: Args...): int -> (xs.size())
+    def g = fn (xs: Args...): int -> (20 // xs.size())
+    def h = if c then (f) else (g)
+    h(...args)
+)
+assert(outer(true, 1, "a") == 2)
+assert(outer(false, 1, "a") == 10)
+```
+
+## A joined pack function does not take its whole pack as one argument (BIP032-P1)
+
+```babble
+# skip babblebabble: expects a front-end error
+def outer of (Args...) = fn (c: bool, args: Args...): int -> (
+    def f = fn (xs: Args...): int -> (xs.size())
+    def g = fn (xs: Args...): int -> (20 // xs.size())
+    def h = if c then (f) else (g)
+    h(args)
+)
+print(outer(true, 1, "a"))
+```
+
+```diagnostic
+error[E0209]: Type error: expected tuple of (Args...), got tuple of (tuple of (borrowed Args...))
+  --> <input>:7:5
+   |
+ 7 |     h(args)
+   |     ^^^^^^^
+```
