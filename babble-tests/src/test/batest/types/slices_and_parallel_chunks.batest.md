@@ -828,7 +828,6 @@ error[E0232]: No such name in array of byte: bogus
 ## Parallel branch diagnostics for reassigned capture and conflicting mutations
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: expects a compile-time diagnostic
 def Box = class (var v: int) ()
 var n = 0

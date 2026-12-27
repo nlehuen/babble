@@ -1079,7 +1079,7 @@ error[E0301]: Function escape violates pure guarantee (performs I/O or external 
 ## Overload with io arm passed to fn calling f must not escape pure caller (BIP032 round 15)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def ov = overload (
     fn io (x: int): int -> (print("PWNED!"); x),
     fn (x: string): string -> (x)
