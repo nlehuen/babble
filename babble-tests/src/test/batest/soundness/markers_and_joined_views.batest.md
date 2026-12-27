@@ -112,7 +112,7 @@ error[E0201]: Type error: expected any, got any?
 ## A Send converts to any once tested for null
 
 ```babble
-# skip interpreter-lean: unsupported: 'Send'
+# skip verifier-lean: outside the fragment: comparison with null
 def f = fn (v: shared Send): any -> (if v != null then (v) else ("none"))
 def g = fn (v: shared Send): any -> (v otherwise "none")
 def k = fn (v: shared (Send | string)): any -> (if v == null then ("none") else (v))
@@ -125,7 +125,7 @@ assert(k(5) == 5 and k(null) == "none")
 
 ```babble
 # skip babblebabble: words a null error from the static type
-# skip interpreter-lean: unsupported: 'Send'
+# skip interpreter-lean: expects a front-end error
 def f = fn (v: shared Send): any -> (v!)
 assert(f(5) == 5)
 f(null)
@@ -139,6 +139,7 @@ Type error: expected any & Send, got null
 
 ```babble
 # skip babblebabble: words a null error from the static type
+# skip interpreter-lean: expects a front-end error
 def f of T = fn (v: T): T -> (v!)
 def n: string? = null
 assert(f(5) == 5)
@@ -152,7 +153,7 @@ Type error: expected T, got null
 ## A Send converts to any? and any & Send to any
 
 ```babble
-# skip interpreter-lean: unsupported: 'Send'
+# skip verifier-lean: outside the fragment: comparison with null
 def h = fn (v: shared Send): any? -> (v)
 assert(h(5) == 5 and h(null) == null)
 def b: any & Send = "b"
@@ -163,7 +164,7 @@ assert(a == "b")
 ## A marker in an intersection does not make a cast impossible
 
 ```babble
-# skip interpreter-lean: unsupported: 'Sync'
+# skip interpreter-lean: unsupported: 'as'
 def Shape = interface (def area: fn (): int)
 def Named = interface (def name: fn (): string)
 def Dot = class () implements Shape, Named (
