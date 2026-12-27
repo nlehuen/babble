@@ -62,7 +62,8 @@ export def RefSite = record (
     receiverType: string?,
     receiverName: string?,
     isMember: bool,
-    scopeId: int
+    scopeId: int,
+    isRecurse: bool = false
 )
 
 # A name that labels a parameter or field: `f(width: 3)`, `case is P(x: 1)`, `def P(x: a) = p`.
@@ -101,7 +102,9 @@ export def ScopeEntry = record (
     parentId: int,
     ownerSymId: int,
     span: Span,
-    locals: map of (string, int)
+    locals: map of (string, int),
+    fnSymId: int = -1,
+    fnSpanStart: int = -1
 )
 
 export def ModuleIndex = record (
@@ -117,7 +120,8 @@ export def ModuleIndex = record (
     exportsByName: map of (string, int),
     membersByOwner: map of (int, list of int),
     exportFingerprint: string,
-    moduleDoc: string? = null
+    moduleDoc: string? = null,
+    anonFns: map of (int, docEx.OverloadArm) = map()
 ) (
     def symbolById = fn (id: int): Symbol? -> (
         if id >= 0 and id < this.symbols.size() then (this.symbols.get(id)) else (null)
@@ -162,12 +166,33 @@ def IndexBuilder = class (
     def diags: mut list of ScopeDiag = list()
     def exportsByName: mut map of (string, int) = map()
     def membersByOwner: mut map of (int, mut list of int) = map()
+    def anonFns: mut map of (int, docEx.OverloadArm) = map()
 
-    private def pushScope = fn mut (parentId: int, ownerSymId: int, span: Span): int -> (
+    private def pushScope = fn mut (
+        parentId: int,
+        ownerSymId: int,
+        span: Span,
+        fnSymId: int = -2,
+        fnSpanStart: int = -2
+    ): int -> (
         def id = this.scopes.size()
         def locals = map of (string, int) ()
         this.scopeLocals.add(locals)
-        this.scopes.add(ScopeEntry(id, parentId, ownerSymId, span, map()))
+        def effFnSym = if fnSymId != -2 then (
+            fnSymId
+        ) else if parentId >= 0 and parentId < this.scopes.size() then (
+            this.scopes.get(parentId).fnSymId
+        ) else (
+            -1
+        )
+        def effFnStart = if fnSpanStart != -2 then (
+            fnSpanStart
+        ) else if parentId >= 0 and parentId < this.scopes.size() then (
+            this.scopes.get(parentId).fnSpanStart
+        ) else (
+            -1
+        )
+        this.scopes.add(ScopeEntry(id, parentId, ownerSymId, span, map(), effFnSym, effFnStart))
         id
     )
 
@@ -304,6 +329,7 @@ def IndexBuilder = class (
     # Offset in the name of what an expression calls, when it has one.
     private def calleeNameOffset = fn (e: ast.Expr): int -> (
         if e is ast.IdentExpr then (return e.span.start)
+        if e is ast.RecurseExpr then (return e.span.start)
         if e is ast.MemberExpr then (return e.span.end - e.member.length())
         if e is ast.TypeApplyExpr then (return this.calleeNameOffset(e.target))
         -1
@@ -424,6 +450,10 @@ def IndexBuilder = class (
             )
             return null
         )
+        if expr is ast.RecurseExpr then (
+            def fnId = if scopeId >= 0 and scopeId < this.scopes.size() then (this.scopes.get(scopeId).fnSymId) else (-1)
+            return if fnId >= 0 then (this.symbols.get(fnId).typeText) else (null)
+        )
         if expr is ast.IdentExpr then (
             def sid = this.lookupScope(scopeId, expr.name)
             if sid >= 0 then (
@@ -487,6 +517,9 @@ def IndexBuilder = class (
                 if nm == "int" or nm == "long" or nm == "double" or nm == "float" or nm == "string" or nm == "bool" or nm == "char" or nm == "byte" or nm == "short" then (
                     return nm
                 )
+            ) else if expr.callee is ast.RecurseExpr then (
+                def fnId = if scopeId >= 0 and scopeId < this.scopes.size() then (this.scopes.get(scopeId).fnSymId) else (-1)
+                if fnId >= 0 then (return this.extractReturnType(this.symbols.get(fnId).typeText))
             ) else if expr.callee is ast.TypeApplyExpr then (
                 return this.formatCalleeTypeApply(expr.callee)
             ) else if expr.callee is ast.CoreCollectionRef then (
@@ -758,7 +791,16 @@ def IndexBuilder = class (
                         case is ast.ClassExpr then (this.walkClass(valExpr, defScope, declSymId))
                         case is ast.InterfaceExpr then (this.walkInterface(valExpr, defScope, declSymId))
                         case is ast.EnumExpr then (this.walkEnum(valExpr, defScope, declSymId))
-                        case is ast.FnExpr then (this.walkFn(valExpr, defScope, ownerId))
+                        case is ast.FnExpr then (this.walkFn(valExpr, defScope, ownerId, declSymId))
+                        case is ast.OverloadExpr then (
+                            for a in valExpr.alts do (
+                                if a is ast.FnExpr then (
+                                    this.walkFn(a, defScope, ownerId, -1, expr.name, expr.typeParams)
+                                ) else (
+                                    this.walkExpr(a, defScope, ownerId, -1)
+                                )
+                            )
+                        )
                         else (this.walkExpr(valExpr, defScope, ownerId, -1))
                     if declSymId >= 0 then (
                         def curSym = this.symbols.get(declSymId)
@@ -802,6 +844,12 @@ def IndexBuilder = class (
                 def tid = this.lookupScope(scopeId, expr.name)
                 this.refs.add(RefSite(expr.name, expr.span, tid, false, null, null, false, scopeId))
             )
+            case is ast.RecurseExpr then (
+                def sc = this.scopes.get(scopeId)
+                if sc.fnSymId >= 0 or sc.fnSpanStart >= 0 then (
+                    this.refs.add(RefSite("recurse", expr.span, sc.fnSymId, false, null, null, false, scopeId, true))
+                )
+            )
             case is ast.MemberExpr then (
                 this.walkExpr(expr.target, scopeId, ownerId, -1)
                 def recT = this.inferExprType(expr.target, scopeId, ownerId)
@@ -828,6 +876,8 @@ def IndexBuilder = class (
                 )
                 if expr.callee is ast.IdentExpr then (
                     this.callSites.add(CallSiteInfo(expr.callee.name, null, null, freeze(argSpans), expr.span, scopeId))
+                ) else if expr.callee is ast.RecurseExpr then (
+                    this.callSites.add(CallSiteInfo("recurse", null, null, freeze(argSpans), expr.span, scopeId))
                 ) else if expr.callee is ast.MemberExpr then (
                     def rt = this.inferExprType(expr.callee.target, scopeId, ownerId)
                     def rn = if expr.callee.target is ast.IdentExpr then (expr.callee.target.name) else (null)
@@ -944,7 +994,7 @@ def IndexBuilder = class (
             case is ast.LiterallyExpr then (this.walkExpr(expr.body, scopeId, ownerId, -1))
             case is ast.OverloadExpr then (for a in expr.alts do (this.walkExpr(a, scopeId, ownerId, -1)))
             case is ast.InitExpr then (
-                def iScope = this.pushScope(scopeId, ownerId, expr.span)
+                def iScope = this.pushScope(scopeId, ownerId, expr.span, -1, -1)
                 if expr.params != null then (this.walkParams(expr.params, iScope, ownerId))
                 this.walkEffects(expr.effects, iScope)
                 this.walkExprList(expr.body.exprs, iScope, -1, ownerId, false, false, false)
@@ -999,9 +1049,20 @@ def IndexBuilder = class (
         )
     )
 
-    private def walkFn = fn mut (f: ast.FnExpr, scopeId: int, ownerId: int): void -> (
+    private def walkFn = fn mut (
+        f: ast.FnExpr,
+        scopeId: int,
+        ownerId: int,
+        fnSymId: int = -1,
+        anonName: string = "",
+        outerTParams: list of ast.TypeParamAst = list()
+    ): void -> (
         def tScope = this.pushTypeParams(f.typeParams, scopeId, ownerId, f.span)
-        def fScope = this.pushScope(tScope, ownerId, f.span)
+        def fScope = this.pushScope(tScope, ownerId, f.span, fnSymId, f.span.start)
+        if fnSymId < 0 then (
+            def tps = if not outerTParams.isEmpty() then (outerTParams) else (f.typeParams)
+            this.anonFns.put(f.span.start, docEx.extractFnArm(anonName, tps, f, this.commentIdx))
+        )
         this.walkParams(f.params, fScope, ownerId)
         this.walkEffects(f.effects, fScope)
         this.walkType(f.returnType, fScope)
@@ -1009,7 +1070,7 @@ def IndexBuilder = class (
     )
 
     private def walkClass = fn mut (c: ast.ClassExpr, scopeId: int, typeSymId: int): void -> (
-        def cScope = this.pushScope(scopeId, typeSymId, c.span)
+        def cScope = this.pushScope(scopeId, typeSymId, c.span, -1, -1)
         for p in c.params do (
             def pt = if p.paramType != null then (tl.formatTypeAst(p.paramType)) else (null)
             def nSpan = this.nameSpanIn(p.span, p.name)
@@ -1033,7 +1094,7 @@ def IndexBuilder = class (
 
     private def walkInterface = fn mut (ie: ast.InterfaceExpr, scopeId: int, typeSymId: int): void -> (
         for ext in ie.extendsList do (this.walkType(ext, scopeId))
-        def iScope = this.pushScope(scopeId, typeSymId, ie.span)
+        def iScope = this.pushScope(scopeId, typeSymId, ie.span, -1, -1)
         this.walkExprList(ie.body.exprs, iScope, typeSymId, typeSymId, false, false, true)
         this.walkStaticBody(ie.staticBody, scopeId, typeSymId)
     )
@@ -1041,7 +1102,7 @@ def IndexBuilder = class (
     private def walkEnum = fn mut (ee: ast.EnumExpr, scopeId: int, typeSymId: int): void -> (
         this.walkType(ee.valueType, scopeId)
         for imp in ee.implementsList do (this.walkType(imp, scopeId))
-        def eScope = this.pushScope(scopeId, typeSymId, ee.span)
+        def eScope = this.pushScope(scopeId, typeSymId, ee.span, -1, -1)
         this.walkExprList(ee.body.exprs, eScope, typeSymId, typeSymId, false, false, true)
         # `def D = A` makes `D` an alias of the constant `A`, the one place that names a member unqualified.
         for m in ee.body.exprs do (
@@ -1066,7 +1127,7 @@ def IndexBuilder = class (
 
     private def walkStaticBody = fn mut (body: ast.BlockExpr?, scopeId: int, typeSymId: int): void -> (
         if body == null then (return)
-        def sScope = this.pushScope(scopeId, typeSymId, body.span)
+        def sScope = this.pushScope(scopeId, typeSymId, body.span, -1, -1)
         this.walkExprList(body.exprs, sScope, typeSymId, typeSymId, true, false, true)
     )
 
@@ -1120,7 +1181,7 @@ def IndexBuilder = class (
             for le in this.scopeLocals.get(i).entrySet() do (
                 locCopy.put(le.getKey(), le.getValue())
             )
-            frozenScopes.add(ScopeEntry(sc.id, sc.parentId, sc.ownerSymId, sc.span, freeze(locCopy)))
+            frozenScopes.add(ScopeEntry(sc.id, sc.parentId, sc.ownerSymId, sc.span, freeze(locCopy), sc.fnSymId, sc.fnSpanStart))
             i += 1
         )
         def frozenMembers = map of (int, list of int) ()
@@ -1132,6 +1193,10 @@ def IndexBuilder = class (
         def expCopy = map of (string, int) ()
         for ee in this.exportsByName.entrySet() do (
             expCopy.put(ee.getKey(), ee.getValue())
+        )
+        def anonCopy = map of (int, docEx.OverloadArm) ()
+        for ae in this.anonFns.entrySet() do (
+            anonCopy.put(ae.getKey(), ae.getValue())
         )
         def symCopy = list of Symbol ()
         for s in this.symbols do (symCopy.add(s))
@@ -1160,7 +1225,8 @@ def IndexBuilder = class (
             freeze(expCopy),
             freeze(frozenMembers),
             this.computeExportFingerprint(),
-            trivia.extractModuleDoc(this.commentIdx)
+            trivia.extractModuleDoc(this.commentIdx),
+            freeze(anonCopy)
         )
     )
 )

@@ -251,7 +251,7 @@ export def computeIncomingCalls = fn io (
         if doc == null or uri.startsWith("babble-std://") then (continue)
         def called = calledNameEnds(doc)
         for r in doc.index.refs do (
-            if r.name != sym.name or not called.contains(r.span.end) then (continue)
+            if (r.name != sym.name and not r.isRecurse) or not called.contains(r.span.end) then (continue)
             def hit = occ.resolveRef(ws, doc, r).hit
             def caller = findEnclosingCallable(doc, r.span.start)
             if hit != null and caller != null and occ.declKey(hit.uri, hit.symbol) == key then (

@@ -5,6 +5,7 @@ def tok = import("babble/syntax/token.ba")
 def tm = import("babble/types/model.ba")
 def idxMod = import("../index.ba")
 def wsMod = import("../workspace.ba")
+def types = import("type_at.ba")
 
 # What a name refers to. When `certain` is false, `hit` is a guess, or the name may refer to something unknown.
 export def Resolution = record (
@@ -147,7 +148,24 @@ def resolveLabel = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, lb: idxM
     if callee == null then (return Resolution(null, false))
     def target = resolveRef(ws, doc, callee)
     # An unknown plain name is a built-in; an unknown member may be anything.
-    if target.hit == null then (return Resolution(null, target.certain and not callee.isMember))
+    if target.hit == null then (
+        if callee.isRecurse and callee.scopeId >= 0 and callee.scopeId < doc.index.scopes.size() then (
+            def fnStart = doc.index.scopes.get(callee.scopeId).fnSpanStart
+            if fnStart >= 0 then (
+                for s in doc.index.scopes do (
+                    if s.span.start == fnStart and s.fnSpanStart == fnStart then (
+                        def pid = s.locals.get(lb.name)
+                        def param = if pid != null then (doc.index.symbolById(pid)) else (null)
+                        if param != null and param.kind == idxMod.SymKind.PARAM then (
+                            return Resolution(wsMod.ResolvedSymbol(doc.uri, param), true)
+                        )
+                        break
+                    )
+                )
+            )
+        )
+        return Resolution(null, target.certain and not callee.isMember)
+    )
     def sym = target.hit.symbol
     def tdoc = ws.getDoc(target.hit.uri)
     if tdoc == null then (return Resolution(null, false))
@@ -182,7 +200,29 @@ export def nameAt = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, offset:
             if best == null or r.span.end - r.span.start < best.span.end - best.span.start then (best = r)
         )
     )
-    if best == null then (null) else (NameAt(best.span, resolveRef(ws, doc, best)))
+    if best == null then (
+        def tokens = doc.parseRes.tokens
+        var i = 0
+        while i < tokens.size() do (
+            def t = tokens.get(i)
+            if t.start > offset then (break)
+            if t.kind == tok.TokenKind.TK_RECURSE and idxMod.spanContains(t.span(), offset) then (
+                def isMem = i > 0 and (tokens.get(i - 1).kind == tok.TokenKind.TK_DOT or tokens.get(i - 1).kind == tok.TokenKind.TK_SAFE_DOT)
+                if not isMem then (
+                    def sid = types.scopeAt(doc.index, offset)
+                    def fnId = if sid >= 0 and sid < doc.index.scopes.size() then (doc.index.scopes.get(sid).fnSymId) else (-1)
+                    def sym = doc.index.symbolById(fnId)
+                    if sym != null then (
+                        return NameAt(t.span(), Resolution(wsMod.ResolvedSymbol(doc.uri, sym), true))
+                    )
+                )
+                break
+            )
+            i += 1
+        )
+        return null
+    )
+    NameAt(best.span, resolveRef(ws, doc, best))
 )
 
 # Finds the declaration that the name under `offset` refers to, in any module.
@@ -233,13 +273,19 @@ def ScanBuilder = class (
 )
 
 # Finds where `doc` names one of the declarations `keys`, which are all called `name`.
-export def scanDoc = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, name: string, keys: shared set of string): Scan -> (
+export def scanDoc = fn io (
+    ws: mut wsMod.Workspace,
+    doc: wsMod.DocState,
+    name: string,
+    keys: shared set of string,
+    includeRecurse: bool = false
+): Scan -> (
     def scan = ScanBuilder(doc.uri, keys)
     for sym in doc.index.symbols do (
         if sym.name == name then (scan.addDecl(sym))
     )
     for r in doc.index.refs do (
-        if r.name == name then (scan.addUse(r.span, resolveRef(ws, doc, r), r.isWrite))
+        if r.name == name or (includeRecurse and r.isRecurse) then (scan.addUse(r.span, resolveRef(ws, doc, r), r.isWrite))
     )
     for lb in doc.index.labels do (
         if lb.name == name then (scan.addUse(lb.span, resolveLabel(ws, doc, lb), false))

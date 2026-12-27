@@ -323,6 +323,51 @@ export def computeCompletion = fn io (
             scopeId = sc.parentId
             depth += 1
         )
+        # Offer `recurse` inside a function body with the current function's signature and docs.
+        if "recurse".startsWith(prefix) and not seen.contains("recurse") then (
+            def curSid = types.scopeAt(doc.index, offset)
+            if curSid >= 0 and curSid < doc.index.scopes.size() then (
+                def curSc = doc.index.scopes.get(curSid)
+                if curSc.fnSymId >= 0 then (
+                    def fnSym = doc.index.symbolById(curSc.fnSymId)
+                    if fnSym != null then (
+                        seen.add("recurse")
+                        def rd = docsMod.resolveSymbolDoc(ws, doc.uri, fnSym)
+                        def md = docsMod.renderDocMarkdown(rd, true)
+                        items.add(makeCompletionItem(
+                            "recurse",
+                            symToCompletionKind(fnSym.kind),
+                            fnSym.sigText otherwise fnSym.typeText,
+                            if md.length() > 0 then (md) else (null),
+                            "1_",
+                            null,
+                            null,
+                            rd.isDeprecated
+                        ))
+                    )
+                ) else if curSc.fnSpanStart >= 0 then (
+                    seen.add("recurse")
+                    def arm = doc.index.anonFns.get(curSc.fnSpanStart)
+                    def detail = if arm != null then (arm.sigText) else ("recurse")
+                    def md = if arm != null then (
+                        docsMod.renderDocMarkdown(
+                            docsMod.ResolvedDoc(arm.doc, arm.isDeprecated, arm.deprecatedReason, arm.paramNames, arm.paramTypes, arm.paramDocs, arm.returnDoc, list()),
+                            true
+                        )
+                    ) else ("")
+                    items.add(makeCompletionItem(
+                        "recurse",
+                        tl.CK_FUNCTION,
+                        detail,
+                        if md.length() > 0 then (md) else (null),
+                        "1_",
+                        null,
+                        null,
+                        arm != null and arm.isDeprecated
+                    ))
+                )
+            )
+        )
     )
     # Only suggest keywords when at most 3 are valid at the current position.
     if kwCtx.keywords.size() <= 3 then (
@@ -387,11 +432,33 @@ def openCallAt = fn (doc: wsMod.DocState, offset: int): OpenCall? -> (
                 ) else (
                     if commas == 0 then (argAt = at + 1)
                     if at == 0 or tokens.get(at).text != "(" then (return null)
-                    def callee = tokens.get(at - 1)
-                    if callee.kind == tok.TokenKind.TK_ID or tokens.get(at - 1).end == tokens.get(at).start then (
+                    var calleeIdx = at - 1
+                    # Skip explicit type arguments: `f of int (` or `recurse of (int, string) (`
+                    if calleeIdx >= 2 then (
+                        var scan = calleeIdx
+                        if tokens.get(scan).kind == tok.TokenKind.TK_RPAREN then (
+                            var d = 0
+                            while scan >= 0 do (
+                                def sk = tokens.get(scan).kind
+                                if sk == tok.TokenKind.TK_RPAREN then (d += 1) else if sk == tok.TokenKind.TK_LPAREN then (d -= 1; if d == 0 then (break))
+                                scan -= 1
+                            )
+                            scan -= 1
+                        ) else if tok.isMemberName(tokens.get(scan).kind) then (
+                            scan -= 1
+                        )
+                        if scan >= 1 and tokens.get(scan).kind == tok.TokenKind.TK_OF then (
+                            def beforeOf = tokens.get(scan - 1)
+                            if beforeOf.kind == tok.TokenKind.TK_ID or beforeOf.kind == tok.TokenKind.TK_RECURSE then (
+                                calleeIdx = scan - 1
+                            )
+                        )
+                    )
+                    def callee = tokens.get(calleeIdx)
+                    if callee.kind == tok.TokenKind.TK_ID or callee.kind == tok.TokenKind.TK_RECURSE or tokens.get(at - 1).end == tokens.get(at).start then (
                         if tok.isMemberName(callee.kind) then (
                             def isLabel = argAt + 1 < tokens.size() and tokens.get(argAt + 1).text == ":" and tokens.get(argAt + 1).start < offset
-                            return OpenCall(at - 1, commas, if isLabel then (tokens.get(argAt).text) else (null))
+                            return OpenCall(calleeIdx, commas, if isLabel then (tokens.get(argAt).text) else (null))
                         )
                     )
                     # Parentheses in an argument belong to it, but a block has its own calls.
@@ -500,6 +567,28 @@ def signaturesAt = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, calleeAt
         def rd = docsMod.resolveSymbolDoc(ws, target.uri, target.symbol)
         if addSymbolSignatures(target.symbol, rd, out) then (return)
         fallbackDoc = docsMod.renderSignatureDoc(rd, null)
+    ) else if callee.kind == tok.TokenKind.TK_RECURSE and (calleeAt == 0 or (doc.parseRes.tokens.get(calleeAt - 1).kind != tok.TokenKind.TK_DOT and doc.parseRes.tokens.get(calleeAt - 1).kind != tok.TokenKind.TK_SAFE_DOT)) then (
+        def sid = types.scopeAt(doc.index, callee.start)
+        def fnStart = if sid >= 0 and sid < doc.index.scopes.size() then (doc.index.scopes.get(sid).fnSpanStart) else (-1)
+        if fnStart >= 0 then (
+            def arm = doc.index.anonFns.get(fnStart)
+            if arm != null then (
+                def rd = docsMod.ResolvedDoc(arm.doc, arm.isDeprecated, arm.deprecatedReason, arm.paramNames, arm.paramTypes, arm.paramDocs, arm.returnDoc, list())
+                out.add(Signature(
+                    arm.sigText,
+                    buildParams(arm.paramNames, arm.paramTypes),
+                    arm.paramNames,
+                    arm.paramDocs,
+                    docsMod.renderSignatureDoc(rd, null)
+                ))
+                return
+            )
+            def fnT = doc.typeRes.exprTypes.get(fnStart)
+            if fnT != null then (
+                signaturesOfType("recurse", fnT, types.hierarchyOf(doc), null, out)
+                return
+            )
+        )
     )
     def h = types.hierarchyOf(doc)
     def receiver = doc.typeRes.receiverTypes.get(callee.end)

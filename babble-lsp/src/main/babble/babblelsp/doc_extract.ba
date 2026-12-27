@@ -81,6 +81,38 @@ def cleanDocBody = fn (raw: string?): string? -> (
     if parsed.body.length() > 0 then (parsed.body) else (null)
 )
 
+# Extracts signature, parameters, and doc metadata for a single `FnExpr` (overload arm or anonymous fn).
+export def extractFnArm = fn (
+    name: string,
+    tparams: list of ast.TypeParamAst,
+    f: ast.FnExpr,
+    cidx: trivia.CommentIndex
+): OverloadArm -> (
+    def aNames = list of string ()
+    def aTypes = list of string ()
+    def aDocs = list of string? ()
+    extractFnParamList(f.params, cidx, aNames, aTypes, aDocs)
+    def aRaw = trivia.extractDeclDoc(cidx, f.span)
+    def aParsed = trivia.parseDocComment(aRaw)
+    def aBody = if aParsed.body.length() > 0 then (aParsed.body) else (null)
+    def aClaimed = trivia.claimedTrailingCommentEnd(cidx, f.span)
+    def aRet = if f.returnType != null then (
+        cleanDocBody(trivia.extractReturnDoc(cidx, f.returnType.span, f.body.span, aClaimed))
+    ) else (
+        null
+    )
+    OverloadArm(
+        tl.formatFnSignature(name, tparams, f),
+        freeze(aNames),
+        freeze(aTypes),
+        freeze(aDocs),
+        aBody,
+        aRet,
+        aParsed.isDeprecated,
+        aParsed.deprecatedReason
+    )
+)
+
 # Extracts parameter docs, return-type doc, and overload/init arms for a `DefExpr` (BIP103-D3, BIP103-D5).
 export def extractCallableDocs = fn (
     name: string,
@@ -104,29 +136,7 @@ export def extractCallableDocs = fn (
     ) else if valExpr is ast.OverloadExpr then (
         for alt in valExpr.alts do (
             if alt is ast.FnExpr then (
-                def aNames = list of string ()
-                def aTypes = list of string ()
-                def aDocs = list of string? ()
-                extractFnParamList(alt.params, cidx, aNames, aTypes, aDocs)
-                def aRaw = trivia.extractDeclDoc(cidx, alt.span)
-                def aParsed = trivia.parseDocComment(aRaw)
-                def aBody = if aParsed.body.length() > 0 then (aParsed.body) else (null)
-                def aClaimed = trivia.claimedTrailingCommentEnd(cidx, alt.span)
-                def aRet = if alt.returnType != null then (
-                    cleanDocBody(trivia.extractReturnDoc(cidx, alt.returnType.span, alt.body.span, aClaimed))
-                ) else (
-                    null
-                )
-                arms.add(OverloadArm(
-                    tl.formatFnSignature(name, tparams, alt),
-                    freeze(aNames),
-                    freeze(aTypes),
-                    freeze(aDocs),
-                    aBody,
-                    aRet,
-                    aParsed.isDeprecated,
-                    aParsed.deprecatedReason
-                ))
+                arms.add(extractFnArm(name, tparams, alt, cidx))
             )
         )
     ) else if valExpr is ast.ClassExpr then (

@@ -84,7 +84,7 @@ def scopeConflict = fn (decl: Decl, newName: string): string? -> (
     )
     for r in doc.index.refs do (
         if r.isMember then (continue)
-        def isOld = r.targetSymId == decl.sym.id
+        def isOld = r.targetSymId == decl.sym.id and not r.isRecurse
         if not isOld and r.name != newName then (continue)
         if not isWithin(doc, r.scopeId, home) then (continue)
         # Between the reference and the declaration, a scope that declares `newName` takes the reference over.
@@ -238,6 +238,9 @@ export def computeRename = fn io (
     if at == null then (return RenameResult(j.JNULL))
     def target = at.resolution.hit
     if target == null then (return RenameResult(j.JNULL))
+    if doc.text.substring(at.span.start, at.span.end) == "recurse" and target.symbol.name != "recurse" then (
+        return RenameResult(j.JNULL)
+    )
     def name = target.symbol.name
     def prefix = "Cannot rename '" + name + "': "
     if isStd(target.uri) then (return refuse(prefix + "the standard library declares it"))
@@ -300,6 +303,9 @@ export def computePrepareRename = fn io (
     if at == null then (return j.JNULL)
     def target = at.resolution.hit
     if target == null or isStd(target.uri) then (return j.JNULL)
+    if doc.text.substring(at.span.start, at.span.end) == "recurse" and target.symbol.name != "recurse" then (
+        return j.JNULL
+    )
     def res = map of (string, j.JsonVal) ()
     res.put("range", pos.rangeToJson(pos.spanToRange(doc.lineIndex, at.span, ws.utf8Positions)))
     res.put("placeholder", j.JsonStr(target.symbol.name))

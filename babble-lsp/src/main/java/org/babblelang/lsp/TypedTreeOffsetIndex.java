@@ -179,7 +179,10 @@ final class TypedTreeOffsetIndex {
     }
 
     private void addBinding(BindingInfo info, Capability explicitCap) {
-        if (info == null || info.span() == null || !info.span().hasLocation()) {
+        if (info == null
+                || info.span() == null
+                || !info.span().hasLocation()
+                || info.id().name().startsWith("$")) {
             return;
         }
         Type t = info.type() != null ? info.type() : info.declaredType();
