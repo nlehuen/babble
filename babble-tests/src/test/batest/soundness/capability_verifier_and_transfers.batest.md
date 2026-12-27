@@ -60,7 +60,6 @@ error[E0312]: Cannot transfer mut shared to const shared (variable s)
 ## Frame-local closure rejects storing const shared into mut shared outer var
 
 ```babble
-# skip babblebabble: expects a front-end error
 def f = fn (cs: shared Box): mut shared Box -> (
     var ms: mut shared Box = Box(0)
     def cl = fn () -> (ms = cs)

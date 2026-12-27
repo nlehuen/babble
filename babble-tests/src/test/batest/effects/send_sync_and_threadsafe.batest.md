@@ -498,7 +498,7 @@ error[E0201]: Parallel branch must be threadsafe: captures non-threadsafe callab
 ## Parallel branch cannot capture mutable var
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 var n = 1
 n += 1
 parallel (def a = n; def b = 2) then (a + b)

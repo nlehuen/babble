@@ -101,7 +101,7 @@ def g = fn (n: int): int -> (forever (recurse(n + 1)))
 ## continue does not leave the loop, and break only leaves the inner one.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 var x = 0
 while true do (
     x += 1
@@ -323,7 +323,7 @@ error[E0308]: Loop without an exit: while true. If this is intended, wrap the ex
 ## forever around multi-expression block does not acknowledge inner while true
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 var i = 0
 forever ( i += 1; while true do ( i += 1 ) )
 ```

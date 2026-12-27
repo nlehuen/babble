@@ -51,7 +51,6 @@ error[E0201]: Cannot move 'xs' in parallel while another branch also uses it
 ## Reject unmoved outer collection mutation in parallel branch
 
 ```babble
-# skip babblebabble: expects a front-end error
 def xs = list(1, 2)
 parallel (
     def a = (xs.add(3); 1)
@@ -70,7 +69,6 @@ error[E0303]: Parallel branch must be threadsafe: mutates outer variable 'xs' wi
 ## Reject outer var read in parallel branch
 
 ```babble
-# skip babblebabble: expects a front-end error
 var n = 1
 parallel (
     def a = n + 1
@@ -89,7 +87,6 @@ error[E0303]: Parallel branch must be threadsafe: captures mutable variable 'n'
 ## Reject outer var write in parallel branch
 
 ```babble
-# skip babblebabble: expects a front-end error
 var n = 1
 parallel (
     def a = (n = 2; 1)
@@ -175,7 +172,6 @@ error[E0309]: Type error: expected threadsafe associative (p0: int, p1: int): in
 ## Reject non-threadsafe callback in std/parallel.map
 
 ```babble
-# skip babblebabble: expects a front-end error
 def par = import("std/parallel")
 var acc = 0
 def bad = fn io (x: int): int -> (acc += x; acc)
@@ -365,7 +361,6 @@ error[E0312]: Cannot move xs: variable is not unique (reaches a non-unique value
 ## Reject mutating outer unique class field inside parallel without move
 
 ```babble
-# skip babblebabble: expects a front-end error
 def Box = class (var n: int)
 def b = Box(0)
 parallel (
@@ -445,7 +440,6 @@ error[E0201]: Cannot return out of a parallel branch
 ## Reject writing outer var directly inside parallel branch
 
 ```babble
-# skip babblebabble: expects a front-end error
 var x = 1
 parallel (
     def a = (x = 5; 1)
@@ -483,7 +477,6 @@ error[E0303]: Parallel branch must be threadsafe: mutates outer variable 'xs' wi
 ## Reject moving outer binding while sibling branch mutates it
 
 ```babble
-# skip babblebabble: expects a front-end error
 def xs = list(1, 2)
 parallel (
     def a = move(xs)
@@ -535,7 +528,6 @@ error[E0201]: Parallel branch must be threadsafe: captures non-Sync variable 'h'
 ## Sibling parallel branches cannot concurrently mutate this (BIP032 round 27)
 
 ```babble
-# skip babblebabble: expects a front-end error
 def C = class (var n: int) (
     def race = fn mut (): int -> (
         parallel (

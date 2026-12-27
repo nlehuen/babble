@@ -208,7 +208,7 @@ error[E0306]: Cannot call mut method plus on const borrowed value
 ## Nothrow function must not divide by zero via compound floor-division assignment
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (d: int): int -> (
     var x = 10
     x //= d
