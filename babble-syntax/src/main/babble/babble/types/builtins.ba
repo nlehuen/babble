@@ -343,7 +343,7 @@ export def builtinMembers = fn (t: shared m.TType): list of m.MemberSig -> (
                 out.add(meth("permute", list(pVar("axes", m.T_ANY)), dynTensor, "Permutes axes."))
                 out.add(meth("unsqueeze", list(p("axis", m.T_INT)), dynTensor, "Inserts size-1 axis."))
                 out.add(meth("squeeze", list(p("axis", m.T_ANY, true)), dynTensor, "Removes size-1 axis."))
-                out.add(meth("slice", list(p("axis", m.T_ANY), p("start", m.T_INT), p("end", m.T_INT, true)), dynTensor, "Slices along axis."))
+                out.add(meth("slice", list(p("axis", m.T_ANY), p("start", m.T_INT), p("end", m.T_INT), p("step", m.T_INT, true)), dynTensor, "Slices along axis."))
                 out.add(meth("index", list(p("axis", m.T_ANY), p("idx", m.T_INT)), dynTensor, "Selects single index along axis."))
                 out.add(meth("unfold", list(p("axis", m.T_ANY), p("size", m.T_INT), p("step", m.T_INT)), dynTensor, "Sliding window view."))
                 out.add(meth("reshape", list(pVar("dims", m.T_ANY)), dynTensor, "Reshapes tensor."))

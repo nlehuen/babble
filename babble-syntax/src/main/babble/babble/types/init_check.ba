@@ -194,7 +194,8 @@ def walkInitExpr = fn io (
                 def elseOut = walkInitExpr(host, e.elseClause.body, fields, afterScrut.copy(), inLoop)
                 return if joined == null then (elseOut) else (joinStates(joined, elseOut))
             )
-            if joined != null then (joinStates(joined, afterScrut)) else (afterScrut)
+            # Without `else` a match is exhaustive (E0410 otherwise), so one of the arms always runs.
+            joined otherwise afterScrut
         )
         case is ast.WhileExpr then (
             def afterCond = walkInitExpr(host, e.test, fields, state, inLoop)
@@ -209,8 +210,11 @@ def walkInitExpr = fn io (
         case is ast.TryExpr then (
             def tryOut = walkInitExpr(host, e.tryBlock, fields, state.copy(), inLoop)
             var joined = tryOut
+            # The try block may throw after it assigned a field, so a catch cannot count on it being unassigned.
+            def catchDu = set of string ()
+            for s in state.du do (if tryOut.du.contains(s) then (catchDu.add(s)))
             for cc in e.catches do (
-                def cOut = walkInitExpr(host, cc.body, fields, state.copy(), inLoop)
+                def cOut = walkInitExpr(host, cc.body, fields, InitState(state.da.copy(), catchDu.copy(), state.unreachable), inLoop)
                 joined = joinStates(joined, cOut)
             )
             if e.finallyBlock != null then (

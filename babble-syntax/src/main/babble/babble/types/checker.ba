@@ -752,7 +752,7 @@ export def Checker = class (
             case is ast.ThrowExpr then (
                 def tv = this.checkExpr(expr.value, scope, null)
                 if not ctrl.isValidThrowableType(tv) then (
-                    this.addErr("E0231", "Cannot throw value of type " + m.formatType(tv), expr.value.span)
+                    this.addErr("E0231", "Type error: cannot throw " + m.formatType(tv), expr.value.span)
                 )
                 this.recordExprType(expr.span, m.T_NOTHING)
             )
