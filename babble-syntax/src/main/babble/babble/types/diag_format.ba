@@ -242,6 +242,25 @@ export def suggestHelp = fn (target: string, candidates: set of string): shared 
     if hit != null then (list("did you mean '" + hit + "'?")) else (list())
 )
 
+# The conversion to write instead of a java.lang wrapper method a primitive lacks (BIP011-D5)
+export def primitiveMemberHelp = fn (typeName: string, member: string): shared list of string -> (
+    def conversion = match member
+        case "byteValue" then ("byte")
+        case "shortValue" then ("short")
+        case "intValue" then ("int")
+        case "longValue" then ("long")
+        case "floatValue" then ("float")
+        case "doubleValue" then ("double")
+        case "booleanValue" then ("bool")
+        case "charValue" then ("char")
+        case "toString" then ("string")
+        else ("")
+    if conversion == "" then (return list())
+    def article = if typeName == "int" then ("an ") else ("a ")
+    if conversion == typeName then (return list("remove '." + member + "()': the value is already " + article + typeName))
+    list("write '" + conversion + "(x)' instead of 'x." + member + "()'")
+)
+
 export def suggestMemberHelp = fn (
     missing: string,
     recvT: shared m.TType,

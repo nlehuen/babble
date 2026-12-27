@@ -1023,7 +1023,9 @@ error[E0212]: Not a scope: recurse(n-1)
   --> <input>:15:54
    |
 15 | def f = fn (n: int) -> ( if n == 0 then ( 1 ) else ( recurse(n - 1).toString() ) )
-   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                      ^^^^^^^^^^^^^^^^^^^^^^^ an int has no member 'toString'
+   |
+   = help: write 'string(x)' instead of 'x.toString()'
 ```
 
 ## Nested nullable array must not widen covariantly to array of any (BIP032 round 20)

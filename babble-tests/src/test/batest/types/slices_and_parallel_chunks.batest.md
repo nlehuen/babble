@@ -810,7 +810,7 @@ error[E0212]: Not a scope: short(1)
   --> <input>:3:10
    |
  3 | def _c = short(1).bogus()
-   |          ^^^^^^^^^^^^^^
+   |          ^^^^^^^^^^^^^^ a short has no member 'bogus'
 
 error[E0201]: No such name in slice of int: bogus
   --> <input>:4:10
