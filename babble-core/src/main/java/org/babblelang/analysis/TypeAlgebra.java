@@ -1229,7 +1229,7 @@ final class TypeAlgebra {
             return true;
         }
         if (a == Type.NULL || b == Type.NULL) {
-            return a == b;
+            return canBeNull(a) && canBeNull(b);
         }
         if ((a instanceof Type.Function || a instanceof Type.Overloaded)
                 && (b instanceof Type.Function || b instanceof Type.Overloaded)) {
@@ -1582,6 +1582,7 @@ final class TypeAlgebra {
                             a.optional() && b.optional(),
                             a.keywordOnly() || b.keywordOnly(),
                             a.rest() && b.rest(),
+                            a.packRest() && b.packRest(),
                             cap));
         }
         Capability retCap = Capability.join(first.returnCapability(), second.returnCapability());
