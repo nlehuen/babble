@@ -384,6 +384,7 @@ def loadModuleImpl = fn io (rt: mut shared EvalRuntime, spec: string): shared Va
     def prevSpan = rt.lastSpan
     rt.currentPath = resolved
     pushCallFrame(rt, resolved, "<module>", 1)
+    var initOk = false
     try (
         def fileAst = scopes.resolveFileAst(pr.file!, rt.icCounter)
         ensureIcCapacity(rt)
@@ -416,9 +417,13 @@ def loadModuleImpl = fn io (rt: mut shared EvalRuntime, spec: string): shared Va
                 modExports.put("stderr", vals.SinkVal("stderr", rt.stderrSink))
             )
         )
+        initOk = true
     ) catch gt: vals.GuestThrow (
         throw stampThrow(rt, gt)
     ) finally (
+        if not initOk then (
+            discard(rt.moduleCache.remove(resolved))
+        )
         popCallFrame(rt)
         rt.currentPath = prevPath
         rt.lastSpan = prevSpan
