@@ -563,7 +563,7 @@ export def checkSpecialMemberCall = fn (
     diags: mut shared list of env.TypeDiag
 ): shared m.TType? -> (
     if e.callee is ast.MemberExpr then (
-        if mn == "of" and e.callee.target is ast.CoreCollectionRef and e.callee.target.kind == ast.CoreCollectionKind.ARRAY then (
+        if mn == "of" and e.callee.target is ast.IdentExpr and e.callee.target.name == "array" and recvT != null and recvT is m.TTypeValue and recvT.target is m.TGeneric and recvT.target.base == "array" then (
             var el: shared m.TType = m.T_UNKNOWN
             for at in argList do (
                 el = if m.isUnknown(el) then (at) else (sub.lub(el, at, h))

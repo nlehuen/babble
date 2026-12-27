@@ -66,7 +66,7 @@ export def RestKind = enum (
     def PACK_VARIADIC
 )
 
-# Core collection keyword kind for CoreCollectionRef / CoreCtorVal
+# Core collection kind for CoreCtorVal and collection checks
 export def CoreCollectionKind = enum of string (
     def LIST = "list"
     def SET = "set"
@@ -198,7 +198,7 @@ export def classifyBuiltinType = fn (name: string): BuiltinKind -> (
         case "bfloat16" then (BuiltinKind.BFLOAT16)
         case "bool" or "char" or "string" or "any" or "null" or "void" or "nothing" or "list" or
         "set" or "sortedset" or "map" or "sortedmap" or "entry" or "tuple" or "range" or
-        "exception" or "array" then (BuiltinKind.OTHER_BUILTIN)
+        "exception" or "array" or "slice" or "flagset" or "tensor" then (BuiltinKind.OTHER_BUILTIN)
         case "byte" then (BuiltinKind.BYTE)
         case "dim" then (BuiltinKind.OTHER_BUILTIN)
         case "double" then (BuiltinKind.DOUBLE)
@@ -618,11 +618,7 @@ export def MemberExpr = record (
 
 export def NonNullExpr = record (target: Expr, span: Span) implements Expr
 
-export def CoreCollectionRef = record (kind: CoreCollectionKind, span: Span) implements Expr
-
 export def CoreScalarRef = record (kind: CoreScalarKind, span: Span) implements Expr
-
-export def CoreExceptionRef = record (span: Span) implements Expr
 
 export def TypeApplyExpr = record (
     target: Expr,

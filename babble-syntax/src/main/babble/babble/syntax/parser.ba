@@ -846,7 +846,6 @@ def parseNonOrPrefix = fn (c: mut Cursor): shared ast.Expr -> (
         case tok.TokenKind.TK_CLASS or tok.TokenKind.TK_RECORD then (parseClassExpr(c))
         case tok.TokenKind.TK_DOUBLE then (c.advance(); ast.DoubleLit(t.text, t.span()))
         case tok.TokenKind.TK_ENUM then (parseEnumExpr(c))
-        case tok.TokenKind.TK_EXCEPTION then (c.advance(); ast.CoreExceptionRef(t.span()))
         case tok.TokenKind.TK_FLOAT then (c.advance(); ast.FloatLit(t.text, t.span()))
         case tok.TokenKind.TK_FLOAT16 then (c.advance(); ast.Float16Lit(t.text, t.span()))
         case tok.TokenKind.TK_FN then (parseFnExpr(c))
@@ -955,10 +954,7 @@ def parseNonOrPrefix = fn (c: mut Cursor): shared ast.Expr -> (
         )
         #@ keep-sorted:off
         else (
-            if tok.isCoreCollectionKeyword(k) then (
-                c.advance()
-                ast.CoreCollectionRef(ast.CoreCollectionKind.fromValue(t.text)!, t.span())
-            ) else if tok.isCoreScalarKeyword(k) then (
+            if tok.isCoreScalarKeyword(k) then (
                 c.advance()
                 ast.CoreScalarRef(ast.CoreScalarKind.fromValue(t.text)!, t.span())
             ) else (

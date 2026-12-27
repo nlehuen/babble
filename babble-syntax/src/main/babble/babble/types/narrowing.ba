@@ -110,7 +110,7 @@ export def isMutationFreeCallForVarFields = fn (
 ): bool -> (
     var callee = call.callee
     while callee is ast.TypeApplyExpr do (callee = callee.target)
-    if callee is ast.CoreCollectionRef then (return true)
+    if callee is ast.IdentExpr and env.isBuiltinFactoryName(callee.name) and scope.lookupBindingConst(callee.name) == null then (return true)
     if calleeT is m.TTypeValue then (
         def tgt = m.stripNullable(calleeT.target)
         return tgt is m.TNominal and tgt.kind == m.NominalKind.RECORD

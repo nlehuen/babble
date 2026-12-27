@@ -1128,7 +1128,8 @@ final class TypeAnnotations {
      */
     private Type simpleType(AstType.Simple type, ScopeNode scope, boolean allowRaw) {
         List<String> path = type.path();
-        if (path.size() == 1) {
+        boolean isCoreType = ScopeAnalysis.isCoreTypeKeyword(type);
+        if (!isCoreType && path.size() == 1) {
             TypeVar tv = resolveTypeVar(path.getFirst(), type, scope);
             if (tv != null) {
                 if (type.typeArgs() != null) {
@@ -1149,10 +1150,7 @@ final class TypeAnnotations {
                 return tv;
             }
         }
-        Object resolved =
-                ScopeAnalysis.isCoreTypeKeyword(type)
-                        ? null
-                        : TypeChecker.resolveName(null, path.getFirst(), scope);
+        Object resolved = isCoreType ? null : TypeChecker.resolveName(null, path.getFirst(), scope);
         if (path.size() == 1 && resolved == null) {
             Type special =
                     switch (path.getFirst()) {

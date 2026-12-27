@@ -69,7 +69,11 @@ export def makeArrayCtor = fn io (elemType: shared ast.TypeAst, env: Env): vals.
             def inner = makeArrayCtor(elemType.typeArgs.get(0), env)
             return vals.ArrayCtorVal(elemType, "array of " + inner.elemTag, inner.elemTypeVal, inner.nestedDims + 1, nullable)
         )
-        def resolved = resolveNamedType(elemType.name, env)
+        def resolved: shared Val? = if ast.simpleBuiltinKind(elemType) == ast.BuiltinKind.USER then (
+            resolveNamedType(elemType.name, env)
+        ) else (
+            null
+        )
         if resolved != null and resolved is vals.TypeVal then (
             def inner = makeArrayCtor(resolved.typeAst, envMod.asEnv(resolved.env))
             return vals.ArrayCtorVal(inner.elemType, inner.elemTag, inner.elemTypeVal, inner.nestedDims, nullable or inner.elemNullable)

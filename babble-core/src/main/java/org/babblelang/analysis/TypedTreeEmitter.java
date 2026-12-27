@@ -373,11 +373,7 @@ final class TypedTreeEmitter {
             case AstExpr.Ident c -> buildIdent(c);
             case AstExpr.Select c -> buildSelect(c);
             case AstExpr.NonNull c -> buildNonNullAssert(c);
-            case AstExpr.CoreCollection c ->
-                    coreRef(c, TypedExpr.CoreRefKind.COLLECTION, c.kind().keyword());
             case AstExpr.CoreScalar c -> buildCoreScalarRef(c);
-            case AstExpr.CoreException c ->
-                    coreRef(c, TypedExpr.CoreRefKind.EXCEPTION, "exception");
             case AstExpr.TypeApply c ->
                     new TypedExpr.TypeApplyExpr(
                             nextNodeId++,
@@ -1107,6 +1103,14 @@ final class TypedTreeEmitter {
 
     private TypedExpr buildIdent(AstExpr.Ident ctx) {
         String name = ctx.name();
+        LoweringMetadata.BuiltinIdentKind builtinKind = pass.analysis.lowering().builtinIdent(ctx);
+        if (builtinKind != null) {
+            return switch (builtinKind) {
+                case COLLECTION -> coreRef(ctx, TypedExpr.CoreRefKind.COLLECTION, name);
+                case EXCEPTION -> coreRef(ctx, TypedExpr.CoreRefKind.EXCEPTION, "exception");
+                case FLAGSET -> coreRef(ctx, TypedExpr.CoreRefKind.FLAGSET, "flagset");
+            };
+        }
         ScopeNode occScope = checker.occurrenceScopeOf(ctx);
         if (occScope != null
                 && TypeChecker.resolveName(ctx, name, occScope) instanceof AstExpr.Def def) {
@@ -1122,9 +1126,6 @@ final class TypedTreeEmitter {
                         span(ctx),
                         origin(ctx));
             }
-        }
-        if (typeOf(ctx) instanceof Type.CoreFlagSet) {
-            return coreRef(ctx, TypedExpr.CoreRefKind.FLAGSET, "flagset");
         }
         BindingId binding = bindings.resolveRefBinding(ctx, name);
         boolean isFrame = binding != null && bindings.isFrameBinding(binding);

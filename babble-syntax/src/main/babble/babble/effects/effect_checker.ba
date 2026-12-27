@@ -600,9 +600,11 @@ export def EffectChecker = class (
 
         # The body sees the names around its declaration, and a method also sees its class parameters.
         def fnScope = esc.EffScope(outer)
-        def classParams = if info.isMethod and info.ownerKey != null then (this.ownerParams.get(info.ownerKey)) else (null)
-        if classParams != null then (
-            for cp in classParams do (fnScope.put(esc.VarEntry(cp.name, cp.isVar, info.depth)))
+        def ownerKey = info.ownerKey
+        def classParams = if info.isMethod and ownerKey != null then (this.ownerParams.get(ownerKey)) else (null)
+        if classParams != null and ownerKey != null then (
+            def isRec = this.hierarchy.lookup(ownerKey)?.kind == m.NominalKind.RECORD
+            for cp in classParams do (fnScope.put(esc.VarEntry(cp.name, cp.isVar, info.depth, isMember: isRec or cp.hasBinding)))
         )
         def fnT = this.exprTypeOf(info.fnExpr.span)
         for i in 0..<info.fnExpr.params.size() do (
@@ -743,7 +745,7 @@ export def EffectChecker = class (
     ): void -> (
         # Check E0314 DeadException: discarded exception(...) construction
         def stmtT = this.exprTypeOf(stmt.span)
-        if stmt is ast.CallExpr and (stmt.callee is ast.CoreExceptionRef or (stmt.callee is ast.IdentExpr and stmt.callee.name == "exception")) then (
+        if stmt is ast.CallExpr and stmt.callee is ast.IdentExpr and stmt.callee.name == "exception" and scope.lookupNonMember("exception") == null then (
             if not this.hasPriorDiagIn(stmt.span) then (
                 def msg = "Dead exception: constructed exception is never thrown or stored (prefix with 'throw ')"
                 def key = "E0314:" + string(stmt.span.start) + ":" + msg
@@ -775,7 +777,7 @@ export def EffectChecker = class (
         match expr
             case is ast.IntLit | ast.LongLit | ast.Float16Lit | ast.BFloat16Lit | ast.FloatLit | ast.DoubleLit | ast.BoolLit | ast.CharLit | ast.StringLit | ast.NullLit | ast.ThisExpr | ast.TypeAliasExpr | ast.AxiomExpr then ()
             case is ast.IdentExpr then (
-                def ent = scope.lookup(expr.name)
+                def ent = scope.lookupNonMember(expr.name)
                 if ent != null and ent.declStart > expr.span.start and ent.callables.isEmpty() then (
                     # Forward TDZ read may throw Undefined variable at runtime
                     accum.markMayThrow()
@@ -1200,9 +1202,9 @@ export def EffectChecker = class (
             if known != null then (accum.merge(known.flags)) else (accum.markMayThrow())
             return
         )
-        if rawCallee is ast.CoreCollectionRef then (
+        if rawCallee is ast.IdentExpr and env.isCoreCollectionFactoryName(rawCallee.name) and scope.lookupNonMember(rawCallee.name) == null then (
             for a in expr.args do (this.walkExpr(a.value, scope, accum, false))
-            def kind = rawCallee.kind
+            def kind = ast.CoreCollectionKind.fromValue(rawCallee.name)!
             if not expr.args.isEmpty() and kind == ast.CoreCollectionKind.ARRAY then (
                 def szE = expr.args.get(0).value
                 if not esyn.isProvenNonNegativeInt(szE, this.exprTypeOf(szE.span)) then (accum.markMayThrow())
@@ -1255,7 +1257,7 @@ export def EffectChecker = class (
                 accum.markMayThrow()
                 return
             )
-            def ent = scope.lookup(nm)
+            def ent = scope.lookupNonMember(nm)
             if ent != null then (
                 if this.mergeCallees(ent.callables, expr.args, scope, accum) then (return)
                 if this.runValue(rawCallee, expr.args, scope, accum) then (return)
@@ -1519,9 +1521,7 @@ export def EffectChecker = class (
         outer: mut shared esc.EvalAccum
     ): void -> (
         def cScope = esc.EffScope(scope)
-        for cp in ce.params do (
-            cScope.put(esc.VarEntry(cp.name, cp.isVar, this.currentDepth))
-        )
+        for cp in ce.params do (cScope.put(esc.VarEntry(cp.name, cp.isVar, this.currentDepth, isMember: ce.isRecord or cp.hasBinding)))
         for st in ce.body.exprs do (
             match st
                 case is ast.InitExpr then (

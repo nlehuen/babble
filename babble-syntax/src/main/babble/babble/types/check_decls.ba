@@ -6,15 +6,186 @@ def ast = import("babble/syntax/ast.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
+def df = import("babble/types/diag_format.ba")
+def hyg = import("babble/types/hygiene.ba")
 def tr = import("babble/types/type_resolve.ba")
 def cc = import("babble/types/call_check.ba")
 def ic = import("babble/types/init_check.ba")
 def dims = import("babble/types/dims.ba")
 def se = import("babble/types/scalar_eval.ba")
+def fac = import("babble/types/factory_check.ba")
 def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
 def nar = import("babble/types/narrowing.ba")
 def cm = import("babble/capabilities/cap_model.ba")
+
+def Span = tok.Span
+
+export def reportBuiltinTypeRedef = fn (
+    host: mut shared env.CheckerHost,
+    name: string,
+    sp: Span
+): void -> (
+    host.addErr("E0107", "Built-in type name '" + name + "' cannot be redefined as a type", sp)
+)
+
+export def checkBuiltinTypeParamNames = fn (
+    host: mut shared env.CheckerHost,
+    tparams: list of ast.TypeParamAst
+): void -> (
+    for tp in tparams do (
+        if tp.name == "_dimConstraint" then (continue)
+        if env.isBuiltinTypeName(tp.name) then (
+            host.addErr("E0107", "Built-in type name '" + tp.name + "' cannot be used as a type parameter", tp.span)
+        )
+    )
+)
+
+def shadowedFactoryRelated = fn (
+    id: ast.IdentExpr,
+    scope: mut shared env.TypeScope
+): shared list of env.RelatedSpan -> (
+    if not env.isBuiltinFactoryName(id.name) then (return list())
+    def b = scope.lookupBinding(id.name)
+    if b != null then (
+        return list(env.RelatedSpan(b.span, "'" + id.name + "' defined here"))
+    )
+    list()
+)
+
+def shadowedFactoryNotes = fn (
+    id: ast.IdentExpr,
+    scope: mut shared env.TypeScope
+): shared list of string -> (
+    if not env.isBuiltinFactoryName(id.name) or scope.lookupBinding(id.name) == null then (return list())
+    list("'" + id.name + "' hides the built-in '" + id.name + "' factory in this scope")
+)
+
+export def reportNotCallable = fn (
+    host: mut shared env.CheckerHost,
+    callee: ast.Expr,
+    errSpan: Span,
+    scope: mut shared env.TypeScope
+): void -> (
+    var raw = callee
+    while raw is ast.TypeApplyExpr do (raw = raw.target)
+    var sec: shared list of env.RelatedSpan = list()
+    var notes: shared list of string = list()
+    if raw is ast.IdentExpr then (
+        sec = shadowedFactoryRelated(raw, scope)
+        notes = shadowedFactoryNotes(raw, scope)
+    )
+    host.addErr("E0214", df.compactExpr(callee) + " is not callable", errSpan, "", list(), sec, notes)
+)
+
+export def reportNotGeneric = fn (
+    host: mut shared env.CheckerHost,
+    ta: ast.TypeApplyExpr,
+    scope: mut shared env.TypeScope
+): void -> (
+    def target = ta.target
+    def errSpan = if not ta.typeArgs.isEmpty() then (
+        def firstSp = ta.typeArgs.get(0).span
+        def lastSp = ta.typeArgs.get(ta.typeArgs.size() - 1).span
+        Span(firstSp.line, firstSp.col, firstSp.start, lastSp.end, lastSp.endLine, lastSp.endCol)
+    ) else (
+        ta.span
+    )
+    var sec: shared list of env.RelatedSpan = list()
+    var notes: shared list of string = list()
+    if target is ast.IdentExpr then (
+        sec = shadowedFactoryRelated(target, scope)
+        notes = shadowedFactoryNotes(target, scope)
+    )
+    host.addErr("E0230", df.compactExpr(target) + " is not generic", errSpan, "", list(), sec, notes)
+)
+
+export def quickLiteralType = fn (v: ast.Expr?): shared m.TType -> (
+    if v == null then (return m.T_UNKNOWN)
+    match v
+        case is ast.BlockExpr then (if v.exprs.size() == 1 then (quickLiteralType(v.exprs.get(0))) else (m.T_UNKNOWN))
+        case is ast.NegateExpr then (quickLiteralType(v.operand))
+        case is ast.IntLit then (m.T_INT)
+        case is ast.LongLit then (m.T_LONG)
+        case is ast.Float16Lit then (m.T_FLOAT16)
+        case is ast.BFloat16Lit then (m.T_BFLOAT16)
+        case is ast.FloatLit then (m.T_FLOAT)
+        case is ast.DoubleLit then (m.T_DOUBLE)
+        case is ast.BoolLit then (m.T_BOOL)
+        case is ast.CharLit then (m.T_CHAR)
+        case is ast.StringLit then (m.T_STRING)
+        case is ast.NullLit then (m.T_NULL)
+        else (m.T_UNKNOWN)
+)
+
+export def checkCollectionCall = fn io (
+    host: mut shared env.CheckerHost,
+    kind: ast.CoreCollectionKind,
+    targs: shared list of m.TType,
+    args: shared list of ast.CallArgAst,
+    span: Span,
+    scope: mut shared env.TypeScope,
+    expected: shared m.TType?
+): shared m.TType -> (
+    if host.shouldEmitWarnings() then (hyg.checkCollectionDupes(kind, args, host.getDiags(), scope))
+    def elemTs = list of m.TType ()
+    var fromT: shared m.TType? = null
+    var keyT: shared m.TType? = null
+    var valT: shared m.TType? = null
+    def types = list of m.TType ()
+    for a in args do (
+        def at = host.checkExpr(a.value, scope, null)
+        types.add(at)
+        match a.label
+            case "from" then (fromT = at)
+            case "key" then (keyT = at)
+            case "value" then (valT = at)
+            case null then (
+                if kind == ast.CoreCollectionKind.TUPLE and a.spread and at is m.TGeneric and at.base == "tuple" then (
+                    for ta in at.args do (elemTs.add(ta))
+                ) else (
+                    elemTs.add(at)
+                )
+            )
+            else ()
+    )
+    def result = tr.resolveCollectionResult(kind, targs, freeze(elemTs), fromT, keyT, valT, expected, host.getHierarchy())
+    fac.check(kind, targs, args, freeze(types), span, result, host.getHierarchy(), host.getDiags())
+    host.recordExprType(span, result)
+)
+
+export def checkTypedCollectionCall = fn io (
+    host: mut shared env.CheckerHost,
+    kind: ast.CoreCollectionKind,
+    callee: ast.TypeApplyExpr,
+    args: shared list of ast.CallArgAst,
+    span: Span,
+    scope: mut shared env.TypeScope,
+    expected: shared m.TType?
+): shared m.TType -> (
+    def h = host.getHierarchy()
+    def diags = host.getDiags()
+    def resilient = host.isResilient()
+    def arity = tr.expectedGenericArity(kind.value)
+    if arity >= 0 and callee.typeArgs.size() != arity then (
+        diags.add(targ.wrongCount(arity, callee.typeArgs.size(), callee.typeArgsOpenSpan otherwise callee.span))
+        return host.recordExprType(span, m.T_UNKNOWN)
+    )
+    def targs = list of m.TType ()
+    def acs = list of string ()
+    for a in callee.typeArgs do (
+        def rt = tr.resolveTypeAst(a, scope, h, diags, resilient)
+        if not targ.checkSplat(a, rt, diags) then (return host.recordExprType(span, m.T_UNKNOWN))
+        def isSplat = targ.isSplat(a)
+        def acStr = tr.storedCapOf(a, scope)
+        if kind == ast.CoreCollectionKind.TUPLE and isSplat and rt is m.TGeneric and rt.base == "tuple" then (
+            for el in rt.args do (targs.add(el); acs.add(acStr))
+        ) else (targs.add(rt); acs.add(acStr))
+    )
+    def colRes = checkCollectionCall(host, kind, freeze(targs), args, span, scope, expected)
+    if colRes is m.TGeneric then (return host.recordExprType(span, m.TGeneric(colRes.base, colRes.args, colRes.shape, freeze(acs))))
+    colRes
+)
 
 export def checkVisibility = fn (
     host: mut shared env.CheckerHost,
@@ -40,6 +211,30 @@ export def checkVisibility = fn (
     if e.visibility == ast.Visibility.PRIVATE and not scope.isClass then (
         host.addErr("E0201", "private only applies to members", e.span)
     )
+)
+
+def isUserTypeValue = fn (
+    val: ast.Expr?,
+    finalT: m.TType,
+    scope: env.TypeScope
+): bool -> (
+    if not (finalT is m.TTypeValue) then (return false)
+    if finalT.target is m.TNominal then (return true)
+    if val == null then (return false)
+    var cur: ast.Expr = val
+    while true do (
+        if cur is ast.BlockExpr and cur.exprs.size() == 1 then (
+            cur = cur.exprs.get(0)
+        ) else if cur is ast.TypeApplyExpr then (
+            cur = cur.target
+        ) else (
+            break
+        )
+    )
+    if cur is ast.IdentExpr then (
+        return scope.lookupType(cur.name) != null
+    )
+    false
 )
 
 export def checkDefExpr = fn io (
@@ -180,6 +375,13 @@ export def checkDefExpr = fn io (
     )
     binding.ty = finalT
     binding.initialized = true
+    if isUserTypeValue(val, finalT, scope) then (
+        if not scope.isClass and env.isBuiltinTypeName(e.name) and (val == null or not (val is ast.ClassExpr or val is ast.InterfaceExpr or val is ast.EnumExpr or val is ast.TypeAliasExpr)) then (
+            reportBuiltinTypeRedef(host, e.name, nSpan)
+        ) else if not scope.isClass and finalT is m.TTypeValue and scope.lookupType(e.name) == null then (
+            scope.defineType(e.name, finalT.target)
+        )
+    )
     if e.typeAnn != null then (
         def cPos = if isTopLevel and e.visibility == ast.Visibility.EXPORT then (cm.CapPos.STORED) else (cm.CapPos.ANNOTATED_LOCAL)
         binding.cap = cm.display(cm.resolveAstCap(cPos, e.typeAnn) otherwise cm.Capability.CONST_BORROWED)
@@ -261,6 +463,8 @@ export def checkFnExpr = fn io (
     def diags = host.getDiags()
     def resilient = host.isResilient()
     def fnScope = env.TypeScope(scope, true, false, false, scope.enclosingNominal())
+    checkBuiltinTypeParamNames(host, outerTParams)
+    checkBuiltinTypeParamNames(host, f.typeParams)
     def tps = list of m.TTypeParam ()
     for tp in outerTParams do (
         if tp.name == "_dimConstraint" then (continue)

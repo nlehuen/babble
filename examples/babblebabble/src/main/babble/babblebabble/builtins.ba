@@ -478,7 +478,9 @@ export def createGlobalEnv = fn io (
         ast.CoreCollectionKind.SORTED_SET,
         ast.CoreCollectionKind.MAP,
         ast.CoreCollectionKind.SORTED_MAP,
-        ast.CoreCollectionKind.ENTRY
+        ast.CoreCollectionKind.ENTRY,
+        ast.CoreCollectionKind.TUPLE,
+        ast.CoreCollectionKind.TENSOR
     ) do (
         env.defineLocal(cc.value, vals.CoreCtorVal(cc), true, false)
     )

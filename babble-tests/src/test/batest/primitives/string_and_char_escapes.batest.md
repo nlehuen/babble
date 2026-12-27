@@ -17,18 +17,19 @@ xs.set(0, 7)
 assert(xs.get(0) == 7)
 ```
 
-## Error: Keyword 'list' cannot be used as a local variable name
+## Error: Keyword 'match' cannot be used as a local variable name
 
 ```babble
-def list = 1
+# skip babblebabble: accepts an invalid program
+def match = 1
 ```
 
 ```diagnostic
-error[E0126]: Keyword 'list' cannot be used as a local variable name
+error[E0126]: Keyword 'match' cannot be used as a local variable name
   --> <input>:1:5
    |
- 1 | def list = 1
-   |     ^^^^
+ 1 | def match = 1
+   |     ^^^^^
 ```
 
 ## Extended string escapes: \t, \uXXXX, \', \", \\

@@ -588,6 +588,37 @@ public final class ScopeAnalysis {
         return false;
     }
 
+    /** Canonical 13 contextual built-in type names ({@code BIP102-D1}). */
+    public static final Set<String> BUILTIN_TYPE_NAMES =
+            Set.of(
+                    "list",
+                    "set",
+                    "sortedset",
+                    "map",
+                    "sortedmap",
+                    "entry",
+                    "array",
+                    "slice",
+                    "range",
+                    "tuple",
+                    "tensor",
+                    "flagset",
+                    "exception");
+
+    /** Whether {@code name} is one of the 13 built-in type names ({@code BIP102-D1}). */
+    public static boolean isBuiltinTypeName(String name) {
+        return name != null && BUILTIN_TYPE_NAMES.contains(name);
+    }
+
+    /**
+     * Whether {@code name} is one of the 11 built-in expression-position factory names ({@code
+     * BIP102-D1}, {@code BIP102-D2}): all {@link #isBuiltinTypeName} except {@code range} and
+     * {@code slice}.
+     */
+    public static boolean isBuiltinFactoryName(String name) {
+        return isBuiltinTypeName(name) && !"range".equals(name) && !"slice".equals(name);
+    }
+
     /** Whether {@code simple} names a built-in core type keyword rather than a user identifier. */
     public static boolean isCoreTypeKeyword(AstType.Simple simple) {
         if (simple.isCoreScalar()) {
@@ -596,23 +627,8 @@ public final class ScopeAnalysis {
         if (simple.path().size() != 1) {
             return false;
         }
-        return switch (simple.path().getFirst()) {
-            case "list",
-                    "set",
-                    "sortedset",
-                    "map",
-                    "sortedmap",
-                    "entry",
-                    "array",
-                    "tuple",
-                    "tensor",
-                    "range",
-                    "exception",
-                    "any",
-                    "void" ->
-                    true;
-            default -> false;
-        };
+        String name = simple.path().getFirst();
+        return isBuiltinTypeName(name) || "any".equals(name) || "void".equals(name);
     }
 
     /**

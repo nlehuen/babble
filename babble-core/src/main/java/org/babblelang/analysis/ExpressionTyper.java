@@ -73,8 +73,6 @@ final class ExpressionTyper {
             case AstExpr.Select c -> visitSelect(c, expected, role);
             case AstExpr.NonNull c -> visitNonNullAssertion(c);
             case AstExpr.CoreScalar c -> visitCoreScalarRef(c);
-            case AstExpr.CoreCollection c -> new Type.CoreCollection(c.kind().keyword());
-            case AstExpr.CoreException ignored -> new Type.JavaClassValue(BabbleException.class);
             case AstExpr.TypeApply c -> visitTypeApply(c);
             case AstExpr.Call c -> {
                 Type callType = visitCall(c, expected);
@@ -349,6 +347,16 @@ final class ExpressionTyper {
                 }
             }
         }
+        if (kind == LoweringTargets.DefKind.LEXICAL
+                && ScopeAnalysis.isBuiltinTypeName(ctx.name())
+                && (value instanceof Type.ClassValue || value instanceof Type.TypeAlias)
+                && !(ctx.value() instanceof AstExpr.ClassDef
+                        || ctx.value() instanceof AstExpr.InterfaceDef
+                        || ctx.value() instanceof AstExpr.EnumDef
+                        || ctx.value() instanceof AstExpr.TypeAlias)) {
+            checker.warn(
+                    "Built-in type name '" + ctx.name() + "' cannot be redefined as a type", ctx);
+        }
         return value;
     }
 
@@ -538,7 +546,25 @@ final class ExpressionTyper {
             }
         }
         if ("flagset".equals(name)) {
+            checker.pass
+                    .analysis
+                    .lowering()
+                    .setBuiltinIdent(ctx, LoweringMetadata.BuiltinIdentKind.FLAGSET);
             return Type.CoreFlagSet.BARE;
+        }
+        if ("exception".equals(name)) {
+            checker.pass
+                    .analysis
+                    .lowering()
+                    .setBuiltinIdent(ctx, LoweringMetadata.BuiltinIdentKind.EXCEPTION);
+            return new Type.JavaClassValue(BabbleException.class);
+        }
+        if (ScopeAnalysis.isBuiltinFactoryName(name)) {
+            checker.pass
+                    .analysis
+                    .lowering()
+                    .setBuiltinIdent(ctx, LoweringMetadata.BuiltinIdentKind.COLLECTION);
+            return new Type.CoreCollection(name);
         }
         Type implicit = checker.operators.implicitType(name);
         if (implicit != null) {

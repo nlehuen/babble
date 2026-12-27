@@ -63,6 +63,8 @@ export def preludeType = fn (name: string): shared m.TType? -> (
         case "char" then (return mkFn(list(p("x", m.T_ANY_Q)), m.T_CHAR))
         case "bool" then (return mkFn(list(p("x", m.T_ANY_Q)), m.T_BOOL))
         case "string" then (return mkFn(list(p("x", m.T_ANY_Q)), m.T_STRING))
+        case "list" or "set" or "sortedset" or "map" or "sortedmap" or "entry" or
+        "array" or "tuple" or "tensor" then (return m.TTypeValue(m.TGeneric(name, list())))
         case "exception" then (return mkFn(list(p("message", m.T_STRING, true)), m.T_EXCEPTION))
         case "flagset" then (return m.TTypeValue(m.TGeneric("flagset", list())))
         case "args" then (return m.TGeneric("list", list(m.T_STRING)))

@@ -276,16 +276,16 @@ export def check = fn (
 ): void -> (FactoryCall(kind, targs, args, types, span, h, diags).run(result))
 
 # A factory or generic call that gives nothing to infer its type arguments from.
-export def uninferred = fn (e: ast.Expr, diags: mut list of env.TypeDiag): void -> (
-    if not (e is ast.CallExpr) or not (e.callee is ast.CoreCollectionRef) then (return)
-    def kind = e.callee.kind
-    if kind == Kind.TUPLE or kind == Kind.ENTRY or kind == Kind.TENSOR then (return)
+export def uninferred = fn (e: ast.Expr, scope: env.TypeScope): env.TypeDiag? -> (
+    if not (e is ast.CallExpr) or not (e.callee is ast.IdentExpr) then (return null)
+    if not env.isCoreCollectionFactoryName(e.callee.name) or scope.lookupBindingConst(e.callee.name) != null then (return null)
+    def kind = Kind.fromValue(e.callee.name)!
+    if kind == Kind.TUPLE or kind == Kind.ENTRY or kind == Kind.TENSOR then (return null)
     for a in e.args do (
-        if a.label == null then (if kind != Kind.ARRAY or a.spread then (return))
-        if a.label == "from" then (return)
-        if a.label == "comparator" and not (a.value is ast.NullLit) and not (a.value is ast.FnExpr) then (return)
+        if a.label == null then (if kind != Kind.ARRAY or a.spread then (return null))
+        if a.label == "from" then (return null)
+        if a.label == "comparator" and not (a.value is ast.NullLit) and not (a.value is ast.FnExpr) then (return null)
     )
-    if kind == Kind.ARRAY and e.args.size() != 1 then (return)
-    diags.add(env.TypeDiag("E0206", false, "Missing type: cannot infer type arguments for " + kind.value, e.span))
-    null
+    if kind == Kind.ARRAY and e.args.size() != 1 then (return null)
+    env.TypeDiag("E0206", false, "Missing type: cannot infer type arguments for " + kind.value, e.span)
 )

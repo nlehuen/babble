@@ -95,8 +95,7 @@ def canEndExpr = fn (k: tok.TokenKind): bool -> (
         k == tok.TokenKind.TK_NULL or k == tok.TokenKind.TK_THIS or
         k == tok.TokenKind.TK_SUPER or k == tok.TokenKind.TK_RECURSE or
         k == tok.TokenKind.TK_RPAREN or k == tok.TokenKind.TK_BANG or
-        tok.isCoreScalarKeyword(k) or tok.isCoreCollectionKeyword(k) or
-        k == tok.TokenKind.TK_EXCEPTION
+        tok.isCoreScalarKeyword(k)
 )
 
 def isContinuationToken = fn (k: tok.TokenKind): bool -> (

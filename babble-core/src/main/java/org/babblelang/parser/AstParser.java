@@ -668,10 +668,6 @@ public final class AstParser {
                 advance();
                 yield new AstExpr.Ident(t.text(), t.span());
             }
-            case EXCEPTION -> {
-                advance();
-                yield new AstExpr.CoreException(t.span());
-            }
             case LPAREN -> parseBlock();
             case MINUS -> {
                 advance();
@@ -737,10 +733,6 @@ public final class AstParser {
                 yield new AstExpr.StringLit(t.text(), StringLiterals.decode(t), t.span());
             }
             default -> {
-                if (t.kind().isCoreCollectionKeyword()) {
-                    advance();
-                    yield new AstExpr.CoreCollection(t.kind().toCoreCollectionKind(), t.span());
-                }
                 if (t.kind().isCoreScalarKeyword()) {
                     advance();
                     yield new AstExpr.CoreScalar(t.kind().toCoreScalarKind(), t.span());

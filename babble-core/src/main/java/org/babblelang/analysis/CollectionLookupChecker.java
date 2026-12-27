@@ -377,7 +377,7 @@ final class CollectionLookupChecker {
             if (arg.spread() || arg.label() != null) {
                 continue;
             }
-            AstExpr keyExpr = isMap ? extractEntryKeyExpr(arg.value()) : arg.value();
+            AstExpr keyExpr = isMap ? extractEntryKeyExpr(checker, arg.value()) : arg.value();
             if (keyExpr == null || !checker.inFile(keyExpr)) {
                 continue;
             }
@@ -401,14 +401,16 @@ final class CollectionLookupChecker {
         }
     }
 
-    private static AstExpr extractEntryKeyExpr(AstExpr expr) {
+    private static AstExpr extractEntryKeyExpr(TypeChecker checker, AstExpr expr) {
         AstExpr cur = CallableTyper.unwrapSingleExprBlocks(expr);
         if (!(cur instanceof AstExpr.Call call)) {
             return null;
         }
         AstExpr callee = CallableTyper.unwrapSingleExprBlocks(call.callee());
-        if (!(callee instanceof AstExpr.CoreCollection cc)
-                || cc.kind() != AstExpr.CoreCollectionKind.ENTRY) {
+        if (!(callee instanceof AstExpr.Ident id)
+                || !"entry".equals(id.name())
+                || checker.pass.analysis.lowering().builtinIdent(id)
+                        != LoweringMetadata.BuiltinIdentKind.COLLECTION) {
             return null;
         }
         List<AstExpr.CallArg> entryArgs = call.args();

@@ -137,8 +137,16 @@ final class Narrowing {
         while (callee instanceof AstExpr.TypeApply ta) {
             callee = ta.target();
         }
-        if (callee instanceof AstExpr.CoreScalar || callee instanceof AstExpr.CoreCollection) {
+        if (callee instanceof AstExpr.CoreScalar) {
             return true;
+        }
+        if (callee instanceof AstExpr.Ident id && ScopeAnalysis.isBuiltinFactoryName(id.name())) {
+            ScopeNode scope = checker.occurrenceScope(id);
+            if (scope != null
+                    && TypeChecker.resolveName(id, id.name(), scope) == null
+                    && checker.resolveBabbleAxiomNode(id.name(), scope) == null) {
+                return true;
+            }
         }
         Type calleeType = checker.walk.types.get(callee);
         if (calleeType instanceof Type.ClassValue cv && cv.descriptor().isRecord()) {

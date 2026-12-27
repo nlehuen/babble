@@ -122,13 +122,13 @@ export def canStartExpression = fn (k: tok.TokenKind): bool -> (
         tok.TokenKind.TK_LITERALLY or tok.TokenKind.TK_PARALLEL or tok.TokenKind.TK_TRY or tok.TokenKind.TK_CLASS or tok.TokenKind.TK_RECORD or tok.TokenKind.TK_ENUM or
         tok.TokenKind.TK_INTERFACE or tok.TokenKind.TK_FN or tok.TokenKind.TK_OVERLOAD or
         tok.TokenKind.TK_THIS or tok.TokenKind.TK_SUPER or tok.TokenKind.TK_ID or tok.TokenKind.TK_IO or
-        tok.TokenKind.TK_EXCEPTION or tok.TokenKind.TK_LPAREN or tok.TokenKind.TK_MINUS or tok.TokenKind.TK_TILDE or
+        tok.TokenKind.TK_LPAREN or tok.TokenKind.TK_MINUS or tok.TokenKind.TK_TILDE or
         tok.TokenKind.TK_NOT or tok.TokenKind.TK_NULL or tok.TokenKind.TK_BOOLEAN or tok.TokenKind.TK_RECURSE or
         tok.TokenKind.TK_LONG or tok.TokenKind.TK_INT or tok.TokenKind.TK_FLOAT16 or tok.TokenKind.TK_BFLOAT16 or tok.TokenKind.TK_FLOAT or tok.TokenKind.TK_DOUBLE or
         tok.TokenKind.TK_CHAR or tok.TokenKind.TK_STRING or tok.TokenKind.TK_RAW_STRING or
         tok.TokenKind.TK_MULTILINE_STRING or tok.TokenKind.TK_RAW_MULTILINE_STRING or
         tok.TokenKind.TK_RETURN or tok.TokenKind.TK_BREAK or tok.TokenKind.TK_CONTINUE or tok.TokenKind.TK_THROW then (true)
-        else (tok.isCoreCollectionKeyword(k) or tok.isCoreScalarKeyword(k))
+        else (tok.isCoreScalarKeyword(k))
 )
 
 export def classifyLexCode = fn (lexErr: strs.LexError): string -> (

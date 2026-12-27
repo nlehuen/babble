@@ -158,18 +158,7 @@ public enum TokenKind {
     CHAR_KW("'char'"),
     STRING_KW("'string'"),
 
-    // Core collection & other core type keywords (LIST..TENSOR contiguous)
-    LIST("'list'"),
-    SET("'set'"),
-    SORTEDSET("'sortedset'"),
-    MAP("'map'"),
-    SORTEDMAP("'sortedmap'"),
-    ENTRY("'entry'"),
-    ARRAY("'array'"),
-    TUPLE("'tuple'"),
-    TENSOR("'tensor'"),
-    RANGE_KW("'range'"),
-    EXCEPTION("'exception'"),
+    // Other core type keywords
     ANY("'any'"),
     VOID("'void'");
 
@@ -234,17 +223,8 @@ public enum TokenKind {
         return ordinal() >= BYTE.ordinal() && ordinal() <= STRING_KW.ordinal();
     }
 
-    public boolean isCoreCollectionKeyword() {
-        return ordinal() >= LIST.ordinal() && ordinal() <= TENSOR.ordinal();
-    }
-
     public boolean isCoreTypeKeyword() {
-        return isCoreScalarKeyword()
-                || isCoreCollectionKeyword()
-                || this == RANGE_KW
-                || this == EXCEPTION
-                || this == ANY
-                || this == VOID;
+        return isCoreScalarKeyword() || this == ANY || this == VOID;
     }
 
     public boolean isAlgebraicMod() {
@@ -332,7 +312,6 @@ public enum TokenKind {
                     SUPER,
                     ID,
                     IO,
-                    EXCEPTION,
                     LPAREN,
                     MINUS,
                     TILDE,
@@ -352,7 +331,7 @@ public enum TokenKind {
                     RAW_STRING,
                     RAW_MULTILINE_STRING ->
                     true;
-            default -> isCoreCollectionKeyword() || isCoreScalarKeyword();
+            default -> isCoreScalarKeyword();
         };
     }
 
@@ -408,21 +387,6 @@ public enum TokenKind {
             case SHR_ASSIGN -> AstExpr.AssignOp.SHR_ASSIGN;
             case USHR_ASSIGN -> AstExpr.AssignOp.USHR_ASSIGN;
             default -> throw new IllegalStateException("Not an assign op: " + this);
-        };
-    }
-
-    public AstExpr.CoreCollectionKind toCoreCollectionKind() {
-        return switch (this) {
-            case LIST -> AstExpr.CoreCollectionKind.LIST;
-            case SET -> AstExpr.CoreCollectionKind.SET;
-            case SORTEDSET -> AstExpr.CoreCollectionKind.SORTEDSET;
-            case MAP -> AstExpr.CoreCollectionKind.MAP;
-            case SORTEDMAP -> AstExpr.CoreCollectionKind.SORTEDMAP;
-            case ENTRY -> AstExpr.CoreCollectionKind.ENTRY;
-            case ARRAY -> AstExpr.CoreCollectionKind.ARRAY;
-            case TUPLE -> AstExpr.CoreCollectionKind.TUPLE;
-            case TENSOR -> AstExpr.CoreCollectionKind.TENSOR;
-            default -> throw new IllegalStateException("Not a core collection keyword: " + this);
         };
     }
 

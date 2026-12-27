@@ -810,10 +810,10 @@ final class MatchTyper {
     private PatternTyping typeIsPattern(
             AstPattern.TypeOrDestructure tp, Type domain, Type remaining) {
         ScopeNode scope = checker.scopeOf(tp);
-        if (tp.args() != null && isRawArrayPatternType(tp.type(), scope)) {
+        if (tp.args() != null && isRawArrayPatternType(tp.type())) {
             return destructurer.typeArrayDestructure(tp, null, tp.args(), domain, remaining, null);
         }
-        if (tp.args() != null && isRawTuplePatternType(tp.type(), scope)) {
+        if (tp.args() != null && isRawTuplePatternType(tp.type())) {
             return destructurer.typeTupleDestructure(tp, null, tp.args(), domain, remaining, null);
         }
         Type target = resolveBindingType(tp.type(), scope, tp);
@@ -855,10 +855,10 @@ final class MatchTyper {
         }
         ScopeNode scope = checker.scopeOf(bp);
         AstType typeCtx = bp.type();
-        if (bp.args() != null && isRawArrayPatternType(typeCtx, scope)) {
+        if (bp.args() != null && isRawArrayPatternType(typeCtx)) {
             return destructurer.typeArrayDestructure(bp, null, bp.args(), domain, remaining, bp);
         }
-        if (bp.args() != null && isRawTuplePatternType(typeCtx, scope)) {
+        if (bp.args() != null && isRawTuplePatternType(typeCtx)) {
             return destructurer.typeTupleDestructure(bp, null, bp.args(), domain, remaining, bp);
         }
         Type target = resolveBindingType(typeCtx, scope, bp);
@@ -914,24 +914,22 @@ final class MatchTyper {
     // ---------------------------------------------------------------- record & sequence
     // destructuring (BIP038-I3)
 
-    private static boolean isRawArrayPatternType(AstType typeCtx, ScopeNode scope) {
-        return isRawCorePatternType(typeCtx, scope, "array");
+    private static boolean isRawArrayPatternType(AstType typeCtx) {
+        return isRawCorePatternType(typeCtx, "array");
     }
 
-    private static boolean isRawTuplePatternType(AstType typeCtx, ScopeNode scope) {
-        return isRawCorePatternType(typeCtx, scope, "tuple");
+    private static boolean isRawTuplePatternType(AstType typeCtx) {
+        return isRawCorePatternType(typeCtx, "tuple");
     }
 
-    private static boolean isRawCorePatternType(AstType typeCtx, ScopeNode scope, String keyword) {
+    private static boolean isRawCorePatternType(AstType typeCtx, String keyword) {
         if (!(typeCtx instanceof AstType.Simple simple)
                 || simple.typeArgs() != null
                 || simple.nullMod() != AstType.NullMod.NONE) {
             return false;
         }
         List<String> path = simple.path();
-        return path.size() == 1
-                && keyword.equals(path.getFirst())
-                && TypeChecker.resolveName(null, keyword, scope) == null;
+        return path.size() == 1 && keyword.equals(path.getFirst());
     }
 
     private static boolean hasAnyCapPrefix(AstType typeCtx) {

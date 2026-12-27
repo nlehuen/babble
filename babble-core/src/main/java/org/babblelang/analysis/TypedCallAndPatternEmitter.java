@@ -446,7 +446,9 @@ final class TypedCallAndPatternEmitter {
             }
             AstExpr directCallee =
                     calleeExpr instanceof AstExpr.TypeApply ta ? ta.target() : calleeExpr;
-            if (directCallee instanceof AstExpr.CoreCollection) {
+            if (directCallee instanceof AstExpr.Ident id
+                    && b.pass.analysis.lowering().builtinIdent(id)
+                            == LoweringMetadata.BuiltinIdentKind.COLLECTION) {
                 CoreCollectionSpec spec = CoreCollectionSpec.of(cc.kind());
                 if (spec != null) {
                     return new TypedExpr.CollectionNew(

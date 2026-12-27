@@ -89,6 +89,12 @@ def inferStaticExprKind = fn (e: ast.Expr, scope: env.TypeScope): string? -> (
         else (null)
 )
 
+# Whether `callee` is a built-in collection factory that no variable hides.
+export def isFactoryCallee = fn (callee: ast.Expr, scope: env.TypeScope): bool -> (
+    def target = if callee is ast.TypeApplyExpr then (callee.target) else (callee)
+    target is ast.IdentExpr and env.isCoreCollectionFactoryName(target.name) and scope.lookupBindingConst(target.name) == null
+)
+
 def evalBoundsRec = fn (
     rawExpr: ast.Expr,
     scope: env.TypeScope,
@@ -208,7 +214,7 @@ def evalBoundsRec = fn (
                 )
                 if mem == "size" then (
                     def tgt = unwrapSingleBlock(cur.callee.target)
-                    if tgt is ast.CallExpr and (tgt.callee is ast.CoreCollectionRef or (tgt.callee is ast.TypeApplyExpr and tgt.callee.target is ast.CoreCollectionRef)) then (
+                    if tgt is ast.CallExpr and isFactoryCallee(tgt.callee, scope) then (
                         return bnd.rangeIntervals(0L, bnd.INT_MAX)
                     )
                     if tgt is ast.IdentExpr then (

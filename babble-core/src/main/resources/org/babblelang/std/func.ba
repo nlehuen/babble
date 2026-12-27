@@ -3,6 +3,8 @@
 # At -O2, HirPipelineLifter fuses func.seq(...) chains and inlined top-level helpers into
 # zero-allocation BIP042 PIPE_* loops.
 
+def colAlgos = import("./internal/col_algos.ba")
+
 export def Pair of (A, B) = record (
     first: A,
     second: B
@@ -778,7 +780,7 @@ export def groupBy of (T, K) = fn calling keyFn (
     def items = list of T ()
     def prevIdx = list of int ()
     def keyOrder = list of K ()
-    def head = map of (K, int) ()
+    def head = colAlgos.emptyMap of (K, int) ()
     for x in xs do (
         def k = keyFn(x)
         def idx = items.size()
@@ -792,7 +794,7 @@ export def groupBy of (T, K) = fn calling keyFn (
         )
         head.put(k, idx)
     )
-    def out = map of (K, list of T) ()
+    def out = colAlgos.emptyMap of (K, list of T) ()
     for k in keyOrder do (
         def rev = list of T ()
         var cur = head.get(k)!
@@ -838,7 +840,7 @@ export def partial of (A, Rest..., R) = fn (
 export def memo of (Args..., R) = fn (
     f: shared fn (Args...): shared R
 ): mut shared fn (shared Args...): shared R -> (
-    def cache = map of (tuple of (Args...), Box of R) ()
+    def cache = colAlgos.emptyMap of (tuple of (Args...), Box of R) ()
     fn axiom pure (args: shared Args...): shared R -> (
         cache.getOrFill(args, fn () -> (Box(f(...args)))).value
     )
@@ -847,7 +849,7 @@ export def memo of (Args..., R) = fn (
 export def memoFix of (Args..., R) = fn (
     step: shared fn (fn (shared Args...): shared R, Args...): shared R
 ): mut shared fn (shared Args...): shared R -> (
-    def cache = map of (tuple of (Args...), Box of R) ()
+    def cache = colAlgos.emptyMap of (tuple of (Args...), Box of R) ()
     def rec: mut shared fn (shared Args...): shared R = fn axiom pure (args: shared Args...): shared R -> (
         def hit = cache.get(args)
         if hit != null then (hit.value) else (
@@ -862,7 +864,7 @@ export def memoFix of (Args..., R) = fn (
 export def Memo of (Args..., R) = class (
     private def f: shared fn (Args...): shared R
 ) (
-    private def cache: mut map of (tuple of (Args...), Box of R) = map of (tuple of (Args...), Box of R) ()
+    private def cache: mut map of (tuple of (Args...), Box of R) = colAlgos.emptyMap of (tuple of (Args...), Box of R) ()
     def apply = fn mut (args: shared Args...): shared R -> (
         this.cache.getOrFill(args, fn () -> (Box(this.f(...args)))).value
     )
@@ -871,7 +873,7 @@ export def Memo of (Args..., R) = class (
 export def MemoFix of (Args..., R) = class (
     private def step: shared fn (mut MemoFix of (Args..., R), Args...): shared R
 ) (
-    private def cache: mut map of (tuple of (Args...), Box of R) = map of (tuple of (Args...), Box of R) ()
+    private def cache: mut map of (tuple of (Args...), Box of R) = colAlgos.emptyMap of (tuple of (Args...), Box of R) ()
     def apply = fn mut (args: shared Args...): shared R -> (
         def hit = this.cache.get(args)
         if hit != null then (hit.value) else (

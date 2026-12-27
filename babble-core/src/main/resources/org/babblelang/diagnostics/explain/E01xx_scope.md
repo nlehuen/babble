@@ -116,7 +116,7 @@ Box(1).get()
 
 ## E0107: Invalid declaration placement or modifier
 
-A `def` or `var` declaration was placed in a forbidden context such as a `while` condition.
+A `def` or `var` declaration was placed in a forbidden context such as a `while` condition, used `_` in an unsupported position, or attempted to redefine one of the 13 built-in type names (`list`, `set`, `sortedset`, `map`, `sortedmap`, `entry`, `array`, `slice`, `range`, `tuple`, `tensor`, `flagset`, `exception`) as a user type or type parameter (`BIP102-D4`).
 
 ### Failing example
 
@@ -353,7 +353,7 @@ export def mintToken = fn (s: string): SecretToken -> ( SecretToken(s) )
 
 ## E0126: Keyword used as local variable name
 
-Class, record, enum, interface, and `export def` members may define keyword member names (such as `def set`, `def map`, or `def match`, which callers access via `.set(...)`, `.map(...)`, or `.match(...)`), whereas local `def` and `var` bindings are restricted to normal identifiers (`ID` or contextual `io`).
+Class, record, enum, interface, and `export def` members may define keyword member names (such as `def match` or `def in`, which callers access via `.match(...)` or `.in(...)`), whereas local `def` and `var` bindings are restricted to normal identifiers (`ID`, contextual `io`, or contextual built-in names such as `list`, `set`, `sortedset`, `map`, `sortedmap`, `entry`, `array`, `slice`, `tuple`, `tensor`, `range`, `flagset`, and `exception`).
 
 ### Failing example
 

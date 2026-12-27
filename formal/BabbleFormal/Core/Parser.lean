@@ -110,6 +110,13 @@ def declare (name : String) : P Unit :=
     | top :: rest => { s with scopes := (if top.contains name then top else top.push name) :: rest }
     | [] => s
 
+def isDeclared (name : String) : P Bool := do
+  let s ← get
+  pure (s.scopes.any (·.contains name))
+
+def builtinExprNames : List String :=
+  ["list", "set", "sortedset", "map", "sortedmap", "entry", "array", "tuple", "tensor", "range"]
+
 /-- Words allowed after `fn` before its parameters (`effectPrefix`). -/
 def effectWords : List String :=
   ["pure", "volatile", "io", "const", "mut", "borrowed", "shared", "nothrow", "threadsafe",
@@ -317,7 +324,7 @@ def parseNullableType : Nat → P Ty
           discard advance
           name := name ++ "." ++ (← advance).text
         else break
-      let mut ty ← if t.kind == .kw then tyOfName name else pure (.other name)
+      let mut ty ← if t.kind == .kw || name == "exception" || name == "tensor" then tyOfName name else pure (.other name)
       if t.kind == .kw && ["byte", "short", "char", "int", "long", "float", "double", "bool", "string"].contains name then
         if ← startsScalarBounds then skipParens
       if (← atOp "?") || (← atOp "!") then discard advance
@@ -592,6 +599,8 @@ def parsePrimary : Nat → P Expr
       if t.text == "sealed" && isKw (← peekAt 1) "interface" then
         discard advance
         parseInterface f
+      else if builtinExprNames.contains t.text && !(← isDeclared t.text) then
+        unsupported s!"'{t.text}'"
       else
         discard advance; pure (.var t.text)
     | .op =>
@@ -603,7 +612,6 @@ def parsePrimary : Nat → P Expr
       | "false" => discard advance; pure (.lit (.bool false))
       | "null" => discard advance; pure (.lit .null)
       | "recurse" => discard advance; pure .recurse
-      | "exception" => discard advance; pure (.var "exception")
       | "if" => parseIf f
       | "while" =>
         discard advance
@@ -619,7 +627,11 @@ def parsePrimary : Nat → P Expr
         expectKw "in"; skipNL
         let it ← parseExpr f
         expectKw "do"; skipNL
-        pure (.forIn n.text it (← parseBlock f))
+        pushScope
+        declare n.text
+        let b ← parseBlock f
+        discard popScope
+        pure (.forIn n.text it b)
       | "forever" | "literally" => discard advance; skipNL; parseBlock f
       | "try" => parseTry f
       | "fn" => parseFn f
@@ -695,7 +707,10 @@ def parseCatches : Nat → List Catch → P (List Catch)
         else pure none
       let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
       skipNL
+      pushScope
+      if let some n := name then declare n
       let handler ← parseBlock f
+      discard popScope
       parseCatches f (acc ++ [{ name, ty, handler }])
     else pure acc
 
@@ -709,6 +724,7 @@ def parseFn : Nat → P Expr
       discard advance
       if ← atOp "(" then skipParens else discard advance
     skipEffectPrefix
+    pushScope
     expectOp "("; skipNL
     let params ← if ← atOp ")" then pure [] else parseParams f []
     expectOp ")"
@@ -723,6 +739,7 @@ def parseFn : Nat → P Expr
     if isOp (← peekPastNL) "->" then skipNL
     expectOp "->"; skipNL
     let body ← parseBlock f
+    discard popScope
     pure (.fn (FnDef.markTailCalls { name := none, params, ret, body, generic, voidRet }))
 
 def parseParams : Nat → List Param → P (List Param)
@@ -732,6 +749,7 @@ def parseParams : Nat → List Param → P (List Param)
     if ← atKw "var" then discard advance
     let n ← advance
     unless n.kind == .ident || isKw n "io" do fail "expected a parameter name"
+    declare n.text
     let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
     if (← atOp "...") || (← atOp "?...") then unsupported "variadic parameters"
     let dflt ← if ← atOp "=" then do discard advance; skipNL; some <$> parseExpr f else pure none
@@ -791,6 +809,7 @@ def parseClassParams : Nat → List ClassParam → P (List ClassParam)
       else pure none
     let n ← advance
     unless n.kind == .ident || isKw n "io" do fail "expected a parameter name"
+    if member.isNone then declare n.text
     let ty ← if ← atOp ":" then do discard advance; some <$> parseType f else pure none
     if (← atOp "...") || (← atOp "?...") then unsupported "variadic parameters"
     let dflt ← if ← atOp "=" then do discard advance; skipNL; some <$> parseExpr f else pure none
@@ -874,6 +893,7 @@ def parseClass : Nat → P Expr
   | f + 1 => do
     let t ← advance
     let kind := if isKw t "record" then ClassKind.record else .cls
+    pushScope
     expectOp "("; skipNL
     let params ← if ← atOp ")" then pure [] else parseClassParams f []
     skipNL; expectOp ")"
@@ -883,6 +903,7 @@ def parseClass : Nat → P Expr
       else pure []
     if (← peekPastNL).text == "where" then unsupported "'where'"
     let (members, init) ← if ← atOp "(" then parseBody f true true else pure ([], none)
+    discard popScope
     let statics ← parseStatics f
     pure (.classE { kind, name := "", params, parents, members, init, statics })
 
