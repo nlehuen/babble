@@ -1,9 +1,9 @@
 # Build Once, Fan Out, Then Gate CI workflow for Babble:
-#   0. changes         (1 runner):  checks whether all changed files live under docs/ or are README.md files (excluding axioms/README.md, checked by AxiomsTestCase); if so, runs docs-only-check (Spotless) and skips build/tests/batest
+#   0. changes         (1 runner):  checks whether all changed files live under docs/, .agents/, README.md, or AGENTS.md (excluding axioms/README.md, checked by AxiomsTestCase); if so, runs docs-only-check and skips build/tests/batest
 #   0a. formal        (1 runner):  type-checks the Lean 4 proofs, runs Babble Core and Featherweight on the specs, and uploads their BIP067 outcome records
-#   0b. docs-only-check (1 runner): runs mvn spotless:check on docs-only changes so Markdown stays formatted without running full build/tests
+#   0b. docs-only-check (1 runner): runs mvn spotless:check, AGENTS.md <= 24,000-byte check, test_bip.py, audit_file_sizes.py, .agents py_compile, and relative Markdown link checks on docs/rules/skills changes
 #   0c. bip-check    (1 runner):  runs src/tools/bip.py check on every change, so BIP phases, folders, statuses, index, and links stay consistent
-#   1. build         (1 runner):  compiles, packages, and installs all reactor modules once, uploads per-module target/ and staged reactor repo
+#   1. build         (1 runner):  compiles, packages, and installs all reactor modules once, uploads per-module target/ and staged reactor repo (Draft PRs stop after build until marked ready_for_review)
 #   2. unit-tests    (4 runners): downloads compiled targets and runs Java unit tests (excluding batest runners), one runner per mode:
 #                                  interpreter (all modules), compiler-jvm-O0/O1/O2 (multi-mode modules)
 #   3. batest        (8 runners): downloads compiled targets, runs -Pbatest JVM specs (interpreter, compiler-jvm-O0, compiler-jvm-O1, compiler-jvm-O2
@@ -28,6 +28,7 @@ on:
     branches: [ master ]
   pull_request:
     branches: [ master ]
+    types: [ opened, synchronize, reopened, ready_for_review ]
   workflow_dispatch:
 
 permissions:
@@ -49,6 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
+      is_draft: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
     steps:
     - uses: actions/checkout@v7
       with:
@@ -83,7 +85,7 @@ jobs:
           [ -z "$path" ] && continue
           case "$path" in
             babble-core/src/main/java/org/babblelang/axioms/README.md) DOCS_ONLY=false; break ;;
-            docs/*|README.md|*/README.md) ;;
+            docs/*|README.md|*/README.md|AGENTS.md|*/AGENTS.md|.agents/*) ;;
             *) DOCS_ONLY=false; break ;;
           esac
         done <<< "$CHANGED"
@@ -107,19 +109,73 @@ jobs:
         cache: maven
     - name: Check formatting (Spotless)
       run: mvn -B spotless:check --file pom.xml
+    - name: Check AGENTS.md size limits, BIP tools, skill scripts, and Markdown links
+      run: |
+        set -euo pipefail
+        python3 src/tools/test_bip.py
+        python3 .agents/skills/periodic-refactor/scripts/audit_file_sizes.py --check-hard-limit
+        python3 - <<'PY'
+        import pathlib, re, sys
+
+        root = pathlib.Path(".")
+        errors = []
+
+        for agents_md in sorted(root.rglob("AGENTS.md")):
+            if any(part in {".git", "target", "node_modules"} for part in agents_md.parts):
+                continue
+            size = agents_md.stat().st_size
+            if size > 24_000:
+                errors.append(f"{agents_md.as_posix()}: {size} bytes exceeds 24,000-byte hard limit")
+
+        for script in sorted((root / ".agents").rglob("*.py")):
+            compile(script.read_bytes(), script.as_posix(), "exec")
+
+        link_re = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
+        inline_code_re = re.compile(r"`[^`]*`")
+        fence_re = re.compile(r"^\s*(`{3,}|~{3,})")
+        for md in sorted(root.rglob("*.md")):
+            rel = md.as_posix()
+            if any(part in {".git", "target", "node_modules"} for part in md.parts):
+                continue
+            if rel.startswith("docs/design/06-archived/"):
+                continue
+            if not (rel.startswith(("docs/", ".agents/")) or md.name in {"README.md", "AGENTS.md"}):
+                continue
+            in_fence = False
+            for lineno, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
+                if fence_re.match(line):
+                    in_fence = not in_fence
+                    continue
+                if in_fence:
+                    continue
+                cleaned = inline_code_re.sub("", line)
+                for m in link_re.finditer(cleaned):
+                    url = m.group(1)
+                    if url.startswith(("http://", "https://", "mailto:", "#", "file://")):
+                        continue
+                    path_part = url.split("#", 1)[0]
+                    if not path_part or "<" in path_part or "{" in path_part:
+                        continue
+                    if not (md.parent / path_part).resolve().exists():
+                        errors.append(f"{rel}:{lineno}: broken relative link '{url}'")
+
+        if errors:
+            print("\n".join(errors), file=sys.stderr)
+            sys.exit(1)
+        PY
 
   bip-check:
     name: BIP Consistency Check
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Check BIP phases, folders, statuses, index, graph, and links
+    - name: Check BIP phases, folders, statuses, index, and links
       run: python3 src/tools/bip.py check
 
   formal:
     name: Lean 4 Formal Proofs
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -174,6 +230,7 @@ jobs:
         mkdir -p target/m2-babble
         cp -a ~/.m2/repository/org/babblelang target/m2-babble/
     - name: Upload compiled targets
+      if: needs.changes.outputs.is_draft != 'true'
       uses: actions/upload-artifact@v7
       with:
         name: maven-target
@@ -193,7 +250,8 @@ jobs:
 
   unit-tests:
     name: Unit Tests (${{ matrix.mode }})
-    needs: build
+    needs: [changes, build]
+    if: needs.changes.outputs.is_draft != 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -244,7 +302,8 @@ jobs:
 
   batest:
     name: Batest (${{ matrix.shard }}/8)
-    needs: build
+    needs: [changes, build]
+    if: needs.changes.outputs.is_draft != 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -322,7 +381,8 @@ jobs:
 
   unit-coverage:
     name: Unit Test Coverage
-    needs: build
+    needs: [changes, build]
+    if: needs.changes.outputs.is_draft != 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -370,7 +430,8 @@ jobs:
 
   batest-report:
     name: Batest Coverage & Parity Gate
-    needs: [formal, build, batest, babblebabble-engines, unit-coverage]
+    needs: [changes, formal, build, batest, babblebabble-engines, unit-coverage]
+    if: needs.changes.outputs.is_draft != 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -434,7 +495,8 @@ jobs:
 
   plugin-its:
     name: Maven Plugin Integration Tests
-    needs: build
+    needs: [changes, build]
+    if: needs.changes.outputs.is_draft != 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -464,7 +526,8 @@ jobs:
 
   babblebabble-engines:
     name: BabbleBabble engines (${{ matrix.shard }}/4)
-    needs: build
+    needs: [changes, build]
+    if: needs.changes.outputs.is_draft != 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -513,7 +576,8 @@ jobs:
 
   dogfood-examples:
     name: Dogfood Examples (Raytracer, Doom, BabbleBabble, LLM & Zstd)
-    needs: build
+    needs: [changes, build]
+    if: needs.changes.outputs.is_draft != 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -563,7 +627,7 @@ jobs:
   jdk27-canary:
     name: JDK 27 Canary (JEP 500 & Axioms)
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -589,7 +653,7 @@ jobs:
   vscode-and-wasm-lsp:
     name: VS Code Extension & WasmGC LSP (Node 24)
     needs: [changes, build]
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -615,13 +679,14 @@ jobs:
   ci:
     name: CI Gate
     needs: [changes, bip-check, docs-only-check, formal, build, unit-tests, batest, babblebabble-engines, unit-coverage, batest-report, plugin-its, dogfood-examples, jdk27-canary, vscode-and-wasm-lsp]
-    if: always()
+    if: always() && (needs.changes.outputs.is_draft != 'true' || needs.changes.outputs.docs_only == 'true' || needs.changes.result != 'success' || needs.bip-check.result != 'success' || needs.build.result != 'success')
     runs-on: ubuntu-latest
     steps:
     - name: Check upstream jobs
       env:
         CHANGES_RESULT: ${{ needs.changes.result }}
         DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+        IS_DRAFT: ${{ needs.changes.outputs.is_draft }}
         BIP_CHECK_RESULT: ${{ needs.bip-check.result }}
         DOCS_ONLY_CHECK_RESULT: ${{ needs.docs-only-check.result }}
         FORMAL_RESULT: ${{ needs.formal.result }}
@@ -636,7 +701,7 @@ jobs:
         JDK27_CANARY_RESULT: ${{ needs.jdk27-canary.result }}
         VSCODE_WASM_LSP_RESULT: ${{ needs.vscode-and-wasm-lsp.result }}
       run: |
-        echo "changes:          $CHANGES_RESULT (docs_only=$DOCS_ONLY)"
+        echo "changes:          $CHANGES_RESULT (docs_only=$DOCS_ONLY, is_draft=$IS_DRAFT)"
         echo "bip-check:        $BIP_CHECK_RESULT"
         echo "docs-only-check:  $DOCS_ONLY_CHECK_RESULT"
         echo "formal:           $FORMAL_RESULT"
@@ -660,11 +725,15 @@ jobs:
         fi
         if [ "$DOCS_ONLY" = "true" ]; then
           if [ "$DOCS_ONLY_CHECK_RESULT" != "success" ]; then
-            echo "::error::Docs-only format check (Spotless) failed."
+            echo "::error::Docs-only format/rule check failed."
             exit 1
           fi
-          echo "Docs-only change detected — Spotless passed, skipping build, unit tests, and batest."
+          echo "Docs-only change detected — docs-only-check passed, skipping build, unit tests, and batest."
           exit 0
+        fi
+        if [ "$IS_DRAFT" = "true" ]; then
+          echo "::error::Draft PR build check failed (build=$BUILD_RESULT)."
+          exit 1
         fi
         if [ "$FORMAL_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$UNIT_TESTS_RESULT" != "success" ] || [ "$BATEST_RESULT" != "success" ] || [ "$BABBLEBABBLE_ENGINES_RESULT" != "success" ] || [ "$UNIT_COVERAGE_RESULT" != "success" ] || [ "$BATEST_REPORT_RESULT" != "success" ] || [ "$PLUGIN_ITS_RESULT" != "success" ] || [ "$DOGFOOD_RESULT" != "success" ] || [ "$JDK27_CANARY_RESULT" != "success" ] || [ "$VSCODE_WASM_LSP_RESULT" != "success" ]; then
           echo "::error::One or more CI jobs failed."
