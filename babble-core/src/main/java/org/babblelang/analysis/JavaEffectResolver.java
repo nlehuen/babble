@@ -505,17 +505,18 @@ final class JavaEffectResolver {
     /**
      * The key (or element) type of a container whose class is curated {@code unordered}, whose
      * iteration order follows that type's {@code hashCode} ({@code BIP054-D1}); {@code null} for
-     * any other type.
+     * any other type. A class without type arguments ({@code java.util.Properties}) holds {@code
+     * any}.
      */
     Type unorderedHashKeyType(Type type) {
         if (Type.withoutNull(type) instanceof Type.JavaInstance ji
-                && !ji.typeArguments().isEmpty()
                 && hostEffects.builtinAxioms().isUnordered(ji.type())) {
-            return ji.typeArguments().get(0);
+            return ji.typeArguments().isEmpty() ? Type.ANY : ji.typeArguments().get(0);
         }
         return null;
     }
 
+    /** The type arguments of a Java container, or {@code any} for a class without any. */
     private static List<Type> delegatedElementTypes(Type type) {
         if (Type.withoutNull(type) instanceof Type.JavaInstance ji) {
             Class<?> cls = ji.type();
@@ -523,7 +524,7 @@ final class JavaEffectResolver {
                     || java.util.Map.class.isAssignableFrom(cls)
                     || java.util.Map.Entry.class.isAssignableFrom(cls)
                     || cls == java.util.Optional.class) {
-                return ji.typeArguments();
+                return ji.typeArguments().isEmpty() ? List.of(Type.ANY) : ji.typeArguments();
             }
         }
         return List.of();
