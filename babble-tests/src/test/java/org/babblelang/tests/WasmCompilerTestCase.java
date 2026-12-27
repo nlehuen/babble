@@ -1736,11 +1736,13 @@ public class WasmCompilerTestCase {
                 wat.contains("(field $cap0 (ref $IntCell))"),
                 "Expected cell-captured $IntCell for var: " + wat);
 
-        // 3. Unboxed primitive top-level global for non-const `DYN_SCALE` + constant-folded `INF` /
-        // `K` / `Box.FACTOR`
+        // 3. Unboxed primitive top-level global for non-const `DYN_SCALE` (BIP071-D14) +
+        // constant-folded `INF` / `K` / `Box.FACTOR`
         Assertions.assertTrue(
-                wat.contains("M0_gp_DYN_SCALE"),
-                "Expected unboxed primitive global M0_gp_DYN_SCALE");
+                wat.contains("(global $M0_g_DYN_SCALE (mut f64)"),
+                "Expected unboxed primitive global $M0_g_DYN_SCALE: " + wat);
+        Assertions.assertFalse(
+                wat.contains("M0_gp_"), "Expected duplicate _gp_ globals to be retired: " + wat);
         Assertions.assertTrue(wat.contains("f64.const inf"), "Expected folded f64.const inf");
 
         // 4. Dedicated global for immutable static `def ORIGIN` and direct constructor call
