@@ -15,6 +15,12 @@
     </div>
     <div class="header-right">
       <span id="status" class="status-text">Loading babblebabble.wasm...</span>
+      <button
+        id="shareBtn"
+        type="button"
+        class="header-action-btn"
+        title="Copy a shareable permalink for the active script or imported /workspace modules"
+      >Share</button>
       <a
         id="githubLink"
         class="github-link"
@@ -60,6 +66,22 @@
           </div>
         </div>
 
+        <div class="nav-subtoolbar">
+          <button
+            id="importFileBtn"
+            type="button"
+            class="small-btn secondary-btn"
+            title="Import .ba files from disk (or drag and drop .ba files here)"
+          >Import</button>
+          <input id="importFileInput" type="file" accept=".ba,text/plain" multiple hidden />
+          <button
+            id="exportZipBtn"
+            type="button"
+            class="small-btn secondary-btn"
+            title="Download workspace .ba files as a .zip archive"
+          >Export .zip</button>
+        </div>
+
         <div id="fileForm" class="file-form" hidden>
           <input id="fileNameInput" type="text" spellcheck="false" placeholder="my_script.ba" aria-label="Virtual file path" />
           <div class="file-form-actions">
@@ -76,8 +98,27 @@
           </div>
 
           <div class="tree-section">
-            <button id="examplesToggleBtn" type="button" class="folder-toggle" aria-expanded="true">▾ examples/</button>
+            <div class="folder-header-row">
+              <button id="examplesToggleBtn" type="button" class="folder-toggle" aria-expanded="true">▾ examples/</button>
+              <button
+                id="resetAllExamplesBtn"
+                type="button"
+                class="tree-section-action"
+                title="Restore all modified examples to their pristine state"
+                hidden
+              >Reset all</button>
+            </div>
             <div id="examplesList" class="tree-list examples-list"></div>
+          </div>
+
+          <div class="tree-section">
+            <button id="systemToggleBtn" type="button" class="folder-toggle" aria-expanded="false">▸ system/</button>
+            <div id="systemList" class="tree-list examples-list" hidden></div>
+          </div>
+
+          <div id="stdSection" class="tree-section" hidden>
+            <button id="stdToggleBtn" type="button" class="folder-toggle" aria-expanded="false">▸ std/</button>
+            <div id="stdList" class="tree-list examples-list" hidden></div>
           </div>
         </div>
       </div>
@@ -101,8 +142,16 @@
       <div class="toolbar">
         <button id="runBtn" type="button" disabled>Run (Ctrl+Enter)</button>
         <button id="stopBtn" type="button" class="stop-btn" disabled>Stop</button>
-        <button id="formatBtn" type="button" class="secondary-btn" disabled>Format</button>
-        <button id="resetBtn" type="button" class="secondary-btn" title="Restore /workspace/examples to their pristine state">Reset</button>
+        <button id="formatBtn" type="button" class="secondary-btn" title="Format code (Shift+Alt+F)" disabled>Format</button>
+        <button
+          id="inlayHintsBtn"
+          type="button"
+          class="secondary-btn pane-toggle-btn"
+          aria-pressed="true"
+          title="Hide inferred type hints"
+          disabled
+        >Types</button>
+        <button id="resetBtn" type="button" class="secondary-btn" title="Restore this example to its pristine state">Reset</button>
         <button id="wadBtn" type="button" class="secondary-btn" hidden>Load .WAD...</button>
         <input id="wadFile" type="file" accept=".wad,.WAD" hidden />
         <button
@@ -116,6 +165,12 @@
           <svg class="btn-icon icon-expand" width="14" height="14" aria-hidden="true"><use href="#icon-maximize" /></svg>
           <svg class="btn-icon icon-collapse" width="14" height="14" aria-hidden="true"><use href="#icon-restore" /></svg>
         </button>
+      </div>
+
+      <div id="readOnlyBanner" class="readonly-banner" hidden>
+        <button id="readOnlyBackBtn" type="button" class="small-btn secondary-btn">← Back</button>
+        <span id="readOnlyLabel" class="readonly-label">Read-only module</span>
+        <button id="readOnlyForkBtn" type="button" class="small-btn secondary-btn readonly-fork-btn">Fork</button>
       </div>
 
       <div class="editor-pane">
@@ -137,7 +192,31 @@
     <section id="rightCol" class="right-col" aria-label="Console and screen output">
       <div id="consolePanel" class="console-panel">
         <div class="panel-header">
-          <span class="panel-title">Console</span>
+          <div class="panel-tabs" role="tablist" aria-label="Console and diagnostic explanation tabs">
+            <button
+              id="consoleTabBtn"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              class="panel-tab active"
+            >Console</button>
+            <div id="explainTabGroup" class="explain-tab-group" hidden>
+              <button
+                id="explainTabBtn"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                class="panel-tab"
+              >Explain</button>
+              <button
+                id="explainTabCloseBtn"
+                type="button"
+                class="tab-close-btn"
+                aria-label="Close Explain tab"
+                title="Close Explain tab"
+              >×</button>
+            </div>
+          </div>
           <div class="panel-header-actions">
             <button id="clearOutputBtn" type="button" class="small-btn secondary-btn">Clear</button>
             <button
@@ -154,6 +233,7 @@
           </div>
         </div>
         <div id="output" class="output"></div>
+        <div id="explainPane" class="explain-pane" hidden></div>
       </div>
 
       <div
@@ -171,6 +251,12 @@
         <div class="panel-header">
           <span class="panel-title">Screen</span>
           <div class="panel-header-actions">
+            <button
+              id="savePngBtn"
+              type="button"
+              class="small-btn secondary-btn"
+              title="Download rendered canvas as PNG"
+            >Save PNG</button>
             <button
               id="fullscreenScreenBtn"
               type="button"

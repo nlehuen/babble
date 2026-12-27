@@ -295,7 +295,19 @@ class LspServerEndToEndTestCase {
                                                 "textDocument/inlayHint",
                                                 "params",
                                                 Map.of("textDocument", Map.of("uri", mainUri))))));
-        assertNotNull(hints.get("result"));
+        List<Map<String, Object>> hintItems = (List<Map<String, Object>>) hints.get("result");
+        assertNotNull(hintItems);
+        List<String> hintLabels =
+                hintItems.stream().map(h -> String.valueOf(h.get("label"))).toList();
+        assertTrue(
+                hintLabels.contains(": Vec2") && hintLabels.contains(": int"),
+                "Expected inferred ': Vec2' and ': int' inlay hints on main.ba, got: "
+                        + hintLabels);
+        assertEquals(
+                2,
+                hintItems.size(),
+                "Expected import(\"vec.ba\") binding 'v' to be excluded from inlay hints, got: "
+                        + hintItems);
 
         // 7. Pull diagnostics (LSP 3.17)
         Map<String, Object> pullDiag =

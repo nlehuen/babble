@@ -137,8 +137,17 @@ function cleanRelPath(relPath) {
   return String(relPath || "playground.ba").replace(/^\/+/, "");
 }
 
+function toDocUri(pathOrUri) {
+  const s = String(pathOrUri || "playground.ba");
+  if (s.startsWith("babble-std://") || s.startsWith("file://")) {
+    return s;
+  }
+  return "file:///workspace/" + cleanRelPath(s);
+}
+
 class PlaygroundLspBridge {
   constructor(workerUrl, onDiagnostics) {
+    this.workerUrl = workerUrl;
     this.worker = new Worker(workerUrl, { type: "module" });
     this.onDiagnostics = onDiagnostics;
     this.nextId = 1;
@@ -168,7 +177,7 @@ class PlaygroundLspBridge {
       }
       if (msg.method === "textDocument/publishDiagnostics" && msg.params) {
         if (msg.params.uri === this.docUri && this.onDiagnostics) {
-          this.onDiagnostics(msg.params.diagnostics || []);
+          this.onDiagnostics(msg.params.diagnostics || [], this.docUri, this.docVersion);
         }
       }
     });
@@ -206,7 +215,7 @@ class PlaygroundLspBridge {
     });
   }
 
-  async initialize(initialRelPath, initialText, workspaceFiles) {
+  async initialize(initialPathOrUri, initialText, workspaceFiles) {
     await this.sendRequest("initialize", {
       processId: null,
       rootUri: "file:///workspace",
@@ -218,9 +227,13 @@ class PlaygroundLspBridge {
         await this.setVirtualFile("/workspace/" + cleanRelPath(rel), String(content));
       }
     }
-    this.relPath = cleanRelPath(initialRelPath);
-    this.docUri = "file:///workspace/" + this.relPath;
-    await this.setVirtualFile("/workspace/" + this.relPath, initialText);
+    this.docUri = toDocUri(initialPathOrUri);
+    this.relPath = this.docUri.startsWith("babble-std://")
+      ? this.docUri.slice("babble-std://".length)
+      : cleanRelPath(initialPathOrUri);
+    if (!this.docUri.startsWith("babble-std://")) {
+      await this.setVirtualFile("/workspace/" + this.relPath, initialText);
+    }
     this.initialized = true;
     this.docVersion = 1;
     this.sendNotification("textDocument/didOpen", {
@@ -233,15 +246,19 @@ class PlaygroundLspBridge {
     });
   }
 
-  openDocument(relPath, text) {
-    const nextRel = cleanRelPath(relPath);
-    const nextUri = "file:///workspace/" + nextRel;
+  openDocument(pathOrUri, text) {
+    const nextUri = toDocUri(pathOrUri);
+    const nextRel = nextUri.startsWith("babble-std://")
+      ? nextUri.slice("babble-std://".length)
+      : cleanRelPath(pathOrUri);
     if (!this.initialized) {
       this.relPath = nextRel;
       this.docUri = nextUri;
       return;
     }
-    this.setVirtualFile("/workspace/" + nextRel, text);
+    if (!nextUri.startsWith("babble-std://")) {
+      this.setVirtualFile("/workspace/" + nextRel, text);
+    }
     if (nextUri !== this.docUri) {
       this.sendNotification("textDocument/didClose", {
         textDocument: { uri: this.docUri },
@@ -264,7 +281,9 @@ class PlaygroundLspBridge {
 
   updateDocument(text) {
     if (!this.initialized) return;
-    this.setVirtualFile("/workspace/" + this.relPath, text);
+    if (!this.docUri.startsWith("babble-std://")) {
+      this.setVirtualFile("/workspace/" + this.relPath, text);
+    }
     this.docVersion += 1;
     this.sendNotification("textDocument/didChange", {
       textDocument: { uri: this.docUri, version: this.docVersion },
@@ -311,6 +330,31 @@ class PlaygroundLspBridge {
     });
   }
 
+  async inlayHints(startLine, endLine) {
+    if (!this.initialized) return null;
+    return this.sendRequest("textDocument/inlayHint", {
+      textDocument: { uri: this.docUri },
+      range: {
+        start: { line: Math.max(0, startLine | 0), character: 0 },
+        end: { line: Math.max(0, endLine | 0), character: 0 },
+      },
+    });
+  }
+
+  async codeActions(range, diagnostics) {
+    if (!this.initialized) return null;
+    return this.sendRequest("textDocument/codeAction", {
+      textDocument: { uri: this.docUri },
+      range,
+      context: { diagnostics: diagnostics || [] },
+    });
+  }
+
+  async explain(code) {
+    if (!this.initialized || !code) return null;
+    return this.sendRequest("babble/explain", { code: String(code) });
+  }
+
   async format() {
     if (!this.initialized) return null;
     const edits = await this.sendRequest("textDocument/formatting", {
@@ -342,11 +386,52 @@ async function resolveLspWorkerUrl() {
   return null;
 }
 
+function createInlayHintWidget(labelText) {
+  return {
+    label: labelText,
+    estimatedHeight: -1,
+    lineBreaks: 0,
+    toDOM() {
+      const span = document.createElement("span");
+      span.className = "cm-babble-inlay-hint";
+      span.textContent = labelText;
+      return span;
+    },
+    eq(other) {
+      return Boolean(other && other.label === labelText);
+    },
+    compare(other) {
+      return this.eq(other);
+    },
+    updateDOM() {
+      return false;
+    },
+    coordsAt() {
+      return null;
+    },
+    ignoreEvent() {
+      return true;
+    },
+    destroy() {},
+  };
+}
+
+function diagKey(d) {
+  const s = d?.range?.start;
+  const e = d?.range?.end;
+  return `${d?.code ?? ""}:${s?.line ?? 0}:${s?.character ?? 0}:${e?.line ?? 0}:${e?.character ?? 0}`;
+}
+
 export async function mountPlaygroundEditor({
   editor,
   formatBtn,
+  inlayHintsBtn,
+  initialInlayHints = true,
   onRun,
   onDocChanged,
+  onExplain,
+  onNavigateLocation,
+  onInlayHintsToggled,
   getWorkspaceSnapshot,
 }) {
   // Progressive enhancement guard: skip CodeMirror 6 in mocked-DOM Node tests.
@@ -372,6 +457,105 @@ export async function mountPlaygroundEditor({
   let bridge = null;
   let syncingFromTextarea = false;
   let changeTimer = null;
+  let sigTimer = null;
+  let isReadOnly = false;
+  let inlayHintsEnabled = Boolean(initialInlayHints);
+
+  const readOnlyCompartment = new cm.Compartment();
+
+  // Floating non-overlapping signature-help pill inside .editor-pane
+  const sigTipEl = document.createElement("div");
+  sigTipEl.className = "cm-babble-sig-tip";
+  sigTipEl.hidden = true;
+  if (host.parentElement) {
+    host.parentElement.appendChild(sigTipEl);
+  }
+
+  const hideSignatureTip = () => {
+    if (sigTimer !== null) {
+      clearTimeout(sigTimer);
+      sigTimer = null;
+    }
+    sigTipEl.hidden = true;
+  };
+
+  const renderSignatureTip = (view, pos, sigRes) => {
+    const sigs = sigRes?.signatures;
+    if (!Array.isArray(sigs) || sigs.length === 0) {
+      sigTipEl.hidden = true;
+      return;
+    }
+    const activeSigIdx = Math.max(0, Math.min(sigs.length - 1, sigRes.activeSignature ?? 0));
+    const sig = sigs[activeSigIdx];
+    const fullLabel = String(sig?.label ?? "");
+    if (!fullLabel) {
+      sigTipEl.hidden = true;
+      return;
+    }
+    const params = Array.isArray(sig.parameters) ? sig.parameters : [];
+    const activeParamIdx = Math.max(0, Math.min(params.length - 1, sigRes.activeParameter ?? 0));
+    const activeParamLabel =
+      params[activeParamIdx]?.label !== undefined ? String(params[activeParamIdx].label) : "";
+
+    sigTipEl.replaceChildren();
+    const headerLine = document.createElement("div");
+    headerLine.className = "cm-sig-label";
+    const matchIdx = activeParamLabel ? fullLabel.indexOf(activeParamLabel) : -1;
+    if (matchIdx >= 0 && activeParamLabel.length > 0) {
+      headerLine.appendChild(document.createTextNode(fullLabel.slice(0, matchIdx)));
+      const strong = document.createElement("strong");
+      strong.className = "cm-sig-active-param";
+      strong.textContent = activeParamLabel;
+      headerLine.appendChild(strong);
+      headerLine.appendChild(
+        document.createTextNode(fullLabel.slice(matchIdx + activeParamLabel.length))
+      );
+    } else {
+      headerLine.textContent = fullLabel;
+    }
+    sigTipEl.appendChild(headerLine);
+
+    if (sig.documentation) {
+      const docLine = document.createElement("div");
+      docLine.className = "cm-sig-doc";
+      docLine.textContent = String(sig.documentation).split("\n")[0];
+      sigTipEl.appendChild(docLine);
+    }
+
+    const coords = view.coordsAtPos(pos);
+    const paneRect = (host.parentElement || host).getBoundingClientRect();
+    if (coords && paneRect.width > 0) {
+      const relTop = coords.top - paneRect.top;
+      const relLeft = Math.max(12, Math.min(paneRect.width - 260, coords.left - paneRect.left));
+      sigTipEl.style.setProperty("--sig-left", `${Math.round(relLeft)}px`);
+      if (relTop < 44) {
+        sigTipEl.classList.add("sig-below");
+        sigTipEl.style.setProperty("--sig-top", `${Math.round(coords.bottom - paneRect.top + 6)}px`);
+      } else {
+        sigTipEl.classList.remove("sig-below");
+        sigTipEl.style.setProperty("--sig-bottom", `${Math.round(paneRect.height - relTop + 6)}px`);
+      }
+    }
+    sigTipEl.hidden = false;
+  };
+
+  const scheduleSignatureHelp = (view, immediate = false) => {
+    if (!bridge || !bridge.initialized) return;
+    if (sigTimer !== null) {
+      clearTimeout(sigTimer);
+      sigTimer = null;
+    }
+    const delay = immediate ? 15 : 80;
+    sigTimer = setTimeout(async () => {
+      sigTimer = null;
+      if (!bridge || !bridge.initialized) return;
+      const head = view.state.selection.main.head;
+      const lspPos = offsetToLspPos(view.state.doc, head);
+      const res = await bridge.signatureHelp(lspPos.line, lspPos.character);
+      if (view.state.selection.main.head !== head) return;
+      renderSignatureTip(view, head, res);
+    }, delay);
+  };
 
   const babbleHighlight = cm.HighlightStyle.define([
     { tag: cm.tags.keyword, color: "#ff7b72" },
@@ -416,8 +600,19 @@ export async function mountPlaygroundEditor({
         color: "#e6edf3",
         borderRadius: "6px",
         padding: "6px 10px",
-        maxWidth: "460px",
+        maxWidth: "480px",
         fontSize: "0.85rem",
+      },
+      ".cm-diagnosticAction": {
+        backgroundColor: "#242c3d",
+        color: "#58a6ff",
+        border: "1px solid #30384b",
+        borderRadius: "4px",
+        padding: "2px 7px",
+        marginLeft: "6px",
+        fontSize: "0.78rem",
+        fontWeight: "600",
+        cursor: "pointer",
       },
       ".cm-tooltip-autocomplete": {
         backgroundColor: "#1b202b",
@@ -498,6 +693,23 @@ export async function mountPlaygroundEditor({
     provide: (f) => cm.EditorView.decorations.from(f),
   });
 
+  const setInlayDecos = cm.StateEffect.define();
+  const inlayHintsField = cm.StateField.define({
+    create() {
+      return cm.Decoration.none;
+    },
+    update(decos, tr) {
+      let next = tr.docChanged ? decos.map(tr.changes) : decos;
+      for (const eff of tr.effects) {
+        if (eff.is(setInlayDecos)) {
+          next = eff.value;
+        }
+      }
+      return next;
+    },
+    provide: (f) => cm.EditorView.decorations.from(f),
+  });
+
   const lspHover = cm.hoverTooltip(async (view, pos) => {
     if (!bridge || !bridge.initialized) return null;
     const lspPos = offsetToLspPos(view.state.doc, pos);
@@ -526,7 +738,7 @@ export async function mountPlaygroundEditor({
   });
 
   const lspCompletion = async (context) => {
-    if (!bridge || !bridge.initialized) return null;
+    if (!bridge || !bridge.initialized || isReadOnly) return null;
     const word = context.matchBefore(/[A-Za-z0-9_./]*$/);
     if (!word && !context.explicit) return null;
     const lspPos = offsetToLspPos(context.state.doc, context.pos);
@@ -543,10 +755,36 @@ export async function mountPlaygroundEditor({
     };
   };
 
+  let runFormat = async () => false;
+
+  const navigateDefinitionAt = async (v, offset) => {
+    if (!bridge || !bridge.initialized) return false;
+    const p = offsetToLspPos(v.state.doc, offset);
+    const locs = await bridge.definition(p.line, p.character);
+    const loc = Array.isArray(locs) ? locs[0] : locs;
+    if (!loc || !loc.uri) return false;
+    const start = loc.range?.start || { line: 0, character: 0 };
+    if (loc.uri === bridge.docUri) {
+      const targetOff = lspPosToOffset(v.state.doc, start);
+      v.dispatch({
+        selection: { anchor: targetOff },
+        scrollIntoView: true,
+      });
+      v.focus();
+      return true;
+    }
+    if (onNavigateLocation) {
+      await onNavigateLocation(loc.uri, start);
+      return true;
+    }
+    return false;
+  };
+
   const view = new cm.EditorView({
     state: cm.EditorState.create({
       doc: editor.value || "",
       extensions: [
+        readOnlyCompartment.of(cm.EditorState.readOnly.of(false)),
         cm.lineNumbers(),
         cm.highlightActiveLineGutter(),
         cm.highlightActiveLine(),
@@ -559,9 +797,27 @@ export async function mountPlaygroundEditor({
         cm.StreamLanguage.define(createBabbleStreamMode()),
         cm.syntaxHighlighting(babbleHighlight),
         semanticTokensField,
+        inlayHintsField,
         darkTheme,
         lspHover,
         cm.autocompletion({ override: [lspCompletion] }),
+        cm.EditorView.domEventHandlers({
+          mousedown(event, v) {
+            if ((event.ctrlKey || event.metaKey) && event.button === 0 && !event.shiftKey) {
+              const pos = v.posAtCoords({ x: event.clientX, y: event.clientY });
+              if (pos !== null) {
+                event.preventDefault();
+                navigateDefinitionAt(v, pos);
+                return true;
+              }
+            }
+            return false;
+          },
+          blur() {
+            hideSignatureTip();
+            return false;
+          },
+        }),
         cm.keymap.of([
           {
             key: "Mod-Enter",
@@ -571,20 +827,33 @@ export async function mountPlaygroundEditor({
             },
           },
           {
+            key: "Shift-Alt-f",
+            run: () => {
+              runFormat();
+              return true;
+            },
+          },
+          {
+            key: "Mod-Shift-i",
+            run: () => {
+              runFormat();
+              return true;
+            },
+          },
+          {
+            key: "Escape",
+            run: () => {
+              if (!sigTipEl.hidden) {
+                hideSignatureTip();
+                return true;
+              }
+              return false;
+            },
+          },
+          {
             key: "F12",
             run: (v) => {
-              if (!bridge || !bridge.initialized) return false;
-              const p = offsetToLspPos(v.state.doc, v.state.selection.main.head);
-              bridge.definition(p.line, p.character).then((locs) => {
-                const loc = Array.isArray(locs) ? locs[0] : locs;
-                if (loc && loc.uri === bridge.docUri && loc.range?.start) {
-                  const targetOff = lspPosToOffset(v.state.doc, loc.range.start);
-                  v.dispatch({
-                    selection: { anchor: targetOff },
-                    scrollIntoView: true,
-                  });
-                }
-              });
+              navigateDefinitionAt(v, v.state.selection.main.head);
               return true;
             },
           },
@@ -594,18 +863,36 @@ export async function mountPlaygroundEditor({
           cm.indentWithTab,
         ]),
         cm.EditorView.updateListener.of((update) => {
-          if (!update.docChanged) return;
-          const text = update.state.doc.toString();
-          editor.value = text;
-          if (!syncingFromTextarea) {
-            if (onDocChanged) onDocChanged(text);
-            if (bridge && bridge.initialized) {
-              if (changeTimer !== null) clearTimeout(changeTimer);
-              changeTimer = setTimeout(() => {
-                changeTimer = null;
-                bridge.updateDocument(text);
-              }, 120);
+          if (update.docChanged) {
+            const text = update.state.doc.toString();
+            editor.value = text;
+            let typedSigTrigger = false;
+            let typedCloseParen = false;
+            update.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
+              const ins = inserted.toString();
+              if (ins.includes("(") || ins.includes(",")) typedSigTrigger = true;
+              if (ins.includes(")")) typedCloseParen = true;
+            });
+            if (!syncingFromTextarea) {
+              if (!isReadOnly && onDocChanged) onDocChanged(text);
+              if (bridge && bridge.initialized) {
+                if (changeTimer !== null) clearTimeout(changeTimer);
+                if (typedSigTrigger) {
+                  bridge.updateDocument(text);
+                  scheduleSignatureHelp(update.view, true);
+                } else {
+                  if (typedCloseParen || !sigTipEl.hidden) {
+                    scheduleSignatureHelp(update.view, false);
+                  }
+                  changeTimer = setTimeout(() => {
+                    changeTimer = null;
+                    bridge.updateDocument(text);
+                  }, 120);
+                }
+              }
             }
+          } else if (update.selectionSet && !sigTipEl.hidden) {
+            scheduleSignatureHelp(update.view, false);
           }
         }),
       ],
@@ -639,21 +926,47 @@ export async function mountPlaygroundEditor({
       clearTimeout(changeTimer);
       changeTimer = null;
     }
+    hideSignatureTip();
     replaceViewText(text, false);
     if (bridge && bridge.initialized) {
       bridge.updateDocument(text);
     }
   };
 
-  const openFile = (relPath, text) => {
+  const setReadOnly = (flag) => {
+    isReadOnly = Boolean(flag);
+    view.dispatch({
+      effects: readOnlyCompartment.reconfigure(cm.EditorState.readOnly.of(isReadOnly)),
+    });
+    if (formatBtn) {
+      formatBtn.disabled = isReadOnly || !bridge || !bridge.initialized;
+    }
+  };
+
+  const openFile = (pathOrUri, text, readOnly = false) => {
     if (changeTimer !== null) {
       clearTimeout(changeTimer);
       changeTimer = null;
     }
+    hideSignatureTip();
+    setReadOnly(readOnly);
     replaceViewText(text, true);
+    view.dispatch({ effects: setInlayDecos.of(cm.Decoration.none) });
     if (bridge) {
-      bridge.openDocument(relPath, text);
+      bridge.openDocument(pathOrUri, text);
     }
+  };
+
+  const revealPosition = (line1Based, col1Based = 1) => {
+    const targetOff = lspPosToOffset(view.state.doc, {
+      line: Math.max(0, (line1Based | 0) - 1),
+      character: Math.max(0, (col1Based | 0) - 1),
+    });
+    view.dispatch({
+      selection: { anchor: targetOff },
+      scrollIntoView: true,
+    });
+    view.focus();
   };
 
   const syncVirtualFile = async (relPath, content) => {
@@ -670,7 +983,10 @@ export async function mountPlaygroundEditor({
 
   const refreshSemanticTokens = async () => {
     if (!bridge || !bridge.initialized) return;
+    const snapUri = bridge.docUri;
+    const snapVer = bridge.docVersion;
     const tokRes = await bridge.semanticTokens();
+    if (!bridge || bridge.docUri !== snapUri || bridge.docVersion !== snapVer) return;
     const data = tokRes?.data;
     if (!Array.isArray(data) || data.length === 0) return;
     const ranges = [];
@@ -694,22 +1010,144 @@ export async function mountPlaygroundEditor({
     view.dispatch({ effects: setSemanticDecos.of(cm.Decoration.set(ranges, true)) });
   };
 
+  const refreshInlayHints = async () => {
+    if (!inlayHintsEnabled || !bridge || !bridge.initialized) {
+      view.dispatch({ effects: setInlayDecos.of(cm.Decoration.none) });
+      return;
+    }
+    const snapUri = bridge.docUri;
+    const snapVer = bridge.docVersion;
+    const hints = await bridge.inlayHints(0, Math.max(0, view.state.doc.lines - 1));
+    if (
+      !inlayHintsEnabled ||
+      !bridge ||
+      bridge.docUri !== snapUri ||
+      bridge.docVersion !== snapVer
+    ) {
+      return;
+    }
+    if (!Array.isArray(hints) || hints.length === 0) {
+      view.dispatch({ effects: setInlayDecos.of(cm.Decoration.none) });
+      return;
+    }
+    const widgets = [];
+    for (const h of hints) {
+      const label = typeof h?.label === "string" ? h.label : "";
+      if (!label || !h?.position) continue;
+      const off = lspPosToOffset(view.state.doc, h.position);
+      widgets.push(
+        cm.Decoration.widget({
+          widget: createInlayHintWidget(label),
+          side: 1,
+        }).range(off)
+      );
+    }
+    widgets.sort((a, b) => a.from - b.from);
+    view.dispatch({ effects: setInlayDecos.of(cm.Decoration.set(widgets, true)) });
+  };
+
+  const updateInlayHintsButton = () => {
+    if (!inlayHintsBtn) return;
+    inlayHintsBtn.setAttribute("aria-pressed", inlayHintsEnabled ? "true" : "false");
+    inlayHintsBtn.title = inlayHintsEnabled
+      ? "Hide inferred type hints"
+      : "Show inferred type hints";
+  };
+
+  const setInlayHintsEnabled = (enabled) => {
+    inlayHintsEnabled = Boolean(enabled);
+    updateInlayHintsButton();
+    refreshInlayHints();
+    if (onInlayHintsToggled) {
+      onInlayHintsToggled(inlayHintsEnabled);
+    }
+  };
+
+  updateInlayHintsButton();
+
+  const applyLspTextEdits = (v, textEdits) => {
+    if (isReadOnly || !Array.isArray(textEdits) || textEdits.length === 0) return;
+    const changes = textEdits.map((e) => ({
+      from: lspPosToOffset(v.state.doc, e.range?.start),
+      to: lspPosToOffset(v.state.doc, e.range?.end),
+      insert: String(e.newText ?? ""),
+    }));
+    v.dispatch({ changes });
+  };
+
+  const buildCmDiagnostics = (doc, diags, actionsByKey) =>
+    diags.map((d) => {
+      const from = lspPosToOffset(doc, d.range?.start);
+      const to = Math.max(from, lspPosToOffset(doc, d.range?.end));
+      const code = d.code ? String(d.code) : "";
+      const actions = [];
+      const quickFixes = actionsByKey ? actionsByKey.get(diagKey(d)) : null;
+      if (!isReadOnly && Array.isArray(quickFixes)) {
+        for (const qf of quickFixes) {
+          const editsForDoc = qf?.edit?.changes?.[bridge.docUri];
+          if (Array.isArray(editsForDoc) && editsForDoc.length > 0 && qf.title) {
+            actions.push({
+              name: String(qf.title),
+              apply(v) {
+                applyLspTextEdits(v, editsForDoc);
+              },
+            });
+          }
+        }
+      }
+      if (code && onExplain) {
+        actions.push({
+          name: "Explain " + code,
+          apply() {
+            onExplain(code);
+          },
+        });
+      }
+      return {
+        from,
+        to,
+        severity: d.severity === 1 ? "error" : d.severity === 2 ? "warning" : "info",
+        message: (code ? `[${code}] ` : "") + String(d.message ?? ""),
+        actions: actions.length > 0 ? actions : undefined,
+      };
+    });
+
   // Start WasmGC babble-lsp worker asynchronously so editor stays immediately interactive
   const workerUrl = await resolveLspWorkerUrl();
   if (workerUrl) {
     try {
-      bridge = new PlaygroundLspBridge(workerUrl, (diags) => {
-        const cmDiags = diags.map((d) => ({
-          from: lspPosToOffset(view.state.doc, d.range?.start),
-          to: Math.max(
-            lspPosToOffset(view.state.doc, d.range?.start),
-            lspPosToOffset(view.state.doc, d.range?.end)
-          ),
-          severity: d.severity === 1 ? "error" : d.severity === 2 ? "warning" : "info",
-          message: (d.code ? `[${d.code}] ` : "") + String(d.message ?? ""),
-        }));
-        view.dispatch(cm.setDiagnostics(view.state, cmDiags));
+      bridge = new PlaygroundLspBridge(workerUrl, async (diags, snapUri, snapVer) => {
+        view.dispatch(cm.setDiagnostics(view.state, buildCmDiagnostics(view.state.doc, diags, null)));
         refreshSemanticTokens();
+        refreshInlayHints();
+        if (!isReadOnly && diags.length > 0 && bridge) {
+          const fullRange = {
+            start: { line: 0, character: 0 },
+            end: { line: Math.max(0, view.state.doc.lines), character: 0 },
+          };
+          const rawActions = await bridge.codeActions(fullRange, diags);
+          if (
+            bridge &&
+            bridge.docUri === snapUri &&
+            bridge.docVersion === snapVer &&
+            Array.isArray(rawActions) &&
+            rawActions.length > 0
+          ) {
+            const byKey = new Map();
+            for (const act of rawActions) {
+              const assoc = Array.isArray(act?.diagnostics) ? act.diagnostics[0] : null;
+              if (!assoc) continue;
+              const k = diagKey(assoc);
+              if (!byKey.has(k)) byKey.set(k, []);
+              byKey.get(k).push(act);
+            }
+            if (byKey.size > 0) {
+              view.dispatch(
+                cm.setDiagnostics(view.state, buildCmDiagnostics(view.state.doc, diags, byKey))
+              );
+            }
+          }
+        }
       });
       // Pre-register guest stubs (raytracer.ba, doom.ba) and current workspace snapshot
       const snapshot = getWorkspaceSnapshot ? getWorkspaceSnapshot() : null;
@@ -730,15 +1168,31 @@ export async function mountPlaygroundEditor({
         snapshot && snapshot.activePath ? snapshot.activePath : "examples/weekend_cover.ba";
       await bridge.initialize(initialPath, view.state.doc.toString(), filesMap);
       refreshSemanticTokens();
+      refreshInlayHints();
+
+      runFormat = async () => {
+        if (isReadOnly || !bridge || !bridge.initialized) return false;
+        const formatted = await bridge.format();
+        if (formatted !== null) {
+          setDoc(formatted);
+          editor.value = formatted;
+          if (onDocChanged) onDocChanged(formatted);
+          return true;
+        }
+        return false;
+      };
+
       if (formatBtn) {
-        formatBtn.disabled = false;
-        formatBtn.addEventListener("click", async () => {
-          const formatted = await bridge.format();
-          if (formatted !== null) {
-            setDoc(formatted);
-            editor.value = formatted;
-            if (onDocChanged) onDocChanged(formatted);
-          }
+        formatBtn.disabled = isReadOnly;
+        formatBtn.addEventListener("click", () => {
+          runFormat();
+        });
+      }
+      if (inlayHintsBtn) {
+        inlayHintsBtn.disabled = false;
+        updateInlayHintsButton();
+        inlayHintsBtn.addEventListener("click", () => {
+          setInlayHintsEnabled(!inlayHintsEnabled);
         });
       }
     } catch {
@@ -746,5 +1200,16 @@ export async function mountPlaygroundEditor({
     }
   }
 
-  return { view, setDoc, openFile, syncVirtualFile, removeVirtualFile, bridge };
+  return {
+    view,
+    setDoc,
+    openFile,
+    revealPosition,
+    setReadOnly,
+    setInlayHintsEnabled,
+    syncVirtualFile,
+    removeVirtualFile,
+    bridge,
+    workerUrl,
+  };
 }

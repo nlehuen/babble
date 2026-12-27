@@ -83,16 +83,38 @@ public class BabbleBabbleWasmTestCase {
                             outWasm,
                             outMjs,
                             "throw exception(\"wasm-boom\")",
+                            "<playground>",
                             "Wasm -O" + opt + " error case");
             Assertions.assertTrue(
                     errOut.contains("error[E0606]: wasm-boom")
                             && errOut.contains("--> <playground>:1:1"),
                     "Expected rich caught guest error, got: " + errOut);
+
+            // 3. Real /workspace sourcePath + compiler hygiene warning routing via writeWarning
+            String warnOut =
+                    runPlaygroundInNode(
+                            outWasm,
+                            outMjs,
+                            "def calc = fn (): int -> (\n    var neverMutated = 41\n    neverMutated + 1\n)\ncalc()\n",
+                            "/workspace/app.ba",
+                            "Wasm -O" + opt + " warning case");
+            Assertions.assertTrue(
+                    warnOut.contains("WARN:warning[W0018]")
+                            && warnOut.contains("--> /workspace/app.ba:2:9")
+                            && warnOut.contains("RES:42\n"),
+                    "Expected W0018 warning with /workspace/app.ba path and RES:42, got: "
+                            + warnOut);
         }
     }
 
     private static String runPlaygroundInNode(
             Path wasmPath, Path mjsPath, String guestSrc, String label) throws Exception {
+        return runPlaygroundInNode(wasmPath, mjsPath, guestSrc, "<playground>", label);
+    }
+
+    private static String runPlaygroundInNode(
+            Path wasmPath, Path mjsPath, String guestSrc, String sourcePath, String label)
+            throws Exception {
         String runnerJs =
                 """
                 const fs = require('fs');
@@ -101,6 +123,7 @@ public class BabbleBabbleWasmTestCase {
                   const bytes = fs.readFileSync(%s);
                   const out = [];
                   const src = %s;
+                  const srcPath = %s;
                   await mod.runWasmBytes(bytes, {
                     args: [],
                     stdout: (s) => out.push(String(s)),
@@ -110,8 +133,10 @@ public class BabbleBabbleWasmTestCase {
                       doom: new Proxy({}, { get: () => () => { throw new Error('no doom'); } }),
                       playground: {
                         getSource: () => src,
+                        getSourcePath: () => srcPath,
                         loadModule: () => null,
                         writeOut: (s) => out.push(String(s)),
+                        writeWarning: (s) => out.push('WARN:' + String(s) + '\\n'),
                         writeResult: (s) => out.push('RES:' + String(s) + '\\n'),
                         writeError: (s) => out.push('ERR:' + String(s) + '\\n'),
                       },
@@ -126,7 +151,8 @@ public class BabbleBabbleWasmTestCase {
                         .formatted(
                                 toJsString(mjsPath.toUri().toString()),
                                 toJsString(wasmPath.toAbsolutePath().toString()),
-                                toJsString(guestSrc));
+                                toJsString(guestSrc),
+                                toJsString(sourcePath));
         Process p =
                 nodeProcess("-e", runnerJs)
                         .redirectErrorStream(false)
@@ -238,8 +264,10 @@ public class BabbleBabbleWasmTestCase {
                         doom: new Proxy({}, { get: () => () => { throw new Error('no doom'); } }),
                         playground: {
                           getSource: () => fs.readFileSync(scenePath, 'utf8'),
+                          getSourcePath: () => scenePath,
                           loadModule: (spec) => spec === 'raytracer.ba' ? facadeSrc : null,
                           writeOut: (s) => out.push('OUT:' + s),
+                          writeWarning: () => {},
                           writeResult: (s) => { res = s; },
                           writeError: (s) => { throw new Error(name + ': ' + s); },
                         },
@@ -376,8 +404,10 @@ public class BabbleBabbleWasmTestCase {
                       },
                       playground: {
                         getSource: () => guestSrc,
+                        getSourcePath: () => '/workspace/examples/doom_launcher.ba',
                         loadModule: (spec) => spec === 'doom.ba' ? facadeSrc : null,
                         writeOut: () => {},
+                        writeWarning: () => {},
                         writeResult: (s) => { res = s; },
                         writeError: (s) => { throw new Error('guest error: ' + s); },
                       },
@@ -406,6 +436,7 @@ public class BabbleBabbleWasmTestCase {
                         "playground.html",
                         "playground.css",
                         "playground.js",
+                        "playground-io.js",
                         "playground-worker.js")) {
             Assertions.assertTrue(
                     Files.exists(PLAYGROUND_HTML_DIR.resolve(file)),
@@ -448,7 +479,7 @@ public class BabbleBabbleWasmTestCase {
             Assertions.assertTrue(
                     cssResp.headers().firstValue("Content-Type").orElse("").contains("text/css"));
 
-            for (String jsFile : List.of("playground.js", "playground-worker.js")) {
+            for (String jsFile : List.of("playground.js", "playground-io.js", "playground-worker.js")) {
                 HttpResponse<String> jsResp =
                         client.send(
                                 HttpRequest.newBuilder(URI.create(server.url() + jsFile))
@@ -486,15 +517,24 @@ public class BabbleBabbleWasmTestCase {
                     List.of(
                             "id=\"githubLink\"",
                             "https://github.com/nlehuen/babble",
+                            "id=\"shareBtn\"",
                             "id=\"workspaceGrid\"",
                             "id=\"navPanel\"",
                             "id=\"newFileBtn\"",
+                            "id=\"importFileBtn\"",
+                            "id=\"exportZipBtn\"",
                             "id=\"examplesList\"",
                             "id=\"userFilesList\"",
+                            "id=\"systemToggleBtn\"",
+                            "id=\"inlayHintsBtn\"",
+                            "id=\"readOnlyBanner\"",
                             "id=\"resetBtn\"",
                             "id=\"maximizeEditorBtn\"",
+                            "id=\"consoleTabBtn\"",
+                            "id=\"explainPane\"",
                             "id=\"maximizeConsoleBtn\"",
                             "id=\"screenPanel\"",
+                            "id=\"savePngBtn\"",
                             "id=\"fullscreenScreenBtn\"",
                             "id=\"maximizeScreenBtn\"",
                             "/workspace/examples/weekend_cover.ba")) {
@@ -558,7 +598,12 @@ public class BabbleBabbleWasmTestCase {
                         PLAYGROUND_HTML_DIR.resolve("playground.js"), StandardCharsets.UTF_8);
         List<String> sceneNames = extractRaytracerSceneOptions(playgroundJs);
         for (String file :
-                List.of("playground.html", "playground.css", "playground.js", "playground-worker.js")) {
+                List.of(
+                        "playground.html",
+                        "playground.css",
+                        "playground.js",
+                        "playground-io.js",
+                        "playground-worker.js")) {
             Files.copy(PLAYGROUND_HTML_DIR.resolve(file), tmp.resolve(file));
         }
         Files.createDirectories(tmp.resolve("guest"));
@@ -636,8 +681,17 @@ public class BabbleBabbleWasmTestCase {
                 """
                 export async function runWasmBytes(_bytes, { host }) {
                   const src = host.playground.getSource();
+                  const srcPath = host.playground.getSourcePath();
                   if (src.includes('SLOW_STOP_PROBE')) {
+                    host.playground.writeOut('streamed-before-hang-1\\n');
+                    await new Promise((r) => setTimeout(r, 45));
+                    host.playground.writeOut('streamed-before-hang-2\\n');
                     await new Promise((r) => setTimeout(r, 10000));
+                    return;
+                  }
+                  if (src.includes('DIAG_PROBE')) {
+                    host.playground.writeWarning('warning[W0018]: unused mutability\\n --> ' + srcPath + ':1:1');
+                    host.playground.writeError('error[E0101]: unknown identifier\\n --> /workspace/helper.ba:1:8');
                     return;
                   }
                   if (src.includes('import("helper.ba")')) {
@@ -1094,7 +1148,17 @@ public class BabbleBabbleWasmTestCase {
                   );
                   assert.ok(els.output.textContent.includes('=> 42'), els.output.textContent);
 
-                  // Switch back to modified example and test Reset confirmation
+                  // Also modify bitwise.ba so we can verify per-example Reset leaves other modified examples intact
+                  findTreeButton(els.examplesList, 'examples/bitwise.ba').dispatch('click');
+                  await waitFor(
+                    () => els.activeFilePath.textContent.includes('examples/bitwise.ba'),
+                    'load bitwise.ba',
+                  );
+                  els.editor.value = '# edited bitwise example\\n99\\n';
+                  els.editor.dispatch('input');
+                  assert.equal(els.resetAllExamplesBtn.hidden, false);
+
+                  // Switch back to modified hello.ba and test per-example Reset confirmation
                   findTreeButton(els.examplesList, 'examples/hello.ba').dispatch('click');
                   await waitFor(
                     () => els.activeFilePath.textContent.includes('examples/hello.ba'),
@@ -1107,24 +1171,97 @@ public class BabbleBabbleWasmTestCase {
                   els.confirmOkBtn.dispatch('click');
                   await waitFor(
                     () => els.editor.value.startsWith('def Point = record'),
-                    'reset examples restores pristine hello.ba',
+                    'reset example restores pristine hello.ba',
                   );
                   assert.ok(!els.activeFilePath.textContent.includes('(modified)'));
                   assert.ok(
                     findTreeButton(els.userFilesList, 'helper.ba'),
-                    'Resetting examples must preserve custom virtual files',
+                    'Resetting example must preserve custom virtual files',
+                  );
+                  assert.equal(els.resetAllExamplesBtn.hidden, true);
+                  findTreeButton(els.examplesList, 'examples/bitwise.ba').dispatch('click');
+                  await waitFor(
+                    () => els.editor.value.includes('# edited bitwise example'),
+                    'per-example reset preserves edits in other modified examples',
                   );
 
+                  // Browse read-only system/raytracer.ba and verify Run re-runs lastEditablePath
+                  els.systemToggleBtn.dispatch('click');
+                  assert.equal(els.systemList.hidden, false);
+                  findTreeButton(els.systemList, 'system/raytracer.ba').dispatch('click');
+                  await waitFor(
+                    () => els.readOnlyBanner.hidden === false && els.editor.value.includes('export def render'),
+                    'open read-only system/raytracer.ba preview',
+                  );
+                  els.readOnlyBackBtn.dispatch('click');
+                  await waitFor(
+                    () => els.readOnlyBanner.hidden === true && els.activeFilePath.textContent.includes('examples/bitwise.ba'),
+                    'return from read-only preview to lastEditablePath',
+                  );
+
+                  // Verify linked warnings & errors + Explain tab + auto-return to Console on Run
+                  els.editor.value = '// DIAG_PROBE';
+                  els.runBtn.dispatch('click');
+                  await waitFor(
+                    () => !els.runBtn.disabled && els.output.textContent.includes('error[E0101]'),
+                    'diagnostic probe run',
+                  );
+                  assert.ok(els.output.textContent.includes('warning[W0018]'), els.output.textContent);
+                  const findByAttr = (root, key, val) => {
+                    for (const ch of root.children || []) {
+                      if (ch.attrs && ch.attrs[key] === val) return ch;
+                      const nested = findByAttr(ch, key, val);
+                      if (nested) return nested;
+                    }
+                    return null;
+                  };
+                  const codeBtn = findByAttr(els.output, 'data-code', 'E0101');
+                  assert.ok(codeBtn, 'Expected clickable [E0101] button in console');
+                  codeBtn.dispatch('click');
+                  await waitFor(
+                    () => els.explainTabGroup.hidden === false && els.explainPane.hidden === false,
+                    'open Explain E0101 tab',
+                  );
+                  assert.equal(els.output.hidden, true);
+
+                  const locBtn = findByAttr(els.output, 'data-loc-path', '/workspace/helper.ba');
+                  assert.ok(locBtn, 'Expected clickable /workspace/helper.ba span in console');
+                  locBtn.dispatch('click');
+                  await waitFor(
+                    () => els.activeFilePath.textContent === '/workspace/helper.ba',
+                    'jump to /workspace/helper.ba from console diagnostic link',
+                  );
+
+                  // Share multi-file workspace (#ws=) from app.ba and verify permalink generation
+                  findTreeButton(els.userFilesList, 'app.ba').dispatch('click');
+                  await waitFor(
+                    () => els.activeFilePath.textContent === '/workspace/app.ba',
+                    'select app.ba for sharing',
+                  );
+                  els.shareBtn.dispatch('click');
+                  await waitFor(
+                    () => els.status.textContent.includes('#ws='),
+                    'generate transitive multi-file #ws= share link',
+                  );
+
+                  // Live streaming stdout survives Stop on hanging script & auto-switches back to Console tab
                   els.editor.value = '// SLOW_STOP_PROBE';
                   els.runBtn.dispatch('click');
                   await waitFor(
-                    () => els.runBtn.disabled && !els.stopBtn.disabled && els.status.textContent === 'Running...',
-                    'slow run start',
+                    () =>
+                      els.runBtn.disabled &&
+                      !els.stopBtn.disabled &&
+                      els.output.hidden === false &&
+                      els.output.textContent.includes('streamed-before-hang-2'),
+                    'live streamed stdout arrives before Stop',
                   );
+                  assert.equal(els.explainTabGroup.hidden, false, 'Explain tab stays open in background on Run');
                   els.stopBtn.dispatch('click');
                   assert.equal(els.runBtn.disabled, false);
                   assert.equal(els.stopBtn.disabled, true);
                   assert.equal(els.status.textContent, 'Stopped');
+                  assert.ok(els.output.textContent.includes('streamed-before-hang-1'));
+                  assert.ok(els.output.textContent.includes('streamed-before-hang-2'));
                   assert.ok(els.output.textContent.includes('Execution stopped by user.'));
                 })()
                   .then(() => process.exit(0))

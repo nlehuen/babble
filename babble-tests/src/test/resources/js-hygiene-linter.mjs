@@ -108,6 +108,13 @@ const BROWSER_GLOBALS = new Set([
   'HTMLElement',
   'HTMLCanvasElement',
   'ImageData',
+  'Blob',
+  'File',
+  'FileReader',
+  'ReadableStream',
+  'CompressionStream',
+  'DecompressionStream',
+  'ClipboardItem',
   'requestAnimationFrame',
   'cancelAnimationFrame',
 ]);

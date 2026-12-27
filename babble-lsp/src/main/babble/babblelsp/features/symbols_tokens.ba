@@ -7,6 +7,8 @@ def j = import("../json.ba")
 def pos = import("../positions.ba")
 def idxMod = import("../index.ba")
 def wsMod = import("../workspace.ba")
+def tm = import("babble/types/model.ba")
+def types = import("type_at.ba")
 
 # LSP SymbolKind constants
 def SK_MODULE: int = 2
@@ -335,22 +337,35 @@ export def computeSemanticTokens = fn (doc: wsMod.DocState, utf8: bool): shared 
 export def computeInlayHints = fn (doc: wsMod.DocState, startLine: int, endLine: int, utf8: bool): shared j.JsonVal -> (
     def out = list of j.JsonVal ()
     for sym in doc.index.symbols do (
-        if (sym.kind == idxMod.SymKind.DEF or sym.kind == idxMod.SymKind.VAR) and sym.typeText != null and sym.name != "_" then (
-            def r = pos.spanToRange(doc.lineIndex, sym.nameSpan, utf8)
-            if r.start.line >= startLine and r.start.line <= endLine then (
-                # Only emit hint when source doesn't already have `: ` right after nameSpan
-                def afterIdx = sym.nameSpan.end
-                var hasExplicit = false
-                if afterIdx >= 0 and afterIdx < doc.text.length() then (
-                    def tail = doc.text.substring(afterIdx, if afterIdx + 12 < doc.text.length() then (afterIdx + 12) else (doc.text.length())).trim()
-                    if tail.startsWith(":") then (hasExplicit = true)
+        def eligible = (sym.kind == idxMod.SymKind.DEF or sym.kind == idxMod.SymKind.VAR or sym.kind == idxMod.SymKind.PARAM) and
+            sym.name != "_" and
+            not sym.name.startsWith("_")
+        if eligible then (
+            var hintType: string? = sym.typeText
+            if hintType == null then (
+                def inferred = types.declaredType(doc, sym)
+                if inferred != null and not tm.isUnknown(inferred) then (
+                    hintType = tm.formatType(inferred)
                 )
-                if not hasExplicit then (
-                    def hm = map of (string, j.JsonVal) ()
-                    hm.put("position", pos.posToJson(r.end))
-                    hm.put("label", j.JsonStr(": " + sym.typeText!))
-                    hm.put("kind", j.JsonInt(1L))
-                    out.add(j.JsonObj(freeze(hm)))
+            )
+            if hintType != null then (
+                def r = pos.spanToRange(doc.lineIndex, sym.nameSpan, utf8)
+                if r.start.line >= startLine and r.start.line <= endLine then (
+                    # Only emit hint when source doesn't already have `: ` right after nameSpan
+                    def afterIdx = sym.nameSpan.end
+                    var hasExplicit = false
+                    if afterIdx >= 0 and afterIdx < doc.text.length() then (
+                        def endLook = if afterIdx + 12 < doc.text.length() then (afterIdx + 12) else (doc.text.length())
+                        def tail = doc.text.substring(afterIdx, endLook).trim()
+                        if tail.startsWith(":") then (hasExplicit = true)
+                    )
+                    if not hasExplicit then (
+                        def hm = map of (string, j.JsonVal) ()
+                        hm.put("position", pos.posToJson(r.end))
+                        hm.put("label", j.JsonStr(": " + hintType))
+                        hm.put("kind", j.JsonInt(1L))
+                        out.add(j.JsonObj(freeze(hm)))
+                    )
                 )
             )
         )

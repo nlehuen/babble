@@ -867,6 +867,336 @@ canvas::backdrop {
   margin-top: 4px;
 }
 
+/* QoL controls: Share header button, /workspace subtoolbar, read-only banner, hints & Explain tab */
+.header-action-btn {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.header-action-btn:hover {
+  background: var(--panel-hover);
+  border-color: var(--accent);
+}
+
+.nav-panel.drop-target-active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nav-subtoolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-alt);
+  flex: 0 0 auto;
+}
+
+.nav-subtoolbar button {
+  padding: 3px 8px;
+  font-size: 0.75rem;
+}
+
+.folder-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.folder-header-row .folder-toggle {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.tree-section-action {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tree-section-action:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--panel-hover);
+}
+
+.readonly-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.8rem;
+}
+
+.readonly-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.readonly-fork-btn {
+  margin-left: auto;
+}
+
+.editor-pane {
+  position: relative;
+}
+
+.cm-babble-inlay-hint {
+  display: inline-block;
+  margin-left: 2px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(121, 192, 255, 0.1);
+  color: #8b949e;
+  font-size: 0.82em;
+  line-height: 1.25;
+  pointer-events: none;
+  user-select: none;
+}
+
+.cm-babble-sig-tip {
+  position: absolute;
+  z-index: 25;
+  left: var(--sig-left, 16px);
+  bottom: var(--sig-bottom, auto);
+  max-width: min(460px, calc(100% - 24px));
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #30384b;
+  background: #1b202b;
+  color: var(--text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.cm-babble-sig-tip.sig-below {
+  bottom: auto;
+  top: var(--sig-top, 38px);
+}
+
+.cm-sig-label {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cm-sig-active-param {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.cm-sig-doc {
+  margin-top: 3px;
+  color: var(--muted);
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  font-size: 0.76rem;
+}
+
+.panel-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.panel-tab {
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.panel-tab:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.panel-tab.active {
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: rgba(88, 166, 255, 0.35);
+}
+
+.explain-tab-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.tab-close-btn {
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.tab-close-btn:hover {
+  color: var(--err);
+  background: rgba(248, 81, 73, 0.16);
+}
+
+.warn-line {
+  color: var(--warn);
+  margin-bottom: 6px;
+}
+
+.console-code-link,
+.console-loc-link {
+  display: inline;
+  padding: 0 2px;
+  margin: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.console-code-link {
+  font-weight: 700;
+}
+
+.console-code-link:hover,
+.console-loc-link:hover {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.explain-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.explain-h1 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.explain-h2 {
+  margin: 14px 0 6px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.explain-para {
+  margin: 0 0 10px;
+  color: var(--text);
+}
+
+.explain-list {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+
+.explain-list li {
+  margin-bottom: 4px;
+}
+
+.explain-inline-code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.84em;
+}
+
+.explain-code-card {
+  margin: 10px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-alt);
+  overflow: hidden;
+}
+
+.explain-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.explain-code-lang {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.explain-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.explain-pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.83rem;
+  line-height: 1.45;
+}
+
 /* Responsive layout for narrow mobile viewports */
 @media (max-width: 900px) {
   html,

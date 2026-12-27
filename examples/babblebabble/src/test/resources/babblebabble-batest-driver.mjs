@@ -29,7 +29,15 @@ await loader.instantiateBabble(bytes, {
   host: {
     raytracer: noRaytracer,
     doom: noDoom,
-    playground: { getSource: () => "", loadModule: () => null, writeOut() {}, writeResult() {}, writeError() {} },
+    playground: {
+      getSource: () => "",
+      getSourcePath: () => "<playground>",
+      loadModule: () => null,
+      writeOut() {},
+      writeWarning() {},
+      writeResult() {},
+      writeError() {},
+    },
   },
 });
 const module = await WebAssembly.compile(bytes, { builtins: ["js-string"] });
@@ -52,8 +60,10 @@ for await (const line of lines) {
         doom: noDoom,
         playground: {
           getSource: () => c.src,
+          getSourcePath: () => "<playground>",
           loadModule: (path) => c.modules[path] ?? c.modules[path.replace(/^\.\//, "")] ?? stdSource(path),
           writeOut: (s) => out.push(String(s)),
+          writeWarning: (s) => err.push(String(s) + "\n"),
           writeResult: () => {},
           writeError: (s) => { error = (error ?? "") + String(s); },
         },

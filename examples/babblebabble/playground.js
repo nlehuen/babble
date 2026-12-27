@@ -1,3 +1,17 @@
+import {
+  appendRollingStdout,
+  buildLinkedDiagnosticElement,
+  buildStoreZipBytes,
+  createRollingConsoleState,
+  decodeShareHash,
+  downloadBytesFile,
+  downloadCanvasPng,
+  downloadTextFile,
+  encodeShareHash,
+  renderExplainDocument,
+  resetRollingConsole,
+} from './playground-io.js';
+
 const DEFAULT_EXAMPLE_PATH = 'examples/weekend_cover.ba';
 
 const EXAMPLE_LIST = [
@@ -139,6 +153,7 @@ const ACTIVE_PATH_STORAGE_KEY = 'babble-playground-active-path';
 const NAV_COLLAPSED_STORAGE_KEY = 'babble-playground-nav-collapsed';
 const COL_WEIGHTS_STORAGE_KEY = 'babble-playground-col-weights';
 const ROW_WEIGHTS_STORAGE_KEY = 'babble-playground-row-weights';
+const INLAY_HINTS_STORAGE_KEY = 'babble-playground-inlay-hints';
 
 const MIN_LEFT_COL_PX = 140;
 const MIN_MID_COL_PX = 220;
@@ -192,6 +207,7 @@ const GUEST_MODULES = {
 
 const activeFilePathEl = document.getElementById('activeFilePath');
 const status = document.getElementById('status');
+const shareBtn = document.getElementById('shareBtn');
 const workspaceGrid = document.getElementById('workspaceGrid');
 const navPanel = document.getElementById('navPanel');
 const navContent = document.getElementById('navContent');
@@ -203,6 +219,9 @@ const splitterLeft = document.getElementById('splitterLeft');
 const splitterRight = document.getElementById('splitterRight');
 const splitterConsole = document.getElementById('splitterConsole');
 const newFileBtn = document.getElementById('newFileBtn');
+const importFileBtn = document.getElementById('importFileBtn');
+const importFileInput = document.getElementById('importFileInput');
+const exportZipBtn = document.getElementById('exportZipBtn');
 const collapseNavBtn = document.getElementById('collapseNavBtn');
 const expandNavBtn = document.getElementById('expandNavBtn');
 const fileForm = document.getElementById('fileForm');
@@ -212,19 +231,36 @@ const fileFormCancelBtn = document.getElementById('fileFormCancelBtn');
 const fileFormError = document.getElementById('fileFormError');
 const userFilesList = document.getElementById('userFilesList');
 const examplesToggleBtn = document.getElementById('examplesToggleBtn');
+const resetAllExamplesBtn = document.getElementById('resetAllExamplesBtn');
 const examplesList = document.getElementById('examplesList');
+const systemToggleBtn = document.getElementById('systemToggleBtn');
+const systemList = document.getElementById('systemList');
+const stdSection = document.getElementById('stdSection');
+const stdToggleBtn = document.getElementById('stdToggleBtn');
+const stdList = document.getElementById('stdList');
 const runBtn = document.getElementById('runBtn');
 const stopBtn = document.getElementById('stopBtn');
 const formatBtn = document.getElementById('formatBtn');
+const inlayHintsBtn = document.getElementById('inlayHintsBtn');
 const resetBtn = document.getElementById('resetBtn');
 const wadBtn = document.getElementById('wadBtn');
 const wadFile = document.getElementById('wadFile');
 const maximizeEditorBtn = document.getElementById('maximizeEditorBtn');
+const readOnlyBanner = document.getElementById('readOnlyBanner');
+const readOnlyBackBtn = document.getElementById('readOnlyBackBtn');
+const readOnlyLabel = document.getElementById('readOnlyLabel');
+const readOnlyForkBtn = document.getElementById('readOnlyForkBtn');
 const editor = document.getElementById('editor');
+const consoleTabBtn = document.getElementById('consoleTabBtn');
+const explainTabGroup = document.getElementById('explainTabGroup');
+const explainTabBtn = document.getElementById('explainTabBtn');
+const explainTabCloseBtn = document.getElementById('explainTabCloseBtn');
 const clearOutputBtn = document.getElementById('clearOutputBtn');
 const maximizeConsoleBtn = document.getElementById('maximizeConsoleBtn');
 const output = document.getElementById('output');
+const explainPane = document.getElementById('explainPane');
 const screenPanel = document.getElementById('screenPanel');
+const savePngBtn = document.getElementById('savePngBtn');
 const fullscreenScreenBtn = document.getElementById('fullscreenScreenBtn');
 const maximizeScreenBtn = document.getElementById('maximizeScreenBtn');
 const canvas = document.getElementById('canvas');
@@ -259,16 +295,27 @@ const state = {
   doomActiveVoices: 0,
   doomSfxBuffers: new Map(),
   guestModules: {},
+  stdModules: new Map(),
+  explainDocs: null,
+  lspBaseUrl: null,
   pristineExamples: new Map(),
   workspaceFiles: new Map(),
   activePath: DEFAULT_EXAMPLE_PATH,
+  lastEditablePath: DEFAULT_EXAMPLE_PATH,
+  readOnlyView: null, // null | { kind: 'system' | 'std', key: string, displayPath: string, lspUri: string, source: string }
   navCollapsed: false,
   maximizedPane: null, // null | 'editor' | 'console' | 'screen'
   colWeights: [1, 2, 3],
   rowWeights: [1, 1.35],
   splitterDrag: null,
   examplesExpanded: true,
-  fileFormMode: null, // null | { kind: 'create' } | { kind: 'rename', oldPath: string }
+  systemExpanded: false,
+  stdExpanded: false,
+  inlayHintsEnabled: true,
+  activeConsoleTab: 'console',
+  activeExplainCode: null,
+  rollingConsole: createRollingConsoleState(),
+  fileFormMode: null, // null | { kind: 'create' } | { kind: 'rename', oldPath: string } | { kind: 'fork', content: string }
   confirmAction: null,
   saveTimer: null,
   pendingSavePath: null,
@@ -508,31 +555,80 @@ function isExampleModified(relPath) {
   return state.workspaceFiles.get(relPath) !== state.pristineExamples.get(relPath);
 }
 
+function countModifiedExamples() {
+  let count = 0;
+  for (const ex of EXAMPLE_LIST) {
+    if (isExampleModified(ex.path)) count++;
+  }
+  return count;
+}
+
 function isDoomSelected() {
-  const ex = EXAMPLES_BY_PATH.get(state.activePath);
+  const target = state.readOnlyView ? state.lastEditablePath : state.activePath;
+  const ex = EXAMPLES_BY_PATH.get(target);
   return Boolean(ex && ex.isDoom);
 }
 
 function updateActivePathUi() {
-  const modified = isExampleModified(state.activePath);
-  if (activeFilePathEl) {
-    activeFilePathEl.textContent =
-      '/workspace/' + state.activePath + (modified ? ' (modified)' : '');
+  const ro = state.readOnlyView;
+  if (ro) {
+    if (activeFilePathEl) {
+      activeFilePathEl.textContent = ro.displayPath + ' (read-only)';
+    }
+    if (readOnlyBanner) {
+      readOnlyBanner.hidden = false;
+    }
+    if (readOnlyLabel) {
+      readOnlyLabel.textContent = 'Viewing ' + ro.displayPath + ' (read-only)';
+    }
+    if (readOnlyBackBtn) {
+      readOnlyBackBtn.textContent = '← Back to ' + state.lastEditablePath;
+    }
+    if (resetBtn) {
+      resetBtn.hidden = true;
+    }
+    if (runBtn) {
+      runBtn.title = 'Run /workspace/' + state.lastEditablePath + ' (Ctrl+Enter)';
+    }
+    if (editor) {
+      editor.readOnly = true;
+    }
+  } else {
+    const modified = isExampleModified(state.activePath);
+    if (activeFilePathEl) {
+      activeFilePathEl.textContent =
+        '/workspace/' + state.activePath + (modified ? ' (modified)' : '');
+    }
+    if (readOnlyBanner) {
+      readOnlyBanner.hidden = true;
+    }
+    if (resetBtn) {
+      resetBtn.hidden = !isBuiltInExample(state.activePath);
+    }
+    if (runBtn) {
+      runBtn.title = 'Run /workspace/' + state.activePath + ' (Ctrl+Enter)';
+    }
+    if (editor) {
+      editor.readOnly = false;
+    }
   }
-  if (resetBtn) {
-    resetBtn.hidden = !isBuiltInExample(state.activePath);
+  if (resetAllExamplesBtn) {
+    resetAllExamplesBtn.hidden = countModifiedExamples() < 2;
   }
   if (wadBtn) {
     wadBtn.hidden = !isDoomSelected() && !state.doomActive && !state.doomPendingWad;
   }
 }
 
-function setEditorValue(text, switchingFile = false) {
+function setEditorValue(text, switchingFile = false, lspPathOrUri = null, readOnly = false) {
   editor.value = text;
   if (state.cmEditor) {
     if (switchingFile && typeof state.cmEditor.openFile === 'function') {
-      state.cmEditor.openFile(state.activePath, text);
+      state.cmEditor.openFile(lspPathOrUri || state.activePath, text, readOnly);
     } else {
+      if (typeof state.cmEditor.setReadOnly === 'function') {
+        state.cmEditor.setReadOnly(readOnly);
+      }
       state.cmEditor.setDoc(text);
     }
   }
@@ -971,7 +1067,40 @@ function getUserFilePaths() {
   return paths;
 }
 
-function createTreeItemButton(relPath, displayName, titleText, isModified) {
+function suggestForkFileName(sourcePath) {
+  const base = String(sourcePath || 'copy.ba')
+    .replace(/^.*\//, '')
+    .replace(/\.jvm\.ba$/, '.ba')
+    .replace(/\.ba$/, '');
+  const cleanStem = base.replace(/[^A-Za-z0-9_-]/g, '_') || 'copy';
+  const candidate0 = 'my_' + cleanStem + '.ba';
+  if (!state.workspaceFiles.has(candidate0) && !RESERVED_SYSTEM_PATHS.has(candidate0)) {
+    return candidate0;
+  }
+  let idx = 2;
+  while (state.workspaceFiles.has('my_' + cleanStem + '_' + idx + '.ba')) {
+    idx++;
+  }
+  return 'my_' + cleanStem + '_' + idx + '.ba';
+}
+
+function createTreeActionIcon(label, title, danger, onClick) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'tree-icon-btn' + (danger ? ' danger' : '');
+  btn.textContent = label;
+  btn.title = title;
+  if (typeof btn.setAttribute === 'function') {
+    btn.setAttribute('aria-label', title);
+  }
+  btn.addEventListener('click', (e) => {
+    if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+    onClick();
+  });
+  return btn;
+}
+
+function createTreeItemButton(relPath, displayName, titleText, isModified, onSelect = null) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'tree-item-btn';
@@ -999,12 +1128,45 @@ function createTreeItemButton(relPath, displayName, titleText, isModified) {
   }
 
   btn.addEventListener('click', () => {
-    selectWorkspaceFile(relPath);
+    if (onSelect) {
+      onSelect();
+    } else {
+      selectWorkspaceFile(relPath);
+    }
   });
   return btn;
 }
 
+function getPortableStdModuleKeys() {
+  const keys = [];
+  for (const key of state.stdModules.keys()) {
+    if (key.endsWith('.ba') && !key.endsWith('.jvm.ba')) {
+      keys.push(key);
+    }
+  }
+  keys.sort();
+  return keys;
+}
+
+async function handleDownloadWorkspaceFile(relPath) {
+  const text = state.workspaceFiles.has(relPath)
+    ? state.workspaceFiles.get(relPath)
+    : await ensureWorkspaceFileLoaded(relPath);
+  const fileName = relPath.replace(/^.*\//, '');
+  if (downloadTextFile(document, text, fileName)) {
+    status.textContent = 'Downloaded ' + fileName;
+  }
+}
+
+async function handleForkWorkspaceFile(relPath) {
+  const text = state.workspaceFiles.has(relPath)
+    ? state.workspaceFiles.get(relPath)
+    : await ensureWorkspaceFileLoaded(relPath);
+  openFileForm({ kind: 'fork', content: text }, suggestForkFileName(relPath));
+}
+
 function renderWorkspaceTree() {
+  const isRo = Boolean(state.readOnlyView);
   if (userFilesList) {
     clearChildren(userFilesList);
     const userPaths = getUserFilePaths();
@@ -1016,41 +1178,27 @@ function renderWorkspaceTree() {
     } else {
       for (const relPath of userPaths) {
         const row = document.createElement('div');
-        row.className = 'tree-row' + (state.activePath === relPath ? ' active' : '');
+        row.className = 'tree-row' + (!isRo && state.activePath === relPath ? ' active' : '');
         const btn = createTreeItemButton(relPath, relPath, '/workspace/' + relPath, false);
         row.appendChild(btn);
 
         const actions = document.createElement('div');
         actions.className = 'tree-row-actions';
-
-        const renBtn = document.createElement('button');
-        renBtn.type = 'button';
-        renBtn.className = 'tree-icon-btn';
-        renBtn.textContent = '✎';
-        renBtn.title = 'Rename ' + relPath;
-        if (typeof renBtn.setAttribute === 'function') {
-          renBtn.setAttribute('aria-label', 'Rename ' + relPath);
-        }
-        renBtn.addEventListener('click', (e) => {
-          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-          openFileForm({ kind: 'rename', oldPath: relPath }, relPath);
-        });
-
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'tree-icon-btn danger';
-        delBtn.textContent = '×';
-        delBtn.title = 'Delete ' + relPath;
-        if (typeof delBtn.setAttribute === 'function') {
-          delBtn.setAttribute('aria-label', 'Delete ' + relPath);
-        }
-        delBtn.addEventListener('click', (e) => {
-          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-          requestDeleteVirtualFile(relPath);
-        });
-
-        actions.appendChild(renBtn);
-        actions.appendChild(delBtn);
+        actions.appendChild(
+          createTreeActionIcon('↓', 'Download ' + relPath, false, () => {
+            handleDownloadWorkspaceFile(relPath);
+          }),
+        );
+        actions.appendChild(
+          createTreeActionIcon('✎', 'Rename ' + relPath, false, () => {
+            openFileForm({ kind: 'rename', oldPath: relPath }, relPath);
+          }),
+        );
+        actions.appendChild(
+          createTreeActionIcon('×', 'Delete ' + relPath, true, () => {
+            requestDeleteVirtualFile(relPath);
+          }),
+        );
         row.appendChild(actions);
         userFilesList.appendChild(row);
       }
@@ -1062,6 +1210,9 @@ function renderWorkspaceTree() {
     if (typeof examplesToggleBtn.setAttribute === 'function') {
       examplesToggleBtn.setAttribute('aria-expanded', state.examplesExpanded ? 'true' : 'false');
     }
+  }
+  if (resetAllExamplesBtn) {
+    resetAllExamplesBtn.hidden = countModifiedExamples() < 2;
   }
 
   if (examplesList) {
@@ -1076,19 +1227,201 @@ function renderWorkspaceTree() {
         cat.textContent = ex.category;
         examplesList.appendChild(cat);
       }
+      const modified = isExampleModified(ex.path);
       const row = document.createElement('div');
-      row.className = 'tree-row' + (state.activePath === ex.path ? ' active' : '');
+      row.className = 'tree-row' + (!isRo && state.activePath === ex.path ? ' active' : '');
       const shortName = ex.path.slice('examples/'.length);
       const btn = createTreeItemButton(
         ex.path,
         shortName,
         ex.title + ' (/workspace/' + ex.path + ')',
-        isExampleModified(ex.path),
+        modified,
       );
       row.appendChild(btn);
+
+      const actions = document.createElement('div');
+      actions.className = 'tree-row-actions';
+      actions.appendChild(
+        createTreeActionIcon('⎘', 'Fork ' + shortName + ' to /workspace', false, () => {
+          handleForkWorkspaceFile(ex.path);
+        }),
+      );
+      actions.appendChild(
+        createTreeActionIcon('↓', 'Download ' + shortName, false, () => {
+          handleDownloadWorkspaceFile(ex.path);
+        }),
+      );
+      if (modified) {
+        actions.appendChild(
+          createTreeActionIcon('↺', 'Reset ' + shortName + ' to pristine state', false, () => {
+            requestResetActiveExample(ex.path);
+          }),
+        );
+      }
+      row.appendChild(actions);
       examplesList.appendChild(row);
     }
   }
+
+  if (systemToggleBtn) {
+    systemToggleBtn.textContent = (state.systemExpanded ? '▾' : '▸') + ' system/';
+    if (typeof systemToggleBtn.setAttribute === 'function') {
+      systemToggleBtn.setAttribute('aria-expanded', state.systemExpanded ? 'true' : 'false');
+    }
+  }
+  if (systemList) {
+    systemList.hidden = !state.systemExpanded;
+    clearChildren(systemList);
+    for (const sysName of Object.keys(GUEST_MODULES)) {
+      const activeSys = isRo && state.readOnlyView.kind === 'system' && state.readOnlyView.key === sysName;
+      const row = document.createElement('div');
+      row.className = 'tree-row' + (activeSys ? ' active' : '');
+      const btn = createTreeItemButton(
+        'system/' + sysName,
+        sysName,
+        'Linked system facade /workspace/' + sysName + ' (read-only)',
+        false,
+        () => openReadOnlySystemFile(sysName),
+      );
+      row.appendChild(btn);
+      const actions = document.createElement('div');
+      actions.className = 'tree-row-actions';
+      actions.appendChild(
+        createTreeActionIcon('⎘', 'Fork ' + sysName + ' to /workspace', false, async () => {
+          const src = await ensureSystemModuleSource(sysName);
+          if (src !== null) {
+            openFileForm({ kind: 'fork', content: src }, suggestForkFileName(sysName));
+          }
+        }),
+      );
+      actions.appendChild(
+        createTreeActionIcon('↓', 'Download ' + sysName, false, async () => {
+          const src = await ensureSystemModuleSource(sysName);
+          if (src !== null && downloadTextFile(document, src, sysName)) {
+            status.textContent = 'Downloaded ' + sysName;
+          }
+        }),
+      );
+      row.appendChild(actions);
+      systemList.appendChild(row);
+    }
+  }
+
+  const stdKeys = getPortableStdModuleKeys();
+  if (stdSection) {
+    stdSection.hidden = stdKeys.length === 0;
+  }
+  if (stdToggleBtn) {
+    stdToggleBtn.textContent = (state.stdExpanded ? '▾' : '▸') + ' std/';
+    if (typeof stdToggleBtn.setAttribute === 'function') {
+      stdToggleBtn.setAttribute('aria-expanded', state.stdExpanded ? 'true' : 'false');
+    }
+  }
+  if (stdList) {
+    stdList.hidden = !state.stdExpanded;
+    clearChildren(stdList);
+    for (const stdKey of stdKeys) {
+      const shortName = stdKey.slice('std/'.length);
+      const activeStd = isRo && state.readOnlyView.kind === 'std' && state.readOnlyView.key === stdKey;
+      const row = document.createElement('div');
+      row.className = 'tree-row' + (activeStd ? ' active' : '');
+      const btn = createTreeItemButton(
+        stdKey,
+        shortName,
+        'Babble standard library ' + stdKey + ' (read-only)',
+        false,
+        () => openReadOnlyStdFile(stdKey),
+      );
+      row.appendChild(btn);
+      const actions = document.createElement('div');
+      actions.className = 'tree-row-actions';
+      actions.appendChild(
+        createTreeActionIcon('⎘', 'Fork ' + shortName + ' to /workspace', false, () => {
+          const src = state.stdModules.get(stdKey) || '';
+          openFileForm({ kind: 'fork', content: src }, suggestForkFileName(shortName));
+        }),
+      );
+      actions.appendChild(
+        createTreeActionIcon('↓', 'Download ' + shortName, false, () => {
+          const src = state.stdModules.get(stdKey) || '';
+          if (downloadTextFile(document, src, shortName.replace(/\//g, '_'))) {
+            status.textContent = 'Downloaded ' + shortName;
+          }
+        }),
+      );
+      row.appendChild(actions);
+      stdList.appendChild(row);
+    }
+  }
+}
+
+async function ensureSystemModuleSource(sysName) {
+  if (Object.hasOwn(state.guestModules, sysName)) {
+    return state.guestModules[sysName];
+  }
+  const url = GUEST_MODULES[sysName];
+  if (!url) return null;
+  try {
+    const resp = await fetch(url);
+    if (!resp.ok) return null;
+    const text = await resp.text();
+    state.guestModules[sysName] = text;
+    return text;
+  } catch {
+    return null;
+  }
+}
+
+async function openReadOnlySystemFile(sysName, revealPos = null) {
+  flushPendingSave();
+  const src = await ensureSystemModuleSource(sysName);
+  if (src === null) return false;
+  state.readOnlyView = {
+    kind: 'system',
+    key: sysName,
+    displayPath: '/workspace/' + sysName,
+    lspUri: 'file:///workspace/' + sysName,
+    source: src,
+  };
+  setEditorValue(src, true, 'file:///workspace/' + sysName, true);
+  updateActivePathUi();
+  renderWorkspaceTree();
+  if (revealPos && state.cmEditor && typeof state.cmEditor.revealPosition === 'function') {
+    state.cmEditor.revealPosition(revealPos.line, revealPos.col);
+  }
+  return true;
+}
+
+function openReadOnlyStdFile(stdKeyInput, revealPos = null) {
+  flushPendingSave();
+  let key = String(stdKeyInput || '').replace(/^babble-std:\/\//, '');
+  if (!key.startsWith('std/')) key = 'std/' + key;
+  let source = state.stdModules.get(key);
+  if (source === undefined && !key.endsWith('.ba')) {
+    if (state.stdModules.has(key + '.ba')) {
+      key = key + '.ba';
+      source = state.stdModules.get(key);
+    } else if (state.stdModules.has(key + '.jvm.ba')) {
+      key = key + '.jvm.ba';
+      source = state.stdModules.get(key);
+    }
+  }
+  if (source === undefined) return false;
+  const cleanDisplay = key.replace(/\.jvm\.ba$/, '.ba');
+  state.readOnlyView = {
+    kind: 'std',
+    key: cleanDisplay,
+    displayPath: cleanDisplay,
+    lspUri: 'babble-std://' + key,
+    source,
+  };
+  setEditorValue(source, true, 'babble-std://' + key, true);
+  updateActivePathUi();
+  renderWorkspaceTree();
+  if (revealPos && state.cmEditor && typeof state.cmEditor.revealPosition === 'function') {
+    state.cmEditor.revealPosition(revealPos.line, revealPos.col);
+  }
+  return true;
 }
 
 async function ensurePristineExampleLoaded(ex) {
@@ -1129,28 +1462,62 @@ async function ensureWorkspaceFileLoaded(relPath) {
   return state.workspaceFiles.get(relPath);
 }
 
-async function selectWorkspaceFile(relPath, fallbackToHello = false) {
+async function selectWorkspaceFile(relPath, fallbackToHello = false, revealPos = null) {
   flushPendingSave();
   resetOrbit();
+  state.readOnlyView = null;
   state.activePath = relPath;
+  state.lastEditablePath = relPath;
   storageSet(ACTIVE_PATH_STORAGE_KEY, relPath);
   updateActivePathUi();
   renderWorkspaceTree();
   try {
     const text = await ensureWorkspaceFileLoaded(relPath);
-    if (state.activePath === relPath) {
-      setEditorValue(text, true);
+    if (!state.readOnlyView && state.activePath === relPath) {
+      setEditorValue(text, true, relPath, false);
       updateActivePathUi();
       renderWorkspaceTree();
+      if (revealPos && state.cmEditor && typeof state.cmEditor.revealPosition === 'function') {
+        state.cmEditor.revealPosition(revealPos.line, revealPos.col);
+      }
     }
   } catch (err) {
-    if (state.activePath === relPath) {
+    if (!state.readOnlyView && state.activePath === relPath) {
       if (fallbackToHello && relPath !== 'examples/hello.ba') {
         await selectWorkspaceFile('examples/hello.ba', false);
       } else {
         output.textContent = String(err);
       }
     }
+  }
+}
+
+async function navigateToSourceLocation(rawTarget, line1Based = 1, col1Based = 1) {
+  const pos = { line: Math.max(1, line1Based | 0), col: Math.max(1, col1Based | 0) };
+  if (state.maximizedPane === 'console' || state.maximizedPane === 'screen') {
+    setMaximizedPane(null);
+  }
+  const raw = String(rawTarget || '').trim();
+  if (!raw) return;
+  if (raw.startsWith('babble-std://') || raw.startsWith('std/')) {
+    openReadOnlyStdFile(raw, pos);
+    return;
+  }
+  let rel = raw;
+  if (rel.startsWith('file:///workspace/')) {
+    rel = decodeURIComponent(rel.slice('file:///workspace/'.length));
+  } else if (rel.startsWith('/workspace/')) {
+    rel = rel.slice('/workspace/'.length);
+  } else if (rel.startsWith('workspace/')) {
+    rel = rel.slice('workspace/'.length);
+  }
+  rel = rel.replace(/^\/+/, '');
+  if (RESERVED_SYSTEM_PATHS.has(rel)) {
+    await openReadOnlySystemFile(rel, pos);
+    return;
+  }
+  if (state.workspaceFiles.has(rel) || EXAMPLES_BY_PATH.has(rel)) {
+    await selectWorkspaceFile(rel, false, pos);
   }
 }
 
@@ -1203,6 +1570,16 @@ function showFileFormError(msg) {
   fileFormError.hidden = false;
 }
 
+async function saveAndOpenCustomFile(targetPath, content) {
+  flushPendingSave();
+  state.workspaceFiles.set(targetPath, content);
+  await idbPutWorkspaceFile(targetPath, content);
+  if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
+    await state.cmEditor.syncVirtualFile(targetPath, content);
+  }
+  await selectWorkspaceFile(targetPath);
+}
+
 async function submitFileForm() {
   if (!state.fileFormMode || !fileNameInput) return;
   const check = normalizeUserVirtualPath(fileNameInput.value);
@@ -1213,20 +1590,15 @@ async function submitFileForm() {
   const targetPath = check.path;
   const mode = state.fileFormMode;
 
-  if (mode.kind === 'create') {
+  if (mode.kind === 'create' || mode.kind === 'fork') {
     if (state.workspaceFiles.has(targetPath)) {
       showFileFormError('File "/workspace/' + targetPath + '" already exists.');
       return;
     }
-    flushPendingSave();
-    const starter = '# /workspace/' + targetPath + '\n\n';
-    state.workspaceFiles.set(targetPath, starter);
-    await idbPutWorkspaceFile(targetPath, starter);
-    if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
-      await state.cmEditor.syncVirtualFile(targetPath, starter);
-    }
+    const content =
+      mode.kind === 'fork' ? String(mode.content ?? '') : '# /workspace/' + targetPath + '\n\n';
     closeFileForm();
-    await selectWorkspaceFile(targetPath);
+    await saveAndOpenCustomFile(targetPath, content);
     return;
   }
 
@@ -1255,9 +1627,13 @@ async function submitFileForm() {
       }
     }
     closeFileForm();
-    if (state.activePath === oldPath) {
+    if (!state.readOnlyView && state.activePath === oldPath) {
       await selectWorkspaceFile(targetPath);
     } else {
+      if (state.lastEditablePath === oldPath) {
+        state.lastEditablePath = targetPath;
+      }
+      updateActivePathUi();
       renderWorkspaceTree();
     }
   }
@@ -1295,21 +1671,61 @@ function requestDeleteVirtualFile(relPath) {
       if (state.cmEditor && typeof state.cmEditor.removeVirtualFile === 'function') {
         await state.cmEditor.removeVirtualFile(relPath);
       }
-      if (state.activePath === relPath) {
+      if (!state.readOnlyView && state.activePath === relPath) {
         await selectWorkspaceFile(DEFAULT_EXAMPLE_PATH, true);
       } else {
+        if (state.lastEditablePath === relPath) {
+          state.lastEditablePath = DEFAULT_EXAMPLE_PATH;
+        }
+        updateActivePathUi();
         renderWorkspaceTree();
       }
     },
   });
 }
 
-function requestResetExamples() {
+function requestResetActiveExample(targetRelPath = state.activePath) {
+  const ex = EXAMPLES_BY_PATH.get(targetRelPath);
+  if (!ex) return;
   openConfirmModal({
-    title: 'Reset Examples',
+    title: 'Reset Example',
+    message:
+      'Restore "/workspace/' +
+      targetRelPath +
+      '" to its pristine state? Other files in /workspace/ will not be affected.',
+    confirmLabel: 'Reset Example',
+    onConfirm: async () => {
+      if (state.pendingSavePath === targetRelPath) {
+        if (state.saveTimer !== null) {
+          clearTimeout(state.saveTimer);
+          state.saveTimer = null;
+        }
+        state.pendingSavePath = null;
+      } else {
+        flushPendingSave();
+      }
+      await idbDeleteWorkspaceFiles([targetRelPath]);
+      const pristine = await ensurePristineExampleLoaded(ex);
+      state.workspaceFiles.set(targetRelPath, pristine);
+      if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
+        state.cmEditor.syncVirtualFile(targetRelPath, pristine);
+      }
+      if (!state.readOnlyView && state.activePath === targetRelPath) {
+        setEditorValue(pristine, false, targetRelPath, false);
+      }
+      updateActivePathUi();
+      renderWorkspaceTree();
+      status.textContent = 'Restored /workspace/' + targetRelPath + ' to pristine state';
+    },
+  });
+}
+
+function requestResetAllExamples() {
+  openConfirmModal({
+    title: 'Reset All Examples',
     message:
       'Restore all examples in /workspace/examples/ to their pristine state? Your custom virtual files in /workspace/ will not be affected.',
-    confirmLabel: 'Reset Examples',
+    confirmLabel: 'Reset All',
     onConfirm: async () => {
       if (state.pendingSavePath && EXAMPLES_BY_PATH.has(state.pendingSavePath)) {
         if (state.saveTimer !== null) {
@@ -1333,15 +1749,373 @@ function requestResetExamples() {
           state.workspaceFiles.delete(ex.path);
         }
       }
-      if (EXAMPLES_BY_PATH.has(state.activePath)) {
+      if (!state.readOnlyView && EXAMPLES_BY_PATH.has(state.activePath)) {
         const text = await ensureWorkspaceFileLoaded(state.activePath);
-        setEditorValue(text, false);
+        setEditorValue(text, false, state.activePath, false);
       }
       updateActivePathUi();
       renderWorkspaceTree();
       status.textContent = 'Restored /workspace/examples/ to pristine state';
     },
   });
+}
+
+// --- Console / Explain Tabs, Permalink Sharing & Workspace Import / Export ---
+
+function setConsoleTab(tab) {
+  const next = tab === 'explain' && state.activeExplainCode ? 'explain' : 'console';
+  state.activeConsoleTab = next;
+  const onExplain = next === 'explain';
+  if (output) output.hidden = onExplain;
+  if (explainPane) explainPane.hidden = !onExplain;
+  if (clearOutputBtn) clearOutputBtn.hidden = onExplain;
+  if (consoleTabBtn) {
+    if (consoleTabBtn.classList) {
+      if (!onExplain) consoleTabBtn.classList.add('active');
+      else consoleTabBtn.classList.remove('active');
+    }
+    if (typeof consoleTabBtn.setAttribute === 'function') {
+      consoleTabBtn.setAttribute('aria-selected', onExplain ? 'false' : 'true');
+    }
+  }
+  if (explainTabBtn) {
+    if (explainTabBtn.classList) {
+      if (onExplain) explainTabBtn.classList.add('active');
+      else explainTabBtn.classList.remove('active');
+    }
+    if (typeof explainTabBtn.setAttribute === 'function') {
+      explainTabBtn.setAttribute('aria-selected', onExplain ? 'true' : 'false');
+    }
+  }
+}
+
+function closeExplainTab() {
+  state.activeExplainCode = null;
+  if (explainTabGroup) explainTabGroup.hidden = true;
+  if (explainPane) clearChildren(explainPane);
+  setConsoleTab('console');
+}
+
+function resolveSiblingAssetUrl(baseUrl, assetName) {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(baseUrl)) {
+    return new URL('./' + assetName, baseUrl).href;
+  }
+  const slash = baseUrl.lastIndexOf('/');
+  return (slash >= 0 ? baseUrl.slice(0, slash + 1) : './') + assetName;
+}
+
+async function resolveExplainMarkdown(code) {
+  if (state.explainDocs && state.explainDocs.has(code)) {
+    return state.explainDocs.get(code);
+  }
+  if (state.cmEditor && state.cmEditor.bridge) {
+    const res = await state.cmEditor.bridge.explain(code);
+    if (res && typeof res.markdown === 'string' && res.markdown.trim()) {
+      if (!state.explainDocs) state.explainDocs = new Map();
+      state.explainDocs.set(code, res.markdown);
+      return res.markdown;
+    }
+  }
+  if (!state.explainDocs && state.lspBaseUrl) {
+    try {
+      const url = resolveSiblingAssetUrl(state.lspBaseUrl, 'explain-bundle.json');
+      const resp = await fetch(url);
+      if (resp.ok) {
+        const bundle = await resp.json();
+        state.explainDocs = new Map();
+        if (bundle && typeof bundle === 'object') {
+          for (const [k, v] of Object.entries(bundle)) {
+            state.explainDocs.set(String(k).toUpperCase(), String(v));
+          }
+        }
+      }
+    } catch {
+      // Offline or absent explain-bundle.json
+    }
+  }
+  return state.explainDocs && state.explainDocs.has(code) ? state.explainDocs.get(code) : null;
+}
+
+async function copyTextToClipboard(text) {
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.clipboard &&
+    typeof navigator.clipboard.writeText === 'function'
+  ) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back below
+    }
+  }
+  return false;
+}
+
+async function openExplainForCode(rawCode) {
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!/^[EW]\d{4}$/.test(code)) return;
+  if (state.maximizedPane === 'editor' || state.maximizedPane === 'screen') {
+    setMaximizedPane(null);
+  }
+  state.activeExplainCode = code;
+  if (explainTabGroup) explainTabGroup.hidden = false;
+  if (explainTabBtn) explainTabBtn.textContent = 'Explain ' + code;
+  setConsoleTab('explain');
+
+  const md = await resolveExplainMarkdown(code);
+  if (state.activeExplainCode !== code) return;
+  const content =
+    md ||
+    `# ${code}\n\nDetailed documentation for \`${code}\` is available via \`babble --explain ${code}\`.`;
+  renderExplainDocument(document, explainPane, code, content, {
+    onCopyCode: async (snippet, btn) => {
+      const ok = await copyTextToClipboard(snippet);
+      if (btn) {
+        btn.textContent = ok ? 'Copied!' : 'Copy';
+        setTimeout(() => {
+          btn.textContent = 'Copy';
+        }, 1200);
+      }
+    },
+    onOpenInScratch: async (snippet, diagCode) => {
+      const stem = 'explain_' + String(diagCode || 'sample').toLowerCase();
+      let candidate = stem + '.ba';
+      let idx = 2;
+      while (state.workspaceFiles.has(candidate)) {
+        candidate = stem + '_' + idx + '.ba';
+        idx++;
+      }
+      await saveAndOpenCustomFile(candidate, snippet.trim() + '\n');
+      status.textContent = 'Opened ' + diagCode + ' example in /workspace/' + candidate;
+    },
+    onClickCode: (nestedCode) => {
+      openExplainForCode(nestedCode);
+    },
+  });
+}
+
+function buildShareableFilesSnapshot() {
+  const map = new Map();
+  for (const [relPath, content] of state.workspaceFiles.entries()) {
+    if (RESERVED_SYSTEM_PATHS.has(relPath)) continue;
+    if (!EXAMPLES_BY_PATH.has(relPath) || isExampleModified(relPath)) {
+      map.set(relPath, content);
+    }
+  }
+  return map;
+}
+
+async function handleShareClick() {
+  flushPendingSave();
+  const targetPath = state.readOnlyView ? state.lastEditablePath : state.activePath;
+  const targetSource = state.readOnlyView
+    ? (state.workspaceFiles.get(targetPath) ?? '')
+    : editor.value;
+  if (!state.readOnlyView && targetPath) {
+    state.workspaceFiles.set(targetPath, targetSource);
+  }
+  const unmodifiedBuiltin = isBuiltInExample(targetPath) && !isExampleModified(targetPath);
+  const hash = await encodeShareHash({
+    activePath: targetPath,
+    activeSource: targetSource,
+    isUnmodifiedBuiltin: unmodifiedBuiltin,
+    shareableFilesMap: buildShareableFilesSnapshot(),
+  });
+  const baseHref =
+    window.location && typeof window.location.href === 'string'
+      ? window.location.href.split('#')[0]
+      : 'http://127.0.0.1:8000/playground.html';
+  const shareUrl = baseHref + hash;
+  if (
+    hash.startsWith('#example=') &&
+    typeof history !== 'undefined' &&
+    history &&
+    typeof history.replaceState === 'function'
+  ) {
+    try {
+      history.replaceState(null, '', hash);
+    } catch {
+      // Ignore history restrictions under file:// URLs
+    }
+  }
+  const copied = await copyTextToClipboard(shareUrl);
+  const kindLabel = hash.startsWith('#ws=')
+    ? 'multi-file workspace'
+    : hash.startsWith('#example=')
+      ? targetPath
+      : 'script';
+  status.textContent = copied
+    ? 'Copied shareable link (' + kindLabel + ') to clipboard'
+    : 'Share link ready: ' + shareUrl;
+  return shareUrl;
+}
+
+function clearLocationHashQuietly() {
+  if (typeof history !== 'undefined' && history && typeof history.replaceState === 'function') {
+    try {
+      const clean =
+        (window.location.pathname || 'playground.html') + (window.location.search || '');
+      history.replaceState(null, '', clean);
+      return;
+    } catch {
+      // Fall back below
+    }
+  }
+  if (window.location && typeof window.location === 'object') {
+    window.location.hash = '';
+  }
+}
+
+function allocateSharedVirtualPath(rawSuggestedPath, content) {
+  const leaf = String(rawSuggestedPath || 'snippet.ba')
+    .replace(/^.*\//, '')
+    .replace(/[^A-Za-z0-9_.-]/g, '_')
+    .replace(/\.ba$/, '') || 'snippet';
+  const baseCandidate = 'shared/' + leaf + '.ba';
+  if (!state.workspaceFiles.has(baseCandidate) || state.workspaceFiles.get(baseCandidate) === content) {
+    return baseCandidate;
+  }
+  let idx = 2;
+  for (;;) {
+    const next = 'shared/' + leaf + '_' + idx + '.ba';
+    if (!state.workspaceFiles.has(next) || state.workspaceFiles.get(next) === content) {
+      return next;
+    }
+    idx++;
+  }
+}
+
+function coerceSharedBundlePath(rawPath) {
+  const check = normalizeUserVirtualPath(rawPath);
+  if (check.ok) return check.path;
+  const leaf = String(rawPath || 'snippet.ba')
+    .replace(/^.*\//, '')
+    .replace(/[^A-Za-z0-9_.-]/g, '_');
+  const fallback = normalizeUserVirtualPath('shared/' + leaf);
+  return fallback.ok ? fallback.path : 'shared/snippet.ba';
+}
+
+async function applyIncomingLocationHash() {
+  const rawHash = window.location && typeof window.location.hash === 'string' ? window.location.hash : '';
+  if (!rawHash || rawHash === '#') return false;
+  let decoded;
+  try {
+    decoded = await decodeShareHash(rawHash);
+  } catch (err) {
+    status.textContent =
+      'Invalid share link: ' + (err && err.message ? err.message : String(err));
+    return false;
+  }
+  if (!decoded) return false;
+
+  if (decoded.kind === 'example') {
+    if (EXAMPLES_BY_PATH.has(decoded.path)) {
+      await selectWorkspaceFile(decoded.path, false);
+      return true;
+    }
+    return false;
+  }
+
+  if (decoded.kind === 'code') {
+    clearLocationHashQuietly();
+    const targetPath = allocateSharedVirtualPath(decoded.path, decoded.content);
+    await saveAndOpenCustomFile(targetPath, decoded.content);
+    status.textContent = 'Opened shared snippet in /workspace/' + targetPath;
+    return true;
+  }
+
+  if (decoded.kind === 'ws') {
+    clearLocationHashQuietly();
+    const normalizedEntries = [];
+    const mappedActiveCandidates = new Map();
+    for (const [origPath, content] of decoded.files.entries()) {
+      const targetPath = coerceSharedBundlePath(origPath);
+      normalizedEntries.push([targetPath, content]);
+      mappedActiveCandidates.set(origPath, targetPath);
+    }
+    const targetActive =
+      mappedActiveCandidates.get(decoded.active) || normalizedEntries[0][0];
+    const collisions = normalizedEntries
+      .filter(([p, c]) => state.workspaceFiles.has(p) && state.workspaceFiles.get(p) !== c)
+      .map(([p]) => p);
+
+    const applyBundle = async () => {
+      flushPendingSave();
+      for (const [p, c] of normalizedEntries) {
+        state.workspaceFiles.set(p, c);
+        await idbPutWorkspaceFile(p, c);
+        if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
+          await state.cmEditor.syncVirtualFile(p, c);
+        }
+      }
+      await selectWorkspaceFile(targetActive, false);
+      status.textContent =
+        'Imported shared workspace (' + normalizedEntries.length + ' files)';
+    };
+
+    if (collisions.length > 0) {
+      openConfirmModal({
+        title: 'Import Shared Workspace',
+        message:
+          'Overwrite ' +
+          collisions.length +
+          ' existing file(s) in /workspace (' +
+          collisions.slice(0, 3).join(', ') +
+          (collisions.length > 3 ? ', ...' : '') +
+          ') with the shared workspace?',
+        confirmLabel: 'Overwrite & Open',
+        onConfirm: applyBundle,
+      });
+    } else {
+      await applyBundle();
+    }
+    return true;
+  }
+  return false;
+}
+
+async function handleImportedBaFiles(fileList) {
+  if (!fileList || fileList.length === 0) return;
+  const imported = [];
+  for (const file of Array.from(fileList)) {
+    if (!file || typeof file.text !== 'function') continue;
+    const rawName = String(file.name || 'imported.ba');
+    if (rawName.toLowerCase().endsWith('.wad')) {
+      await handleUserWadFile(file);
+      continue;
+    }
+    const text = await file.text();
+    const check = normalizeUserVirtualPath(rawName);
+    const targetPath = check.ok ? check.path : allocateSharedVirtualPath(rawName, text);
+    state.workspaceFiles.set(targetPath, text);
+    await idbPutWorkspaceFile(targetPath, text);
+    if (state.cmEditor && typeof state.cmEditor.syncVirtualFile === 'function') {
+      await state.cmEditor.syncVirtualFile(targetPath, text);
+    }
+    imported.push(targetPath);
+  }
+  if (imported.length > 0) {
+    await selectWorkspaceFile(imported[imported.length - 1], false);
+    status.textContent =
+      imported.length === 1
+        ? 'Imported /workspace/' + imported[0]
+        : 'Imported ' + imported.length + ' files into /workspace';
+  }
+}
+
+function handleExportWorkspaceZip() {
+  flushPendingSave();
+  const entries = buildShareableFilesSnapshot();
+  if (entries.size === 0) {
+    const active = state.readOnlyView ? state.lastEditablePath : state.activePath;
+    entries.set(active, state.workspaceFiles.get(active) ?? editor.value);
+  }
+  const zipBytes = buildStoreZipBytes(entries.entries());
+  if (downloadBytesFile(document, zipBytes, 'babble-workspace.zip', 'application/zip')) {
+    status.textContent =
+      'Exported babble-workspace.zip (' + entries.size + (entries.size === 1 ? ' file)' : ' files)');
+  }
 }
 
 // --- Doom WAD IndexedDB, Audio & Controls ---
@@ -1730,6 +2504,10 @@ function ensureWorker() {
     }
 
     if (id !== state.activeRunId) return;
+    if (type === 'stdout') {
+      appendRollingStdout(document, state.rollingConsole, output, data.chunk);
+      return;
+    }
     if (type === 'begin') {
       const { width, height } = data;
       if (width > 0 && height > 0) {
@@ -1755,7 +2533,7 @@ function ensureWorker() {
       ctx.putImageData(state.imageData, 0, 0, 0, y0, state.imageData.width, rowCount);
       return;
     }
-    const { stdout, result, error, ms, doomPending, doomWadName } = data;
+    const { stdout, warning, result, error, ms, doomPending, doomWadName } = data;
     state.activeRunId = 0;
     runBtn.disabled = false;
     if (!doomPending) {
@@ -1768,13 +2546,23 @@ function ensureWorker() {
     state.canOrbit = !error && !doomPending && !canvas.hidden;
 
     if (stdout) {
-      output.appendChild(document.createTextNode(stdout));
+      appendRollingStdout(document, state.rollingConsole, output, stdout);
+    }
+    if (warning) {
+      output.appendChild(
+        buildLinkedDiagnosticElement(document, warning, 'warn-line', {
+          onClickCode: openExplainForCode,
+          onClickLocation: navigateToSourceLocation,
+        }),
+      );
     }
     if (error) {
-      const div = document.createElement('div');
-      div.className = 'error-line';
-      div.textContent = 'Error: ' + error;
-      output.appendChild(div);
+      output.appendChild(
+        buildLinkedDiagnosticElement(document, 'Error: ' + error, 'error-line', {
+          onClickCode: openExplainForCode,
+          onClickLocation: navigateToSourceLocation,
+        }),
+      );
     } else {
       const div = document.createElement('div');
       div.className = 'result-line';
@@ -1867,6 +2655,31 @@ async function loadWasm(candidates) {
   throw lastErr;
 }
 
+let stdBundlePromise = null;
+
+function loadStdBundleFromBase(lspBaseUrl) {
+  if (!lspBaseUrl) return Promise.resolve();
+  state.lspBaseUrl = lspBaseUrl;
+  if (stdBundlePromise) return stdBundlePromise;
+  stdBundlePromise = (async () => {
+    try {
+      const stdUrl = resolveSiblingAssetUrl(lspBaseUrl, 'std-bundle.json');
+      const resp = await fetch(stdUrl);
+      if (!resp.ok) return;
+      const bundle = await resp.json();
+      if (bundle && typeof bundle === 'object') {
+        for (const [k, v] of Object.entries(bundle)) {
+          state.stdModules.set(String(k), String(v));
+        }
+        renderWorkspaceTree();
+      }
+    } catch {
+      // Optional std-bundle.json absent in minimal test fixtures
+    }
+  })();
+  return stdBundlePromise;
+}
+
 async function loadLinkedModules() {
   try {
     const rt = await loadWasm([
@@ -1903,6 +2716,12 @@ async function loadLinkedModules() {
 
 function buildWorkerModules() {
   const merged = {};
+  for (const [k, v] of state.stdModules.entries()) {
+    if (k.endsWith('.ba') && !k.endsWith('.jvm.ba')) {
+      merged[k] = v;
+      merged[k.slice(0, -3)] = v;
+    }
+  }
   for (const [k, v] of state.workspaceFiles.entries()) {
     merged[k] = v;
   }
@@ -1917,16 +2736,24 @@ function runCode() {
   if (state.activeRunId || state.doomActive || state.doomPendingWad || state.doomRunId) {
     stopRun(null);
   }
-  const currentSource = editor.value;
-  if (state.activePath) {
-    state.workspaceFiles.set(state.activePath, currentSource);
-  }
-  if (state.cmEditor) {
-    state.cmEditor.setDoc(currentSource);
+  const isRo = Boolean(state.readOnlyView);
+  const runPath = isRo ? state.lastEditablePath : state.activePath;
+  let currentSource;
+  if (isRo) {
+    currentSource = state.workspaceFiles.get(runPath) ?? '';
+  } else {
+    currentSource = editor.value;
+    if (runPath) {
+      state.workspaceFiles.set(runPath, currentSource);
+    }
+    if (state.cmEditor) {
+      state.cmEditor.setDoc(currentSource);
+    }
   }
   flushPendingSave();
 
-  output.textContent = '';
+  setConsoleTab('console');
+  resetRollingConsole(state.rollingConsole, output);
   setScreenVisible(false);
   canvas.classList.remove('doom-canvas');
   state.imageData = null;
@@ -1953,7 +2780,7 @@ function runCode() {
     doomWasmBytes: state.doomWasmBytes,
     modules: buildWorkerModules(),
     source: currentSource,
-    sourcePath: state.activePath,
+    sourcePath: runPath,
     yaw: state.orbitYaw,
     pitch: state.orbitPitch,
     zoom: state.zoomScale,
@@ -2078,6 +2905,14 @@ function wireEvents() {
     onReset: () => applyRowWeights(1, 1.35, true),
   });
 
+  if (shareBtn) {
+    shareBtn.addEventListener('click', () => {
+      handleShareClick().catch((err) => {
+        status.textContent = 'Share error: ' + (err && err.message ? err.message : String(err));
+      });
+    });
+  }
+
   if (collapseNavBtn) {
     collapseNavBtn.addEventListener('click', () => setNavCollapsed(true));
   }
@@ -2090,9 +2925,58 @@ function wireEvents() {
       renderWorkspaceTree();
     });
   }
+  if (systemToggleBtn) {
+    systemToggleBtn.addEventListener('click', () => {
+      state.systemExpanded = !state.systemExpanded;
+      renderWorkspaceTree();
+    });
+  }
+  if (stdToggleBtn) {
+    stdToggleBtn.addEventListener('click', () => {
+      state.stdExpanded = !state.stdExpanded;
+      renderWorkspaceTree();
+    });
+  }
   if (newFileBtn) {
     newFileBtn.addEventListener('click', () => {
       openFileForm({ kind: 'create' }, suggestNewFileName());
+    });
+  }
+  if (importFileBtn && importFileInput) {
+    importFileBtn.addEventListener('click', () => importFileInput.click());
+    importFileInput.addEventListener('change', () => {
+      const files = importFileInput.files;
+      if (files && files.length > 0) {
+        const copy = Array.from(files);
+        importFileInput.value = '';
+        handleImportedBaFiles(copy).catch((err) => {
+          status.textContent = 'Import error: ' + (err && err.message ? err.message : String(err));
+        });
+      }
+    });
+  }
+  if (exportZipBtn) {
+    exportZipBtn.addEventListener('click', () => {
+      handleExportWorkspaceZip();
+    });
+  }
+  if (navPanel) {
+    navPanel.addEventListener('dragover', (e) => {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      if (navPanel.classList) navPanel.classList.add('drop-target-active');
+    });
+    navPanel.addEventListener('dragleave', () => {
+      if (navPanel.classList) navPanel.classList.remove('drop-target-active');
+    });
+    navPanel.addEventListener('drop', (e) => {
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      if (navPanel.classList) navPanel.classList.remove('drop-target-active');
+      const files = e && e.dataTransfer && e.dataTransfer.files;
+      if (files && files.length > 0) {
+        handleImportedBaFiles(files).catch((err) => {
+          status.textContent = 'Import error: ' + (err && err.message ? err.message : String(err));
+        });
+      }
     });
   }
   if (fileFormOkBtn) {
@@ -2116,11 +3000,51 @@ function wireEvents() {
   }
 
   if (resetBtn) {
-    resetBtn.addEventListener('click', requestResetExamples);
+    resetBtn.addEventListener('click', () => requestResetActiveExample(state.activePath));
+  }
+  if (resetAllExamplesBtn) {
+    resetAllExamplesBtn.addEventListener('click', requestResetAllExamples);
+  }
+  if (readOnlyBackBtn) {
+    readOnlyBackBtn.addEventListener('click', () => {
+      selectWorkspaceFile(state.lastEditablePath, true);
+    });
+  }
+  if (readOnlyForkBtn) {
+    readOnlyForkBtn.addEventListener('click', () => {
+      if (!state.readOnlyView) return;
+      openFileForm(
+        { kind: 'fork', content: state.readOnlyView.source },
+        suggestForkFileName(state.readOnlyView.key),
+      );
+    });
+  }
+  if (consoleTabBtn) {
+    consoleTabBtn.addEventListener('click', () => setConsoleTab('console'));
+  }
+  if (explainTabBtn) {
+    explainTabBtn.addEventListener('click', () => setConsoleTab('explain'));
+  }
+  if (explainTabCloseBtn) {
+    explainTabCloseBtn.addEventListener('click', closeExplainTab);
   }
   if (clearOutputBtn) {
     clearOutputBtn.addEventListener('click', () => {
-      output.textContent = '';
+      resetRollingConsole(state.rollingConsole, output);
+    });
+  }
+  if (savePngBtn) {
+    savePngBtn.addEventListener('click', () => {
+      const target = state.readOnlyView ? state.lastEditablePath : state.activePath;
+      const stem =
+        String(target || 'babble_screen')
+          .replace(/^.*\//, '')
+          .replace(/\.ba$/, '') || 'babble_screen';
+      downloadCanvasPng(document, canvas, stem + '.png').then((ok) => {
+        if (ok) {
+          status.textContent = 'Saved ' + stem + '.png';
+        }
+      });
     });
   }
   if (maximizeEditorBtn) {
@@ -2190,7 +3114,7 @@ function wireEvents() {
   if (editor && typeof editor.addEventListener === 'function') {
     editor.addEventListener('focus', releaseDoomInputs);
     editor.addEventListener('input', () => {
-      if (state.activePath) {
+      if (!state.readOnlyView && state.activePath) {
         scheduleWorkspaceSave(state.activePath, editor.value);
       }
     });
@@ -2260,6 +3184,9 @@ function wireEvents() {
 
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('blur', releaseDoomInputs);
+    window.addEventListener('hashchange', () => {
+      applyIncomingLocationHash().catch(() => {});
+    });
 
     window.addEventListener('mouseup', (e) => {
       if (!state.doomActive || !state.worker) return;
@@ -2441,12 +3368,15 @@ async function initWorkspace() {
       state.workspaceFiles.set(relPath, content);
     }
   }
-  const remembered = storageGet(ACTIVE_PATH_STORAGE_KEY);
-  const initialPath =
-    remembered && (state.workspaceFiles.has(remembered) || EXAMPLES_BY_PATH.has(remembered))
-      ? remembered
-      : DEFAULT_EXAMPLE_PATH;
-  await selectWorkspaceFile(initialPath, true);
+  const handledByHash = await applyIncomingLocationHash();
+  if (!handledByHash) {
+    const remembered = storageGet(ACTIVE_PATH_STORAGE_KEY);
+    const initialPath =
+      remembered && (state.workspaceFiles.has(remembered) || EXAMPLES_BY_PATH.has(remembered))
+        ? remembered
+        : DEFAULT_EXAMPLE_PATH;
+    await selectWorkspaceFile(initialPath, true);
+  }
   preloadRemainingPristineExamples();
 }
 
@@ -2455,6 +3385,7 @@ async function init() {
   if (storageGet(NAV_COLLAPSED_STORAGE_KEY) === '1') {
     setNavCollapsed(true);
   }
+  state.inlayHintsEnabled = storageGet(INLAY_HINTS_STORAGE_KEY) !== '0';
   wireEvents();
   renderWorkspaceTree();
 
@@ -2468,14 +3399,29 @@ async function init() {
         return mountPlaygroundEditor({
           editor,
           formatBtn,
+          inlayHintsBtn,
+          initialInlayHints: state.inlayHintsEnabled,
           onRun: runCode,
           onDocChanged: (text) => {
-            if (state.activePath) {
+            if (!state.readOnlyView && state.activePath) {
               scheduleWorkspaceSave(state.activePath, text);
             }
           },
+          onExplain: (code) => {
+            openExplainForCode(code);
+          },
+          onNavigateLocation: (uri, lspStartPos) =>
+            navigateToSourceLocation(
+              uri,
+              (lspStartPos?.line ?? 0) + 1,
+              (lspStartPos?.character ?? 0) + 1,
+            ),
+          onInlayHintsToggled: (enabled) => {
+            state.inlayHintsEnabled = Boolean(enabled);
+            storageSet(INLAY_HINTS_STORAGE_KEY, state.inlayHintsEnabled ? '1' : '0');
+          },
           getWorkspaceSnapshot: () => ({
-            activePath: state.activePath,
+            activePath: state.readOnlyView ? state.readOnlyView.lspUri : state.activePath,
             files: Object.fromEntries(state.workspaceFiles),
           }),
         });
@@ -2483,8 +3429,15 @@ async function init() {
       .then((cmEd) => {
         if (cmEd) {
           state.cmEditor = cmEd;
+          if (cmEd.workerUrl) {
+            loadStdBundleFromBase(cmEd.workerUrl);
+          }
           if (typeof cmEd.openFile === 'function') {
-            cmEd.openFile(state.activePath, editor.value);
+            if (state.readOnlyView) {
+              cmEd.openFile(state.readOnlyView.lspUri, editor.value, true);
+            } else {
+              cmEd.openFile(state.activePath, editor.value, false);
+            }
           } else if (editor.value) {
             cmEd.setDoc(editor.value);
           }
@@ -2502,7 +3455,11 @@ async function init() {
   ];
   try {
     const bb = await loadWasm(candidates);
-    await Promise.all([loadLinkedModules(), workspaceReady]);
+    const extraLoads = [loadLinkedModules(), workspaceReady];
+    if (bb.mjsUrl && bb.mjsUrl.includes('/target/babblebabble-playground.mjs')) {
+      extraLoads.push(loadStdBundleFromBase('./target/lsp/babble-lsp-worker.mjs'));
+    }
+    await Promise.all(extraLoads);
     state.mjsUrl = bb.mjsUrl;
     state.wasmBytes = bb.bytes;
     status.textContent =

@@ -396,15 +396,35 @@ function normalizeRelPath(p) {
   return stack.join('/');
 }
 
+const STDOUT_FLUSH_MS = 32;
+const ROLLING_STDOUT_MAX_CHARS = 262144;
+
+function trimRollingTail(text, maxChars) {
+  if (text.length <= maxChars) return text;
+  const cut = text.length - maxChars;
+  const nl = text.indexOf('\n', cut);
+  if (nl >= 0 && nl < cut + 4096) {
+    return text.slice(nl + 1);
+  }
+  return text.slice(cut);
+}
+
 function resolveHostModule(modules, sourcePath, spec) {
   if (!modules) return null;
   const raw = String(spec || '');
-  const slash = sourcePath ? sourcePath.lastIndexOf('/') : -1;
+  if (raw.startsWith('std/')) {
+    if (Object.hasOwn(modules, raw)) return modules[raw];
+    const withExt = raw.endsWith('.ba') ? raw : raw + '.ba';
+    if (Object.hasOwn(modules, withExt)) return modules[withExt];
+    return null;
+  }
+  const cleanSrc = sourcePath ? String(sourcePath).replace(/^\/?(?:workspace\/)?/, '') : '';
+  const slash = cleanSrc ? cleanSrc.lastIndexOf('/') : -1;
   if (slash >= 0) {
-    const rel = normalizeRelPath(sourcePath.slice(0, slash + 1) + raw);
+    const rel = normalizeRelPath(cleanSrc.slice(0, slash + 1) + raw);
     if (Object.hasOwn(modules, rel)) return modules[rel];
   }
-  const norm = normalizeRelPath(raw);
+  const norm = normalizeRelPath(raw.replace(/^\/?(?:workspace\/)?/, ''));
   if (Object.hasOwn(modules, norm)) return modules[norm];
   return Object.hasOwn(modules, raw) ? modules[raw] : null;
 }
@@ -465,9 +485,25 @@ function init() {
     } = msg;
     state.imageRunId = id;
     state.lastRaytracer = null;
-    const stdoutChunks = [];
+    let pendingOut = '';
+    let lastOutFlush = performance.now();
+    let streamedAnyOut = false;
+    let warningText = '';
     let resultText = '';
     let errorText = '';
+    const evalSourcePath = sourcePath
+      ? sourcePath.startsWith('/') || sourcePath.startsWith('std/')
+        ? sourcePath
+        : '/workspace/' + sourcePath
+      : '<playground>';
+    const flushPendingOut = () => {
+      if (!pendingOut) return;
+      const chunk = pendingOut;
+      pendingOut = '';
+      lastOutFlush = performance.now();
+      streamedAnyOut = true;
+      self.postMessage({ id, type: 'stdout', chunk });
+    };
     const doomReq = {
       wadName: 'freedoom1.wad',
       config: { episode: 1, map: 1, skill: 3, width: 320, height: 200, flags: 1, mouseSens: 1.0 },
@@ -515,8 +551,17 @@ function init() {
         host: {
           playground: {
             getSource: () => source,
+            getSourcePath: () => evalSourcePath,
             loadModule: (spec) => resolveHostModule(modules, sourcePath, spec),
-            writeOut: (s) => stdoutChunks.push(s),
+            writeOut: (s) => {
+              pendingOut = trimRollingTail(pendingOut + String(s), ROLLING_STDOUT_MAX_CHARS);
+              if (performance.now() - lastOutFlush >= STDOUT_FLUSH_MS) {
+                flushPendingOut();
+              }
+            },
+            writeWarning: (s) => {
+              warningText = warningText ? warningText + '\n\n' + String(s) : String(s);
+            },
             writeResult: (s) => {
               resultText = s;
             },
@@ -539,11 +584,13 @@ function init() {
       state.doomRunId = id;
     }
 
+    const finalStdout = streamedAnyOut ? (flushPendingOut(), '') : pendingOut;
     const ms = (performance.now() - t0).toFixed(1);
     self.postMessage({
       id,
       type: 'done',
-      stdout: stdoutChunks.join(''),
+      stdout: finalStdout,
+      warning: warningText,
       result: resultText,
       error: errorText,
       ms,

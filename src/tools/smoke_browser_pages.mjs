@@ -957,8 +957,61 @@ async function smokeStagedBabble(publicDir, headers, chromeBin) {
         throw new Error('Reset failed or deleted custom virtual file: ' + JSON.stringify(afterReset));
       }
 
+      // Verify default-On Types inlay hints rendered by babble-lsp.wasm on examples/hello.ba
+      await cdp.waitFor(
+        "document.getElementById('inlayHintsBtn') && !document.getElementById('inlayHintsBtn').disabled && document.querySelectorAll('#cm-host .cm-babble-inlay-hint').length > 0",
+        'default-on Babble LSP inlay hints on examples/hello.ba',
+        25000,
+      );
+      const inlayState = await cdp.evalJs(`
+        return {
+          pressed: document.getElementById('inlayHintsBtn').getAttribute('aria-pressed'),
+          hints: Array.from(document.querySelectorAll('#cm-host .cm-babble-inlay-hint')).map((n) => n.textContent),
+          stdVisible: !document.getElementById('stdSection').hidden,
+          hasSavePng: Boolean(document.getElementById('savePngBtn')),
+        };
+      `);
+      if (
+        inlayState.pressed !== 'true' ||
+        !inlayState.hints.some((h) => h.includes('Point')) ||
+        !inlayState.stdVisible ||
+        !inlayState.hasSavePng
+      ) {
+        throw new Error('Unexpected LSP inlay hint / std / savePng state: ' + JSON.stringify(inlayState));
+      }
+
+      // Expand std/ section, preview std/math.ba in read-only mode, and return via Back button
+      await cdp.evalJs(`
+        document.getElementById('stdToggleBtn').click();
+        const stdMathBtn = document.querySelector('[data-path="std/math.ba"]');
+        if (!stdMathBtn) {
+          throw new Error('Missing std/math.ba tree button');
+        }
+        stdMathBtn.click();
+      `);
+      await cdp.waitFor(
+        "!document.getElementById('readOnlyBanner').hidden && document.getElementById('activeFilePath').textContent.includes('std/math.ba')",
+        'read-only std/math.ba preview banner',
+        10000,
+      );
+      await cdp.evalJs(`document.getElementById('readOnlyBackBtn').click();`);
+      await cdp.waitFor(
+        "document.getElementById('readOnlyBanner').hidden && document.getElementById('activeFilePath').textContent === '/workspace/examples/hello.ba'",
+        'return from read-only std/math.ba preview',
+        10000,
+      );
+
+      // Verify Share button generates #example= permalink cleanly under strict CSP
+      await cdp.evalJs(`document.getElementById('shareBtn').click();`);
+      await cdp.waitFor(
+        "window.location.hash.startsWith('#example=') && (document.getElementById('status').textContent.includes('shareable link') || document.getElementById('status').textContent.includes('Share link ready'))",
+        'share permalink generation',
+        10000,
+      );
+      await cdp.assertClean(new Set(), true);
+
       console.log(
-        `[PASS] Staged /babble/ headless Chrome + CSP smoke (${initState.activePath}: ${renderState.width}x${renderState.height}, 1:2:3 layout, IndexedDB VFS + Reset verified)`,
+        `[PASS] Staged /babble/ headless Chrome + CSP smoke (${initState.activePath}: ${renderState.width}x${renderState.height}, 1:2:3 layout, IndexedDB VFS + Reset + LSP Inlay Hints + std/ + Share verified)`,
       );
     } finally {
       cdp.close();

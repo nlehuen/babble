@@ -314,6 +314,18 @@ public class BabbleBabblePlaygroundIT {
                     () => (els.status.textContent === 'Worker failed' ? els.output.textContent : ''),
                   );
                   assert.ok(els.output.textContent.includes('=> 42'), els.output.textContent);
+                  assert.equal(els.stdSection.hidden, false, 'Expected std/ section to be visible when std-bundle.json is present');
+
+                  // Verify real babblebabble-playground.wasm portable std/* module import
+                  els.editor.value = 'def math = import("std/math")\\nmath.abs(-42)\\n';
+                  els.editor.dispatch('input');
+                  els.runBtn.dispatch('click');
+                  await waitFor(
+                    () => !els.runBtn.disabled,
+                    'packaged real std/math module import run',
+                    () => (els.status.textContent === 'Worker failed' ? els.output.textContent : ''),
+                  );
+                  assert.ok(els.output.textContent.includes('=> 42'), els.output.textContent);
 
                   const doomBtn = findTreeButton(els.examplesList, 'examples/doom_launcher.ba');
                   assert.ok(doomBtn, 'Missing examples/doom_launcher.ba nav button');
@@ -396,6 +408,7 @@ public class BabbleBabblePlaygroundIT {
         Files.copy(htmlDir.resolve("playground.html"), stagedDir.resolve("index.html"));
         Files.copy(htmlDir.resolve("playground.css"), stagedDir.resolve("playground.css"));
         Files.copy(htmlDir.resolve("playground.js"), stagedDir.resolve("playground.js"));
+        Files.copy(htmlDir.resolve("playground-io.js"), stagedDir.resolve("playground-io.js"));
         Files.copy(htmlDir.resolve("lsp-client.js"), stagedDir.resolve("lsp-client.js"));
         Files.copy(
                 htmlDir.resolve("playground-worker.js"), stagedDir.resolve("playground-worker.js"));
