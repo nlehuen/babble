@@ -81,10 +81,14 @@ When writing a bytecode/reflection or Java-API test, **keep it strictly focused 
 ./src/tools/ci_gate.sh --skip-build --mode O1 --test TypeCheckerTestCase
 ./src/tools/ci_gate.sh --report-only --inspect HirEmitter,ClassGen
 
-# Hill-climb a single remote CI failure (single coverage scope, plugin ITs, or dogfood examples)
+# Hill-climb a single remote CI failure (coverage scope, BIP067 engine gate, plugin ITs, dogfood, VS Code, formal, or JDK 27 canary)
 ./src/tools/ci_gate.sh --coverage-scope optimizerO2 --inspect HirSccpPass
+./src/tools/ci_gate.sh --skip-build --engine-gate --formal
+./src/tools/ci_gate.sh --skip-build --engine-gate --babblebabble-engines --batest-filter diagnostics/syntax_and_hints.batest.md
 ./src/tools/ci_gate.sh --plugin-its
 ./src/tools/ci_gate.sh --dogfood
+./src/tools/ci_gate.sh --vscode
+./src/tools/ci_gate.sh --jdk27-canary
 
 # Fast filtered .batest.md loop on host across interpret, -O0, -O1 (add -PO2 for -O2, add WasmBatestTestCase for Wasm; comma-separated patterns)
 mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=BatestTestCase -Dbatest.filter=types/arrays.batest.md
@@ -101,7 +105,7 @@ mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=ParserGrammarTest
 # Fast local CI gate (multi-core host, 6 parallel jobs, no JaCoCo; on <= 2 CPUs push a PR to GitHub Actions instead)
 ./src/tools/ci_gate.sh
 
-# Full CI parity gate (JDK 25 + Node 24 container, all 11 parallel jobs + 7-scope JaCoCo coverage gate; auto-delegates to GitHub Actions on <= 2 CPUs)
+# Full CI parity gate (JDK 25 + Node 24 container, all 12 parallel jobs + 7-scope JaCoCo coverage & BIP067 engine gate; auto-delegates to GitHub Actions on <= 2 CPUs)
 ./src/tools/ci_gate.sh --full
 mvn -B package -PO2
 
