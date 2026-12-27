@@ -1,4 +1,4 @@
-# Greedy, temperature, top-k, and top-p sampler for GGUF inference (BIP033-P6, BIP075).
+# Greedy, temperature, top-k, and top-p sampler for GGUF inference (BIP033-I6, BIP075).
 
 def sys = import("std/sys")
 

@@ -1,4 +1,4 @@
-# -O2 Tensor E-Graph rewrites, normalization/softmax fusion, and sibling MATMUL_MULTI (`BIP076-P3`)
+# -O2 Tensor E-Graph rewrites, normalization/softmax fusion, and sibling MATMUL_MULTI (`BIP076-I3`)
 
 Verifies `-O2` `TensorOptPass` E-graph optimization (`TensorRules`), DAG CSE preservation,
 strictly integral-only scalar-matmul/associativity guards, bit-exact `floatToRawIntBits`

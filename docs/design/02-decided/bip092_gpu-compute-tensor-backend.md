@@ -236,7 +236,7 @@ On `-target wasm-js --gpu=webgpu|auto`, all module WGSL shaders (both referenced
 ### 3.13 `BIP092-D13`: Phase 6 Focus, Cross-BIP Decoupling & Explicit Non-Goals (`BIP092-Q7`)
 
 - **Phase 6 focus (settling `BIP092-Q7`):** `BIP092-P6` delivers a dedicated fused **FlashAttention / paged-GQA WGSL kernel** and `enable subgroups;` fast paths targeting `babble-llm`'s long-context memory-bandwidth bottleneck, while keeping `TensorBackend.compileRegion()` cleanly open for a separate future mega-kernel / XLA-PJRT BIP.
-- **Decoupled from `BIP091`:** Whether tensor ops live as `HirExpr.TensorOp` or `HirExpr.Intrinsic(TensorIntrinsic)` after `BIP091-P4`, `BIP092` hooks cleanly into `WasmTensorEmitter`, `TensorRuntimeBridge`, `TensorBackend`, and `HirExpr.TensorFusedKernel`.
+- **Decoupled from `BIP091`:** Whether tensor ops live as `HirExpr.TensorOp` or `HirExpr.Intrinsic(TensorIntrinsic)` after `BIP091-I4`, `BIP092` hooks cleanly into `WasmTensorEmitter`, `TensorRuntimeBridge`, `TensorBackend`, and `HirExpr.TensorFusedKernel`.
 - **Orthogonal to `BIP072` (Wasm Worker Pools):** WebGPU achieves massive parallelism from a single JS thread with zero COOP/COEP headers. When a module enables both `BIP072` and `BIP092`, GPU device ownership stays on the coordinator thread (worker threads run CPU code without sharing `GPUBuffer` handles).
 - **Explicit non-goals:**
   1. No graphics/rendering API (vertex/fragment pipelines, canvas swapchains, UI textures) — `BIP092` is strictly **compute GPU as a tensor backend**.

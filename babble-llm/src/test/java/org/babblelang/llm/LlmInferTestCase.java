@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * End-to-end GGUF v3 inference test suite ({@code BIP033-P6}): synthesizes a compact Gemma 4
+ * End-to-end GGUF v3 inference test suite ({@code BIP033-I6}): synthesizes a compact Gemma 4
  * architecture GGUF v3 file (metadata KV table, SentencePiece vocabulary, F32 + Q8_0 weights,
  * alternating sliding-window local and global GQA layers), runs full mmap-backed autoregressive
  * inference across {@code interpret}, {@code -O0}, {@code -O1}, and {@code -O2}, and asserts

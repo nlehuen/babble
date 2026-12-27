@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Unit tests for {@link TensorRules}, {@link EGraph#extractDag}, integral-only FP safety guards,
- * and cost model ({@code BIP076-D3}, {@code BIP076-P3}).
+ * and cost model ({@code BIP076-D3}, {@code BIP076-I3}).
  */
 public class TensorRulesTestCase {
 

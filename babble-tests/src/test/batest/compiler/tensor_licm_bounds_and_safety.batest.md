@@ -1,4 +1,4 @@
-# Contiguous Tensor LICM Bounds & Safety (`BIP076-P4`, `BIP076-D5`)
+# Contiguous Tensor LICM Bounds & Safety (`BIP076-I4`, `BIP076-D5`)
 
 Verifies bounds-check elision safety, negative wrap-around indexing, out-of-bounds
 `IndexOutOfBoundsException` parity, blocking when a tensor variable is loop-variant, outer-loop

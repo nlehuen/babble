@@ -10,7 +10,7 @@ import org.babblelang.backend.wasm.WasmTypeSystem;
 import org.babblelang.backend.wasm.WasmValType;
 
 /**
- * {@code BIP089-D2} / {@code BIP089-D9} / {@code BIP089-P6}: Opt-in shared linear memory ({@code
+ * {@code BIP089-D2} / {@code BIP089-D9} / {@code BIP089-I6}: Opt-in shared linear memory ({@code
  * $mem_shared}, {@code SharedArrayBuffer}-backed {@code WebAssembly.Memory}) and {@code Atomics}
  * coordination substrate for {@code BIP072} worker-pool parallelism.
  *

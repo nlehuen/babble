@@ -18,7 +18,7 @@ import org.babblelang.opt.HirRewriter;
 import org.babblelang.opt.PassContext;
 
 /**
- * {@code BIP089-D8} / {@code BIP089-P5}: Escape analysis marking provably non-escaping,
+ * {@code BIP089-D8} / {@code BIP089-I5}: Escape analysis marking provably non-escaping,
  * function-scoped, primitive {@code array of T (n)} definitions as {@link
  * HirExpr.ArrayCreate#linearStackEligible()} for WebAssembly {@code -O2} shadow-stack lowering.
  *
