@@ -1,0 +1,457 @@
+# Documentation resolution, inheritance, Markdown rendering, and @deprecated hint diagnostics (BIP103-I3).
+# Pure portable Babble (WASM_BARE-clean).
+
+def text = import("std/text")
+def trivia = import("babble/syntax/trivia.ba")
+def j = import("../json.ba")
+def pos = import("../positions.ba")
+def idxMod = import("../index.ba")
+def docEx = import("../doc_extract.ba")
+def wsMod = import("../workspace.ba")
+def occ = import("occurrences.ba")
+
+# Resolved documentation for a symbol after following imports, re-exports, and interface inheritance (BIP103-D5).
+export def ResolvedDoc = record (
+    body: string?,
+    isDeprecated: bool,
+    deprecatedReason: string?,
+    paramNames: list of string,
+    paramTypes: list of string,
+    paramDocs: list of string?,
+    returnDoc: string?,
+    overloadArms: list of docEx.OverloadArm
+)
+
+# Parameter doc found for a named argument label (`foo(width: 10)`).
+export def LabelDocHit = record (
+    name: string,
+    typeText: string?,
+    doc: string?
+)
+
+def hasAnyParamDoc = fn (pDocs: list of string?): bool -> (
+    for d in pDocs do (
+        if d != null and d.length() > 0 then (return true)
+    )
+    false
+)
+
+def mergeParamDocs = fn (
+    ownNames: list of string,
+    ownDocs: list of string?,
+    parentNames: list of string,
+    parentDocs: shared list of string?
+): shared list of string? -> (
+    if ownNames.isEmpty() then (return parentDocs)
+    def out = list of string? ()
+    var i = 0
+    while i < ownNames.size() do (
+        def own = if i < ownDocs.size() then (ownDocs.get(i)) else (null)
+        if own != null and own.length() > 0 then (
+            out.add(own)
+        ) else (
+            def pname = ownNames.get(i)
+            var found: string? = null
+            var k = 0
+            while k < parentNames.size() and k < parentDocs.size() do (
+                if parentNames.get(k) == pname and parentDocs.get(k) != null then (
+                    found = parentDocs.get(k)
+                    break
+                )
+                k += 1
+            )
+            if found == null and i < parentDocs.size() then (
+                found = parentDocs.get(i)
+            )
+            out.add(found)
+        )
+        i += 1
+    )
+    freeze(out)
+)
+
+# Resolves documentation for `sym` in `uri`, following module imports, re-export aliases, and interface parents (BIP103-D5).
+export def resolveSymbolDoc = fn io (
+    ws: mut wsMod.Workspace,
+    uri: string,
+    sym: idxMod.Symbol,
+    depth: int = 0
+): ResolvedDoc -> (
+    var body = sym.doc
+    var isDep = sym.isDeprecated
+    var depReason = sym.deprecatedReason
+    var pNames: shared list of string = sym.paramNames
+    var pTypes: shared list of string = sym.paramTypes
+    var pDocs: shared list of string? = sym.paramDocs
+    var retDoc = sym.returnDoc
+    var arms: shared list of docEx.OverloadArm = sym.overloadArms
+
+    if depth > 8 then (
+        return ResolvedDoc(body, isDep, depReason, pNames, pTypes, pDocs, retDoc, arms)
+    )
+
+    # 1. Module import binding (`def math = import("std/math")`) inherits target module's header doc
+    if sym.kind == idxMod.SymKind.IMPORT and sym.importSpec != null then (
+        def targetDoc = ws.resolveImportedDoc(uri, sym.importSpec)
+        if targetDoc != null and targetDoc.index.moduleDoc != null then (
+            def parsed = trivia.parseDocComment(targetDoc.index.moduleDoc)
+            if body == null and parsed.body.length() > 0 then (body = parsed.body)
+            if not isDep and parsed.isDeprecated then (
+                isDep = true
+                depReason = parsed.deprecatedReason
+            )
+        )
+        return ResolvedDoc(body, isDep, depReason, pNames, pTypes, pDocs, retDoc, arms)
+    )
+
+    # 2. Re-export / alias (`export def Reader = core.Reader`) follows `aliasOffset`
+    if sym.aliasOffset >= 0 then (
+        def target = occ.resolveTargetAt(ws, uri, sym.aliasOffset)
+        if target != null and not (target.uri == uri and target.symbol.id == sym.id) then (
+            def td = resolveSymbolDoc(ws, target.uri, target.symbol, depth + 1)
+            if body == null then (body = td.body)
+            if not isDep and td.isDeprecated then (
+                isDep = true
+                depReason = td.deprecatedReason
+            )
+            if pNames.isEmpty() and not td.paramNames.isEmpty() then (
+                pNames = td.paramNames
+                pTypes = td.paramTypes
+                pDocs = td.paramDocs
+            ) else if not hasAnyParamDoc(pDocs) and hasAnyParamDoc(td.paramDocs) then (
+                pDocs = mergeParamDocs(pNames, pDocs, td.paramNames, td.paramDocs)
+            )
+            if retDoc == null then (retDoc = td.returnDoc)
+            if arms.isEmpty() and not td.overloadArms.isEmpty() then (arms = td.overloadArms)
+        )
+    )
+
+    # 3. Interface / supertype method inheritance
+    if sym.ownerId >= 0 and (sym.kind == idxMod.SymKind.METHOD or sym.kind == idxMod.SymKind.FIELD) then (
+        def needsDoc = body == null or retDoc == null or not hasAnyParamDoc(pDocs) or not isDep
+        if needsDoc then (
+            def ownerDoc = ws.getDoc(uri)
+            def owner = if ownerDoc != null then (ownerDoc.index.symbolById(sym.ownerId)) else (null)
+            if owner != null and not owner.parents.isEmpty() then (
+                for parentName in owner.parents do (
+                    def ph = ws.findMemberInType(uri, parentName, sym.name, 0)
+                    if ph != null and not (ph.uri == uri and ph.symbol.id == sym.id) then (
+                        def pd = resolveSymbolDoc(ws, ph.uri, ph.symbol, depth + 1)
+                        if body == null then (body = pd.body)
+                        if not isDep and pd.isDeprecated then (
+                            isDep = true
+                            depReason = pd.deprecatedReason
+                        )
+                        if pNames.isEmpty() and not pd.paramNames.isEmpty() then (
+                            pNames = pd.paramNames
+                            pTypes = pd.paramTypes
+                            pDocs = pd.paramDocs
+                        ) else if hasAnyParamDoc(pd.paramDocs) then (
+                            pDocs = mergeParamDocs(pNames, pDocs, pd.paramNames, pd.paramDocs)
+                        )
+                        if retDoc == null then (retDoc = pd.returnDoc)
+                        if arms.isEmpty() and not pd.overloadArms.isEmpty() then (arms = pd.overloadArms)
+                    )
+                )
+            )
+        )
+    )
+
+    ResolvedDoc(body, isDep, depReason, pNames, pTypes, pDocs, retDoc, arms)
+)
+
+# Fast header-comment scan directly from raw text for import-path completions (avoids parsing every workspace file).
+export def extractHeaderDocFast = fn (source: string): string? -> (
+    def n = source.length()
+    var pos_ = 0
+    var lineNo = 1
+    var started = false
+    var hadGapAfterHeader = false
+    var inHeader = true
+    def parts = list of string ()
+    while pos_ < n and inHeader do (
+        var end = source.indexOf("\n", pos_)
+        def nextPos = if end < 0 then (n) else (end + 1)
+        if end < 0 then (end = n)
+        if end > pos_ and source.charAt(end - 1) == '\r' then (end -= 1)
+        def rawLine = source.substring(pos_, end)
+        def trimmed = rawLine.trim()
+        if trimmed.length() == 0 then (
+            if started then (
+                hadGapAfterHeader = true
+                inHeader = false
+            )
+        ) else if lineNo == 1 and trimmed.startsWith("#!") then (
+            # Skip Unix shebang
+            null
+        ) else if trimmed.startsWith("#@") then (
+            # Skip BIP084 formatter directives
+            null
+        ) else if trimmed.startsWith("#(") then (
+            # Block comment header
+            def closeIdx = source.indexOf("#)", pos_ + 2)
+            if closeIdx < 0 then (return null)
+            def rawBlock = source.substring(pos_ + 2, closeIdx).trim()
+            if rawBlock.length() > 0 then (
+                parts.add(rawBlock)
+                started = true
+            )
+            # Advance past `#)` line
+            def afterClose = closeIdx + 2
+            def nlAfter = source.indexOf("\n", afterClose)
+            if nlAfter < 0 then (
+                hadGapAfterHeader = true
+                break
+            )
+            def restOnLine = source.substring(afterClose, nlAfter).trim()
+            if restOnLine.length() > 0 then (return null)
+            pos_ = nlAfter + 1
+            lineNo += 1
+            continue
+        ) else if trimmed.startsWith("#") then (
+            def content = if trimmed.startsWith("# ") then (
+                trimmed.substring(2, trimmed.length())
+            ) else (
+                trimmed.substring(1, trimmed.length())
+            )
+            parts.add(content)
+            started = true
+        ) else (
+            # Code token reached directly without a blank line
+            return null
+        )
+        pos_ = nextPos
+        lineNo += 1
+    )
+    if parts.isEmpty() or (not hadGapAfterHeader and pos_ < n) then (return null)
+    def sb = text.StringBuilder()
+    for i in 0..<parts.size() do (
+        if i > 0 then (sb.append("\n"))
+        sb.append(parts.get(i))
+    )
+    def parsed = trivia.parseDocComment(sb.toString())
+    if parsed.body.length() > 0 then (parsed.body) else (null)
+)
+
+# Resolves a module's header doc cleanly (using cached DocState if already indexed, else fast scan).
+export def moduleHeaderDoc = fn io (ws: mut wsMod.Workspace, uri: string): string? -> (
+    def cached = ws.docs.get(uri)
+    if cached != null then (
+        def raw = cached.index.moduleDoc
+        if raw == null then (return null)
+        def parsed = trivia.parseDocComment(raw)
+        return if parsed.body.length() > 0 then (parsed.body) else (null)
+    )
+    def src = ws.vfs.readUri(uri)
+    if src == null then (return null)
+    extractHeaderDocFast(src)
+)
+
+# Renders a ParsedDoc (for module headers or simple docs) as Markdown.
+export def renderParsedDoc = fn (raw: string?): string -> (
+    def parsed = trivia.parseDocComment(raw)
+    def sb = text.StringBuilder()
+    if parsed.isDeprecated then (
+        if parsed.deprecatedReason != null and parsed.deprecatedReason.length() > 0 then (
+            sb.append("> **Deprecated:** ")
+            sb.append(parsed.deprecatedReason)
+        ) else (
+            sb.append("> **Deprecated**")
+        )
+    )
+    if parsed.body.length() > 0 then (
+        if sb.length() > 0 then (sb.append("\n\n"))
+        sb.append(parsed.body)
+    )
+    sb.toString()
+)
+
+# Renders a ResolvedDoc as Markdown (deprecated banner + body + synthesized Parameters & Returns) (BIP103-D6).
+export def renderDocMarkdown = fn (rd: ResolvedDoc, includeParamsAndReturn: bool = true): string -> (
+    def sb = text.StringBuilder()
+    if rd.isDeprecated then (
+        if rd.deprecatedReason != null and rd.deprecatedReason.length() > 0 then (
+            sb.append("> **Deprecated:** ")
+            sb.append(rd.deprecatedReason)
+        ) else (
+            sb.append("> **Deprecated**")
+        )
+    )
+    if rd.body != null and rd.body.length() > 0 then (
+        if sb.length() > 0 then (sb.append("\n\n"))
+        sb.append(rd.body)
+    )
+    if includeParamsAndReturn then (
+        if hasAnyParamDoc(rd.paramDocs) then (
+            if sb.length() > 0 then (sb.append("\n\n"))
+            sb.append("**Parameters:**")
+            var i = 0
+            while i < rd.paramDocs.size() do (
+                def pd = rd.paramDocs.get(i)
+                if pd != null and pd.length() > 0 then (
+                    sb.append("\n- ")
+                    def pname = if i < rd.paramNames.size() then (rd.paramNames.get(i)) else ("")
+                    if pname.length() > 0 then (
+                        sb.append("`")
+                        sb.append(pname)
+                        sb.append("`: ")
+                    )
+                    sb.append(pd)
+                )
+                i += 1
+            )
+        )
+        if rd.returnDoc != null and rd.returnDoc.length() > 0 then (
+            if sb.length() > 0 then (sb.append("\n\n"))
+            sb.append("**Returns:** ")
+            sb.append(rd.returnDoc)
+        )
+    )
+    sb.toString()
+)
+
+# Renders Markdown documentation for one signatureHelp entry (combining outer + per-arm docs & return doc).
+export def renderSignatureDoc = fn (rd: ResolvedDoc, arm: docEx.OverloadArm?): string? -> (
+    def sb = text.StringBuilder()
+    def isDep = rd.isDeprecated or (arm != null and arm.isDeprecated)
+    def depReason = if arm != null and arm.deprecatedReason != null then (arm.deprecatedReason) else (rd.deprecatedReason)
+    if isDep then (
+        if depReason != null and depReason.length() > 0 then (
+            sb.append("> **Deprecated:** ")
+            sb.append(depReason)
+        ) else (
+            sb.append("> **Deprecated**")
+        )
+    )
+    if rd.body != null and rd.body.length() > 0 then (
+        if sb.length() > 0 then (sb.append("\n\n"))
+        sb.append(rd.body)
+    )
+    if arm != null and arm.doc != null and arm.doc.length() > 0 and arm.doc != rd.body then (
+        if sb.length() > 0 then (sb.append("\n\n"))
+        sb.append(arm.doc)
+    )
+    def ret = if arm != null and arm.returnDoc != null then (arm.returnDoc) else (rd.returnDoc)
+    if ret != null and ret.length() > 0 then (
+        if sb.length() > 0 then (sb.append("\n\n"))
+        sb.append("**Returns:** ")
+        sb.append(ret)
+    )
+    if sb.length() == 0 then (null) else (sb.toString())
+)
+
+# Resolves parameter documentation for a named argument label when `occurrences` found no PARAM symbol (e.g. FnTypeAst or overload).
+export def resolveLabelDoc = fn io (ws: mut wsMod.Workspace, doc: wsMod.DocState, offset: int): LabelDocHit? -> (
+    for lb in doc.index.labels do (
+        if not idxMod.spanContains(lb.span, offset) then (continue)
+        if lb.calleeOffset < 0 then (return null)
+        def target = occ.resolveTargetAt(ws, doc.uri, lb.calleeOffset)
+        if target == null then (return null)
+        def rd = resolveSymbolDoc(ws, target.uri, target.symbol)
+        var i = 0
+        while i < rd.paramNames.size() do (
+            if rd.paramNames.get(i) == lb.name then (
+                def pt = if i < rd.paramTypes.size() then (rd.paramTypes.get(i)) else (null)
+                def pd = if i < rd.paramDocs.size() then (rd.paramDocs.get(i)) else (null)
+                return LabelDocHit(lb.name, pt, pd)
+            )
+            i += 1
+        )
+        for arm in rd.overloadArms do (
+            var k = 0
+            while k < arm.paramNames.size() do (
+                if arm.paramNames.get(k) == lb.name then (
+                    def pt = if k < arm.paramTypes.size() then (arm.paramTypes.get(k)) else (null)
+                    def pd = if k < arm.paramDocs.size() then (arm.paramDocs.get(k)) else (null)
+                    return LabelDocHit(lb.name, pt, pd)
+                )
+                k += 1
+            )
+        )
+    )
+    null
+)
+
+# Enriches a PARAM symbol's doc by checking its enclosing method's inherited paramDocs when the param itself has no doc.
+export def resolveParamDoc = fn io (ws: mut wsMod.Workspace, uri: string, paramSym: idxMod.Symbol): string? -> (
+    if paramSym.doc != null and paramSym.doc.length() > 0 then (return paramSym.doc)
+    def doc = ws.getDoc(uri)
+    if doc == null then (return null)
+    # Find tightest enclosing callable/type symbol
+    var owner: idxMod.Symbol? = null
+    for s in doc.index.symbols do (
+        if s.id != paramSym.id and s.span.start <= paramSym.span.start and s.span.end >= paramSym.span.end then (
+            if s.kind == idxMod.SymKind.FUNCTION or s.kind == idxMod.SymKind.METHOD or
+                s.kind == idxMod.SymKind.CLASS or s.kind == idxMod.SymKind.RECORD then (
+                if owner == null or (s.span.end - s.span.start) < (owner.span.end - owner.span.start) then (
+                    owner = s
+                )
+            )
+        )
+    )
+    if owner == null then (return null)
+    def rd = resolveSymbolDoc(ws, uri, owner)
+    var i = 0
+    while i < rd.paramNames.size() and i < rd.paramDocs.size() do (
+        if rd.paramNames.get(i) == paramSym.name and rd.paramDocs.get(i) != null then (
+            return rd.paramDocs.get(i)
+        )
+        i += 1
+    )
+    null
+)
+
+def isInsideDeprecatedDecl = fn (doc: wsMod.DocState, offset: int): bool -> (
+    for s in doc.index.symbols do (
+        if s.isDeprecated and s.span.start <= offset and offset <= s.span.end then (
+            return true
+        )
+    )
+    false
+)
+
+def makeDeprecatedDiag = fn (rng: pos.LspRange, name: string, reason: string?): shared j.JsonVal -> (
+    def msg = if reason != null and reason.length() > 0 then (
+        "'" + name + "' is deprecated: " + reason
+    ) else (
+        "'" + name + "' is deprecated"
+    )
+    def m = map of (string, j.JsonVal) ()
+    m.put("range", pos.rangeToJson(rng))
+    m.put("severity", j.JsonInt(4L))
+    m.put("code", j.JsonStr("deprecated"))
+    m.put("source", j.JsonStr("babble"))
+    m.put("message", j.JsonStr(msg))
+    m.put("tags", j.JsonArrFromList(list of j.JsonVal (j.JsonInt(2L))))
+    j.JsonObjFromMap(m)
+)
+
+# Emits LSP Hint + DiagnosticTag.Deprecated diagnostics on references to @deprecated symbols (BIP103-D4).
+# Suppressed inside any enclosing @deprecated declaration.
+export def deprecationDiagnostics = fn io (
+    ws: mut wsMod.Workspace,
+    doc: wsMod.DocState,
+    utf8: bool
+): shared list of j.JsonVal -> (
+    def out = list of j.JsonVal ()
+    def seen = set of string ()
+    for r in doc.index.refs do (
+        def key = string(r.span.start) + ":" + string(r.span.end)
+        if seen.contains(key) then (continue)
+        if isInsideDeprecatedDecl(doc, r.span.start) then (continue)
+        def res = occ.resolveRef(ws, doc, r)
+        if res.hit == null then (continue)
+        def sym = res.hit.symbol
+        # Fast path: skip resolution when symbol cannot be deprecated or inherit deprecation
+        if not sym.isDeprecated and sym.aliasOffset < 0 and sym.ownerId < 0 and sym.kind != idxMod.SymKind.IMPORT then (
+            continue
+        )
+        def rd = resolveSymbolDoc(ws, res.hit.uri, sym)
+        if rd.isDeprecated then (
+            seen.add(key)
+            def rng = pos.spanToRange(doc.lineIndex, r.span, utf8)
+            out.add(makeDeprecatedDiag(rng, sym.name, rd.deprecatedReason))
+        )
+    )
+    freeze(out)
+)

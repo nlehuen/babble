@@ -51,8 +51,8 @@ flowchart LR
 
 ### 1.1 Structure, Comments & Identifiers
 
-- **Statements** are separated by newlines or `;`. Newlines are ignored after continuation tokens (operators, commas, `=`, `->`, `then`, `do`, `else`, `otherwise`, etc.) and before `.` / `?.` (for multi-line chains) or `otherwise`. A newline before `(` is **not** ignored—it ends the statement (`foo\n(bar)` is two statements, not a call `foo(bar)`).
-- **Comments:** `# single-line` and `#( multi-line #)`. Line 1 may start with `#!/usr/bin/env babble`.
+- **Statements** are separated by newlines or `;`. Newlines are ignored after continuation tokens (operators, commas, `=`, `->`, `then`, `do`, `else`, `otherwise`, and `:` before a `fn` return type) and before `.` / `?.` (for multi-line chains), `otherwise`, or `->` in a `fn` header (`BIP103`). A newline before `(` is **not** ignored—it ends the statement (`foo\n(bar)` is two statements, not a call `foo(bar)`).
+- **Comments & LSP docs (`BIP103`):** `# single-line` and `#( multi-line #)` (Markdown; leading comment above a declaration or trailing same-line comment when no leading comment exists; `#@ ...` directives are skipped). Top-of-file comment blocks separated by a blank line document the module; parameters and `fn` return types attach comments directly to the syntax (no `@param`/`@return` tags); `@deprecated [reason]` marks deprecated APIs for LSP hover/completion/symbols and usage-site hints. Line 1 may start with `#!/usr/bin/env babble`.
 - **Trailing commas:** Allowed in every comma-separated `(...)` list (except directly after a bare `...` keyword-only separator). Keep trailing commas on multi-line lists.
 - **Contextual names:** `io`, `sealed` (before `interface`), `slice`, `flagset`, `dim`, `shape`, `dyn`, `Send`, and `Sync` work as ordinary names where expected (`def io = import("std/io")`, `def sealed = 1`, `def flagset = 1`). After `.` / `?.`, in named arguments (`from: xs`), and on `export def` / class members, **any** keyword is a valid `memberName` (e.g., `tensor.where(...)`).
 

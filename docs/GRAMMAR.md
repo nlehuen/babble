@@ -70,7 +70,7 @@ Supported escapes in `STRING`, `CHAR`, and `ML_STR`: `\n`, `\r`, `\t`, `\b`, `\f
 
 1. Inside a file or parenthesized block `( ... )`, expressions are separated by one or more `;` or `NL` tokens.
 2. Newlines are skipped automatically after opening delimiters `(`, `,`, `:`, `=`, `+=`..`>>>=`, `->`, `otherwise`, `and`, `or`, binary/relational/range operators, `then`, `else`, `do`, `try`, `catch`, `finally`, `in`, `is`, `as`, `of`, `where`, `extends`, `implements`, `case`, and `parallel`.
-3. A line may start with `.`, `?.`, or `otherwise`, which continue the expression of the previous line. No other postfix or infix continuation (`(`, `of`, `!`, or another infix operator) crosses a newline, not even inside a parenthesized block (except `else` after `if ... then (...)`, `case`/`else` in `match`, and `catch`/`finally` after `try (...)`).
+3. A line may start with `.`, `?.`, or `otherwise`, which continue the expression of the previous line. No other postfix or infix continuation (`(`, `of`, `!`, or another infix operator) crosses a newline, not even inside a parenthesized block (except `else` after `if ... then (...)`, `case`/`else` in `match`, `catch`/`finally` after `try (...)`, and `->` in a `fn` header).
 
 ## 3. Expression Precedence (18-Level Pratt Table)
 
@@ -116,7 +116,7 @@ typeAlias   ::= 'type' type
 ### 4.2 Callables, Nominal Types, and Axioms
 
 ```ebnf
-fnExpr      ::= 'fn' ('of' typeParams)? effectPrefix? '(' fnParams? ')' (':' type)? '->' NL* block
+fnExpr      ::= 'fn' ('of' typeParams)? effectPrefix? '(' fnParams? ')' (':' NL* type)? NL* '->' NL* block
 overload    ::= 'overload' '(' NL* (expr (',' NL* expr)* ','?)? NL* ')'
 initExpr    ::= 'private'? 'init' effectPrefix? ('(' fnParams? ')' '->' NL* block | block)
 

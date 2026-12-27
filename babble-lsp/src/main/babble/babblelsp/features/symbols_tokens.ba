@@ -50,6 +50,9 @@ def buildDocSymNode = fn (doc: wsMod.DocState, sym: idxMod.Symbol, utf8: bool): 
         m.put("detail", j.JsonStr(sym.typeText!))
     )
     m.put("kind", j.JsonInt(long(toLspSymbolKind(sym.kind))))
+    if sym.isDeprecated then (
+        m.put("tags", j.JsonArrFromList(list of j.JsonVal (j.JsonInt(1L))))
+    )
     m.put("range", pos.rangeToJson(pos.spanToRange(doc.lineIndex, sym.span, utf8)))
     m.put("selectionRange", pos.rangeToJson(pos.spanToRange(doc.lineIndex, sym.nameSpan, utf8)))
     def memIds = doc.index.membersByOwner.get(sym.id)
@@ -91,6 +94,9 @@ export def computeWorkspaceSymbols = fn io (ws: mut wsMod.Workspace, query: stri
                 def si = map of (string, j.JsonVal) ()
                 si.put("name", j.JsonStr(sym.name))
                 si.put("kind", j.JsonInt(long(toLspSymbolKind(sym.kind))))
+                if sym.isDeprecated then (
+                    si.put("tags", j.JsonArrFromList(list of j.JsonVal (j.JsonInt(1L))))
+                )
                 si.put("location", j.JsonObj(freeze(loc)))
                 out.add(j.JsonObj(freeze(si)))
                 if out.size() >= 200 then (return j.JsonArr(freeze(out)))

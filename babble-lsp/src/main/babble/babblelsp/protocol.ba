@@ -34,10 +34,10 @@ export def jsonRpcError = fn (idVal: shared j.JsonVal, code: int, message: strin
 )
 
 # Publishes the diagnostics of `uris`, which were just analyzed.
-def publishFor = fn (ws: wsMod.Workspace, uris: list of string, notifications: mut list of string): void -> (
+def publishFor = fn io (ws: mut wsMod.Workspace, uris: list of string, notifications: mut list of string): void -> (
     for uri in uris do (
         def st = ws.docs.get(uri)
-        if st != null then (notifications.add(diagsMod.publishDiagnosticsNotification(st, ws.utf8Positions)))
+        if st != null then (notifications.add(diagsMod.publishDiagnosticsNotification(ws, st, ws.utf8Positions)))
     )
     null
 )
@@ -500,7 +500,7 @@ export def dispatchLsp = fn io (
                 return jsonRpcResponse(idVal!, j.JsonObj(freeze(report)))
             )
             report.put("kind", j.JsonStr("full"))
-            report.put("items", j.JsonArr(diagsMod.computeDiagnostics(doc, ws.utf8Positions)))
+            report.put("items", j.JsonArr(diagsMod.computeDiagnostics(ws, doc, ws.utf8Positions)))
             return jsonRpcResponse(idVal!, j.JsonObj(freeze(report)))
         )
         report.put("kind", j.JsonStr("full"))

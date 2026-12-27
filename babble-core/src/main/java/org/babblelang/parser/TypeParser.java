@@ -157,6 +157,7 @@ final class TypeParser {
         AstType returnType = null;
         if (p.curKind() == TokenKind.COLON) {
             p.advance();
+            p.skipNls();
             returnType = parseType();
             endSpan = returnType.span();
         }
@@ -825,6 +826,7 @@ final class TypeParser {
         AstType returnType = null;
         if (p.curKind() == TokenKind.COLON) {
             p.advance();
+            p.skipNls();
             returnType = parseType();
             endSpan = returnType.span();
         }

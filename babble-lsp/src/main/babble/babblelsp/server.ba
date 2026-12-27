@@ -83,7 +83,7 @@ export def LspServer = class (
     )
 
     # Merges async BabbleCoreOracle diagnostics for (uri, version) and queues publishDiagnostics if still current.
-    def mergeOracleDiagnostics = fn mut (
+    def mergeOracleDiagnostics = fn mut io (
         uri: string,
         version: int,
         diags: shared list of orc.OracleDiagnostic
@@ -93,7 +93,7 @@ export def LspServer = class (
         if accepted then (
             def st = this.workspace.docs.get(key)
             if st != null then (
-                this.pendingNotifications.add(diagsMod.publishDiagnosticsNotification(st!, this.workspace.utf8Positions))
+                this.pendingNotifications.add(diagsMod.publishDiagnosticsNotification(this.workspace, st!, this.workspace.utf8Positions))
             )
         )
         accepted

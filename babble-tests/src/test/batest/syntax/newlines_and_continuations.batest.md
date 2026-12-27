@@ -97,3 +97,41 @@ def r = f
 (10)
 assert(r(10) == 11)
 ```
+
+## Newlines and comments in fn headers after ':' and before '->' (BIP103-I1)
+
+```babble
+def area = fn (
+    # Width in meters
+    width: int,
+    height: int # Height in meters
+):
+    # Area in square meters
+    int -> (
+    width * height
+)
+
+def perimeter = fn (
+    width: int, # Width
+    height: int # Height
+): int # Perimeter
+-> (
+    2 * (width + height)
+)
+
+def doubleIt = fn (x: int)
+-> (
+    x * 2
+)
+
+def fnTyped: fn (
+    x: int
+):
+    # Result
+    int = fn (x: int): int -> (x + 1)
+
+assert(area(3, 4) == 12)
+assert(perimeter(3, 4) == 14)
+assert(doubleIt(5) == 10)
+assert(fnTyped(6) == 7)
+```

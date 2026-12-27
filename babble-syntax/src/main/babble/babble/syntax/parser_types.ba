@@ -178,6 +178,7 @@ def parseFnType = fn (c: mut Cursor): ast.FnTypeAst -> (
     var returnType: shared ast.TypeAst? = null
     if c.curKind() == tok.TokenKind.TK_COLON then (
         c.advance()
+        c.skipNls()
         def rt = parseType(c)
         returnType = rt
         endSpan = rt.span
@@ -1043,6 +1044,7 @@ def parseAxiomType = fn (
         )
         if c.curKind() == tok.TokenKind.TK_COLON then (
             c.advance()
+            c.skipNls()
             def rt = parseType(c)
             axiomTypes.add(rt)
             endSpan = rt.span
