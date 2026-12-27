@@ -2,7 +2,7 @@
 #   0. changes         (1 runner):  checks whether all changed files live under docs/ or are README.md files (excluding axioms/README.md, checked by AxiomsTestCase); if so, runs docs-only-check (Spotless) and skips build/tests/batest
 #   0a. formal        (1 runner):  type-checks the Lean 4 proofs, runs Babble Core and Featherweight on the specs, and uploads their BIP067 outcome records
 #   0b. docs-only-check (1 runner): runs mvn spotless:check on docs-only changes so Markdown stays formatted without running full build/tests
-#   0c. bip-check    (1 runner):  runs src/tools/bip.py check on every change, so BIP phases, folders, statuses, index, graph, and links stay consistent
+#   0c. bip-check    (1 runner):  runs src/tools/bip.py check on every change, so BIP phases, folders, statuses, index, and links stay consistent
 #   1. build         (1 runner):  compiles, packages, and installs all reactor modules once, uploads per-module target/ and staged reactor repo
 #   2. unit-tests    (4 runners): downloads compiled targets and runs Java unit tests (excluding batest runners), one runner per mode:
 #                                  interpreter (all modules), compiler-jvm-O0/O1/O2 (multi-mode modules)

@@ -29,7 +29,6 @@ RM_RE = re.compile(r"\bRM\d{3}\b")
 RM_SECTION_RE = re.compile(r"^### (RM\d{3})\b(.*)$")
 RM_ROW_RE = re.compile(r"^\|\s*\*\*\d+\*\*\s*\|\s*\*\*(RM\d{3})\*\*\s*\|")
 RM_NODE_RE = re.compile(r'^\s*(RM\d{3})\["([^"]*)"\]')
-EDGE_RE = re.compile(r"^\s*(BIP\d{3}) (-->|-\.->\|amends\|) (BIP\d{3})\s*$")
 LOC_CLAIM_RE = re.compile(r"`(\w+(?:\.ba)?)` at `([\d,]+)`")
 
 
@@ -159,15 +158,6 @@ def main() -> int:
         )
     used = {int(rm[2:]) for rm in RM_RE.findall(readme)}
     print(f"\nNext free milestone number: RM{max(used, default=0) + 1:03d}")
-
-    active = {bip.id for bip in bips}
-    print("\n## Dependency edges between active BIPs\n")
-    edges = [
-        f"- {m.group(1)} {'depends on' if m.group(2) == '-->' else 'amends'} {m.group(3)}"
-        for m in map(EDGE_RE.match, readme.splitlines())
-        if m and m.group(1) in active and m.group(3) in active
-    ]
-    print("\n".join(edges) or "_None._")
 
     print("\n## Roadmap drift")
     section(

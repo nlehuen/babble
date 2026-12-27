@@ -114,7 +114,7 @@ Only after Phase 2 grilling resolves all open decisions, present the concrete pl
 - **If Track A (Refactoring BIP):**
   - Proposed `BIP###` number (next free number in `docs/design/`), slug, and target folder (`02-decided/` or `01-drafts/`).
   - Settled decisions (`BIP###-D#`), any remaining open questions (`BIP###-Q#`), explicit behavioral-oracle & IR-golden policy, and before/after Mermaid architecture diagram.
-  - Staged strangler-fig implementation phases (`BIP###-P1`..`Pk`) where every phase lands green, plus the exact `docs/design/README.md` index & Mermaid graph edges (`-->` / `-.->|amends|`) linking the upcoming BIPs it unblocks.
+  - Staged strangler-fig implementation phases (`BIP###-P1`..`Pk`) where every phase lands green, plus the exact `docs/design/README.md` index row linking the upcoming BIPs it unblocks.
 - **If Track B or Track C (Direct Refactoring PR):**
   - Target architecture summary (before/after Mermaid diagram, abstractions merged/deleted, expected per-file and **net `src/main` LOC** impact).
   - Step-by-step incremental commit sequence where every step compiles cleanly and passes both `babble-tests/src/test/batest` (untouched) and `src/test/java` (updated in lockstep).
@@ -131,7 +131,7 @@ Ensure all work happens on a dedicated branch created from fresh `origin/master`
 ### Track A Execution: Author & Validate the Refactoring BIP
 
 1. Write `docs/design/<01-drafts|02-decided>/bipNNN_<slug>.md` following Babble BIP conventions (`BIP###-D#`, `BIP###-Q#`, `BIP###-P#`, Mermaid diagrams, problem telemetry, before/after architecture, oracle/IR-golden policy, strangler-fig phase table, and explicit mapping to the decided/in-progress BIPs it unblocks).
-2. Update `docs/design/README.md` (BIP index table + Mermaid relationship graph; remember never to mention unimplemented `RM###` identifiers outside `docs/design/README.md`).
+2. Update `docs/design/README.md` (BIP index table; remember never to mention unimplemented `RM###` identifiers outside `docs/design/README.md`).
 3. Verify BIP integrity and formatting:
 
    ```bash

@@ -4,20 +4,19 @@
 Commands:
   set      Change the state of whole BIPs or of single phases, and everything that follows
            from it: phase references across the repository (BIP###-P# to BIP###-I#), the
-           lifecycle folder, links, status labels, and docs/design/README.md (index row,
-           Mermaid class and click target).
+           lifecycle folder, links, status labels, and docs/design/README.md index row.
   planned  List the BIP###-P# references that remain.
   check    Verify the rules below.
 
 States, and what each requires:
-  state        folder           Mermaid class  status label           phases
-  draft        01-drafts/       draft          Draft                  none implemented
-  decided      02-decided/      decided        Decided                planned only, at least one
-  in-progress  03-in-progress/  partial        Partially implemented  at least one planned
-  implemented  04-implemented/  implemented    Implemented            none planned
-  reference    05-reference/    reference      Active                 any
-  archived     06-archived/     archived       any, but an Archived   any
-                                               banner is required
+  state        folder           status label           phases
+  draft        01-drafts/       Draft                  none implemented
+  decided      02-decided/      Decided                planned only, at least one
+  in-progress  03-in-progress/  Partially implemented  at least one planned
+  implemented  04-implemented/  Implemented            none planned
+  reference    05-reference/    Active                 any
+  archived     06-archived/     any, but an Archived   any
+                                banner is required
 
 No phase may be written both BIP###-P# and BIP###-I#. Archived BIPs are exempt.
 
@@ -682,17 +681,16 @@ def find_bare_phase_hints(tree: Tree, targets: set[Phase]) -> list[str]:
 class State:
     name: str
     folder: str
-    mermaid_class: str
     label: str | None  # first words of the status; None when any will do
 
 
 STATES = (
-    State("draft", "01-drafts", "draft", "Draft"),
-    State("decided", "02-decided", "decided", "Decided"),
-    State("in-progress", "03-in-progress", "partial", "Partially implemented"),
-    State("implemented", "04-implemented", "implemented", "Implemented"),
-    State("reference", "05-reference", "reference", "Active"),
-    State("archived", ARCHIVED, "archived", None),
+    State("draft", "01-drafts", "Draft"),
+    State("decided", "02-decided", "Decided"),
+    State("in-progress", "03-in-progress", "Partially implemented"),
+    State("implemented", "04-implemented", "Implemented"),
+    State("reference", "05-reference", "Active"),
+    State("archived", ARCHIVED, None),
 )
 STATE_BY_FOLDER = {state.folder: state for state in STATES}
 
@@ -704,10 +702,6 @@ ANY_BIP_LINK_RE = re.compile(r"bip\d{3,}_[a-z0-9_-]+\.md")
 JAVA_BIP_PATH_RE = re.compile(r"docs/design/(?:0[1-6]-[a-z-]+/)?bip\d{3,}_[a-z0-9_-]+\.md")
 INDEX_SECTION_RE = re.compile(r"^###\s+.+?\(`(0[1-6]-[a-z-]+)/`\)\s*$")
 INDEX_ROW_RE = re.compile(r"^\|\s+\*\*(BIP\d{3,})\*\*\s+\|\s+\[[^\]]+\]\(([^)]+)\)")
-MERMAID_CLASS_RE = re.compile(
-    r"^(\s*class\s+)([A-Z0-9,]+)(\s+(draft|decided|partial|implemented|reference|archived))\s*$"
-)
-MERMAID_CLICK_RE = re.compile(r'^\s*click\s+(BIP\d{3,})\s+"([^"]+)"\s*$')
 LABEL = "|".join(re.escape(state.label) for state in STATES if state.label)
 # The status of a BIP: a table row or a list item near the top of its document.
 DOC_STATUS_RE = re.compile(
@@ -818,15 +812,13 @@ def check_phases(tree: Tree, bips: dict[str, tuple[str, str]]) -> list[str]:
 
 
 def check_readme(tree: Tree, bips: dict[str, tuple[str, str]]) -> list[str]:
-    """Check the index tables, Mermaid classes and Mermaid clicks of docs/design/README.md."""
+    """Check the index tables of docs/design/README.md."""
     readme = tree.read(README) if README in tree.names else None
     if readme is None:
         return [f"Missing {README}"]
 
     errors: list[str] = []
     index_folder: dict[str, str] = {}
-    mermaid_class: dict[str, str] = {}
-    mermaid_click: dict[str, str] = {}
     current_folder: str | None = None
     section = ""
     for line_no, line in enumerate(readme.splitlines(), 1):
@@ -855,26 +847,14 @@ def check_readme(tree: Tree, bips: dict[str, tuple[str, str]]) -> list[str]:
                         f"{README}:{line_no}: the status of {bip_id} must start with "
                         f"'{state.label}'"
                     )
-        elif section.startswith("## BIP relationship graph"):
-            if m := MERMAID_CLASS_RE.match(line):
-                for bip_id in m.group(2).split(","):
-                    if bip_id in mermaid_class:
-                        errors.append(f"{README}:{line_no}: {bip_id} has several Mermaid classes")
-                    mermaid_class[bip_id] = m.group(4)
-            elif m := MERMAID_CLICK_RE.match(line):
-                mermaid_click[m.group(1)] = m.group(2)
 
-    for bip_id, (folder, filename) in sorted(bips.items()):
-        for what, found, expected in (
-            ("index section", index_folder, folder),
-            ("Mermaid class", mermaid_class, STATE_BY_FOLDER[folder].mermaid_class),
-            ("Mermaid click", mermaid_click, f"{folder}/{filename}"),
-        ):
-            if found.get(bip_id) != expected:
-                errors.append(
-                    f"{README}: {what} of {bip_id} is '{found.get(bip_id)}', expected '{expected}'"
-                )
-    for bip_id in sorted((set(index_folder) | set(mermaid_class) | set(mermaid_click)) - set(bips)):
+    for bip_id, (folder, _) in sorted(bips.items()):
+        if index_folder.get(bip_id) != folder:
+            errors.append(
+                f"{README}: index section of {bip_id} is '{index_folder.get(bip_id)}', "
+                f"expected '{folder}'"
+            )
+    for bip_id in sorted(set(index_folder) - set(bips)):
         errors.append(f"{README}: mentions {bip_id}, which does not exist on disk")
     return errors
 
@@ -952,27 +932,6 @@ def move_index_row(lines: list[str], bip_id: str, new_folder: str) -> list[str]:
     return [*lines, row] if in_table else lines
 
 
-def move_mermaid_class(lines: list[str], bip_id: str, new_class: str) -> list[str]:
-    """Move a BIP to the Mermaid `class` line of new_class, adding that line if need be."""
-    matches = [MERMAID_CLASS_RE.match(line.rstrip("\n")) for line in lines]
-    exists = any(m and m.group(4) == new_class for m in matches)
-    out: list[str] = []
-    for line, m in zip(lines, matches):
-        if m is None:
-            out.append(line)
-            continue
-        members = set(m.group(2).split(","))
-        had = bip_id in members
-        members.discard(bip_id)
-        if m.group(4) == new_class:
-            members.add(bip_id)
-        if members:
-            out.append(f"{m.group(1)}{','.join(sorted(members, key=_bip_sort_key))}{m.group(3)}\n")
-        if had and not exists:
-            out.append(f"{m.group(1)}{bip_id} {new_class}\n")
-    return out
-
-
 def relink(text: str, folder: str, folders: dict[str, str]) -> str:
     """Rewrite links from a BIP in `folder` to the BIPs in `folders` ({filename: folder})."""
 
@@ -988,7 +947,7 @@ def relink(text: str, folder: str, folders: dict[str, str]) -> str:
 
 
 def move_bip(tree: Tree, bip_id: str, state: State) -> None:
-    """Move a BIP to the folder of a state, with its links, index row, class and labels."""
+    """Move a BIP to the folder of a state, with its links, index row and labels."""
     bips, _ = discover_bips(tree)
     old_folder, filename = bips[bip_id]
     new_folder = state.folder
@@ -1014,7 +973,6 @@ def move_bip(tree: Tree, bip_id: str, state: State) -> None:
 
         lines = (tree.read(README) or "").splitlines(keepends=True)
         lines = move_index_row(lines, bip_id, new_folder)
-        lines = move_mermaid_class(lines, bip_id, state.mermaid_class)
         tree.write(README, "".join(lines))
 
     if state.label:

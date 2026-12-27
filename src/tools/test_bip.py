@@ -33,7 +33,6 @@ BIPS = (
     ("BIP005", "03-in-progress", "bip005_fifth.md", "Partially implemented (`BIP005-I1`, `BIP005-P2`)",
      "Partially implemented (`BIP005-P2`)", "Text."),
 )
-CLASSES = {state.folder: state.mermaid_class for state in tool.STATES}
 
 
 def make_fixture(root: Path) -> None:
@@ -49,10 +48,6 @@ def make_fixture(root: Path) -> None:
                 link = f"[Title]({folder}/{filename})"
                 lines += [f"| **{bip_id}** | {link} | 2026-01-01 | {cell} | Summary. |"]
         lines += [""]
-    lines += ["## BIP relationship graph", "", "```mermaid", "flowchart BT"]
-    lines += [f"    class {bip_id} {CLASSES[folder]}" for bip_id, folder, *_ in BIPS]
-    lines += [f'    click {bip_id} "{folder}/{name}"' for bip_id, folder, name, *_ in BIPS]
-    lines += ["```", ""]
     (design / "README.md").write_text("\n".join(lines), encoding="utf-8")
     for bip_id, folder, filename, status, _, body in BIPS:
         banner = BANNER if folder == "06-archived" else ""
@@ -221,7 +216,7 @@ class RepositoryTest(unittest.TestCase):
 
 
 class SetTest(RepositoryTest):
-    def test_whole_bip_moves_with_links_index_class_and_labels(self) -> None:
+    def test_whole_bip_moves_with_links_index_and_labels(self) -> None:
         self.set("BIP001", "decided")
 
         moved = self.text("docs/design/02-decided/bip001_first.md")
@@ -236,7 +231,6 @@ class SetTest(RepositoryTest):
         self.assertIn("(docs/design/02-decided/bip001_first.md)", self.text("README.md"))
         readme = self.text("docs/design/README.md")
         self.assertIn("(02-decided/bip001_first.md) | 2026-01-01 | Decided |", readme)
-        self.assertIn("class BIP001,BIP002 decided", readme)
         self.assertLess(readme.index("| **BIP001**"), readme.index("| **BIP002**"))
 
     def test_phase_takes_its_bip_along(self) -> None:
@@ -258,13 +252,12 @@ class SetTest(RepositoryTest):
         archived = self.text("docs/design/06-archived/bip004_fourth.md")
         self.assertIn("BIP004-P1", archived)
 
-    def test_emptied_folder_and_mermaid_class_come_back(self) -> None:
+    def test_emptied_folder_comes_back(self) -> None:
         (self.design / "02-decided" / ".gitkeep").unlink()
         self.set("BIP002", "in-progress")
         self.assertTrue((self.design / "02-decided" / ".gitkeep").is_file())
-        self.assertNotIn(" decided\n", self.text("docs/design/README.md"))
         self.set("BIP002", "decided")
-        self.assertIn("class BIP002 decided", self.text("docs/design/README.md"))
+        self.assertTrue((self.design / "02-decided" / "bip002_second.md").is_file())
 
     def test_archiving_needs_a_banner(self) -> None:
         self.assert_refused("missing an Archived", "BIP001", "archived")
@@ -338,8 +331,12 @@ class CheckTest(RepositoryTest):
     def test_files_and_readme_entries(self) -> None:
         (self.design / "bip006_stray.md").touch()
         self.assert_error("bip006_stray.md: not in a lifecycle folder")
-        self.replace("docs/design/README.md", "class BIP002 decided", "class BIP002,BIP009 draft")
-        self.assert_error("Mermaid class of BIP002 is 'draft', expected 'decided'")
+        self.replace(
+            "docs/design/README.md",
+            "| **BIP002** | [Title](02-decided/bip002_second.md) | 2026-01-01 | Decided | Summary. |",
+            "| **BIP009** | [Title](02-decided/bip009_missing.md) | 2026-01-01 | Decided | Summary. |",
+        )
+        self.assert_error("index section of BIP002 is 'None', expected '02-decided'")
         self.assert_error("mentions BIP009, which does not exist")
 
 

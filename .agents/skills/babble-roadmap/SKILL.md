@@ -23,7 +23,7 @@ A session has two parts. Phases 1 to 3 are read-only and end with a proposal. Ph
    python3 .agents/skills/babble-roadmap/scripts/roadmap_inventory.py
    ```
 
-   It lists the remaining phases of each BIP in `01-drafts/`, `02-decided/` and `03-in-progress/`, the milestone that claims them, the dependencies between active BIPs, and where the roadmap has drifted. It matches identifiers only, so confirm each finding in the BIP. For example, a phase no milestone claims may be new work, or may have been superseded (`BIP018-P0` by `BIP074`).
+   It lists the remaining phases of each BIP in `01-drafts/`, `02-decided/` and `03-in-progress/`, the milestone that claims them, and where the roadmap has drifted. It matches identifiers only, so confirm each finding in the BIP. For example, a phase no milestone claims may be new work, or may have been superseded (`BIP018-P0` by `BIP074`).
 
 3. Read every active BIP, not just its index row: status, open questions, phase table, exit criteria, and "Relationship to Other BIPs". Prerequisites between phases often appear only there (`BIP093-P2` needs `BIP092-P2`, while `BIP093-P1` can start at once).
 

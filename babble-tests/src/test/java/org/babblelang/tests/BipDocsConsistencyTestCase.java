@@ -7,7 +7,6 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,22 +19,19 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Enforces {@code docs/design/} BIP lifecycle folder organization, 1-to-1 sync with {@code
- * docs/design/README.md} (index tables, Mermaid classes, and Mermaid {@code click} targets), valid
- * Markdown BIP links across the repository, archived banners, and path-free {@code BIP###} IDs in
- * Java/ANTLR source comments.
+ * docs/design/README.md} index tables, valid Markdown BIP links across the repository, archived
+ * banners, and path-free {@code BIP###} IDs in Java/ANTLR source comments.
  */
 public class BipDocsConsistencyTestCase {
 
-    private static final Map<String, String> LIFECYCLE_FOLDERS = new LinkedHashMap<>();
-
-    static {
-        LIFECYCLE_FOLDERS.put("01-drafts", "draft");
-        LIFECYCLE_FOLDERS.put("02-decided", "decided");
-        LIFECYCLE_FOLDERS.put("03-in-progress", "partial");
-        LIFECYCLE_FOLDERS.put("04-implemented", "implemented");
-        LIFECYCLE_FOLDERS.put("05-reference", "reference");
-        LIFECYCLE_FOLDERS.put("06-archived", "archived");
-    }
+    private static final List<String> LIFECYCLE_FOLDERS =
+            List.of(
+                    "01-drafts",
+                    "02-decided",
+                    "03-in-progress",
+                    "04-implemented",
+                    "05-reference",
+                    "06-archived");
 
     private static final Pattern BIP_FILE = Pattern.compile("^(bip(\\d{3,})_[a-z0-9_-]+\\.md)$");
     private static final Pattern MD_LINK = Pattern.compile("\\]\\(([^)#\\s]+)(?:#[^)\\s]*)?\\)");
@@ -47,11 +43,6 @@ public class BipDocsConsistencyTestCase {
     private static final Pattern INDEX_ROW =
             Pattern.compile(
                     "^\\|\\s+\\*\\*(BIP\\d{3,})\\*\\*\\s+\\|\\s+\\[[^\\]]+\\]\\(([^)]+)\\)");
-    private static final Pattern MERMAID_CLASS =
-            Pattern.compile(
-                    "^\\s*class\\s+([A-Z0-9,]+)\\s+(draft|decided|partial|implemented|reference|archived)\\s*$");
-    private static final Pattern MERMAID_CLICK =
-            Pattern.compile("^\\s*click\\s+(BIP\\d{3,})\\s+\"([^\"]+)\"\\s*$");
 
     private static final Set<String> IGNORED_DIRS =
             Set.of(".git", "target", "__pycache__", ".idea", ".vscode", "node_modules");
@@ -80,13 +71,13 @@ public class BipDocsConsistencyTestCase {
                 }
                 if (Files.isRegularFile(entry)) {
                     errors.add("Stray file at docs/design root: " + name);
-                } else if (Files.isDirectory(entry) && !LIFECYCLE_FOLDERS.containsKey(name)) {
+                } else if (Files.isDirectory(entry) && !LIFECYCLE_FOLDERS.contains(name)) {
                     errors.add("Unexpected subdirectory under docs/design: " + name);
                 }
             }
         }
 
-        for (String folder : LIFECYCLE_FOLDERS.keySet()) {
+        for (String folder : LIFECYCLE_FOLDERS) {
             Path sub = designDir.resolve(folder);
             if (!Files.isDirectory(sub)) {
                 errors.add("Missing lifecycle folder: docs/design/" + folder);
@@ -153,18 +144,15 @@ public class BipDocsConsistencyTestCase {
     }
 
     @Test
-    void readmeIndexAndMermaidGraphMatchLifecycleFolders() throws IOException {
+    void readmeIndexMatchesLifecycleFolders() throws IOException {
         List<String> errors = new ArrayList<>();
         Map<String, BipLocation> bips = discoverBips(errors);
         Path readme = RepoPaths.resolve("docs/design/README.md");
         List<String> lines = Files.readAllLines(readme);
 
         Map<String, String> indexFolderByBip = new TreeMap<>();
-        Map<String, String> mermaidClassByBip = new TreeMap<>();
-        Map<String, String> mermaidClickByBip = new TreeMap<>();
 
         boolean inIndex = false;
-        boolean inGraph = false;
         String currentFolder = null;
 
         for (int i = 0; i < lines.size(); i++) {
@@ -172,19 +160,11 @@ public class BipDocsConsistencyTestCase {
             int lineNo = i + 1;
             if (line.startsWith("## BIP index")) {
                 inIndex = true;
-                inGraph = false;
-                currentFolder = null;
-                continue;
-            }
-            if (line.startsWith("## BIP relationship graph")) {
-                inIndex = false;
-                inGraph = true;
                 currentFolder = null;
                 continue;
             }
             if (line.startsWith("## ")) {
                 inIndex = false;
-                inGraph = false;
                 currentFolder = null;
                 continue;
             }
@@ -221,33 +201,11 @@ public class BipDocsConsistencyTestCase {
                     }
                 }
             }
-
-            if (inGraph) {
-                Matcher cm = MERMAID_CLASS.matcher(line);
-                if (cm.matches()) {
-                    String cls = cm.group(2);
-                    for (String bipId : cm.group(1).split(",")) {
-                        if (mermaidClassByBip.put(bipId, cls) != null) {
-                            errors.add(
-                                    "docs/design/README.md:"
-                                            + lineNo
-                                            + ": duplicate Mermaid class for "
-                                            + bipId);
-                        }
-                    }
-                    continue;
-                }
-                Matcher km = MERMAID_CLICK.matcher(line);
-                if (km.matches()) {
-                    mermaidClickByBip.put(km.group(1), km.group(2));
-                }
-            }
         }
 
         for (Map.Entry<String, BipLocation> entry : bips.entrySet()) {
             String bipId = entry.getKey();
             BipLocation loc = entry.getValue();
-            String expectedClass = LIFECYCLE_FOLDERS.get(loc.folder());
             if (!loc.folder().equals(indexFolderByBip.get(bipId))) {
                 errors.add(
                         "docs/design/README.md: "
@@ -258,46 +216,12 @@ public class BipDocsConsistencyTestCase {
                                 + indexFolderByBip.get(bipId)
                                 + "'");
             }
-            if (!expectedClass.equals(mermaidClassByBip.get(bipId))) {
-                errors.add(
-                        "docs/design/README.md: "
-                                + bipId
-                                + " is in folder '"
-                                + loc.folder()
-                                + "' (expected Mermaid class '"
-                                + expectedClass
-                                + "'), got '"
-                                + mermaidClassByBip.get(bipId)
-                                + "'");
-            }
-            if (!loc.relInDesign().equals(mermaidClickByBip.get(bipId))) {
-                errors.add(
-                        "docs/design/README.md: "
-                                + bipId
-                                + " Mermaid click is '"
-                                + mermaidClickByBip.get(bipId)
-                                + "', expected '"
-                                + loc.relInDesign()
-                                + "'");
-            }
         }
 
         Set<String> extraIndex = new TreeSet<>(indexFolderByBip.keySet());
         extraIndex.removeAll(bips.keySet());
         for (String extra : extraIndex) {
             errors.add("docs/design/README.md: index lists missing " + extra);
-        }
-
-        Set<String> extraClass = new TreeSet<>(mermaidClassByBip.keySet());
-        extraClass.removeAll(bips.keySet());
-        for (String extra : extraClass) {
-            errors.add("docs/design/README.md: Mermaid class lists missing " + extra);
-        }
-
-        Set<String> extraClick = new TreeSet<>(mermaidClickByBip.keySet());
-        extraClick.removeAll(bips.keySet());
-        for (String extra : extraClick) {
-            errors.add("docs/design/README.md: Mermaid click lists missing " + extra);
         }
 
         Assertions.assertTrue(errors.isEmpty(), () -> String.join("\n", errors));
