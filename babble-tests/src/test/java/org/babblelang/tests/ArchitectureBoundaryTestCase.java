@@ -55,6 +55,8 @@ import org.junit.jupiter.api.Test;
  *   <li>Zero split packages across all production Maven modules ({@code BIP055-D9}).
  *   <li>Universal hard physical-LOC ceiling (≤ {@value #HARD_MAX_LOC} LOC) across all production
  *       source files under {@code <module>/src/main}, with a shrinking grandfather ratchet.
+ *   <li>Agent rule-file size ceiling (≤ {@value #HARD_MAX_AGENTS_MD_BYTES} bytes) across all {@code
+ *       AGENTS.md} files in the repository so agent harnesses never silently truncate rules.
  *   <li>{@link TestOnly} members are called from tests only: no production method calls one, other
  *       than another {@code @TestOnly} member.
  * </ol>
@@ -62,6 +64,10 @@ import org.junit.jupiter.api.Test;
 public class ArchitectureBoundaryTestCase {
     static final int HARD_MAX_LOC = 2_000;
     static final int MAX_GRANDFATHERED_SLACK = 50;
+    static final int HARD_MAX_AGENTS_MD_BYTES = 24_000;
+
+    private static final Set<String> SKIPPED_REPO_DIRS =
+            Set.of(".git", ".m2", ".lake", "target", "node_modules");
 
     private static final Pattern DESCRIPTOR_CLASS = Pattern.compile("L([A-Za-z_$][\\w/$]*);");
     private static final Set<String> SOURCE_EXTENSIONS = Set.of(".java", ".g4", ".ba");
@@ -504,6 +510,55 @@ public class ArchitectureBoundaryTestCase {
             }
         }
         Assertions.assertEquals(List.of(), violations);
+    }
+
+    @Test
+    public void agentsGuidesRespectByteSizeCeiling() throws Exception {
+        Path repoRoot = RepoPaths.root();
+        Map<String, Long> byteSizes = new TreeMap<>();
+        collectAgentsMdSizes(repoRoot, repoRoot, byteSizes);
+        Assertions.assertFalse(
+                byteSizes.isEmpty(), "Expected at least root AGENTS.md under " + repoRoot);
+
+        List<String> violations = new ArrayList<>();
+        for (Map.Entry<String, Long> entry : byteSizes.entrySet()) {
+            long bytes = entry.getValue();
+            if (bytes > HARD_MAX_AGENTS_MD_BYTES) {
+                violations.add(
+                        entry.getKey()
+                                + " is "
+                                + bytes
+                                + " bytes (hard limit is "
+                                + HARD_MAX_AGENTS_MD_BYTES
+                                + " bytes)");
+            }
+        }
+        Assertions.assertEquals(List.of(), violations);
+    }
+
+    private static void collectAgentsMdSizes(Path repoRoot, Path dir, Map<String, Long> out)
+            throws IOException {
+        try (Stream<Path> entries = Files.list(dir)) {
+            List<Path> sorted = entries.sorted(Comparator.comparing(Path::toString)).toList();
+            for (Path entry : sorted) {
+                if (Files.isSymbolicLink(entry)) {
+                    continue;
+                }
+                Path name = entry.getFileName();
+                if (name == null) {
+                    continue;
+                }
+                String fileName = name.toString();
+                if (Files.isDirectory(entry)) {
+                    if (!SKIPPED_REPO_DIRS.contains(fileName)) {
+                        collectAgentsMdSizes(repoRoot, entry, out);
+                    }
+                } else if ("AGENTS.md".equals(fileName) && Files.isRegularFile(entry)) {
+                    String rel = repoRoot.relativize(entry).toString().replace('\\', '/');
+                    out.put(rel, Files.size(entry));
+                }
+            }
+        }
     }
 
     @Test

@@ -45,6 +45,16 @@ flowchart LR
     DT --- RC --- FE
 ```
 
+### Idiomatic Babble Anti-Patterns to Avoid
+
+|                                          Avoid                                          |                                                                    Prefer                                                                    |
+|-----------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| String/int tag constants (`BK_*`) and long `if`/`else if` tag chains                    | `enum` / `enum of T` (or `sealed interface` ADTs) with exhaustive `match`                                                                    |
+| Manual `parseOp(s: string)` switch/chains for value-backed enums                        | Built-in `E.fromValue(v)` (`nothrow`, returns `E?`); fail loudly (`otherwise (throw ...)`) on impossible internal tags instead of defaulting |
+| `if m.containsKey(k) then (m.get(k)!) else (fallback)`                                  | `m.getOrDefault(k, fallback)`, `m.getOrBuild(k, fn () -> (...))`, or `m.getOrFill(k, fn () -> (...))` (single bucket lookup)                 |
+| Duplicating operator/lookup tables across `babble-syntax`, `babble-lsp`, `babblebabble` | Share a single canonical definition in the lowest common module (`babble-syntax` or `std/*`)                                                 |
+| Purely forwarding wrapper functions around `std/*`                                      | Call `std/*` directly                                                                                                                        |
+
 ---
 
 ## Stage 1: Core Syntax, Bindings, Literals & Expressions
