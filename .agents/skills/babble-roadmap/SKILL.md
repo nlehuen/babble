@@ -88,7 +88,7 @@ Keep it to about a page:
 Work on a branch, and prefix commit subjects as `AGENTS.md` asks. This is a documentation change: do not start implementing a milestone in it.
 
 1. In `docs/design/README.md`, keep every view of the roadmap in step: the opening list of milestones and phases, the sequencing principles, the Mermaid graph (solid arrows for hard prerequisites, dashed for complementary ones), the summary table, and one `### RM###` section per open milestone (**Spans**, **Depends on**, **Decision first** when questions are open, **Deliverables**, **Exit criteria**).
-2. Move a landed milestone from `## Roadmap` to `## Milestones done`, in the style of its neighbours, and remove it from the other views. If a landed phase is still written `BIP###-P#`, promote it with `python3 src/tools/bip.py promote`. Move a BIP whose phases have all landed with `python3 src/tools/bip.py move`, then correct its status row, its index row and its node in the BIP relationship graph. Run both with `--dry-run` first.
+2. Move a landed milestone from `## Roadmap` to `## Milestones done`, in the style of its neighbours, and remove it from the other views. If a landed phase is still written `BIP###-P#`, run `python3 src/tools/bip.py set <PHASE...> implemented` (with `--dry-run` first): it also moves the BIP when its last phase lands. Then correct the wording of its status row and index row.
 3. Leave volatile figures out of the roadmap (line counts, test counts): they go stale within days, and the scripts report them.
 4. Do not name an unimplemented `RM###` outside this README, except in the commit or pull request description that implements it. In BIPs, code and other docs, write `BIP###-P#`.
 5. Verify, then review the diff:

@@ -22,7 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 sys.dont_write_bytecode = True  # importing below must leave no __pycache__ behind
 sys.path.insert(0, str(REPO_ROOT / "src/tools"))
 
-import bip as phases  # noqa: E402
+from bip import Phase, collect_phases, phase_key  # noqa: E402
 
 ACTIVE_FOLDERS = ("01-drafts", "02-decided", "03-in-progress")
 RM_RE = re.compile(r"\bRM\d{3}\b")
@@ -31,8 +31,6 @@ RM_ROW_RE = re.compile(r"^\|\s*\*\*\d+\*\*\s*\|\s*\*\*(RM\d{3})\*\*\s*\|")
 RM_NODE_RE = re.compile(r'^\s*(RM\d{3})\["([^"]*)"\]')
 EDGE_RE = re.compile(r"^\s*(BIP\d{3}) (-->|-\.->\|amends\|) (BIP\d{3})\s*$")
 LOC_CLAIM_RE = re.compile(r"`(\w+(?:\.ba)?)` at `([\d,]+)`")
-
-Phase = tuple[str, str]  # (BIP###, token)
 
 
 @dataclass
@@ -52,32 +50,8 @@ class Milestone:
     landed: set[Phase] = field(default_factory=set)
 
 
-def phase_key(phase: Phase) -> tuple[str, int, str]:
-    number, suffix = phases.parse_phase_token(phase[1])
-    return phase[0], number, suffix
-
-
 def show(items: set[Phase] | list[Phase], letter: str = "P") -> str:
     return ", ".join(f"{b}-{letter}{t}" for b, t in sorted(items, key=phase_key)) or "—"
-
-
-def collect_phases(text: str) -> tuple[set[Phase], set[Phase]]:
-    """Return the (planned, landed) phases named in text, with ranges expanded."""
-    found: dict[str, set[Phase]] = {"P": set(), "I": set()}
-    pos = 0
-    for match in phases.HEAD_RE.finditer(text):
-        if match.start() < pos:
-            continue
-        parsed = phases.parse_chain(text, match.start())
-        if parsed is None:
-            continue
-        items, pos = parsed
-        for previous, item in zip([None, *items], items):
-            tokens = [item.token]
-            if item.is_range and previous is not None and previous.status == item.status:
-                tokens = phases.expand_plain_range(previous.token, item.token) or tokens
-            found[item.status].update((item.bip, token) for token in tokens)
-    return found["P"], found["I"]
 
 
 def load_bips(design: Path) -> list[Bip]:
