@@ -233,6 +233,11 @@ export def isValidThrowableType = fn (t: shared m.TType): bool -> (
     true
 )
 
+# A bare `catch` takes exceptions, so a later clause can still take a java.lang.Error or a java.lang.Throwable.
+def catchesErrors = fn (t: ast.TypeAst?): bool -> (
+    t is ast.SimpleTypeAst and (t.name == "java.lang.Throwable" or (t.name.startsWith("java.") and t.name.endsWith("Error")))
+)
+
 export def checkTryExpr = fn io (
     host: mut shared env.CheckerHost,
     e: ast.TryExpr,
@@ -246,7 +251,7 @@ export def checkTryExpr = fn io (
     var seenCatchAll = false
     def priorCatchTypes = list of m.TType ()
     for cc in e.catches do (
-        if seenCatchAll then (
+        if seenCatchAll and not catchesErrors(cc.catchType) then (
             host.addErr("E0411", "Unreachable catch clause: catch-all is already caught by earlier catch", cc.span)
         )
         def ct = if cc.catchType != null then (
