@@ -39,9 +39,7 @@ public class ExamplesTestCase {
         final ModuleSource source;
 
         SharedRoot(Path root) throws IOException {
-            engine.put(
-                    BabbleScriptEngine.MODULE_PATH,
-                    List.of(RepoPaths.resolve("babble-syntax/src/main/babble")));
+            engine.put(BabbleScriptEngine.MODULE_PATH, modulePath(root));
             this.source =
                     engine.getEffectiveModuleSource(
                             FileModuleSource.rooted(root), CompilationTarget.JVM);
@@ -65,6 +63,19 @@ public class ExamplesTestCase {
         }
     }
 
+    static List<Path> modulePath(Path root) {
+        Path syntaxRoot = RepoPaths.resolve("babble-syntax/src/main/babble");
+        if (root.endsWith(Path.of("src", "test", "babble"))
+                && root.getParent() != null
+                && root.getParent().getParent() != null) {
+            Path mainBabble = root.getParent().getParent().resolve(Path.of("main", "babble"));
+            if (Files.isDirectory(mainBabble)) {
+                return List.of(mainBabble, syntaxRoot);
+            }
+        }
+        return List.of(syntaxRoot);
+    }
+
     static List<Path> scripts() throws IOException {
         try (Stream<Path> files = Files.walk(RepoPaths.resolve("examples"))) {
             return files.filter(path -> path.toString().endsWith(".ba"))
@@ -84,6 +95,10 @@ public class ExamplesTestCase {
                 Path babbleRoot = exampleDir.resolve("src/main/babble");
                 if (file.startsWith(babbleRoot)) {
                     return babbleRoot;
+                }
+                Path testBabbleRoot = exampleDir.resolve("src/test/babble");
+                if (file.startsWith(testBabbleRoot)) {
+                    return testBabbleRoot;
                 }
                 return exampleDir;
             }

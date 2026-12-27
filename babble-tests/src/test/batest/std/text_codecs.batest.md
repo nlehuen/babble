@@ -173,6 +173,7 @@ assert(t.encodeUtf8Into("hi", buf, 2) == 2 and t.decodeUtf8(buf, 2, -1)!.length(
 assert(t.encodeBase64Url(array of byte (0)) == "" and t.decodeBase64Url("")!.size() == 0)
 assert(t.encodeBase64Url(t.encodeUtf8("a")) == "YQ" and t.encodeBase64Url(t.encodeUtf8("a"), true) == "YQ==")
 assert(t.encodeBase64Url(t.encodeUtf8("ab")) == "YWI" and t.encodeBase64Url(t.encodeUtf8("abc")) == "YWJj")
+assert(t.encodeBase64Url(t.encodeUtf8("abc"), true) == "YWJj")
 ```
 
 ## Base64URL decoding and full URL-safe alphabet
@@ -187,7 +188,8 @@ assert(urlAll.size() == 6 and t.encodeBase64Url(urlAll) == "09AZaz-_")
 ## Base64URL malformed input rejection
 
 ```babble
-assert(t.decodeBase64Url("a") == null and t.decodeBase64Url("abcde") == null)
-assert(t.decodeBase64Url("09AZaz+/") == null and t.decodeBase64Url("YQ=") == null)
-assert(t.decodeBase64Url("Y!") == null and t.decodeBase64Url("YW!") == null)
+def bad = fn (s: string): bool -> (t.decodeBase64Url(s) == null)
+assert(bad("a") and bad("abcde") and bad("09AZaz+/") and bad("YQ="))
+assert(bad("Y!") and bad("!Y") and bad("YW!") and bad("!YW") and bad("Y!W"))
+assert(bad("!AAA") and bad("A:AA") and bad("AA^A") and bad("AAA~"))
 ```

@@ -1753,13 +1753,11 @@ public class TypeCheckerTestCase {
             StringWriter errors = new StringWriter();
             BabbleScriptEngine scriptEngine =
                     (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
+            Path root = ExamplesTestCase.projectRoot(file);
             scriptEngine.put(
                     BabbleScriptEngine.MODULE_SOURCE,
-                    org.babblelang.engine.FileModuleSource.rooted(
-                            ExamplesTestCase.projectRoot(file)));
-            scriptEngine.put(
-                    BabbleScriptEngine.MODULE_PATH,
-                    List.of(RepoPaths.resolve("babble-syntax/src/main/babble")));
+                    org.babblelang.engine.FileModuleSource.rooted(root));
+            scriptEngine.put(BabbleScriptEngine.MODULE_PATH, ExamplesTestCase.modulePath(root));
             scriptEngine.getContext().setErrorWriter(errors);
             scriptEngine.getContext().setWriter(new StringWriter());
             scriptEngine
