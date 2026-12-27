@@ -74,7 +74,7 @@ flowchart TB
 
     subgraph Effs["babble/effects/"]
         EMOD["effect_model.ba (flagset of E) / effect_modifiers.ba / effect_builtins.ba (BIP095-I4)"]
-        EFIX["effect_fixpoint.ba / effect_checker.ba (BIP095-I4)"]
+        EFIX["effect_fixpoint.ba / effect_scope.ba / effect_syntax.ba / effect_subtyping.ba / effect_checker.ba (BIP095-I4)"]
     end
 
     PAR --> CHK
@@ -131,12 +131,21 @@ flowchart TB
 - Implement call-graph extraction + Bourdoncle WTO fixpoint, caller-visible summary masking, cross-module `exportEffects`, `fn calling f` callback effect forwarding (`SymbolicEffectSummary`), pure/volatile/IO checks (`E0301`, `E0302`, `E0310`), override/interface effect subtyping (`E0311`), flow-sensitive `try`/`catch`/`finally` `nothrow` (`E0307`, exact `W0005`), unused pure `nothrow` expressions & `DeadException` (`E0314`, `literally` guard), and unconditional non-termination (`E0308` / `forever`).
 - Expose inferred `EffectSet` on `CheckResult` and render `**Effects:**` in `babble-lsp/features/nav_hover.ba` matching `BabbleCoreOracle`.
 
+Follow-up after `BIP095-I4` landed:
+
+- `effect_scope.ba` holds the walk's lexical scopes and accumulators, so nested functions, pattern names, and destructured names shadow outer ones; methods are looked up by the receiver's nominal type, never by name alone.
+- `effect_fixpoint.ba` solves callees before callers, so a forward reference sees a solved summary.
+- `effect_subtyping.ba` reports a callback or an override that does more than its contract (`E0307`, `E0311`).
+- `effect_syntax.ba` holds the syntactic questions (loop exits, proven non-zero divisors, names bound by patterns).
+
 ### `BIP095-I5` — `AliasHeap`, `BorrowLiveness`, `CallTransfer` & `parallel` DRF (`BIP053` Part 2 + `BIP043` / `BIP078`)
 
 - Add `babble/capabilities/alias_heap.ba`: copy-on-write points-to & ownership graph (`UNIQUE > LOCAL_FRESH > SHARED`), `AllocSite` recency, depth-3 `FieldProj`, shell-encapsulated private fields, strong vs weak updates, `isDeeplyUnique`, `mayAlias`, and exceptional edge joins.
 - Add `babble/capabilities/borrow_liveness.ba`: backward liveness + in-flight operand stack, `unique` `move`/`freeze` consumption (`E0305`), live-borrow conflicts with BFS shortest-path witness (`E0306`), closure escape classification & `BIP053-D12` borrowing local classes (`E0304`).
 - Add `babble/capabilities/call_transfer.ba`: unified `CallContract` (`SlotMode`, `ReturnRecipe`, `CallbackClause`) and 8-step `CallTransfer.apply` (shallow call-site `mut` disjointness `E0306`, havoc with `mayWriteRef`, callback capture-vs-arg exclusivity).
 - Add `babble/capabilities/parallel_drf.ba`: `fn threadsafe` capture verification, `parallel (...)` branch read/write DRF, `BIP078-D1` scoped `const borrowed` parallel captures, and rejecting `return`/`break`/`continue` escape from `parallel`.
+
+Follow-up after `BIP095-I5` landed: `cap_check.ba` keys moved bindings by scope, checks a loop body a second time for moves of outer bindings, and matches named arguments to their parameters; `parallel_drf.ba` treats `fn mut` methods and `mut` parameters of user functions as branch writes.
 
 ### `BIP095-I6` — Tensor & Dimension Algebra and Dependent Records (`BIP033` / `BIP079`)
 
@@ -151,3 +160,9 @@ flowchart TB
 2. **Exact golden diagnostic parity:** `BabbleBabbleEngines.record()` runs `BatestBlockParsers.checkDiagnosticsAndStacktraces` on both `interpreter-babble-jvm-o2` and `interpreter-babble-wasm-o2`; `BabbleBabbleDiagnosticParityTestCase` and `LspOracleParityTestCase` assert byte-identical diagnostics and hover (`Inferred type` + `Effects` + `Capability`) between portable checkers and `babble-core`.
 3. **Builtin contract drift gate:** JUnit drift test in `babble-lsp` comparing `babble/types/builtins.ba` + `babble/effects/effect_builtins.ba` against `babble-core` (`BuiltinAxioms`, `*MemberTypes`, `BabbleCallContracts`).
 4. **Portability, size & formatting:** `BabbleBabblePortabilityTestCase` (`WASM_BARE`-clean), `LspWasmParityTestCase` (Node 24 WasmGC), `ArchitectureBoundaryTestCase` (every `.ba` file `<= 1,250` LOC), `FormatterTestCase`, `mvn spotless:check`, and `BatestEngineGate` (`-Dbatest.updateSkips=true` / `-Dbatest.updateSupportFloors=true`) ratcheting `interpreter-babble-{jvm,wasm}-o2` support floors after each phase.
+
+### Known gaps against `babble-core`
+
+- **Rejected although valid:** some tensor dimension equalities (`E0240`), members of some Java-typed values, including `putIfAbsent` (`E0210`), and a few narrowings.
+- **Accepted although invalid:** exclusivity between two fields of one object (`p.a` and `p.b`), a narrowing invalidated by a later loop iteration or a closure, `io` in a constructor called from a pure function, and unconditional `case` bindings (`E0222`).
+- **Hidden by the gate:** `BatestEngineGate` accepts any failure of a case with a declared skip, so a skip that says "expects a front-end error" can also hide a wrong diagnostic.
