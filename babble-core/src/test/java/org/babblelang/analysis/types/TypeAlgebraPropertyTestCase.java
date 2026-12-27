@@ -38,7 +38,7 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
 /**
- * Tier-3 laws of {@link TypeAlgebra} ({@code BIP032-P1}, §6.3): the relations are preorders that
+ * Tier-3 laws of {@link TypeAlgebra} ({@code BIP032-I1}, §6.3): the relations are preorders that
  * nest, joins are upper bounds, narrowing partitions a type, and variance follows the members of a
  * declaration.
  *

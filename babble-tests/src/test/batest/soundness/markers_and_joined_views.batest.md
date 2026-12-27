@@ -1,6 +1,6 @@
 # Soundness regressions for the nullability of markers and joined containers (`BIP032`, `BIP043`, `BIP053`)
 
-References: `BIP032-P1` (`TypeAlgebraPropertyTestCase`). `Send` and `Sync` admit `null`, so they convert to `any?` and not to `any`. Containers that differ by the capability of their elements join to a read-only `borrowed` view.
+References: `BIP032-I1` (`TypeAlgebraPropertyTestCase`). `Send` and `Sync` admit `null`, so they convert to `any?` and not to `any`. Containers that differ by the capability of their elements join to a read-only `borrowed` view.
 
 ```babble
 # babble preamble

@@ -690,7 +690,7 @@ def r: double = h(...tuple(1.5, 2.5))
 assert(r == 2.5)
 ```
 
-## Narrowing a tuple union on a null element keeps every alternative that may hold null (BIP032-P1)
+## Narrowing a tuple union on a null element keeps every alternative that may hold null (BIP032-I1)
 
 ```babble
 # skip babblebabble: expects a front-end error
@@ -708,7 +708,7 @@ error[E0201]: Type error: expected bool, got any?
    |                                       ^^^^^^^^^^
 ```
 
-## A tuple with a nullable element narrows and casts to one with a null element (BIP032-P1)
+## A tuple with a nullable element narrows and casts to one with a null element (BIP032-I1)
 
 ```babble
 def f = fn (x: tuple of (int?, int) | tuple of (null, bool)): any? -> (
@@ -721,7 +721,7 @@ def y: tuple of (null, int) | tuple of (string, int) = tuple(null, 7)
 assert((y as tuple of (null, int?)).get(1) == 7)
 ```
 
-## Joining pack functions with different effects keeps the pack (BIP032-P1)
+## Joining pack functions with different effects keeps the pack (BIP032-I1)
 
 ```babble
 def outer of (Args...) = fn (c: bool, args: Args...): int -> (
@@ -734,7 +734,7 @@ assert(outer(true, 1, "a") == 2)
 assert(outer(false, 1, "a") == 10)
 ```
 
-## A joined pack function does not take its whole pack as one argument (BIP032-P1)
+## A joined pack function does not take its whole pack as one argument (BIP032-I1)
 
 ```babble
 # skip babblebabble: expects a front-end error
