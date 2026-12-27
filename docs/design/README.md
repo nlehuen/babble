@@ -11,15 +11,15 @@ Items inside a proposal carry stable identifiers prefixed by its number:
 - **`BIP###-P#`**: a **planned** feature or implementation phase (sub-phases take a letter: `BIP###-P0a`).
 - **`BIP###-I#`**: an **implemented** one.
 
-Always write identifiers in full (`BIP031-I2`, not `P2`) so they stay searchable. When a planned phase lands, rewrite every reference to it across the repository, from `BIP###-P#` to `BIP###-I#`, with the script:
+Always write identifiers in full (`BIP031-I2`, not `P2`) so they stay searchable. When a planned phase lands, set it to implemented with the script, which rewrites every reference to it across the repository, from `BIP###-P#` to `BIP###-I#`, and moves the BIP to the [folder](#lifecycle-folders) that its remaining phases call for:
 
 ```bash
-python3 src/tools/bip.py promote --dry-run --diff BIPNNN-P1..P3   # preview
-python3 src/tools/bip.py promote BIPNNN-P1 BIPNNN-P2              # apply
-python3 src/tools/bip.py planned                                  # what remains
+python3 src/tools/bip.py set --dry-run --diff BIPNNN-P1..P3 implemented   # preview
+python3 src/tools/bip.py set BIPNNN-P1 BIPNNN-P2 implemented              # apply
+python3 src/tools/bip.py planned                                          # what remains
 ```
 
-It handles single references, sub-phases, ranges (splitting them when only part is promoted) and lists sharing a prefix, and leaves Java identifiers such as `Bip020P1PlainClassesTestCase` alone.
+It handles single references, sub-phases, ranges (splitting them when only part is implemented) and lists sharing a prefix, and leaves Java identifiers such as `Bip020P1PlainClassesTestCase` alone.
 
 **`RM###`** milestones group work from several BIPs into one delivery. Outside this page, only **implemented** milestones may be mentioned, except in the commit or PR description that implements a milestone. Everywhere else (code, tests, other docs and BIPs, unrelated commits and PRs), refer to `BIP###` / `BIP###-P#` / `BIP###-I#` / `BIP###-D#` instead, so the future part of the roadmap can be merged, split or reordered freely.
 
@@ -38,15 +38,23 @@ Every BIP lives in one of six lifecycle-numbered subfolders under `docs/design/`
 
 **Agent guidance:** Consult `05-reference/` and `04-implemented/` for current design truth (and `01-drafts/`–`03-in-progress/` when working on upcoming or active proposals). Skip `06-archived/` during normal engineering unless researching historical rationale; each archived BIP begins with a `> [!NOTE]` banner pointing to its current replacement.
 
-When a BIP transitions between folders, move it and rewrite all Markdown/Mermaid links with:
+Never move a BIP by hand. The same script changes the state of a whole BIP, along with its links, status labels, index row, and Mermaid class and click target:
 
 ```bash
-python3 src/tools/bip.py move --dry-run BIPNNN 03-in-progress   # preview
-python3 src/tools/bip.py move BIPNNN 04-implemented             # move & rewrite links
-python3 src/tools/bip.py check                                  # verify folders, README, and links
+python3 src/tools/bip.py set --dry-run BIPNNN decided   # preview
+python3 src/tools/bip.py set BIPNNN implemented         # also promotes its remaining phases
+python3 src/tools/bip.py check                          # verify the rules below
 ```
 
-When archiving a BIP into `06-archived/`, also add a short `> [!NOTE]` archived banner below its title pointing to the superseding or current docs. Java and ANTLR source comments reference path-free `BIP###` IDs (never `docs/design/...` paths) so BIP transitions remain docs-only.
+`set` refuses to write anything that would break one of these rules, which `check` verifies:
+
+- **Phases match the state:** draft and decided BIPs have no `BIP###-I#`, decided and in-progress BIPs have at least one `BIP###-P#`, and implemented BIPs have none, in any file. Reference and archived BIPs are exempt.
+- **One status per phase:** no phase is written both `BIP###-P#` and `BIP###-I#`. Phase references inside archived BIPs do not count.
+- **Status label:** the status in the BIP and in the index starts with `Draft`, `Decided`, `Partially implemented`, `Implemented` or `Active` (reference). The index may instead name the milestones an implemented BIP landed in. Review the wording after the label by hand.
+- **Archived banner:** a BIP has a `> [!NOTE]` Archived banner below its title, pointing to the superseding or current docs, if and only if it is archived. Add it before archiving the BIP.
+- **Index, graph and links:** every BIP has one index row, Mermaid class and click target matching its folder, and every link to a BIP resolves.
+
+Java and ANTLR source comments reference path-free `BIP###` IDs (never `docs/design/...` paths) so BIP transitions remain docs-only.
 
 ### Relationship graph conventions
 
