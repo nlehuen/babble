@@ -139,9 +139,9 @@ fn twice (x:int) -> int {nothrow unique}
 )
 ```
 
-## The entry module exports its scalar functions to the host (BIP025-I4)
+## The entry module exports its scalar and string functions to the host (BIP025-I4, BIP104-I1)
 
-A top-level `export def` function of the entry module whose parameters and result are all scalars becomes a WebAssembly export with its unboxed signature, so the host or another Wasm module links to it directly. A `string` parameter or result, an optional parameter, a function that is not exported, and a name the loader already exports (`_start`) stay internal.
+A top-level `export def` function of the entry module whose parameters and result are all scalars becomes a WebAssembly export with its unboxed signature, while under `-target wasm-js` a `string` parameter or result exports an `externref` boundary trampoline (`(export "str" (func $export_str))`). An optional parameter, a function that is not exported, and a name the loader already exports (`_start`) stay internal.
 
 ```babble
 # skip interpreter-lean: unsupported: 'export'
@@ -198,6 +198,7 @@ fn scale (x:double, k:int) -> double {nothrow unique}
   (global $S_12 (mut (ref null $String)) (ref.null $String))
   (global $S_13 (mut (ref null $String)) (ref.null $String))
   (global $S_14 (mut (ref null $String)) (ref.null $String))
+  (global $S_15 (mut (ref null $String)) (ref.null $String))
   (export "_start" (func $_start))
   (export "_babble_run" (func $_babble_run))
   (export "_babble_error_site" (func $_babble_error_site))
@@ -209,6 +210,7 @@ fn scale (x:double, k:int) -> double {nothrow unique}
   (export "_babble_error_js" (func $_babble_error_js))
   (export "scale" (func $M0_fn1_scale))
   (export "pos" (func $M0_fn2_pos))
+  (export "str" (func $export_str))
   (func $M0_init (result (ref null $Any)))
   (func $M0_fn1_scale (param $x f64) (param $k i32) (result f64))
   (func $M0_fn1_scale$generic (param $self (ref $FnBase)) (param $args (ref $AnyArr)) (param $names (ref null $AnyArr)) (result (ref null $Any)))
@@ -231,5 +233,6 @@ fn scale (x:double, k:int) -> double {nothrow unique}
   (func $_babble_error_char (param $i i32) (result i32))
   (func $_babble_result_js (result externref))
   (func $_babble_error_js (result externref))
+  (func $export_str (param $s externref) (result externref))
 )
 ```
