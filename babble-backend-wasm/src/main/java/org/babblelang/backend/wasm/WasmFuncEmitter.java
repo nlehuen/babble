@@ -239,9 +239,12 @@ public final class WasmFuncEmitter {
                     .structNew(ts.moduleValType)
                     .globalSet(modInfo.modValGlobalIdx);
 
-            // Initialize all top-level module globals to $G_UNDEFINED
-            for (int g : modInfo.topLevelGlobals.values()) {
-                c.globalGet(rt.gUndefined).globalSet(g);
+            // Reset TDZ initialization flags only for globals whose definition order can be
+            // observed (BIP071-D14)
+            for (WasmProgramLinker.ModuleGlobal mg : modInfo.moduleGlobals.values()) {
+                if (mg.initFlagGlobalIdx() >= 0) {
+                    c.i32Const(0).globalSet(mg.initFlagGlobalIdx());
+                }
             }
 
             List<HirExpr> stmts = modInfo.input.hir().topLevelStatements();
@@ -278,13 +281,15 @@ public final class WasmFuncEmitter {
 
             // Populate $ModuleVal.exports array from exported top-level globals
             for (int i = 0; i < exportNames.length; i++) {
-                Integer g = modInfo.topLevelGlobals.get(exportNames[i]);
-                if (g != null) {
-                    c.localGet(expArrLocal)
-                            .refAsNonNull()
-                            .i32Const(i)
-                            .globalGet(g)
-                            .arraySet(ts.anyArrType);
+                WasmProgramLinker.ModuleGlobal mg = modInfo.moduleGlobals.get(exportNames[i]);
+                if (mg != null) {
+                    c.localGet(expArrLocal).refAsNonNull().i32Const(i).globalGet(mg.globalIdx());
+                    if (mg.flagSet() != null) {
+                        linker.flagSets().emitBoxOnStack(c, ctx, mg.flagSet());
+                    } else if (mg.kind().isPrimitive()) {
+                        c.call(rt.boxFuncFor(mg.kind()));
+                    }
+                    c.arraySet(ts.anyArrType);
                 }
             }
 
@@ -692,10 +697,19 @@ public final class WasmFuncEmitter {
     }
 
     /**
-     * The declared type of the plain local that {@code expr} reads, when it is a reference type
-     * narrower than {@code $Any} (a typed parameter, {@code BIP071-D11}); otherwise {@code null}.
+     * The declared type of the plain local or typed module global that {@code expr} reads, when it
+     * is a reference type narrower than {@code $Any} ({@code BIP071-D11}, {@code BIP071-D14});
+     * otherwise {@code null}.
      */
     public WasmValType typedLocalRead(HirExpr expr) {
+        if (expr instanceof HirExpr.NameRead nr && !isShadowedInNsScope(nr.name())) {
+            WasmProgramLinker.ModuleGlobal mg = ctx.modInfo.moduleGlobals.get(nr.name());
+            return mg != null
+                            && mg.refTypeIdx() >= 0
+                            && (nr.definitelyDefined() || !mg.needsUndefinedCheck())
+                    ? WasmValType.refNull(mg.refTypeIdx())
+                    : null;
+        }
         if (!(expr instanceof HirExpr.VarRead vr) || vr.var() == null) {
             return null;
         }

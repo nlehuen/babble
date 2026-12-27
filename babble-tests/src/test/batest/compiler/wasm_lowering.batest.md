@@ -390,8 +390,6 @@ fn safeFinally (boom:bool) -> int {io}
   (local $$exCause (ref null $Any))
   (local $$mTmp (ref null $Any))
   (local $$throwVal (ref null $Any))
-  (local $$asgnTmp0 (ref null $Any))
-  (local $$asgnTmp1 (ref null $Any))
   block (result i32)
     block (type $ExnCatchRefTriple)
       block
@@ -438,23 +436,8 @@ fn safeFinally (boom:bool) -> int {io}
         end
       end
       global.get $M0_g_cleanup
-      i32.const 7
-      call $unbox_int
       i32.const 1
       i32.add
-      call $box_int
-      local.set 9
-      global.get $M0_g_cleanup
-      global.get $G_UNDEFINED
-      ref.eq
-      if
-        global.get $S_3
-        ref.as_non_null
-        i32.const 7
-        call $throw_msg
-        unreachable
-      end
-      local.get 9
       global.set $M0_g_cleanup
       local.get 1
       br 1
@@ -463,23 +446,8 @@ fn safeFinally (boom:bool) -> int {io}
     local.set 3
     local.set 2
     global.get $M0_g_cleanup
-    i32.const 7
-    call $unbox_int
     i32.const 1
     i32.add
-    call $box_int
-    local.set 10
-    global.get $M0_g_cleanup
-    global.get $G_UNDEFINED
-    ref.eq
-    if
-      global.get $S_3
-      ref.as_non_null
-      i32.const 7
-      call $throw_msg
-      unreachable
-    end
-    local.get 10
     global.set $M0_g_cleanup
     local.get 4
     ref.as_non_null

@@ -472,10 +472,15 @@ public final class WasmMemberEmitter {
             c.refCast(ci.structTypeIdx);
         }
         PrimitiveKind mk = ci.memberKinds[tf.memberIndex()];
+        int getRefIdx =
+                tf.memberIndex() < ci.memberRefTypeIdx.length
+                        ? ci.memberRefTypeIdx[tf.memberIndex()]
+                        : -1;
         boolean inOwnCtor = ctx.funcInfo == null && ctx.ownerClass == ci;
         boolean needsCheck =
                 !tf.definitelyDefined()
                         && ci.fieldMutable[tf.memberIndex()]
+                        && getRefIdx < 0
                         && (inOwnCtor || !ci.guaranteedDefinedAfterCtor[tf.memberIndex()]);
         if (needsCheck
                 && ci.defMaskFieldIdx >= 0
@@ -590,6 +595,10 @@ public final class WasmMemberEmitter {
         }
 
         // Reject assignment to a field before its `def` has run during construction
+        int refIdx =
+                tf.memberIndex() < ci.memberRefTypeIdx.length
+                        ? ci.memberRefTypeIdx[tf.memberIndex()]
+                        : -1;
         boolean inOwnCtor = ctx.funcInfo == null && ctx.ownerClass == ci;
         boolean needsCheck =
                 !tf.definitelyDefined()
@@ -608,7 +617,7 @@ public final class WasmMemberEmitter {
                     .if_();
             rt.emitStringLit(c, "Member used before definition: " + tf.memberName());
             c.i32Const(a.meta().line()).call(rt.fnThrowMsg).unreachable().end();
-        } else if (needsCheck && fk == PrimitiveKind.NONE) {
+        } else if (needsCheck && fk == PrimitiveKind.NONE && refIdx < 0) {
             c.localGet(recv)
                     .refAsNonNull()
                     .structGet(ci.structTypeIdx, fi)
@@ -639,7 +648,11 @@ public final class WasmMemberEmitter {
             fe.widenStackRank(a.meta().wideningRank(), a.meta().line());
             fe.convertStack(ctx.stackKind, fk, a.meta().line(), ffs);
         }
-        int valTmp = ctx.newLocal("$tfVal", ts.valTypeFor(fk));
+        WasmValType fieldValType = refIdx >= 0 ? WasmValType.refNull(refIdx) : ts.valTypeFor(fk);
+        if (refIdx >= 0) {
+            c.refCastNull(refIdx);
+        }
+        int valTmp = ctx.newLocal("$tfVal", fieldValType);
         c.localTee(valTmp);
         c.localGet(recv).refAsNonNull().localGet(valTmp).structSet(ci.structTypeIdx, fi);
         // Mark defined bit if primitive field uses defMask
@@ -1206,35 +1219,26 @@ public final class WasmMemberEmitter {
                     }
                     return;
                 }
-                WasmProgramLinker.PrimitiveGlobal pg =
-                        targetMod.immutableTopLevelPrimGlobals.get(exportName);
-                if (pg != null) {
-                    c.globalGet(pg.globalIdx());
-                    ctx.stackKind = pg.kind();
-                    ctx.stackFlagSet = pg.flagSet();
-                    if (g.meta().kind().isPrimitive() && ctx.stackKind != g.meta().kind()) {
-                        fe.convertStack(
-                                ctx.stackKind,
-                                g.meta().kind(),
-                                g.meta().line(),
-                                g.meta().flagSet());
-                    }
-                    return;
-                }
                 if (targetMod.topLevelDefIndex.containsKey(exportName)
                         && targetMod.immutableTopLevelNames.contains(exportName)) {
-                    Integer tg = targetMod.topLevelGlobals.get(exportName);
-                    if (tg != null) {
-                        c.globalGet(tg);
-                        ctx.stackKind = PrimitiveKind.NONE;
-                        if (g.meta().flagSet() != null) {
+                    WasmProgramLinker.ModuleGlobal tmg = targetMod.moduleGlobals.get(exportName);
+                    if (tmg != null) {
+                        c.globalGet(tmg.globalIdx());
+                        ctx.stackKind = tmg.kind();
+                        ctx.stackFlagSet = tmg.flagSet();
+                        if (g.meta().flagSet() != null && ctx.stackKind == PrimitiveKind.NONE) {
                             fe.linker()
                                     .flagSets()
                                     .emitUnboxOnStack(c, g.meta().flagSet(), g.meta().line());
                             ctx.stackKind = g.meta().kind();
                             ctx.stackFlagSet = g.meta().flagSet();
-                        } else if (g.meta().kind().isPrimitive()) {
-                            fe.convertStack(PrimitiveKind.NONE, g.meta().kind(), g.meta().line());
+                        } else if (g.meta().kind().isPrimitive()
+                                && ctx.stackKind != g.meta().kind()) {
+                            fe.convertStack(
+                                    ctx.stackKind,
+                                    g.meta().kind(),
+                                    g.meta().line(),
+                                    g.meta().flagSet());
                         }
                         return;
                     }
