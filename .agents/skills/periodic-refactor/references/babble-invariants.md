@@ -93,5 +93,5 @@ Avoid introducing unnecessary boxing, extra per-node/per-call allocations, deep 
       babble-lsp/src/main/babble
 
   # BIP link/folder integrity (mandatory for Track A BIP deliverables)
-  python3 src/tools/move_bip.py --check
+  python3 src/tools/bip.py check
   ```

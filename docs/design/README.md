@@ -14,9 +14,9 @@ Items inside a proposal carry stable identifiers prefixed by its number:
 Always write identifiers in full (`BIP031-I2`, not `P2`) so they stay searchable. When a planned phase lands, rewrite every reference to it across the repository, from `BIP###-P#` to `BIP###-I#`, with the script:
 
 ```bash
-python3 src/tools/mark_bip_implemented.py --dry-run --diff BIPNNN-P1..P3   # preview
-python3 src/tools/mark_bip_implemented.py BIPNNN-P1 BIPNNN-P2              # apply
-python3 src/tools/mark_bip_implemented.py --list-planned                    # what remains
+python3 src/tools/bip.py promote --dry-run --diff BIPNNN-P1..P3   # preview
+python3 src/tools/bip.py promote BIPNNN-P1 BIPNNN-P2              # apply
+python3 src/tools/bip.py planned                                  # what remains
 ```
 
 It handles single references, sub-phases, ranges (splitting them when only part is promoted) and lists sharing a prefix, and leaves Java identifiers such as `Bip020P1PlainClassesTestCase` alone.
@@ -41,9 +41,9 @@ Every BIP lives in one of six lifecycle-numbered subfolders under `docs/design/`
 When a BIP transitions between folders, move it and rewrite all Markdown/Mermaid links with:
 
 ```bash
-python3 src/tools/move_bip.py --dry-run BIPNNN 03-in-progress   # preview
-python3 src/tools/move_bip.py BIPNNN 04-implemented             # move & rewrite links
-python3 src/tools/move_bip.py --check                           # verify folders, README, and links
+python3 src/tools/bip.py move --dry-run BIPNNN 03-in-progress   # preview
+python3 src/tools/bip.py move BIPNNN 04-implemented             # move & rewrite links
+python3 src/tools/bip.py check                                  # verify folders, README, and links
 ```
 
 When archiving a BIP into `06-archived/`, also add a short `> [!NOTE]` archived banner below its title pointing to the superseding or current docs. Java and ANTLR source comments reference path-free `BIP###` IDs (never `docs/design/...` paths) so BIP transitions remain docs-only.
