@@ -16,7 +16,7 @@ function stdSource(path) {
   if (!path.startsWith("std/")) return null;
   if (!stdSources.has(path)) {
     const file = stdDir + "/" + path.slice(4);
-    stdSources.set(path, fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null);
+    stdSources.set(path, fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file, "utf8") : null);
   }
   return stdSources.get(path);
 }
