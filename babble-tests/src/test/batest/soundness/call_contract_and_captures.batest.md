@@ -930,7 +930,7 @@ error[E0201]: Callback named in the returned calling clause cannot be called eag
 ## An omitted default naming an outer value that the mut argument aliases is rejected (BIP007-D9)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def Counter = class (var n: int)
 def c = Counter(1)
 def f = fn volatile (a: mut Counter, b: Counter = c): int -> (a.n += 1; b.n)
@@ -1002,6 +1002,7 @@ error[E0306]: Exclusivity error: mut target c aliases default value of parameter
 ## Omitted defaults that do not alias the mut argument stay legal (BIP007-D9)
 
 ```babble
+# skip verifier-lean: outside the fragment: default arguments
 def Counter = class (var n: int)
 def c = Counter(1)
 def d = Counter(5)
