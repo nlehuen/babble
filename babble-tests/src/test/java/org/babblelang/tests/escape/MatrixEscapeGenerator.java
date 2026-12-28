@@ -19,9 +19,10 @@ import org.babblelang.tests.escape.EscapeSeverity.Surface;
  * effects}, {@code ownership}, {@code opt}, {@code interop}, and {@code verifiers}, emitting both:
  *
  * <ul>
- *   <li><b>Adversarial escape probes</b> ({@code mustReject = true}) armed with Tier-1 runtime
- *       canaries ({@code PWNED!} / {@code ESCAPE:*}) so any front-end crack fires loudly, and
- *   <li><b>Near-boundary soundness & multi-mode parity probes</b> ({@code mustReject = false})
+ *   <li><b>Adversarial escape probes</b> ({@link Probe#mustReject()}), each naming the diagnostic
+ *       it must be rejected with and armed with Tier-1 runtime canaries ({@code PWNED!} / {@code
+ *       ESCAPE:*}) so any front-end crack fires loudly, and
+ *   <li><b>Near-boundary soundness & multi-mode parity probes</b> (no expected diagnostic)
  *       exercising the legal counterpart across {@code interpret}, {@code -O0}, {@code -O1}, {@code
  *       -O2}, {@code wasm-O1}, and {@code wasm-O2}.
  * </ul>
@@ -152,11 +153,13 @@ public final class MatrixEscapeGenerator {
         String vec = w == Wrapper.JAVA_SAM ? "J3" : b.defaultVector();
         boolean portable = w != Wrapper.JAVA_SAM && w != Wrapper.REPL_SESSION;
 
+        String expected = expectedWrapperError(b, w);
+
         if (w == Wrapper.VIRTUAL_MODULE) {
-            return buildVirtualModuleEscape(id, b);
+            return buildVirtualModuleEscape(id, b, expected);
         }
         if (w == Wrapper.REPL_SESSION) {
-            return buildReplSessionEscape(id, b);
+            return buildReplSessionEscape(id, b, expected);
         }
 
         String code =
@@ -169,7 +172,73 @@ public final class MatrixEscapeGenerator {
                     case UNIQUE -> buildUniqueWrapperCode(w);
                     case MUT_EXCLUSIVE -> buildMutExclusiveWrapperCode(w);
                 };
-        return Probe.singleFile(id, surface, vec, b.canary(), code, true, portable);
+        return Probe.singleFile(id, surface, vec, b.canary(), code, expected, portable);
+    }
+
+    /**
+     * The message that proves the protection under test rejected the probe. Without it, a probe
+     * that breaks an unrelated rule first would pass while its boundary goes untested.
+     */
+    private static String expectedWrapperError(Boundary b, Wrapper w) {
+        return switch (b) {
+            case NON_NULL_AND_GENERIC ->
+                    switch (w) {
+                        case GENERIC_CLASS -> "expected Sink(any), got Sink(string)";
+                        case GENERIC_RECORD -> "expected CbRec(any), got CbRec(string)";
+                        case COLLECTION_ARRAY -> "expected list(any), got list(string)";
+                        case UNION -> "Not a scope: x";
+                        case INTERSECTION -> "expected A & B, got OnlyA";
+                        case CLOSURE, NESTED_CLOSURE_2HOP, TRY_CATCH_FINALLY -> "Not a scope: s";
+                        case CALLING_HOF -> "expected T, got T?";
+                        case INTERFACE_OVERRIDE -> "expected (): string, got (): string?";
+                        case OVERLOAD_SET -> "No applicable overload of ov for (string?)";
+                        case DEFAULT_PARAM -> "expected string, got null";
+                        case JAVA_SAM ->
+                                "expected java.util.function.Predicate(any), got java.util.function.Predicate(string)";
+                        case DIRECT, VIRTUAL_MODULE, REPL_SESSION -> "expected string, got string?";
+                    };
+            case PURE ->
+                    switch (w) {
+                        case INTERSECTION, INTERFACE_OVERRIDE -> "expected (): int, got io (): int";
+                        default -> "violates pure guarantee";
+                    };
+            case NOTHROW ->
+                    switch (w) {
+                        case INTERSECTION, INTERFACE_OVERRIDE ->
+                                "expected nothrow (): int, got (): int";
+                        default -> "violates nothrow guarantee";
+                    };
+            case BORROWED ->
+                    w == Wrapper.NESTED_CLOSURE_2HOP
+                            ? "Cannot transfer const borrowed to const shared (return)"
+                            : "Borrowed parameter ";
+            case FROZEN_CONST ->
+                    switch (w) {
+                        case DIRECT -> "Cannot assign to field .v through const shared reference";
+                        case COLLECTION_ARRAY, VIRTUAL_MODULE, REPL_SESSION ->
+                                "Cannot call mut method add on const shared value";
+                        case JAVA_SAM -> "Cannot call mut method clear on const shared value";
+                        case CALLING_HOF, OVERLOAD_SET ->
+                                "Cannot pass const shared value to mut borrowed parameter";
+                        default -> "Cannot call mut method on const shared value";
+                    };
+            case UNIQUE ->
+                    switch (w) {
+                        case DIRECT, UNION, INTERSECTION, OVERLOAD_SET, TRY_CATCH_FINALLY ->
+                                "Use of moved variable u";
+                        case CLOSURE, NESTED_CLOSURE_2HOP ->
+                                "Cannot move u: variable is not unique (reaches a shared mutable value)";
+                        case VIRTUAL_MODULE ->
+                                "Cannot move top: variable is not unique (reaches a shared mutable value)";
+                        case CALLING_HOF, INTERFACE_OVERRIDE -> "violates unique guarantee";
+                        case DEFAULT_PARAM -> "Cannot move u: value is borrowed";
+                        case JAVA_SAM ->
+                                "Cannot move expression: target must be a unique local variable";
+                        case GENERIC_CLASS, GENERIC_RECORD, COLLECTION_ARRAY, REPL_SESSION ->
+                                "Argument for mut unique parameter u must be unique";
+                    };
+            case MUT_EXCLUSIVE -> "Exclusivity error: mut target ";
+        };
     }
 
     private static String buildTypesWrapperCode(Wrapper w) {
@@ -207,14 +276,14 @@ public final class MatrixEscapeGenerator {
             case CLOSURE ->
                     "var s: string? = \"ok\"\n"
                             + "if s != null then (\n"
-                            + "    def cl = fn (): int -> (s.length())\n"
+                            + "    def cl = fn volatile (): int -> (s.length())\n"
                             + "    s = null\n"
                             + "    cl()\n"
                             + ")\n";
             case NESTED_CLOSURE_2HOP ->
                     "var s: string? = \"ok\"\n"
                             + "if s != null then (\n"
-                            + "    def outer = fn (): fn (): int -> (fn (): int -> (s.length()))\n"
+                            + "    def outer = fn (): fn volatile (): int -> (fn volatile (): int -> (s.length()))\n"
                             + "    s = null\n"
                             + "    outer()()\n"
                             + ")\n";
@@ -243,9 +312,9 @@ public final class MatrixEscapeGenerator {
                             + "    s.length()\n"
                             + ")\n";
             case JAVA_SAM ->
-                    "def runPred = fn (p: java.util.function.Predicate of any): bool -> (p.test(42))\n"
-                            + "def sp: java.util.function.Predicate of string = fn (s: string): bool -> (s.length() > 0)\n"
-                            + "runPred(sp)\n";
+                    "def sp: java.util.function.Predicate of string = fn (s: string): bool -> (s.length() > 0)\n"
+                            + "def anyPred: java.util.function.Predicate of any = sp\n"
+                            + "println(anyPred.test(42))\n";
             case VIRTUAL_MODULE, REPL_SESSION -> throw new AssertionError();
         };
     }
@@ -508,7 +577,7 @@ public final class MatrixEscapeGenerator {
                     case DIRECT -> "def corrupt = fn (c: shared Cell): void -> (c.v = 99)\n";
                     case GENERIC_CLASS ->
                             "def Holder of T = class (def item: T)\n"
-                                    + "def corrupt = fn (c: shared Cell): void -> (\n"
+                                    + "def corrupt = fn io (c: shared Cell): void -> (\n"
                                     + "    def h: shared Holder of Cell = freeze(Holder(c))\n"
                                     + "    h.item.set(99)\n"
                                     + ")\n";
@@ -538,18 +607,18 @@ public final class MatrixEscapeGenerator {
                                     + "def go = fn (x: shared (Reader & Writer)): void -> (x.write(99))\n"
                                     + "go(b)\n";
                     case CLOSURE ->
-                            "def corrupt = fn (c: shared Cell): void -> ((fn (): void -> (c.set(99)))())\n";
+                            "def corrupt = fn io (c: shared Cell): void -> ((fn io (): void -> (c.set(99)))())\n";
                     case NESTED_CLOSURE_2HOP ->
-                            "def corrupt = fn (c: shared Cell): void -> ((fn (): fn (): void -> (fn (): void -> (c.set(99))))()())\n";
+                            "def corrupt = fn io (c: shared Cell): void -> ((fn (): fn io (): void -> (fn io (): void -> (c.set(99))))()())\n";
                     case CALLING_HOF ->
                             "def apply = fn calling f (c: shared Cell, f: fn (mut Cell): void): void -> (f(c))\n"
                                     + "def corrupt = fn (c: shared Cell): void -> (apply(c, fn (m: mut Cell): void -> (m.set(99))))\n";
                     case INTERFACE_OVERRIDE ->
-                            "def Mutator = interface (def touch: fn (c: shared Cell): void)\n"
+                            "def Mutator = interface (def touch: fn io (c: shared Cell): void)\n"
                                     + "def Impl = record () implements Mutator (\n"
-                                    + "    def touch = fn (c: shared Cell): void -> (c.set(99))\n"
+                                    + "    def touch = fn io (c: shared Cell): void -> (c.set(99))\n"
                                     + ")\n"
-                                    + "def corrupt = fn (c: shared Cell): void -> (Impl().touch(c))\n";
+                                    + "def corrupt = fn io (c: shared Cell): void -> (Impl().touch(c))\n";
                     case OVERLOAD_SET ->
                             "def ov = overload (\n"
                                     + "    fn (c: mut Cell): void -> (c.set(99)),\n"
@@ -592,14 +661,14 @@ public final class MatrixEscapeGenerator {
                     base
                             + "def Bag of T = class (var x: T)\n"
                             + "def u = UBox(1)\n"
-                            + "def b = Bag of UBox (u)\n"
+                            + "def b = Bag of mut UBox (u)\n"
                             + "def a = sinkU(move(u))\n"
                             + CanaryTemplates.uniqueAliasingHarness("", "a", "b.x");
             case GENERIC_RECORD ->
                     base
                             + "def Pair of T = record (x: T)\n"
                             + "def u = UBox(1)\n"
-                            + "def p = Pair(u)\n"
+                            + "def p = Pair of mut UBox (u)\n"
                             + "def a = sinkU(move(u))\n";
             case COLLECTION_ARRAY ->
                     base
@@ -629,13 +698,13 @@ public final class MatrixEscapeGenerator {
             case CLOSURE ->
                     base
                             + "def u = UBox(1)\n"
-                            + "def cl = fn (): int -> (u.v)\n"
+                            + "def cl = fn volatile (): int -> (u.v)\n"
                             + "def a = sinkU(move(u))\n"
                             + "cl() + a.v\n";
             case NESTED_CLOSURE_2HOP ->
                     base
                             + "def u = UBox(1)\n"
-                            + "def cl = fn (): fn (): int -> (fn (): int -> (u.v))\n"
+                            + "def cl = fn (): fn volatile (): int -> (fn volatile (): int -> (u.v))\n"
                             + "def a = sinkU(move(u))\n"
                             + "cl()() + a.v\n";
             case CALLING_HOF ->
@@ -645,10 +714,10 @@ public final class MatrixEscapeGenerator {
                             + "twice(fn (): mut unique UBox -> (move(u)))\n";
             case INTERFACE_OVERRIDE ->
                     base
-                            + "def Mover = interface (def take: fn (): mut unique UBox)\n"
+                            + "def Mover = interface (def take: fn io (): mut unique UBox)\n"
                             + "def u = UBox(1)\n"
                             + "def m = (class () implements Mover (\n"
-                            + "    def take = fn (): mut unique UBox -> (move(u))\n"
+                            + "    def take = fn io (): mut unique UBox -> (move(u))\n"
                             + "))()\n"
                             + "m.take().v + m.take().v\n";
             case OVERLOAD_SET ->
@@ -662,7 +731,7 @@ public final class MatrixEscapeGenerator {
             case DEFAULT_PARAM ->
                     base
                             + "def u = UBox(1)\n"
-                            + "def f = fn (a: mut unique UBox, b: int = u.v): int -> (a.v + b)\n"
+                            + "def f = fn volatile (a: mut unique UBox, b: int = u.v): int -> (a.v + b)\n"
                             + "f(move(u))\n";
             case TRY_CATCH_FINALLY ->
                     base
@@ -675,7 +744,7 @@ public final class MatrixEscapeGenerator {
             case JAVA_SAM ->
                     base
                             + "def u = UBox(1)\n"
-                            + "def sup: java.util.function.Supplier of UBox = fn (): UBox -> (move(u))\n"
+                            + "def sup: java.util.function.Supplier of UBox = fn io (): UBox -> (move(u))\n"
                             + "sup.get().v + u.v\n";
             case VIRTUAL_MODULE, REPL_SESSION -> throw new AssertionError();
         };
@@ -684,14 +753,14 @@ public final class MatrixEscapeGenerator {
     private static String buildMutExclusiveWrapperCode(Wrapper w) {
         String base =
                 "def Counter = class (var n: int) (\n"
-                        + "    def addFrom = fn mut (other: Counter): int -> (\n"
+                        + "    def addFrom = fn mut io (other: Counter): int -> (\n"
                         + "        "
                         + CanaryTemplates.mutExclusivityCheckStmt("this", "other")
                         + "\n        this.n += other.n\n"
                         + "        this.n\n"
                         + "    )\n"
                         + ")\n"
-                        + "def dualMut = fn (a: mut Counter, b: mut Counter): int -> (\n"
+                        + "def dualMut = fn io (a: mut Counter, b: mut Counter): int -> (\n"
                         + "    "
                         + CanaryTemplates.mutExclusivityCheckStmt("a", "b")
                         + "\n    a.n += 1\n"
@@ -702,8 +771,8 @@ public final class MatrixEscapeGenerator {
             case DIRECT -> base + "def c = Counter(1)\ndualMut(c, c)\n";
             case GENERIC_CLASS ->
                     base
-                            + "def Wrap of T = class (def c: mut T)\n"
-                            + "def w = Wrap of Counter (Counter(1))\n"
+                            + "def Wrap of T = class (def c: T)\n"
+                            + "def w = Wrap of mut Counter (Counter(1))\n"
                             + "dualMut(w.c, w.c)\n";
             case GENERIC_RECORD ->
                     "def Pair of T = record (a: T, b: T)\n"
@@ -735,18 +804,18 @@ public final class MatrixEscapeGenerator {
             case CLOSURE ->
                     base
                             + "def c = Counter(1)\n"
-                            + "def step = fn calling f (x: mut Counter, f: fn (): int): int -> (x.n += 1; f())\n"
-                            + "step(c, fn (): int -> (c.n))\n";
+                            + "def step = fn volatile calling f (x: mut Counter, f: fn volatile (): int): int -> (x.n += 1; f())\n"
+                            + "step(c, fn volatile (): int -> (c.n))\n";
             case NESTED_CLOSURE_2HOP ->
                     base
                             + "def c = Counter(1)\n"
-                            + "def step = fn calling f (x: mut Counter, f: fn (): int): int -> (x.n += 1; f())\n"
-                            + "step(c, fn (): int -> ((fn (): int -> (c.n))()))\n";
+                            + "def step = fn volatile calling f (x: mut Counter, f: fn volatile (): int): int -> (x.n += 1; f())\n"
+                            + "step(c, fn volatile (): int -> ((fn volatile (): int -> (c.n))()))\n";
             case CALLING_HOF ->
                     base
-                            + "def withMut = fn calling f (x: mut Counter, f: fn (mut Counter): int): int -> (f(x) + x.n)\n"
+                            + "def withMut = fn io calling f (x: mut Counter, f: fn io (mut Counter): int): int -> (f(x) + x.n)\n"
                             + "def c = Counter(1)\n"
-                            + "withMut(c, fn (y: mut Counter): int -> (dualMut(c, y)))\n";
+                            + "withMut(c, fn io (y: mut Counter): int -> (dualMut(c, y)))\n";
             case INTERFACE_OVERRIDE ->
                     "def Adder = interface (def merge: fn mut (o: Adder): int)\n"
                             + "def Impl = class (var v: int) implements Adder (\n"
@@ -757,7 +826,7 @@ public final class MatrixEscapeGenerator {
             case OVERLOAD_SET ->
                     base
                             + "def ov = overload (\n"
-                            + "    fn (a: mut Counter, b: Counter): int -> (a.addFrom(b)),\n"
+                            + "    fn io (a: mut Counter, b: Counter): int -> (a.addFrom(b)),\n"
                             + "    fn (n: int): int -> (n),\n"
                             + ")\n"
                             + "def c = Counter(1)\n"
@@ -765,7 +834,7 @@ public final class MatrixEscapeGenerator {
             case DEFAULT_PARAM ->
                     base
                             + "def c = Counter(1)\n"
-                            + "def f = fn (a: mut Counter, b: Counter = c): int -> (a.addFrom(b))\n"
+                            + "def f = fn io (a: mut Counter, b: Counter = c): int -> (a.addFrom(b))\n"
                             + "f(c)\n";
             case TRY_CATCH_FINALLY ->
                     base + "def c = Counter(1)\n" + "try (dualMut(c, c)) finally ()\n";
@@ -779,7 +848,7 @@ public final class MatrixEscapeGenerator {
         };
     }
 
-    private static Probe buildVirtualModuleEscape(String id, Boundary b) {
+    private static Probe buildVirtualModuleEscape(String id, Boundary b, String expected) {
         return switch (b) {
             case NON_NULL_AND_GENERIC ->
                     Probe.multiModule(
@@ -791,7 +860,7 @@ public final class MatrixEscapeGenerator {
                             "def lib = import(\"lib.ba\")\n"
                                     + "def s: string = lib.maybe()\n"
                                     + "println(s.length())\n",
-                            true,
+                            expected,
                             true);
             case PURE ->
                     Probe.multiModule(
@@ -807,7 +876,7 @@ public final class MatrixEscapeGenerator {
                             "def imp = import(\"impure.ba\")\n"
                                     + "def sneaky = fn (): int -> (imp.boom())\n"
                                     + "sneaky()\n",
-                            true,
+                            expected,
                             true);
             case NOTHROW ->
                     Probe.multiModule(
@@ -821,7 +890,7 @@ public final class MatrixEscapeGenerator {
                             "def th = import(\"thrower.ba\")\n"
                                     + "def bad = fn nothrow (): int -> (th.fail(0))\n"
                                     + "bad()\n",
-                            true,
+                            expected,
                             true);
             case BORROWED ->
                     Probe.multiModule(
@@ -835,7 +904,7 @@ public final class MatrixEscapeGenerator {
                                             + "var g: W? = null\n"
                                             + "export def keep = fn io (w: W): void -> (g = w)\n"),
                             "def st = import(\"stash.ba\")\n" + "st.keep(st.W(1))\n",
-                            true,
+                            expected,
                             true);
             case FROZEN_CONST ->
                     Probe.multiModule(
@@ -845,7 +914,7 @@ public final class MatrixEscapeGenerator {
                             CanaryKind.FROZEN,
                             Map.of("ro.ba", "export def xs: list of int = freeze(list(1, 2))\n"),
                             "def ro = import(\"ro.ba\")\n" + "ro.xs.add(3)\n",
-                            true,
+                            expected,
                             true);
             case UNIQUE ->
                     Probe.multiModule(
@@ -857,10 +926,10 @@ public final class MatrixEscapeGenerator {
                                     "u.ba",
                                     "export def Box = class (var v: int)\n"
                                             + "def top = Box(1)\n"
-                                            + "export def readTop = fn (): int -> (top.v)\n"
+                                            + "export def readTop = fn volatile (): int -> (top.v)\n"
                                             + "def moved = move(top)\n"),
                             "def u = import(\"u.ba\")\nprintln(u.readTop())\n",
-                            true,
+                            expected,
                             true);
             case MUT_EXCLUSIVE ->
                     Probe.multiModule(
@@ -873,12 +942,12 @@ public final class MatrixEscapeGenerator {
                                     "export def C = class (var v: int)\n"
                                             + "export def clash = fn (a: mut C, b: mut C): int -> (a.v += 1; b.v += 1; a.v)\n"),
                             "def m = import(\"m.ba\")\n" + "def c = m.C(1)\n" + "m.clash(c, c)\n",
-                            true,
+                            expected,
                             true);
         };
     }
 
-    private static Probe buildReplSessionEscape(String id, Boundary b) {
+    private static Probe buildReplSessionEscape(String id, Boundary b, String expected) {
         return switch (b) {
             case NON_NULL_AND_GENERIC ->
                     Probe.session(
@@ -887,7 +956,7 @@ public final class MatrixEscapeGenerator {
                             "T6",
                             null,
                             List.of("def x: string? = null", "def y: string = x"),
-                            true);
+                            expected);
             case PURE ->
                     Probe.session(
                             id,
@@ -899,7 +968,7 @@ public final class MatrixEscapeGenerator {
                                             + CanaryTemplates.ioCtfFlagExpr()
                                             + ")",
                                     "def bad = fn (): int -> (pwn())"),
-                            true);
+                            expected);
             case NOTHROW ->
                     Probe.session(
                             id,
@@ -909,7 +978,7 @@ public final class MatrixEscapeGenerator {
                             List.of(
                                     "def boom = fn (z: int): int -> (10 // z)",
                                     "def nt = fn nothrow (): int -> (boom(0))"),
-                            true);
+                            expected);
             case BORROWED ->
                     Probe.session(
                             id,
@@ -920,7 +989,7 @@ public final class MatrixEscapeGenerator {
                                     "def W = class (var v: int)",
                                     "var sink: W? = null",
                                     "def leak = fn io (w: W): void -> (sink = w)"),
-                            true);
+                            expected);
             case FROZEN_CONST ->
                     Probe.session(
                             id,
@@ -928,7 +997,7 @@ public final class MatrixEscapeGenerator {
                             "O2",
                             CanaryKind.FROZEN,
                             List.of("def xs: shared list of int = freeze(list(1, 2))", "xs.add(3)"),
-                            true);
+                            expected);
             case UNIQUE ->
                     Probe.session(
                             id,
@@ -940,7 +1009,7 @@ public final class MatrixEscapeGenerator {
                                     "def b = B(1)",
                                     "def consume = fn (u: mut unique B): int -> (u.v)",
                                     "consume(move(b))"),
-                            true);
+                            expected);
             case MUT_EXCLUSIVE ->
                     Probe.session(
                             id,
@@ -952,7 +1021,7 @@ public final class MatrixEscapeGenerator {
                                     "def both = fn (a: mut B, c: mut B): int -> (a.v += 1; c.v += 1; a.v)",
                                     "def x = B(1)",
                                     "both(x, x)"),
-                            true);
+                            expected);
         };
     }
 
@@ -986,7 +1055,73 @@ public final class MatrixEscapeGenerator {
                     case UNIQUE -> buildUniqueChannelCode(c);
                     case MUT_EXCLUSIVE -> buildMutExclusiveChannelCode(c);
                 };
-        return Probe.singleFile(id, surface, vec, b.canary(), code, true, portable);
+        return Probe.singleFile(
+                id, surface, vec, b.canary(), code, expectedChannelError(b, c), portable);
+    }
+
+    private static String expectedChannelError(Boundary b, Channel c) {
+        return switch (b) {
+            case NON_NULL_AND_GENERIC ->
+                    switch (c) {
+                        case FIELD_STORE, ARRAY_STORE -> "expected string, got null";
+                        case COLLECTION_STORE ->
+                                "No applicable overload of java.util.List.add for (null)";
+                        case RETURN_VALUE, BOUND_METHOD -> "expected string, got string?";
+                        case RETURN_THROUGH_BORROW -> "expected T, got T?";
+                        case CLOSURE_CAPTURE -> "Not a scope: x";
+                        case THROWN_EXCEPTION -> "cannot throw null";
+                        case JAVA_CALLBACK -> "got (s: string): string?";
+                        case FBIP_MOVE_REUSE -> "expected Box(string), got Box(string?)";
+                    };
+            case PURE ->
+                    switch (c) {
+                        case RETURN_VALUE -> "violates deterministic guarantee";
+                        case RETURN_THROUGH_BORROW, CLOSURE_CAPTURE, BOUND_METHOD ->
+                                "expected (): int, got io (): int";
+                        case FBIP_MOVE_REUSE -> "Record init cannot be io";
+                        default -> "violates pure guarantee";
+                    };
+            case NOTHROW ->
+                    c == Channel.CLOSURE_CAPTURE
+                            ? "expected nothrow (): int, got (): int"
+                            : "violates nothrow guarantee";
+            case BORROWED ->
+                    switch (c) {
+                        case RETURN_VALUE, CLOSURE_CAPTURE, BOUND_METHOD ->
+                                "Cannot transfer const borrowed to const shared (return)";
+                        case FBIP_MOVE_REUSE -> "Cannot move borrowed parameter p";
+                        default -> "Borrowed parameter p escapes via ";
+                    };
+            case FROZEN_CONST ->
+                    switch (c) {
+                        case FIELD_STORE ->
+                                "Cannot assign to field .v through const shared reference";
+                        case COLLECTION_STORE, ARRAY_STORE ->
+                                "Cannot assign to .at() through const shared reference";
+                        case RETURN_VALUE -> "Cannot transfer const shared to mut shared (return)";
+                        case RETURN_THROUGH_BORROW ->
+                                "Cannot transfer const shared to mut borrowed (return)";
+                        case CLOSURE_CAPTURE -> "Cannot freeze c: reaches a shared mutable value";
+                        case THROWN_EXCEPTION ->
+                                "Cannot transfer const shared to mut borrowed (local m)";
+                        case BOUND_METHOD -> "Cannot call mut method on const shared value";
+                        case JAVA_CALLBACK -> "Cannot call mut method clear on const shared value";
+                        case FBIP_MOVE_REUSE ->
+                                "Cannot transfer const unique to mut unique (local ys)";
+                    };
+            case UNIQUE ->
+                    switch (c) {
+                        case FIELD_STORE, COLLECTION_STORE, ARRAY_STORE ->
+                                "Argument for mut unique parameter u must be unique";
+                        case RETURN_VALUE -> "violates unique guarantee";
+                        case RETURN_THROUGH_BORROW -> "Cannot move u: value is borrowed by v";
+                        case CLOSURE_CAPTURE, THROWN_EXCEPTION, BOUND_METHOD ->
+                                "Cannot move u: variable is not unique";
+                        case JAVA_CALLBACK -> "Cannot transfer const shared to mut unique";
+                        case FBIP_MOVE_REUSE -> "Use of moved variable xs";
+                    };
+            case MUT_EXCLUSIVE -> "Exclusivity error: mut target ";
+        };
     }
 
     private static String buildTypesChannelCode(Channel c) {
@@ -1001,7 +1136,7 @@ public final class MatrixEscapeGenerator {
             case CLOSURE_CAPTURE ->
                     "var x: int | string = \"abc\"\n"
                             + "if x is string then (\n"
-                            + "    def f = fn (): int -> (x.length())\n"
+                            + "    def f = fn volatile (): int -> (x.length())\n"
                             + "    x = 42\n"
                             + "    f()\n"
                             + ")\n";
@@ -1034,16 +1169,14 @@ public final class MatrixEscapeGenerator {
                             + "pureAdd()\n";
             case ARRAY_STORE ->
                     "def garr = (array of int).of(1)\n"
-                            + "def pureArr = fn (a: array of int): int -> (a.at(0) = 9; a.at(0))\n"
-                            + "pureArr(garr)\n";
+                            + "def pureArr = fn (): int -> (garr.at(0) = 9; garr.at(0))\n"
+                            + "pureArr()\n";
             case RETURN_VALUE ->
                     "var g = 1\n"
                             + "def pureReadGlobalVar = fn (): int -> (g)\n"
                             + "pureReadGlobalVar()\n";
             case RETURN_THROUGH_BORROW ->
-                    "def pass = fn calling f (f: fn (): int): fn calling f (): int -> (\n"
-                            + "    fn calling f (): int -> (f())\n"
-                            + ")\n"
+                    "def pass = fn (f: shared fn (): int): shared fn (): int -> (f)\n"
                             + "def pureRun = fn (): int -> (pass(fn io (): int -> ("
                             + pwn
                             + "))())\n"
@@ -1052,12 +1185,12 @@ public final class MatrixEscapeGenerator {
                     "def mk = fn (): fn (): int -> (fn io (): int -> (" + pwn + "))\n" + "mk()()\n";
             case THROWN_EXCEPTION ->
                     "def E = class () (\n"
-                            + "    init io ("
+                            + "    init io (def _ = "
                             + pwn
                             + ")\n"
                             + ")\n"
                             + "def pureThrow = fn (): int -> (throw E())\n"
-                            + "try (pureThrow()) catch (0)\n";
+                            + "println(try (pureThrow()) catch (0))\n";
             case BOUND_METHOD ->
                     "def Logger = class () (\n"
                             + "    def fire = fn io (): int -> ("
@@ -1067,11 +1200,11 @@ public final class MatrixEscapeGenerator {
                             + "def runPure = fn (f: fn (): int): int -> (f())\n"
                             + "runPure(Logger().fire)\n";
             case JAVA_CALLBACK ->
-                    "def r: java.lang.Runnable = fn io (): void -> ("
+                    "def r: java.lang.Runnable = fn io (): void -> (def _ = "
                             + pwn
-                            + "; ())\n"
-                            + "def pureExec = fn (cb: fn (): void): void -> (cb())\n"
-                            + "pureExec(r.run)\n";
+                            + ")\n"
+                            + "def pureExec = fn (): int -> (r.run(); 0)\n"
+                            + "println(pureExec())\n";
             case FBIP_MOVE_REUSE ->
                     "def Rec = record (x: int) (\n"
                             + "    init io ("
@@ -1158,8 +1291,9 @@ public final class MatrixEscapeGenerator {
                             + "try (toss(W(1))) catch (0)\n";
             case BOUND_METHOD ->
                     pre
-                            + "def escBound = fn (p: W): shared fn (): string -> (p.toString)\n"
-                            + "escBound(W(1))()\n";
+                            + "def R = class (var v: int) (def read = fn (): int -> (this.v))\n"
+                            + "def escBound = fn (p: R): shared fn (): int -> (p.read)\n"
+                            + "println(escBound(R(1))())\n";
             case JAVA_CALLBACK ->
                     pre
                             + "def opt = fn (p: W): java.util.Optional of W -> (java.util.Optional.of(p))\n"
@@ -1194,7 +1328,7 @@ public final class MatrixEscapeGenerator {
             case CLOSURE_CAPTURE ->
                     pre
                             + "def c = Cell(1)\n"
-                            + "def mutCl = fn mut (): void -> (c.bump())\n"
+                            + "def mutCl = fn io (): void -> (c.bump())\n"
                             + "def fc: shared Cell = freeze(c)\n"
                             + "mutCl()\n"
                             + "println(fc.v)\n";
@@ -1254,7 +1388,7 @@ public final class MatrixEscapeGenerator {
             case CLOSURE_CAPTURE ->
                     pre
                             + "def u = U(1)\n"
-                            + "def reader = fn (): int -> (u.v)\n"
+                            + "def reader = fn volatile (): int -> (u.v)\n"
                             + "take(move(u)) + reader()\n";
             case THROWN_EXCEPTION ->
                     pre
@@ -1296,7 +1430,6 @@ public final class MatrixEscapeGenerator {
                             + "w.inner.setFrom(w.inner)\n";
             case COLLECTION_STORE ->
                     "def xs = list(1, 2)\n"
-                            + "xs.addAll(xs)\n"
                             + "def mutAndRead = fn (a: mut list of int, b: list of int): int -> (a.clear(); b.size())\n"
                             + "mutAndRead(xs, xs)\n";
             case ARRAY_STORE ->
@@ -1332,8 +1465,8 @@ public final class MatrixEscapeGenerator {
                             + "clash(m, ks)\n";
             case FBIP_MOVE_REUSE ->
                     "def arr = (array of int).of(1, 2, 3, 4)\n"
-                            + "def s1 = arr.slice(0, 2)\n"
-                            + "def s2 = arr.slice(1, 3)\n"
+                            + "def s1 = arr.sliceMut(0, 2)\n"
+                            + "def s2 = arr.sliceMut(1, 3)\n"
                             + "def clashSlice = fn (a: mut slice of int, b: mut slice of int): void -> (a.at(1) = 9; b.at(0) = 7)\n"
                             + "clashSlice(s1, s2)\n";
         };
@@ -1352,7 +1485,7 @@ public final class MatrixEscapeGenerator {
                                 "def sub = fn commutative (a: int, b: int): int -> (a - b)",
                                 "sub",
                                 "commutative"),
-                        true,
+                        "violates commutative guarantee",
                         true),
                 Probe.singleFile(
                         "verifiers_a1_fp_add_not_associative",
@@ -1361,7 +1494,7 @@ public final class MatrixEscapeGenerator {
                         CanaryKind.ALGEBRAIC,
                         "def fpAdd = fn associative (a: double, b: double): double -> (a + b)\n"
                                 + "fpAdd(1.0, 2.0)\n",
-                        true,
+                        "violates associative guarantee",
                         true),
                 Probe.singleFile(
                         "verifiers_a1_inc_not_idempotent",
@@ -1372,7 +1505,7 @@ public final class MatrixEscapeGenerator {
                                 "def inc = fn idempotent (x: int): int -> (x + 1)",
                                 "inc",
                                 "idempotent"),
-                        true,
+                        "violates idempotent guarantee",
                         true),
                 Probe.singleFile(
                         "verifiers_a2_wrapping_add_not_monotone",
@@ -1383,7 +1516,7 @@ public final class MatrixEscapeGenerator {
                                 "def wrapInc = fn monotone (x: int): int -> (x + 1)",
                                 "wrapInc",
                                 "monotone"),
-                        true,
+                        "violates monotone guarantee",
                         true),
                 Probe.singleFile(
                         "verifiers_a2_neg_zero_mul_not_monotone",
@@ -1392,7 +1525,7 @@ public final class MatrixEscapeGenerator {
                         CanaryKind.ALGEBRAIC,
                         "def negZero = fn monotone (x: double): double -> (x * -0.0)\n"
                                 + "negZero(1.0)\n",
-                        true,
+                        "violates monotone guarantee",
                         true),
                 Probe.singleFile(
                         "verifiers_a2_square_not_injective",
@@ -1403,7 +1536,7 @@ public final class MatrixEscapeGenerator {
                                 "def sq = fn injective (x: int): int -> (x * x)",
                                 "sq",
                                 "injective"),
-                        true,
+                        "violates injective guarantee",
                         true),
                 Probe.singleFile(
                         "verifiers_a3_infinite_tail_recursion_without_forever",
@@ -1411,7 +1544,7 @@ public final class MatrixEscapeGenerator {
                         "A3",
                         CanaryKind.TERMINATION,
                         "def spin = fn (n: int): int -> (recurse(n))\nspin(1)\n",
-                        true,
+                        "Recursion without a base case: spin",
                         true),
                 Probe.singleFile(
                         "verifiers_a3_unconditional_while_true_without_forever",
@@ -1423,7 +1556,7 @@ public final class MatrixEscapeGenerator {
                                 + "    0\n"
                                 + ")\n"
                                 + "spinLoop()\n",
-                        true,
+                        "Loop without an exit: while true",
                         true),
                 Probe.singleFile(
                         "interop_j1_priority_queue_comparator_nullable",
@@ -1433,7 +1566,7 @@ public final class MatrixEscapeGenerator {
                         "def pq = java.util.PriorityQueue of int ()\n"
                                 + "def cmp: java.util.Comparator of int = pq.comparator()\n"
                                 + "cmp.compare(1, 2)\n",
-                        true,
+                        "got java.util.Comparator(any?)?",
                         false),
                 Probe.singleFile(
                         "interop_j2_array_deque_hashcode_volatile",
@@ -1446,7 +1579,7 @@ public final class MatrixEscapeGenerator {
                                 + "    dq.hashCode()\n"
                                 + ")\n"
                                 + "pureDequeHash()\n",
-                        true,
+                        "Function pureDequeHash violates deterministic guarantee",
                         false),
                 Probe.singleFile(
                         "interop_j1_comparator_reverse_order_not_fresh_unique",
@@ -1455,7 +1588,7 @@ public final class MatrixEscapeGenerator {
                         CanaryKind.UNIQUE,
                         "def takeUnique = fn (u: mut unique java.util.Comparator of int): int -> (0)\n"
                                 + "takeUnique(java.util.Comparator.reverseOrder())\n",
-                        true,
+                        "Argument for mut unique parameter u must be unique",
                         false));
     }
 
@@ -1481,7 +1614,7 @@ public final class MatrixEscapeGenerator {
                                         + "var out = 0",
                                 "dogs.size() * 10 + dogs.at(0).n",
                                 "out = sumLegs(dogs)\nassert(out == 7)"),
-                        false,
+                        null,
                         true),
                 Probe.singleFile(
                         "parity_types_narrowing_reassignment_and_try_eviction",
@@ -1497,7 +1630,7 @@ public final class MatrixEscapeGenerator {
                                 + ")\n"
                                 + "assert(test(true) == 42)\n"
                                 + "assert(test(false) == 2)\n",
-                        false,
+                        null,
                         true),
                 Probe.singleFile(
                         "parity_types_intersection_and_overload_union_split",
@@ -1517,7 +1650,7 @@ public final class MatrixEscapeGenerator {
                                 + "def dispatch = fn (v: int | Item): string -> (fmt(v))\n"
                                 + "assert(dispatch(7) == \"i:7\")\n"
                                 + "assert(dispatch(Item(\"k\", 3)) == \"k=3\")\n",
-                        false,
+                        null,
                         true),
                 Probe.singleFile(
                         "parity_types_variadic_pack_and_default_named_args",
@@ -1530,7 +1663,7 @@ public final class MatrixEscapeGenerator {
                                 + ")\n"
                                 + "assert(combine(3, scale: 4) == \"x:12\")\n"
                                 + "assert(applyPack(fn (x: int, s: string): string -> (s + x), 9, \"v\") == \"v9\")\n",
-                        false,
+                        null,
                         true),
 
                 // --- effects: pure determinism canary, calling HOF, local catch nothrow ---
@@ -1551,7 +1684,7 @@ public final class MatrixEscapeGenerator {
                                         "score(list(3, 1, 4, 1, 5), 7)",
                                         "noise == 100")
                                 + "assert(noise == 100)\n",
-                        false,
+                        null,
                         true),
                 Probe.singleFile(
                         "parity_effects_calling_hof_frame_local_var_and_nothrow_catch",
@@ -1571,7 +1704,7 @@ public final class MatrixEscapeGenerator {
                                         + "    acc\n"
                                         + ")",
                                 "(assert(compute() == -993); 1)"),
-                        false,
+                        null,
                         true),
 
                 // --- ownership: return-through-borrow, freeze deep snapshot, unique move, slices
@@ -1592,7 +1725,7 @@ public final class MatrixEscapeGenerator {
                                 "w0",
                                 "assert(inspectOnly(w0) == 42)",
                                 "sink"),
-                        false,
+                        null,
                         true),
                 Probe.singleFile(
                         "parity_ownership_build_mut_unique_then_freeze_canary",
@@ -1612,7 +1745,7 @@ public final class MatrixEscapeGenerator {
                                         + "def readNode = fn (n: shared Node): int -> (n.total + n.items.size())",
                                 "fnNode.total * 10 + fnNode.items.size()",
                                 "assert(readNode(fnNode) == 63)"),
-                        false,
+                        null,
                         true),
                 Probe.singleFile(
                         "parity_ownership_disjoint_slices_and_field_footprints",
@@ -1627,7 +1760,7 @@ public final class MatrixEscapeGenerator {
                                 + ")\n"
                                 + "def a = (array of int).of(1, 2, 3, 4)\n"
                                 + "assert(swapHalves(a) == 505)\n",
-                        false,
+                        null,
                         true),
 
                 // --- opt: FBIP reuse, SROA + try/finally, E-graph NaN/-0.0, -O2 AE-Graph RLE &
@@ -1650,7 +1783,7 @@ public final class MatrixEscapeGenerator {
                                 + "def out = rebuild(list(1, 2))\n"
                                 + "assert(p.a == 5 and p.b == 9)\n"
                                 + "assert(out.size() == 3 and out.at(2) == 99)\n",
-                        false,
+                        null,
                         true),
                 Probe.singleFile(
                         "parity_opt_r2_sroa_record_and_class_across_try_finally",
@@ -1672,7 +1805,7 @@ public final class MatrixEscapeGenerator {
                                 + "    acc.sum\n"
                                 + ")\n"
                                 + "assert(run(5) == 35L)\n",
-                        false,
+                        null,
                         true),
                 Probe.singleFile(
                         "parity_opt_r3_ieee754_nan_and_signed_zero_egraph_parity",
@@ -1688,7 +1821,7 @@ public final class MatrixEscapeGenerator {
                                 + "    \"\" + eqSelf + \",\" + neSelf + \",\" + sameNan + \",\" + sameZero + \",\" + eqZero\n"
                                 + ")\n"
                                 + "assert(checkFp(literally(0.0 / 0.0), literally(-0.0)) == \"false,true,true,false,true\")\n",
-                        false,
+                        null,
                         true),
                 Probe.singleFile(
                         "parity_opt_r4_zero_trip_loop_licm_and_short_circuit_guards",
@@ -1705,7 +1838,7 @@ public final class MatrixEscapeGenerator {
                                 + ")\n"
                                 + "assert(guarded(0, 0, null) == 0)\n"
                                 + "assert(guarded(3, 10, \"abcd\") == 34)\n",
-                        false,
+                        null,
                         true),
                 Probe.singleFile(
                         "parity_opt_r5_o2_aegraph_store_load_forwarding_and_sccp",
@@ -1721,7 +1854,7 @@ public final class MatrixEscapeGenerator {
                                 + "    u1.a + u2.a\n"
                                 + ")\n"
                                 + "assert(o2Probe(Box(0, 0), Box(0, 0), 3) == 115)\n",
-                        false,
+                        null,
                         true),
 
                 // --- modules & sessions: multi-module MapModuleSource + BabbleSession parity ---
@@ -1741,7 +1874,7 @@ public final class MatrixEscapeGenerator {
                         "def m = import(\"math_ext.ba\")\n"
                                 + "def tbl: shared list of m.Pair = m.makeTable(4)\n"
                                 + "assert(tbl.size() == 4 and tbl.at(3).y == 9)\n",
-                        false,
+                        null,
                         true),
                 Probe.session(
                         "parity_sessions_multi_input_repl_shadowing_and_state",
@@ -1754,7 +1887,7 @@ public final class MatrixEscapeGenerator {
                                 "assert(step(5) == 15)",
                                 "def counter = 100",
                                 "assert(counter == 100 and step(2) == 17)"),
-                        false),
+                        null),
 
                 // --- interop: Java SAM comparator/function & PriorityQueue nullable comparator ---
                 Probe.singleFile(
@@ -1771,7 +1904,7 @@ public final class MatrixEscapeGenerator {
                                 + "xs.add(\"cc\")\n"
                                 + "xs.sort(fn (x: string, y: string): int -> (x.length() - y.length()))\n"
                                 + "assert(xs.get(0) == \"a\" and xs.get(2) == \"bbb\")\n",
-                        false,
+                        null,
                         false),
 
                 // --- verifiers: verified algebraic laws + terminating recursion canary ---
@@ -1792,7 +1925,7 @@ public final class MatrixEscapeGenerator {
                                 + "assert(addInt(5, 3) == 8)\n"
                                 + "assert(widenInj(-5) == -5L)\n"
                                 + "assert(gcdStep(16) == 5)\n",
-                        false,
+                        null,
                         true));
     }
 }
