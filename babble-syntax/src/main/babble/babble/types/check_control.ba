@@ -78,13 +78,13 @@ export def checkMatchExpr = fn io (
         if scrutName != null then (
             match cc.pattern
                 case is ast.TypeOrDestructurePattern then (
-                    def pt = tr.resolveTypeAst(cc.pattern.targetType, armScope, h, diags, true)
+                    def pt = tr.resolveTypeAst(cc.pattern.targetType, env.TypeScope(armScope, allowsRaw: true), h, diags, true)
                     armScope.setNarrowed(scrutName, pt)
                     if cc.guard == null and cc.pattern.args == null then (remT = nar.subtractType(remT, pt, h))
                 )
                 case is ast.BindingPattern then (
                     if cc.pattern.bindingType != null then (
-                        def pt = tr.resolveTypeAst(cc.pattern.bindingType, armScope, h, diags, true)
+                        def pt = tr.resolveTypeAst(cc.pattern.bindingType, env.TypeScope(armScope, allowsRaw: true), h, diags, true)
                         armScope.setNarrowed(scrutName, pt)
                         if cc.guard == null and cc.pattern.args == null then (remT = nar.subtractType(remT, pt, h))
                     )
@@ -255,7 +255,7 @@ export def checkTryExpr = fn io (
             host.addErr("E0411", "Unreachable catch clause: catch-all is already caught by earlier catch", cc.span)
         )
         def ct = if cc.catchType != null then (
-            def resolved = tr.resolveTypeAst(cc.catchType, scope, h, diags, resilient)
+            def resolved = tr.resolveTypeAst(cc.catchType, env.TypeScope(scope, allowsRaw: true), h, diags, resilient)
             if not isValidThrowableType(resolved) then (
                 host.addErr("E0231", "Cannot catch type " + m.formatType(resolved), cc.catchType.span)
             ) else if not seenCatchAll then (

@@ -1071,8 +1071,8 @@ export def reRootShape = fn (s: TensorShape, rootMap: map of (string, string)): 
 export def unifyShape = fn (
     pat: TensorShape,
     act: TensorShape,
-    dimSubst: mut map of (string, DimExpr),
-    shapeSubst: mut map of (string, TensorShape),
+    dimSubst: mut shared map of (string, DimExpr),
+    shapeSubst: mut shared map of (string, TensorShape),
     constraints: list of DimConstraint
 ): void -> (
     if shapeIsDynRank(pat) or shapeIsDynRank(act) then (return)

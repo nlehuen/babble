@@ -301,7 +301,7 @@ export def applyConditionNarrowing = fn io (
             def key = exprChainKey(cond.expr) otherwise (return)
             def tier = classifyFieldChain(cond.expr, targetScope, h)
             if tier == 0 then (return)
-            def tt = tr.resolveTypeAst(cond.targetType, targetScope, h, diags, true)
+            def tt = tr.resolveTypeAst(cond.targetType, env.TypeScope(targetScope, allowsRaw: true), h, diags, true)
             if m.isUnknown(tt) then (return)
             def b = if cond.expr is ast.IdentExpr then (targetScope.lookupBinding(cond.expr.name)) else (null)
             def curT: shared m.TType? = targetScope.lookupNarrowed(key) otherwise (if b != null then (b.ty) else (null))

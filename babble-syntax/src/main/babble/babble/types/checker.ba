@@ -3,6 +3,7 @@
 
 def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
+def walk = import("babble/syntax/ast_walk.ba")
 def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
@@ -19,6 +20,8 @@ def ctrl = import("babble/types/check_control.ba")
 def hier = import("babble/types/hierarchy.ba")
 def si = import("babble/types/slot_infer.ba")
 def se = import("babble/types/scalar_eval.ba")
+def fac = import("babble/types/factory_check.ba")
+def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
 def dims = import("babble/types/dims.ba")
 def cm = import("babble/capabilities/cap_model.ba")
@@ -146,6 +149,7 @@ export def Checker = class (
         this.hoistDeclarations(file.exprs, rootScope, true)
         si.inferLocalFnParams(file.exprs, rootScope, this.hierarchy)
         for e in file.exprs do (
+            fac.uninferred(e, this.diags)
             this.checkExpr(e, rootScope, null, true)
         )
         hier.checkExposedPrivateTypes(this, file, rootScope)
@@ -328,10 +332,13 @@ export def Checker = class (
                     for tp in e.typeParams do (
                         aScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic))
                     )
+                    def aliasTps = list of m.TTypeParam ()
                     for tp in e.typeParams do (
                         def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, aScope, this.hierarchy, this.diags, this.resilient)) else (null)
                         aScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
+                        aliasTps.add(m.TTypeParam(tp.name, bd, tp.variadic))
                     )
+                    scope.aliasParams.put(e.name, freeze(aliasTps))
                     def aliased = tr.resolveTypeAst(val.aliased, aScope, this.hierarchy, this.diags, this.resilient)
                     scope.defineType(e.name, aliased)
                     if val.aliased is ast.QualTypeAst then (
@@ -472,6 +479,7 @@ export def Checker = class (
                     hier.checkClassHierarchy(this, expr.value, nomId, scope)
                 )
                 hier.checkTypeParamShadowing(this, expr.typeParams, scope, expr.name)
+                if expr.typeAnn == null and expr.value != null then (fac.uninferred(expr.value, this.diags))
                 decls.checkDefExpr(this, expr, scope, isTopLevel)
             )
             case is ast.DefDestrExpr then (
@@ -503,7 +511,7 @@ export def Checker = class (
                 def initScope = env.TypeScope(scope, true, false, false, scope.enclosingNominal(), false, true)
                 if expr.params != null then (
                     for p in expr.params do (
-                        def pt = if p.paramType != null then (tr.resolveTypeAst(p.paramType, initScope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
+                        def pt = if p.paramType != null then (tr.resolveTypeAst(targ.restType(p.paramType, p.restKind), initScope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
                         def pLocalT: shared m.TType = if p.restKind != ast.RestKind.NONE then (m.TGeneric("list", list(pt))) else (pt)
                         this.define(initScope, env.Binding(p.name, pLocalT, p.isVar, false, false, p.span, "parameter", true, false, false, true))
                     )
@@ -577,6 +585,7 @@ export def Checker = class (
                 for a in expr.typeArgs do (
                     targs.add(tr.resolveTypeAst(a, scope, this.hierarchy, if skipTargErrs then (tmpDiags) else (this.diags), this.resilient))
                 )
+                if not this.checkTypeApply(expr, base, freeze(targs.copy()), scope) then (return this.recordExprType(expr.span, m.T_UNKNOWN))
                 match base
                     case is m.TTypeValue then (
                         match base.target
@@ -680,13 +689,13 @@ export def Checker = class (
             )
             case is ast.IsExpr then (
                 def lt = this.checkExpr(expr.expr, scope, null)
-                def tt = tr.resolveTypeAst(expr.targetType, scope, this.hierarchy, this.diags, this.resilient)
+                def tt = tr.resolveTypeAst(expr.targetType, env.TypeScope(scope, allowsRaw: true), this.hierarchy, this.diags, this.resilient)
                 if this.shouldEmitWarnings() then (hyg.checkIsHygiene(expr, lt, tt, this.hierarchy, this.diags, this.literallyDepth > 0))
                 this.recordExprType(expr.span, m.T_BOOL)
             )
             case is ast.AsExpr then (
                 def lt = this.checkExpr(expr.expr, scope, null)
-                def tgtT = tr.resolveTypeAst(expr.targetType, scope, this.hierarchy, this.diags, this.resilient)
+                def tgtT = tr.resolveTypeAst(expr.targetType, env.TypeScope(scope, allowsRaw: true), this.hierarchy, this.diags, this.resilient)
                 def hasCap = expr.targetType is ast.QualTypeAst or (expr.targetType is ast.SimpleTypeAst and scope.lookupAliasCap(expr.targetType.name) != null)
                 if this.shouldEmitWarnings() then (hyg.checkAsHygiene(expr, lt, tgtT, this.hierarchy, this.diags, this.literallyDepth > 0, hasCap))
                 this.recordExprType(expr.span, tgtT)
@@ -698,6 +707,8 @@ export def Checker = class (
                 if expr.test is ast.DefExpr then (
                     this.addErr("E0107", "Definition in a while test: " + expr.test.name, expr.test.nameSpan otherwise expr.test.span)
                 )
+                # Another turn may have changed what is known before the loop.
+                for n in walk.assignedNames(expr) do (scope.clearNarrowed(n))
                 this.checkExpr(expr.test, scope, null)
                 def loopScope = env.TypeScope(scope, false, true)
                 loopScope.evictAllVarFields()
@@ -711,6 +722,7 @@ export def Checker = class (
                 this.recordExprType(expr.span, combined)
             )
             case is ast.ForeverExpr then (
+                for n in walk.assignedNames(expr.body) do (scope.clearNarrowed(n))
                 def loopScope = env.TypeScope(scope, false, true)
                 this.loopBreakStack.add(null)
                 this.checkBlock(expr.body, loopScope, null)
@@ -719,6 +731,7 @@ export def Checker = class (
             )
             case is ast.ForExpr then (
                 def itT = this.checkExpr(expr.iterable, scope, null)
+                for n in walk.assignedNames(expr.body) do (scope.clearNarrowed(n))
                 hyg.checkForIterable(itT, expr.iterable.span, this.hierarchy, this.diags)
                 def elemT = tr.extractIterableElem(itT, this.hierarchy)
                 def varT = if expr.varType != null then (
@@ -844,6 +857,37 @@ export def Checker = class (
         this.recordExprType(blk.span, lastT)
     )
 
+    # Explicit type arguments `f of (A, B)` in an expression.
+    private def checkTypeApply = fn mut shared (e: ast.TypeApplyExpr, base: shared m.TType, targs: shared list of m.TType, scope: env.TypeScope): bool -> (
+        if e.typeArgs.isEmpty() then (return true)
+        def at = e.typeArgsOpenSpan otherwise e.typeArgs.get(0).span
+        for i in 0..<targs.size() do (if not targ.checkSplat(e.typeArgs.get(i), targs.get(i), this.diags) then (return false))
+        match base
+            case is m.TOverload then (
+                this.addErr("E0208", "Cannot apply type arguments to an overload set: " + df.compactExpr(e.target), at)
+                false
+            )
+            case is m.TFn then (base.typeParams.isEmpty() or targ.checkArgs(base.typeParams, targs, e.typeArgs, at, this.hierarchy, this.diags))
+            case is m.TTypeValue then (
+                def tgt = base.target
+                if tgt is m.TGeneric then (
+                    def arity = tr.expectedGenericArity(tgt.base)
+                    if arity < 0 or arity == targs.size() then (return true)
+                    this.diags.add(targ.wrongCount(arity, targs.size(), at))
+                    return false
+                )
+                def params = if e.target is ast.IdentExpr then (scope.lookupAliasParams(e.target.name)) else (null)
+                if params != null then (return targ.checkArgs(params, targs, e.typeArgs, at, this.hierarchy, this.diags))
+                def info = if tgt is m.TNominal then (this.hierarchy.lookup(tgt.id)) else (null)
+                if info == null then (return true)
+                if not targ.checkArgs(info.typeParams, targs, e.typeArgs, at, this.hierarchy, this.diags) then (return false)
+                def bad = targ.primitiveInArray(info, targs)
+                if bad >= 0 then (this.diags.add(targ.primitiveInArrayError(info, targs, bad, e.typeArgs.get(bad).span)))
+                bad < 0
+            )
+            else (true)
+    )
+
     private def checkMemberExpr = fn mut shared io (e: ast.MemberExpr, scope: mut shared env.TypeScope): shared m.TType -> (
         def recT = this.checkExpr(e.target, scope, null)
         this.receiverTypes.put(e.span.end, recT)
@@ -872,6 +916,9 @@ export def Checker = class (
                 this.addErr("E0210", "No such member: " + e.member, e.span, "", df.suggestMemberHelp(e.member, recT, this.hierarchy))
             )
             return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        if e.member == "compareTo" and not fac.isComparableTuple(m.stripNullable(recT), this.hierarchy) then (
+            this.addErr("E0209", "No such name in " + m.formatType(recT) + ": compareTo", e.span)
         )
         if sig.isPrivate then (
             def curNom = scope.enclosingNominal()
@@ -922,11 +969,17 @@ export def Checker = class (
             return this.checkCollectionCall(e.callee.kind, list(), e.args, e.span, scope, expected)
         )
         if e.callee is ast.TypeApplyExpr and e.callee.target is ast.CoreCollectionRef then (
+            def arity = tr.expectedGenericArity(e.callee.target.kind.value)
+            if arity >= 0 and e.callee.typeArgs.size() != arity then (
+                this.diags.add(targ.wrongCount(arity, e.callee.typeArgs.size(), e.callee.typeArgsOpenSpan otherwise e.callee.span))
+                return this.recordExprType(e.span, m.T_UNKNOWN)
+            )
             def targs = list of m.TType ()
             def acs = list of string ()
             for a in e.callee.typeArgs do (
                 def rt = tr.resolveTypeAst(a, scope, this.hierarchy, this.diags, this.resilient)
-                def isSplat = (a is ast.SimpleTypeAst and a.isSpread) or (a is ast.QualTypeAst and a.inner is ast.SimpleTypeAst and a.inner.isSpread)
+                if not targ.checkSplat(a, rt, this.diags) then (return this.recordExprType(e.span, m.T_UNKNOWN))
+                def isSplat = targ.isSplat(a)
                 def aliasC: string? = if a is ast.SimpleTypeAst and a.typeArgs.isEmpty() then (scope.lookupAliasCap(a.name)) else (null)
                 def acStr = aliasC otherwise cm.display(cm.resolveAstCap(cm.CapPos.STORED, a) otherwise cm.Capability.CONST_SHARED)
                 if e.callee.target.kind == ast.CoreCollectionKind.TUPLE and isSplat and rt is m.TGeneric and rt.base == "tuple" then (
@@ -1144,7 +1197,7 @@ export def Checker = class (
     private def checkCollectionCall = fn mut shared io (
         kind: ast.CoreCollectionKind,
         targs: shared list of m.TType,
-        args: list of ast.CallArgAst,
+        args: shared list of ast.CallArgAst,
         span: Span,
         scope: mut shared env.TypeScope,
         expected: shared m.TType?
@@ -1154,8 +1207,10 @@ export def Checker = class (
         var fromT: shared m.TType? = null
         var keyT: shared m.TType? = null
         var valT: shared m.TType? = null
+        def types = list of m.TType ()
         for a in args do (
             def at = this.checkExpr(a.value, scope, null)
+            types.add(at)
             match a.label
                 case "from" then (fromT = at)
                 case "key" then (keyT = at)
@@ -1169,7 +1224,9 @@ export def Checker = class (
                 )
                 else ()
         )
-        this.recordExprType(span, tr.resolveCollectionResult(kind, targs, freeze(elemTs), fromT, keyT, valT, expected, this.hierarchy))
+        def result = tr.resolveCollectionResult(kind, targs, freeze(elemTs), fromT, keyT, valT, expected, this.hierarchy)
+        fac.check(kind, targs, args, freeze(types), span, result, this.hierarchy, this.diags)
+        this.recordExprType(span, result)
     )
 
     private def checkBinaryExpr = fn mut shared io (e: ast.BinaryExpr, scope: mut shared env.TypeScope): shared m.TType -> (

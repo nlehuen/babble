@@ -1,0 +1,227 @@
+# Arguments of the collection factories: `list(...)`, `entry(...)`, `(array of T)(...)`, `tuple(...)` (BIP020, BIP095-I6).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def targ = import("babble/types/type_args.ba")
+def Span = tok.Span
+def Kind = ast.CoreCollectionKind
+
+def comparable = m.TGeneric("Comparable", list())
+
+def isComparable = fn (t: shared m.TType, h: sub.NominalHierarchy, depth: int = 0): bool -> (
+    if m.isUnknown(t) or depth > 8 then (return true)
+    match t
+        case is m.TGeneric then (
+            if t.base != "tuple" then (return t.base == "Comparable")
+            for a in t.args do (if not isComparable(a, h, depth + 1) then (return false))
+            true
+        )
+        case is m.TNullable then (false)
+        case is m.TTypeVar then (t.variadic or (t.bound != null and isComparable(t.bound, h, depth + 1)))
+        case is m.TPrim then (not m.isAnyType(t) and sub.isSubtype(t, comparable, h))
+        case is m.TIntersection then (sub.isSubtype(t, comparable, h))
+        case is m.TNominal then (sub.isSubtype(t, comparable, h))
+        else (false)
+)
+
+# Tuples are comparable only when all their elements are.
+export def isComparableTuple = fn (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    not (t is m.TGeneric and t.base == "tuple") or isComparable(t, h)
+)
+
+def isMap = fn (k: Kind): bool -> (k == Kind.MAP or k == Kind.SORTED_MAP)
+
+def isSorted = fn (k: Kind): bool -> (k == Kind.SORTED_SET or k == Kind.SORTED_MAP)
+
+def takesLabel = fn (kind: Kind, label: string): bool -> (
+    match label
+        case "from" then (kind != Kind.TUPLE and kind != Kind.ENTRY)
+        case "capacity" then (kind == Kind.LIST or kind == Kind.SET or kind == Kind.MAP)
+        case "comparator" then (isSorted(kind))
+        case "init" then (kind == Kind.ARRAY)
+        case "key" or "value" then (kind == Kind.ENTRY)
+        else (false)
+)
+
+def FactoryCall = class (
+    def kind: Kind,
+    def targs: shared list of m.TType,
+    def args: shared list of ast.CallArgAst,
+    def types: shared list of m.TType,
+    def span: Span,
+    def h: mut shared sub.NominalHierarchy,
+    def diags: mut shared list of env.TypeDiag
+) (
+    private def err = fn mut shared (code: string, msg: string, sp: Span): void -> (
+        this.diags.add(env.TypeDiag(code, false, msg, sp))
+        null
+    )
+
+    private def fits = fn (i: int, t: shared m.TType): bool -> (
+        def got = this.types.get(i)
+        if m.isUnknown(got) or m.isUnknown(t) then (return true)
+        if sub.isSubtype(got, t, this.h) then (return true)
+        def v = this.args.get(i).value
+        # Literals take the type that the element needs.
+        (v is ast.IntLit or v is ast.NegateExpr or v is ast.DoubleLit or v is ast.CallExpr or v is ast.FnExpr) and m.isNumeric(got) == m.isNumeric(t)
+    )
+
+    private def expect = fn mut shared (i: int, t: shared m.TType): void -> (
+        if not this.fits(i, t) then (
+            this.err("E0201", "Type error: expected " + m.formatType(t) + ", got " + m.formatType(this.types.get(i)), this.args.get(i).value.span)
+        )
+        null
+    )
+
+    private def checkEntry = fn mut shared (): void -> (
+        def n = this.args.size()
+        for a in this.args do (if a.spread then (return))
+        if n < 2 then (
+            this.err("E0220", "Missing parameter: " + (if n == 0 then ("key") else ("value")), this.span)
+        ) else if n > 2 then (
+            this.err("E0220", "Too many parameters: 2 declared, " + string(n) + " given", this.span)
+        ) else (
+            def second = this.args.get(1).label
+            if second != null and second == this.args.get(0).label then (this.err("E0220", "No such parameter: " + second, this.span))
+        )
+        null
+    )
+
+    private def checkTuple = fn mut shared (): void -> (
+        for i in 0..<this.args.size() do (
+            def t = this.types.get(i)
+            if this.args.get(i).spread and not m.isUnknown(t) and not (t is m.TGeneric and t.base == "tuple") and not m.isAnyType(t) then (
+                this.err("E0222", "Type error: tuple spread ... requires a tuple, got " + m.formatType(t), this.args.get(i).value.span)
+                return
+            )
+        )
+        if this.targs.isEmpty() then (return)
+        def got = list of m.TType ()
+        var spread = false
+        for i in 0..<this.args.size() do (
+            def t = this.types.get(i)
+            if this.args.get(i).spread and t is m.TGeneric then (
+                spread = true
+                for el in t.args do (got.add(el))
+            ) else (
+                got.add(t)
+            )
+        )
+        for t in this.targs do (if targ.isPack(t) or m.isUnknown(t) then (spread = true))
+        if spread then (
+            def want = m.TGeneric("tuple", this.targs)
+            def have = m.TGeneric("tuple", freeze(got.copy()))
+            def rigid = this.targs.size() == 1 and targ.isPack(this.targs.get(0))
+            def isSame = got.size() == 1 and targ.isPack(got.get(0))
+            for t in got do (if m.isUnknown(t) then (return))
+            if (rigid and not isSame) or (not rigid and not sub.isSubtype(have, want, this.h)) then (
+                this.err("E0209", "Type error: expected " + m.formatType(want) + ", got " + m.formatType(have), this.span)
+            )
+            return
+        )
+        def counts = "expected " + string(this.targs.size()) + ", got " + string(got.size())
+        if got.size() < this.targs.size() then (
+            this.err("E0209", "Too few tuple elements: " + counts, this.span)
+        ) else if got.size() > this.targs.size() then (
+            this.err("E0209", "Too many tuple elements: " + counts, this.span)
+        ) else (
+            for i in 0..<got.size() do (this.expect(i, this.targs.get(i)))
+        )
+        null
+    )
+
+    # `(array of T)(size, initial)` or `(array of T)(from: elements)`.
+    private def checkArray = fn mut shared (): void -> (
+        def n = this.args.size()
+        if n == 0 and not this.targs.isEmpty() then (this.err("E0220", "Missing parameter: size", this.span))
+        if n > 2 then (this.err("E0220", "Too many parameters: 2 declared, " + string(n) + " given", this.span))
+        null
+    )
+
+    private def checkInitializer = fn mut shared (): void -> (
+        if this.args.size() != 2 or this.targs.isEmpty() or not m.isIntegral(this.types.get(0)) then (return)
+        def f = this.types.get(1)
+        if not (f is m.TFn) or f.params.isEmpty() or this.targs.get(0) is m.TFn then (return)
+        def p0 = f.params.get(0).paramType
+        if not m.isUnknown(p0) and not sub.isSubtype(m.T_INT, p0, this.h) then (
+            this.err("E0220", "Type error: array initializer parameter must accept int, got " + m.formatType(p0), this.args.get(1).value.span)
+        )
+        null
+    )
+
+    private def checkFrom = fn mut shared (i: int): void -> (
+        def t = this.types.get(i)
+        def sp = this.args.get(i).value.span
+        if m.isUnknown(t) or m.isAnyType(t) then (return)
+        if isMap(this.kind) then (
+            if t is m.TPrim then (this.err("E0201", "Type error: expected map, got " + m.formatType(t), sp))
+            return
+        )
+        if t is m.TGeneric and t.args.size() == 1 and this.targs.size() == 1 and not sub.isSubtype(t.args.get(0), this.targs.get(0), this.h) then (
+            this.err("E0201", "Type error: expected " + m.formatType(this.targs.get(0)) + " elements, got " + m.formatType(t.args.get(0)), sp)
+        )
+        null
+    )
+
+    def run = fn mut shared (result: shared m.TType): void -> (
+        for a in this.args do (
+            if a.label != null and not takesLabel(this.kind, a.label) then (
+                this.err("E0220", "No such parameter: " + a.label, this.span)
+                return
+            )
+        )
+        match this.kind
+            case Kind.ENTRY then (this.checkEntry())
+            case Kind.TUPLE then (this.checkTuple())
+            case Kind.ARRAY then (this.checkArray())
+            else ()
+        if this.kind == Kind.LIST or this.kind == Kind.ARRAY then (this.checkInitializer())
+        var ordered = false
+        for i in 0..<this.args.size() do (
+            def a = this.args.get(i)
+            if a.label == "from" then (this.checkFrom(i))
+            if a.label == "comparator" and not m.isNullType(this.types.get(i)) then (ordered = true)
+            if a.label == "from" and this.types.get(i) is m.TGeneric then (ordered = true)
+            def t = this.types.get(i)
+            if isMap(this.kind) and a.label == null and not a.spread and t is m.TPrim and not m.isAnyType(t) then (
+                this.err("E0201", "Type error: expected entry, got " + m.formatType(t), a.value.span)
+                return
+            )
+        )
+        def key = if result is m.TGeneric and not result.args.isEmpty() then (result.args.get(0)) else (m.T_UNKNOWN)
+        if isSorted(this.kind) and not ordered and not isComparable(key, this.h) then (
+            this.err("E0222", "Type error: " + m.formatType(key) + " is not Comparable (pass comparator: ...)", this.span)
+        )
+        null
+    )
+)
+
+export def check = fn (
+    kind: Kind,
+    targs: shared list of m.TType,
+    args: shared list of ast.CallArgAst,
+    types: shared list of m.TType,
+    span: Span,
+    result: shared m.TType,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): void -> (FactoryCall(kind, targs, args, types, span, h, diags).run(result))
+
+# A factory or generic call that gives nothing to infer its type arguments from.
+export def uninferred = fn (e: ast.Expr, diags: mut list of env.TypeDiag): void -> (
+    if not (e is ast.CallExpr) or not (e.callee is ast.CoreCollectionRef) then (return)
+    def kind = e.callee.kind
+    if kind == Kind.TUPLE or kind == Kind.ENTRY or kind == Kind.TENSOR then (return)
+    for a in e.args do (
+        if a.label == null then (if kind != Kind.ARRAY or a.spread then (return))
+        if a.label == "from" then (return)
+        if a.label == "comparator" and not (a.value is ast.NullLit) and not (a.value is ast.FnExpr) then (return)
+    )
+    if kind == Kind.ARRAY and e.args.size() != 1 then (return)
+    diags.add(env.TypeDiag("E0206", false, "Missing type: cannot infer type arguments for " + kind.value, e.span))
+    null
+)

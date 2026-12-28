@@ -11,6 +11,7 @@ def sub = import("babble/types/subtyping.ba")
 def bi = import("babble/types/builtins.ba")
 def env = import("babble/types/env.ba")
 def df = import("babble/types/diag_format.ba")
+def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
 
 def Span = tok.Span
@@ -67,8 +68,10 @@ export def resolveTypeAst = fn (
             )
             def dcons = tens.resolveTypeParamConstraints(ta.typeParams, fnScope, h, diags)
             def ps = list of m.TFnParam ()
-            for p in ta.params do (
-                def pt = resolveTypeAst(p.paramType, fnScope, h, diags, resilient)
+            for pi in 0..<ta.params.size() do (
+                def p = ta.params.get(pi)
+                def pt = resolveTypeAst(targ.restType(p.paramType, p.restKind), fnScope, h, diags, resilient)
+                targ.checkPackParam(pt, p.restKind, pi == ta.params.size() - 1, p.span, diags)
                 if p.name != null and p.name.length() > 0 then (
                     def pb: mut shared env.Binding = env.Binding(p.name, pt, false, false, false, p.span, "parameter", true, true, false, true)
                     fnScope.bindings.put(p.name, pb)
@@ -107,7 +110,7 @@ def applyNullMod = fn (t: shared m.TType, nm: ast.NullMod): shared m.TType -> (
         else (t)
 )
 
-def expectedGenericArity = fn (base: string): int -> (
+export def expectedGenericArity = fn (base: string): int -> (
     match base
         case "list" or "set" or "sortedset" or "array" or "slice" or "flagset" or "range" or "Iterable" or "Iterator" or "Comparable" or "Comparator" then (1)
         case "map" or "sortedmap" or "entry" then (2)
@@ -174,6 +177,10 @@ def resolveSimpleType = fn (
     )
     def prim = m.primByName(nm)
     if prim != null then (
+        if ta.hasTypeArgs then (
+            diags.add(targ.wrongCount(0, ta.typeArgs.size(), ta.span))
+            return m.T_UNKNOWN
+        )
         def base: shared m.TType = if ta.bounds != null and not bnd.isFull(ta.bounds.intervals, nm) then (
             m.TPrim(nm, ta.bounds)
         ) else (
@@ -201,10 +208,10 @@ def resolveSimpleType = fn (
         def argCaps = list of string ()
         for a in ta.typeArgs do (
             def rt = resolveTypeAst(a, scope, h, diags, resilient)
-            def isSplat = (a is ast.SimpleTypeAst and a.isSpread) or (a is ast.QualTypeAst and a.inner is ast.SimpleTypeAst and a.inner.isSpread)
+            if not targ.checkSplat(a, rt, diags) then (return m.T_UNKNOWN)
             def aliasC: string? = if a is ast.SimpleTypeAst and a.typeArgs.isEmpty() then (scope.lookupAliasCap(a.name)) else (null)
             def acStr = aliasC otherwise cm.display(cm.resolveAstCap(cm.CapPos.STORED, a) otherwise cm.Capability.CONST_SHARED)
-            if nm == "tuple" and isSplat and rt is m.TGeneric and rt.base == "tuple" then (
+            if nm == "tuple" and targ.isSplat(a) and rt is m.TGeneric and rt.base == "tuple" then (
                 for el in rt.args do (args.add(el); argCaps.add(acStr))
             ) else (
                 args.add(rt)
@@ -213,12 +220,10 @@ def resolveSimpleType = fn (
         )
         def reqArity = expectedGenericArity(nm)
         if ta.hasTypeArgs and reqArity >= 0 and args.size() != reqArity then (
-            diags.add(env.TypeDiag(
-                "E0204",
-                false,
-                "Wrong number of type arguments: expected " + string(reqArity) + ", got " + string(args.size()),
-                ta.span
-            ))
+            diags.add(targ.wrongCount(reqArity, args.size(), ta.span))
+        )
+        if nm == "tuple" and not ta.hasTypeArgs and not scope.allowsRaw then (
+            diags.add(env.TypeDiag("E0209", false, "Missing type arguments: tuple", ta.span))
         )
         return applyNullMod(m.TGeneric(nm, freeze(args), null, freeze(argCaps)), ta.nullMod)
     )
@@ -239,7 +244,7 @@ def resolveSimpleType = fn (
                 def exp = bty.exports.get(rest)
                 if exp != null then (
                     if exp is m.TTypeValue then (
-                        var resolved = instantiateNominal(exp.target, ta.typeArgs, scope, h, diags, resilient)
+                        var resolved = instantiateNominal(exp.target, ta, scope, h, diags, resilient)
                         if resolved is m.TNominal and (not ta.dimRefinements.isEmpty() or ta.hasPosAfterRefinement) then (
                             resolved = tens.validateDimRefinements(resolved, ta, scope, h, diags)
                         )
@@ -256,7 +261,12 @@ def resolveSimpleType = fn (
     if localT != null then (
         def ub = scope.lookupBinding(nm)
         if ub != null then (ub.used = true)
-        var resolved = instantiateNominal(localT, ta.typeArgs, scope, h, diags, resilient)
+        def aliasTps = scope.lookupAliasParams(nm)
+        var resolved = if aliasTps != null then (
+            instantiateAlias(localT, aliasTps, ta, scope, h, diags, resilient)
+        ) else (
+            instantiateNominal(localT, ta, scope, h, diags, resilient)
+        )
         if resolved is m.TNominal and (not ta.dimRefinements.isEmpty() or ta.hasPosAfterRefinement) then (
             resolved = tens.validateDimRefinements(resolved, ta, scope, h, diags)
         )
@@ -267,7 +277,7 @@ def resolveSimpleType = fn (
     if nomInfo != null then (
         def ub = scope.lookupBinding(nm)
         if ub != null then (ub.used = true)
-        var resolved = instantiateNominal(m.TNominal(nomInfo.id, nomInfo.name, nomInfo.kind), ta.typeArgs, scope, h, diags, resilient)
+        var resolved = instantiateNominal(m.TNominal(nomInfo.id, nomInfo.name, nomInfo.kind), ta, scope, h, diags, resilient)
         if resolved is m.TNominal and (not ta.dimRefinements.isEmpty() or ta.hasPosAfterRefinement) then (
             resolved = tens.validateDimRefinements(resolved, ta, scope, h, diags)
         )
@@ -279,7 +289,7 @@ def resolveSimpleType = fn (
         valB.used = true
         def vty = valB.ty
         if vty is m.TTypeValue then (
-            var resolved = instantiateNominal(vty.target, ta.typeArgs, scope, h, diags, resilient)
+            var resolved = instantiateNominal(vty.target, ta, scope, h, diags, resilient)
             if resolved is m.TNominal and (not ta.dimRefinements.isEmpty() or ta.hasPosAfterRefinement) then (
                 resolved = tens.validateDimRefinements(resolved, ta, scope, h, diags)
             )
@@ -311,35 +321,90 @@ def resolveSimpleType = fn (
     m.T_UNKNOWN
 )
 
-def instantiateNominal = fn (
+def missingArgs = fn (ta: ast.SimpleTypeAst): env.TypeDiag -> (
+    env.TypeDiag("E0202", false, "Missing type arguments: " + ta.name, ta.span)
+)
+
+def resolveArgs = fn (
+    ta: ast.SimpleTypeAst,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): shared list? of m.TType -> (
+    def args = list of m.TType ()
+    for a in ta.typeArgs do (
+        def t = resolveTypeAst(a, scope, h, diags, resilient)
+        if not targ.checkSplat(a, t, diags) then (return null)
+        args.add(t)
+    )
+    freeze(args)
+)
+
+def instantiateAlias = fn (
     base: shared m.TType,
-    argAsts: list of ast.TypeAst,
+    params: shared list of m.TTypeParam,
+    ta: ast.SimpleTypeAst,
     scope: mut shared env.TypeScope,
     h: mut shared sub.NominalHierarchy,
     diags: mut shared list of env.TypeDiag,
     resilient: bool
 ): shared m.TType -> (
-    if argAsts.isEmpty() then (return base)
-    def args = list of m.TType ()
-    for a in argAsts do (args.add(resolveTypeAst(a, scope, h, diags, resilient)))
-    if base is m.TNominal then (
-        def info = h.lookup(base.id)
-        if info != null and not info.typeParams.isEmpty() and args.size() != info.typeParams.size() then (
-            var hasVar = false
-            for tp in info.typeParams do (if tp.variadic then (hasVar = true))
-            if not hasVar then (
-                diags.add(env.TypeDiag(
-                    "E0204",
-                    false,
-                    "Type '" + base.name + "' expects " + string(info.typeParams.size()) + " type argument(s), got " + string(args.size()),
-                    argAsts.get(0).span,
-                    "wrong number of type arguments"
-                ))
-            )
-        )
-        return m.TNominal(base.id, base.name, base.kind, freeze(args))
+    if not ta.hasTypeArgs then (
+        if params.isEmpty() then (return base)
+        diags.add(missingArgs(ta))
+        return m.T_UNKNOWN
     )
-    base
+    def args = resolveArgs(ta, scope, h, diags, resilient) otherwise (return m.T_UNKNOWN)
+    if not targ.checkArgs(params, args, ta.typeArgs, ta.span, h, diags) then (return m.T_UNKNOWN)
+    def subst = map of (string, m.TType) ()
+    for i in 0..<params.size() do (subst.put(params.get(i).name, args.get(i)))
+    m.substitute(base, freeze(subst))
+)
+
+def instantiateNominal = fn (
+    base: shared m.TType,
+    ta: ast.SimpleTypeAst,
+    scope: mut shared env.TypeScope,
+    h: mut shared sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag,
+    resilient: bool
+): shared m.TType -> (
+    if base is m.TTypeVar then (
+        if ta.hasTypeArgs then (
+            diags.add(targ.wrongCount(0, ta.typeArgs.size(), ta.span))
+            return m.T_UNKNOWN
+        )
+        if base.variadic and not ta.isSpread then (
+            diags.add(env.TypeDiag("E0209", false, "Type error: variadic type parameter " + base.name + " must be expanded with ...", ta.span))
+            return m.T_UNKNOWN
+        )
+        return base
+    )
+    if not (base is m.TNominal) then (return base)
+    def info = h.lookup(base.id)
+    if not ta.hasTypeArgs then (
+        if info != null and not info.typeParams.isEmpty() and not scope.allowsRaw and base.typeArgs.isEmpty() then (
+            diags.add(missingArgs(ta))
+            return m.T_UNKNOWN
+        )
+        return base
+    )
+    if not ta.dimRefinements.isEmpty() or ta.hasPosAfterRefinement then (
+        def raw = list of m.TType ()
+        for a in ta.typeArgs do (raw.add(resolveTypeAst(a, scope, h, diags, resilient)))
+        return m.TNominal(base.id, base.name, base.kind, freeze(raw))
+    )
+    def args = resolveArgs(ta, scope, h, diags, resilient) otherwise (return m.T_UNKNOWN)
+    if info != null then (
+        if not targ.checkArgs(info.typeParams, args, ta.typeArgs, ta.span, h, diags) then (return m.T_UNKNOWN)
+        def bad = targ.primitiveInArray(info, args)
+        if bad >= 0 then (
+            diags.add(targ.primitiveInArrayError(info, args, bad, ta.typeArgs.get(bad).span))
+            return m.T_UNKNOWN
+        )
+    )
+    m.TNominal(base.id, base.name, base.kind, args)
 )
 
 # The member that a nominal type inherits from a built-in interface such as `Closer` or an open collection.
@@ -612,7 +677,7 @@ export def extractFnHeader = fn (
     def ps = list of m.TFnParam ()
     for p in f.params do (
         def pt = if p.paramType != null then (
-            resolveTypeAst(p.paramType, hdrScope, h, diags, resilient)
+            resolveTypeAst(targ.restType(p.paramType, p.restKind), hdrScope, h, diags, resilient)
         ) else (
             m.T_UNKNOWN
         )
@@ -818,7 +883,7 @@ export def registerClassSkeleton = fn (
             def ips = list of m.TFnParam ()
             for p in st.params do (
                 def pt = if p.paramType != null then (
-                    resolveTypeAst(p.paramType, cScope, h, diags, resilient)
+                    resolveTypeAst(targ.restType(p.paramType, p.restKind), cScope, h, diags, resilient)
                 ) else (
                     m.T_UNKNOWN
                 )

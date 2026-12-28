@@ -31,7 +31,7 @@ export def preludeType = fn (name: string): shared m.TType? -> (
             return mkFn(list(pVar("values", m.T_ANY_Q), p("to", m.TGeneric("Appendable", list()), true)), m.T_VOID)
         )
         case "assert" or "suppose" then (
-            return mkFn(list(p("c", m.T_ANY_Q), p("message", m.T_ANY_Q, true)), m.T_BOOL)
+            return mkFn(list(p("c", m.T_BOOL), p("message", m.T_ANY_Q, true)), m.T_BOOL)
         )
         case "discard" then (
             return mkFn(list(p("value", m.T_ANY_Q)), m.T_VOID)
