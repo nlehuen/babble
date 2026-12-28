@@ -1,0 +1,1033 @@
+# Declaration and scope rules, checked before types (BIP095-I6): duplicate names, misplaced `return`, `this`,
+# `init`..., and the shape of class, interface, enum and `parallel` bodies.
+# Pure portable Babble (WASM_BARE-clean).
+#
+# Two kinds of error, as in babble-core: `record` reports one and goes on, `fail` reports one with only its line and
+# ends the walk. A program with any of them gets no type error.
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def walk = import("babble/syntax/ast_walk.ba")
+def env = import("babble/types/env.ba")
+def Span = tok.Span
+
+def ScopeKind = enum (
+    def FILE
+    def FUNCTION
+    def BLOCK
+    def CLASS_BODY
+    def STATIC_BODY
+    def INTERFACE_BODY
+    def INIT_BLOCK
+    def INIT_BODY
+)
+
+# What a `return` leaves.
+def ReturnTarget = enum (
+    def NONE
+    def FUNCTION
+    def DEFAULT
+    def CLASS_BODY
+    def INIT_BODY
+    def PARALLEL
+)
+
+# How the parent expression uses a `this`.
+def ThisUse = enum (
+    def FIELD
+    def DELEGATE
+    def VALUE
+)
+
+def TypeInfo = class (def isValue: bool, def enumSpan: Span? = null) (
+    def members: mut map of (string, Span) = map()
+    def statics: mut map of (string, Span) = map()
+)
+
+def Scope = class (def kind: ScopeKind, def parent: mut shared Scope?, def owner: mut shared TypeInfo?, def isMethod: bool = false) (
+    def names: mut map of (string, Span) = map()
+    var whileTests: int = 0
+)
+
+def Jumps = record (target: ReturnTarget, loopDepth: int, inFinally: bool, finallyFloor: int)
+
+def Use = class (def name: string, def scope: mut shared Scope, def span: Span)
+
+def PatternName = record (name: string, span: Span)
+
+def RESERVED_CONSTANTS = list("name", "ordinal", "value", "values", "valueOf", "fromValue", "toString", "compareTo")
+def FINAL_METHODS = list("equals", "hashCode", "compareTo")
+def RESERVED_METHODS = list("name", "ordinal", "value", "values", "valueOf", "fromValue")
+def ENUM_STATICS = list("values", "valueOf", "fromValue")
+
+def isEnumMethod = fn (d: ast.DefExpr): bool -> (
+    def v = d.value
+    if v is ast.FnExpr then (return true)
+    if not (v is ast.OverloadExpr) or v.alts.isEmpty() then (return false)
+    for a in v.alts do (if not (a is ast.FnExpr) then (return false))
+    true
+)
+
+def isOverloadOfFunctions = fn (v: ast.Expr?): bool -> (
+    if not (v is ast.OverloadExpr) then (return false)
+    for a in v.alts do (if not (a is ast.FnExpr) and not isOverloadOfFunctions(a) then (return false))
+    true
+)
+
+def isAssignable = fn (lhs: ast.Expr): bool -> (
+    if lhs is ast.IdentExpr then (return true)
+    if lhs is ast.MemberExpr then (return not lhs.safe)
+    if not (lhs is ast.CallExpr) or lhs.args.size() != 1 then (return false)
+    def callee = lhs.callee
+    def arg = lhs.args.get(0)
+    callee is ast.MemberExpr and callee.member == "at" and not callee.safe and not arg.spread and arg.label == null
+)
+
+# Expressions that a `case` takes only in parentheses, since they would swallow what follows.
+def nonPatternForm = fn (e: ast.Expr): string? -> (
+    match e
+        case is ast.IfExpr then ("if")
+        case is ast.MatchExpr then ("match")
+        case is ast.WhileExpr then ("while")
+        case is ast.ForExpr then ("for")
+        case is ast.TryExpr then ("try")
+        case is ast.ParallelExpr then ("parallel")
+        case is ast.FnExpr then ("fn")
+        case is ast.ClassExpr then (if e.isRecord then ("record") else ("class"))
+        case is ast.InterfaceExpr then ("interface")
+        case is ast.EnumExpr then ("enum")
+        else (null)
+)
+
+def isWordChar = fn (c: char): bool -> (
+    (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_'
+)
+
+def isMissing = fn (e: ast.Expr): bool -> (e is ast.ErrorExpr or e is ast.IncompleteSelectExpr)
+
+def ScopeRules = class (def source: string, def lineOnly: bool) (
+    def diags: mut list of env.TypeDiag = list()
+    private var failed: bool = false
+    private var scope: mut shared Scope = Scope(ScopeKind.FILE, null, null)
+    private var jumps: Jumps = Jumps(ReturnTarget.NONE, 0, false, 0)
+    # Names used inside an enum declaration, resolved at the end because a name may be used before its definition.
+    private def enumUses: mut list of (mut shared Use) = list()
+    private var enumDepth: int = 0
+
+    private def recordErr = fn mut (code: string, msg: string, sp: Span, secondary: shared list of env.RelatedSpan = list()): void -> (
+        if this.failed then (return)
+        this.diags.add(env.TypeDiag(code, false, msg, sp, "", list(), secondary))
+        null
+    )
+
+    private def fail = fn mut (code: string, msg: string, sp: Span): void -> (
+        if this.failed then (return)
+        this.diags.add(env.TypeDiag(code, false, msg, if this.lineOnly then (Span(sp.line, -1, sp.start, sp.end)) else (sp)))
+        this.failed = true
+    )
+
+    # The first whole word `name` in `within`: the tree keeps no span for these names.
+    private def nameSpan = fn (name: string, within: Span): Span -> (
+        def end = if within.end < this.source.length() then (within.end) else (this.source.length())
+        var at = this.source.indexOf(name, if within.start > 0 then (within.start) else (0))
+        while at >= 0 and at + name.length() <= end do (
+            def after = at + name.length()
+            def startsWord = at == 0 or not isWordChar(this.source.charAt(at - 1))
+            if startsWord and (after >= this.source.length() or not isWordChar(this.source.charAt(after))) then (
+                var line = within.line
+                var col = within.col
+                for i in within.start..<at do (
+                    if this.source.charAt(i) == '\n' then (
+                        line += 1
+                        col = 0
+                    ) else (
+                        col += 1
+                    )
+                )
+                return Span(line, col, at, after, line, col + name.length())
+            )
+            at = this.source.indexOf(name, at + 1)
+        )
+        within
+    )
+
+    private def textOf = fn (sp: Span): string -> (
+        if sp.start >= 0 and sp.end <= this.source.length() and sp.start < sp.end then (this.source.substring(sp.start, sp.end)) else ("")
+    )
+
+    private def push = fn mut shared volatile (kind: ScopeKind, owner: mut shared TypeInfo? = null, isMethod: bool = false): mut shared Scope -> (
+        def outer = this.scope
+        this.scope = Scope(kind, outer, owner, isMethod)
+        outer
+    )
+
+    private def enter = fn mut (target: ReturnTarget): Jumps -> (
+        def outer = this.jumps
+        this.jumps = Jumps(target, 0, false, 0)
+        outer
+    )
+
+    private def enterLoop = fn mut (): Jumps -> (
+        def outer = this.jumps
+        this.jumps = Jumps(outer.target, outer.loopDepth + 1, outer.inFinally, outer.finallyFloor)
+        outer
+    )
+
+    private def declare = fn mut (name: string, sp: Span, defined: Span): void -> (
+        if name == "_" or name == "" then (return)
+        def prev = this.scope.names.get(name)
+        if prev != null then (
+            this.recordErr("E0102", "Name already defined: " + name, sp, list(env.RelatedSpan(prev, "previous definition of '" + name + "' here")))
+        ) else (
+            this.scope.names.put(name, defined)
+        )
+        null
+    )
+
+    private def addMember = fn mut shared (owner: mut shared TypeInfo, isStatic: bool, name: string, sp: Span, defined: Span): void -> (
+        if name == "_" then (
+            this.fail("E0107", "Member cannot be named '_'", sp)
+            return
+        )
+        def members = if isStatic then (owner.statics) else (owner.members)
+        def prev = members.get(name)
+        if prev != null then (
+            this.recordErr("E0102", "Member already defined: " + name, sp, list(env.RelatedSpan(prev, "previous definition of '" + name + "' here")))
+        ) else (
+            members.put(name, defined)
+        )
+        null
+    )
+
+    def checkFile = fn mut shared volatile (file: ast.FileAst): void -> (
+        this.visitAll(file.exprs)
+        if not this.failed then (this.checkEnumCaptures())
+        null
+    )
+
+    # --- Types: only function types have rules of their own ---
+
+    private def visitTypes = fn mut (ts: list of ast.TypeAst): void -> (for t in ts do (this.visitType(t)))
+
+    private def visitType = fn mut (t: shared ast.TypeAst?): void -> (
+        if t == null or this.failed then (return)
+        match t
+            case is ast.SimpleTypeAst then (this.visitTypes(t.typeArgs))
+            case is ast.QualTypeAst | ast.ParenTypeAst then (this.visitType(t.inner))
+            case is ast.UnionTypeAst | ast.IntersectionTypeAst then (this.visitTypes(t.members))
+            case is ast.OverloadTypeAst then (this.visitTypes(t.alts))
+            case is ast.FnTypeAst then (
+                this.visitTypeParams(t.typeParams)
+                this.visitFnTypeParams(t)
+                this.visitType(t.returnType)
+            )
+            else ()
+        null
+    )
+
+    private def visitFnTypeParams = fn mut (t: ast.FnTypeAst): void -> (
+        var rest = -1
+        for i in 0..<t.params.size() do (
+            if rest < 0 and t.params.get(i).restKind != ast.RestKind.NONE then (rest = i)
+        )
+        def kwStart = if rest >= 0 then (rest + 1) else if t.kwOnlyStart >= 0 then (t.kwOnlyStart) else (t.params.size())
+        var seenRest = false
+        var seenOptional = false
+        for i in 0..<t.params.size() do (
+            def p = t.params.get(i)
+            def name = p.name otherwise "p" + string(i)
+            if p.name == "_" and i >= kwStart then (this.fail("E0107", "Keyword-only parameter cannot be unnamed '_'", p.span))
+            if p.restKind != ast.RestKind.NONE then (
+                if seenRest or t.kwOnlyStart >= 0 then (this.fail("E0209", "More than one variadic parameter: " + name, p.span))
+                if p.optional then (this.fail("E0220", "Variadic parameter with a default: " + name, p.span))
+                seenRest = true
+            ) else if p.optional then (
+                if i < kwStart then (seenOptional = true)
+            ) else if i < kwStart and seenOptional then (
+                this.fail("E0220", "Required parameter after an optional one: " + name, p.span)
+            )
+            this.visitType(p.paramType)
+        )
+    )
+
+    private def visitTypeParams = fn mut (params: list of ast.TypeParamAst): void -> (
+        def seen = set of string ()
+        for tp in params do (
+            if tp.constraintLeft != null then (continue)
+            if tp.name == "_" then (
+                this.recordErr("E0107", "Type parameter cannot be named '_'", tp.span)
+            ) else if tp.name != "" and not seen.add(tp.name) then (
+                this.recordErr("E0102", "Name already defined: " + tp.name, tp.span)
+            )
+            this.visitType(tp.bound)
+        )
+    )
+
+    # --- Expressions ---
+
+    private def visitAll = fn mut shared volatile (es: list of ast.Expr): void -> (for e in es do (this.visit(e)))
+
+    private def visitOpt = fn mut shared volatile (e: shared ast.Expr?): void -> (if e != null then (this.visit(e)))
+
+    private def visitArgs = fn mut shared volatile (args: list of ast.CallArgAst): void -> (for a in args do (this.visit(a.value)))
+
+    private def visit = fn mut shared volatile (e: ast.Expr): void -> (
+        if this.failed then (return)
+        match e
+            case is ast.BlockExpr then (
+                def outer = this.push(ScopeKind.BLOCK)
+                this.visitAll(e.exprs)
+                this.scope = outer
+            )
+            case is ast.IdentExpr then (
+                if this.enumDepth > 0 then (this.enumUses.add(Use(e.name, this.scope, e.span)))
+            )
+            case is ast.FnExpr then (this.visitFunction(e, false))
+            case is ast.ClassExpr then (this.visitClass(e))
+            case is ast.InterfaceExpr then (this.visitInterface(e))
+            case is ast.EnumExpr then (this.visitEnum(e))
+            case is ast.InitExpr then (this.fail("E0403", "init is only allowed in a class, record, or object body", e.span))
+            case is ast.AxiomExpr then (this.visitAxiom(e))
+            case is ast.DefExpr then (this.visitDef(e))
+            case is ast.DefDestrExpr then (this.visitDefDestr(e))
+            case is ast.WhileExpr then (
+                this.scope.whileTests += 1
+                this.visit(e.test)
+                this.scope.whileTests -= 1
+                def outer = this.enterLoop()
+                this.visit(e.body)
+                this.jumps = outer
+            )
+            case is ast.ForExpr then (this.visitFor(e))
+            case is ast.ParallelExpr then (this.visitParallel(e))
+            case is ast.TryExpr then (this.visitTry(e))
+            case is ast.MatchExpr then (this.visitMatch(e))
+            case is ast.ReturnExpr then (this.visitReturn(e))
+            case is ast.BreakExpr then (
+                this.checkLoopJump("break", e.span)
+                this.visitOpt(e.value)
+            )
+            case is ast.ContinueExpr then (this.checkLoopJump("continue", e.span))
+            case is ast.RecurseExpr then (this.visitRecurse(e.span))
+            case is ast.ThisExpr then (this.visitThis(e.span, ThisUse.VALUE))
+            case is ast.SuperExpr then (this.recordErr("E0106", "super must be called directly", e.span))
+            case is ast.MemberExpr then (this.visitTarget(e.target, ThisUse.FIELD))
+            case is ast.CallExpr then (this.visitCall(e))
+            case is ast.AssignExpr then (this.visitAssign(e))
+            case is ast.AsExpr | ast.IsExpr then (
+                this.visit(e.expr)
+                this.visitType(e.targetType)
+            )
+            case is ast.TypeAliasExpr then (this.visitType(e.aliased))
+            case is ast.TypeApplyExpr then (
+                this.visit(e.target)
+                this.visitTypes(e.typeArgs)
+            )
+            else (this.visitAll(walk.children(e)))
+        null
+    )
+
+    private def visitTarget = fn mut shared volatile (target: ast.Expr, use: ThisUse): void -> (
+        if target is ast.ThisExpr then (this.visitThis(target.span, use)) else (this.visit(target))
+    )
+
+    private def visitCall = fn mut shared volatile (e: ast.CallExpr): void -> (
+        def callee = e.callee
+        if callee is ast.MemberExpr then (
+            def target = callee.target
+            if target is ast.SuperExpr and not callee.safe then (
+                this.visitSuper(target)
+            ) else (
+                this.visitTarget(target, ThisUse.VALUE)
+            )
+        ) else (
+            this.visitTarget(callee, ThisUse.DELEGATE)
+        )
+        this.visitArgs(e.args)
+    )
+
+    private def visitAssign = fn mut shared volatile (e: ast.AssignExpr): void -> (
+        if not isAssignable(e.lhs) and not isMissing(e.lhs) then (this.recordErr("E0103", "Cannot assign to expression", e.lhs.span))
+        def lhs = e.lhs
+        if lhs is ast.CallExpr and lhs.callee is ast.MemberExpr and isAssignable(lhs) then (
+            this.visit(lhs.callee.target)
+            this.visitArgs(lhs.args)
+        ) else (
+            this.visit(lhs)
+        )
+        this.visit(e.value)
+    )
+
+    private def visitFor = fn mut shared volatile (e: ast.ForExpr): void -> (
+        this.visitType(e.varType)
+        this.visit(e.iterable)
+        def jumps = this.enterLoop()
+        def outer = this.push(ScopeKind.BLOCK)
+        this.declare(e.varName, this.nameSpan(e.varName, e.span), e.span)
+        this.visitAll(e.body.exprs)
+        this.scope = outer
+        this.jumps = jumps
+    )
+
+    private def visitTry = fn mut shared volatile (e: ast.TryExpr): void -> (
+        this.visit(e.tryBlock)
+        for c in e.catches do (
+            this.visitType(c.catchType)
+            def outer = this.push(ScopeKind.BLOCK)
+            def name = c.name
+            if name != null then (this.declare(name, this.nameSpan(name, c.span), c.span))
+            this.visitAll(c.body.exprs)
+            this.scope = outer
+        )
+        if e.finallyBlock != null then (
+            def outer = this.jumps
+            this.jumps = Jumps(outer.target, outer.loopDepth, true, outer.loopDepth)
+            this.visit(e.finallyBlock)
+            this.jumps = outer
+        )
+    )
+
+    private def visitAxiom = fn mut (e: ast.AxiomExpr): void -> (
+        if this.scope.whileTests > 0 then (this.fail("E0501", "Axiom declaration in a while test", e.span))
+        if e.isExport and this.scope.kind != ScopeKind.FILE then (
+            this.fail("E0111", "export only applies to the top-level definitions of a file", e.span)
+        )
+        null
+    )
+
+    # --- Jumps, `this` and `super` ---
+
+    private def visitReturn = fn mut shared volatile (e: ast.ReturnExpr): void -> (
+        match this.jumps.target
+            case ReturnTarget.NONE then (this.recordErr("E0104", "return outside of a function", e.span))
+            case ReturnTarget.DEFAULT then (this.recordErr("E0104", "return in a parameter default", e.span))
+            case ReturnTarget.CLASS_BODY then (this.recordErr("E0104", "return in a class body", e.span))
+            case ReturnTarget.INIT_BODY then (this.recordErr("E0104", "return in an init constructor", e.span))
+            case ReturnTarget.PARALLEL then (this.recordErr("E0201", "Cannot return out of a parallel branch", e.span))
+            case ReturnTarget.FUNCTION then (
+                if this.jumps.inFinally then (this.recordErr("E0104", "Cannot return from a finally block", e.span))
+                this.visitOpt(e.value)
+            )
+        null
+    )
+
+    private def checkLoopJump = fn mut (word: string, sp: Span): void -> (
+        def j = this.jumps
+        if j.loopDepth == 0 then (
+            this.recordErr("E0104", word + " outside of a loop", sp)
+        ) else if j.inFinally and j.loopDepth <= j.finallyFloor then (
+            this.recordErr("E0104", "Cannot " + word + " out of a finally block", sp)
+        )
+        null
+    )
+
+    private def visitRecurse = fn mut shared volatile (sp: Span): void -> (
+        def inInit = "recurse cannot be used in an init constructor"
+        def outside = "recurse outside of a function"
+        match this.jumps.target
+            case ReturnTarget.FUNCTION then ()
+            case ReturnTarget.INIT_BODY then (this.recordErr("E0104", inInit, sp))
+            case ReturnTarget.PARALLEL then (
+                var s: mut shared Scope? = this.scope
+                while s != null and s.kind != ScopeKind.FUNCTION do (
+                    if s.kind == ScopeKind.INIT_BODY or s.kind == ScopeKind.INIT_BLOCK then (this.fail("E0104", inInit, sp))
+                    if s.kind == ScopeKind.CLASS_BODY or s.kind == ScopeKind.INTERFACE_BODY then (this.fail("E0104", outside, sp))
+                    s = s.parent
+                )
+                if s == null then (this.fail("E0104", outside, sp))
+            )
+            else (this.recordErr("E0104", outside, sp))
+        null
+    )
+
+    private def visitThis = fn mut shared volatile (sp: Span, use: ThisUse): void -> (
+        var s: mut shared Scope? = this.scope
+        var inMethod = false
+        var crossedClosure = false
+        while s != null do (
+            match s.kind
+                case ScopeKind.FUNCTION then (if s.isMethod then (inMethod = true) else (crossedClosure = true))
+                case ScopeKind.INIT_BLOCK or ScopeKind.INIT_BODY or ScopeKind.CLASS_BODY then (
+                    def allowed = use == ThisUse.FIELD or (use == ThisUse.DELEGATE and s.kind == ScopeKind.INIT_BODY)
+                    if not inMethod and s.owner?.isValue == true and (crossedClosure or not allowed) then (
+                        this.fail("E0106", "this cannot escape a value class under construction", sp)
+                    )
+                    return
+                )
+                case ScopeKind.STATIC_BODY or ScopeKind.INTERFACE_BODY then (return)
+                else ()
+            s = s.parent
+        )
+        this.recordErr("E0106", "this outside of a class", sp)
+    )
+
+    private def visitSuper = fn mut shared volatile (e: ast.SuperExpr): void -> (
+        var s: mut shared Scope? = this.scope
+        var outermost: mut shared Scope? = null
+        while s != null and s.kind != ScopeKind.CLASS_BODY and s.kind != ScopeKind.INTERFACE_BODY and s.kind != ScopeKind.STATIC_BODY do (
+            if s.kind == ScopeKind.FUNCTION then (outermost = s)
+            s = s.parent
+        )
+        if s == null or s.kind == ScopeKind.STATIC_BODY or outermost == null or not outermost.isMethod then (
+            this.recordErr("E0106", "super outside of a method", e.span)
+        ) else (
+            this.visitType(e.qualifier)
+        )
+    )
+
+    # --- Functions ---
+
+    private def visitParams = fn mut shared volatile (params: list of ast.ParamAst, explicitKwStart: int): void -> (
+        var rest = -1
+        for i in 0..<params.size() do (
+            if rest < 0 and params.get(i).restKind != ast.RestKind.NONE then (rest = i)
+        )
+        def kwStart = if rest >= 0 then (rest + 1) else if explicitKwStart >= 0 then (explicitKwStart) else (params.size())
+        var seenRest = false
+        var seenOptional = false
+        for i in 0..<params.size() do (
+            def p = params.get(i)
+            if p.name == "_" then (
+                if p.isVar then (this.recordErr("E0107", "Unnamed discard parameter '_' cannot be declared as var", p.span))
+                if i >= kwStart then (this.fail("E0107", "Keyword-only parameter cannot be unnamed '_'", p.span))
+            )
+            this.visitType(p.paramType)
+            this.declare(p.name, this.nameSpan(p.name, p.span), p.span)
+            if p.restKind != ast.RestKind.NONE then (
+                if seenRest or explicitKwStart >= 0 then (this.fail("E0209", "More than one variadic parameter: " + p.name, p.span))
+                if p.defaultValue != null then (this.fail("E0220", "Variadic parameter with a default: " + p.name, p.span))
+                seenRest = true
+            ) else if p.defaultValue != null then (
+                if i < kwStart then (seenOptional = true)
+                def outer = this.enter(ReturnTarget.DEFAULT)
+                this.visit(p.defaultValue)
+                this.jumps = outer
+            ) else if i < kwStart and seenOptional then (
+                this.fail("E0220", "Required parameter after an optional one: " + p.name, p.span)
+            )
+        )
+    )
+
+    # `isMemberValue`: the function is the value of a `def`, directly or in an `overload`.
+    private def visitFunction = fn mut shared volatile (f: ast.FnExpr, isMemberValue: bool): void -> (
+        def k = this.scope.kind
+        def isMethod = isMemberValue and (k == ScopeKind.CLASS_BODY or k == ScopeKind.INTERFACE_BODY or k == ScopeKind.STATIC_BODY)
+        def jumps = this.enter(ReturnTarget.FUNCTION)
+        def outer = this.push(ScopeKind.FUNCTION, null, isMethod)
+        this.visitTypeParams(f.typeParams)
+        this.visitParams(f.params, f.kwOnlyStart)
+        this.visitType(f.returnType)
+        this.visitAll(f.body.exprs)
+        this.scope = outer
+        this.jumps = jumps
+    )
+
+    private def visitMemberValue = fn mut shared volatile (v: ast.Expr): void -> (
+        match v
+            case is ast.FnExpr then (this.visitFunction(v, true))
+            case is ast.OverloadExpr then (for a in v.alts do (this.visitMemberValue(a)))
+            else (this.visit(v))
+        null
+    )
+
+    # --- Definitions ---
+
+    private def checkDefTypeParams = fn mut (d: ast.DefExpr): void -> (
+        if d.typeParams.isEmpty() then (return)
+        def v = d.value
+        this.visitTypeParams(d.typeParams)
+        def sp = d.typeParams.get(0).span
+        if v is ast.EnumExpr then (this.recordErr("E0123", "Enum declarations cannot have type parameters: " + d.name, sp))
+        if v is ast.FnExpr and not v.typeParams.isEmpty() then (
+            this.recordErr("E0220", "Type parameters declared twice: " + d.name, v.typeParams.get(0).span)
+        )
+        def takesParams = v is ast.FnExpr or v is ast.ClassExpr or v is ast.InterfaceExpr or v is ast.TypeAliasExpr
+        if this.scope.kind != ScopeKind.INTERFACE_BODY and not takesParams then (
+            this.recordErr("E0207", "Type parameters only apply to functions, classes, interfaces, and type aliases: " + d.name, sp)
+        )
+        null
+    )
+
+    private def checkExport = fn mut (d: ast.DefExpr): void -> (
+        if d.visibility != ast.Visibility.EXPORT then (return)
+        if this.scope.kind != ScopeKind.FILE then (
+            this.recordErr("E0111", "export only applies to the top-level definitions of a file: " + d.name, d.span)
+        ) else if d.isVar then (
+            this.recordErr("E0109", "Cannot export a var: " + d.name, this.nameSpan("var", d.span))
+        ) else if d.name == "_" then (
+            this.recordErr("E0109", "Cannot export unnamed discard binding '_'", d.span)
+        )
+        null
+    )
+
+    private def visitDef = fn mut shared volatile (d: ast.DefExpr): void -> (
+        def scope = this.scope
+        def sp = d.nameSpan otherwise d.span
+        def v = d.value
+        def isPrivate = d.visibility == ast.Visibility.PRIVATE
+        if scope.whileTests > 0 then (this.recordErr("E0107", "Definition in a while test: " + d.name, sp))
+        this.checkExport(d)
+        if d.isVar and not d.typeParams.isEmpty() then (
+            this.recordErr("E0220", "Type parameters only apply to def: " + d.name, d.typeParams.get(0).span)
+        )
+        if d.isVar and v is ast.TypeAliasExpr then (
+            this.recordErr("E0207", "Type alias must be declared with def: " + d.name, this.nameSpan("var", d.span))
+        )
+        this.checkDefTypeParams(d)
+        def owner = scope.owner
+        if owner != null and scope.kind == ScopeKind.CLASS_BODY then (
+            if d.isVar and owner.isValue then (this.fail("E0201", "Value class members cannot be var: " + d.name, d.span))
+            if v == null and d.typeAnn == null then (this.fail("E0201", "Uninitialized field requires a type annotation: " + d.name, sp))
+            this.addMember(owner, false, d.name, sp, d.span)
+        ) else if owner != null and scope.kind == ScopeKind.STATIC_BODY then (
+            if d.isVar and not isPrivate then (this.fail("E0201", "Public static members cannot be var: " + d.name, d.span))
+            if v == null then (this.fail("E0201", "Declaration requires an initializer: " + d.name, sp))
+            this.addMember(owner, true, d.name, sp, d.span)
+        ) else if owner != null and scope.kind == ScopeKind.INTERFACE_BODY then (
+            if d.isVar then (this.fail("E0201", "Interface members cannot be var: " + d.name, d.span))
+            if isPrivate then (this.fail("E0201", "Interface members cannot be private: " + d.name, d.span))
+            if v != null and not isMissing(v) and not (v is ast.FnExpr) and not isOverloadOfFunctions(v) then (
+                this.fail("E0201", "An interface default must be a function literal: " + d.name, sp)
+            )
+            this.addMember(owner, false, d.name, sp, d.span)
+        ) else (
+            this.checkLocalDef(d, sp, isPrivate)
+        )
+        this.visitType(d.typeAnn)
+        if v != null then (if d.isVar then (this.visit(v)) else (this.visitMemberValue(v)))
+        null
+    )
+
+    private def checkLocalDef = fn mut (d: ast.DefExpr, sp: Span, isPrivate: bool): void -> (
+        if isPrivate then (this.fail("E0201", "private only applies to members", d.span))
+        if d.value == null then (this.fail("E0201", "Declaration requires an initializer: " + d.name, sp))
+        def isExport = d.visibility == ast.Visibility.EXPORT and this.scope.kind == ScopeKind.FILE
+        if not isExport and env.isDisallowedLocalName(d.name) then (
+            this.recordErr("E0126", "Keyword '" + d.name + "' cannot be used as a local variable name", sp)
+        )
+        if d.name == "_" then (
+            if d.isVar then (
+                this.recordErr("E0107", "Unnamed discard binding '_' cannot be declared as var: use 'def _ = ...'", d.span)
+            )
+            if not d.typeParams.isEmpty() then (
+                this.recordErr("E0107", "Unnamed discard binding '_' cannot declare type parameters", d.typeParams.get(0).span)
+            )
+            if d.value is ast.TypeAliasExpr then (this.recordErr("E0107", "Type alias cannot be named '_'", sp))
+        )
+        this.declare(d.name, sp, d.span)
+    )
+
+    private def visitDefDestr = fn mut shared volatile (d: ast.DefDestrExpr): void -> (
+        if this.scope.whileTests > 0 then (this.recordErr("E0107", "Definition in a while test", d.pat.span))
+        def k = this.scope.kind
+        if k == ScopeKind.CLASS_BODY or k == ScopeKind.STATIC_BODY or k == ScopeKind.INTERFACE_BODY then (
+            this.recordErr("E0201", "Destructuring def is not allowed as a type member", d.span)
+        ) else (
+            this.declareDestr(d.pat, set())
+        )
+        this.visit(d.value)
+    )
+
+    private def declareDestr = fn mut (pat: ast.DefDestrPat, seen: mut set of string): void -> (
+        match pat
+            case is ast.DefDestrTuple | ast.DefDestrRecord then (for el in pat.elems do (this.declareDestr(el, seen)))
+            case is ast.DefDestrBind then (
+                this.visitType(pat.typeAnn)
+                if pat.name != "_" then (
+                    if seen.add(pat.name) then (
+                        this.declare(pat.name, pat.span, pat.span)
+                    ) else (
+                        this.recordErr("E0102", "Duplicate binding in destructuring: " + pat.name, pat.span)
+                    )
+                )
+            )
+        null
+    )
+
+    private def visitParallel = fn mut shared volatile (e: ast.ParallelExpr): void -> (
+        def branches = list of ast.DefExpr ()
+        def seen = set of string ()
+        def jumps = this.jumps
+        for st in e.parallelBlock.exprs do (
+            this.jumps = Jumps(ReturnTarget.PARALLEL, 0, false, 0)
+            if st is ast.DefExpr then (
+                this.checkBranch(st, seen)
+                branches.add(st)
+                def outer = this.push(ScopeKind.BLOCK)
+                this.visitType(st.typeAnn)
+                this.visitOpt(st.value)
+                this.scope = outer
+            ) else (
+                def outer = this.push(ScopeKind.BLOCK)
+                this.visit(st)
+                this.scope = outer
+            )
+        )
+        this.jumps = jumps
+        def outer = this.push(ScopeKind.BLOCK)
+        for b in branches do (this.declare(b.name, b.nameSpan otherwise b.span, b.span))
+        if e.joinBlock != null then (this.visitAll(e.joinBlock.exprs))
+        this.scope = outer
+    )
+
+    private def checkBranch = fn mut (d: ast.DefExpr, seen: mut set of string): void -> (
+        def sp = d.nameSpan otherwise d.span
+        if d.isVar then (this.fail("E0230", "var is not allowed as a parallel branch binding: use def", d.span))
+        if d.visibility == ast.Visibility.EXPORT then (this.fail("E0111", "export is not allowed inside parallel", d.span))
+        if d.visibility == ast.Visibility.PRIVATE then (this.fail("E0230", "private is not allowed inside parallel", d.span))
+        if not d.typeParams.isEmpty() then (this.fail("E0220", "Type parameters are not allowed on a parallel branch binding", d.typeParams.get(0).span))
+        if d.value == null then (this.fail("E0201", "Declaration requires an initializer: " + d.name, sp))
+        if env.isDisallowedLocalName(d.name) then (this.fail("E0126", "Keyword '" + d.name + "' cannot be used as a local variable name", sp))
+        if d.name == "_" then (this.fail("E0107", "Unnamed parallel branch should omit 'def _ =': write the branch expression directly", sp))
+        if not seen.add(d.name) then (this.fail("E0102", "Duplicate parallel branch name: " + d.name, sp))
+        null
+    )
+
+    # --- Patterns ---
+
+    private def visitMatch = fn mut shared volatile (e: ast.MatchExpr): void -> (
+        this.visit(e.scrutinee)
+        for c in e.cases do (
+            def names = list of PatternName ()
+            this.visitPattern(c.pattern, true, c.guard != null, false, names)
+            def outer = this.push(ScopeKind.BLOCK)
+            for n in names do (
+                if n.name != "_" and this.scope.names.containsKey(n.name) then (this.fail("E0102", "Duplicate pattern variable: " + n.name, n.span))
+                this.declare(n.name, n.span, n.span)
+            )
+            this.visitOpt(c.guard)
+            this.visit(c.body)
+            this.scope = outer
+        )
+        def last = e.elseClause
+        if last != null then (
+            def outer = this.push(ScopeKind.BLOCK)
+            def name = last.bindingName
+            if name != null then (this.declare(name, this.nameSpan(name, last.span), last.span))
+            this.visit(last.body)
+            this.scope = outer
+        )
+    )
+
+    private def visitPatternValue = fn mut shared volatile (e: ast.Expr): void -> (
+        def form = nonPatternForm(e)
+        if form != null then (
+            this.fail("E0412", "Not a value pattern: " + form + ". Parenthesize it or bind it with def first", e.span)
+        )
+        this.visit(e)
+    )
+
+    private def bindInPattern = fn mut (name: string, sp: Span, inOr: bool, names: mut list of PatternName): void -> (
+        if not inOr then (
+            names.add(PatternName(name, sp))
+        ) else if name != "_" then (
+            this.fail("E0412", "Pattern binding not allowed in OR-pattern: " + name, sp)
+        )
+        null
+    )
+
+    private def visitPattern = fn mut shared volatile (pat: ast.PatternAst, topLevel: bool, hasGuard: bool, inOr: bool, names: mut list of PatternName): void -> (
+        match pat
+            case is ast.OrPattern then (for alt in pat.alternatives do (this.visitPattern(alt, topLevel, hasGuard, true, names)))
+            case is ast.BindingPattern then (
+                this.bindInPattern(pat.name, this.nameSpan(pat.name, pat.span), inOr, names)
+                if topLevel and pat.bindingType == null and not hasGuard then (
+                    this.fail("E0222", "Unconditional binding in case: use else def " + pat.name + " (...) or add a type or guard", pat.span)
+                )
+                this.visitType(pat.bindingType)
+                this.visitPatternArgs(pat.args, inOr, names)
+            )
+            case is ast.TypeOrDestructurePattern then (
+                this.visitType(pat.targetType)
+                this.visitPatternArgs(pat.args, inOr, names)
+            )
+            case is ast.RelationalPattern then (this.visitPatternValue(pat.rhs))
+            case is ast.MembershipPattern then (this.visitPatternValue(pat.container))
+            case is ast.ValuePattern then (
+                def v = pat.expr
+                if not (v is ast.IdentExpr and v.name == "_") then (
+                    this.visitPatternValue(v)
+                ) else if topLevel then (
+                    this.fail("E0222", "Wildcard _ is not allowed as a top-level case: use else (...)", pat.span)
+                )
+            )
+            else ()
+        null
+    )
+
+    private def visitPatternArgs = fn mut shared volatile (args: ast.PatternArgsAst?, inOr: bool, names: mut list of PatternName): void -> (
+        if args == null then (return)
+        for a in args.args do (this.visitPattern(a.pattern, false, false, inOr, names))
+        def rest = args.rest
+        def name = rest?.bindingName
+        if rest != null and name != null then (this.bindInPattern(name, this.nameSpan(name, rest.span), inOr, names))
+        null
+    )
+
+    # --- Class, interface and enum bodies ---
+
+    private def visitClassParams = fn mut shared volatile (e: ast.ClassExpr, info: mut shared TypeInfo): void -> (
+        def kwStart = if e.kwOnlyStart >= 0 then (e.kwOnlyStart) else (e.params.size())
+        def seen = set of string ()
+        var seenOptional = false
+        for i in 0..<e.params.size() do (
+            def p = e.params.get(i)
+            def unnamed = p.name == "_"
+            def isMember = p.hasBinding or e.isRecord
+            if not unnamed and not seen.add(p.name) then (this.fail("E0102", "Name already defined: " + p.name, p.span))
+            if e.isRecord and p.isVar then (this.fail("E0201", "Value class members cannot be var: " + p.name, p.span))
+            if unnamed and isMember then (this.fail("E0107", "Member cannot be named '_'", p.span))
+            if unnamed and i >= kwStart then (this.fail("E0107", "Keyword-only parameter cannot be unnamed '_'", p.span))
+            if p.isPrivate and not isMember then (this.fail("E0201", "private only applies to members", p.span))
+            this.visitType(p.paramType)
+            if isMember then (this.addMember(info, false, p.name, p.span, p.span)) else (this.declare(p.name, p.span, p.span))
+            if p.defaultValue != null then (
+                if i < kwStart then (seenOptional = true)
+                this.visit(p.defaultValue)
+            ) else if i < kwStart and seenOptional then (
+                this.fail("E0220", "Required parameter after an optional one: " + p.name, p.span)
+            )
+        )
+    )
+
+    private def visitClass = fn mut shared volatile (e: ast.ClassExpr): void -> (
+        var block: shared ast.InitExpr? = null
+        def ctors = list of ast.InitExpr ()
+        def word = if e.isRecord then ("record") else ("class")
+        for st in e.body.exprs do (
+            match st
+                case is ast.DefExpr then ()
+                case is ast.InitExpr then (
+                    if st.params != null then (
+                        ctors.add(st)
+                    ) else if block != null then (
+                        this.fail("E0102", "Duplicate init initializer", st.span)
+                    ) else (
+                        block = st
+                    )
+                )
+                case is ast.ErrorExpr | ast.IncompleteSelectExpr then ()
+                else (this.fail("E0403", "Executable statements in a " + word + " body must be inside an init block", st.span))
+        )
+        if e.params.isEmpty() and not e.isRecord and block != null and not ctors.isEmpty() then (
+            this.fail("E0403", "Cannot mix parameterless init block with explicit init constructors on an empty class header", block.span)
+        )
+        def info = TypeInfo(e.isRecord)
+        def jumps = this.enter(ReturnTarget.CLASS_BODY)
+        def outer = this.push(ScopeKind.CLASS_BODY, info)
+        this.visitClassParams(e, info)
+        for st in e.body.exprs do (if st is ast.DefExpr then (this.visit(st)))
+        if block != null then (
+            this.enter(ReturnTarget.INIT_BODY)
+            def body = this.push(ScopeKind.INIT_BLOCK, info)
+            this.visitAll(block.body.exprs)
+            this.scope = body
+        )
+        this.scope = outer
+        for c in ctors do (
+            this.enter(ReturnTarget.INIT_BODY)
+            this.push(ScopeKind.INIT_BODY, info)
+            this.visitParams(c.params otherwise list(), c.kwOnlyStart)
+            this.visitAll(c.body.exprs)
+            this.scope = outer
+        )
+        this.enter(ReturnTarget.CLASS_BODY)
+        this.visitStatic(e.staticBody, info)
+        this.jumps = jumps
+        this.checkClassMembers(e, block != null or not ctors.isEmpty())
+    )
+
+    private def visitStatic = fn mut shared volatile (body: ast.BlockExpr?, info: mut shared TypeInfo): void -> (
+        if body == null then (return)
+        def outer = this.push(ScopeKind.STATIC_BODY, info)
+        this.visitAll(body.exprs)
+        this.scope = outer
+    )
+
+    private def checkClassMembers = fn mut (e: ast.ClassExpr, hasInit: bool): void -> (
+        for st in e.body.exprs do (
+            if st is ast.DefExpr and st.value == null and not hasInit then (
+                this.fail("E0403", "Field requires an initializer or an init constructor: " + st.name, st.span)
+            )
+        )
+        if not e.isRecord or not e.implementsList.isEmpty() then (return)
+        for p in e.params do (
+            if p.name == "equals" or p.name == "hashCode" then (this.fail("E0230", p.name + " is generated for value classes", p.span))
+        )
+        for st in e.body.exprs do (
+            if st is ast.DefExpr and (st.name == "equals" or st.name == "hashCode") then (
+                this.fail("E0230", st.name + " is generated for value classes", st.span)
+            )
+        )
+    )
+
+    private def visitInterface = fn mut shared volatile (e: ast.InterfaceExpr): void -> (
+        def info = TypeInfo(false)
+        def jumps = this.enter(ReturnTarget.CLASS_BODY)
+        def outer = this.push(ScopeKind.INTERFACE_BODY, info)
+        for st in e.body.exprs do (
+            if st is ast.InitExpr then (
+                this.fail("E0403", "An interface cannot declare an init constructor", st.span)
+            ) else if not (st is ast.DefExpr) and not isMissing(st) then (
+                this.fail("E0201", "An interface can only declare members", st.span)
+            )
+            this.visit(st)
+        )
+        this.scope = outer
+        this.visitStatic(e.staticBody, info)
+        this.jumps = jumps
+    )
+
+    private def checkEnumMethod = fn mut volatile (d: ast.DefExpr, sp: Span, constants: map of (string, Span), methods: mut set of string): void -> (
+        if d.visibility == ast.Visibility.EXPORT then (this.fail("E0109", "export is only allowed at top level", d.span))
+        if FINAL_METHODS.contains(d.name) then (this.fail("E0201", "Cannot override built-in enum method: " + d.name, sp))
+        if RESERVED_METHODS.contains(d.name) then (this.fail("E0123", "Enum constant cannot use reserved member name: " + d.name, sp))
+        if constants.containsKey(d.name) or not methods.add(d.name) then (this.fail("E0102", "Name already defined: " + d.name, sp))
+        def v = d.value
+        def alts: list of ast.Expr = if v is ast.OverloadExpr then (v.alts) else if v != null then (list(v)) else (list())
+        for f in alts do (
+            def eff = if f is ast.FnExpr then (f.effects) else (null)
+            if eff != null and eff.words.contains("mut") then (this.fail("E0123", "Enum method cannot be mut: " + d.name, eff.span))
+        )
+    )
+
+    private def checkEnumConstant = fn mut shared volatile (
+        d: ast.DefExpr,
+        sp: Span,
+        e: ast.EnumExpr,
+        all: set of string,
+        constants: mut map of (string, Span),
+        methods: set of string
+    ): bool -> (
+        def v = d.value
+        def ann = d.typeAnn
+        if d.visibility == ast.Visibility.EXPORT then (this.fail("E0109", "export is only allowed at top level", d.span))
+        if d.visibility == ast.Visibility.PRIVATE then (this.fail("E0123", "Enum constant cannot be private: " + d.name, d.span))
+        if not d.typeParams.isEmpty() then (
+            this.fail("E0207", "Type parameters only apply to functions, classes, interfaces, and type aliases: " + d.name, d.typeParams.get(0).span)
+        )
+        if ann != null then (this.fail("E0123", "Enum constant cannot have a type annotation: " + d.name, ann.span))
+        if RESERVED_CONSTANTS.contains(d.name) then (this.fail("E0123", "Enum constant cannot use reserved member name: " + d.name, sp))
+        if constants.containsKey(d.name) or methods.contains(d.name) then (this.fail("E0102", "Duplicate enum constant: " + d.name, sp))
+        if v is ast.IdentExpr and all.contains(v.name) then (
+            if not constants.containsKey(v.name) then (
+                this.fail("E0201", "Cannot reference enum constant before its declaration: " + v.name, v.span)
+            )
+            constants.put(d.name, d.span)
+            return false
+        )
+        def valueType = e.valueType
+        if valueType == null then (
+            if v != null then (
+                this.fail(
+                    "E0123",
+                    "Symbolic enum constant cannot have a value: " + d.name +
+                        ". Add 'of <type>' to the enum declaration or refer to an existing constant to define an alias",
+                    v.span
+                )
+            )
+        ) else if v == null then (
+            this.fail("E0123", "Enum constant " + d.name + " must specify a value of type " + this.textOf(valueType.span), sp)
+        ) else (
+            this.checkForwardConstants(v, all, constants)
+        )
+        constants.put(d.name, d.span)
+        if v != null then (
+            def outer = this.push(ScopeKind.STATIC_BODY, this.scope.owner)
+            for c in constants.entrySet() do (this.scope.names.put(c.getKey(), c.getValue()))
+            this.visit(v)
+            this.scope = outer
+        )
+        true
+    )
+
+    private def checkForwardConstants = fn mut (v: ast.Expr, all: set of string, constants: map of (string, Span)): void -> (
+        if v is ast.IdentExpr and all.contains(v.name) and not constants.containsKey(v.name) then (
+            this.fail("E0201", "Cannot reference enum constant before its declaration: " + v.name, v.span)
+        )
+        for c in walk.children(v) do (this.checkForwardConstants(c, all, constants))
+        null
+    )
+
+    private def visitEnum = fn mut shared volatile (e: ast.EnumExpr): void -> (
+        this.visitType(e.valueType)
+        def defs = list of ast.DefExpr ()
+        def all = set of string ()
+        for st in e.body.exprs do (
+            if st is ast.DefExpr then (
+                if st.isVar then (this.fail("E0123", "Enum cannot declare mutable fields: " + st.name, st.span))
+                defs.add(st)
+                if not isEnumMethod(st) then (all.add(st.name))
+            ) else if st is ast.InitExpr then (
+                this.fail("E0123", "Enum cannot declare init constructors", st.span)
+            ) else if not isMissing(st) then (
+                this.fail("E0123", "Enum body can only declare constants, aliases, and methods", st.span)
+            )
+        )
+        def info = TypeInfo(false, e.span)
+        def constants = map of (string, Span) ()
+        def methods = set of string ()
+        var count = 0
+        def jumps = this.enter(ReturnTarget.CLASS_BODY)
+        def outer = this.push(ScopeKind.CLASS_BODY, info)
+        this.enumDepth += 1
+        for d in defs do (
+            def sp = d.nameSpan otherwise d.span
+            if isEnumMethod(d) then (
+                this.checkEnumMethod(d, sp, constants, methods)
+            ) else if this.checkEnumConstant(d, sp, e, all, constants, methods) then (
+                count += 1
+            )
+        )
+        if count == 0 then (this.fail("E0123", "Enum must declare at least one constant", e.span))
+        for d in defs do (
+            def v = d.value
+            if v != null and isEnumMethod(d) then (
+                this.visitType(d.typeAnn)
+                this.visitMemberValue(v)
+            )
+        )
+        this.scope = outer
+        def statics = e.staticBody
+        if statics != null then (
+            this.push(ScopeKind.STATIC_BODY, info)
+            for c in constants.entrySet() do (this.scope.names.put(c.getKey(), c.getValue()))
+            for st in statics.exprs do (
+                if st is ast.DefExpr and (constants.containsKey(st.name) or ENUM_STATICS.contains(st.name)) then (
+                    this.fail("E0102", "Name already defined: " + st.name, st.nameSpan otherwise st.span)
+                )
+                this.visit(st)
+            )
+            this.scope = outer
+        )
+        this.enumDepth -= 1
+        this.jumps = jumps
+    )
+
+    # An enum is one value for the whole program, so nothing in it may depend on a call of the enclosing function.
+    private def checkEnumCaptures = fn mut shared volatile (): void -> (
+        for u in this.enumUses do (
+            var s: mut shared Scope? = u.scope
+            var enumSpan: Span? = null
+            var inStatic = false
+            while s != null and not s.names.containsKey(u.name) do (
+                def owner = s.owner
+                if owner != null and owner.enumSpan != null then (
+                    if enumSpan == null then (inStatic = s.kind == ScopeKind.STATIC_BODY and s.parent?.owner?.enumSpan != owner.enumSpan)
+                    enumSpan = owner.enumSpan
+                )
+                s = s.parent
+            )
+            if s == null or enumSpan == null then (continue)
+            while s != null and s.kind != ScopeKind.FUNCTION do (s = s.parent)
+            if s != null then (this.fail("E0123", "Enum cannot capture enclosing variable: " + u.name, if inStatic then (u.span) else (enumSpan)))
+        )
+    )
+)
+
+# With `lineOnly`, errors that end the walk point at a line, as babble-core reports them; an editor wants the span.
+export def check = fn volatile (file: ast.FileAst, lineOnly: bool): list of env.TypeDiag -> (
+    def rules = ScopeRules(file.source, lineOnly)
+    rules.checkFile(file)
+    freeze(rules.diags.copy())
+)

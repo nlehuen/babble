@@ -7,6 +7,7 @@ def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def bi = import("babble/types/builtins.ba")
+def scopes = import("babble/types/scope_rules.ba")
 def env = import("babble/types/env.ba")
 def df = import("babble/types/diag_format.ba")
 def hyg = import("babble/types/hygiene.ba")
@@ -137,6 +138,11 @@ export def Checker = class (
 
     def checkFileInScope = fn mut shared io (file: ast.FileAst, rootScope: mut shared env.TypeScope): env.CheckResult -> (
         this.sourceText = file.source
+        def scopeErrs = scopes.check(file, not this.resilient)
+        for d in scopeErrs do (this.diags.add(d))
+        if not this.resilient and not scopeErrs.isEmpty() then (
+            return env.snapshotCheckResult(this.diags, this.exprTypes, this.receiverTypes, this.declared, this.exports, this.exportedTypes, this.hierarchy.byId, true)
+        )
         this.hoistDeclarations(file.exprs, rootScope, true)
         si.inferLocalFnParams(file.exprs, rootScope, this.hierarchy)
         for e in file.exprs do (
