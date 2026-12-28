@@ -60,6 +60,17 @@ export def NemoChonkLayer = record (
     indexerHeadDim: dim,
     numExperts: dim,
     moeLatentSize: dim,
+    # Per-layer widths: GDP and MQA mixers project to different sizes, and FFN widths vary by layer
+    # (0 when the layer has no such weights)
+    qDim: dim,
+    kDim: dim,
+    vDim: dim,
+    mixDim: dim,
+    ssmHeads: dim,
+    ssmBetaDim: dim,
+    ffnDim: dim,
+    expFfnDim: dim,
+    shexpFfnDim: dim,
     isRecr: bool,
     hasDenseFfn: bool,
     hasMoe: bool,
@@ -67,15 +78,15 @@ export def NemoChonkLayer = record (
     hcAttnRead: shared tensor of (float, numStreams),
     hcAttnWrite: shared tensor of (float, numStreams),
     hcAttnMix: shared tensor of (float, numStreams, numStreams),
-    wq: shared tensor of (float, dyn, hiddenDim),
-    wk: shared tensor of (float, dyn, hiddenDim),
-    wv: shared tensor of (float, dyn, hiddenDim),
-    wo: shared tensor of (float, hiddenDim, dyn),
+    wq: shared tensor of (float, qDim, hiddenDim),
+    wk: shared tensor of (float, kDim, hiddenDim),
+    wv: shared tensor of (float, vDim, hiddenDim),
+    wo: shared tensor of (float, hiddenDim, mixDim),
     # GDP-only weights (null on MQA layers)
-    wg: shared tensor? of (float, dyn, hiddenDim),
+    wg: shared tensor? of (float, mixDim, hiddenDim),
     ssmConv1d: shared array? of float,
-    ssmAlpha: shared tensor? of (float, dyn, hiddenDim),
-    ssmBeta: shared tensor? of (float, dyn, hiddenDim),
+    ssmAlpha: shared tensor? of (float, ssmHeads, hiddenDim),
+    ssmBeta: shared tensor? of (float, ssmBetaDim, hiddenDim),
     ssmA: shared array? of float,
     ssmDtBias: shared array? of float,
     ssmNorm: shared array? of float,
@@ -92,8 +103,8 @@ export def NemoChonkLayer = record (
     hcFfnRead: shared tensor? of (float, numStreams),
     hcFfnWrite: shared tensor? of (float, numStreams),
     hcFfnMix: shared tensor? of (float, numStreams, numStreams),
-    ffnUp: shared tensor? of (float, dyn, hiddenDim),
-    ffnDown: shared tensor? of (float, hiddenDim, dyn),
+    ffnUp: shared tensor? of (float, ffnDim, hiddenDim),
+    ffnDown: shared tensor? of (float, hiddenDim, ffnDim),
     # Latent shortcut MoE weights (null unless hasMoe)
     hcMoeRead: shared tensor? of (float, numStreams),
     ffnPreExpNorm: shared tensor? of (float, hiddenDim),
@@ -102,10 +113,10 @@ export def NemoChonkLayer = record (
     ffnLatentDown: shared tensor? of (float, moeLatentSize, hiddenDim),
     ffnLatentUp: shared tensor? of (float, hiddenDim, moeLatentSize),
     ffnRoutedNorm: shared tensor? of (float, moeLatentSize),
-    ffnUpExps: shared tensor? of (float, numExperts, dyn, moeLatentSize),
-    ffnDownExps: shared tensor? of (float, numExperts, moeLatentSize, dyn),
-    ffnUpShexp: shared tensor? of (float, dyn, hiddenDim),
-    ffnDownShexp: shared tensor? of (float, hiddenDim, dyn)
+    ffnUpExps: shared tensor? of (float, numExperts, expFfnDim, moeLatentSize),
+    ffnDownExps: shared tensor? of (float, numExperts, moeLatentSize, expFfnDim),
+    ffnUpShexp: shared tensor? of (float, shexpFfnDim, hiddenDim),
+    ffnDownShexp: shared tensor? of (float, hiddenDim, shexpFfnDim)
 )
 
 export def NemoChonkModel = record (
@@ -301,12 +312,25 @@ export def readConfig = fn (meta: gguf.GgufMeta): NemoChonkConfig -> (
     )
 )
 
-def load1DDense = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared tensor of (float, dyn) -> (
-    gguf.load1D(region, meta, name).contiguous()
+# Loads a dense 1-D weight, checking its length against `n`.
+def load1DDense = fn io (
+    region: io.MappedRegion, meta: gguf.GgufMeta, name: string, n: dim
+): shared tensor of (float, n) -> (
+    gguf.load1D(region, meta, name).contiguous() as unique tensor of (float, n)
 )
 
-def load2DDense = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared tensor of (float, dyn, dyn) -> (
-    gguf.load2D(region, meta, name).contiguous()
+# Memory-maps a (possibly quantized) 2-D weight, checking its shape against `(rows, cols)`.
+def load2D = fn io (
+    region: io.MappedRegion, meta: gguf.GgufMeta, name: string, rows: dim, cols: dim
+): shared tensor of (float, rows, cols) -> (
+    gguf.load2D(region, meta, name) as shared tensor of (float, rows, cols)
+)
+
+# Memory-maps a (possibly quantized) 3-D weight, checking its shape against `(d0, d1, d2)`.
+def load3D = fn io (
+    region: io.MappedRegion, meta: gguf.GgufMeta, name: string, d0: dim, d1: dim, d2: dim
+): shared tensor of (float, d0, d1, d2) -> (
+    gguf.load3D(region, meta, name) as shared tensor of (float, d0, d1, d2)
 )
 
 def load1DArray = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared array of float -> (
@@ -336,12 +360,12 @@ export def loadWeights = fn io (
     meta: gguf.GgufMeta,
     cfg: NemoChonkConfig
 ): NemoChonkModel -> (
-    def tokenEmbd = gguf.load2D(region, meta, "token_embd.weight") as shared tensor of (float, cfg.vocabSize, cfg.hiddenDim)
-    def outputNorm = load1DDense(region, meta, "output_norm.weight") as shared tensor of (float, cfg.hiddenDim)
+    def tokenEmbd = load2D(region, meta, "token_embd.weight", cfg.vocabSize, cfg.hiddenDim)
+    def outputNorm = load1DDense(region, meta, "output_norm.weight", cfg.hiddenDim)
     def outputWeight = if meta.tensors.containsKey("output.weight") then (
-        gguf.load2D(region, meta, "output.weight") as shared tensor of (float, cfg.vocabSize, cfg.hiddenDim)
+        load2D(region, meta, "output.weight", cfg.vocabSize, cfg.hiddenDim)
     ) else (tokenEmbd)
-    def hcHeadRead = load1DDense(region, meta, "hc_head_read.weight") as shared tensor of (float, cfg.numStreams)
+    def hcHeadRead = load1DDense(region, meta, "hc_head_read.weight", cfg.numStreams)
 
     def layers = list of (NemoChonkLayer of (
         hiddenDim = cfg.hiddenDim,
@@ -357,20 +381,34 @@ export def loadWeights = fn io (
         def hasDenseFfn = cfg.ffnLengths.get(i) > 0
         def hasMoe = cfg.expFfnLengths.get(i) > 0
 
-        def attnNorm = load1DDense(region, meta, p + "attn_norm.weight") as shared tensor of (float, cfg.hiddenDim)
-        def hcAttnRead = load1DDense(region, meta, p + "hc_attn_read.weight") as shared tensor of (float, cfg.numStreams)
-        def hcAttnWrite = load1DDense(region, meta, p + "hc_attn_write.weight") as shared tensor of (float, cfg.numStreams)
-        def hcAttnMix = load2DDense(region, meta, p + "hc_attn_mix.weight") as shared tensor of (float, cfg.numStreams, cfg.numStreams)
+        # GDP layers project to per-group Householder widths, MQA layers to per-head widths
+        def nKv = cfg.headCountKv.get(i)
+        def ssmHeads: dim = cfg.ssmGroupCount as dim
+        def ssmBetaDim: dim = (ssmHeads * cfg.ssmHouseholderCount) as dim
+        def qDim: dim = (if isRecr then (ssmHeads * cfg.ssmStateSize) else (cfg.numHeads * cfg.headDim)) as dim
+        def kDim: dim = (if isRecr then (ssmBetaDim * cfg.ssmStateSize) else (nKv * cfg.headDim)) as dim
+        def vDim: dim = (if isRecr then (cfg.ssmHouseholderCount * cfg.ssmInnerSize) else (nKv * cfg.headDim)) as dim
+        def mixDim: dim = (if isRecr then (cfg.ssmInnerSize) else (cfg.numHeads * cfg.headDim)) as dim
+        def ffnDim: dim = cfg.ffnLengths.get(i) as dim
+        def expFfnDim: dim = cfg.expFfnLengths.get(i) as dim
+        def shexpFfnDim: dim = if hasMoe then (
+            gguf.load2D(region, meta, p + "ffn_up_shexp.weight").dim(0)
+        ) else (0)
 
-        def wq = gguf.load2D(region, meta, p + "attn_q.weight") as shared tensor of (float, dyn, cfg.hiddenDim)
-        def wk = gguf.load2D(region, meta, p + "attn_k.weight") as shared tensor of (float, dyn, cfg.hiddenDim)
-        def wv = gguf.load2D(region, meta, p + "attn_v.weight") as shared tensor of (float, dyn, cfg.hiddenDim)
-        def wo = gguf.load2D(region, meta, p + "attn_output.weight") as shared tensor of (float, cfg.hiddenDim, dyn)
+        def attnNorm = load1DDense(region, meta, p + "attn_norm.weight", cfg.hiddenDim)
+        def hcAttnRead = load1DDense(region, meta, p + "hc_attn_read.weight", cfg.numStreams)
+        def hcAttnWrite = load1DDense(region, meta, p + "hc_attn_write.weight", cfg.numStreams)
+        def hcAttnMix = load2D(region, meta, p + "hc_attn_mix.weight", cfg.numStreams, cfg.numStreams).contiguous()
 
-        var wg: shared tensor? of (float, dyn, cfg.hiddenDim) = null
+        def wq = load2D(region, meta, p + "attn_q.weight", qDim, cfg.hiddenDim)
+        def wk = load2D(region, meta, p + "attn_k.weight", kDim, cfg.hiddenDim)
+        def wv = load2D(region, meta, p + "attn_v.weight", vDim, cfg.hiddenDim)
+        def wo = load2D(region, meta, p + "attn_output.weight", cfg.hiddenDim, mixDim)
+
+        var wg: shared tensor? of (float, mixDim, cfg.hiddenDim) = null
         var ssmConv1d: shared array? of float = null
-        var ssmAlpha: shared tensor? of (float, dyn, cfg.hiddenDim) = null
-        var ssmBeta: shared tensor? of (float, dyn, cfg.hiddenDim) = null
+        var ssmAlpha: shared tensor? of (float, ssmHeads, cfg.hiddenDim) = null
+        var ssmBeta: shared tensor? of (float, ssmBetaDim, cfg.hiddenDim) = null
         var ssmA: shared array? of float = null
         var ssmDtBias: shared array? of float = null
         var ssmNorm: shared array? of float = null
@@ -384,29 +422,29 @@ export def loadWeights = fn io (
         var indexerProj: shared tensor? of (float, cfg.indexerHeads, cfg.hiddenDim) = null
 
         if isRecr then (
-            wg = gguf.load2D(region, meta, p + "attn_gate.weight") as shared tensor of (float, dyn, cfg.hiddenDim)
+            wg = load2D(region, meta, p + "attn_gate.weight", mixDim, cfg.hiddenDim)
             ssmConv1d = load2DFlatArray(region, meta, p + "ssm_conv1d.weight")
-            ssmAlpha = gguf.load2D(region, meta, p + "ssm_alpha.weight") as shared tensor of (float, dyn, cfg.hiddenDim)
-            ssmBeta = gguf.load2D(region, meta, p + "ssm_beta.weight") as shared tensor of (float, dyn, cfg.hiddenDim)
+            ssmAlpha = load2D(region, meta, p + "ssm_alpha.weight", ssmHeads, cfg.hiddenDim)
+            ssmBeta = load2D(region, meta, p + "ssm_beta.weight", ssmBetaDim, cfg.hiddenDim)
             ssmA = load1DArray(region, meta, p + "ssm_a.weight")
             ssmDtBias = load1DArray(region, meta, p + "ssm_dt.bias")
             ssmNorm = load1DArray(region, meta, p + "ssm_norm.weight")
         ) else (
-            indexerQNorm = load1DDense(region, meta, p + "indexer.q_norm.weight") as shared tensor of (float, cfg.hiddenDim)
-            indexerQNormB = load1DDense(region, meta, p + "indexer.q_norm.bias") as shared tensor of (float, cfg.hiddenDim)
-            indexerKNorm = load1DDense(region, meta, p + "indexer.k_norm.weight") as shared tensor of (float, cfg.indexerHeadDim)
-            indexerKNormB = load1DDense(region, meta, p + "indexer.k_norm.bias") as shared tensor of (float, cfg.indexerHeadDim)
+            indexerQNorm = load1DDense(region, meta, p + "indexer.q_norm.weight", cfg.hiddenDim)
+            indexerQNormB = load1DDense(region, meta, p + "indexer.q_norm.bias", cfg.hiddenDim)
+            indexerKNorm = load1DDense(region, meta, p + "indexer.k_norm.weight", cfg.indexerHeadDim)
+            indexerKNormB = load1DDense(region, meta, p + "indexer.k_norm.bias", cfg.indexerHeadDim)
             indexerAttnQB = gguf.load2D(region, meta, p + "indexer.attn_q_b.weight") as shared tensor of (float, cfg.indexerHeads * cfg.indexerHeadDim, cfg.hiddenDim)
-            indexerAttnK = gguf.load2D(region, meta, p + "indexer.attn_k.weight") as shared tensor of (float, cfg.indexerHeadDim, cfg.hiddenDim)
-            indexerProj = gguf.load2D(region, meta, p + "indexer.proj.weight") as shared tensor of (float, cfg.indexerHeads, cfg.hiddenDim)
+            indexerAttnK = load2D(region, meta, p + "indexer.attn_k.weight", cfg.indexerHeadDim, cfg.hiddenDim)
+            indexerProj = load2D(region, meta, p + "indexer.proj.weight", cfg.indexerHeads, cfg.hiddenDim)
         )
 
         var ffnNorm: shared tensor? of (float, cfg.hiddenDim) = null
         var hcFfnRead: shared tensor? of (float, cfg.numStreams) = null
         var hcFfnWrite: shared tensor? of (float, cfg.numStreams) = null
         var hcFfnMix: shared tensor? of (float, cfg.numStreams, cfg.numStreams) = null
-        var ffnUp: shared tensor? of (float, dyn, cfg.hiddenDim) = null
-        var ffnDown: shared tensor? of (float, cfg.hiddenDim, dyn) = null
+        var ffnUp: shared tensor? of (float, ffnDim, cfg.hiddenDim) = null
+        var ffnDown: shared tensor? of (float, cfg.hiddenDim, ffnDim) = null
 
         var hcMoeRead: shared tensor? of (float, cfg.numStreams) = null
         var ffnPreExpNorm: shared tensor? of (float, cfg.hiddenDim) = null
@@ -415,32 +453,32 @@ export def loadWeights = fn io (
         var ffnLatentDown: shared tensor? of (float, cfg.moeLatentSize, cfg.hiddenDim) = null
         var ffnLatentUp: shared tensor? of (float, cfg.hiddenDim, cfg.moeLatentSize) = null
         var ffnRoutedNorm: shared tensor? of (float, cfg.moeLatentSize) = null
-        var ffnUpExps: shared tensor? of (float, cfg.numExperts, dyn, cfg.moeLatentSize) = null
-        var ffnDownExps: shared tensor? of (float, cfg.numExperts, cfg.moeLatentSize, dyn) = null
-        var ffnUpShexp: shared tensor? of (float, dyn, cfg.hiddenDim) = null
-        var ffnDownShexp: shared tensor? of (float, cfg.hiddenDim, dyn) = null
+        var ffnUpExps: shared tensor? of (float, cfg.numExperts, expFfnDim, cfg.moeLatentSize) = null
+        var ffnDownExps: shared tensor? of (float, cfg.numExperts, cfg.moeLatentSize, expFfnDim) = null
+        var ffnUpShexp: shared tensor? of (float, shexpFfnDim, cfg.hiddenDim) = null
+        var ffnDownShexp: shared tensor? of (float, cfg.hiddenDim, shexpFfnDim) = null
 
         if hasDenseFfn or hasMoe then (
-            ffnNorm = load1DDense(region, meta, p + "ffn_norm.weight") as shared tensor of (float, cfg.hiddenDim)
-            hcFfnRead = load1DDense(region, meta, p + "hc_ffn_read.weight") as shared tensor of (float, cfg.numStreams)
-            hcFfnWrite = load1DDense(region, meta, p + "hc_ffn_write.weight") as shared tensor of (float, cfg.numStreams)
-            hcFfnMix = load2DDense(region, meta, p + "hc_ffn_mix.weight") as shared tensor of (float, cfg.numStreams, cfg.numStreams)
+            ffnNorm = load1DDense(region, meta, p + "ffn_norm.weight", cfg.hiddenDim)
+            hcFfnRead = load1DDense(region, meta, p + "hc_ffn_read.weight", cfg.numStreams)
+            hcFfnWrite = load1DDense(region, meta, p + "hc_ffn_write.weight", cfg.numStreams)
+            hcFfnMix = load2D(region, meta, p + "hc_ffn_mix.weight", cfg.numStreams, cfg.numStreams).contiguous()
         )
         if hasDenseFfn then (
-            ffnUp = gguf.load2D(region, meta, p + "ffn_up.weight") as shared tensor of (float, dyn, cfg.hiddenDim)
-            ffnDown = gguf.load2D(region, meta, p + "ffn_down.weight") as shared tensor of (float, cfg.hiddenDim, dyn)
+            ffnUp = load2D(region, meta, p + "ffn_up.weight", ffnDim, cfg.hiddenDim)
+            ffnDown = load2D(region, meta, p + "ffn_down.weight", cfg.hiddenDim, ffnDim)
         ) else if hasMoe then (
-            hcMoeRead = load1DDense(region, meta, p + "hc_moe_read.weight") as shared tensor of (float, cfg.numStreams)
-            ffnPreExpNorm = load1DDense(region, meta, p + "ffn_pre_exp_norm.weight") as shared tensor of (float, cfg.hiddenDim)
-            ffnGateInp = gguf.load2D(region, meta, p + "ffn_gate_inp.weight") as shared tensor of (float, cfg.numExperts, cfg.hiddenDim)
-            ffnExpProbsB = load1DDense(region, meta, p + "exp_probs_b.bias") as shared tensor of (float, cfg.numExperts)
-            ffnLatentDown = gguf.load2D(region, meta, p + "ffn_latent_down.weight") as shared tensor of (float, cfg.moeLatentSize, cfg.hiddenDim)
-            ffnLatentUp = gguf.load2D(region, meta, p + "ffn_latent_up.weight") as shared tensor of (float, cfg.hiddenDim, cfg.moeLatentSize)
-            ffnRoutedNorm = load1DDense(region, meta, p + "ffn_routed_norm.weight") as shared tensor of (float, cfg.moeLatentSize)
-            ffnUpExps = gguf.load3D(region, meta, p + "ffn_up_exps.weight") as shared tensor of (float, cfg.numExperts, dyn, cfg.moeLatentSize)
-            ffnDownExps = gguf.load3D(region, meta, p + "ffn_down_exps.weight") as shared tensor of (float, cfg.numExperts, cfg.moeLatentSize, dyn)
-            ffnUpShexp = gguf.load2D(region, meta, p + "ffn_up_shexp.weight") as shared tensor of (float, dyn, cfg.hiddenDim)
-            ffnDownShexp = gguf.load2D(region, meta, p + "ffn_down_shexp.weight") as shared tensor of (float, cfg.hiddenDim, dyn)
+            hcMoeRead = load1DDense(region, meta, p + "hc_moe_read.weight", cfg.numStreams)
+            ffnPreExpNorm = load1DDense(region, meta, p + "ffn_pre_exp_norm.weight", cfg.hiddenDim)
+            ffnGateInp = load2D(region, meta, p + "ffn_gate_inp.weight", cfg.numExperts, cfg.hiddenDim)
+            ffnExpProbsB = load1DDense(region, meta, p + "exp_probs_b.bias", cfg.numExperts)
+            ffnLatentDown = load2D(region, meta, p + "ffn_latent_down.weight", cfg.moeLatentSize, cfg.hiddenDim)
+            ffnLatentUp = load2D(region, meta, p + "ffn_latent_up.weight", cfg.hiddenDim, cfg.moeLatentSize)
+            ffnRoutedNorm = load1DDense(region, meta, p + "ffn_routed_norm.weight", cfg.moeLatentSize)
+            ffnUpExps = load3D(region, meta, p + "ffn_up_exps.weight", cfg.numExperts, expFfnDim, cfg.moeLatentSize)
+            ffnDownExps = load3D(region, meta, p + "ffn_down_exps.weight", cfg.numExperts, cfg.moeLatentSize, expFfnDim)
+            ffnUpShexp = load2D(region, meta, p + "ffn_up_shexp.weight", shexpFfnDim, cfg.hiddenDim)
+            ffnDownShexp = load2D(region, meta, p + "ffn_down_shexp.weight", cfg.hiddenDim, shexpFfnDim)
         )
 
         layers.add(
@@ -451,6 +489,15 @@ export def loadWeights = fn io (
                 cfg.indexerHeadDim,
                 cfg.numExperts,
                 cfg.moeLatentSize,
+                qDim,
+                kDim,
+                vDim,
+                mixDim,
+                ssmHeads,
+                ssmBetaDim,
+                ffnDim,
+                expFfnDim,
+                shexpFfnDim,
                 isRecr,
                 hasDenseFfn,
                 hasMoe,
@@ -549,23 +596,23 @@ def applyLayerNormBatch of (D: dim, B: dim) = fn (
 )
 
 # Clamped squared ReLU: relu(limit * tanh(x / limit))^2 (matches llama.cpp build_relu_clamp + sqr)
-def clampedReluSqr1D = fn (x: tensor of (float, dyn), limit: float): shared tensor of (float, dyn) -> (
+def clampedReluSqr1D of (M: dim) = fn (x: tensor of (float, M), limit: float): shared tensor of (float, M) -> (
     def c = ((x * (1.0f / limit)).tanh() * limit).clamp(0.0f, limit)
     c * c
 )
 
-def clampedReluSqrBatch of (B: dim) = fn (
-    xMat: tensor of (float, dyn, B),
+def clampedReluSqrBatch of (M: dim, B: dim) = fn (
+    xMat: tensor of (float, M, B),
     limit: float
-): shared tensor of (float, dyn, B) -> (
+): shared tensor of (float, M, B) -> (
     def c = ((xMat * (1.0f / limit)).tanh() * limit).clamp(0.0f, limit)
     c * c
 )
 
-def clampedReluSqr3D of (T: dim, B: dim) = fn (
-    xMat: tensor of (float, dyn, T, B),
+def clampedReluSqr3D of (M: dim, T: dim, B: dim) = fn (
+    xMat: tensor of (float, M, T, B),
     limit: float
-): shared tensor of (float, dyn, T, B) -> (
+): shared tensor of (float, M, T, B) -> (
     def c = ((xMat * (1.0f / limit)).tanh() * limit).clamp(0.0f, limit)
     c * c
 )
@@ -620,8 +667,8 @@ def hcWriteBatch of (S: dim, D: dim, B: dim) = fn (
 
 # Runs causal depthwise conv1d + fastSiLU for one head channel across `batch` tokens,
 # writing outputs to `dst[t * dstStride + dstCol]` and updated history into `res[convOutOff + lc * histLen..]`.
-def conv1dChannelBatch of (B: dim) = fn threadsafe (
-    src: shared tensor of (float, dyn, B),
+def conv1dChannelBatch of (C: dim, B: dim) = fn threadsafe (
+    src: shared tensor of (float, C, B),
     srcRow: int,
     convW: shared array of float,
     wOff: int,
@@ -902,13 +949,13 @@ def runGdpRecurrence = fn threadsafe (
 )
 
 # Runs single-token conv1d + fastSiLU + GDP recurrence for head `ih` in one parallel task.
-def runGdpHeadStep = fn threadsafe (
+def runGdpHeadStep of (Q: dim, K: dim, V: dim) = fn threadsafe (
     ih: int,
     prevState: shared array of float,
     prevConv: shared array of float,
-    qRaw: shared tensor of (float, dyn),
-    kRaw: shared tensor of (float, dyn),
-    vRaw: shared tensor of (float, dyn),
+    qRaw: shared tensor of (float, Q),
+    kRaw: shared tensor of (float, K),
+    vRaw: shared tensor of (float, V),
     convW: shared array of float,
     gArr: shared array of float,
     betaArr: shared array of float,
@@ -962,13 +1009,13 @@ def runGdpHeadStep = fn threadsafe (
 )
 
 # Runs batched conv1d + fastSiLU + GDP recurrence for head `ih` in one parallel task (zero global mixedBuf).
-def runGdpHeadBatch of (B: dim) = fn threadsafe (
+def runGdpHeadBatch of (Q: dim, K: dim, V: dim, B: dim) = fn threadsafe (
     ih: int,
     prevState: shared array of float,
     prevConv: shared array of float,
-    qMat: shared tensor of (float, dyn, B),
-    kMat: shared tensor of (float, dyn, B),
-    vMat: shared tensor of (float, dyn, B),
+    qMat: shared tensor of (float, Q, B),
+    kMat: shared tensor of (float, K, B),
+    vMat: shared tensor of (float, V, B),
     convW: shared array of float,
     gArr: shared array of float,
     betaArr: shared array of float,
@@ -1093,7 +1140,7 @@ def runGdpStep = fn (
             outArr.at(hOff + j) = outArr.at(hOff + j) * invRms * ssmNorm.get(hOff + j)
         )
     )
-    def outVec = (tensor of (float, dyn)).fromUnique(move(outArr))
+    def outVec = (tensor of (float, lw.mixDim)).fromUnique(move(outArr))
     lw.wo.matmul(outVec)
 )
 
@@ -1172,7 +1219,7 @@ def runGdpBatch of (B: dim) = fn (
             )
         )
     )
-    def outMat = (tensor of (float, dyn, B)).fromUnique(move(outBuf), innerDim, batch)
+    def outMat = (tensor of (float, lw.mixDim, B)).fromUnique(move(outBuf))
     lw.wo.matmul(outMat)
 )
 
@@ -1364,7 +1411,7 @@ def runMqaStep = fn (
         def selPos = selectIndexerTopK(idxQArr, idxWArr, idxCache, pos, idxHeads, idxDim, cfg.indexerTopK)
         computeSparseMqa(qArr, kvCache, selPos, nHeads, hDim, scale)
     )
-    def attnVec = (tensor of (float, dyn)).fromUnique(move(attnOutArr))
+    def attnVec = (tensor of (float, lw.mixDim)).fromUnique(move(attnOutArr))
     lw.wo.matmul(attnVec)
 )
 
@@ -1417,7 +1464,7 @@ def runMqaBatch of (B: dim) = fn (
 
     def attnMat = if startPos + batch <= cfg.indexerTopK then (
         def denseBuf = mdl.computePrefillAttention(qAll, kvCache, startPos, batch, nHeads, 1, hDim, 0, scale)
-        (tensor of (float, dyn, B)).fromUnique(move(denseBuf), nHeads * hDim, batch)
+        (tensor of (float, lw.mixDim, B)).fromUnique(move(denseBuf))
     ) else (
         def qNormed = applyLayerNormBatch(xMat, lw.indexerQNorm!, lw.indexerQNormB!, cfg.layerNormEps)
         def idxQMat = lw.indexerAttnQB!.matmul(qNormed)
@@ -1442,7 +1489,7 @@ def runMqaBatch of (B: dim) = fn (
                 outBuf.at(i * batch + m) = tokOut.at(i)
             )
         )
-        (tensor of (float, dyn, B)).fromUnique(move(outBuf), nHeads * hDim, batch)
+        (tensor of (float, lw.mixDim, B)).fromUnique(move(outBuf))
     )
     lw.wo.matmul(attnMat)
 )
@@ -1636,7 +1683,7 @@ def runForwardStepNemoCore = fn (
     state: mut NemoChonkState,
     computeLogits: bool,
     gpuLayers: int,
-): shared tensor of (float, dyn) -> (
+): shared tensor? of (float, model.config.vocabSize) -> (
     def cfg = model.config
     def dModel: dim = cfg.hiddenDim
     def nS: dim = cfg.numStreams
@@ -1653,7 +1700,7 @@ def runForwardStepNemoCore = fn (
     )
 
     if not computeLogits then (
-        return (tensor of (float, 1)).zeros()
+        return null
     )
     if gpuLayers >= 0 and gpuLayers < cfg.numLayers then (
         literally (
@@ -1673,7 +1720,7 @@ export def runForwardStep = fn (
     state: mut NemoChonkState,
     computeLogits: bool = true,
     gpuLayers: int = -1,
-): shared tensor of (float, dyn) -> (
+): shared tensor? of (float, model.config.vocabSize) -> (
     if gpuLayers == 0 then (
         return literally (runForwardStepNemoCore(model, tokenId, pos, state, computeLogits, -1))
     )
@@ -1720,7 +1767,7 @@ def runPrefillBatchNemoCore = fn (
     state: mut NemoChonkState,
     computeLastLogits: bool,
     gpuLayers: int,
-): shared tensor of (float, dyn) -> (
+): shared tensor? of (float, model.config.vocabSize) -> (
     def batch: dim = tokenIds.size() as dim
     if batch == 1 then (
         return runForwardStep(model, tokenIds.get(0), startPos, state, computeLastLogits, gpuLayers)
@@ -1749,7 +1796,7 @@ def runPrefillBatchNemoCore = fn (
     )
 
     if not computeLastLogits then (
-        return (tensor of (float, 1)).zeros()
+        return null
     )
     def lastStreams: shared tensor of (float, nS, dModel) =
         streams.reshape of (nS, dModel, batch) ().index(2, batch - 1).contiguous()
@@ -1771,7 +1818,7 @@ export def runPrefillBatch = fn (
     state: mut NemoChonkState,
     computeLastLogits: bool,
     gpuLayers: int = -1,
-): shared tensor of (float, dyn) -> (
+): shared tensor? of (float, model.config.vocabSize) -> (
     if gpuLayers == 0 then (
         return literally (
             runPrefillBatchNemoCore(model, tokenIds, startPos, state, computeLastLogits, -1)

@@ -50,7 +50,7 @@ export def runGgufBytes = fn io (
         def state = nc.allocateState(cfg)
         def total = math.min(promptIds.size(), kvLen)
         var pos = 0
-        var logits: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+        var logits: shared tensor? of (float, model.config.vocabSize) = null
         var idx = 0
         while idx < total do (
             def chunkLen = math.min(total - idx, mdl.PREFILL_BATCH_SIZE)
@@ -62,10 +62,8 @@ export def runGgufBytes = fn io (
         )
         def generated = list of int ()
         for _ in 0..<maxTokens do (
-            if pos >= kvLen then (break)
-            def nextId = logits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
-                smp.sampleToken(lv, temperature, topK, topP, rng)
-            ))
+            if pos >= kvLen or logits == null then (break)
+            def nextId = smp.sampleToken(logits, temperature, topK, topP, rng)
             generated.add(nextId)
             if nextId == tokenizer.eosId then (break)
             logits = nc.runForwardStep(model, nextId, pos, state, true)
@@ -75,7 +73,9 @@ export def runGgufBytes = fn io (
         var tokStr = ""
         for t in genFrozen do (tokStr = tokStr + string(t) + ",")
         var bitStr = ""
-        for lg in logits.toList() do (bitStr = bitStr + string(math.floatToRawBits(lg)) + ",")
+        if logits != null then (
+            for lg in logits.toList() do (bitStr = bitStr + string(math.floatToRawBits(lg)) + ",")
+        )
         return tokenizer.decode(genFrozen) + "||" + tokStr + "||" + bitStr
     )
 
