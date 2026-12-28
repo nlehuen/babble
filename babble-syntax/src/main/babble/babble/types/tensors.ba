@@ -426,6 +426,8 @@ export def validateDimRefinements = fn (
     )
     def seen = set of string ()
     def out = list of dims.DimRefinement ()
+    # A signature inside a class may name the class itself, whose members aren't known yet. Checking its body resolves the type again.
+    def known = h.lookup(nom.id) != null
     for dr in ta.dimRefinements do (
         if seen.contains(dr.field) then (
             diags.add(env.TypeDiag("E0244", false, "Duplicate dim refinement for field: " + dr.field, ta.span))
@@ -433,15 +435,15 @@ export def validateDimRefinements = fn (
         )
         seen.add(dr.field)
         def mem = h.lookupMember(nom.id, dr.field, false)
-        if mem == null then (
+        if mem == null and known then (
             diags.add(env.TypeDiag("E0244", false, "No such field for dim refinement on " + nom.name + ": " + dr.field, ta.span))
             return nom
         )
-        if mem.isVar or mem.isMethod then (
+        if mem != null and (mem.isVar or mem.isMethod) then (
             diags.add(env.TypeDiag("E0244", false, "Dim refinement requires an immutable def field of type dim: " + dr.field, ta.span))
             return nom
         )
-        if not m.isUnknown(mem.ty) and not isDimCompatibleType(mem.ty) then (
+        if mem != null and not m.isUnknown(mem.ty) and not isDimCompatibleType(mem.ty) then (
             diags.add(env.TypeDiag(
                 "E0244",
                 false,

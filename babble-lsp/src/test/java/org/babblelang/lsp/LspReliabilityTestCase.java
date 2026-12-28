@@ -290,6 +290,9 @@ class LspReliabilityTestCase {
                     def same = b as lib.Buf of (n = c.n)
                     def u: shared tensor of (float, c.n) = same.t
                 )
+                def Grow = class (def n: dim) (
+                    def grown = fn (to: dim): mut unique Grow of (n = to) -> (Grow(to))
+                )
                 """;
         write("use.ba", use);
         try (BabbleLspHost host = host(false)) {
