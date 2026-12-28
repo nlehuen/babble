@@ -606,7 +606,7 @@ def runForwardLayerGpu = fn (
     def startPos = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
     def gpuKv = cache.gpu otherwise (throw exception("Missing GPU KV cache"))
     def qGrouped = qRot.reshape of (nKv, gDim, hDim) ()
-    def attnVec = gattn.gqaFlashDecode(qGrouped, gpuKv.k, gpuKv.v, startPos, pos + 1, scale)
+    def attnVec = gpuKv.attendDecode(qGrouped, startPos, pos + 1, scale)
     var attnProj = lw.wo.matmul(attnVec)
     if lw.postAttnNorm != null then (
         attnProj = applyNorm(attnProj, lw.postAttnNorm, rmsEps, rmsAddsOne)
@@ -975,9 +975,9 @@ def runPrefillLayerGpu of (B: dim) = fn (
     def gpuKv = cache.gpu otherwise (throw exception("Missing GPU KV cache"))
     def qGrouped = qRot.reshape of (B, nKv, gDim, hDim) ()
     def attnMat = if lw.isGlobal then (
-        gattn.gqaFlashPrefill(qGrouped, gpuKv.k, gpuKv.v, 0, endPos, globalMask, scale)
+        gpuKv.attendPrefill(qGrouped, 0, endPos, globalMask, scale)
     ) else (
-        gattn.gqaFlashPrefill(qGrouped, gpuKv.k, gpuKv.v, localKvStart, endPos, localMask!, scale)
+        gpuKv.attendPrefill(qGrouped, localKvStart, endPos, localMask!, scale)
     )
     var attnProj = lw.wo.matmul(attnMat)
     if lw.postAttnNorm != null then (
