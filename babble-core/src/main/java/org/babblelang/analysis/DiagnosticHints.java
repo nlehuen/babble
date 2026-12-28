@@ -16,6 +16,7 @@ import org.babblelang.ast.AstType;
 import org.babblelang.common.SourceSpan;
 import org.babblelang.diagnostics.Diagnostic;
 import org.babblelang.diagnostics.DiagnosticCode;
+import org.babblelang.diagnostics.LabeledSpan;
 import org.babblelang.diagnostics.Levenshtein;
 import org.babblelang.diagnostics.Severity;
 
@@ -299,6 +300,18 @@ public final class DiagnosticHints {
             Severity severity,
             String defaultSourceName,
             String help) {
+        return spanDiagnostic(message, span, severity, defaultSourceName, null, null, help);
+    }
+
+    /** As above, with optional secondary spans, notes, and a {@code help:} line. */
+    static Diagnostic spanDiagnostic(
+            String message,
+            SourceSpan span,
+            Severity severity,
+            String defaultSourceName,
+            List<LabeledSpan> secondary,
+            List<String> notes,
+            String help) {
         SourceSpan resolved =
                 span.sourceName() == null && defaultSourceName != null
                         ? span.withSourceName(defaultSourceName)
@@ -308,6 +321,24 @@ public final class DiagnosticHints {
                 severity == Severity.WARNING
                         ? Diagnostic.warning(code, message, resolved)
                         : Diagnostic.error(code, message, resolved);
+        if (secondary != null) {
+            for (LabeledSpan ls : secondary) {
+                if (ls != null && ls.span() != null && ls.span().hasLocation()) {
+                    SourceSpan secSpan =
+                            ls.span().sourceName() == null && defaultSourceName != null
+                                    ? ls.span().withSourceName(defaultSourceName)
+                                    : ls.span();
+                    b.secondary(secSpan, ls.label());
+                }
+            }
+        }
+        if (notes != null) {
+            for (String note : notes) {
+                if (note != null && !note.isEmpty()) {
+                    b.note(note);
+                }
+            }
+        }
         if (code == DiagnosticCode.E0410) {
             attachMatchHelp(message, b);
         }
@@ -923,6 +954,9 @@ public final class DiagnosticHints {
         }
         if (message.contains("operator") || message.startsWith("Operator ")) {
             return DiagnosticCode.E0124;
+        }
+        if (message.contains("nothrow") && containsAny(message, "violates", "guarantee")) {
+            return DiagnosticCode.E0307;
         }
         // Axioms
         if (containsAny(message, "axiom", "Axiom")) {

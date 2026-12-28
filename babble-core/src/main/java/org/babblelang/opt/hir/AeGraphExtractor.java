@@ -1,6 +1,7 @@
 package org.babblelang.opt.hir;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -10,6 +11,7 @@ import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
+import org.babblelang.common.SourceSpan;
 import org.babblelang.ir.egraph.ENode;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallTarget;
@@ -65,7 +67,21 @@ final class AeGraphExtractor {
 
     record HoistEntry(HirVar var, HirExpr origExpr) {}
 
-    record SubExpr(HirExpr expr, int cost, boolean droppable, int seqOrder) {}
+    record SubExpr(
+            int valId,
+            HirExpr expr,
+            HirVar boundVar,
+            int cost,
+            boolean droppable,
+            boolean orderPinned,
+            int seqOrder) {
+        SubExpr(HirExpr expr, int cost, boolean droppable, int seqOrder) {
+            this(-1, expr, null, cost, droppable, !droppable, seqOrder);
+        }
+    }
+
+    record MaterializeResult(
+            HirExpr expr, boolean exprDroppable, List<SubExpr> unemittedNonDroppables) {}
 
     private sealed interface Plan
             permits ConstPlan,
@@ -117,7 +133,7 @@ final class AeGraphExtractor {
         }
     }
 
-    private record SubExprPlan(int valId, HirExpr expr, int cost, boolean droppable, int seqOrder)
+    private record SubExprPlan(int valId, HirExpr expr, int cost, boolean orderPinned, int seqOrder)
             implements Plan {
         @Override
         public int maxLeafId() {
@@ -207,7 +223,7 @@ final class AeGraphExtractor {
 
     private AeGraphExtractor() {}
 
-    record Extracted(HirExpr expr, int cost, int maxLeafId) {}
+    record Extracted(HirExpr expr, int cost, int maxLeafId, boolean replacedByDominatingBinding) {}
 
     /**
      * Attempts to extract a strictly better (or canonicalized / shorter-dependency) HIR expression
@@ -285,8 +301,14 @@ final class AeGraphExtractor {
         if (built == null || built == origExpr) {
             return null;
         }
+        boolean replacedByDominating =
+                best instanceof VarPlan
+                        || best instanceof CsePlan
+                        || best instanceof ThisPlan
+                        || best instanceof NamePlan
+                        || best instanceof EnumConstPlan;
         rewrites[0]++;
-        return new Extracted(built, best.cost(), best.maxLeafId());
+        return new Extracted(built, best.cost(), best.maxLeafId(), replacedByDominating);
     }
 
     private static boolean isConstRightFlip(HirExpr origExpr, NodePlan np) {
@@ -413,7 +435,8 @@ final class AeGraphExtractor {
                         || java.util.Objects.equals(
                                 sub.expr().meta().checkedType(), wantCheckedType))
                 && (!wantString || sub.expr().meta().stringType())) {
-            Plan sp = new SubExprPlan(id, sub.expr(), sub.cost(), sub.droppable(), sub.seqOrder());
+            Plan sp =
+                    new SubExprPlan(id, sub.expr(), sub.cost(), sub.orderPinned(), sub.seqOrder());
             if (isBetter(sp, best)) {
                 best = sp;
             }
@@ -529,7 +552,7 @@ final class AeGraphExtractor {
 
     private static boolean violatesNonDroppableOrder(Plan plan, int[] lastSeq) {
         if (plan instanceof SubExprPlan sp) {
-            if (!sp.droppable()) {
+            if (sp.orderPinned()) {
                 if (sp.seqOrder() <= lastSeq[0]) {
                     return true;
                 }
@@ -1046,6 +1069,164 @@ final class AeGraphExtractor {
         }
         return HirRewriter.rewriteChildren(
                 expr, child -> replaceFirstOccurrences(child, map, null));
+    }
+
+    static MaterializeResult materializeWithPrefix(
+            HirExpr extracted,
+            ExprMeta wantMeta,
+            List<SubExpr> obligations,
+            int ownerMethodId,
+            AeGraphState state,
+            int[] nextVarId) {
+        if (obligations.isEmpty()) {
+            return new MaterializeResult(extracted, true, List.of());
+        }
+        List<SubExpr> ordered = new ArrayList<>(obligations);
+        ordered.sort(Comparator.comparingInt(SubExpr::seqOrder));
+
+        boolean[] satisfiedByCse = new boolean[ordered.size()];
+        boolean[] presentInExtracted = new boolean[ordered.size()];
+        int maxDroppedSeq = -1;
+        List<SubExpr> remainingPresent = new ArrayList<>(ordered.size());
+
+        for (int i = 0; i < ordered.size(); i++) {
+            SubExpr sub = ordered.get(i);
+            if (sub.boundVar() == null && sub.valId() >= 0) {
+                AeGraphState.CseCandidate cand = state.cseCandidateFor(sub.valId());
+                if (cand != null
+                        && cand.cseVar != null
+                        && readsAnyVar(extracted, Set.of(cand.cseVar.id()))) {
+                    satisfiedByCse[i] = true;
+                    continue;
+                }
+            }
+            if (sub.boundVar() == null && containsIdenticalExpr(extracted, sub.expr())) {
+                presentInExtracted[i] = true;
+                remainingPresent.add(sub);
+                continue;
+            }
+            if (sub.seqOrder() > maxDroppedSeq) {
+                maxDroppedSeq = sub.seqOrder();
+            }
+        }
+
+        if (maxDroppedSeq < 0) {
+            return new MaterializeResult(
+                    extracted, remainingPresent.isEmpty(), List.copyOf(remainingPresent));
+        }
+
+        List<HirExpr> prefixStmts = new ArrayList<>(ordered.size() + 1);
+        List<HirVar> declaredVars = new ArrayList<>(ordered.size());
+        IdentityHashMap<HirExpr, HirVar> spillReplacements = new IdentityHashMap<>();
+        List<SubExpr> newObligations = new ArrayList<>(ordered.size());
+
+        for (int i = 0; i < ordered.size(); i++) {
+            SubExpr sub = ordered.get(i);
+            if (satisfiedByCse[i]) {
+                continue;
+            }
+            if (presentInExtracted[i]) {
+                newObligations.add(sub);
+                if (sub.seqOrder() < maxDroppedSeq) {
+                    HirVar spillVar =
+                            new HirVar(
+                                            nextVarId[0]++,
+                                            HirVar.CSE_TEMP_PREFIX + (state.nextCseIndex++),
+                                            VariableKind.DEFINITION,
+                                            ownerMethodId,
+                                            sub.expr().meta().kind(),
+                                            false,
+                                            true,
+                                            false,
+                                            true)
+                                    .withFlagSet(sub.expr().meta().flagSet());
+                    declaredVars.add(spillVar);
+                    prefixStmts.add(
+                            new HirExpr.Def(
+                                    spillVar.name(),
+                                    new LoweringTargets.DefTarget(
+                                            LoweringTargets.DefKind.LEXICAL, -1),
+                                    spillVar,
+                                    sub.expr(),
+                                    sub.expr().meta().withWideningRank(-1)));
+                    spillReplacements.put(sub.expr(), spillVar);
+                }
+            } else if (sub.boundVar() != null) {
+                HirVar bv = sub.boundVar();
+                declaredVars.add(bv);
+                prefixStmts.add(
+                        new HirExpr.Def(
+                                bv.name(),
+                                new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
+                                bv,
+                                sub.expr(),
+                                sub.expr().meta().withWideningRank(-1)));
+                newObligations.add(sub);
+            } else {
+                HirVar discardVar =
+                        new HirVar(
+                                nextVarId[0]++,
+                                "_",
+                                VariableKind.DEFINITION,
+                                ownerMethodId,
+                                sub.expr().meta().kind(),
+                                false,
+                                false,
+                                false,
+                                true);
+                declaredVars.add(discardVar);
+                prefixStmts.add(
+                        new HirExpr.Def(
+                                "_",
+                                new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
+                                discardVar,
+                                sub.expr(),
+                                sub.expr().meta().withWideningRank(-1)));
+                newObligations.add(sub);
+            }
+        }
+
+        HirExpr tail =
+                spillReplacements.isEmpty()
+                        ? extracted
+                        : replaceFirstOccurrences(extracted, spillReplacements, null);
+        prefixStmts.add(tail);
+        SourceSpan leftSpan =
+                wantMeta.span() != SourceSpan.UNKNOWN
+                        ? wantMeta.span()
+                        : ordered.get(0).expr().meta().span();
+        ExprMeta blockMeta =
+                tail.meta()
+                        .withWideningRank(-1)
+                        .withSpanAndInlineSite(leftSpan, wantMeta.inlineSite());
+        HirExpr block =
+                new HirExpr.Block(
+                        List.copyOf(prefixStmts),
+                        false,
+                        new String[0],
+                        List.copyOf(declaredVars),
+                        -1,
+                        blockMeta);
+        return new MaterializeResult(block, false, List.copyOf(newObligations));
+    }
+
+    private static boolean containsIdenticalExpr(HirExpr haystack, HirExpr needle) {
+        if (haystack == null || needle == null) {
+            return false;
+        }
+        if (haystack == needle) {
+            return true;
+        }
+        if (haystack instanceof HirExpr.Literally) {
+            return false;
+        }
+        boolean[] found = {false};
+        haystack.forEachChild(child -> {
+            if (!found[0] && containsIdenticalExpr(child, needle)) {
+                found[0] = true;
+            }
+        });
+        return found[0];
     }
 
     // ---------------------------------------------------------------- predicates & helpers

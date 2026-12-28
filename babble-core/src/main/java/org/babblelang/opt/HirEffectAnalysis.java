@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.NominalRefTypes;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.effects.Effect;
@@ -36,21 +37,24 @@ import org.babblelang.ir.hir.IrEffect;
  */
 public final class HirEffectAnalysis {
     private final HirModule module;
+    private final HirFunction currentFn;
     private final Map<Integer, IrEffect.AliasClass> varAliases;
 
-    private HirEffectAnalysis(HirModule module, Map<Integer, IrEffect.AliasClass> varAliases) {
+    private HirEffectAnalysis(
+            HirModule module, HirFunction currentFn, Map<Integer, IrEffect.AliasClass> varAliases) {
         this.module = module;
+        this.currentFn = currentFn;
         this.varAliases = varAliases;
     }
 
     /** Builds an effect analysis scoped to a specific {@link HirFunction}. */
     public static HirEffectAnalysis forFunction(HirFunction fn, HirModule module) {
-        return new HirEffectAnalysis(module, computeVarAliases(fn));
+        return new HirEffectAnalysis(module, fn, computeVarAliases(fn));
     }
 
     /** Builds a conservative module-level effect analysis (for top-level/class/interface code). */
     public static HirEffectAnalysis forModule(HirModule module) {
-        return new HirEffectAnalysis(module, Map.of());
+        return new HirEffectAnalysis(module, null, Map.of());
     }
 
     /** Computes immutable per-variable alias partitions for {@code fn}. */
@@ -148,10 +152,7 @@ public final class HirEffectAnalysis {
                     (d.var() != null && !d.var().cell())
                             ? IrEffect.write(IrEffect.AliasClass.NONE, true)
                             : IrEffect.WRITE_SHARED_THROW;
-            case HirExpr.VarAssign a ->
-                    (a.operator() == null && !a.var().cell())
-                            ? IrEffect.write(IrEffect.AliasClass.NONE, true)
-                            : IrEffect.IMPURE_THROW;
+            case HirExpr.VarAssign a -> varAssignShallowEffect(a, hasCheck);
             case HirExpr.NameAssign ignored -> IrEffect.IMPURE_THROW;
             case HirExpr.TensorFusedKernel fk ->
                     fk.reuseFirstUnique() ? IrEffect.IMPURE_THROW : IrEffect.PURE_MAY_THROW;
@@ -246,6 +247,7 @@ public final class HirEffectAnalysis {
                                     c.meta().effects(),
                                     db.externalTarget(),
                                     db.targetFunctionId(),
+                                    c.args(),
                                     hasCheck),
                             null,
                             c.args());
@@ -260,16 +262,23 @@ public final class HirEffectAnalysis {
                                 c.meta().effects(),
                                 ds.externalTarget(),
                                 ds.targetFunctionId(),
+                                c.args(),
                                 hasCheck || !staticInitDone),
                         null,
                         c.args());
             }
-            case HirCallTarget.DirectThisMethod dt ->
-                    callWriteBarrierArgs(
-                            directCallEffect(
-                                    c.meta().effects(), null, dt.targetFunctionId(), hasCheck),
-                            c.receiver(),
-                            c.args());
+            case HirCallTarget.DirectThisMethod dt -> {
+                boolean tdzRisk = isThisMethodPotentiallyUninitialized(c, dt, currentFn, module);
+                yield callWriteBarrierArgs(
+                        directCallEffect(
+                                c.meta().effects(),
+                                null,
+                                dt.targetFunctionId(),
+                                c.args(),
+                                hasCheck || tdzRisk || !isNonNullReceiver(c.receiver())),
+                        c.receiver(),
+                        c.args());
+            }
             case HirCallTarget.JavaMethod jm -> {
                 EffectSet fx = c.meta().effects();
                 boolean staticOrNonNull =
@@ -284,8 +293,30 @@ public final class HirEffectAnalysis {
             case HirCallTarget.Interface _, HirCallTarget.CoreMethod _ ->
                     callWriteBarrierArgs(
                             callEffect(c.meta().effects(), hasCheck), c.receiver(), c.args());
-            case HirCallTarget.SelfRecurse _ ->
-                    callWriteBarrierArgs(callEffect(c.meta().effects(), hasCheck), null, c.args());
+            case HirCallTarget.SelfRecurse _ -> {
+                IrEffect base = callEffect(c.meta().effects(), hasCheck);
+                if (base.kind() == IrEffect.Kind.PURE && currentFn != null) {
+                    if (hasMutParam(currentFn)
+                            || currentFn.effects().mutThis()
+                            || hasCapturedCell(currentFn)) {
+                        base =
+                                new IrEffect(
+                                        IrEffect.Kind.WRITE,
+                                        IrEffect.AliasClass.SHARED,
+                                        base.nothrow(),
+                                        base.terminates(),
+                                        base.deterministic());
+                    } else if (hasMutableOwnerClass(currentFn.ownerClassId())) {
+                        base =
+                                IrEffect.read(
+                                        IrEffect.AliasClass.SHARED,
+                                        base.nothrow(),
+                                        base.terminates(),
+                                        base.deterministic());
+                    }
+                }
+                yield callWriteBarrierArgs(base, null, c.args());
+            }
             case HirCallTarget.CoreCollection cc -> {
                 if (!"tuple".equals(cc.collectionKind())) {
                     yield IrEffect.IMPURE_THROW;
@@ -488,8 +519,63 @@ public final class HirEffectAnalysis {
      * non-null (in Babble's strict non-null type system, a non-nullable local {@code VarRead}
      * passed to a direct {@code ThisFieldGet} cannot be null).
      */
+    private static IrEffect varAssignShallowEffect(HirExpr.VarAssign a, boolean hasCheck) {
+        if (a.var().cell()) {
+            return IrEffect.IMPURE_THROW;
+        }
+        if (a.operator() == null) {
+            return IrEffect.write(IrEffect.AliasClass.NONE, !hasCheck);
+        }
+        if (a.var().primitiveKind().isNumeric() && a.value().meta().kind().isNumeric()) {
+            boolean defined = !a.var().mayBeUndefined() || a.var().definitelyDefined();
+            boolean nothrow = !hasCheck && defined;
+            String op = a.operator();
+            if (nothrow
+                    && ("//".equals(op)
+                            || "//=".equals(op)
+                            || "%".equals(op)
+                            || "%=".equals(op)
+                            || "/".equals(op)
+                            || "/=".equals(op))) {
+                boolean floatDiv =
+                        ("/".equals(op) || "/=".equals(op))
+                                && (a.var().primitiveKind() == PrimitiveKind.FLOAT
+                                        || a.var().primitiveKind() == PrimitiveKind.DOUBLE);
+                nothrow = floatDiv || isProvenNonZeroInteger(a.value());
+            }
+            return IrEffect.write(IrEffect.AliasClass.NONE, nothrow);
+        }
+        return IrEffect.IMPURE_THROW;
+    }
+
+    public static boolean isThisMethodPotentiallyUninitialized(
+            HirExpr.Call c,
+            HirCallTarget.DirectThisMethod dt,
+            HirFunction enclosingFn,
+            HirModule module) {
+        if (dt.classId() < 0 || module == null) {
+            return false;
+        }
+        HirClass cls = module.clazz(dt.classId());
+        if (cls == null || cls.allDefFieldsFinalSafe()) {
+            return false;
+        }
+        HirExpr recvU = HirRewriter.unwrapTransparent(c.receiver());
+        while (recvU instanceof HirExpr.Annotation a && a.op() instanceof AnnotationOp.Narrow) {
+            recvU = HirRewriter.unwrapTransparent(a.operand());
+        }
+        if (recvU instanceof HirExpr.ThisRef) {
+            return true;
+        }
+        return enclosingFn == null && !(recvU instanceof HirExpr.DirectNew);
+    }
+
     private static boolean isNonNullReceiver(HirExpr receiver) {
-        return isNonNull(receiver) || receiver instanceof HirExpr.VarRead;
+        if (isNonNull(receiver)) {
+            return true;
+        }
+        return receiver instanceof HirExpr.VarRead vr
+                && (!vr.var().mayBeUndefined() || vr.var().definitelyDefined());
     }
 
     private IrEffect javaFieldGetEffect(
@@ -550,28 +636,60 @@ public final class HirEffectAnalysis {
         if (from == to || to == PrimitiveKind.NONE) {
             return IrEffect.PURE_NOTHROW;
         }
-        if (from.isPrimitive() && to.isPrimitive() && PrimitiveKind.isWidening(from, to)) {
+        if (from.isPrimitive() && to.isPrimitive()) {
             return IrEffect.PURE_NOTHROW;
         }
         return IrEffect.PURE_MAY_THROW;
+    }
+
+    public static boolean hasCallableSignatureOrArg(
+            LoweringTargets.ExportedFunctionTarget ext, List<HirCallArg> args) {
+        if (ext != null && ext.signature() != null) {
+            String[] descs = ext.signature().parameterJvmDescriptors();
+            if (descs != null) {
+                for (String d : descs) {
+                    if (NominalRefTypes.OBJECT_DESC.equals(d)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        if (args != null) {
+            for (HirCallArg arg : args) {
+                HirExpr v = arg.value();
+                if (v instanceof HirExpr.FunctionRef) {
+                    return true;
+                }
+                String ct = v != null ? v.meta().checkedType() : null;
+                if (ct != null && ct.startsWith("fn|")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private IrEffect directCallEffect(
             EffectSet fx,
             LoweringTargets.ExportedFunctionTarget ext,
             int targetFunctionId,
+            List<HirCallArg> args,
             boolean forceMayThrow) {
         IrEffect base = callEffect(fx, forceMayThrow);
         boolean targetMut = ext != null && ext.hasMutParam();
         if (ext != null) {
             EffectSet extFx = ext.effects();
-            if (extFx != null && (!extFx.isPure() || extFx.mutThis())) {
-                base = IrEffect.combine(base, effectFromEffectSet(extFx, forceMayThrow));
+            if (extFx != null) {
+                if (!hasCallableSignatureOrArg(ext, args)) {
+                    base = effectFromEffectSet(extFx, forceMayThrow);
+                } else if (!extFx.isPure() || extFx.mutThis()) {
+                    base = IrEffect.combine(base, effectFromEffectSet(extFx, forceMayThrow));
+                }
             }
         } else if (targetFunctionId >= 0) {
             HirFunction target = module.function(targetFunctionId);
             if (target != null) {
-                if (hasMutParam(target) || target.effects().mutThis()) {
+                if (hasMutParam(target) || target.effects().mutThis() || hasCapturedCell(target)) {
                     targetMut = true;
                 }
                 if (!target.effects().isPure() || target.effects().mutThis()) {
@@ -627,7 +745,40 @@ public final class HirEffectAnalysis {
         return false;
     }
 
+    private static boolean hasCapturedCell(HirFunction fn) {
+        for (HirVar v : fn.capturedVars()) {
+            if (v.cell()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasMutableOwnerClass(int ownerClassId) {
+        if (ownerClassId < 0 || module == null) {
+            return false;
+        }
+        HirClass cls = module.classes().get(ownerClassId);
+        if (cls == null || !cls.shape().isValue() || !cls.allDefFieldsFinalSafe()) {
+            return true;
+        }
+        PrimitiveKind[] kinds = cls.memberKinds();
+        String[] descs = cls.memberNominalDescriptors();
+        for (int i = 0; i < kinds.length; i++) {
+            if (!kinds[i].isPrimitive()
+                    && !(descs != null
+                            && i < descs.length
+                            && "Ljava/lang/String;".equals(descs[i]))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private IrEffect callWriteBarrier(IrEffect base, HirExpr receiver, List<HirExpr> args) {
+        if (base.kind() == IrEffect.Kind.PURE) {
+            return pureCallReadBarrier(base, receiver, args);
+        }
         if (base.kind() != IrEffect.Kind.WRITE) {
             return base;
         }
@@ -676,8 +827,58 @@ public final class HirEffectAnalysis {
                 base.deterministic());
     }
 
+    private IrEffect pureCallReadBarrier(IrEffect base, HirExpr receiver, List<HirExpr> args) {
+        IrEffect.AliasClass readAlias = null;
+        if (receiver != null && isMutableRef(receiver)) {
+            IrEffect.AliasClass a = aliasOf(receiver);
+            if (!(a instanceof IrEffect.AliasClass.None
+                    || a instanceof IrEffect.AliasClass.Frozen)) {
+                readAlias = a;
+            }
+        }
+        for (HirExpr arg : args) {
+            HirExpr argU = HirRewriter.unwrapTransparent(arg);
+            if (argU instanceof HirExpr.FunctionRef fr && module != null) {
+                HirFunction fn = module.function(fr.functionId());
+                if (fn != null
+                        && (hasCapturedCell(fn) || !fn.effects().isPure() || hasMutParam(fn))) {
+                    return new IrEffect(
+                            IrEffect.Kind.WRITE,
+                            IrEffect.AliasClass.SHARED,
+                            base.nothrow(),
+                            base.terminates(),
+                            base.deterministic());
+                }
+            } else if (argU != null
+                    && argU.meta().checkedType() != null
+                    && argU.meta().checkedType().startsWith("fn|")) {
+                return new IrEffect(
+                        IrEffect.Kind.WRITE,
+                        IrEffect.AliasClass.SHARED,
+                        base.nothrow(),
+                        base.terminates(),
+                        base.deterministic());
+            }
+            if (arg == null || !isMutableRef(arg)) {
+                continue;
+            }
+            IrEffect.AliasClass a = aliasOf(arg);
+            if (!(a instanceof IrEffect.AliasClass.None
+                    || a instanceof IrEffect.AliasClass.Frozen)) {
+                readAlias = readAlias == null ? a : IrEffect.mergeAlias(readAlias, a);
+            }
+        }
+        if (readAlias == null) {
+            return base;
+        }
+        return IrEffect.read(readAlias, base.nothrow(), base.terminates(), base.deterministic());
+    }
+
     private IrEffect callWriteBarrierArgs(IrEffect base, HirExpr receiver, List<HirCallArg> args) {
-        if (base.kind() != IrEffect.Kind.WRITE) {
+        if (base.kind() != IrEffect.Kind.WRITE && base.kind() != IrEffect.Kind.PURE) {
+            return base;
+        }
+        if (receiver == null && args.isEmpty()) {
             return base;
         }
         List<HirExpr> vals = new java.util.ArrayList<>(args.size());
@@ -688,8 +889,21 @@ public final class HirEffectAnalysis {
     }
 
     private static boolean isMutableRef(HirExpr expr) {
+        if (expr == null) {
+            return false;
+        }
         ExprMeta meta = expr.meta();
-        return !meta.kind().isPrimitive() && !meta.deeplyImmutable() && !meta.frozen();
+        if (meta.kind().isPrimitive()
+                || meta.deeplyImmutable()
+                || meta.frozen()
+                || meta.stringType()) {
+            return false;
+        }
+        return !(expr instanceof HirExpr.Const c && c.value() == null)
+                && !(expr instanceof HirExpr.FunctionRef)
+                && !(expr instanceof HirExpr.CoreCollectionRef)
+                && !(expr instanceof HirExpr.CoreExceptionRef)
+                && !(expr instanceof HirExpr.EnumConstRef);
     }
 
     public static org.babblelang.analysis.model.IntBounds boundsOf(HirExpr expr) {
@@ -881,9 +1095,7 @@ public final class HirEffectAnalysis {
                             boolean safe =
                                     from == to
                                             || to == PrimitiveKind.NONE
-                                            || (from.isPrimitive()
-                                                    && to.isPrimitive()
-                                                    && PrimitiveKind.isWidening(from, to));
+                                            || (from.isPrimitive() && to.isPrimitive());
                             yield safe
                                     && isPureNothrowTerminating(c.operand(), module, visitingFns);
                         }
@@ -980,12 +1192,17 @@ public final class HirEffectAnalysis {
                     LoweringTargets.ExportedFunctionTarget ext = db.externalTarget();
                     EffectSet callFx = c.meta().effects();
                     EffectSet fnFx = ext.effects();
+                    boolean trustedExt = fnFx != null && !hasCallableSignatureOrArg(ext, c.args());
                     yield !ext.hasMutParam()
-                            && callFx.isPure()
-                            && callFx.isNothrow()
-                            && callFx.terminating()
-                            && (fnFx == null
-                                    || (fnFx.isPure() && fnFx.isNothrow() && fnFx.terminating()));
+                            && (trustedExt
+                                    ? (fnFx.isPure() && fnFx.isNothrow() && fnFx.terminating())
+                                    : (callFx.isPure()
+                                            && callFx.isNothrow()
+                                            && callFx.terminating()
+                                            && (fnFx == null
+                                                    || (fnFx.isPure()
+                                                            && fnFx.isNothrow()
+                                                            && fnFx.terminating()))));
                 }
                 HirFunction fn = module.function(db.targetFunctionId());
                 yield fn != null
@@ -1002,12 +1219,17 @@ public final class HirEffectAnalysis {
                     LoweringTargets.ExportedFunctionTarget ext = ds.externalTarget();
                     EffectSet callFx = c.meta().effects();
                     EffectSet fnFx = ext.effects();
+                    boolean trustedExt = fnFx != null && !hasCallableSignatureOrArg(ext, c.args());
                     yield !ext.hasMutParam()
-                            && callFx.isPure()
-                            && callFx.isNothrow()
-                            && callFx.terminating()
-                            && (fnFx == null
-                                    || (fnFx.isPure() && fnFx.isNothrow() && fnFx.terminating()));
+                            && (trustedExt
+                                    ? (fnFx.isPure() && fnFx.isNothrow() && fnFx.terminating())
+                                    : (callFx.isPure()
+                                            && callFx.isNothrow()
+                                            && callFx.terminating()
+                                            && (fnFx == null
+                                                    || (fnFx.isPure()
+                                                            && fnFx.isNothrow()
+                                                            && fnFx.terminating()))));
                 }
                 if (!(c.receiver() instanceof HirExpr.NameRead nr
                         && nr.finalBinding()
@@ -1062,6 +1284,9 @@ public final class HirEffectAnalysis {
                     yield false;
                 }
                 if (dt.targetFunctionId() >= 0) {
+                    if (isThisMethodPotentiallyUninitialized(c, dt, null, module)) {
+                        yield false;
+                    }
                     HirFunction fn = module.function(dt.targetFunctionId());
                     yield fn != null
                             && c.meta().effects().isNothrow()
@@ -1249,20 +1474,23 @@ public final class HirEffectAnalysis {
         return callSiteEffects.isPure() || !usesCallableParameter(fn);
     }
 
-    private static boolean usesCallableParameter(HirFunction fn) {
+    public static boolean usesCallableParameter(HirFunction fn) {
+        if (fn == null) {
+            return false;
+        }
         Set<HirVar> callables =
                 java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         for (org.babblelang.ir.hir.HirParam p : fn.params()) {
-            if (p.var() != null && p.checkedType() != null && p.checkedType().startsWith("fn|")) {
+            if (p.var() != null
+                    && (p.callable()
+                            || p.samTarget() != null
+                            || (p.checkedType() != null && p.checkedType().startsWith("fn|")))) {
                 callables.add(p.var());
             }
         }
-        if (callables.isEmpty()) {
-            return false;
-        }
         boolean[] found = {false};
         for (HirExpr stmt : fn.body()) {
-            findVarReads(stmt, callables, found);
+            findCallableUse(stmt, callables, found);
             if (found[0]) {
                 return true;
             }
@@ -1270,15 +1498,19 @@ public final class HirEffectAnalysis {
         return false;
     }
 
-    private static void findVarReads(HirExpr expr, Set<HirVar> vars, boolean[] found) {
+    private static void findCallableUse(HirExpr expr, Set<HirVar> vars, boolean[] found) {
         if (expr == null || found[0]) {
             return;
         }
-        if (expr instanceof HirExpr.VarRead r && vars.contains(r.var())) {
+        if (expr instanceof HirExpr.Call c && c.target() instanceof HirCallTarget.Dynamic) {
             found[0] = true;
             return;
         }
-        expr.forEachChild(child -> findVarReads(child, vars, found));
+        if (!vars.isEmpty() && expr instanceof HirExpr.VarRead r && vars.contains(r.var())) {
+            found[0] = true;
+            return;
+        }
+        expr.forEachChild(child -> findCallableUse(child, vars, found));
     }
 
     public static boolean isFunctionPureNothrowTerminating(
@@ -1289,6 +1521,13 @@ public final class HirEffectAnalysis {
         EffectSet fx = fn.effects();
         if (!fx.isPure() || !fx.isDeterministic() || fx.mutThis()) {
             return false;
+        }
+        if (usesCallableParameter(fn)) {
+            return callSiteEffects != null
+                    && callSiteEffects.isPure()
+                    && callSiteEffects.isDeterministic()
+                    && callSiteEffects.isNothrow()
+                    && callSiteEffects.terminating();
         }
         boolean nothrow = fx.isNothrow() || callSiteEffects.isNothrow();
         boolean term = fx.terminating() || callSiteEffects.terminating();
@@ -1348,6 +1587,10 @@ public final class HirEffectAnalysis {
                                     dt.targetFunctionId() >= 0
                                             ? module.function(dt.targetFunctionId())
                                             : null;
+                            if (fn != null && usesCallableParameter(fn)) {
+                                yield fn.effects().isDeterministic()
+                                        && c.meta().effects().isDeterministic();
+                            }
                             EffectSet fx = fn != null ? fn.effects() : c.meta().effects();
                             yield fx.isDeterministic();
                         }
@@ -1683,6 +1926,9 @@ public final class HirEffectAnalysis {
             return ext.effects().isDeterministic() && callFx.isDeterministic();
         }
         HirFunction fn = module.function(targetFunctionId);
+        if (fn != null && usesCallableParameter(fn)) {
+            return fn.effects().isDeterministic() && callFx.isDeterministic();
+        }
         return (fn != null ? fn.effects() : callFx).isDeterministic();
     }
 
@@ -1702,6 +1948,9 @@ public final class HirEffectAnalysis {
             HirFunction fn = module.function(targetFunctionId);
             if (fn == null) {
                 return false;
+            }
+            if (usesCallableParameter(fn)) {
+                return hasPureDetProp(fn.effects(), prop) && hasPureDetProp(callFx, prop);
             }
             calleeFx = fn.effects();
         }

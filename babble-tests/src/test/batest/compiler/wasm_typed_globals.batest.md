@@ -103,14 +103,23 @@ fn grant (p:obj) -> bool {io}
 ```
 
 ```hir
-;; hir -O1,-O2 fn=grant
+;; hir -O1 fn=grant
 fn grant (p:obj) -> bool {io}
   (set-name perms |= (box-flagset[Perm] (flagset-op.enum_bit Perm var(p))))
   (and (!=:bool (&:int 2:int name(perms)) 0:int) (==:bool (&:int 4:int name(perms)) 0:int))
 ```
 
+```hir
+;; hir -O2 fn=grant
+fn grant (p:obj) -> bool {io}
+  (set-name perms |= (box-flagset[Perm] (flagset-op.enum_bit Perm var(p))))
+  (block
+    (def $cse0 name(perms))
+    (and (!=:bool (&:int 2:int var($cse0)) 0:int) (==:bool (&:int 4:int var($cse0)) 0:int)))
+```
+
 ```wat
-;; wat -O1,-O2 fn=grant
+;; wat -O1 fn=grant
 (func $M0_fn2_grant (type $t1) (param $p (ref null $C0_Perm)) (result i32)
   (local $$fsOrd i32)
   global.get $M0_g_perms
@@ -130,6 +139,39 @@ fn grant (p:obj) -> bool {io}
   if (result i32)
     i32.const 4
     global.get $M0_g_perms
+    i32.and
+    i32.const 0
+    i32.eq
+  else
+    i32.const 0
+  end
+)
+```
+
+```wat
+;; wat -O2 fn=grant
+(func $M0_fn2_grant (type $t1) (param $p (ref null $C0_Perm)) (result i32)
+  (local $$fsOrd i32)
+  (local $v_$cse0 i32)
+  global.get $M0_g_perms
+  local.get 0
+  struct.get $C0_Perm 2
+  local.set 1
+  i32.const 1
+  local.get 1
+  i32.shl
+  i32.or
+  global.set $M0_g_perms
+  global.get $M0_g_perms
+  local.set 2
+  i32.const 2
+  local.get 2
+  i32.and
+  i32.const 0
+  i32.ne
+  if (result i32)
+    i32.const 4
+    local.get 2
     i32.and
     i32.const 0
     i32.eq
@@ -350,7 +392,7 @@ fn pickMode (x:int) -> int {io}
 
 ```hir
 ;; hir -O1,-O2 fn=pickMode
-fn pickMode (x:int) -> int {io}
+fn pickMode (x:int) -> int {io nothrow}
   (match name(mode)
     (case (babble-enum Mode.FAST#0) if (>:bool var(x) 0:int) 1:int)
     (case (babble-enum Mode.FAST#0) 2:int)
@@ -454,7 +496,7 @@ top-level:
   (def lib (call name(import) "tmg_lib.ba"))
   (def alt (call name(import) "tmg_alt.ba"))
   (def pick (fn-ref pick))
-  (call name(assert) (==:bool (+:int 15:int (get-field (export name(lib).box).v)) 42:int))
+  (call name(assert) (==:bool (+:int (get-field (export name(lib).box).v) 15:int) 42:int))
   (call name(assert) (and (!=:bool (&:int 2:int (export name(lib).flags)) 0:int) (==:bool (call-fn pick true:bool) 15:int)))
 ```
 
@@ -464,7 +506,7 @@ top-level:
   (def lib (call name(import) "tmg_lib.ba"))
   (def alt (call name(import) "tmg_alt.ba"))
   (def pick (fn-ref pick))
-  (call name(assert) (==:bool (+:int 15:int (get-field (export name(lib).box).v)) 42:int))
+  (call name(assert) (==:bool (+:int (get-field (export name(lib).box).v) 15:int) 42:int))
   (call name(assert) (and (!=:bool (&:int 2:int (export name(lib).flags)) 0:int) (==:bool (call-fn pick$cc0_true) 15:int)))
 ```
 
@@ -508,9 +550,9 @@ top-level:
         global.get $G_M0_fn1_pick
         ref.as_non_null
         global.set $M0_g_pick
-        i32.const 15
         global.get $M2_g_box
         struct.get $C1_Box 1
+        i32.const 15
         i32.add
         i32.const 42
         i32.eq

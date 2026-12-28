@@ -67,7 +67,7 @@ assert(r.f(3) == 3 and s.f(3) == 4)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=SubOv
+;; hir -O0 interface=SubOv
 interface SubOv
   (def f (overload (fn-ref f#1) (fn-ref f#2)))
   fn f (x:int) -> int {pure}
@@ -77,12 +77,12 @@ interface SubOv
 ```
 
 ```hir
-;; hir -O2 interface=SubOv
+;; hir -O1,-O2 interface=SubOv
 interface SubOv
   (def f (overload (fn-ref f#1) (fn-ref f#2)))
-  fn f (x:int) -> int {pure}
+  fn f (x:int) -> int {nothrow}
     (+:int var(x) 1:int)
-  fn f (s:obj) -> obj {pure}
+  fn f (s:obj) -> obj {nothrow}
     var(s)
 ```
 
@@ -98,7 +98,7 @@ assert(s.f(3) == 5 and s.f("a") == "a!")
 ```
 
 ```hir
-;; hir -O0,-O1 interface=SO
+;; hir -O0 interface=SO
 interface SO
   (def f (overload (fn-ref f#1) (fn-ref f#2)))
   fn f (x:int) -> int {pure}
@@ -108,12 +108,12 @@ interface SO
 ```
 
 ```hir
-;; hir -O2 interface=SO
+;; hir -O1,-O2 interface=SO
 interface SO
   (def f (overload (fn-ref f#1) (fn-ref f#2)))
-  fn f (x:int) -> int {pure}
+  fn f (x:int) -> int {nothrow}
     (+:int var(x) 2:int)
-  fn f (s:obj) -> obj {pure}
+  fn f (s:obj) -> obj {nothrow}
     (+:obj var(s) "!")
 ```
 
@@ -127,7 +127,7 @@ assert(c.f(2, 3) == 5)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=SReq
+;; hir -O0 interface=SReq
 interface SReq
   (def f (fn-ref f))
   fn f (x:int, y:int=10:int) -> int {pure}
@@ -135,10 +135,10 @@ interface SReq
 ```
 
 ```hir
-;; hir -O2 interface=SReq
+;; hir -O1,-O2 interface=SReq
 interface SReq
   (def f (fn-ref f))
-  fn f (x:int, y:int=10:int) -> int {pure}
+  fn f (x:int, y:int=10:int) -> int {nothrow}
     (+:int var(x) var(y))
 ```
 
@@ -152,7 +152,7 @@ assert(c.f(2) == 12 and c.f(2, 4) == 6)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=SOpt
+;; hir -O0 interface=SOpt
 interface SOpt
   (def f (fn-ref f))
   fn f (x:int, y:int=10:int) -> int {pure}
@@ -160,10 +160,10 @@ interface SOpt
 ```
 
 ```hir
-;; hir -O2 interface=SOpt
+;; hir -O1,-O2 interface=SOpt
 interface SOpt
   (def f (fn-ref f))
-  fn f (x:int, y:int=10:int) -> int {pure}
+  fn f (x:int, y:int=10:int) -> int {nothrow}
     (+:int var(x) var(y))
 ```
 
@@ -177,7 +177,7 @@ assert(c.f("ok") == "ok!")
 ```
 
 ```hir
-;; hir -O0,-O1 interface=SS
+;; hir -O0 interface=SS
 interface SS
   (def f (fn-ref f))
   fn f (x:obj, z:obj="!") -> obj {pure}
@@ -185,10 +185,10 @@ interface SS
 ```
 
 ```hir
-;; hir -O2 interface=SS
+;; hir -O1,-O2 interface=SS
 interface SS
   (def f (fn-ref f))
-  fn f (x:obj, z:obj="!") -> obj {pure}
+  fn f (x:obj, z:obj="!") -> obj {nothrow}
     (+:obj var(x) var(z))
 ```
 
@@ -261,7 +261,7 @@ assert(j.m() == 7)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=Prov
+;; hir -O0 interface=Prov
 interface Prov
   (def m (fn-ref m))
   fn m () -> int {pure}
@@ -269,10 +269,10 @@ interface Prov
 ```
 
 ```hir
-;; hir -O2 interface=Prov
+;; hir -O1,-O2 interface=Prov
 interface Prov
   (def m (fn-ref m))
-  fn m () -> int {pure}
+  fn m () -> int {nothrow}
     7:int
 ```
 
@@ -288,7 +288,7 @@ assert(c1.f(2, 3) == 5 and c2.f(2) == 12)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=P
+;; hir -O0 interface=P
 interface P
   (def f (fn-ref f))
   fn f (x:int, y:int=10:int) -> int {pure}
@@ -296,10 +296,10 @@ interface P
 ```
 
 ```hir
-;; hir -O2 interface=P
+;; hir -O1,-O2 interface=P
 interface P
   (def f (fn-ref f))
-  fn f (x:int, y:int=10:int) -> int {pure}
+  fn f (x:int, y:int=10:int) -> int {nothrow}
     (+:int var(x) var(y))
 ```
 
@@ -314,7 +314,7 @@ assert(c.f(3) == 13)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=P1
+;; hir -O0 interface=P1
 interface P1
   (def f (fn-ref f))
   fn f (x:int, y:int=10:int) -> int {pure}
@@ -322,10 +322,10 @@ interface P1
 ```
 
 ```hir
-;; hir -O2 interface=P1
+;; hir -O1,-O2 interface=P1
 interface P1
   (def f (fn-ref f))
-  fn f (x:int, y:int=10:int) -> int {pure}
+  fn f (x:int, y:int=10:int) -> int {nothrow}
     (+:int var(x) var(y))
 ```
 
@@ -340,7 +340,7 @@ assert(c.f(3) == 8 and c.f("a") == "a!")
 ```
 
 ```hir
-;; hir -O0,-O1 interface=PO
+;; hir -O0 interface=PO
 interface PO
   (def f (overload (fn-ref f#1) (fn-ref f#2)))
   fn f (x:int, y:int=5:int) -> int {pure}
@@ -350,11 +350,11 @@ interface PO
 ```
 
 ```hir
-;; hir -O2 interface=PO
+;; hir -O1,-O2 interface=PO
 interface PO
   (def f (overload (fn-ref f#1) (fn-ref f#2)))
-  fn f (x:int, y:int=5:int) -> int {pure}
+  fn f (x:int, y:int=5:int) -> int {nothrow}
     (+:int var(x) var(y))
-  fn f (s:obj) -> obj {pure}
+  fn f (s:obj) -> obj {nothrow}
     (+:obj var(s) "!")
 ```

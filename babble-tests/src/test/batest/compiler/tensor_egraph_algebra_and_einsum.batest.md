@@ -40,7 +40,7 @@ fn f (x:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=f
-fn f (x:obj) -> obj {pure unique}
+fn f (x:obj) -> obj {nothrow unique}
   var(x)
 ```
 
@@ -165,7 +165,7 @@ fn fCast (x:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=fCast
-fn fCast (x:obj) -> obj {pure unique}
+fn fCast (x:obj) -> obj {nothrow unique}
   var(x)
 ```
 
@@ -226,7 +226,7 @@ fn fSame (c:obj, a:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=fSame
-fn fSame (c:obj, a:obj) -> obj {pure unique}
+fn fSame (c:obj, a:obj) -> obj {nothrow unique}
   var(a)
 ```
 

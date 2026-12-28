@@ -620,7 +620,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                 || sms.embeddedStdPathOf(id) == null) {
             return false;
         }
-        if (get(BabbleCompiler.IR_OBSERVER) != null || BabbleCompiler.resolveDumpIr(this) != null) {
+        if (get(BabbleCompiler.IR_OBSERVER) != null
+                || BabbleCompiler.resolveDumpIr(this) != null
+                || BabbleCompiler.resolveEffectsReport(this) != null) {
             return false;
         }
         String dumpAxioms = System.getProperty("babble.dumpAxioms");

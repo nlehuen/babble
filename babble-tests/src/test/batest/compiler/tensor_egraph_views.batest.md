@@ -35,7 +35,7 @@ fn f (x:obj) -> obj {pure}
 
 ```hir
 ;; hir -O2 fn=f
-fn f (x:obj) -> obj {pure}
+fn f (x:obj) -> obj {nothrow}
   var(x)
 ```
 

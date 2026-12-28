@@ -11,6 +11,29 @@ def Span = tok.Span
 # Suffix of the owner key of methods in a `static` body.
 export def STATIC_OWNER = "\nstatic"
 
+# Maximum distinct throw sites retained per callable summary (BIP096-D11).
+export def MAX_THROW_SITES = 5
+
+# Classification of a potentially throwing operation inside a callable body (BIP096-D11).
+export def ThrowReason = enum (
+    def DIV_BY_ZERO
+    def BOUNDS_CHECK
+    def CALLEE
+    def JAVA_CALL
+    def OPAQUE_CALLBACK
+    def EXPLICIT_THROW
+    def NON_NULL_ASSERT
+    def CAST
+    def OTHER
+)
+
+# Provenance record explaining why a callable may throw (BIP096-D11).
+export def ThrowSite = record (
+    span: Span,
+    reason: ThrowReason,
+    detail: string = ""
+)
+
 export def CallableInfo = record (
     id: int,
     name: string?,
@@ -34,7 +57,9 @@ export def VarEntry = record (
     # The function value that a `def` names, and what calling a parameter may do when its type says so.
     value: ast.Expr? = null,
     calls: em.EffectFlags? = null,
-    isMember: bool = false
+    isMember: bool = false,
+    # A list behind this name never changes its size (BIP096-D8).
+    isConstShared: bool = false
 )
 
 export def EffScope = class (def parent: mut shared EffScope?) (
@@ -70,6 +95,15 @@ export def EvalAccum = class () (
     var isUnsafe: bool = false
     # Reads a variable or a mutable value of an enclosing function, so a later call may give another result.
     var readsCaptured: bool = false
+    def throwSites: mut list of ThrowSite = list()
+
+    def recordThrowSite = fn mut shared (site: ThrowSite?): void -> (
+        if site == null or this.throwSites.size() >= MAX_THROW_SITES then (return)
+        for existing in this.throwSites do (
+            if existing.span == site.span and existing.reason == site.reason then (return)
+        )
+        this.throwSites.add(site)
+    )
 
     def merge = fn mut shared (other: em.EffectFlags): void -> (
         # `mut` describes the receiver of the callee, not the receiver of the caller.
@@ -79,12 +113,39 @@ export def EvalAccum = class () (
         )
     )
 
+    # Adds the effects of a call or another part, and `site` when that part may throw.
+    def charge = fn mut shared (other: em.EffectFlags, site: ThrowSite): void -> (
+        this.merge(other)
+        if em.EffectFlag.NOTHROW not in other then (this.recordThrowSite(site))
+    )
+
+    def mergeSites = fn mut shared (part: EvalAccum): void -> (
+        for site in part.throwSites do (this.recordThrowSite(site))
+    )
+
+    # A `catch: exception` ends what a `throw` started, but not a run-time error.
+    def forgetThrows = fn mut shared (): void -> (
+        var i = this.throwSites.size()
+        while i > 0 do (
+            i -= 1
+            if this.throwSites.at(i).reason == ThrowReason.EXPLICIT_THROW then (this.throwSites.removeAt(i))
+        )
+    )
+
     # Adds the effects of a part of the same function.
     def absorb = fn mut shared (part: EvalAccum): void -> (
         this.merge(part.flags)
         if part.hasSideEffect then (this.hasSideEffect = true)
         if part.isUnsafe then (this.isUnsafe = true)
         if part.readsCaptured then (this.readsCaptured = true)
+        if em.EffectFlag.NOTHROW not in part.flags then (this.mergeSites(part))
+    )
+
+    # Adds a part of the same function whose exceptions stay in the same `try`.
+    def absorbAll = fn mut shared (part: EvalAccum): void -> (
+        this.absorb(part)
+        if part.hadLocalThrow then (this.hadLocalThrow = true)
+        if part.hadEscapingThrow then (this.hadEscapingThrow = true)
     )
 
     def markIo = fn mut shared (): void -> (
@@ -101,6 +162,11 @@ export def EvalAccum = class () (
 
     def markMayThrow = fn mut shared (): void -> (
         this.flags = this.flags.without(em.EffectFlag.NOTHROW)
+    )
+
+    def markMayThrowAt = fn mut shared (site: ThrowSite): void -> (
+        this.flags = this.flags.without(em.EffectFlag.NOTHROW)
+        this.recordThrowSite(site)
     )
 )
 

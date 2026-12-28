@@ -87,6 +87,86 @@ final class HirBoundsTransfer {
         };
     }
 
+    static IntBounds byteBinaryReturnBounds(LoweringTargets.SliceOpKind kind) {
+        return switch (kind) {
+            case GET_U8 -> IntBounds.of(0, 255);
+            case GET_I16_LE, GET_I16_BE -> IntBounds.of(-32768, 32767);
+            case GET_U16_LE, GET_U16_BE -> IntBounds.of(0, 65535);
+            default -> null;
+        };
+    }
+
+    static int byteWidth(LoweringTargets.ArrayOpKind kind) {
+        return switch (kind) {
+            case GET, SET, GET_U8 -> 1;
+            case GET_I16_LE, GET_I16_BE, GET_U16_LE, GET_U16_BE, SET_I16_LE, SET_I16_BE -> 2;
+            case GET_I32_LE,
+                    GET_I32_BE,
+                    GET_F32_LE,
+                    GET_F32_BE,
+                    SET_I32_LE,
+                    SET_I32_BE,
+                    SET_F32_LE,
+                    SET_F32_BE ->
+                    4;
+            case GET_I64_LE,
+                    GET_I64_BE,
+                    GET_F64_LE,
+                    GET_F64_BE,
+                    SET_I64_LE,
+                    SET_I64_BE,
+                    SET_F64_LE,
+                    SET_F64_BE ->
+                    8;
+            default -> 0;
+        };
+    }
+
+    static int byteWidth(LoweringTargets.SliceOpKind kind) {
+        return switch (kind) {
+            case GET, SET, GET_U8 -> 1;
+            case GET_I16_LE, GET_I16_BE, GET_U16_LE, GET_U16_BE, SET_I16_LE, SET_I16_BE -> 2;
+            case GET_I32_LE,
+                    GET_I32_BE,
+                    GET_F32_LE,
+                    GET_F32_BE,
+                    SET_I32_LE,
+                    SET_I32_BE,
+                    SET_F32_LE,
+                    SET_F32_BE ->
+                    4;
+            case GET_I64_LE,
+                    GET_I64_BE,
+                    GET_F64_LE,
+                    GET_F64_BE,
+                    SET_I64_LE,
+                    SET_I64_BE,
+                    SET_F64_LE,
+                    SET_F64_BE ->
+                    8;
+            default -> 0;
+        };
+    }
+
+    private static boolean isEndianRead(LoweringTargets.ArrayOpKind kind) {
+        return switch (kind) {
+            case GET_I16_LE,
+                    GET_I16_BE,
+                    GET_U16_LE,
+                    GET_U16_BE,
+                    GET_I32_LE,
+                    GET_I32_BE,
+                    GET_F32_LE,
+                    GET_F32_BE,
+                    GET_I64_LE,
+                    GET_I64_BE,
+                    GET_F64_LE,
+                    GET_F64_BE ->
+                    true;
+            default -> false;
+        };
+    }
+
     /** Exact {@link IntBounds} for enum {@code .ordinal} and integral constant {@code .value}. */
     static IntBounds enumOpBounds(HirIntrinsic.EnumOp op, HirModule module) {
         HirClass cls = HirEnumOpt.findEnumClass(module, op.typeId());
@@ -204,11 +284,18 @@ final class HirBoundsTransfer {
         if (IntBounds.isDiscreteIntegral(rng.elemKind())) {
             IntBounds loB = s.lat().boundsFor(rng.elemKind());
             IntBounds hiB = e.lat().boundsFor(rng.elemKind());
-            Integer symArr =
-                    HirRangeBounds.detectSymbolicArrayEnd(
+            HirRangeBounds.ArrayEndMargin endM =
+                    HirRangeBounds.detectSymbolicArrayEndMargin(
                             rng.end(cur.args()), rng.inclusive(), flow.arrayLenVar);
             HirRangeBounds rb =
-                    HirRangeBounds.of(loB, hiB, rng.inclusive(), null, rng.elemKind(), symArr);
+                    HirRangeBounds.of(
+                            loB,
+                            hiB,
+                            rng.inclusive(),
+                            null,
+                            rng.elemKind(),
+                            endM != null ? endM.arrVarId() : null,
+                            endM != null ? endM.margin() : 0L);
             return new Eval(cur, Lat.ofRange(rb));
         }
         return new Eval(cur, Lat.BOTTOM);
@@ -269,15 +356,128 @@ final class HirBoundsTransfer {
             Flow flow,
             boolean rewriting) {
         Eval recv = r.eval(in.receiver(), flow, rewriting);
-        boolean checkBounds =
-                (op.kind() == LoweringTargets.ArrayOpKind.GET
-                                || op.kind() == LoweringTargets.ArrayOpKind.SET)
-                        && !in.args().isEmpty();
+        int width = byteWidth(op.kind());
+        boolean checkIndexed = width > 0 && !in.args().isEmpty();
+        boolean checkFill = op.kind() == LoweringTargets.ArrayOpKind.FILL && in.args().size() >= 3;
         // Capture receiver length before evaluating arguments, which may reassign the array
         // variable (`a.get((a = big; 3))`, BIP032 round 20).
-        Flow preArgsFlow = checkBounds ? flow.copy() : null;
+        Flow preArgsFlow = (checkIndexed || checkFill) ? flow.copy() : null;
         List<HirExpr> newArgs = null;
-        boolean provenInBounds = checkBounds ? false : op.inBounds();
+        List<Eval> argEvals = checkFill ? new ArrayList<>(in.args().size()) : null;
+        boolean provenInBounds = (checkIndexed || checkFill) ? false : op.inBounds();
+        for (int i = 0; i < in.args().size(); i++) {
+            HirExpr old = in.args().get(i);
+            Eval ev = r.eval(old, flow, rewriting);
+            if (argEvals != null) {
+                argEvals.add(ev);
+            }
+            if (rewriting && ev.expr() != old) {
+                if (newArgs == null) newArgs = new ArrayList<>(in.args());
+                newArgs.set(i, ev.expr());
+            }
+            if (checkIndexed && i == 0) {
+                IntBounds idxB = ev.lat().boundsFor(PrimitiveKind.INT);
+                boolean provedNow =
+                        width == 1
+                                ? SccpFlowState.isProvenArrayIndexInBounds(
+                                        recv.expr(), ev.expr(), old, idxB, preArgsFlow, flow)
+                                : SccpFlowState.isProvenMultiByteInBounds(
+                                        recv.expr(),
+                                        ev.expr(),
+                                        old,
+                                        idxB,
+                                        width,
+                                        preArgsFlow,
+                                        flow);
+                provenInBounds =
+                        provedNow || (width > 1 && isEndianRead(op.kind()) && op.inBounds());
+                if (rewriting && provenInBounds) {
+                    HirExpr anchoredIdx = SccpFlowState.anchorIfGuarded(ev.expr(), old, flow, true);
+                    if (anchoredIdx != ev.expr()) {
+                        if (newArgs == null) newArgs = new ArrayList<>(in.args());
+                        newArgs.set(0, anchoredIdx);
+                    }
+                }
+            }
+        }
+        if (checkFill) {
+            provenInBounds =
+                    SccpFlowState.isProvenFillInBounds(
+                            recv.expr(),
+                            argEvals.get(0),
+                            argEvals.get(1),
+                            in.args(),
+                            preArgsFlow,
+                            flow);
+            if (rewriting && provenInBounds) {
+                for (int ai = 0; ai < 2; ai++) {
+                    HirExpr curArg = argEvals.get(ai).expr();
+                    HirExpr anchored =
+                            SccpFlowState.anchorIfGuarded(curArg, in.args().get(ai), flow, true);
+                    if (anchored != curArg) {
+                        if (newArgs == null) newArgs = new ArrayList<>(in.args());
+                        newArgs.set(ai, anchored);
+                    }
+                }
+            }
+        }
+        List<HirExpr> args = newArgs != null ? newArgs : in.args();
+        HirExpr.Intrinsic cur =
+                (rewriting
+                                && (recv.expr() != in.receiver()
+                                        || newArgs != null
+                                        || provenInBounds != op.inBounds()))
+                        ? in.withOp(op.withInBounds(provenInBounds))
+                                .withReceiverAndArgs(recv.expr(), args)
+                        : in;
+        if (op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
+            HirExpr ru = HirRangeBounds.unwrap(cur.receiver());
+            if (ru instanceof HirExpr.VarRead vr && SccpFlowState.isTrackable(vr.var())) {
+                Integer cl = flow.constArrayLen.get(vr.var().id());
+                if (cl != null) {
+                    Lat cLat = Lat.ofConst(cl, PrimitiveKind.INT);
+                    if (rewriting
+                            && cur.meta().checkedType() == null
+                            && cur.meta().wideningRank() < 0
+                            && isPureNothrowTerminating(cur.receiver(), r.module())) {
+                        HirExpr.Const folded =
+                                new HirExpr.Const(
+                                        cl, ExprMeta.of(cur.meta().line(), PrimitiveKind.INT));
+                        return r.commitFold(cur, folded, true);
+                    }
+                    return new Eval(cur, cLat);
+                }
+            }
+            HirExpr annotated =
+                    SccpFlowState.attachBounds(
+                            cur, IntBounds.NON_NEGATIVE_INT, PrimitiveKind.INT, rewriting);
+            return new Eval(annotated, Lat.ofBounds(IntBounds.NON_NEGATIVE_INT, PrimitiveKind.INT));
+        }
+        IntBounds binBounds = byteBinaryReturnBounds(op.kind());
+        if (binBounds != null) {
+            return new Eval(
+                    SccpFlowState.attachBounds(cur, binBounds, PrimitiveKind.INT, rewriting),
+                    Lat.ofBounds(binBounds, PrimitiveKind.INT));
+        }
+        PrimitiveKind rk = cur.meta().kind();
+        if (IntBounds.isDiscreteIntegral(rk)) {
+            return new Eval(cur, Lat.ofBounds(IntBounds.full(rk), rk));
+        }
+        return new Eval(cur, Lat.BOTTOM);
+    }
+
+    static Eval evalSliceOp(
+            HirSccpPass.Runner r,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.SliceOp op,
+            Flow flow,
+            boolean rewriting) {
+        Eval recv = r.eval(in.receiver(), flow, rewriting);
+        int width = byteWidth(op.kind());
+        boolean checkIndexed = width > 0 && !in.args().isEmpty();
+        Flow preArgsFlow = checkIndexed ? flow.copy() : null;
+        List<HirExpr> newArgs = null;
+        boolean provenInBounds = checkIndexed ? false : op.inBounds();
         for (int i = 0; i < in.args().size(); i++) {
             HirExpr old = in.args().get(i);
             Eval ev = r.eval(old, flow, rewriting);
@@ -285,11 +485,20 @@ final class HirBoundsTransfer {
                 if (newArgs == null) newArgs = new ArrayList<>(in.args());
                 newArgs.set(i, ev.expr());
             }
-            if (checkBounds && i == 0) {
+            if (checkIndexed && i == 0) {
                 IntBounds idxB = ev.lat().boundsFor(PrimitiveKind.INT);
                 provenInBounds =
-                        SccpFlowState.isProvenArrayIndexInBounds(
-                                recv.expr(), ev.expr(), old, idxB, preArgsFlow, flow);
+                        width == 1
+                                ? SccpFlowState.isProvenArrayIndexInBounds(
+                                        recv.expr(), ev.expr(), old, idxB, preArgsFlow, flow)
+                                : SccpFlowState.isProvenMultiByteInBounds(
+                                        recv.expr(),
+                                        ev.expr(),
+                                        old,
+                                        idxB,
+                                        width,
+                                        preArgsFlow,
+                                        flow);
                 if (rewriting && provenInBounds) {
                     HirExpr anchoredIdx = SccpFlowState.anchorIfGuarded(ev.expr(), old, flow, true);
                     if (anchoredIdx != ev.expr()) {
@@ -308,7 +517,7 @@ final class HirBoundsTransfer {
                         ? in.withOp(op.withInBounds(provenInBounds))
                                 .withReceiverAndArgs(recv.expr(), args)
                         : in;
-        if (op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
+        if (op.kind() == LoweringTargets.SliceOpKind.SIZE) {
             HirExpr ru = HirRangeBounds.unwrap(cur.receiver());
             if (ru instanceof HirExpr.VarRead vr && SccpFlowState.isTrackable(vr.var())) {
                 Integer cl = flow.constArrayLen.get(vr.var().id());

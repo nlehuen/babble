@@ -72,6 +72,9 @@ public final class ScalarReplacePass implements HirPass {
                 UnboxedBorrowSpecializer.unboxBorrowParams(
                         cur, layoutsByTypeId, initBindings, nextVarId, nextOwnerId, rewrites);
 
+        // Sub-pass 2b: Closed-world single-implementation interface devirtualization (BIP096-I3).
+        cur = InterfaceUnboxSpecializer.devirtualizeSingleImplInterfaces(cur, context, rewrites);
+
         // Sub-pass 3: Non-escaping local record scalarization inside frame-scoped functions.
         cur = scalarizeLocalRecords(cur, layoutsByTypeId, initBindings, nextVarId, rewrites);
 

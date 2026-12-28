@@ -634,6 +634,10 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
  6 | def f = fn nothrow (): bool -> ("a".contentEquals(EvilCS()))
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                 --------------------------- call to 'contentEquals' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'contentEquals' is not nothrow
 ```
 
 ## String.getChars must not mutate frozen char array inside pure function
@@ -1099,6 +1103,13 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
  6 | |     if x.isEmpty() then (0) else (x.reversed().size())
  7 | | )
    | |^
+ 6 |     if x.isEmpty() then (0) else (x.reversed().size())
+   |        ----------- call to 'isEmpty' may throw
+   |                                   ------------------- call to 'size' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'isEmpty' is not nothrow
+   = note: call to 'size' is not nothrow
 ```
 
 ## Iterable iterator over a stale subList is not nothrow
@@ -1114,6 +1125,10 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
  1 | def f = fn nothrow (x: java.lang.Iterable of int): int -> (def k = x.iterator(); 0)
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                                    ------------ call to 'iterator' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'iterator' is not nothrow
 ```
 
 ## Closed Scanner hasNext is not nothrow
@@ -1129,6 +1144,10 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
  1 | def f = fn nothrow (it: java.util.Iterator of string): bool -> (it.hasNext())
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                                 ------------ call to 'hasNext' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'hasNext' is not nothrow
 ```
 
 ## Removed IdentityHashMap entry getKey is not nothrow
@@ -1144,6 +1163,10 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
  1 | def f = fn nothrow (x: java.util.Map.Entry of (string, int)): string -> (x.getKey())
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                                          ---------- call to 'getKey' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'getKey' is not nothrow
 ```
 
 ## A stale subList view throws through size, iteration and entries in every JVM mode
@@ -1185,6 +1208,10 @@ error[E0307]: Function sneaky declared nothrow violates nothrow guarantee
    |
  1 | def sneaky = fn nothrow (s: java.io.InputStream): int -> (s.available())
    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                           ------------- call to 'available' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'available' is not nothrow
 
 error[E0304]: Borrowed parameter s escapes via Java method call: mark parameter as shared s
   --> <input>:1:59
@@ -1255,6 +1282,10 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
  7 | def f = fn nothrow (): string -> ("a".replace(CS(), "b"))
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                   ---------------------- call to 'replace' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'replace' is not nothrow
 ```
 
 ## TreeMap.subMap.isEmpty must not be curated nothrow (BIP032 round 14)
@@ -1285,6 +1316,10 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
  7 | def f = fn nothrow (m: java.util.Map of (int, int)): bool -> (m.isEmpty())
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                               ----------- call to 'isEmpty' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'isEmpty' is not nothrow
 ```
 
 ## Access-order LinkedHashMap.get must not mutate frozen map in pure function (BIP032 round 14)
@@ -1356,6 +1391,10 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
  1 | def f = fn nothrow (): int -> ("abc".indexOf("a", -1, 2))
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                ------------------------- call to 'indexOf' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'indexOf' is not nothrow
 ```
 
 ## A functional interface built from an any-typed function checks the function's parameters

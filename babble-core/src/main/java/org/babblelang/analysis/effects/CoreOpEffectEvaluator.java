@@ -11,6 +11,8 @@ import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.CoreOpSpec;
 import org.babblelang.analysis.model.CoreOpSpec.CoreEffectSpec;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.ThrowSite;
+import org.babblelang.analysis.model.ThrowSite.ThrowReason;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.effects.Effect;
@@ -105,6 +107,28 @@ final class CoreOpEffectEvaluator {
                     case ELEM_TO_STRING -> ec.javaResolver.toStringProfile(elemType);
                 };
 
+        String methodName = spec.methodName();
+        boolean indexSafeCall =
+                !NothrowGuardAnalysis.hasSafeNullOrChecked(call, args)
+                        && argExprs.length >= 1
+                        && NothrowGuardAnalysis.isProvenInBounds(w, receiverExpr, argExprs[0]);
+        if ((es.effectRule() == CoreEffectSpec.EffectRule.PURE_THROWING
+                        || es.effectRule() == CoreEffectSpec.EffectRule.ALLOC_THROWING)
+                && ("at".equals(methodName) || "get".equals(methodName))
+                && argExprs.length == 1
+                && indexSafeCall) {
+            effects =
+                    es.effectRule() == CoreEffectSpec.EffectRule.PURE_THROWING
+                            ? PURE_NOTHROW
+                            : ALLOC_NOTHROW;
+        } else if (es.effectRule() == CoreEffectSpec.EffectRule.ALLOC_THROWING
+                && "set".equals(methodName)
+                && argExprs.length == 2
+                && Type.isPrimitiveScalar(elemType)
+                && indexSafeCall) {
+            effects = ALLOC_NOTHROW;
+        }
+
         CallContract.SlotMode recvMode =
                 switch (es.receiverMode()) {
                     case IMMUTABLE_BORROW -> CallContract.SlotMode.IMMUTABLE_BORROW;
@@ -174,6 +198,21 @@ final class CoreOpEffectEvaluator {
                                 callArgs),
                         w.state,
                         w);
+        if (!effects.isNothrow()) {
+            if ("at".equals(methodName)
+                    || "get".equals(methodName)
+                    || ("set".equals(methodName) && !indexSafeCall)) {
+                w.accum.recordThrowSite(
+                        new ThrowSite(
+                                call.span(),
+                                ThrowReason.BOUNDS_CHECK,
+                                NothrowGuardAnalysis.memberDetail(w, receiverExpr, methodName)));
+            } else if ("set".equals(methodName)) {
+                w.accum.recordThrowSite(new ThrowSite(call.span(), ThrowReason.CAST, ""));
+            } else {
+                w.accum.recordThrowSite(new ThrowSite(call.span(), ThrowReason.CALLEE, methodName));
+            }
+        }
 
         Capability outCap =
                 switch (es.returnKind()) {

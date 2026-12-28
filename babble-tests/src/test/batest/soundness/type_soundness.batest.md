@@ -1250,6 +1250,11 @@ error[E0307]: Function run declared nothrow violates nothrow guarantee
 21 | |     0
 22 | | )
    | |^
+20 |     def c = C()
+   |             --- call to 'C' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'C' is not nothrow
 ```
 
 ## Overload subtyping rejects return-type mismatch on more specific alternative (BIP032 round 27)

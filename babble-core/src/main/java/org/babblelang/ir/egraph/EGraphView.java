@@ -88,4 +88,22 @@ public interface EGraphView {
     default boolean allowAssociativeExpansion() {
         return true;
     }
+
+    /**
+     * True when algebraic/bitwise cancelling or absorbing rules may simplify expressions involving
+     * non-droppable operands, relying on the caller to retain non-droppable evaluation prefixes
+     * ({@code BIP096-I1}). Always {@code false} on cyclic {@link EGraph}; {@code true} on {@link
+     * AeGraph}.
+     */
+    default boolean allowsEffectRetainingRewrite() {
+        return false;
+    }
+
+    /**
+     * True when evaluating {@code a} and {@code b} in swapped order preserves exact exception,
+     * non-termination, and memory-read semantics ({@code BIP096-I1} Tier 2a).
+     */
+    default boolean canSwapOperands(int a, int b) {
+        return isDroppable(a) && isDroppable(b);
+    }
 }

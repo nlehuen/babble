@@ -95,41 +95,46 @@ public final class AlgebraicRules {
                 out.addAndUnion(id, ENode.binary(ENode.Op.SUB, n.kind(), a, rn.child(0)));
             }
         }
-        // (-y) + b -> b - y (requires both operands droppable so side-effect and exception order
-        // is strictly preserved)
-        if (g.isDroppable(b)) {
-            for (ENode ln : g.nodesIn(a)) {
-                if (ln.op() == ENode.Op.NEG
-                        && ln.kind() == n.kind()
-                        && g.isDroppable(ln.child(0))) {
-                    out.addAndUnion(id, ENode.binary(ENode.Op.SUB, n.kind(), b, ln.child(0)));
-                }
+        // (-y) + b -> b - y (Tier 2a: allowed when at least one side is safely swappable,
+        // BIP096-I1)
+        for (ENode ln : g.nodesIn(a)) {
+            if (ln.op() == ENode.Op.NEG
+                    && ln.kind() == n.kind()
+                    && g.canSwapOperands(b, ln.child(0))) {
+                out.addAndUnion(id, ENode.binary(ENode.Op.SUB, n.kind(), b, ln.child(0)));
             }
         }
         // Constant-gathering reassociation: (x + c1) + c2 -> x + (c1 + c2), (x - c1) + c2 -> x +
-        // (c2 - c1)
+        // (c2 - c1) (symmetric across canonicalized ADD children).
+        Long va = RuleSupport.integralValue(g, a);
         Long vb = RuleSupport.integralValue(g, b);
-        if (vb != null) {
-            for (ENode left : g.nodesIn(a)) {
+        Long vc = vb != null ? vb : va;
+        int innerClass = vb != null ? a : b;
+        if (vc != null) {
+            for (ENode left : g.nodesIn(innerClass)) {
                 if (left.kind() != n.kind()) {
                     continue;
                 }
                 if (left.op() == ENode.Op.ADD) {
                     Long c1 = RuleSupport.integralValue(g, left.child(1));
+                    int x = left.child(0);
+                    if (c1 == null) {
+                        c1 = RuleSupport.integralValue(g, left.child(0));
+                        x = left.child(1);
+                    }
                     if (c1 != null) {
-                        long sum = RuleSupport.wrapIntegral(n.kind(), c1 + vb);
+                        long sum = RuleSupport.wrapIntegral(n.kind(), c1 + vc);
                         if (sum == 0L) {
-                            out.union(id, left.child(0));
+                            out.union(id, x);
                             return;
                         }
                         int cId = g.addHelper(RuleSupport.integralConst(n.kind(), sum));
-                        out.addAndUnion(
-                                id, ENode.binary(ENode.Op.ADD, n.kind(), left.child(0), cId));
+                        out.addAndUnion(id, ENode.binary(ENode.Op.ADD, n.kind(), x, cId));
                     }
                 } else if (left.op() == ENode.Op.SUB) {
                     Long c1 = RuleSupport.integralValue(g, left.child(1));
                     if (c1 != null) {
-                        long diff = RuleSupport.wrapIntegral(n.kind(), vb - c1);
+                        long diff = RuleSupport.wrapIntegral(n.kind(), vc - c1);
                         if (diff == 0L) {
                             out.union(id, left.child(0));
                             return;
@@ -140,7 +145,7 @@ public final class AlgebraicRules {
                     } else {
                         Long c0 = RuleSupport.integralValue(g, left.child(0));
                         if (c0 != null) {
-                            long sum = RuleSupport.wrapIntegral(n.kind(), c0 + vb);
+                            long sum = RuleSupport.wrapIntegral(n.kind(), c0 + vc);
                             if (sum == 0L) {
                                 out.addAndUnion(
                                         id, ENode.unary(ENode.Op.NEG, n.kind(), left.child(1)));
@@ -159,21 +164,25 @@ public final class AlgebraicRules {
         for (ENode left : g.nodesIn(a)) {
             if (left.op() == ENode.Op.ADD && left.kind() == n.kind()) {
                 Long c1 = RuleSupport.integralValue(g, left.child(1));
+                int x = left.child(0);
+                if (c1 == null) {
+                    c1 = RuleSupport.integralValue(g, left.child(0));
+                    x = left.child(1);
+                }
                 if (c1 == null) {
                     continue;
                 }
                 for (ENode right : g.nodesIn(b)) {
                     if (right.op() == ENode.Op.ADD && right.kind() == n.kind()) {
                         Long c2 = RuleSupport.integralValue(g, right.child(1));
+                        int y = right.child(0);
+                        if (c2 == null) {
+                            c2 = RuleSupport.integralValue(g, right.child(0));
+                            y = right.child(1);
+                        }
                         if (c2 != null) {
                             long sum = RuleSupport.wrapIntegral(n.kind(), c1 + c2);
-                            int xy =
-                                    g.addHelper(
-                                            ENode.binary(
-                                                    ENode.Op.ADD,
-                                                    n.kind(),
-                                                    left.child(0),
-                                                    right.child(0)));
+                            int xy = g.addHelper(ENode.binary(ENode.Op.ADD, n.kind(), x, y));
                             if (sum == 0L) {
                                 out.union(id, xy);
                             } else {
@@ -195,7 +204,7 @@ public final class AlgebraicRules {
             int subSide,
             int otherSide,
             EGraphView.MatchRecorder out) {
-        if (!g.isDroppable(otherSide)) {
+        if (!g.isDroppable(otherSide) && !g.allowsEffectRetainingRewrite()) {
             return false;
         }
         int fOther = g.find(otherSide);
@@ -233,14 +242,14 @@ public final class AlgebraicRules {
             out.addAndUnion(id, ENode.unary(ENode.Op.NEG, n.kind(), b));
             return;
         }
-        if (g.find(a) == g.find(b) && g.isDroppable(a)) {
+        if (g.find(a) == g.find(b) && (g.isDroppable(a) || g.allowsEffectRetainingRewrite())) {
             out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
             return;
         }
         // Cross-statement wraparound-sound inverse cancellation:
         // (x + y) - y -> x, (x + y) - x -> y, (x - y) - x -> -y
         int fb = g.find(b);
-        if (g.isDroppable(b)) {
+        if (g.isDroppable(b) || g.allowsEffectRetainingRewrite()) {
             for (ENode left : g.nodesIn(a)) {
                 if (left.op() == ENode.Op.ADD && left.kind() == n.kind()) {
                     if (g.find(left.child(1)) == fb) {
@@ -274,15 +283,19 @@ public final class AlgebraicRules {
                 }
                 if (left.op() == ENode.Op.ADD) {
                     Long c1 = RuleSupport.integralValue(g, left.child(1));
+                    int x = left.child(0);
+                    if (c1 == null) {
+                        c1 = RuleSupport.integralValue(g, left.child(0));
+                        x = left.child(1);
+                    }
                     if (c1 != null) {
                         long diff = RuleSupport.wrapIntegral(n.kind(), c1 - vb);
                         if (diff == 0L) {
-                            out.union(id, left.child(0));
+                            out.union(id, x);
                             return;
                         }
                         int cId = g.addHelper(RuleSupport.integralConst(n.kind(), diff));
-                        out.addAndUnion(
-                                id, ENode.binary(ENode.Op.ADD, n.kind(), left.child(0), cId));
+                        out.addAndUnion(id, ENode.binary(ENode.Op.ADD, n.kind(), x, cId));
                     }
                 } else if (left.op() == ENode.Op.SUB) {
                     Long c1 = RuleSupport.integralValue(g, left.child(1));
@@ -317,21 +330,25 @@ public final class AlgebraicRules {
         for (ENode left : g.nodesIn(a)) {
             if (left.op() == ENode.Op.ADD && left.kind() == n.kind()) {
                 Long c1 = RuleSupport.integralValue(g, left.child(1));
+                int x = left.child(0);
+                if (c1 == null) {
+                    c1 = RuleSupport.integralValue(g, left.child(0));
+                    x = left.child(1);
+                }
                 if (c1 == null) {
                     continue;
                 }
                 for (ENode right : g.nodesIn(b)) {
                     if (right.op() == ENode.Op.ADD && right.kind() == n.kind()) {
                         Long c2 = RuleSupport.integralValue(g, right.child(1));
+                        int y = right.child(0);
+                        if (c2 == null) {
+                            c2 = RuleSupport.integralValue(g, right.child(0));
+                            y = right.child(1);
+                        }
                         if (c2 != null) {
                             long diff = RuleSupport.wrapIntegral(n.kind(), c1 - c2);
-                            int xy =
-                                    g.addHelper(
-                                            ENode.binary(
-                                                    ENode.Op.SUB,
-                                                    n.kind(),
-                                                    left.child(0),
-                                                    right.child(0)));
+                            int xy = g.addHelper(ENode.binary(ENode.Op.SUB, n.kind(), x, y));
                             if (diff == 0L) {
                                 out.union(id, xy);
                             } else {
@@ -360,25 +377,42 @@ public final class AlgebraicRules {
             out.union(id, b);
             return;
         }
-        if (RuleSupport.hasIntegralValue(g, b, 0L) && g.isDroppable(a)) {
+        if (RuleSupport.hasIntegralValue(g, b, 0L)
+                && (g.isDroppable(a) || g.allowsEffectRetainingRewrite())) {
             out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
             return;
         }
-        if (RuleSupport.hasIntegralValue(g, a, 0L) && g.isDroppable(b)) {
+        if (RuleSupport.hasIntegralValue(g, a, 0L)
+                && (g.isDroppable(b) || g.allowsEffectRetainingRewrite())) {
             out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
             return;
         }
         // Constant-gathering: (x * c1) * c2 -> x * (c1 * c2)
+        Long va = RuleSupport.integralValue(g, a);
         Long vb = RuleSupport.integralValue(g, b);
-        if (vb != null) {
-            for (ENode left : g.nodesIn(a)) {
+        Long vc = vb != null ? vb : va;
+        int innerClass = vb != null ? a : b;
+        if (vc != null) {
+            for (ENode left : g.nodesIn(innerClass)) {
                 if (left.op() == ENode.Op.MUL && left.kind() == n.kind()) {
                     Long c1 = RuleSupport.integralValue(g, left.child(1));
+                    int x = left.child(0);
+                    if (c1 == null) {
+                        c1 = RuleSupport.integralValue(g, left.child(0));
+                        x = left.child(1);
+                    }
                     if (c1 != null) {
-                        long prod = RuleSupport.wrapIntegral(n.kind(), c1 * vb);
+                        long prod = RuleSupport.wrapIntegral(n.kind(), c1 * vc);
+                        if (prod == 1L) {
+                            out.union(id, x);
+                            return;
+                        }
+                        if (prod == 0L && (g.isDroppable(x) || g.allowsEffectRetainingRewrite())) {
+                            out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
+                            return;
+                        }
                         int cId = g.addHelper(RuleSupport.integralConst(n.kind(), prod));
-                        out.addAndUnion(
-                                id, ENode.binary(ENode.Op.MUL, n.kind(), left.child(0), cId));
+                        out.addAndUnion(id, ENode.binary(ENode.Op.MUL, n.kind(), x, cId));
                     }
                 }
             }
@@ -387,21 +421,25 @@ public final class AlgebraicRules {
         for (ENode left : g.nodesIn(a)) {
             if (left.op() == ENode.Op.MUL && left.kind() == n.kind()) {
                 Long c1 = RuleSupport.integralValue(g, left.child(1));
+                int x = left.child(0);
+                if (c1 == null) {
+                    c1 = RuleSupport.integralValue(g, left.child(0));
+                    x = left.child(1);
+                }
                 if (c1 == null) {
                     continue;
                 }
                 for (ENode right : g.nodesIn(b)) {
                     if (right.op() == ENode.Op.MUL && right.kind() == n.kind()) {
                         Long c2 = RuleSupport.integralValue(g, right.child(1));
+                        int y = right.child(0);
+                        if (c2 == null) {
+                            c2 = RuleSupport.integralValue(g, right.child(0));
+                            y = right.child(1);
+                        }
                         if (c2 != null) {
                             long prod = RuleSupport.wrapIntegral(n.kind(), c1 * c2);
-                            int xy =
-                                    g.addHelper(
-                                            ENode.binary(
-                                                    ENode.Op.MUL,
-                                                    n.kind(),
-                                                    left.child(0),
-                                                    right.child(0)));
+                            int xy = g.addHelper(ENode.binary(ENode.Op.MUL, n.kind(), x, y));
                             if (prod == 1L) {
                                 out.union(id, xy);
                             } else {
@@ -485,7 +523,7 @@ public final class AlgebraicRules {
             int b = n.child(1);
             // Unit divisor: a mod 1 == 0, a mod -1 == 0 (never throws, no overflow)
             if ((RuleSupport.hasIntegralValue(g, b, 1L) || RuleSupport.hasIntegralValue(g, b, -1L))
-                    && g.isDroppable(a)) {
+                    && (g.isDroppable(a) || g.allowsEffectRetainingRewrite())) {
                 out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
             }
             // Repeated-divisor idempotence: (x mod b) mod b == x mod b
@@ -493,12 +531,13 @@ public final class AlgebraicRules {
                 if (left.op() == ENode.Op.MOD
                         && left.kind() == n.kind()
                         && g.find(left.child(1)) == g.find(b)
-                        && g.isDroppable(b)) {
+                        && (g.isDroppable(b) || g.allowsEffectRetainingRewrite())) {
                     out.union(id, a);
                 }
             }
             // Non-zero-guarded zero dividend and self mod: 0 mod b == 0, b mod b == 0
-            if (RuleSupport.isNonZeroIntegral(g, b) && g.isDroppable(b)) {
+            if (RuleSupport.isNonZeroIntegral(g, b)
+                    && (g.isDroppable(b) || g.allowsEffectRetainingRewrite())) {
                 if (RuleSupport.hasIntegralValue(g, a, 0L) || g.find(a) == g.find(b)) {
                     out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
                 }
@@ -517,7 +556,8 @@ public final class AlgebraicRules {
             }
             // Non-zero-guarded zero dividend, self division, and overflow-guarded factor
             // cancellation
-            if (RuleSupport.isNonZeroIntegral(g, b) && g.isDroppable(b)) {
+            if (RuleSupport.isNonZeroIntegral(g, b)
+                    && (g.isDroppable(b) || g.allowsEffectRetainingRewrite())) {
                 if (RuleSupport.hasIntegralValue(g, a, 0L)) {
                     out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
                 } else if (g.find(a) == g.find(b)) {
@@ -575,7 +615,9 @@ public final class AlgebraicRules {
         if ((n.op() == ENode.Op.EQ || n.op() == ENode.Op.NEQ) && n.kind() == PrimitiveKind.BOOL) {
             int a = n.child(0);
             int b = n.child(1);
-            if (g.find(a) == g.find(b) && g.isReflexiveEq(a) && g.isDroppable(a)) {
+            if (g.find(a) == g.find(b)
+                    && g.isReflexiveEq(a)
+                    && (g.isDroppable(a) || g.allowsEffectRetainingRewrite())) {
                 out.addAndUnion(id, ENode.constVal(n.op() == ENode.Op.EQ, PrimitiveKind.BOOL));
                 return;
             }

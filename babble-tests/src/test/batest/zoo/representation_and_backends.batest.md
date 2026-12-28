@@ -197,9 +197,16 @@ def measure = fn (s: Shape): double -> (s.area())
 ```wat
 ;; wat -O2 fn=measure
 (func $M0_fn5_measure (type $t1) (param $s (ref null $Object)) (result f64)
+  (local $v_$cse0 f64)
   local.get 0
   ref.cast (ref $C0_Circle)
-  call $M0_fn3_area
+  struct.get $C0_Circle 1
+  local.set 1
+  local.get 1
+  local.get 1
+  f64.const 3.141592653589793
+  f64.mul
+  f64.mul
 )
 ```
 

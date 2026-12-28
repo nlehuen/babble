@@ -44,6 +44,11 @@ final class SccpFlowState {
         // `i < a.size()` proves `dst.get(i)` too. Arrays never change length, so the fact lasts
         // until either variable is reassigned.
         Map<Integer, Integer> sameLenArr = new HashMap<>();
+        // Symbolic margin: idxVarId -> (arrVarId -> margin) meaning `idx <= arr.size() - margin`
+        // (`margin >= 2`, while `margin == 1` lives in `ltArrayLen`; BIP096-I2).
+        Map<Integer, Map<Integer, Long>> arrLenMargin = new HashMap<>();
+        // Guarded lower bound on array/slice length (`arr.size() >= minLen`; BIP096-I2).
+        Map<Integer, Integer> minArrayLen = new HashMap<>();
         boolean reachable;
 
         Flow() {
@@ -95,6 +100,10 @@ final class SccpFlowState {
                             new HashMap<>(guardedVars),
                             reachable);
             out.sameLenArr = new HashMap<>(sameLenArr);
+            out.minArrayLen = new HashMap<>(minArrayLen);
+            for (Map.Entry<Integer, Map<Integer, Long>> e : arrLenMargin.entrySet()) {
+                out.arrLenMargin.put(e.getKey(), new HashMap<>(e.getValue()));
+            }
             return out;
         }
 
@@ -108,6 +117,11 @@ final class SccpFlowState {
             }
             this.guardedVars = new HashMap<>(other.guardedVars);
             this.sameLenArr = new HashMap<>(other.sameLenArr);
+            this.minArrayLen = new HashMap<>(other.minArrayLen);
+            this.arrLenMargin = new HashMap<>(other.arrLenMargin.size());
+            for (Map.Entry<Integer, Map<Integer, Long>> e : other.arrLenMargin.entrySet()) {
+                this.arrLenMargin.put(e.getKey(), new HashMap<>(e.getValue()));
+            }
             this.reachable = other.reachable;
         }
 
@@ -145,9 +159,46 @@ final class SccpFlowState {
             }
         }
 
+        void addArrLenMargin(int idxVarId, int arrVarId, long margin, int guardId) {
+            if (margin < 1L) {
+                return;
+            }
+            addLtArrayLen(idxVarId, arrVarId, guardId);
+            if (margin > 1L) {
+                Map<Integer, Long> map =
+                        arrLenMargin.computeIfAbsent(idxVarId, k -> new HashMap<>());
+                Long prev = map.get(arrVarId);
+                if (prev == null || margin > prev) {
+                    map.put(arrVarId, margin);
+                    if (guardId > 0) {
+                        guardedVars.putIfAbsent(idxVarId, guardId);
+                    }
+                }
+            }
+        }
+
         boolean isLtArrayLen(int idxVarId, int arrVarId) {
             Set<Integer> set = ltArrayLen.get(idxVarId);
             return set != null && set.contains(arrVarId);
+        }
+
+        long marginBelowLengthOf(int idxVarId, int arrVarId) {
+            long best = isLtLengthOf(idxVarId, arrVarId) ? 1L : 0L;
+            Map<Integer, Long> map = arrLenMargin.get(idxVarId);
+            if (map != null) {
+                Long direct = map.get(arrVarId);
+                if (direct != null && direct > best) {
+                    best = direct;
+                }
+                Integer same = sameLenArr.get(arrVarId);
+                if (same != null) {
+                    Long viaSame = map.get(same);
+                    if (viaSame != null && viaSame > best) {
+                        best = viaSame;
+                    }
+                }
+            }
+            return best;
         }
 
         void recordArrayLenAlias(int lenVarId, int arrVarId) {
@@ -178,13 +229,52 @@ final class SccpFlowState {
             }
         }
 
+        void addMinArrayLen(int arrVarId, int minLen, int guardId) {
+            if (minLen <= 0) {
+                return;
+            }
+            Integer prev = minArrayLen.get(arrVarId);
+            if (prev == null || minLen > prev) {
+                minArrayLen.put(arrVarId, minLen);
+                if (guardId > 0) {
+                    guardedVars.putIfAbsent(arrVarId, guardId);
+                }
+            }
+        }
+
+        int minLengthOf(int arrVarId) {
+            int best = 0;
+            Integer cl = constArrayLen.get(arrVarId);
+            if (cl != null && cl > best) {
+                best = cl;
+            }
+            Integer ml = minArrayLen.get(arrVarId);
+            if (ml != null && ml > best) {
+                best = ml;
+            }
+            Integer same = sameLenArr.get(arrVarId);
+            if (same != null) {
+                Integer scl = constArrayLen.get(same);
+                if (scl != null && scl > best) {
+                    best = scl;
+                }
+                Integer sml = minArrayLen.get(same);
+                if (sml != null && sml > best) {
+                    best = sml;
+                }
+            }
+            return best;
+        }
+
         /** Invalidates all facts involving {@code varId} upon reassignment / mutation. */
         void remove(int varId) {
             env.remove(varId);
             guardedVars.remove(varId);
             arrayLenVar.remove(varId);
             constArrayLen.remove(varId);
+            minArrayLen.remove(varId);
             ltArrayLen.remove(varId);
+            arrLenMargin.remove(varId);
             if (!sameLenArr.isEmpty()) {
                 sameLenArr.remove(varId);
                 sameLenArr.values().removeIf(arrId -> arrId == varId);
@@ -196,6 +286,14 @@ final class SccpFlowState {
             }
             if (!ltArrayLen.isEmpty()) {
                 ltArrayLen
+                        .entrySet()
+                        .removeIf(e -> {
+                            e.getValue().remove(varId);
+                            return e.getValue().isEmpty();
+                        });
+            }
+            if (!arrLenMargin.isEmpty()) {
+                arrLenMargin
                         .entrySet()
                         .removeIf(e -> {
                             e.getValue().remove(varId);
@@ -294,6 +392,42 @@ final class SccpFlowState {
                     out.sameLenArr.put(e.getKey(), e.getValue());
                 }
             }
+            for (Map.Entry<Integer, Integer> e : a.minArrayLen.entrySet()) {
+                Integer bv = b.minArrayLen.get(e.getKey());
+                if (bv != null) {
+                    int joinedMin = Math.min(e.getValue(), bv);
+                    if (joinedMin > 0) {
+                        out.minArrayLen.put(e.getKey(), joinedMin);
+                        Integer ga = a.guardedVars.get(e.getKey());
+                        Integer gb = b.guardedVars.get(e.getKey());
+                        if (ga != null) out.guardedVars.putIfAbsent(e.getKey(), ga);
+                        else if (gb != null) out.guardedVars.putIfAbsent(e.getKey(), gb);
+                    }
+                }
+            }
+            for (Map.Entry<Integer, Map<Integer, Long>> e : a.arrLenMargin.entrySet()) {
+                Map<Integer, Long> bm = b.arrLenMargin.get(e.getKey());
+                if (bm == null) {
+                    continue;
+                }
+                Map<Integer, Long> joinedMargin = null;
+                for (Map.Entry<Integer, Long> me : e.getValue().entrySet()) {
+                    Long bv = bm.get(me.getKey());
+                    if (bv != null) {
+                        if (joinedMargin == null) {
+                            joinedMargin = new HashMap<>();
+                        }
+                        joinedMargin.put(me.getKey(), Math.min(me.getValue(), bv));
+                    }
+                }
+                if (joinedMargin != null) {
+                    out.arrLenMargin.put(e.getKey(), joinedMargin);
+                    Integer ga = a.guardedVars.get(e.getKey());
+                    Integer gb = b.guardedVars.get(e.getKey());
+                    if (ga != null) out.guardedVars.putIfAbsent(e.getKey(), ga);
+                    else if (gb != null) out.guardedVars.putIfAbsent(e.getKey(), gb);
+                }
+            }
             return out;
         }
 
@@ -384,6 +518,50 @@ final class SccpFlowState {
                 }
                 changed = true;
             }
+            List<Integer> dropMargin = null;
+            for (Map.Entry<Integer, Map<Integer, Long>> e : header.arrLenMargin.entrySet()) {
+                Map<Integer, Long> bm = backedge.arrLenMargin.get(e.getKey());
+                if (bm == null) {
+                    if (dropMargin == null) dropMargin = new ArrayList<>();
+                    dropMargin.add(e.getKey());
+                } else {
+                    Map<Integer, Long> hm = e.getValue();
+                    var it = hm.entrySet().iterator();
+                    while (it.hasNext()) {
+                        Map.Entry<Integer, Long> me = it.next();
+                        Long bv = bm.get(me.getKey());
+                        if (bv == null) {
+                            it.remove();
+                            changed = true;
+                        } else if (bv < me.getValue()) {
+                            me.setValue(bv);
+                            changed = true;
+                        }
+                    }
+                    if (hm.isEmpty()) {
+                        if (dropMargin == null) dropMargin = new ArrayList<>();
+                        dropMargin.add(e.getKey());
+                    }
+                }
+            }
+            if (dropMargin != null) {
+                for (int id : dropMargin) {
+                    header.arrLenMargin.remove(id);
+                }
+                changed = true;
+            }
+            var minIt = header.minArrayLen.entrySet().iterator();
+            while (minIt.hasNext()) {
+                Map.Entry<Integer, Integer> me = minIt.next();
+                Integer bv = backedge.minArrayLen.get(me.getKey());
+                if (bv == null) {
+                    minIt.remove();
+                    changed = true;
+                } else if (bv < me.getValue()) {
+                    me.setValue(bv);
+                    changed = true;
+                }
+            }
             return changed;
         }
     }
@@ -404,6 +582,10 @@ final class SccpFlowState {
     }
 
     static IntBounds exprBounds(HirExpr expr, Flow flow) {
+        return exprBounds(expr, flow, 0);
+    }
+
+    private static IntBounds exprBounds(HirExpr expr, Flow flow, int depth) {
         if (expr == null) {
             return null;
         }
@@ -441,9 +623,32 @@ final class SccpFlowState {
                     return binBounds;
                 }
             } else if (in.op() instanceof HirIntrinsic.SliceOp op) {
+                if (op.kind() == LoweringTargets.SliceOpKind.SIZE) {
+                    if (HirRangeBounds.unwrap(in.receiver()) instanceof HirExpr.VarRead vr
+                            && isTrackable(vr.var())) {
+                        Integer cl = flow.constArrayLen.get(vr.var().id());
+                        if (cl != null) {
+                            return IntBounds.exact(cl);
+                        }
+                    }
+                    return IntBounds.NON_NEGATIVE_INT;
+                }
                 IntBounds sb = HirArrayIdiomPass.sliceOpBounds(op);
                 if (sb != null) {
                     return sb;
+                }
+            }
+        }
+        if (depth < 16
+                && u instanceof HirExpr.Binary bin
+                && (k == PrimitiveKind.INT || k == PrimitiveKind.LONG)
+                && (bin.op().isArithmetic() || bin.op().isBitwise())) {
+            IntBounds lb = exprBounds(bin.left(), flow, depth + 1);
+            IntBounds rb = exprBounds(bin.right(), flow, depth + 1);
+            if (lb != null && rb != null) {
+                IntBounds res = HirBoundsTransfer.evalArithBounds(bin.op(), lb, rb, k);
+                if (res != null) {
+                    return res;
                 }
             }
         }
@@ -457,21 +662,8 @@ final class SccpFlowState {
             IntBounds idxBounds,
             Flow preArgsFlow,
             Flow postIdxFlow) {
-        if (idxBounds == null || !idxBounds.isNonNegative()) {
-            return false;
-        }
-        HirExpr au = HirRangeBounds.unwrap(arrExpr);
-        if (!(au instanceof HirExpr.VarRead arrRead) || !isTrackable(arrRead.var())) {
-            return false;
-        }
-        Set<Integer> idxMod = new HashSet<>();
-        HirEffectAnalysis.collectModifiedVars(origIdxExpr, idxMod);
-        int arrId = arrRead.var().id();
-        if (idxMod.contains(arrId)) {
-            Integer preLen = preArgsFlow.constArrayLen.get(arrId);
-            return preLen != null && idxBounds.max() < preLen.longValue();
-        }
-        return isProvenArrayIndexInBounds(arrExpr, idxExpr, idxBounds, postIdxFlow);
+        return isProvenMultiByteInBounds(
+                arrExpr, idxExpr, origIdxExpr, idxBounds, 1, preArgsFlow, postIdxFlow);
     }
 
     /**
@@ -480,33 +672,147 @@ final class SccpFlowState {
      */
     static boolean isProvenArrayIndexInBounds(
             HirExpr arrExpr, HirExpr idxExpr, IntBounds idxBounds, Flow flow) {
-        if (idxBounds == null || !idxBounds.isNonNegative()) {
+        return isProvenMultiByteInBounds(arrExpr, idxExpr, idxExpr, idxBounds, 1, flow, flow);
+    }
+
+    static boolean isProvenMultiByteInBounds(
+            HirExpr recvExpr, HirExpr idxExpr, IntBounds idxBounds, int widthBytes, Flow flow) {
+        return isProvenMultiByteInBounds(
+                recvExpr, idxExpr, idxExpr, idxBounds, widthBytes, flow, flow);
+    }
+
+    /**
+     * Checks in strict overflow-free 64-bit {@code long} arithmetic whether {@code idxExpr} is
+     * proven {@code 0 <= idx && idx + widthBytes <= recv.size()} ({@code BIP096-I2}).
+     */
+    static boolean isProvenMultiByteInBounds(
+            HirExpr recvExpr,
+            HirExpr idxExpr,
+            HirExpr origIdxExpr,
+            IntBounds idxBounds,
+            int widthBytes,
+            Flow preArgsFlow,
+            Flow postIdxFlow) {
+        if (idxBounds == null || !idxBounds.isNonNegative() || widthBytes <= 0) {
             return false;
         }
-        HirExpr au = HirRangeBounds.unwrap(arrExpr);
-        if (!(au instanceof HirExpr.VarRead arrRead) || !isTrackable(arrRead.var())) {
+        HirExpr au = HirRangeBounds.unwrap(recvExpr);
+        if (!(au instanceof HirExpr.VarRead recvRead) || !isTrackable(recvRead.var())) {
             return false;
         }
-        int arrId = arrRead.var().id();
-        // 1. Known constant array creation length L and idx.max < L.
-        Integer constLen = flow.constArrayLen.get(arrId);
-        if (constLen != null && idxBounds.max() < constLen.longValue()) {
+        int recvId = recvRead.var().id();
+        Set<Integer> idxMod = new HashSet<>();
+        HirEffectAnalysis.collectModifiedVars(origIdxExpr, idxMod);
+        if (idxMod.contains(recvId)) {
+            int preMinLen = preArgsFlow != null ? preArgsFlow.minLengthOf(recvId) : 0;
+            return preMinLen > 0 && idxBounds.max() <= (long) preMinLen - (long) widthBytes;
+        }
+        Flow flow = postIdxFlow;
+        // 1. Known constant or guarded minimum array/slice length L and idx.max <= L - widthBytes
+        // (in 64-bit long).
+        int minLen = flow.minLengthOf(recvId);
+        if (minLen > 0 && idxBounds.max() <= (long) minLen - (long) widthBytes) {
             return true;
         }
-        // 2. Symbolic `idxVar < arr.size()`.
+        // 2. Symbolic `idx <= recv.size() - margin` where margin >= widthBytes.
         HirExpr iu = HirRangeBounds.unwrap(idxExpr);
         if (iu instanceof HirExpr.VarRead idxRead && isTrackable(idxRead.var())) {
-            if (flow.isLtLengthOf(idxRead.var().id(), arrId)) {
+            if (flow.marginBelowLengthOf(idxRead.var().id(), recvId) >= (long) widthBytes) {
                 return true;
             }
         }
-        // 3. Direct floored modulo `k mod arr.size()` (or `k mod lenVar` where lenVar ==
-        // arr.size()).
+        // 3. Symbolic offset `v + k` (k >= 0) where `(long) v_max + k <= Integer.MAX_VALUE`
+        // (overflow-free) and `v <= recv.size() - (k + widthBytes)`.
         if (iu instanceof HirExpr.Binary bin
+                && bin.op() == HirExpr.BinaryOp.ADD
+                && bin.meta().kind() == PrimitiveKind.INT) {
+            if (checkOffsetAddMargin(bin.left(), bin.right(), recvId, widthBytes, flow)
+                    || checkOffsetAddMargin(bin.right(), bin.left(), recvId, widthBytes, flow)) {
+                return true;
+            }
+        }
+        // 4. Direct floored modulo `k mod recv.size()` (widthBytes == 1 only).
+        if (widthBytes == 1
+                && iu instanceof HirExpr.Binary bin
                 && bin.op() == HirExpr.BinaryOp.MOD
                 && bin.meta().kind() == PrimitiveKind.INT) {
             Integer modArrId = HirRangeBounds.detectArraySizeExpr(bin.right(), flow.arrayLenVar);
-            if (modArrId != null && modArrId == arrId) {
+            if (modArrId != null
+                    && (modArrId == recvId
+                            || Integer.valueOf(modArrId).equals(flow.sameLenArr.get(recvId)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean checkOffsetAddMargin(
+            HirExpr varSide, HirExpr constSide, int recvId, int widthBytes, Flow flow) {
+        HirExpr vu = HirRangeBounds.unwrap(varSide);
+        if (!(vu instanceof HirExpr.VarRead vr)
+                || !isTrackable(vr.var())
+                || vr.var().primitiveKind() != PrimitiveKind.INT) {
+            return false;
+        }
+        IntBounds kb = exprBounds(constSide, flow);
+        if (kb == null || !kb.isConstant() || kb.min() < 0L || kb.min() > Integer.MAX_VALUE) {
+            return false;
+        }
+        IntBounds vb = exprBounds(vr, flow);
+        if (vb == null || !vb.isNonNegative()) {
+            return false;
+        }
+        if ((long) vb.max() + kb.min() > (long) Integer.MAX_VALUE) {
+            return false;
+        }
+        return flow.marginBelowLengthOf(vr.var().id(), recvId) >= kb.min() + (long) widthBytes;
+    }
+
+    /**
+     * Checks in strict 64-bit {@code long} arithmetic whether {@code ArrayOp.FILL(off, len, val)}
+     * satisfies {@code 0 <= off && len >= 0 && (long) off + (long) len <= arrLen} ({@code
+     * BIP096-I2}).
+     */
+    static boolean isProvenFillInBounds(
+            HirExpr recvExpr,
+            HirSccpPass.Eval offEval,
+            HirSccpPass.Eval lenEval,
+            List<HirExpr> origArgs,
+            Flow preArgsFlow,
+            Flow postArgsFlow) {
+        if (origArgs.size() < 3) {
+            return false;
+        }
+        HirExpr au = HirRangeBounds.unwrap(recvExpr);
+        if (!(au instanceof HirExpr.VarRead arrRead) || !isTrackable(arrRead.var())) {
+            return false;
+        }
+        IntBounds offB = offEval.lat().boundsFor(PrimitiveKind.INT);
+        IntBounds lenB = lenEval.lat().boundsFor(PrimitiveKind.INT);
+        if (offB == null || lenB == null || !offB.isNonNegative() || !lenB.isNonNegative()) {
+            return false;
+        }
+        int arrId = arrRead.var().id();
+        Set<Integer> argsMod = new HashSet<>();
+        for (HirExpr arg : origArgs) {
+            HirEffectAnalysis.collectModifiedVars(arg, argsMod);
+        }
+        if (argsMod.contains(arrId)) {
+            int preMinLen = preArgsFlow != null ? preArgsFlow.minLengthOf(arrId) : 0;
+            return preMinLen > 0 && offB.max() + lenB.max() <= (long) preMinLen;
+        }
+        int minLen = postArgsFlow.minLengthOf(arrId);
+        if (minLen > 0 && offB.max() + lenB.max() <= (long) minLen) {
+            return true;
+        }
+        if (offB.isConstant() && offB.min() == 0L) {
+            Integer lenArrId =
+                    HirRangeBounds.detectArraySizeExpr(
+                            HirRangeBounds.unwrap(lenEval.expr()), postArgsFlow.arrayLenVar);
+            if (lenArrId != null
+                    && (lenArrId == arrId
+                            || Integer.valueOf(lenArrId)
+                                    .equals(postArgsFlow.sameLenArr.get(arrId)))) {
                 return true;
             }
         }
@@ -536,7 +842,10 @@ final class SccpFlowState {
             case HirExpr.Binary b -> b.withMeta(newMeta);
             case HirExpr.Coerce c -> c.withMeta(newMeta);
             case HirExpr.Intrinsic in ->
-                    in.op() instanceof HirIntrinsic.ArrayOp ? in.withMeta(newMeta) : expr;
+                    (in.op() instanceof HirIntrinsic.ArrayOp
+                                    || in.op() instanceof HirIntrinsic.SliceOp)
+                            ? in.withMeta(newMeta)
+                            : expr;
             case HirExpr.Call c ->
                     HirMatchers.isBoundsAttachableCall(c) ? c.withMeta(newMeta) : expr;
             default -> expr;
@@ -645,6 +954,10 @@ final class SccpFlowState {
                 }
             }
         }
+        if (ru instanceof HirExpr.Intrinsic sliceIn
+                && sliceIn.op() instanceof HirIntrinsic.SliceOp sop) {
+            recordSliceCreateFacts(var.id(), sliceIn, sop, flow);
+        }
         if (ru instanceof HirExpr.Binary bin
                 && bin.op() == HirExpr.BinaryOp.MOD
                 && var.primitiveKind() == PrimitiveKind.INT) {
@@ -664,10 +977,82 @@ final class SccpFlowState {
                     flow.addLtArrayLen(var.id(), arrId, g);
                 }
             }
+            Map<Integer, Long> srcMargins = flow.arrLenMargin.get(srcVar.var().id());
+            if (srcMargins != null) {
+                Integer gid = flow.guardedVars.get(srcVar.var().id());
+                int g = gid != null ? gid : 0;
+                for (Map.Entry<Integer, Long> me : srcMargins.entrySet()) {
+                    flow.addArrLenMargin(var.id(), me.getKey(), me.getValue(), g);
+                }
+            }
             Integer srcConstLen = flow.constArrayLen.get(srcVar.var().id());
             if (srcConstLen != null) {
                 flow.recordConstArrayLen(var.id(), srcConstLen);
             }
+            Integer srcMinLen = flow.minArrayLen.get(srcVar.var().id());
+            if (srcMinLen != null) {
+                Integer gid = flow.guardedVars.get(srcVar.var().id());
+                flow.addMinArrayLen(var.id(), srcMinLen, gid != null ? gid : 0);
+            }
+        }
+    }
+
+    private static void recordSliceCreateFacts(
+            int varId, HirExpr.Intrinsic sliceIn, HirIntrinsic.SliceOp sop, Flow flow) {
+        switch (sop.kind()) {
+            case OF_ARRAY -> {
+                if (HirRangeBounds.unwrap(sliceIn.receiver()) instanceof HirExpr.VarRead srcVar
+                        && isTrackable(srcVar.var())) {
+                    flow.recordSameLength(varId, srcVar.var().id());
+                    Integer srcConstLen = flow.constArrayLen.get(srcVar.var().id());
+                    if (srcConstLen != null) {
+                        flow.recordConstArrayLen(varId, srcConstLen);
+                    }
+                }
+            }
+            case OF_LEN, SUB_LEN -> {
+                if (sliceIn.args().size() >= 2) {
+                    HirExpr lenArg = sliceIn.args().get(1);
+                    Integer sizedLike =
+                            HirRangeBounds.detectArraySizeExpr(
+                                    HirRangeBounds.unwrap(lenArg), flow.arrayLenVar);
+                    if (sizedLike != null) {
+                        flow.recordSameLength(varId, sizedLike);
+                    }
+                    IntBounds lb = exprBounds(lenArg, flow);
+                    if (lb != null
+                            && lb.isConstant()
+                            && lb.min() >= 0L
+                            && lb.min() <= Integer.MAX_VALUE) {
+                        flow.recordConstArrayLen(varId, (int) lb.min());
+                    } else if (lb != null && lb.min() > 0L) {
+                        flow.addMinArrayLen(varId, (int) Math.min(lb.min(), Integer.MAX_VALUE), 0);
+                    }
+                }
+            }
+            case OF_RANGE, SUB_RANGE -> {
+                if (sliceIn.args().size() >= 2) {
+                    IntBounds sb = exprBounds(sliceIn.args().get(0), flow);
+                    IntBounds eb = exprBounds(sliceIn.args().get(1), flow);
+                    if (sb != null && eb != null && sb.isConstant() && eb.isConstant()) {
+                        long start = sb.min();
+                        long end = eb.min();
+                        long len = end - start;
+                        if (start >= 0L && len >= 0L && len <= Integer.MAX_VALUE) {
+                            flow.recordConstArrayLen(varId, (int) len);
+                        }
+                    } else if (sb != null && sb.isConstant() && sb.min() == 0L) {
+                        Integer sizedLike =
+                                HirRangeBounds.detectArraySizeExpr(
+                                        HirRangeBounds.unwrap(sliceIn.args().get(1)),
+                                        flow.arrayLenVar);
+                        if (sizedLike != null) {
+                            flow.recordSameLength(varId, sizedLike);
+                        }
+                    }
+                }
+            }
+            default -> {}
         }
     }
 
@@ -685,7 +1070,7 @@ final class SccpFlowState {
             bodyFlow.putLat(lv.id(), Lat.ofBounds(conv, lv.primitiveKind()));
         }
         if (rb.symbolicArrVarId() != null && lv.primitiveKind() == PrimitiveKind.INT) {
-            bodyFlow.addLtArrayLen(lv.id(), rb.symbolicArrVarId(), 0);
+            bodyFlow.addArrLenMargin(lv.id(), rb.symbolicArrVarId(), rb.symbolicArrMargin(), 0);
         }
     }
 

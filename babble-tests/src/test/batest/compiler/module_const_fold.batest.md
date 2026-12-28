@@ -79,7 +79,7 @@ fn f (x:int) -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=f
 fn f (x:int) -> int {nothrow unique}
-  (+:int (+:int (*:int var(x) 64:int) 2:int) (jcall StrictMath.min 1:int 2:int))
+  (+:int (+:int (*:int var(x) 64:int) 2:int) (proven-convert[int] (jcall StrictMath.min 1:int 2:int)))
 ```
 
 ## Folded pure top-level initializer in header prefix propagates intra-module
@@ -100,13 +100,13 @@ fn f () -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=f
-fn f () -> int {pure unique}
+fn f () -> int {nothrow unique}
   20:int
 ```
 
 ```hir
 ;; hir -O2 fn=f
-fn f () -> int {pure unique}
+fn f () -> int {nothrow unique}
   20:int
 ```
 

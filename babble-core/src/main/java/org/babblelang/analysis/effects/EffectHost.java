@@ -15,6 +15,7 @@ import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.LoweringSink;
 import org.babblelang.common.SourceSpan;
+import org.babblelang.diagnostics.LabeledSpan;
 
 /**
  * AST-free host callback interface supplying typing, member-lookup, session/remote summary, and
@@ -95,6 +96,19 @@ public interface EffectHost extends JavaEffectResolver.TypeHost {
     /** Reports an error with an optional {@code help:} line. */
     default void effectDiagnostic(String message, SourceSpan at, String help) {
         effectDiagnostic(message, at);
+    }
+
+    /**
+     * Reports an error with optional secondary spans, notes, and a {@code help:} line ({@code
+     * BIP096-D11}).
+     */
+    default void effectDiagnostic(
+            String message,
+            SourceSpan at,
+            List<LabeledSpan> secondary,
+            List<String> notes,
+            String help) {
+        effectDiagnostic(message, at, help);
     }
 
     default boolean methodMayBeUndefined(

@@ -1238,14 +1238,16 @@ def BadOp = class () implements java.util.function.IntUnaryOperator (
 )
 ```
 
-<!-- # QUESTIONABLE: Override/callback effect contract violation of an axiom is misclassified as E0501 (Malformed or disallowed axiom declaration) instead of E03xx -->
-
 ```diagnostic
-error[E0501]: Function applyAsInt violates nothrow guarantee of axiom java.util.function.IntUnaryOperator.applyAsInt
+error[E0307]: Function applyAsInt violates nothrow guarantee of axiom java.util.function.IntUnaryOperator.applyAsInt
   --> <input>:3:20
    |
  3 |   def applyAsInt = fn (x: int): int -> (assert(x >= 0); x)
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                         -------------- callback 'assert' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: callback 'assert' is not declared nothrow
 ```
 
 ## Error: Function applyAsInt violates idempotent guarantee of axiom java.util....

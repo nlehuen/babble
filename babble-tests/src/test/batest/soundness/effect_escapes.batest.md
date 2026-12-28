@@ -910,6 +910,12 @@ error[E0307]: Function listDestr declared nothrow violates nothrow guarantee
 13 | |     else (0)
 14 | | )
    | |^
+11 | |     match xs
+12 | |     case is list(def a, ...) then (a)
+13 | |     else (0)
+   | |- match may throw
+   |
+   = note: match is not proven nothrow
 ```
 
 ## Discarded list destructuring on stale subList must not be DCEd (BIP032 round 14)
@@ -1160,6 +1166,10 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
 13 | def f = fn nothrow (): int -> (try (Boom(1); 0) catch e (1))
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                     ------- call to 'Boom' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'Boom' is not nothrow
 ```
 
 ## Babble iterator throwing java.lang.Error must not restore nothrow (BIP032 round 15)
@@ -1207,6 +1217,11 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
 15 | |     try (c.compareTo(BadCmp()); 0) catch e (1)
 16 | | )
    | |^
+15 |     try (c.compareTo(BadCmp()); 0) catch e (1)
+   |          --------------------- call to 'compareTo' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'compareTo' is not nothrow
 ```
 
 ## Forwarded callback parameter throwing java.lang.Error must not restore nothrow (BIP032 round 15)
@@ -1225,6 +1240,10 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
 11 | def f = fn nothrow (h: fn (): int): int -> (try (apply(h)) catch e (1))
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                  -------- call to 'apply' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'apply' is not nothrow
 ```
 
 ## For-loop over throwing Babble iterable interface must not certify untyped catch as nothrow (BIP032 round 20)
@@ -1283,6 +1302,10 @@ error[E0307]: Function inner declared nothrow violates nothrow guarantee
    |
 12 |     def inner = fn nothrow (): int -> ( f() )
    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                         --- callback 'f' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: callback 'f' is not declared nothrow
 
 error[E0307]: Type error: expected nothrow (): int, got io (): int
   --> <input>:13:16
@@ -1487,6 +1510,10 @@ error[E0307]: Function safe declared nothrow violates nothrow guarantee
    |
 16 | def safe = fn nothrow (): int -> (helper())
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                   -------- call to 'helper' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'helper' is not nothrow
 ```
 
 ## Interface default toString without declared nothrow cannot satisfy fn nothrow (BIP032 round 27)
@@ -1509,6 +1536,10 @@ error[E0307]: Function safe declared nothrow violates nothrow guarantee
    |
 16 | def safe = fn nothrow (x: I): string -> ("" + x)
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                          ------ call to 'toString' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'toString' is not nothrow
 ```
 
 ## Untyped catch around string coercion cannot restore nothrow when toString throws Error (BIP032 round 27)
@@ -1533,4 +1564,9 @@ error[E0307]: Function safe declared nothrow violates nothrow guarantee
 14 | |     try ("" + Evil()) catch ("caught")
 15 | | )
    | |^
+14 |     try ("" + Evil()) catch ("caught")
+   |          ----------- call to 'toString' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'toString' is not nothrow
 ```

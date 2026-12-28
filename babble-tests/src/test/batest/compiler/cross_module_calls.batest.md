@@ -251,10 +251,7 @@ fn f (a:double) -> double {nothrow unique}
 ```hir
 ;; hir -O2 fn=f
 fn f (a:double) -> double {nothrow unique}
-  (block
-    (def $cse0 (export name(geo).bigSq))
-    (def $cse1 (call-fn geo.ba#bigSq var(a)))
-    (+:double var($cse1) var($cse1)))
+  (+:double (call-fn geo.ba#bigSq var(a)) (call-fn geo.ba#bigSq var(a)))
 ```
 
 ## Non-inlineable cross-module call in a loop (LICM hoisting)
@@ -464,10 +461,7 @@ fn f (k:int) -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=f
 fn f (k:int) -> int {nothrow unique}
-  (block
-    (def $cse0 (export name(geo).D))
-    (def d1 (record-new D var(k)))
-    (def $sr_d2_2 false:bool))
+  (def d1 (record-new D var(k)))
   (+:int (+:int (+:int (get-field var(d1).a) (get-field var(d1).b)) 2:int) (if (get-field var(d1).c) 1:int 0:int))
 ```
 
@@ -618,9 +612,7 @@ fn f (d:double) -> double {nothrow unique}
 ```hir
 ;; hir -O2 fn=f
 fn f (d:double) -> double {nothrow unique}
-  (block
-    (def $cse0 (export name(r2).Ray2))
-    (def r0 (record-new Ray2 1.0:double var(d)))
-    (def r1 (record-new Ray2#1 var(d))))
+  (def r0 (record-new Ray2 1.0:double var(d)))
+  (def r1 (record-new Ray2#1 var(d)))
   (+:double (+:double (get-field var(r0).ox) (*:double (get-field var(r0).dx) 2.0:double)) (get-field var(r1).invDx))
 ```

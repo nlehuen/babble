@@ -78,10 +78,8 @@ fn C.run () -> bool {mut unique}
   (set-this-field label "abc")
   (set-this-field label += "!")
   (set-this-field n += 5:int)
-  (block
-    (def $cse0 (widen[double] (call-method this.optM 1:int)))
-    (set-this-field d var($cse0))
-    (call name(assert) (and (and (==:bool var($cse0) 11.0:double) (==:bool (get-this-field label) "abc!")) (==:bool (get-this-field n) 15:int))))
+  (set-this-field d (widen[double] (call-method this.optM 1:int)))
+  (call name(assert) (and (and (==:bool (get-this-field d) 11.0:double) (==:bool (get-this-field label) "abc!")) (==:bool (get-this-field n) 15:int)))
 ```
 
 ## recurse with omitted optional arg inside class method and top-level function, plus enclosing captured cell
@@ -185,7 +183,7 @@ assert(Impl().get() == 3)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=IWithConst
+;; hir -O0 interface=IWithConst
 interface IWithConst
   (def get (fn-ref get))
   fn get () -> int {pure}
@@ -193,10 +191,18 @@ interface IWithConst
 ```
 
 ```hir
+;; hir -O1 interface=IWithConst
+interface IWithConst
+  (def get (fn-ref get))
+  fn get () -> int {nothrow}
+    3:int
+```
+
+```hir
 ;; hir -O2 interface=IWithConst
 interface IWithConst
   (def get (fn-ref get))
-  fn get () -> int {pure}
+  fn get () -> int {nothrow}
     3:int
 ```
 
@@ -305,13 +311,13 @@ fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {no
 ```hir
 ;; hir -O1 fn=r9
 fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {nothrow unique}
-  (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (self-recurse r9 (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h))))
+  (if (<=:bool var(n) 0:int) 0:int (+:int (self-recurse r9 (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h)) 1:int))
 ```
 
 ```hir
 ;; hir -O2 fn=r9
 fn r9 (n:int, a:int, b:int, c:int, d:int, e:int, f:int, g:int, h:int) -> int {nothrow unique}
-  (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (self-recurse r9 (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h))))
+  (if (<=:bool var(n) 0:int) 0:int (+:int (self-recurse r9 (-:int var(n) 1:int) var(a) var(b) var(c) var(d) var(e) var(f) var(g) var(h)) 1:int))
 ```
 
 ## Direct this.method call with >8 default params (0 args, positional, and reordered named args)

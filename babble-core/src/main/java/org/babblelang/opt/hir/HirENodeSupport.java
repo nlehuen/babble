@@ -371,7 +371,8 @@ final class HirENodeSupport {
     private record Plan(int cost, ENode node, List<Plan> children) {}
 
     private static final class LocalContext {
-        final AeGraph graph = new AeGraph(AlgebraicRules.optimizerRules(), LOCAL_MAX_NODES, 8, 3);
+        final AeGraph graph =
+                new AeGraph(AlgebraicRules.optimizerRules(), LOCAL_MAX_NODES, 8, 3, false);
         final HirModule module;
         final Set<Integer> modifiedVars = new HashSet<>();
         final Map<String, HirExpr> leaves = new HashMap<>();

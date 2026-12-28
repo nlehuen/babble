@@ -648,6 +648,25 @@ error[E0307]: Function len declared nothrow violates nothrow guarantee
    |
  1 | def len = fn nothrow (xs: list of int): int -> (xs.size())
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                 --------- call to 'size' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'size' is not nothrow
+```
+
+## A guarded index does not prove that a user list returns, so its catch must stay
+
+```babble
+def Bad = class () implements list of int (
+    def size = fn (): int -> (3)
+    def get = fn (i: int): int -> (throw exception("boom"))
+)
+def counted = fn (xs: list of int): int -> (
+    var n = 0
+    for i in 0..<xs.size() do (try (n += xs.at(i)) catch (n += 100))
+    n
+)
+assert(counted(Bad()) == 300 and counted(list(4, 5)) == 9)
 ```
 
 ## Direct concrete-type helper calls on open list defaults

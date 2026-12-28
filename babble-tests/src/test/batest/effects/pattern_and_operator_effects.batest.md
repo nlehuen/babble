@@ -600,4 +600,8 @@ error[E0307]: Function at declared nothrow violates nothrow guarantee
    |
  2 | def at = fn nothrow (a: array of int, i: int): int -> (try (a.get(i)) catch: exception (0))
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                             -------- index may be out of bounds
+   |
+   = help: iterate with 'for i in 0..<xs.size()' or guard with 'if i >= 0 and i < xs.size()'
+   = note: 'a.get' may throw IndexOutOfBoundsException (index not proven in bounds)
 ```

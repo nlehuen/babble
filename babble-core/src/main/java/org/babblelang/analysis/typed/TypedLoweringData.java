@@ -8,6 +8,7 @@ import java.util.Set;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.ThrowSite;
 import org.babblelang.common.ClassShape;
 
 /**
@@ -157,6 +158,9 @@ public final class TypedLoweringData {
 
     // Callable-level facts (keyed by TypedCallable.id())
     private final Map<Integer, EffectSet> callableEffects = new HashMap<>();
+    private final Map<Integer, EffectSet> frontEndCallableEffects = new HashMap<>();
+    private final Map<Integer, List<ThrowSite>> callableThrowSites = new HashMap<>();
+    private final Map<Integer, Integer> hirFnToCallableId = new HashMap<>();
     private final Map<Integer, PrimitiveKind> callableReturnKinds = new HashMap<>();
     private final Map<Integer, String> callableCheckedTypes = new HashMap<>();
 
@@ -697,6 +701,34 @@ public final class TypedLoweringData {
 
     public EffectSet callableEffects(int callableId) {
         return callableEffects.getOrDefault(callableId, EffectSet.EMPTY);
+    }
+
+    public void setFrontEndCallableEffects(int callableId, EffectSet effects) {
+        putNonNull(frontEndCallableEffects, callableId, effects);
+    }
+
+    public EffectSet frontEndCallableEffects(int callableId) {
+        return frontEndCallableEffects.getOrDefault(callableId, EffectSet.EMPTY);
+    }
+
+    public void setCallableThrowSites(int callableId, List<ThrowSite> sites) {
+        if (sites != null && !sites.isEmpty()) {
+            callableThrowSites.put(callableId, List.copyOf(sites));
+        }
+    }
+
+    public List<ThrowSite> callableThrowSites(int callableId) {
+        return callableThrowSites.getOrDefault(callableId, List.of());
+    }
+
+    public void setHirFnCallableId(int hirFnId, int callableId) {
+        if (hirFnId > 0 && callableId > 0) {
+            hirFnToCallableId.put(hirFnId, callableId);
+        }
+    }
+
+    public int callableIdForHirFunction(int hirFnId) {
+        return hirFnToCallableId.getOrDefault(hirFnId, -1);
     }
 
     public void setCallableReturnKind(int callableId, PrimitiveKind kind) {

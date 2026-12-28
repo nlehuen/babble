@@ -80,7 +80,7 @@ warning[W0004]: Redundant type test: class is always java.util.function.IntPredi
 ```
 
 ```hir
-;; hir -O0,-O1 interface=SubP
+;; hir -O0 interface=SubP
 interface SubP
   (def test (fn-ref test))
   fn test (x:int) -> bool {pure}
@@ -88,10 +88,18 @@ interface SubP
 ```
 
 ```hir
+;; hir -O1 interface=SubP
+interface SubP
+  (def test (fn-ref test))
+  fn test (x:int) -> bool {nothrow}
+    (>:bool var(x) 0:int)
+```
+
+```hir
 ;; hir -O2 interface=SubP
 interface SubP
   (def test (fn-ref test))
-  fn test (x:int) -> bool {pure}
+  fn test (x:int) -> bool {nothrow}
     (>:bool var(x) 0:int)
 ```
 
@@ -149,7 +157,7 @@ interface IBase
 ;; hir -O1 interface=IBase
 interface IBase
   (def calc (fn-ref calc))
-  fn calc (x:int) -> obj {pure}
+  fn calc (x:int) -> obj {nothrow}
     (box 0:int)
 ```
 
@@ -157,7 +165,7 @@ interface IBase
 ;; hir -O2 interface=IBase
 interface IBase
   (def calc (fn-ref calc))
-  fn calc (x:int) -> obj {pure}
+  fn calc (x:int) -> obj {nothrow}
     (box 0:int)
 ```
 

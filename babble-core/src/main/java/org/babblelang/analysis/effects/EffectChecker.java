@@ -22,6 +22,7 @@ import org.babblelang.analysis.model.JavaCallProfile;
 import org.babblelang.analysis.model.JavaMethodType;
 import org.babblelang.analysis.model.ModuleSummary;
 import org.babblelang.analysis.model.SymbolicEffectSummary;
+import org.babblelang.analysis.model.ThrowSite;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
@@ -33,6 +34,7 @@ import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.common.SourceSpan;
+import org.babblelang.diagnostics.LabeledSpan;
 import org.babblelang.effects.Effect;
 
 /**
@@ -163,6 +165,11 @@ public final class EffectChecker {
 
     /** Whether each {@code while} loop (by {@code TypedExpr.While.nodeId()}) cannot throw. */
     public final Map<Integer, Boolean> loopNothrow = new HashMap<>();
+
+    /**
+     * Up to {@link ThrowSite#MAX_PER_CALLABLE} throwing sites per callable ({@code BIP096-D11}).
+     */
+    final Map<Integer, List<ThrowSite>> callableThrowSites = new HashMap<>();
 
     /** Resolved expression capabilities keyed by {@code TypedExpr.nodeId()} ({@code BIP053-I3}). */
     public final Map<Integer, Capability> nodeCapabilities = new HashMap<>();
@@ -957,6 +964,11 @@ public final class EffectChecker {
         } else {
             closureAssignedVars.remove(fn.id());
         }
+        if (!analyzer.accum.throwSites.isEmpty()) {
+            callableThrowSites.put(fn.id(), List.copyOf(analyzer.accum.throwSites));
+        } else {
+            callableThrowSites.remove(fn.id());
+        }
         CallableSummary residual =
                 new CallableSummary(
                         nextSet,
@@ -1106,6 +1118,11 @@ public final class EffectChecker {
                 analyzer.accum.hermetic
                         && analyzer.accum.borrowThis
                         && analyzer.accum.ctorStoredParams.isEmpty();
+        if (!analyzer.accum.throwSites.isEmpty()) {
+            callableThrowSites.put(ctor.id(), List.copyOf(analyzer.accum.throwSites));
+        } else {
+            callableThrowSites.remove(ctor.id());
+        }
         EffectSet nextSet =
                 EffectSet.ofInferred(
                         nextEffects,
@@ -1308,6 +1325,11 @@ public final class EffectChecker {
             CallableSummary visible = visibleSummaries.get(callable.id());
             if (visible != null) {
                 tree.lowering().setCallableEffects(callable.id(), visible.effects());
+                tree.lowering().setFrontEndCallableEffects(callable.id(), visible.effects());
+                List<ThrowSite> throwSites = callableThrowSites.get(callable.id());
+                if (throwSites != null && !throwSites.isEmpty()) {
+                    tree.lowering().setCallableThrowSites(callable.id(), throwSites);
+                }
                 host.loweringSink().onCallableEffects(callable.astOrigin(), visible.effects());
                 Type callableType =
                         callable.signature() != null
@@ -1379,14 +1401,19 @@ public final class EffectChecker {
                         continue;
                     }
                     if (!actual.has(req)) {
-                        host.effectDiagnostic(
+                        String msg =
                                 prefixMsg
                                         + " declared "
                                         + EffectSet.keywordOf(req)
                                         + " violates "
                                         + EffectSet.keywordOf(req)
-                                        + " guarantee",
-                                callable.span());
+                                        + " guarantee";
+                        if (req == Effect.NOTHROW) {
+                            reportNothrowViolation(
+                                    msg, callable.span(), callableThrowSites.get(callable.id()));
+                        } else {
+                            host.effectDiagnostic(msg, callable.span());
+                        }
                     }
                 }
                 if (prefix.uniqueReturn() && !actual.uniqueResult()) {
@@ -1413,7 +1440,13 @@ public final class EffectChecker {
         boolean isValue = ownerTd != null && ownerTd.isValueClass();
         if (callable.body() != null) {
             InitEffectAnalyzer.verifyInitContract(
-                    this, callable.initSpan(), node, isValue, callable.declaredEffects(), verified);
+                    this,
+                    callable.initSpan(),
+                    node,
+                    isValue,
+                    callable.declaredEffects(),
+                    verified,
+                    callable.id());
         } else if (isValue && node != null) {
             if (!converged.effects().isPure()) {
                 host.effectDiagnostic(
@@ -1424,6 +1457,22 @@ public final class EffectChecker {
                         callable.span());
             }
         }
+    }
+
+    void reportNothrowViolation(String message, SourceSpan primarySpan, List<ThrowSite> sites) {
+        if (sites == null || sites.isEmpty()) {
+            host.effectDiagnostic(message, primarySpan);
+            return;
+        }
+        List<LabeledSpan> secondary = new ArrayList<>(sites.size());
+        List<String> notes = new ArrayList<>(sites.size());
+        for (ThrowSite site : sites) {
+            if (site.span() != null && site.span().hasLocation()) {
+                secondary.add(LabeledSpan.secondary(site.span(), site.shortLabel()));
+            }
+            notes.add(site.noteText());
+        }
+        host.effectDiagnostic(message, primarySpan, secondary, notes, ThrowSite.helpFor(sites));
     }
 
     private void recordAllCallEffects(TypedProgramTree tree) {

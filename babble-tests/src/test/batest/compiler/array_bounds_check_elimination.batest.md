@@ -21,7 +21,7 @@ assert(sumArrayFor((array of int).of(10, 20, 30, 40)) == 100)
 
 ```hir
 ;; hir -O0 fn=sumArrayFor
-fn sumArrayFor (a:obj) -> int {pure unique}
+fn sumArrayFor (a:obj) -> int {nothrow unique}
   (def s 0:int)
   (for-range i ..< 0:int (array-op SIZE var(a))
     (block
@@ -31,7 +31,7 @@ fn sumArrayFor (a:obj) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=sumArrayFor
-fn sumArrayFor (a:obj) -> int {pure unique}
+fn sumArrayFor (a:obj) -> int {nothrow unique}
   (def s 0:int)
   (for-range i ..< 0:int (array-op SIZE var(a))
     (block
@@ -41,7 +41,7 @@ fn sumArrayFor (a:obj) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=sumArrayFor
-fn sumArrayFor (a:obj) -> int {pure unique}
+fn sumArrayFor (a:obj) -> int {nothrow unique}
   (def s 0:int)
   (for-range i ..< 0:int (array-op SIZE var(a))
     (block
@@ -138,22 +138,26 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
 fn sumArrayWhile (a:obj) -> int {pure unique}
   (def i 0:int)
   (def s 0:int)
-  (while (<:bool var(i) (array-op SIZE var(a)))
-    (block
-      (set s += (array-op GET var(a) var(i)))
-      (set i += 1:int)))
+  (block
+    (def $licm0 (array-op SIZE var(a)))
+    (while (<:bool var(i) var($licm0))
+      (block
+        (set s += (array-op GET var(a) var(i)))
+        (set i += 1:int))))
   var(s)
 ```
 
 ```hir
 ;; hir -O2 fn=sumArrayWhile
-fn sumArrayWhile (a:obj) -> int {pure unique}
+fn sumArrayWhile (a:obj) -> int {nothrow unique}
   (def i 0:int)
   (def s 0:int)
-  (while (<:bool var(i) (array-op SIZE var(a)))
-    (block
-      (set s += (array-op GET var(a) var(i)))
-      (set i += 1:int)))
+  (block
+    (def $licm0 (array-op SIZE var(a)))
+    (while (<:bool var(i) var($licm0))
+      (block
+        (set s += (array-op GET var(a) var(i)))
+        (set i += 1:int))))
   var(s)
 ```
 
@@ -162,16 +166,19 @@ fn sumArrayWhile (a:obj) -> int {pure unique}
 (func $M0_fn1_sumArrayWhile (type $t1) (param $a (ref null $IntArray)) (result i32)
   (local $v_i i32)
   (local $v_s i32)
+  (local $v_$licm8 i32)
   i32.const 0
   local.set 1
   i32.const 0
   local.set 2
+  local.get 0
+  struct.get $IntArray 2
+  array.len
+  local.set 3
   block
     loop
       local.get 1
-      local.get 0
-      struct.get $IntArray 2
-      array.len
+      local.get 3
       i32.lt_s
       if
         local.get 2
@@ -291,7 +298,7 @@ fn modWrap (a:obj, k:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=modWrap
-fn modWrap (a:obj, k:int) -> int {pure unique}
+fn modWrap (a:obj, k:int) -> int {nothrow unique}
   (block
     (def $cse0 (array-op SIZE var(a)))
     (if (>:bool var($cse0) 0:int) (array-op GET var(a) (%:int var(k) var($cse0))) 0:int))
@@ -403,7 +410,6 @@ fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {nothrow unique}
 ;; hir -O2 fn=checkNonNeg
 fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {nothrow unique}
   (>=:bool (jcall String.length var(s)) 0:int)
-  (>=:bool (array-op SIZE var(xs)) 0:int)
   true:bool
 ```
 
@@ -445,7 +451,7 @@ fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=copyAfterIf
-fn copyAfterIf (a:obj, c:bool) -> obj {pure unique}
+fn copyAfterIf (a:obj, c:bool) -> obj {nothrow unique}
   (block
     (def $cse0 (array-op SIZE var(a)))
     (def dst (array-new SIZE var($cse0)))

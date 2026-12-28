@@ -248,10 +248,12 @@ fn RV.run (n:int) -> double {nothrow unique}
     (def $licm0 (jcall Math.sin (get-this-field d)))
     (def $licm1 (get-this-field f))
     (def $licm2 (get-this-field xs))
-    (while (<:bool var(k) var(n))
-      (block
-        (set a += (+:double var($licm0) (if (and var($licm1) (>:bool (array-op SIZE var($licm2)) 0:int)) 1.0:double 2.0:double)))
-        (set k += 1:int))))
+    (block
+      (def $licm3 (>:bool (array-op SIZE var($licm2)) 0:int))
+      (while (<:bool var(k) var(n))
+        (block
+          (set a += (+:double var($licm0) (if (and var($licm1) var($licm3)) 1.0:double 2.0:double)))
+          (set k += 1:int)))))
   var(a)
 ```
 
@@ -264,10 +266,12 @@ fn RV.run (n:int) -> double {nothrow unique}
     (def $licm0 (jcall Math.sin (get-this-field d)))
     (def $licm1 (get-this-field f))
     (def $licm2 (get-this-field xs))
-    (while (<:bool var(k) var(n))
-      (block
-        (set a += (+:double var($licm0) (if (and var($licm1) (>:bool (array-op SIZE var($licm2)) 0:int)) 1.0:double 2.0:double)))
-        (set k += 1:int))))
+    (block
+      (def $licm3 (>:bool (array-op SIZE var($licm2)) 0:int))
+      (while (<:bool var(k) var(n))
+        (block
+          (set a += (+:double var($licm0) (if (and var($licm1) var($licm3)) 1.0:double 2.0:double)))
+          (set k += 1:int)))))
   var(a)
 ```
 

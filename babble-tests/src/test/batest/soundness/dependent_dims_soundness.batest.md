@@ -164,6 +164,10 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
    |
  2 | def bad = fn nothrow (h: dim, hkv: dim, g: dim): Cfg -> (Cfg(h, hkv, g))
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                          -------------- call to 'Cfg' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'Cfg' is not nothrow
 ```
 
 ## Forward parameter reference in dependent function rejected (E0245)

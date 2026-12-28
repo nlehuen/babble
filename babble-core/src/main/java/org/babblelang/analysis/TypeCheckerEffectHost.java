@@ -32,6 +32,7 @@ import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.analysis.types.TypeVariance;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.common.SourceSpan;
+import org.babblelang.diagnostics.LabeledSpan;
 
 /**
  * {@link EffectHost} bridge implemented on top of {@link TypeChecker} and {@link BlockScopes}
@@ -243,6 +244,16 @@ final class TypeCheckerEffectHost implements EffectHost {
     @Override
     public void effectDiagnostic(String message, SourceSpan at, String help) {
         checker.effectDiagnostic(message, at, help);
+    }
+
+    @Override
+    public void effectDiagnostic(
+            String message,
+            SourceSpan at,
+            List<LabeledSpan> secondary,
+            List<String> notes,
+            String help) {
+        checker.effectDiagnostic(message, at, secondary, notes, help);
     }
 
     @Override

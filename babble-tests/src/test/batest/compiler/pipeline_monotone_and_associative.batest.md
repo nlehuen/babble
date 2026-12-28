@@ -70,15 +70,17 @@ fn jointSat () -> double {pure unique}
           (def r (+:double (*:double (convert[double] var(x)) 10.0:double) 5.0:double))
           var(r)))))
   (def total 0.0:double)
-  (for s in var(scores)
-    (block
-      (if (<=:bool var(s) 505.0:double) (box (set total += var(s))))))
+  (block
+    (def $licm0 505.0:double)
+    (for s in var(scores)
+      (block
+        (if (<=:bool var(s) var($licm0)) (box (set total += var(s)))))))
   var(total)
 ```
 
 ```hir
 ;; hir -O2 fn=jointSat
-fn jointSat () -> double {pure unique}
+fn jointSat () -> double {nothrow unique}
   (def total 0.0:double)
   (for-range x .. 0:int 50:int
     (block
@@ -862,9 +864,11 @@ fn flippedAndLong () -> double {pure unique}
           (def r (+:double (*:double (convert[double] var(x)) 10.0:double) 5.0:double))
           var(r)))))
   (def total 0.0:double)
-  (for s in var(scores)
-    (block
-      (if (>=:bool 55.0:double var(s)) (box (set total += var(s))))))
+  (block
+    (def $licm0 55.0:double)
+    (for s in var(scores)
+      (block
+        (if (>=:bool var($licm0) var(s)) (box (set total += var(s)))))))
   (def lsum 0:long)
   (for-range i .. 0:long 1000:long
     (block
@@ -874,7 +878,7 @@ fn flippedAndLong () -> double {pure unique}
 
 ```hir
 ;; hir -O2 fn=flippedAndLong
-fn flippedAndLong () -> double {pure unique}
+fn flippedAndLong () -> double {nothrow unique}
   (def total 0.0:double)
   (for-range x .. 0:int 5:int
     (block

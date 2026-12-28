@@ -671,8 +671,14 @@ final class InlineSubstHelper {
                         for (HirCallArg a : na) {
                             posArgs.add(a.value());
                         }
+                        // BIP096-I3: refresh call effects from the concrete devirtualized target
+                        // while preserving dc.meta().checkedType() (already null here).
                         yield HirExpr.Call.directBabble(
-                                fref, fref.functionId(), posArgs, dt.binding(), dc.meta());
+                                fref,
+                                fref.functionId(),
+                                posArgs,
+                                dt.binding(),
+                                dc.meta().withEffects(lambda.effects()));
                     }
                 }
                 yield dc.withReceiverAndArgs(nc, na);

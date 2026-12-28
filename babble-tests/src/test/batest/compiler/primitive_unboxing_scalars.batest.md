@@ -211,15 +211,21 @@ assert(runScaler(MyScaler(3L)) == 20.0)
 ```
 
 ```hir
-;; hir -O0,-O1 fn=runScaler
+;; hir -O0 fn=runScaler
 fn runScaler (sc:obj) -> double {pure unique}
   (call-iface var(sc).scale 5:long 2.5:float)
 ```
 
 ```hir
+;; hir -O1 fn=runScaler
+fn runScaler (sc:obj) -> double {nothrow unique}
+  (*:double (proven-convert[double] (+:long (get-field var(sc).base) 5:long)) 2.5:double)
+```
+
+```hir
 ;; hir -O2 fn=runScaler
-fn runScaler (sc:obj) -> double {pure unique}
-  (call-iface var(sc).scale 5:long 2.5:float)
+fn runScaler (sc:obj) -> double {nothrow unique}
+  (*:double (proven-convert[double] (+:long (get-field var(sc).base) 5:long)) 2.5:double)
 ```
 
 ## Case 10

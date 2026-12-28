@@ -225,7 +225,7 @@ top-level:
   (def bigClamp (fn-ref bigClamp))
   (def tick 0:int)
   (def bump (fn-ref bump))
-  (def r (+:int (+:int (+:int (*:int (call-fn bump) 0:int) (*:int 0:int (call-fn bump))) (+:int 1:int (call-fn bump))) (*:int 2:int (call-fn bump))))
+  (def r (+:int (+:int (+:int (*:int (call-fn bump) 0:int) (*:int (call-fn bump) 0:int)) (+:int (call-fn bump) 1:int)) (*:int (call-fn bump) 2:int)))
   (call name(assert) (and (==:bool name(r) 12:int) (==:bool name(tick) 4:int)))
 ```
 
@@ -236,7 +236,10 @@ top-level:
   (def bigClamp (fn-ref bigClamp))
   (def tick 0:int)
   (def bump (fn-ref bump))
-  (def r (+:int (+:int (+:int (*:int (call-fn bump) 0:int) (*:int 0:int (call-fn bump))) (+:int 1:int (call-fn bump))) (*:int 2:int (call-fn bump))))
+  (def r (+:int (block
+        (def _#1 (call-fn bump))
+        (def _#2 (call-fn bump))
+        (+:int (call-fn bump) 1:int)) (*:int (call-fn bump) 2:int)))
   (call name(assert) (and (==:bool name(r) 12:int) (==:bool name(tick) 4:int)))
 ```
 

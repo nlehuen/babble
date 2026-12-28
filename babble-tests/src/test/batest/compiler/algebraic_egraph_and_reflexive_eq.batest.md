@@ -561,7 +561,9 @@ fn checkNoRefl (a:obj) -> bool {io}
 ```hir
 ;; hir -O2 fn=checkNoRefl
 fn checkNoRefl (a:obj) -> bool {io}
-  (and (and (and (==:bool var(a) var(a)) (==:bool var(a) var(a))) (!=:bool (call-fn bump) (call-fn bump))) (!=:bool (call-fn bump) (call-fn bump)))
+  (and (and (and (==:bool var(a) var(a)) (block
+          (!=:bool var(a) var(a))
+          (==:bool var(a) var(a)))) (!=:bool (call-fn bump) (call-fn bump))) (!=:bool (call-fn bump) (call-fn bump)))
 ```
 
 ## Negated comparison rewrites (not (a == b) -> a != b, etc.) and E-graph equivalence

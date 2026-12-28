@@ -231,10 +231,11 @@ fn runNonNull (arr:obj) -> obj {pure unique}
 ;; hir -O2 fn=runNonNull
 fn runNonNull (arr:obj) -> obj {pure unique}
   (def first (array-op GET var(arr) 0:int))
+  (def checked (nonnull var(first)))
   (block
     (block
       name(Tag)
-      (set $cs_$this_name var(first))
+      (set $cs_$this_name var(checked))
       null)
     (jcall String.trim var($cs_$this_name)))
 ```

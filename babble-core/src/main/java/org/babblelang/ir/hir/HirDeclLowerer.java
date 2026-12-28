@@ -750,6 +750,43 @@ final class HirDeclLowerer {
         return -1;
     }
 
+    private static boolean isCallableParam(
+            TypedParam p, LoweringTargets.JavaSamTarget samTarget, String checkedType) {
+        if (samTarget != null || (checkedType != null && checkedType.startsWith("fn|"))) {
+            return true;
+        }
+        return isCallableType(p.type(), 0);
+    }
+
+    private static boolean isCallableType(Type t, int depth) {
+        if (t == null || depth > 8) {
+            return false;
+        }
+        return switch (t) {
+            case org.babblelang.analysis.model.FunctionType _, Type.Overloaded _ -> true;
+            case Type.TypeAlias ta -> isCallableType(ta.aliased(), depth + 1);
+            case Type.Union u -> {
+                for (Type m : u.members()) {
+                    if (m != Type.NULL && isCallableType(m, depth + 1)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case org.babblelang.analysis.model.IntersectionType inter -> {
+                for (Type m : inter.members()) {
+                    if (isCallableType(m, depth + 1)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case org.babblelang.analysis.model.TypeVar tv ->
+                    tv.bound() != null && isCallableType(tv.bound(), depth + 1);
+            default -> false;
+        };
+    }
+
     // ---------------------------------------------------------------- Pass 2: declarations
 
     HirFunction lowerFunction(int cid) {
@@ -771,6 +808,7 @@ final class HirDeclLowerer {
                 }
             }
             int id = builder.functionIds.get(cid);
+            builder.lowering.setHirFnCallableId(id, cid);
             int ownerCls = builder.methodOwnerClassIds.get(cid);
             String memberName = builder.methodMemberNames.get(cid);
             List<TypedParam> rawParams = fn.params();
@@ -786,6 +824,9 @@ final class HirDeclLowerer {
                                         || p.type() instanceof TypeVar)
                                 ? NominalRefTypes.OBJECT_DESC
                                 : NominalRefTypes.encodeParamOrReturn(p.type(), pk);
+                String checkedType = builder.lowering.bindingCheckedType(p.binding());
+                LoweringTargets.JavaSamTarget samTarget =
+                        builder.lowering.bindingSamTarget(p.binding());
                 params.add(
                         new HirParam(
                                 p.name(),
@@ -793,17 +834,18 @@ final class HirDeclLowerer {
                                 pk,
                                 builder.normalizeWidenRank(
                                         builder.lowering.bindingWidenRank(p.binding())),
-                                builder.lowering.bindingCheckedType(p.binding()),
+                                checkedType,
                                 -1,
                                 p.defaultValue() != null
                                         ? builder.lowerExpr(p.defaultValue())
                                         : null,
-                                builder.lowering.bindingSamTarget(p.binding()),
+                                samTarget,
                                 builder.lowering.paramOwnership(p.binding()),
                                 p.isVar(),
                                 p.span().line(),
                                 nominalDesc,
-                                FlagSetHirBuilder.metaFor(builder, p.type())));
+                                FlagSetHirBuilder.metaFor(builder, p.type()),
+                                isCallableParam(p, samTarget, checkedType)));
             }
             TypedExpr.Block fnBlock = HirBuilder.unwrapBlock(fn.body());
             List<HirExpr> body = new ArrayList<>(fnBlock.statements().size());
@@ -983,6 +1025,9 @@ final class HirDeclLowerer {
                         (p.isRest() || p.type() instanceof TypeVar)
                                 ? NominalRefTypes.OBJECT_DESC
                                 : NominalRefTypes.encodeParamOrReturn(p.type(), pk);
+                String checkedType = builder.lowering.bindingCheckedType(p.binding());
+                LoweringTargets.JavaSamTarget samTarget =
+                        builder.lowering.bindingSamTarget(p.binding());
                 params.add(
                         new HirParam(
                                 paramNames[i],
@@ -990,17 +1035,18 @@ final class HirDeclLowerer {
                                 pk,
                                 builder.normalizeWidenRank(
                                         builder.lowering.bindingWidenRank(p.binding())),
-                                builder.lowering.bindingCheckedType(p.binding()),
+                                checkedType,
                                 shape.parameterMember(i),
                                 p.defaultValue() != null
                                         ? builder.lowerExpr(p.defaultValue())
                                         : null,
-                                builder.lowering.bindingSamTarget(p.binding()),
+                                samTarget,
                                 LoweringTargets.ParamOwnership.DEFAULT,
                                 false,
                                 p.span().line(),
                                 nominalDesc,
-                                FlagSetHirBuilder.metaFor(builder, p.type())));
+                                FlagSetHirBuilder.metaFor(builder, p.type()),
+                                isCallableParam(p, samTarget, checkedType)));
             }
 
             List<HirExpr> body = new ArrayList<>(decl.bodyStatements().size());
@@ -1176,6 +1222,9 @@ final class HirDeclLowerer {
                             (p.isRest() || i == initC.restIndex() || p.type() instanceof TypeVar)
                                     ? NominalRefTypes.OBJECT_DESC
                                     : NominalRefTypes.encodeParamOrReturn(p.type(), pk);
+                    String checkedType = builder.lowering.bindingCheckedType(p.binding());
+                    LoweringTargets.JavaSamTarget samTarget =
+                            builder.lowering.bindingSamTarget(p.binding());
                     ctorParams.add(
                             new HirParam(
                                     paramNames[i],
@@ -1183,17 +1232,18 @@ final class HirDeclLowerer {
                                     pk,
                                     builder.normalizeWidenRank(
                                             builder.lowering.bindingWidenRank(p.binding())),
-                                    builder.lowering.bindingCheckedType(p.binding()),
+                                    checkedType,
                                     -1,
                                     p.defaultValue() != null
                                             ? builder.lowerExpr(p.defaultValue())
                                             : null,
-                                    builder.lowering.bindingSamTarget(p.binding()),
+                                    samTarget,
                                     builder.lowering.paramOwnership(p.binding()),
                                     p.isVar(),
                                     p.span().line(),
                                     nominalDesc,
-                                    FlagSetHirBuilder.metaFor(builder, p.type())));
+                                    FlagSetHirBuilder.metaFor(builder, p.type()),
+                                    isCallableParam(p, samTarget, checkedType)));
                 }
                 List<TypedExpr> exprs =
                         initC.body() instanceof TypedExpr.Block blk ? blk.statements() : List.of();

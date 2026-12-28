@@ -75,7 +75,8 @@ final class BabbleCallContracts {
         boolean effectiveBorrowRecv =
                 !isMethodCall
                         || summary.effects().borrowThis()
-                        || (summary.purity().mutatesNothing()
+                        || (!summary.effects().explicitSharedThis()
+                                && summary.purity().mutatesNothing()
                                 && !summary.effects().mutThis()
                                 && summary.effects().isNothrow()
                                 && ec.javaResolver.isDeeplyImmutable(resType));

@@ -19,6 +19,8 @@ import org.babblelang.analysis.model.IntersectionType;
 import org.babblelang.analysis.model.JavaCallProfile;
 import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.ThrowSite;
+import org.babblelang.analysis.model.ThrowSite.ThrowReason;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.model.TypeVar;
@@ -58,6 +60,8 @@ final class OperatorAndLoopEffectAnalyzer {
                                 java.util.Map<Object, Capability> savedNarrowCaps =
                                         w.flow.snapshotNarrowCaps();
                                 InitEffectAnalyzer.applyErasedNarrowCaps(w, ctx.condition());
+                                NothrowGuardAnalysis.applyConditionGuards(
+                                        w, ctx.condition(), false);
                                 EvalResult bodyRes;
                                 try {
                                     bodyRes = w.eval(ctx.body());
@@ -144,38 +148,60 @@ final class OperatorAndLoopEffectAnalyzer {
         w.accum.terminating = true;
         ValueRef[] bodyRef = {ValueRef.EMPTY};
         Capability[] bodyCap = {null};
+        BindingId countedContainer = NothrowGuardAnalysis.countedIndexLoopContainer(w, ctx);
+        BindingId loopBindingId = ctx.binding();
+        FlowSnapshot loopEntrySnap = w.flow.snapshot();
+        boolean[] containerMutatedInBody = {false};
         w.flow.loopDepth++;
         try {
+            java.util.function.UnaryOperator<FlowSnapshot> sanitizer =
+                    snap -> {
+                        snap.env().remove(loopKey);
+                        return snap.withoutNothrowBinding(loopBindingId);
+                    };
+            java.util.function.UnaryOperator<FlowSnapshot> iterStep =
+                    cur -> {
+                        w.flow.restore(cur);
+                        w.flow.env.put(loopKey, loopElemRef);
+                        if (loopKey != null) {
+                            w.flow.setBindingCap(loopKey, loopElemCap);
+                        }
+                        if (countedContainer != null
+                                && loopBindingId != null
+                                && !containerMutatedInBody[0]) {
+                            NothrowGuardAnalysis.seedForLoopIndex(
+                                    w, loopBindingId, countedContainer);
+                        }
+                        EvalResult iterBodyRes = w.evalBlockExpr(ctx.body(), loopDiscarded);
+                        if (countedContainer != null
+                                && loopBindingId != null
+                                && !containerMutatedInBody[0]) {
+                            Set<BindingId> rem = w.flow.inBoundsOf.get(loopBindingId);
+                            if (rem == null || !rem.contains(countedContainer)) {
+                                containerMutatedInBody[0] = true;
+                            }
+                        }
+                        bodyRef[0] = iterBodyRes.ref();
+                        Capability iterBodyCap =
+                                EffectEscapeRules.adaptSamBranchCap(
+                                        iterBodyRes.cap(), w.effectiveType(ctx.body()), ctx.type());
+                        bodyCap[0] =
+                                EffectEscapeRules.joinBranchCap(
+                                        bodyCap[0],
+                                        iterBodyCap,
+                                        w.effectiveType(ctx.body()),
+                                        ctx.type(),
+                                        w);
+                        return w.flow.snapshot();
+                    };
             FlowSnapshot postLoop =
                     w.flow.structured.runLoopFixpoint(
-                            ctx.loopId(),
-                            w.flow.snapshot(),
-                            snap -> {
-                                snap.env().remove(loopKey);
-                                return snap;
-                            },
-                            cur -> {
-                                w.flow.restore(cur);
-                                w.flow.env.put(loopKey, loopElemRef);
-                                if (loopKey != null) {
-                                    w.flow.setBindingCap(loopKey, loopElemCap);
-                                }
-                                EvalResult iterBodyRes = w.evalBlockExpr(ctx.body(), loopDiscarded);
-                                bodyRef[0] = iterBodyRes.ref();
-                                Capability iterBodyCap =
-                                        EffectEscapeRules.adaptSamBranchCap(
-                                                iterBodyRes.cap(),
-                                                w.effectiveType(ctx.body()),
-                                                ctx.type());
-                                bodyCap[0] =
-                                        EffectEscapeRules.joinBranchCap(
-                                                bodyCap[0],
-                                                iterBodyCap,
-                                                w.effectiveType(ctx.body()),
-                                                ctx.type(),
-                                                w);
-                                return w.flow.snapshot();
-                            });
+                            ctx.loopId(), loopEntrySnap, sanitizer, iterStep);
+            if (containerMutatedInBody[0]) {
+                postLoop =
+                        w.flow.structured.runLoopFixpoint(
+                                ctx.loopId(), loopEntrySnap, sanitizer, iterStep);
+            }
             w.flow.restore(postLoop);
         } finally {
             w.flow.loopDepth--;
@@ -190,7 +216,9 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.flow.activeForIterables.remove(w.flow.activeForIterables.size() - 1);
                 if (curatedFinite && (loopMutated || !bodyHermetic)) {
                     w.accum.terminating = false;
-                    w.accum.nothrow = false;
+                    w.accum.markMayThrow(
+                            new ThrowSite(
+                                    ctx.span(), ThrowReason.OTHER, "concurrent modification"));
                 }
             }
             if (w.config.emitDiagnostics()) {
@@ -405,8 +433,12 @@ final class OperatorAndLoopEffectAnalyzer {
             }
         } else if (("//".equals(op) || "%".equals(op))
                 && !(resType instanceof InstanceType)
-                && !EffectEscapeRules.isNonZeroIntegerConstant(rhsExpr)) {
-            w.accum.nothrow = false;
+                && !NothrowGuardAnalysis.isProvenNonZero(w, rhsExpr)) {
+            w.accum.markMayThrow(
+                    new ThrowSite(
+                            assign.span(),
+                            ThrowReason.DIV_BY_ZERO,
+                            NothrowGuardAnalysis.divisorDetail(rhsExpr)));
             w.flow.recordActiveTryUnwinds();
         }
         return EvalResult.EMPTY_CONST_SHARED;
@@ -438,6 +470,8 @@ final class OperatorAndLoopEffectAnalyzer {
         }
         String opMethod = Operators.method(op);
         if (opMethod != null) {
+            boolean prevOpNothrow = w.accum.nothrow;
+            w.accum.nothrow = true;
             EvalResult opRes =
                     applyOperatorMethodEffects(
                             w,
@@ -450,6 +484,11 @@ final class OperatorAndLoopEffectAnalyzer {
                             bin.right(),
                             rightRef,
                             rightEval.cap());
+            boolean opNothrow = w.accum.nothrow;
+            w.accum.nothrow = prevOpNothrow && opNothrow;
+            if (opRes != null && !opNothrow) {
+                w.accum.recordThrowSite(new ThrowSite(bin.span(), ThrowReason.CALLEE, opMethod));
+            }
             if (opRes != null) {
                 boolean allInstances = true;
                 for (Type m : Type.membersOf(lt)) {
@@ -490,6 +529,8 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.applyEffects(prof);
                         if (!prof.isNothrow()) {
                             w.accum.throwsJavaError = true;
+                            w.accum.recordThrowSite(
+                                    new ThrowSite(bin.span(), ThrowReason.JAVA_CALL, "toString"));
                         }
                         if (lt instanceof Type.Array || lt instanceof Type.Slice) {
                             w.recordTargetRead(leftRef, lt);
@@ -500,6 +541,8 @@ final class OperatorAndLoopEffectAnalyzer {
                         w.applyEffects(prof);
                         if (!prof.isNothrow()) {
                             w.accum.throwsJavaError = true;
+                            w.accum.recordThrowSite(
+                                    new ThrowSite(bin.span(), ThrowReason.JAVA_CALL, "toString"));
                         }
                         if (rt instanceof Type.Array || rt instanceof Type.Slice) {
                             w.recordTargetRead(rightRef, rt);
@@ -513,6 +556,8 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.applyEffects(prof);
                 if (!prof.isNothrow()) {
                     w.accum.throwsJavaError = true;
+                    w.accum.recordThrowSite(
+                            new ThrowSite(bin.span(), ThrowReason.JAVA_CALL, "equals"));
                 }
                 if (lt instanceof Type.Array || lt instanceof Type.Slice) {
                     w.recordTargetRead(leftRef, lt);
@@ -527,13 +572,19 @@ final class OperatorAndLoopEffectAnalyzer {
                 w.applyEffects(prof);
                 if (!prof.isNothrow()) {
                     w.accum.throwsJavaError = true;
+                    w.accum.recordThrowSite(
+                            new ThrowSite(bin.span(), ThrowReason.JAVA_CALL, "compareTo"));
                 }
                 w.flow.recordActiveTryUnwinds();
             }
             case "%", "//" -> {
                 if (!(lt instanceof InstanceType)
-                        && !EffectEscapeRules.isNonZeroIntegerConstant(bin.right())) {
-                    w.accum.nothrow = false;
+                        && !NothrowGuardAnalysis.isProvenNonZero(w, bin.right())) {
+                    w.accum.markMayThrow(
+                            new ThrowSite(
+                                    bin.span(),
+                                    ThrowReason.DIV_BY_ZERO,
+                                    NothrowGuardAnalysis.divisorDetail(bin.right())));
                     w.flow.recordActiveTryUnwinds();
                 }
             }
@@ -987,7 +1038,11 @@ final class OperatorAndLoopEffectAnalyzer {
             boolean[] flags) {
         if (info == null) {
             w.accum.terminating = false;
-            w.accum.nothrow = false;
+            w.accum.markMayThrow(
+                    new ThrowSite(
+                            iterableExpr != null ? iterableExpr.span() : null,
+                            ThrowReason.OTHER,
+                            "for"));
             return;
         }
         applyForIterableEffects(
@@ -1011,7 +1066,11 @@ final class OperatorAndLoopEffectAnalyzer {
             boolean[] flags) {
         if (info == null) {
             w.accum.terminating = false;
-            w.accum.nothrow = false;
+            w.accum.markMayThrow(
+                    new ThrowSite(
+                            iterableExpr != null ? iterableExpr.span() : null,
+                            ThrowReason.OTHER,
+                            "for"));
             return;
         }
         applyForIterableEffects(
@@ -1080,13 +1139,15 @@ final class OperatorAndLoopEffectAnalyzer {
                     w.accum.terminating = false;
                 }
                 if (!curatedNothrow) {
-                    w.accum.nothrow = false;
+                    w.accum.markMayThrow(
+                            new ThrowSite(iterableExpr.span(), ThrowReason.JAVA_CALL, "iterator"));
                     w.accum.throwsJavaError = true;
                 }
             }
             case JAVA_ITERATOR -> {
                 w.accum.terminating = false;
-                w.accum.nothrow = false;
+                w.accum.markMayThrow(
+                        new ThrowSite(iterableExpr.span(), ThrowReason.JAVA_CALL, "iterator"));
                 w.accum.throwsJavaError = true;
                 applyJavaIteratorMethodEffects(w, iterType);
                 if (!w.capOf(iterableExpr).isMut()) {
@@ -1100,7 +1161,8 @@ final class OperatorAndLoopEffectAnalyzer {
             }
             case BABBLE_TO_JAVA_ITERABLE -> {
                 w.accum.terminating = false;
-                w.accum.nothrow = false;
+                w.accum.markMayThrow(
+                        new ThrowSite(iterableExpr.span(), ThrowReason.CALLEE, "iterator"));
                 w.accum.throwsJavaError = true;
                 boolean iterReturnsAlias = true;
                 if (iteratorFn != null) {
@@ -1308,7 +1370,7 @@ final class OperatorAndLoopEffectAnalyzer {
             }
             case DYNAMIC_UNION -> {
                 w.accum.terminating = false;
-                w.accum.nothrow = false;
+                w.accum.markMayThrow(new ThrowSite(iterableExpr.span(), ThrowReason.OTHER, "for"));
                 for (Type member : Type.membersOf(Type.withoutNull(iterType))) {
                     ForIterableInfo sub = ec.host.resolveForIterableInfo(member);
                     if (sub != null && sub.kind() != LoweringTargets.ForKind.DYNAMIC_UNION) {
@@ -1377,7 +1439,12 @@ final class OperatorAndLoopEffectAnalyzer {
                 && !Type.isNumericScalar(elem)
                 && Type.unrefined(elem) != Type.CHAR
                 && elem != Type.STRING) {
-            w.applyEffects(w.ec.javaResolver.comparisonProfile(elem, elem));
+            EffectSet cmp = w.ec.javaResolver.comparisonProfile(elem, elem);
+            w.applyEffects(cmp);
+            if (!cmp.isNothrow()) {
+                w.accum.recordThrowSite(
+                        new ThrowSite(range.span(), ThrowReason.JAVA_CALL, "compareTo"));
+            }
             w.flow.recordActiveTryUnwinds();
         }
         if (w.ec.javaResolver.isDeeplyImmutable(res)) {

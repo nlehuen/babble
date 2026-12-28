@@ -1,5 +1,13 @@
 package org.babblelang.analysis.interop;
 
+import static org.babblelang.analysis.interop.BytecodeNothrowRules.MAX_TRACKED_PARAMS;
+import static org.babblelang.analysis.interop.BytecodeNothrowRules.PROV_CONST;
+import static org.babblelang.analysis.interop.BytecodeNothrowRules.PROV_EXTERNAL;
+import static org.babblelang.analysis.interop.BytecodeNothrowRules.PROV_FRESH;
+import static org.babblelang.analysis.interop.BytecodeNothrowRules.PROV_PARAM_SHIFT;
+import static org.babblelang.analysis.interop.BytecodeNothrowRules.PROV_STORED_ELEM;
+import static org.babblelang.analysis.interop.BytecodeNothrowRules.PROV_THIS;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.classfile.ClassFile;
@@ -19,6 +27,7 @@ import java.lang.classfile.instruction.ConvertInstruction;
 import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.LoadInstruction;
 import java.lang.classfile.instruction.MonitorInstruction;
 import java.lang.classfile.instruction.NewMultiArrayInstruction;
 import java.lang.classfile.instruction.NewObjectInstruction;
@@ -26,6 +35,7 @@ import java.lang.classfile.instruction.NewPrimitiveArrayInstruction;
 import java.lang.classfile.instruction.NewReferenceArrayInstruction;
 import java.lang.classfile.instruction.OperatorInstruction;
 import java.lang.classfile.instruction.ReturnInstruction;
+import java.lang.classfile.instruction.StoreInstruction;
 import java.lang.classfile.instruction.ThrowInstruction;
 import java.lang.classfile.instruction.TypeCheckInstruction;
 import java.lang.constant.ClassDesc;
@@ -50,11 +60,13 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import org.babblelang.analysis.interop.BytecodeNothrowRules.ProvValue;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.JavaCallProfile;
 import org.babblelang.analysis.model.Nullness;
@@ -71,16 +83,6 @@ import org.babblelang.effects.Effect;
  * converged results in memory per {@code (AxiomRegistry, ClassLoader)}.
  */
 public final class BytecodeEffectAnalyzer {
-
-    /** Provenance bit flags on a JVM value. */
-    private static final long PROV_THIS = 1L << 0;
-
-    private static final long PROV_FRESH = 1L << 1;
-    private static final long PROV_EXTERNAL = 1L << 2;
-    private static final long PROV_CONST = 1L << 3;
-    private static final long PROV_STORED_ELEM = 1L << 4;
-    private static final int PROV_PARAM_SHIFT = 5;
-    private static final int MAX_TRACKED_PARAMS = 58;
 
     private static final int MAX_CALL_GRAPH_NODES = 64;
     private static final int MAX_CALL_DEPTH = 12;
@@ -498,82 +500,6 @@ public final class BytecodeEffectAnalyzer {
                 + prefix;
     }
 
-    // ================================================================ Value Lattice (§5.2)
-
-    private static final class ProvValue {
-        static final ProvValue UNINITIALIZED = new ProvValue(1, 0L, true);
-        static final ProvValue CONST_1 = new ProvValue(1, PROV_CONST, false);
-        static final ProvValue CONST_2 = new ProvValue(2, PROV_CONST, false);
-        static final ProvValue NULL_VAL = new ProvValue(1, PROV_CONST, true);
-        static final ProvValue THIS_VAL = new ProvValue(1, PROV_THIS, false);
-        static final ProvValue FRESH_VAL = new ProvValue(1, PROV_FRESH, false);
-        static final ProvValue EXTERNAL_NULLABLE = new ProvValue(1, PROV_EXTERNAL, true);
-        static final ProvValue EXTERNAL_NONNULL = new ProvValue(1, PROV_EXTERNAL, false);
-
-        final int size;
-        final long provBits;
-        final boolean mayBeNull;
-
-        ProvValue(int size, long provBits, boolean mayBeNull) {
-            this.size = size;
-            this.provBits = provBits;
-            this.mayBeNull = mayBeNull;
-        }
-
-        static ProvValue of(int size, long provBits, boolean mayBeNull) {
-            if (size == 2 && provBits == PROV_CONST && !mayBeNull) return CONST_2;
-            if (size == 1 && provBits == PROV_CONST && !mayBeNull) return CONST_1;
-            if (size == 1 && provBits == PROV_THIS && !mayBeNull) return THIS_VAL;
-            if (size == 1 && provBits == PROV_FRESH && !mayBeNull) return FRESH_VAL;
-            if (size == 1 && provBits == PROV_EXTERNAL)
-                return mayBeNull ? EXTERNAL_NULLABLE : EXTERNAL_NONNULL;
-            return new ProvValue(size, provBits, mayBeNull);
-        }
-
-        static ProvValue ofParam(int paramIndex, ClassDesc type) {
-            int sz = JvmDescriptors.slotSize(type);
-            if (type.isPrimitive()) {
-                return sz == 2 ? CONST_2 : CONST_1;
-            }
-            long bit =
-                    paramIndex < MAX_TRACKED_PARAMS
-                            ? (1L << (PROV_PARAM_SHIFT + paramIndex))
-                            : PROV_EXTERNAL;
-            return new ProvValue(1, bit, true);
-        }
-
-        boolean isPurelyFresh() {
-            return (provBits & ~(PROV_FRESH | PROV_CONST)) == 0 && (provBits & PROV_FRESH) != 0;
-        }
-
-        boolean hasThis() {
-            return (provBits & PROV_THIS) != 0;
-        }
-
-        boolean hasExternal() {
-            return (provBits & PROV_EXTERNAL) != 0;
-        }
-
-        boolean hasStoredElem() {
-            return (provBits & PROV_STORED_ELEM) != 0;
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            if (this == o) return true;
-            if (!(o instanceof ProvValue that)) return false;
-            return size == that.size && provBits == that.provBits && mayBeNull == that.mayBeNull;
-        }
-
-        @Override
-        public int hashCode() {
-            int r = Long.hashCode(provBits);
-            r = 31 * r + size;
-            r = 31 * r + (mayBeNull ? 1 : 0);
-            return r;
-        }
-    }
-
     // ================================================================ Fixed-Point Analysis Session
 
     private static final class Session {
@@ -857,6 +783,7 @@ public final class BytecodeEffectAnalyzer {
             CodeElement[] elems = analyzed.elements();
             BytecodeDataflowAnalyzer.Frame<ProvValue>[] frames = analyzed.frames();
             Map<Label, Integer> labelIndex = analyzed.labelIndex();
+            boolean[] mayThrowAt = new boolean[elems.length];
 
             for (int i = 0; i < elems.length; i++) {
                 BytecodeDataflowAnalyzer.Frame<ProvValue> frame = frames[i];
@@ -890,7 +817,7 @@ public final class BytecodeEffectAnalyzer {
                             ProvValue obj = frame.getStack(top - 2);
                             ProvValue val = frame.getStack(top - 1);
                             if (obj.mayBeNull) {
-                                nothrow = false;
+                                mayThrowAt[i] = true;
                             }
                             if (val.hasThis()
                                     && !(obj.hasThis() && (obj.provBits & ~PROV_THIS) == 0)) {
@@ -912,7 +839,7 @@ public final class BytecodeEffectAnalyzer {
                         case GETFIELD -> {
                             ProvValue obj = frame.getStack(frame.getStackSize() - 1);
                             if (obj.mayBeNull) {
-                                nothrow = false;
+                                mayThrowAt[i] = true;
                             }
                             if (!isFinalInstanceField(owner, name)) {
                                 if (obj.hasThis() && !isCtor) {
@@ -928,7 +855,7 @@ public final class BytecodeEffectAnalyzer {
                         default -> {}
                     }
                 } else if (insn instanceof ArrayStoreInstruction asi) {
-                    nothrow = false;
+                    mayThrowAt[i] = true;
                     int top = frame.getStackSize();
                     ProvValue arr = frame.getStack(top - 3);
                     ProvValue val = frame.getStack(top - 1);
@@ -949,7 +876,7 @@ public final class BytecodeEffectAnalyzer {
                         }
                     }
                 } else if (insn instanceof ArrayLoadInstruction) {
-                    nothrow = false;
+                    mayThrowAt[i] = true;
                     ProvValue arr = frame.getStack(frame.getStackSize() - 2);
                     if (!arr.isPurelyFresh()) {
                         if (arr.hasThis() && !isCtor) {
@@ -966,21 +893,30 @@ public final class BytecodeEffectAnalyzer {
                         case ARRAYLENGTH -> {
                             ProvValue arr = frame.getStack(frame.getStackSize() - 1);
                             if (arr.mayBeNull) {
-                                nothrow = false;
+                                mayThrowAt[i] = true;
                             }
                         }
-                        case IDIV, IREM, LDIV, LREM -> nothrow = false;
+                        case IDIV, IREM, LDIV, LREM -> {
+                            ProvValue divisor = frame.getStack(frame.getStackSize() - 1);
+                            if (!divisor.knownNonZero) {
+                                mayThrowAt[i] = true;
+                            }
+                        }
                         default -> {}
                     }
                 } else if (insn instanceof ThrowInstruction) {
-                    nothrow = false;
+                    mayThrowAt[i] = true;
                 } else if (insn instanceof TypeCheckInstruction tci
                         && tci.opcode() == Opcode.CHECKCAST) {
-                    nothrow = false;
+                    ProvValue obj = frame.getStack(frame.getStackSize() - 1);
+                    if (obj.sourceLocalSlot < 0
+                            || !frame.hasTypeFact(obj.sourceLocalSlot, tci.type().asSymbol())) {
+                        mayThrowAt[i] = true;
+                    }
                 } else if (insn instanceof MonitorInstruction) {
                     hermetic = false;
                     deterministic = false;
-                    nothrow = false;
+                    mayThrowAt[i] = true;
                     reasons.add("monitor synchronization");
                 } else if (insn instanceof ReturnInstruction ri && ri.opcode() == Opcode.ARETURN) {
                     hasObjectReturn = true;
@@ -1012,7 +948,7 @@ public final class BytecodeEffectAnalyzer {
                         cArgVals[a] = frame.getStack(base + (cStatic ? 0 : 1) + a);
                     }
                     if (cRecv != null && cRecv.mayBeNull) {
-                        nothrow = false;
+                        mayThrowAt[i] = true;
                     }
 
                     MethodKey calleeKey = new MethodKey(owner, name, desc);
@@ -1020,7 +956,7 @@ public final class BytecodeEffectAnalyzer {
                     if (calleeRes == null) {
                         hermetic = false;
                         deterministic = false;
-                        nothrow = false;
+                        mayThrowAt[i] = true;
                         terminating = false;
                         borrowReceiver = false;
                         Arrays.fill(borrowParams, false);
@@ -1030,7 +966,7 @@ public final class BytecodeEffectAnalyzer {
                     EffectSet ce = calleeRes.effects();
                     if (!ce.isHermetic()) hermetic = false;
                     if (!ce.isDeterministic()) deterministic = false;
-                    if (!ce.isNothrow()) nothrow = false;
+                    if (!ce.isNothrow()) mayThrowAt[i] = true;
                     if (!ce.terminating()) terminating = false;
 
                     if (cRecv != null) {
@@ -1118,11 +1054,17 @@ public final class BytecodeEffectAnalyzer {
                     } else {
                         hermetic = false;
                         deterministic = false;
-                        nothrow = false;
+                        mayThrowAt[i] = true;
                         terminating = false;
                         reasons.add("invokedynamic " + indy.name().stringValue());
                     }
                 }
+            }
+
+            if (nothrow
+                    && !BytecodeNothrowRules.allThrowsCaught(
+                            mayThrowAt, elems, frames, labelIndex, code)) {
+                nothrow = false;
             }
 
             boolean nonNullRet = isCtor || (hasObjectReturn && returnNonNull) || overlayNonNull;
@@ -1460,14 +1402,15 @@ public final class BytecodeEffectAnalyzer {
                 if (ci.opcode() == Opcode.ACONST_NULL) {
                     return ProvValue.NULL_VAL;
                 }
+                boolean nz = BytecodeNothrowRules.isNonZeroConstant(ci);
                 if (ci.typeKind() == TypeKind.LONG || ci.typeKind() == TypeKind.DOUBLE) {
-                    return ProvValue.CONST_2;
+                    return nz ? ProvValue.CONST_2_NZ : ProvValue.CONST_2;
                 }
                 if (ci.constantValue() instanceof DynamicConstantDesc<?> dcd
                         && JvmDescriptors.slotSize(dcd.constantType()) == 2) {
-                    return ProvValue.CONST_2;
+                    return nz ? ProvValue.CONST_2_NZ : ProvValue.CONST_2;
                 }
-                return ProvValue.CONST_1;
+                return nz ? ProvValue.CONST_1_NZ : ProvValue.CONST_1;
             }
             if (insn instanceof FieldInstruction fi && fi.opcode() == Opcode.GETSTATIC) {
                 ClassDesc ft = fi.typeSymbol();
@@ -1502,6 +1445,12 @@ public final class BytecodeEffectAnalyzer {
 
         @Override
         public ProvValue copyOperation(Instruction insn, ProvValue value) {
+            if (insn instanceof LoadInstruction li && li.typeKind() == TypeKind.REFERENCE) {
+                return value.withSourceLocalSlot(li.slot());
+            }
+            if (insn instanceof StoreInstruction) {
+                return value.withSourceLocalSlot(-1);
+            }
             return value;
         }
 
@@ -1513,16 +1462,22 @@ public final class BytecodeEffectAnalyzer {
                         : ProvValue.CONST_1;
             }
             if (insn instanceof ConvertInstruction ci) {
+                boolean nz = BytecodeNothrowRules.isNonZeroConvert(ci, value.knownNonZero);
                 return (ci.toType() == TypeKind.LONG || ci.toType() == TypeKind.DOUBLE)
-                        ? ProvValue.CONST_2
-                        : ProvValue.CONST_1;
+                        ? (nz ? ProvValue.CONST_2_NZ : ProvValue.CONST_2)
+                        : (nz ? ProvValue.CONST_1_NZ : ProvValue.CONST_1);
             }
             if (insn instanceof NewPrimitiveArrayInstruction
                     || insn instanceof NewReferenceArrayInstruction) {
                 return ProvValue.FRESH_VAL;
             }
+            if (insn instanceof TypeCheckInstruction tci && tci.opcode() == Opcode.INSTANCEOF) {
+                return value.sourceLocalSlot >= 0
+                        ? ProvValue.ofInstanceOf(value.sourceLocalSlot, tci.type().asSymbol())
+                        : ProvValue.CONST_1;
+            }
             if (insn instanceof TypeCheckInstruction tci && tci.opcode() == Opcode.CHECKCAST) {
-                return value; // preserves provenance and nullness
+                return value; // preserves provenance, nullness, and sourceLocalSlot
             }
             if (insn instanceof FieldInstruction fi && fi.opcode() == Opcode.GETFIELD) {
                 ClassDesc ft = fi.typeSymbol();
@@ -1554,6 +1509,9 @@ public final class BytecodeEffectAnalyzer {
                 };
             }
             if (insn instanceof OperatorInstruction oi) {
+                boolean nz =
+                        BytecodeNothrowRules.isNonZeroBinary(
+                                oi, value1.knownNonZero, value2.knownNonZero);
                 return switch (oi.opcode()) {
                     case LADD,
                             DADD,
@@ -1571,8 +1529,8 @@ public final class BytecodeEffectAnalyzer {
                             LAND,
                             LOR,
                             LXOR ->
-                            ProvValue.CONST_2;
-                    default -> ProvValue.CONST_1;
+                            nz ? ProvValue.CONST_2_NZ : ProvValue.CONST_2;
+                    default -> nz ? ProvValue.CONST_1_NZ : ProvValue.CONST_1;
                 };
             }
             if (insn instanceof FieldInstruction) {
@@ -1654,10 +1612,57 @@ public final class BytecodeEffectAnalyzer {
         }
 
         @Override
+        public void refineBranch(
+                BranchInstruction insn,
+                ProvValue condValue,
+                BytecodeDataflowAnalyzer.Frame<ProvValue> takenFrame,
+                BytecodeDataflowAnalyzer.Frame<ProvValue> fallthroughFrame)
+                throws BytecodeDataflowAnalyzer.AnalysisException {
+            if (condValue.instanceOfSlot >= 0 && condValue.instanceOfTarget != null) {
+                BytecodeDataflowAnalyzer.Frame<ProvValue> trueFrame =
+                        insn.opcode() == Opcode.IFNE
+                                ? takenFrame
+                                : (insn.opcode() == Opcode.IFEQ ? fallthroughFrame : null);
+                if (trueFrame != null) {
+                    trueFrame.addTypeFact(condValue.instanceOfSlot, condValue.instanceOfTarget);
+                    ProvValue local = trueFrame.getLocal(condValue.instanceOfSlot);
+                    if (local != null && local.mayBeNull) {
+                        trueFrame.setLocal(condValue.instanceOfSlot, local.withNonNull());
+                    }
+                }
+            }
+        }
+
+        @Override
+        public ProvValue onSlotOverwritten(int clearedSlot, ProvValue value) {
+            return (value.sourceLocalSlot == clearedSlot || value.instanceOfSlot == clearedSlot)
+                    ? value.clearSlotRef(clearedSlot)
+                    : value;
+        }
+
+        @Override
         public ProvValue merge(ProvValue v1, ProvValue v2) {
             if (v1.equals(v2)) return v1;
             int sz = v1.size == v2.size ? v1.size : 1;
-            return ProvValue.of(sz, v1.provBits | v2.provBits, v1.mayBeNull | v2.mayBeNull);
+            int srcSlot =
+                    v1.sourceLocalSlot >= 0 && v1.sourceLocalSlot == v2.sourceLocalSlot
+                            ? v1.sourceLocalSlot
+                            : -1;
+            int instSlot =
+                    v1.instanceOfSlot >= 0
+                                    && v1.instanceOfSlot == v2.instanceOfSlot
+                                    && Objects.equals(v1.instanceOfTarget, v2.instanceOfTarget)
+                            ? v1.instanceOfSlot
+                            : -1;
+            ClassDesc instTarget = instSlot >= 0 ? v1.instanceOfTarget : null;
+            return new ProvValue(
+                    sz,
+                    v1.provBits | v2.provBits,
+                    v1.mayBeNull | v2.mayBeNull,
+                    v1.knownNonZero && v2.knownNonZero,
+                    srcSlot,
+                    instSlot,
+                    instTarget);
         }
     }
 

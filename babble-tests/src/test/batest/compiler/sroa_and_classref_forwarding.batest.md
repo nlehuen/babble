@@ -53,7 +53,7 @@ fn dotDiff (a:obj, b:obj) -> double {nothrow unique}
 ```
 
 ```hir
-;; hir -O1,-O2 fn=dotDiff
+;; hir -O1 fn=dotDiff
 fn dotDiff (a:obj, b:obj) -> double {nothrow unique}
   (block
     name(Vec3)
@@ -73,6 +73,29 @@ fn dotDiff (a:obj, b:obj) -> double {nothrow unique}
     (set $sr_s_0 var($sr_t0))
     (set $sr_s_1 var($sr_t1))
     (set $sr_s_2 var($sr_t2)))
+  (+:double (+:double var($sr_s_0) var($sr_s_1)) var($sr_s_2))
+```
+
+```hir
+;; hir -O2 fn=dotDiff
+fn dotDiff (a:obj, b:obj) -> double {nothrow unique}
+  (block
+    name(Vec3)
+    (block
+      (def $sr_d_0 (-:double (get-field var(a).x) (get-field var(b).x)))
+      (def $sr_d_1 (-:double (get-field var(a).y) (get-field var(b).y)))
+      (def $sr_d_2 (-:double (get-field var(a).z) (get-field var(b).z))))
+    (block
+      (def $sr_s_0 (*:double var($sr_d_0) 2.0:double))
+      (def $sr_s_1 (*:double var($sr_d_1) 2.0:double))
+      (def $sr_s_2 (*:double var($sr_d_2) 2.0:double)))
+    (block
+      (def $sr_t0 (+:double var($sr_s_0) 1.0:double))
+      (def $sr_t1 (+:double var($sr_s_1) 1.0:double))
+      (def $sr_t2 (+:double var($sr_s_2) 1.0:double))
+      (set $sr_s_0 var($sr_t0))
+      (set $sr_s_1 var($sr_t1))
+      (set $sr_s_2 var($sr_t2))))
   (+:double (+:double var($sr_s_0) var($sr_s_1)) var($sr_s_2))
 ```
 

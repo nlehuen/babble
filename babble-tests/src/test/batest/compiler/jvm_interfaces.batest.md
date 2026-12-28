@@ -157,7 +157,7 @@ warning[W0004]: Redundant type test: Diamond is always Base
 ```
 
 ```hir
-;; hir -O0,-O1 interface=Base
+;; hir -O0 interface=Base
 interface Base
   (def id (fn-ref id))
   fn id (x:int) -> int {pure}
@@ -165,10 +165,10 @@ interface Base
 ```
 
 ```hir
-;; hir -O2 interface=Base
+;; hir -O1,-O2 interface=Base
 interface Base
   (def id (fn-ref id))
-  fn id (x:int) -> int {pure}
+  fn id (x:int) -> int {nothrow}
     (+:int var(x) 1:int)
 ```
 
@@ -200,7 +200,7 @@ warning[W0004]: Redundant type test: Combined is always DefB
 ```
 
 ```hir
-;; hir -O0,-O1 interface=DefB
+;; hir -O0 interface=DefB
 interface DefB
   (def f (fn-ref f))
   fn f (x:int) -> int {pure}
@@ -208,10 +208,10 @@ interface DefB
 ```
 
 ```hir
-;; hir -O2 interface=DefB
+;; hir -O1,-O2 interface=DefB
 interface DefB
   (def f (fn-ref f))
-  fn f (x:int) -> int {pure}
+  fn f (x:int) -> int {nothrow}
     (*:int var(x) 3:int)
 ```
 
@@ -228,10 +228,18 @@ assert(r.val() == 42 and s.val() == 42)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=Root
+;; hir -O0 interface=Root
 interface Root
   (def val (fn-ref val))
   fn val () -> int {pure}
+    42:int
+```
+
+```hir
+;; hir -O1 interface=Root
+interface Root
+  (def val (fn-ref val))
+  fn val () -> int {nothrow}
     42:int
 ```
 
@@ -370,7 +378,7 @@ top-level:
   (def sink (direct-new Sink))
   (def cond true:bool)
   (def boxedIntExpr 3:int)
-  (call name(assert) (==:bool (call-iface name(sink).accept 3.0:double) 6.0:double))
+  (call name(assert) true:bool)
 ```
 
 ```hir
@@ -388,7 +396,7 @@ top-level:
   (def sink (direct-new Sink))
   (def cond true:bool)
   (def boxedIntExpr 3:int)
-  (call name(assert) (==:bool (call-iface name(sink).accept 3.0:double) 6.0:double))
+  (call name(assert) true:bool)
 ```
 
 ## Interface override adding optional defaulted parameters and dispatch through base signature
@@ -683,10 +691,18 @@ assert(s.calc(4) == 5 and b.calc(4) == 5)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=Base
+;; hir -O0 interface=Base
 interface Base
   (def calc (fn-ref calc))
   fn calc (x:int) -> int {pure}
+    (+:int var(x) 1:int)
+```
+
+```hir
+;; hir -O1 interface=Base
+interface Base
+  (def calc (fn-ref calc))
+  fn calc (x:int) -> int {nothrow}
     (+:int var(x) 1:int)
 ```
 

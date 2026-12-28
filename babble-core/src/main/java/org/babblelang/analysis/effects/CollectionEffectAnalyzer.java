@@ -16,6 +16,8 @@ import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.JavaCallProfile;
 import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.ThrowSite;
+import org.babblelang.analysis.model.ThrowSite.ThrowReason;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingInfo;
@@ -984,6 +986,23 @@ final class CollectionEffectAnalyzer {
         }
     }
 
+    private static final Set<String> NON_MUTATING_LIST_METHODS =
+            Set.of(
+                    "get",
+                    "at",
+                    "size",
+                    "isEmpty",
+                    "contains",
+                    "containsAll",
+                    "indexOf",
+                    "lastIndexOf",
+                    "equals",
+                    "hashCode",
+                    "toString",
+                    "set",
+                    "getFirst",
+                    "getLast");
+
     static EvalResult evalCollectionMethodCall(
             EffectChecker ec,
             CoreEffectAnalyzer w,
@@ -1001,21 +1020,84 @@ final class CollectionEffectAnalyzer {
         boolean opaqueSlotStore =
                 cc.receiverKind() == TypedExpr.CollectionReceiverKind.LIST
                         && ("set".equals(cc.methodName()) || "add".equals(cc.methodName()));
-        return JavaCallLowering.evalResolvedCollectionMethod(
-                ec,
-                w,
-                resolver,
-                cc,
-                w.tree.textOf(cc.calleeSpan(), cc.methodName()),
-                backing,
-                cc.isVarArgs(),
-                opaqueSlotStore,
-                cc.receiver(),
-                recvRef,
-                argExprs,
-                argLabels,
-                argRefs,
-                cc.type());
+        boolean isList = cc.receiverKind() == TypedExpr.CollectionReceiverKind.LIST;
+        boolean isListIndexRead =
+                isList && ("get".equals(cc.methodName()) || "at".equals(cc.methodName()));
+        boolean indexSafeCall =
+                isListIndexRead
+                        && !cc.safeNull()
+                        && cc.calleeCheckedType() == null
+                        && cc.args().size() == 1
+                        && !cc.args().get(0).isSpread()
+                        && cc.args().get(0).checkedType() == null
+                        && argExprs.length == 1
+                        // A list class of the program (BIP106) may throw at any index.
+                        && NothrowGuardAnalysis.isNonViewListExpr(w, cc.receiver())
+                        && NothrowGuardAnalysis.isProvenInBounds(w, cc.receiver(), argExprs[0]);
+        boolean isCoreSizeQuery =
+                isList
+                        && ("size".equals(cc.methodName()) || "isEmpty".equals(cc.methodName()))
+                        && !cc.safeNull()
+                        && cc.calleeCheckedType() == null
+                        && cc.args().isEmpty()
+                        && NothrowGuardAnalysis.isNonViewListExpr(w, cc.receiver());
+        boolean prevNothrow = w.accum.nothrow;
+        boolean prevJavaErr = w.accum.throwsJavaError;
+        boolean prevHermetic = w.accum.hermetic;
+        boolean prevDeterministic = w.accum.deterministic;
+        w.accum.nothrow = true;
+        w.accum.throwsJavaError = false;
+        w.accum.hermetic = true;
+        w.accum.deterministic = true;
+        EvalResult res =
+                JavaCallLowering.evalResolvedCollectionMethod(
+                        ec,
+                        w,
+                        resolver,
+                        cc,
+                        w.tree.textOf(cc.calleeSpan(), cc.methodName()),
+                        backing,
+                        cc.isVarArgs(),
+                        opaqueSlotStore,
+                        cc.receiver(),
+                        recvRef,
+                        argExprs,
+                        argLabels,
+                        argRefs,
+                        cc.type());
+        boolean callNothrow = w.accum.nothrow;
+        boolean callJavaErr = w.accum.throwsJavaError;
+        boolean callHermetic = w.accum.hermetic;
+        boolean callDeterministic = w.accum.deterministic;
+        w.accum.hermetic = prevHermetic && callHermetic;
+        w.accum.deterministic = prevDeterministic && callDeterministic;
+        if (indexSafeCall || (isCoreSizeQuery && callHermetic && callDeterministic)) {
+            w.accum.nothrow = prevNothrow;
+            w.accum.throwsJavaError = prevJavaErr;
+        } else {
+            w.accum.nothrow = prevNothrow && callNothrow;
+            w.accum.throwsJavaError = prevJavaErr || callJavaErr;
+            if (!callNothrow) {
+                if (isListIndexRead || "set".equals(cc.methodName())) {
+                    w.accum.recordThrowSite(
+                            new ThrowSite(
+                                    cc.span(),
+                                    ThrowReason.BOUNDS_CHECK,
+                                    NothrowGuardAnalysis.memberDetail(
+                                            w, cc.receiver(), cc.methodName())));
+                } else {
+                    w.accum.recordThrowSite(
+                            new ThrowSite(
+                                    cc.span(),
+                                    ThrowReason.JAVA_CALL,
+                                    cc.methodName() != null ? cc.methodName() : ""));
+                }
+            }
+        }
+        if (isList && !NON_MUTATING_LIST_METHODS.contains(cc.methodName())) {
+            NothrowGuardAnalysis.onListMutated(w, recvRef, cc.receiver());
+        }
+        return res;
     }
 
     static EvalResult evalRangeMethodCall(
@@ -1100,6 +1182,9 @@ final class CollectionEffectAnalyzer {
                         : CallTransfer.CallSiteInput.receiverless(
                                 call, methodName, resType, ValueRef.EMPTY, List.of());
         ValueRef out = CallTransfer.apply(contract, input, w.state, w);
+        if (!eff.isNothrow()) {
+            w.accum.recordThrowSite(new ThrowSite(call.span(), ThrowReason.JAVA_CALL, methodName));
+        }
         return EvalResult.of(
                 out,
                 "iterator".equals(methodName) ? Capability.MUT_BORROWED : Capability.CONST_SHARED);

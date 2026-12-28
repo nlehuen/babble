@@ -288,6 +288,40 @@ public record HirFunction(
                 returnFlagSet);
     }
 
+    public HirFunction withEffects(EffectSet newEffects) {
+        EffectSet normalized = newEffects != null ? newEffects : EffectSet.EMPTY;
+        if (normalized.equals(effects)) {
+            return this;
+        }
+        return new HirFunction(
+                id,
+                name,
+                jvmMethodName,
+                ownerClassId,
+                memberName,
+                namespaceScope,
+                declaredNames,
+                declaredVars,
+                capturedVars,
+                params,
+                requiredParams,
+                keywordOnlyStart,
+                restIndex,
+                packRestIndex,
+                returnKind,
+                bodyWideningRank,
+                normalized,
+                body,
+                line,
+                sourceModule,
+                returnNominalDescriptor,
+                isInterfaceDefault,
+                ownerInterfaceId,
+                lambdaOwnerJvmName,
+                lambdaOwnerIsInterface,
+                returnFlagSet);
+    }
+
     public HirFunction withSourceIdentity(String newName, String newSourceModule) {
         return new HirFunction(
                 id,

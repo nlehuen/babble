@@ -472,4 +472,266 @@ public class BytecodeEffectAnalyzerTestCase {
         Assertions.assertFalse(
                 ioDump.contains("# curated, inferred the same\n    def getBuffer:"), ioDump);
     }
+
+    public static final class NothrowUpgradeHelpers {
+        public static int constDivInt(int x) {
+            return x / 3;
+        }
+
+        public static int constRemInt(int x) {
+            return x % -5;
+        }
+
+        public static long constDivLong(long x) {
+            return x / 7L;
+        }
+
+        public static int orNonZeroDiv(int x, int y) {
+            return x / (y | 1);
+        }
+
+        public static int branchNonZeroMerge(int x, boolean flag) {
+            int d = flag ? 2 : 3;
+            return x / d;
+        }
+
+        public static int branchZeroMerge(int x, boolean flag) {
+            int d = flag ? 2 : 0;
+            return x / d;
+        }
+
+        public static String asStringOrNull(Object o) {
+            if (o instanceof String) {
+                return (String) o;
+            }
+            return null;
+        }
+
+        public static String earlyExitInstanceOf(Object o) {
+            if (!(o instanceof String)) {
+                return null;
+            }
+            return (String) o;
+        }
+
+        public static String reassignedBeforeCast(Object o, Object other) {
+            if (o instanceof String) {
+                o = other;
+                return (String) o;
+            }
+            return null;
+        }
+
+        public static String unguardedCast(Object o) {
+            return (String) o;
+        }
+
+        public static String disjunctionCast(Object a, Object b) {
+            if (a instanceof String || b instanceof String) {
+                return (String) a;
+            }
+            return null;
+        }
+
+        public static int caughtDivOrDefault(int a, int b) {
+            try {
+                return a / b;
+            } catch (Throwable t) {
+                return 0;
+            }
+        }
+
+        public static int caughtSideEffectAndDiv(int a, int b) {
+            try {
+                SampleHelpers.mutableCounter = a;
+                return a / b;
+            } catch (Throwable t) {
+                return 0;
+            }
+        }
+
+        public static int caughtVolatileDiv(int a, int b) {
+            try {
+                return (a + SampleHelpers.mutableCounter) / b;
+            } catch (Throwable t) {
+                return 0;
+            }
+        }
+
+        public static int caughtMutAndDiv(StatefulBox box, int b) {
+            try {
+                box.setValue(box.value / b);
+                return 1;
+            } catch (Throwable t) {
+                return 0;
+            }
+        }
+
+        public static int rethrownCatchAll(int a, int b) {
+            try {
+                return a / b;
+            } catch (Throwable t) {
+                throw new RuntimeException(t);
+            }
+        }
+
+        public static int specificCatchNotCatchAll(int a, int b) {
+            try {
+                return a / b;
+            } catch (ArithmeticException e) {
+                return 0;
+            }
+        }
+
+        public static int nestedCatchAll(int a, int b, int c) {
+            try {
+                return a / b;
+            } catch (Throwable t) {
+                try {
+                    return a / c;
+                } catch (Throwable t2) {
+                    return 0;
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testConstantNonZeroDivisorsPreserveNothrow() throws Exception {
+        for (String name : java.util.List.of("constDivInt", "constRemInt")) {
+            EffectSet eff =
+                    BytecodeEffectAnalyzer.analyze(
+                                    NothrowUpgradeHelpers.class.getMethod(name, int.class))
+                            .effects();
+            Assertions.assertTrue(eff.isPure(), name);
+            Assertions.assertTrue(eff.isDeterministic(), name);
+            Assertions.assertTrue(eff.isNothrow(), name);
+        }
+        EffectSet divLong =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod("constDivLong", long.class))
+                        .effects();
+        Assertions.assertTrue(divLong.isNothrow());
+
+        EffectSet orDiv =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "orNonZeroDiv", int.class, int.class))
+                        .effects();
+        Assertions.assertTrue(orDiv.isNothrow());
+
+        EffectSet mergeNonZero =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "branchNonZeroMerge", int.class, boolean.class))
+                        .effects();
+        Assertions.assertTrue(mergeNonZero.isNothrow());
+
+        EffectSet mergeZero =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "branchZeroMerge", int.class, boolean.class))
+                        .effects();
+        Assertions.assertFalse(mergeZero.isNothrow());
+    }
+
+    @Test
+    public void testInstanceOfGuardedCheckcastPreservesNothrow() throws Exception {
+        EffectSet ifCast =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "asStringOrNull", Object.class))
+                        .effects();
+        Assertions.assertTrue(ifCast.isPure());
+        Assertions.assertTrue(ifCast.isNothrow());
+
+        EffectSet earlyExit =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "earlyExitInstanceOf", Object.class))
+                        .effects();
+        Assertions.assertTrue(earlyExit.isPure());
+        Assertions.assertTrue(earlyExit.isNothrow());
+
+        EffectSet reassigned =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "reassignedBeforeCast", Object.class, Object.class))
+                        .effects();
+        Assertions.assertFalse(reassigned.isNothrow());
+
+        EffectSet unguarded =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "unguardedCast", Object.class))
+                        .effects();
+        Assertions.assertFalse(unguarded.isNothrow());
+
+        EffectSet disj =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "disjunctionCast", Object.class, Object.class))
+                        .effects();
+        Assertions.assertFalse(disj.isNothrow());
+    }
+
+    @Test
+    public void testCatchAllTryCatchRestoresNothrowWhilePreservingEffects() throws Exception {
+        EffectSet caughtPure =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "caughtDivOrDefault", int.class, int.class))
+                        .effects();
+        Assertions.assertTrue(caughtPure.isPure());
+        Assertions.assertTrue(caughtPure.isDeterministic());
+        Assertions.assertTrue(caughtPure.isNothrow());
+
+        EffectSet caughtIo =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "caughtSideEffectAndDiv", int.class, int.class))
+                        .effects();
+        Assertions.assertFalse(caughtIo.isHermetic());
+        Assertions.assertFalse(caughtIo.isNothrow());
+
+        EffectSet caughtVolatile =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "caughtVolatileDiv", int.class, int.class))
+                        .effects();
+        Assertions.assertTrue(caughtVolatile.isPure());
+        Assertions.assertFalse(caughtVolatile.isDeterministic());
+        Assertions.assertTrue(caughtVolatile.isNothrow());
+
+        BytecodeEffectAnalyzer.Result caughtMut =
+                BytecodeEffectAnalyzer.analyze(
+                        NothrowUpgradeHelpers.class.getMethod(
+                                "caughtMutAndDiv", StatefulBox.class, int.class));
+        Assertions.assertTrue(caughtMut.effects().isHermetic());
+        Assertions.assertFalse(caughtMut.effects().isPure());
+        Assertions.assertTrue(caughtMut.mutParams()[0]);
+        Assertions.assertTrue(caughtMut.effects().isNothrow());
+
+        EffectSet rethrown =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "rethrownCatchAll", int.class, int.class))
+                        .effects();
+        Assertions.assertFalse(rethrown.isNothrow());
+
+        EffectSet specific =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "specificCatchNotCatchAll", int.class, int.class))
+                        .effects();
+        Assertions.assertFalse(specific.isNothrow());
+
+        EffectSet nested =
+                BytecodeEffectAnalyzer.analyze(
+                                NothrowUpgradeHelpers.class.getMethod(
+                                        "nestedCatchAll", int.class, int.class, int.class))
+                        .effects();
+        Assertions.assertTrue(nested.isPure());
+        Assertions.assertTrue(nested.isNothrow());
+    }
 }

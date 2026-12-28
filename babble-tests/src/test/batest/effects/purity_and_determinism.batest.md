@@ -70,6 +70,10 @@ error[E0307]: Function badNothrow2 declared nothrow violates nothrow guarantee
    |
  8 | def badNothrow2 = fn nothrow (s: string): int -> ( int(s) )
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                    ------ call to 'int(s)' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'int(s)' is not nothrow
 ```
 
 ## Case 4

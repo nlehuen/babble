@@ -429,4 +429,8 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
  2 | def f = fn nothrow (): int -> ( n )
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                 - cast 'as' may throw
+   |
+   = help: guard with 'is' before casting or wrap in 'try ... catch'
+   = note: runtime cast 'as' throws if value does not match target type
 ```

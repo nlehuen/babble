@@ -396,8 +396,7 @@ fn longOps (flag:bool, x:int) -> long {nothrow unique}
 ```hir
 ;; hir -O2 fn=longOps
 fn longOps (flag:bool, x:int) -> long {nothrow unique}
-  (def same1 (if var(flag) var(x) var(x)))
-  (+:long (convert[long] var(same1)) 7:long)
+  (+:long (convert[long] var(x)) 7:long)
 ```
 
 ## Impure zero-divisor preserves side effect before throwing

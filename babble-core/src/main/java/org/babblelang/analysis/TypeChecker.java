@@ -56,6 +56,7 @@ import org.babblelang.ast.AstText;
 import org.babblelang.ast.AstType;
 import org.babblelang.ast.AstWalk;
 import org.babblelang.common.SourceSpan;
+import org.babblelang.diagnostics.LabeledSpan;
 import org.babblelang.diagnostics.Severity;
 import org.babblelang.runtime.jvm.JavaTypes;
 
@@ -1720,12 +1721,27 @@ final class TypeChecker {
     }
 
     void effectDiagnostic(String message, SourceSpan at, String help) {
+        effectDiagnostic(message, at, null, null, help);
+    }
+
+    void effectDiagnostic(
+            String message,
+            SourceSpan at,
+            List<LabeledSpan> secondary,
+            List<String> notes,
+            String help) {
         if (at == null || !at.hasLocation()) {
             return;
         }
         diagSink.addEffectDiagnostic(
                 DiagnosticHints.spanDiagnostic(
-                        message, at, Severity.ERROR, pass.analysis.sourceName(), help));
+                        message,
+                        at,
+                        Severity.ERROR,
+                        pass.analysis.sourceName(),
+                        secondary,
+                        notes,
+                        help));
     }
 
     ScopeNode occurrenceScopeOf(AstNode ctx) {

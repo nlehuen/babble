@@ -154,10 +154,8 @@ final class AeGraphMemoryAndCalls {
                 hasKnownField
                         && cur.meta().checkedType() == null
                         && cur.meta().wideningRank() < 0
-                        && (eff.isPureFloatable()
-                                || (eff.kind() == IrEffect.Kind.READ
-                                        && eff.deterministic()
-                                        && eff.terminates()));
+                        && (eff.isValueNumberable()
+                                || (eff.kind() == IrEffect.Kind.READ && eff.deterministic()));
         if (!eligible || state.graph.overBudget()) {
             b.noteEffect(eff, state);
             return b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
@@ -168,7 +166,17 @@ final class AeGraphMemoryAndCalls {
                         tf.classId(), tf.externalClassJvmName(), tf.memberIndex(), tf.memberName());
         int recvId = recv.operandValId();
         ENode node = ENode.read(ENode.Op.FIELD_GET, sym, epoch, cur.meta().kind(), recvId);
-        return b.finishAeGraphNode(cur, node, eff, 5, recvId, state, true, true);
+        return b.finishAeGraphNode(
+                cur,
+                node,
+                eff,
+                5,
+                recvId,
+                state,
+                true,
+                true,
+                recv.exprDroppable(),
+                recv.unemittedNonDroppables());
     }
 
     private AeGraphBuilder.Res visitJavaFieldGet(
@@ -182,10 +190,8 @@ final class AeGraphMemoryAndCalls {
         boolean eligible =
                 cur.meta().checkedType() == null
                         && cur.meta().wideningRank() < 0
-                        && (eff.isPureFloatable()
-                                || (eff.kind() == IrEffect.Kind.READ
-                                        && eff.deterministic()
-                                        && eff.terminates()));
+                        && (eff.isValueNumberable()
+                                || (eff.kind() == IrEffect.Kind.READ && eff.deterministic()));
         if (!eligible || state.graph.overBudget()) {
             b.noteEffect(eff, state);
             return b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
@@ -198,7 +204,17 @@ final class AeGraphMemoryAndCalls {
                         ? ENode.read(ENode.Op.JAVA_FIELD_GET, sym, epoch, cur.meta().kind())
                         : ENode.read(
                                 ENode.Op.JAVA_FIELD_GET, sym, epoch, cur.meta().kind(), recvId);
-        return b.finishAeGraphNode(cur, node, eff, 5, recvId, state, true, false);
+        return b.finishAeGraphNode(
+                cur,
+                node,
+                eff,
+                5,
+                recvId,
+                state,
+                true,
+                false,
+                recv.exprDroppable(),
+                recv.unemittedNonDroppables());
     }
 
     AeGraphBuilder.Res visitArrayOp(
@@ -208,10 +224,14 @@ final class AeGraphMemoryAndCalls {
         AeGraphBuilder.Res recv = b.visit(in.receiver(), state);
         List<HirExpr> newArgs = null;
         List<Integer> argValIds = new ArrayList<>(in.args().size());
+        boolean allArgsDrop = recv.exprDroppable();
+        List<AeGraphExtractor.SubExpr> obligations = recv.unemittedNonDroppables();
         for (int i = 0; i < in.args().size(); i++) {
             HirExpr old = in.args().get(i);
             AeGraphBuilder.Res r = b.visit(old, state);
             argValIds.add(r.operandValId());
+            allArgsDrop &= r.exprDroppable();
+            obligations = AeGraphBuilder.mergeObligations(obligations, r.unemittedNonDroppables());
             if (r.expr() != old) {
                 if (newArgs == null) newArgs = new ArrayList<>(in.args());
                 newArgs.set(i, r.expr());
@@ -228,14 +248,24 @@ final class AeGraphMemoryAndCalls {
                 && !state.graph.overBudget()) {
             ENode node =
                     ENode.read(ENode.Op.ARRAY_LEN, null, 0, PrimitiveKind.INT, recv.operandValId());
-            return b.finishAeGraphNode(cur, node, eff, 5, recv.operandValId(), state, true, false);
+            return b.finishAeGraphNode(
+                    cur,
+                    node,
+                    eff,
+                    5,
+                    recv.operandValId(),
+                    state,
+                    true,
+                    false,
+                    allArgsDrop,
+                    obligations);
         }
         if (op.kind() == LoweringTargets.ArrayOpKind.GET
-                && op.inBounds()
                 && !argValIds.isEmpty()
                 && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
-                && eff.isReadFloatable()
+                && (eff.isValueNumberable()
+                        || (eff.kind() == IrEffect.Kind.READ && eff.deterministic()))
                 && !state.graph.overBudget()) {
             int epoch = state.effectiveMemEpochFor(eff.alias());
             ENode node =
@@ -254,7 +284,90 @@ final class AeGraphMemoryAndCalls {
                     Math.max(recv.operandValId(), argValIds.get(0)),
                     state,
                     true,
-                    false);
+                    false,
+                    allArgsDrop,
+                    obligations);
+        }
+        b.noteEffect(eff, state);
+        return b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
+    }
+
+    AeGraphBuilder.Res visitSliceOp(
+            HirExpr.Intrinsic in,
+            org.babblelang.ir.hir.HirIntrinsic.SliceOp op,
+            AeGraphState state) {
+        AeGraphBuilder.Res recv =
+                in.receiver() != null
+                        ? b.visit(in.receiver(), state)
+                        : AeGraphBuilder.Res.pure(null, -1);
+        List<HirExpr> newArgs = null;
+        List<Integer> argValIds = new ArrayList<>(in.args().size());
+        boolean allArgsDrop = recv.exprDroppable();
+        List<AeGraphExtractor.SubExpr> obligations = recv.unemittedNonDroppables();
+        for (int i = 0; i < in.args().size(); i++) {
+            HirExpr old = in.args().get(i);
+            AeGraphBuilder.Res r = b.visit(old, state);
+            argValIds.add(r.operandValId());
+            allArgsDrop &= r.exprDroppable();
+            obligations = AeGraphBuilder.mergeObligations(obligations, r.unemittedNonDroppables());
+            if (r.expr() != old) {
+                if (newArgs == null) newArgs = new ArrayList<>(in.args());
+                newArgs.set(i, r.expr());
+            }
+        }
+        HirExpr.Intrinsic cur =
+                (recv.expr() != in.receiver() || newArgs != null)
+                        ? in.withReceiverAndArgs(recv.expr(), newArgs != null ? newArgs : in.args())
+                        : in;
+        IrEffect eff = b.fx.shallowEffectOf(cur);
+        if (op.kind() == LoweringTargets.SliceOpKind.SIZE
+                && cur.receiver() != null
+                && cur.meta().checkedType() == null
+                && cur.meta().wideningRank() < 0
+                && !state.graph.overBudget()) {
+            ENode node =
+                    ENode.read(
+                            ENode.Op.ARRAY_LEN, "slice", 0, PrimitiveKind.INT, recv.operandValId());
+            return b.finishAeGraphNode(
+                    cur,
+                    node,
+                    eff,
+                    5,
+                    recv.operandValId(),
+                    state,
+                    true,
+                    false,
+                    allArgsDrop,
+                    obligations);
+        }
+        if (op.kind() == LoweringTargets.SliceOpKind.GET
+                && cur.receiver() != null
+                && !argValIds.isEmpty()
+                && cur.meta().checkedType() == null
+                && cur.meta().wideningRank() < 0
+                && (eff.isValueNumberable()
+                        || (eff.kind() == IrEffect.Kind.READ && eff.deterministic()))
+                && !state.graph.overBudget()) {
+            int epoch = state.effectiveMemEpochFor(eff.alias());
+            ENode node =
+                    ENode.read(
+                            ENode.Op.ARRAY_GET,
+                            "slice",
+                            epoch,
+                            cur.meta().kind(),
+                            recv.operandValId(),
+                            argValIds.get(0));
+            return b.finishAeGraphNode(
+                    cur,
+                    node,
+                    eff,
+                    5,
+                    Math.max(recv.operandValId(), argValIds.get(0)),
+                    state,
+                    true,
+                    false,
+                    allArgsDrop,
+                    obligations);
         }
         b.noteEffect(eff, state);
         return b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
@@ -276,7 +389,17 @@ final class AeGraphMemoryAndCalls {
                             0,
                             cur.meta().kind(),
                             recv.operandValId());
-            return b.finishAeGraphNode(cur, node, eff, 5, recv.operandValId(), state, true, false);
+            return b.finishAeGraphNode(
+                    cur,
+                    node,
+                    eff,
+                    5,
+                    recv.operandValId(),
+                    state,
+                    true,
+                    false,
+                    recv.exprDroppable(),
+                    recv.unemittedNonDroppables());
         }
         b.noteEffect(eff, state);
         return b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
@@ -297,10 +420,10 @@ final class AeGraphMemoryAndCalls {
             state.registerFinalNameRead(id, nr);
             return AeGraphBuilder.Res.pure(nr, id);
         }
-        if (eff.isReadFloatable()) {
+        if (eff.isValueNumberable() || (eff.kind() == IrEffect.Kind.READ && eff.deterministic())) {
             int ep = state.effectiveMemEpochFor(eff.alias());
             ENode node = ENode.read(ENode.Op.NAME_READ, nr.name(), ep, nr.meta().kind());
-            return b.finishAeGraphNode(nr, node, eff, 5, -1, state, true, false);
+            return b.finishAeGraphNode(nr, node, eff, 5, -1, state, true, false, true, List.of());
         }
         b.noteEffect(eff, state);
         return b.freshOpaqueRes(nr, nr.meta().kind(), false, state);
@@ -316,12 +439,16 @@ final class AeGraphMemoryAndCalls {
                         : AeGraphBuilder.Res.pure(c.receiver(), -1);
         List<Integer> argIds = new ArrayList<>(c.args().size());
         int argCostSum = (!jm.target().isStatic() && c.receiver() != null) ? recv.exprCost() : 0;
+        boolean allKidsDrop = recv.exprDroppable();
+        List<AeGraphExtractor.SubExpr> obligations = recv.unemittedNonDroppables();
         List<HirCallArg> newArgs = null;
         for (int i = 0; i < c.args().size(); i++) {
             HirCallArg old = c.args().get(i);
             AeGraphBuilder.Res ar = b.visit(old.value(), state);
             argIds.add(ar.operandValId());
             argCostSum += ar.exprCost();
+            allKidsDrop &= ar.exprDroppable();
+            obligations = AeGraphBuilder.mergeObligations(obligations, ar.unemittedNonDroppables());
             if (ar.expr() != old.value()) {
                 if (newArgs == null) newArgs = new ArrayList<>(c.args());
                 newArgs.set(i, old.withValue(ar.expr()));
@@ -353,7 +480,8 @@ final class AeGraphMemoryAndCalls {
                     sym, new EGraph.CallProps(false, false, true, false, false, false));
         }
         boolean canValueNumber =
-                (eff.isPureFloatable() && AeGraphExtractor.isCseReturnable(cur.meta())) || algUnary;
+                (eff.isValueNumberable() && AeGraphExtractor.isCseReturnable(cur.meta()))
+                        || algUnary;
         if (canValueNumber
                 && cur.meta().wideningRank() < 0
                 && (cur.meta().checkedType() == null || algUnary)
@@ -364,7 +492,7 @@ final class AeGraphMemoryAndCalls {
                             : prepend(recv.operandValId(), argIds);
             ENode node = ENode.call(sym, cur.meta().kind(), callArgs);
             boolean allowCse =
-                    eff.isPureFloatable()
+                    eff.isValueNumberable()
                             && AeGraphExtractor.isCseReturnable(cur.meta())
                             && cur.meta().checkedType() == null;
             return b.finishAeGraphNode(
@@ -375,7 +503,9 @@ final class AeGraphMemoryAndCalls {
                     maxOf(callArgs),
                     state,
                     allowCse,
-                    algUnary);
+                    algUnary,
+                    allKidsDrop,
+                    obligations);
         }
         b.noteEffect(eff, state);
         return b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
@@ -383,15 +513,20 @@ final class AeGraphMemoryAndCalls {
 
     AeGraphBuilder.Res visitDirectBabbleCall(
             HirExpr.Call c, HirCallTarget.DirectBabble db, AeGraphState state) {
-        HirExpr newCallee = b.visit(c.receiver(), state).expr();
+        AeGraphBuilder.Res recvRes = b.visit(c.receiver(), state);
+        HirExpr newCallee = recvRes.expr();
         List<Integer> argIds = new ArrayList<>(c.args().size());
         int argCostSum = 0;
+        boolean allKidsDrop = recvRes.exprDroppable();
+        List<AeGraphExtractor.SubExpr> obligations = recvRes.unemittedNonDroppables();
         List<HirCallArg> newArgs = null;
         for (int i = 0; i < c.args().size(); i++) {
             HirCallArg old = c.args().get(i);
             AeGraphBuilder.Res ar = b.visit(old.value(), state);
             argIds.add(ar.operandValId());
             argCostSum += ar.exprCost();
+            allKidsDrop &= ar.exprDroppable();
+            obligations = AeGraphBuilder.mergeObligations(obligations, ar.unemittedNonDroppables());
             if (ar.expr() != old.value()) {
                 if (newArgs == null) newArgs = new ArrayList<>(c.args());
                 newArgs.set(i, old.withValue(ar.expr()));
@@ -417,7 +552,8 @@ final class AeGraphMemoryAndCalls {
                             algUnary && HirEffectAnalysis.isInjectiveCall(cur, b.module)));
         }
         boolean canValueNumber =
-                (eff.isPureFloatable() && AeGraphExtractor.isCseReturnable(cur.meta())) || algUnary;
+                (eff.isValueNumberable() && AeGraphExtractor.isCseReturnable(cur.meta()))
+                        || algUnary;
         if (canValueNumber
                 && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
@@ -426,7 +562,7 @@ final class AeGraphMemoryAndCalls {
             int[] callArgs = AeGraphExtractor.toIntArray(argIds);
             ENode node = ENode.call(sym, cur.meta().kind(), callArgs);
             boolean allowCse =
-                    eff.isPureFloatable() && AeGraphExtractor.isCseReturnable(cur.meta());
+                    eff.isValueNumberable() && AeGraphExtractor.isCseReturnable(cur.meta());
             return b.finishAeGraphNode(
                     cur,
                     node,
@@ -435,7 +571,9 @@ final class AeGraphMemoryAndCalls {
                     maxOf(callArgs),
                     state,
                     allowCse,
-                    algUnary);
+                    algUnary,
+                    allKidsDrop,
+                    obligations);
         }
         b.noteEffect(eff, state);
         return b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
@@ -443,13 +581,18 @@ final class AeGraphMemoryAndCalls {
 
     AeGraphBuilder.Res visitDirectStaticMethodCall(
             HirExpr.Call c, HirCallTarget.DirectStaticMethod ds, AeGraphState state) {
-        HirExpr newRecv = b.visit(c.receiver(), state).expr();
+        AeGraphBuilder.Res recvRes = b.visit(c.receiver(), state);
+        HirExpr newRecv = recvRes.expr();
         List<Integer> argIds = new ArrayList<>(c.args().size());
+        boolean allKidsDrop = recvRes.exprDroppable();
+        List<AeGraphExtractor.SubExpr> obligations = recvRes.unemittedNonDroppables();
         List<HirCallArg> newArgs = null;
         for (int i = 0; i < c.args().size(); i++) {
             HirCallArg old = c.args().get(i);
             AeGraphBuilder.Res ar = b.visit(old.value(), state);
             argIds.add(ar.operandValId());
+            allKidsDrop &= ar.exprDroppable();
+            obligations = AeGraphBuilder.mergeObligations(obligations, ar.unemittedNonDroppables());
             if (ar.expr() != old.value()) {
                 if (newArgs == null) newArgs = new ArrayList<>(c.args());
                 newArgs.set(i, old.withValue(ar.expr()));
@@ -457,7 +600,7 @@ final class AeGraphMemoryAndCalls {
         }
         HirExpr.Call cur = c.withReceiverAndArgs(newRecv, newArgs != null ? newArgs : c.args());
         IrEffect eff = b.fx.shallowEffectOf(cur);
-        if (eff.isPureFloatable()
+        if (eff.isValueNumberable()
                 && AeGraphExtractor.isCseReturnable(cur.meta())
                 && cur.meta().checkedType() == null
                 && cur.meta().wideningRank() < 0
@@ -474,7 +617,16 @@ final class AeGraphMemoryAndCalls {
             int[] callArgs = AeGraphExtractor.toIntArray(argIds);
             ENode node = ENode.call(sym, cur.meta().kind(), callArgs);
             return b.finishAeGraphNode(
-                    cur, node, eff, 10 + callArgs.length, maxOf(callArgs), state, true, false);
+                    cur,
+                    node,
+                    eff,
+                    10 + callArgs.length,
+                    maxOf(callArgs),
+                    state,
+                    true,
+                    false,
+                    allKidsDrop,
+                    obligations);
         }
         b.noteEffect(eff, state);
         return b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
@@ -484,11 +636,15 @@ final class AeGraphMemoryAndCalls {
             HirExpr.Call c, HirCallTarget.DirectThisMethod dt, AeGraphState state) {
         AeGraphBuilder.Res recv = b.visit(c.receiver(), state);
         List<Integer> argIds = new ArrayList<>(c.args().size());
+        boolean allKidsDrop = recv.exprDroppable();
+        List<AeGraphExtractor.SubExpr> obligations = recv.unemittedNonDroppables();
         List<HirCallArg> newArgs = null;
         for (int i = 0; i < c.args().size(); i++) {
             HirCallArg old = c.args().get(i);
             AeGraphBuilder.Res ar = b.visit(old.value(), state);
             argIds.add(ar.operandValId());
+            allKidsDrop &= ar.exprDroppable();
+            obligations = AeGraphBuilder.mergeObligations(obligations, ar.unemittedNonDroppables());
             if (ar.expr() != old.value()) {
                 if (newArgs == null) newArgs = new ArrayList<>(c.args());
                 newArgs.set(i, old.withValue(ar.expr()));
@@ -496,7 +652,7 @@ final class AeGraphMemoryAndCalls {
         }
         HirExpr.Call cur = c.withReceiverAndArgs(recv.expr(), newArgs != null ? newArgs : c.args());
         IrEffect eff = b.fx.shallowEffectOf(cur);
-        if (eff.isPureFloatable()
+        if (eff.isValueNumberable()
                 && AeGraphExtractor.isCseReturnable(cur.meta())
                 && dt.targetFunctionId() >= 0
                 && cur.meta().checkedType() == null
@@ -510,14 +666,22 @@ final class AeGraphMemoryAndCalls {
             int[] args =
                     comm
                                     && argIds.size() == 2
-                                    && state.graph.isDroppable(argIds.get(0))
-                                    && state.graph.isDroppable(argIds.get(1))
+                                    && state.graph.canSwapOperands(argIds.get(0), argIds.get(1))
                                     && argIds.get(0) > argIds.get(1)
                             ? new int[] {recv.operandValId(), argIds.get(1), argIds.get(0)}
                             : prepend(recv.operandValId(), argIds);
             ENode node = ENode.call("meth#" + dt.targetFunctionId(), cur.meta().kind(), args);
             return b.finishAeGraphNode(
-                    cur, node, eff, 10 + args.length, maxOf(args), state, true, false);
+                    cur,
+                    node,
+                    eff,
+                    10 + args.length,
+                    maxOf(args),
+                    state,
+                    true,
+                    false,
+                    allKidsDrop,
+                    obligations);
         }
         b.noteEffect(eff, state);
         return b.freshOpaqueRes(cur, cur.meta().kind(), false, state);
@@ -527,11 +691,15 @@ final class AeGraphMemoryAndCalls {
             HirExpr.Call c, HirCallTarget.Interface ic, AeGraphState state) {
         AeGraphBuilder.Res recv = b.visit(c.receiver(), state);
         List<Integer> argIds = new ArrayList<>(c.args().size());
+        boolean allKidsDrop = recv.exprDroppable();
+        List<AeGraphExtractor.SubExpr> obligations = recv.unemittedNonDroppables();
         List<HirCallArg> newArgs = null;
         for (int i = 0; i < c.args().size(); i++) {
             HirCallArg old = c.args().get(i);
             AeGraphBuilder.Res ar = b.visit(old.value(), state);
             argIds.add(ar.operandValId());
+            allKidsDrop &= ar.exprDroppable();
+            obligations = AeGraphBuilder.mergeObligations(obligations, ar.unemittedNonDroppables());
             if (ar.expr() != old.value()) {
                 if (newArgs == null) newArgs = new ArrayList<>(c.args());
                 newArgs.set(i, old.withValue(ar.expr()));
@@ -556,8 +724,7 @@ final class AeGraphMemoryAndCalls {
             int[] args =
                     comm
                                     && argIds.size() == 2
-                                    && state.graph.isDroppable(argIds.get(0))
-                                    && state.graph.isDroppable(argIds.get(1))
+                                    && state.graph.canSwapOperands(argIds.get(0), argIds.get(1))
                                     && argIds.get(0) > argIds.get(1)
                             ? new int[] {recv.operandValId(), argIds.get(1), argIds.get(0)}
                             : prepend(recv.operandValId(), argIds);
@@ -570,7 +737,16 @@ final class AeGraphMemoryAndCalls {
             }
             ENode node = ENode.call(sym.toString(), cur.meta().kind(), args);
             return b.finishAeGraphNode(
-                    cur, node, eff, 10 + args.length, maxOf(args), state, true, false);
+                    cur,
+                    node,
+                    eff,
+                    10 + args.length,
+                    maxOf(args),
+                    state,
+                    true,
+                    false,
+                    allKidsDrop,
+                    obligations);
         }
         b.noteEffect(eff, state);
         return b.freshOpaqueRes(cur, cur.meta().kind(), false, state);

@@ -195,7 +195,8 @@ final class InitEffectAnalyzer {
         CallableSummary converged = ec.summaries.get(init.id());
         CallableSummary verified =
                 ec.finalizeSummary(tree, init, ec.recomputeSummary(tree, init, converged, true));
-        verifyInitContract(ec, init.initSpan(), node, isValue, init.declaredEffects(), verified);
+        verifyInitContract(
+                ec, init.initSpan(), node, isValue, init.declaredEffects(), verified, init.id());
     }
 
     static void verifyInitContract(
@@ -204,7 +205,8 @@ final class InitEffectAnalyzer {
             TypeDescriptor node,
             boolean isValue,
             ParsedEffectPrefix prefix,
-            CallableSummary verified) {
+            CallableSummary verified,
+            int callableId) {
         EffectSet actual = verified.effects();
         if (isValue) {
             if (!actual.isPure()) {
@@ -236,8 +238,10 @@ final class InitEffectAnalyzer {
             }
         }
         if (prefix.effects().contains(Effect.NOTHROW) && !actual.isNothrow()) {
-            ec.host.effectDiagnostic(
-                    "Constructor declared nothrow violates nothrow guarantee", reportAt);
+            ec.reportNothrowViolation(
+                    "Constructor declared nothrow violates nothrow guarantee",
+                    reportAt,
+                    ec.callableThrowSites.get(callableId));
         }
     }
 
@@ -1427,8 +1431,10 @@ final class InitEffectAnalyzer {
                     "static block inside deterministic function violates deterministic guarantee",
                     blockSpan);
         } else if (constraints.contains(Effect.NOTHROW) && !ba.accum.nothrow) {
-            ec.host.effectDiagnostic(
-                    "static block inside nothrow function violates nothrow guarantee", blockSpan);
+            ec.reportNothrowViolation(
+                    "static block inside nothrow function violates nothrow guarantee",
+                    blockSpan,
+                    ba.accum.throwSites);
         } else if (requireHermeticTop && !ba.accum.hermetic) {
             ec.host.effectDiagnostic(
                     "Top-level static block io is disabled on this engine", blockSpan);

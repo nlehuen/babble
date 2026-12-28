@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import javax.script.Bindings;
 import javax.script.ScriptContext;
+import javax.script.ScriptEngine;
 import javax.script.ScriptException;
 import javax.script.SimpleScriptContext;
 import org.babblelang.diagnostics.ColorMode;
@@ -73,6 +74,8 @@ public final class Main {
               Formats source files: see java -jar babble.jar -format -help.
             Or: java -jar babble.jar -axioms [-O0|-O1|-O2] <class-or-package>
               Prints what Babble assumes (curated or inferred) about a Java class or package.
+            Or: java -jar babble.jar -effects [-O0|-O1|-O2] [-I dir]... [-path dirs] [--no-std-override] <file.ba>
+              Compiles a script without executing it and prints per-function effect summaries and throw sites.
             Or: java -jar babble.jar -dev-server [options] [directory]
               Starts a simple HTTP dev server (.html, .js, .mjs, .wasm, ...): see java -jar babble.jar -dev-server -help.
             Or: java -jar babble.jar -test [options] [paths...]
@@ -130,6 +133,9 @@ public final class Main {
         }
         if (args.length > 0 && (args[0].equals("-axioms") || args[0].equals("--axioms"))) {
             return dumpAxioms(args, out, err);
+        }
+        if (args.length > 0 && (args[0].equals("-effects") || args[0].equals("--effects"))) {
+            return dumpEffects(args, out, err, console);
         }
         if (args.length > 0 && (args[0].equals("-dev-server") || args[0].equals("--dev-server"))) {
             return org.babblelang.devserver.DevServerCli.run(
@@ -655,5 +661,164 @@ public final class Main {
             return USAGE_ERROR;
         }
         return 0;
+    }
+
+    private static int dumpEffects(
+            String[] args, PrintWriter out, PrintWriter err, boolean console) {
+        Integer optLevel = null;
+        List<Path> searchPath = new ArrayList<>();
+        Boolean allowStdOverride = null;
+        CliDiagnostics defaults = CliDiagnostics.fromDefaults(console);
+        DiagnosticFormat errorFormat = defaults.format();
+        ColorMode colorMode =
+                ColorMode.parseOrDefault(
+                        System.getProperty(org.babblelang.engine.EngineDiagnostics.COLOR_MODE),
+                        ColorMode.AUTO);
+        int maxErrors =
+                CliDiagnostics.parseMaxErrors(
+                        System.getProperty(org.babblelang.engine.EngineDiagnostics.MAX_ERRORS));
+        boolean denyWarnings = defaults.denyWarnings();
+        String script = null;
+        for (int i = 1; i < args.length; i++) {
+            String opt = args[i];
+            if (opt.startsWith("--error-format=") || opt.startsWith("-error-format=")) {
+                String val = opt.substring(opt.indexOf('=') + 1);
+                try {
+                    errorFormat = DiagnosticFormat.parse(val);
+                } catch (IllegalArgumentException e) {
+                    err.println(e.getMessage());
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+                continue;
+            }
+            if (opt.startsWith("--color=") || opt.startsWith("-color=")) {
+                String val = opt.substring(opt.indexOf('=') + 1);
+                try {
+                    colorMode = ColorMode.parse(val);
+                } catch (IllegalArgumentException e) {
+                    err.println(e.getMessage());
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+                continue;
+            }
+            if (opt.startsWith("--max-errors=") || opt.startsWith("-max-errors=")) {
+                String val = opt.substring(opt.indexOf('=') + 1);
+                try {
+                    maxErrors = Math.max(0, Integer.parseInt(val.trim()));
+                } catch (NumberFormatException e) {
+                    err.println("Invalid --max-errors value: " + val);
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+                continue;
+            }
+            switch (opt) {
+                case "-O0" -> optLevel = 0;
+                case "-O1" -> optLevel = 1;
+                case "-O2" -> optLevel = 2;
+                case "-I" -> {
+                    if (i + 1 >= args.length) {
+                        err.println("-I needs a directory");
+                        err.println(USAGE);
+                        err.flush();
+                        return USAGE_ERROR;
+                    }
+                    searchPath.add(Path.of(args[++i]));
+                }
+                case "-path", "--path" -> {
+                    if (i + 1 >= args.length) {
+                        err.println(opt + " needs a path list");
+                        err.println(USAGE);
+                        err.flush();
+                        return USAGE_ERROR;
+                    }
+                    addPathEntries(args[++i], searchPath);
+                }
+                case "--no-std-override", "-no-std-override" -> allowStdOverride = false;
+                case "--deny-warnings", "-deny-warnings", "-Werror", "--Werror" ->
+                        denyWarnings = true;
+                case "-help", "--help", "-h" -> {
+                    out.println(USAGE);
+                    out.flush();
+                    return 0;
+                }
+                default -> {
+                    if (!opt.startsWith("-") && script == null) {
+                        script = opt;
+                    } else {
+                        err.println("Unknown option: " + opt);
+                        err.println(USAGE);
+                        err.flush();
+                        return USAGE_ERROR;
+                    }
+                }
+            }
+        }
+        if (script == null) {
+            err.println("-effects needs a script");
+            err.println(USAGE);
+            err.flush();
+            return USAGE_ERROR;
+        }
+        Path scriptPath = Path.of(script);
+        String source;
+        try {
+            source = Files.readString(scriptPath);
+        } catch (IOException e) {
+            err.println(
+                    "Cannot read "
+                            + script
+                            + ": "
+                            + (e instanceof NoSuchFileException ? "no such file" : e));
+            err.flush();
+            return USAGE_ERROR;
+        }
+        CliDiagnostics diagnostics =
+                new CliDiagnostics(
+                        errorFormat,
+                        colorMode,
+                        maxErrors,
+                        console,
+                        BabbleStackTrace.resolveMode(),
+                        denyWarnings);
+        Map<String, String> sourceCache = new LinkedHashMap<>();
+        sourceCache.put(script, source);
+        Path scriptRoot = scriptPath.toAbsolutePath().normalize().getParent();
+        SourceLookup lookup = CliDiagnostics.buildSourceLookup(sourceCache, scriptRoot);
+
+        BabbleScriptEngine engine =
+                (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
+        ScriptContext context = engine.getContext();
+        context.setWriter(out);
+        context.setErrorWriter(err);
+        diagnostics.configureContext(context, lookup);
+        engine.put(ScriptEngine.FILENAME, script);
+        engine.put(BabbleScriptEngine.MODE, "compile");
+        if (optLevel != null) {
+            engine.put(org.babblelang.compiler.BabbleCompiler.OPT_LEVEL, optLevel);
+        }
+        if (!searchPath.isEmpty()) {
+            engine.put(BabbleScriptEngine.MODULE_PATH, searchPath);
+        }
+        if (allowStdOverride != null) {
+            engine.put(BabbleScriptEngine.ALLOW_STD_OVERRIDE, allowStdOverride);
+        }
+        engine.put(org.babblelang.compiler.BabbleCompiler.EFFECTS_REPORT, "true");
+        engine.put(org.babblelang.compiler.BabbleCompiler.EFFECTS_REPORT_WRITER, out);
+        try {
+            engine.compile(source);
+            out.flush();
+            return 0;
+        } catch (TypeCheckException e) {
+            // Its diagnostics are already written.
+        } catch (ScriptException e) {
+            diagnostics.printScriptException(e, lookup, err, false);
+        } catch (StackOverflowError e) {
+            diagnostics.printStackOverflow(e, script, lookup, err);
+        }
+        err.flush();
+        return FAILED;
     }
 }

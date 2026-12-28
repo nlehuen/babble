@@ -1,0 +1,1256 @@
+# Flow-sensitive structured nothrow guard narrowing, invalidation, and ThrowSite formatting (BIP096-D8, BIP096-D11).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def env = import("babble/types/env.ba")
+def se = import("babble/types/scalar_eval.ba")
+def em = import("babble/effects/effect_model.ba")
+def esc = import("babble/effects/effect_scope.ba")
+def esyn = import("babble/effects/effect_syntax.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+
+def Span = tok.Span
+
+# ---------------------------------------------------------------- ThrowSite formatting (BIP096-D11)
+
+export def shortLabel = fn (site: esc.ThrowSite): string -> (
+    match site.reason
+        case esc.ThrowReason.DIV_BY_ZERO then ("may divide by zero")
+        case esc.ThrowReason.BOUNDS_CHECK then ("index may be out of bounds")
+        case esc.ThrowReason.CALLEE or esc.ThrowReason.JAVA_CALL then (
+            if site.detail.isEmpty() then ("call may throw") else ("call to '" + site.detail + "' may throw")
+        )
+        case esc.ThrowReason.OPAQUE_CALLBACK then (
+            if site.detail.isEmpty() then ("callback may throw") else ("callback '" + site.detail + "' may throw")
+        )
+        case esc.ThrowReason.EXPLICIT_THROW then ("explicit throw")
+        case esc.ThrowReason.NON_NULL_ASSERT then ("non-null assertion '!' may throw")
+        case esc.ThrowReason.CAST then ("cast 'as' may throw")
+        case esc.ThrowReason.OTHER then (
+            if site.detail.isEmpty() then ("may throw") else (site.detail + " may throw")
+        )
+)
+
+export def noteText = fn (site: esc.ThrowSite): string -> (
+    match site.reason
+        case esc.ThrowReason.DIV_BY_ZERO then (
+            if site.detail.isEmpty() then (
+                "integer division may divide by zero (divisor is not proven non-zero)"
+            ) else (
+                "integer division may divide by zero (divisor '" + site.detail + "' is not proven non-zero)"
+            )
+        )
+        case esc.ThrowReason.BOUNDS_CHECK then (
+            if site.detail.isEmpty() then (
+                "indexed access may throw IndexOutOfBoundsException"
+            ) else (
+                "'" + site.detail + "' may throw IndexOutOfBoundsException (index not proven in bounds)"
+            )
+        )
+        case esc.ThrowReason.CALLEE then (
+            if site.detail.isEmpty() then ("called function is not nothrow") else ("call to '" + site.detail + "' is not nothrow")
+        )
+        case esc.ThrowReason.JAVA_CALL then (
+            if site.detail.isEmpty() then ("Java call is not nothrow") else ("call to '" + site.detail + "' is not nothrow")
+        )
+        case esc.ThrowReason.OPAQUE_CALLBACK then (
+            if site.detail.isEmpty() then ("callback is not declared nothrow") else ("callback '" + site.detail + "' is not declared nothrow")
+        )
+        case esc.ThrowReason.EXPLICIT_THROW then ("explicit 'throw' is not caught locally")
+        case esc.ThrowReason.NON_NULL_ASSERT then ("non-null assertion '!' throws if value is null")
+        case esc.ThrowReason.CAST then ("runtime cast 'as' throws if value does not match target type")
+        case esc.ThrowReason.OTHER then (
+            if site.detail.isEmpty() then ("operation is not proven nothrow") else (site.detail + " is not proven nothrow")
+        )
+)
+
+export def helpFor = fn (sites: list of esc.ThrowSite): shared list of string -> (
+    if sites.isEmpty() then (return list())
+    var hasDiv = false
+    var hasBounds = false
+    var hasNonNull = false
+    var hasCast = false
+    var hasThrowOrCall = false
+    for site in sites do (
+        match site.reason
+            case esc.ThrowReason.DIV_BY_ZERO then (hasDiv = true)
+            case esc.ThrowReason.BOUNDS_CHECK then (hasBounds = true)
+            case esc.ThrowReason.NON_NULL_ASSERT then (hasNonNull = true)
+            case esc.ThrowReason.CAST then (hasCast = true)
+            case esc.ThrowReason.EXPLICIT_THROW or esc.ThrowReason.CALLEE or esc.ThrowReason.JAVA_CALL or esc.ThrowReason.OPAQUE_CALLBACK then (
+                hasThrowOrCall = true
+            )
+            case esc.ThrowReason.OTHER then ()
+    )
+    if hasDiv and hasBounds then (return list("narrow divisor with 'int(!= 0)' or 'if x != 0', or iterate 'for i in 0..<xs.size()'"))
+    if hasDiv then (return list("narrow divisor with 'int(!= 0)' or guard with 'if x != 0'"))
+    if hasBounds then (return list("iterate with 'for i in 0..<xs.size()' or guard with 'if i >= 0 and i < xs.size()'"))
+    if hasNonNull then (return list("check for null with 'if x != null' or use 'otherwise' instead of '!'"))
+    if hasCast then (return list("guard with 'is' before casting or wrap in 'try ... catch'"))
+    if hasThrowOrCall then (return list("handle exceptions locally with 'try ... catch' or remove 'nothrow'"))
+    list()
+)
+
+export def buildNothrowDiag = fn (
+    msg: string,
+    primarySpan: Span,
+    sites: list of esc.ThrowSite
+): env.TypeDiag -> (
+    if sites.isEmpty() then (return env.TypeDiag("E0307", false, msg, primarySpan))
+    def secs = list of env.RelatedSpan ()
+    def notes = list of string ()
+    for site in sites do (
+        if site.span.line > 0 then (
+            secs.add(env.RelatedSpan(site.span, shortLabel(site)))
+        )
+        notes.add(noteText(site))
+    )
+    env.TypeDiag("E0307", false, msg, primarySpan, "", helpFor(sites), freeze(secs), freeze(notes))
+)
+
+# ---------------------------------------------------------------- Flow snapshots & lattice
+
+export def NothrowSnapshot = record (
+    nonZero: set of string,
+    nonNegative: set of string,
+    inBoundsOf: map of (string, set of string),
+    upperBoundOf: map of (string, set of string),
+    nonEmpty: set of string
+)
+
+def freezeSetMap = fn (src: map of (string, mut shared set of string)): shared map of (string, shared set of string) -> (
+    def out = map of (string, shared set of string) ()
+    for ent in src.entrySet() do (
+        def v = ent.getValue()
+        if not v.isEmpty() then (out.put(ent.getKey(), freeze(v.copy())))
+    )
+    freeze(out)
+)
+
+def intersectSets = fn (a: set of string, b: set of string): shared set of string -> (
+    if a.isEmpty() or b.isEmpty() then (return set())
+    def out = set of string ()
+    for k in a do (if b.contains(k) then (out.add(k)))
+    freeze(out)
+)
+
+def intersectSetMaps = fn (
+    a: map of (string, set of string),
+    b: map of (string, set of string)
+): shared map of (string, shared set of string) -> (
+    if a.isEmpty() or b.isEmpty() then (return map())
+    def out = map of (string, shared set of string) ()
+    for ent in a.entrySet() do (
+        def sb = b.get(ent.getKey())
+        if sb != null and not sb.isEmpty() then (
+            def inter = intersectSets(ent.getValue(), sb)
+            if not inter.isEmpty() then (out.put(ent.getKey(), inter))
+        )
+    )
+    freeze(out)
+)
+
+def setsEqual = fn (a: set of string, b: set of string): bool -> (
+    if a.size() != b.size() then (return false)
+    for k in a do (if not b.contains(k) then (return false))
+    true
+)
+
+def setMapsEqual = fn (
+    a: map of (string, set of string),
+    b: map of (string, set of string)
+): bool -> (
+    if a.size() != b.size() then (return false)
+    for ent in a.entrySet() do (
+        def sb = b.get(ent.getKey())
+        if sb == null or not setsEqual(ent.getValue(), sb) then (return false)
+    )
+    true
+)
+
+export def joinSnapshots = fn (a: NothrowSnapshot, b: NothrowSnapshot): NothrowSnapshot -> (
+    NothrowSnapshot(
+        intersectSets(a.nonZero, b.nonZero),
+        intersectSets(a.nonNegative, b.nonNegative),
+        intersectSetMaps(a.inBoundsOf, b.inBoundsOf),
+        intersectSetMaps(a.upperBoundOf, b.upperBoundOf),
+        intersectSets(a.nonEmpty, b.nonEmpty)
+    )
+)
+
+export def snapshotsEqual = fn (a: NothrowSnapshot, b: NothrowSnapshot): bool -> (
+    setsEqual(a.nonZero, b.nonZero) and
+        setsEqual(a.nonNegative, b.nonNegative) and
+        setMapsEqual(a.inBoundsOf, b.inBoundsOf) and
+        setMapsEqual(a.upperBoundOf, b.upperBoundOf) and
+        setsEqual(a.nonEmpty, b.nonEmpty)
+)
+
+# What holds on either of two paths, of which the first may not exist.
+export def joinWith = fn (a: NothrowSnapshot?, b: NothrowSnapshot): NothrowSnapshot -> (
+    if a == null then (b) else (joinSnapshots(a, b))
+)
+
+# The state in which nothing is proven.
+export def blank = fn (): NothrowSnapshot -> (NothrowSnapshot(set(), set(), map(), map(), set()))
+
+export def isBlank = fn (s: NothrowSnapshot): bool -> (snapshotsEqual(s, blank()))
+
+export def keepsIndex = fn (s: NothrowSnapshot, index: string, container: string): bool -> (
+    s.inBoundsOf.get(index)?.contains(container) otherwise false
+)
+
+def removeKeyFromSet = fn (s: set of string, id: string): shared set of string -> (
+    if not s.contains(id) then (return freeze(s.copy()))
+    def out = s.copy()
+    out.remove(id)
+    freeze(out)
+)
+
+def removeKeyFromMap = fn (
+    mp: map of (string, set of string),
+    id: string
+): shared map of (string, shared set of string) -> (
+    if mp.isEmpty() then (return map())
+    def out = map of (string, shared set of string) ()
+    for ent in mp.entrySet() do (
+        if ent.getKey() != id then (
+            def v = removeKeyFromSet(ent.getValue(), id)
+            if not v.isEmpty() then (out.put(ent.getKey(), v))
+        )
+    )
+    freeze(out)
+)
+
+export def withoutBindingFromSnap = fn (snap: NothrowSnapshot, id: string): NothrowSnapshot -> (
+    NothrowSnapshot(
+        removeKeyFromSet(snap.nonZero, id),
+        removeKeyFromSet(snap.nonNegative, id),
+        removeKeyFromMap(snap.inBoundsOf, id),
+        removeKeyFromMap(snap.upperBoundOf, id),
+        removeKeyFromSet(snap.nonEmpty, id)
+    )
+)
+
+export def NothrowFlowState = class () (
+    var nonZero: mut set of string = set()
+    var nonNegative: mut set of string = set()
+    var inBoundsOf: mut map of (string, mut set of string) = map()
+    var upperBoundOf: mut map of (string, mut set of string) = map()
+    var nonEmpty: mut set of string = set()
+    def listContainers: mut set of string = set()
+    def constSharedLists: mut set of string = set()
+
+    def snapshot = fn (): NothrowSnapshot -> (
+        NothrowSnapshot(
+            freeze(this.nonZero.copy()),
+            freeze(this.nonNegative.copy()),
+            freezeSetMap(this.inBoundsOf),
+            freezeSetMap(this.upperBoundOf),
+            freeze(this.nonEmpty.copy())
+        )
+    )
+
+    def restore = fn mut (snap: NothrowSnapshot): void -> (
+        this.nonZero = snap.nonZero.copy()
+        this.nonNegative = snap.nonNegative.copy()
+        this.nonEmpty = snap.nonEmpty.copy()
+        this.inBoundsOf = map of (string, mut set of string) ()
+        for ent in snap.inBoundsOf.entrySet() do (
+            this.inBoundsOf.put(ent.getKey(), ent.getValue().copy())
+        )
+        this.upperBoundOf = map of (string, mut set of string) ()
+        for ent in snap.upperBoundOf.entrySet() do (
+            this.upperBoundOf.put(ent.getKey(), ent.getValue().copy())
+        )
+    )
+)
+
+# ---------------------------------------------------------------- Structural & capture helpers
+
+export def alwaysExits = fn (expr: ast.Expr): bool -> (
+    match expr
+        case is ast.ReturnExpr | ast.ThrowExpr | ast.BreakExpr | ast.ContinueExpr then (true)
+        case is ast.LiterallyExpr then (alwaysExits(expr.body))
+        case is ast.BlockExpr then (
+            for st in expr.exprs do (if alwaysExits(st) then (return true))
+            false
+        )
+        case is ast.IfExpr then (
+            expr.elseBranch != null and alwaysExits(expr.thenBlock) and alwaysExits(expr.elseBranch)
+        )
+        case is ast.NullCoalesceExpr then (alwaysExits(expr.left))
+        case is ast.MatchExpr then (
+            if expr.elseClause == null or not alwaysExits(expr.elseClause.body) then (return false)
+            for cc in expr.cases do (if not alwaysExits(cc.body) then (return false))
+            true
+        )
+        else (false)
+)
+
+def collectBoundNamesInStmts = fn (stmts: list of ast.Expr, bound: mut set of string): void -> (
+    for st in stmts do (
+        if st is ast.DefExpr then (
+            bound.add(st.name)
+        ) else if st is ast.DefDestrExpr then (
+            def ns = list of string ()
+            esyn.addDestrNames(st.pat, ns)
+            for nm in ns do (bound.add(nm))
+        )
+    )
+)
+
+def scanNestedRefs = fn (expr: ast.Expr, bound: set of string, out: mut set of string): void -> (
+    match expr
+        case is ast.IdentExpr then (
+            if not bound.contains(expr.name) then (out.add(expr.name))
+        )
+        case is ast.FnExpr then (
+            def nextB = bound.copy()
+            for p in expr.params do (nextB.add(p.name))
+            collectBoundNamesInStmts(expr.body.exprs, nextB)
+            scanNestedRefs(expr.body, freeze(nextB), out)
+        )
+        case is ast.ClassExpr then (
+            def nextB = bound.copy()
+            for p in expr.params do (nextB.add(p.name))
+            collectBoundNamesInStmts(expr.body.exprs, nextB)
+            def fb = freeze(nextB)
+            scanNestedRefs(expr.body, fb, out)
+            def sb = expr.staticBody
+            if sb != null then (scanNestedRefs(sb, fb, out))
+        )
+        case is ast.InterfaceExpr | ast.EnumExpr then (
+            def nextB = bound.copy()
+            collectBoundNamesInStmts(expr.body.exprs, nextB)
+            def fb = freeze(nextB)
+            scanNestedRefs(expr.body, fb, out)
+            def sb = expr.staticBody
+            if sb != null then (scanNestedRefs(sb, fb, out))
+        )
+        case is ast.InitExpr then (
+            def nextB = bound.copy()
+            if expr.params != null then (for p in expr.params do (nextB.add(p.name)))
+            collectBoundNamesInStmts(expr.body.exprs, nextB)
+            scanNestedRefs(expr.body, freeze(nextB), out)
+        )
+        case is ast.BlockExpr then (
+            def nextB = bound.copy()
+            collectBoundNamesInStmts(expr.exprs, nextB)
+            def fb = freeze(nextB)
+            for st in expr.exprs do (scanNestedRefs(st, fb, out))
+        )
+        case is ast.LiterallyExpr | ast.ForeverExpr then (scanNestedRefs(expr.body, bound, out))
+        case is ast.DefExpr then (if expr.value != null then (scanNestedRefs(expr.value, bound, out)))
+        case is ast.DefDestrExpr then (scanNestedRefs(expr.value, bound, out))
+        case is ast.AssignExpr then (
+            scanNestedRefs(expr.lhs, bound, out)
+            scanNestedRefs(expr.value, bound, out)
+        )
+        case is ast.IfExpr then (
+            scanNestedRefs(expr.test, bound, out)
+            scanNestedRefs(expr.thenBlock, bound, out)
+            if expr.elseBranch != null then (scanNestedRefs(expr.elseBranch, bound, out))
+        )
+        case is ast.MatchExpr then (
+            scanNestedRefs(expr.scrutinee, bound, out)
+            for cc in expr.cases do (
+                def nextB = bound.copy()
+                def pNames = list of string ()
+                esyn.addPatternNames(cc.pattern, pNames)
+                for nm in pNames do (nextB.add(nm))
+                def fb = freeze(nextB)
+                if cc.guard != null then (scanNestedRefs(cc.guard, fb, out))
+                scanNestedRefs(cc.body, fb, out)
+            )
+            if expr.elseClause != null then (
+                def nextB = bound.copy()
+                if expr.elseClause.bindingName != null then (nextB.add(expr.elseClause.bindingName))
+                scanNestedRefs(expr.elseClause.body, freeze(nextB), out)
+            )
+        )
+        case is ast.WhileExpr then (
+            scanNestedRefs(expr.test, bound, out)
+            scanNestedRefs(expr.body, bound, out)
+        )
+        case is ast.ForExpr then (
+            scanNestedRefs(expr.iterable, bound, out)
+            def nextB = bound.copy()
+            nextB.add(expr.varName)
+            for sn in expr.slotNames do (nextB.add(sn))
+            scanNestedRefs(expr.body, freeze(nextB), out)
+        )
+        case is ast.TryExpr then (
+            scanNestedRefs(expr.tryBlock, bound, out)
+            for cc in expr.catches do (
+                def nextB = bound.copy()
+                if cc.name != null then (nextB.add(cc.name))
+                scanNestedRefs(cc.body, freeze(nextB), out)
+            )
+            if expr.finallyBlock != null then (scanNestedRefs(expr.finallyBlock, bound, out))
+        )
+        case is ast.ParallelExpr then (
+            scanNestedRefs(expr.parallelBlock, bound, out)
+            if expr.joinBlock != null then (scanNestedRefs(expr.joinBlock, bound, out))
+        )
+        case is ast.CallExpr then (
+            scanNestedRefs(expr.callee, bound, out)
+            for a in expr.args do (scanNestedRefs(a.value, bound, out))
+        )
+        case is ast.BinaryExpr | ast.BoolOpExpr | ast.NullCoalesceExpr | ast.InExpr then (
+            scanNestedRefs(expr.left, bound, out)
+            scanNestedRefs(expr.right, bound, out)
+        )
+        case is ast.RangeExpr then (
+            scanNestedRefs(expr.lo, bound, out)
+            scanNestedRefs(expr.hi, bound, out)
+        )
+        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (scanNestedRefs(expr.operand, bound, out))
+        case is ast.MemberExpr | ast.NonNullExpr | ast.TypeApplyExpr then (scanNestedRefs(expr.target, bound, out))
+        case is ast.AsExpr | ast.IsExpr then (scanNestedRefs(expr.expr, bound, out))
+        case is ast.ReturnExpr | ast.BreakExpr then (def v = expr.value; if v != null then (scanNestedRefs(v, bound, out)))
+        case is ast.ThrowExpr then (scanNestedRefs(expr.value, bound, out))
+        case is ast.OverloadExpr then (for a in expr.alts do (scanNestedRefs(a, bound, out)))
+        else ()
+)
+
+def findCapturedOuterRefs = fn (expr: ast.Expr, out: mut set of string): void -> (
+    match expr
+        case is ast.FnExpr | ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then (
+            scanNestedRefs(expr, set(), out)
+        )
+        case is ast.BlockExpr then (for st in expr.exprs do (findCapturedOuterRefs(st, out)))
+        case is ast.LiterallyExpr | ast.ForeverExpr then (findCapturedOuterRefs(expr.body, out))
+        case is ast.DefExpr then (if expr.value != null then (findCapturedOuterRefs(expr.value, out)))
+        case is ast.DefDestrExpr then (findCapturedOuterRefs(expr.value, out))
+        case is ast.AssignExpr then (
+            findCapturedOuterRefs(expr.lhs, out)
+            findCapturedOuterRefs(expr.value, out)
+        )
+        case is ast.IfExpr then (
+            findCapturedOuterRefs(expr.test, out)
+            findCapturedOuterRefs(expr.thenBlock, out)
+            if expr.elseBranch != null then (findCapturedOuterRefs(expr.elseBranch, out))
+        )
+        case is ast.MatchExpr then (
+            findCapturedOuterRefs(expr.scrutinee, out)
+            for cc in expr.cases do (
+                if cc.guard != null then (findCapturedOuterRefs(cc.guard, out))
+                findCapturedOuterRefs(cc.body, out)
+            )
+            if expr.elseClause != null then (findCapturedOuterRefs(expr.elseClause.body, out))
+        )
+        case is ast.WhileExpr then (
+            findCapturedOuterRefs(expr.test, out)
+            findCapturedOuterRefs(expr.body, out)
+        )
+        case is ast.ForExpr then (
+            findCapturedOuterRefs(expr.iterable, out)
+            findCapturedOuterRefs(expr.body, out)
+        )
+        case is ast.TryExpr then (
+            findCapturedOuterRefs(expr.tryBlock, out)
+            for cc in expr.catches do (findCapturedOuterRefs(cc.body, out))
+            if expr.finallyBlock != null then (findCapturedOuterRefs(expr.finallyBlock, out))
+        )
+        case is ast.ParallelExpr then (
+            findCapturedOuterRefs(expr.parallelBlock, out)
+            if expr.joinBlock != null then (findCapturedOuterRefs(expr.joinBlock, out))
+        )
+        case is ast.CallExpr then (
+            findCapturedOuterRefs(expr.callee, out)
+            for a in expr.args do (findCapturedOuterRefs(a.value, out))
+        )
+        case is ast.BinaryExpr | ast.BoolOpExpr | ast.NullCoalesceExpr | ast.InExpr then (
+            findCapturedOuterRefs(expr.left, out)
+            findCapturedOuterRefs(expr.right, out)
+        )
+        case is ast.RangeExpr then (
+            findCapturedOuterRefs(expr.lo, out)
+            findCapturedOuterRefs(expr.hi, out)
+        )
+        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (findCapturedOuterRefs(expr.operand, out))
+        case is ast.MemberExpr | ast.NonNullExpr | ast.TypeApplyExpr then (findCapturedOuterRefs(expr.target, out))
+        case is ast.AsExpr | ast.IsExpr then (findCapturedOuterRefs(expr.expr, out))
+        case is ast.ReturnExpr | ast.BreakExpr then (def v = expr.value; if v != null then (findCapturedOuterRefs(v, out)))
+        case is ast.ThrowExpr then (findCapturedOuterRefs(expr.value, out))
+        case is ast.OverloadExpr then (for a in expr.alts do (findCapturedOuterRefs(a, out)))
+        else ()
+)
+
+export def collectCapturedInExpr = fn (expr: ast.Expr): shared set of string -> (
+    def out = set of string ()
+    findCapturedOuterRefs(expr, out)
+    freeze(out.copy())
+)
+
+# ---------------------------------------------------------------- Binding & expression helpers
+
+export def bindingKey = fn (name: string, declStart: int): string -> (
+    name + "#" + string(declStart)
+)
+
+export def isConstSharedTypeAst = fn (ta: ast.TypeAst?, pos: cm.CapPos): bool -> (
+    def cap = cm.resolveAstCap(pos, ta)
+    cap == cm.Capability.CONST_SHARED
+)
+
+def exprTypeOf = fn (spanTypes: map of (string, m.TType), sp: Span): shared m.TType -> (
+    spanTypes.get(string(sp.start) + ":" + string(sp.end)) otherwise m.T_UNKNOWN
+)
+
+def isIntegralScalarType = fn (t: shared m.TType): bool -> (
+    t is m.TPrim and (t.name == "byte" or t.name == "short" or t.name == "int" or t.name == "long")
+)
+
+export def isPrimitiveElemType = fn (recvT: shared m.TType): bool -> (
+    def core = m.stripNullable(recvT)
+    if core is m.TGeneric and (core.base == "array" or core.base == "slice") and not core.args.isEmpty() then (
+        def elem = core.args.get(0)
+        return elem is m.TPrim and (
+            elem.name == "byte" or elem.name == "short" or elem.name == "int" or elem.name == "long" or
+                elem.name == "float16" or elem.name == "bfloat16" or elem.name == "float" or elem.name == "double" or
+                elem.name == "bool" or elem.name == "char"
+        )
+    )
+    false
+)
+
+export def constantIntValue = fn (e: ast.Expr?): long? -> (
+    if e == null then (return null)
+    def u = se.unwrapSingleBlock(e)
+    if u is ast.CharLit then (return long(int(u.value)))
+    def cv = se.evalConstChecked(u)
+    if cv.ok and not cv.overflowed then (return cv.val)
+    null
+)
+
+export def trackableEntry = fn (
+    expr: ast.Expr?,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string
+): esc.VarEntry? -> (
+    if expr == null then (return null)
+    def u = se.unwrapSingleBlock(expr)
+    if not (u is ast.IdentExpr) then (return null)
+    def ent = scope.lookupNonMember(u.name) otherwise (return null)
+    if ent.depth <= 0 or ent.depth != currentDepth or not ent.callables.isEmpty() then (return null)
+    if ent.declStart > u.span.start or captured.contains(u.name) then (return null)
+    ent
+)
+
+export def trackableBinding = fn (
+    expr: ast.Expr?,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string
+): string? -> (
+    def ent = trackableEntry(expr, scope, currentDepth, captured) otherwise (return null)
+    bindingKey(ent.name, ent.declStart)
+)
+
+export def trackableContainerBinding = fn (
+    flow: mut shared NothrowFlowState,
+    expr: ast.Expr?,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): string? -> (
+    def u = if expr != null then (se.unwrapSingleBlock(expr)) else (return null)
+    if not (u is ast.IdentExpr) then (return null)
+    def ent = trackableEntry(u, scope, currentDepth, captured) otherwise (return null)
+    def t = m.stripNullable(exprTypeOf(spanTypes, u.span))
+    def isList = t is m.TGeneric and t.base == "list"
+    def isCont = isList or (t is m.TGeneric and (t.base == "array" or t.base == "slice")) or (t is m.TPrim and t.name == "string")
+    if not isCont then (return null)
+    def id = bindingKey(ent.name, ent.declStart)
+    if isList then (
+        flow.listContainers.add(id)
+        if ent.isConstShared then (flow.constSharedLists.add(id))
+    )
+    id
+)
+
+def makesCoreList = fn (value: ast.Expr?, scope: mut shared esc.EffScope): bool -> (
+    if value == null then (return false)
+    def u = se.unwrapSingleBlock(value)
+    if not (u is ast.CallExpr) then (return false)
+    def made = if u.callee is ast.TypeApplyExpr then (u.callee.target) else (u.callee)
+    made is ast.IdentExpr and made.name == "list" and scope.lookupNonMember("list") == null
+)
+
+# Whether the value was made with `list(...)`. Any other list may be a class of the program, whose methods may throw (BIP106).
+export def isCoreList = fn (expr: ast.Expr, scope: mut shared esc.EffScope): bool -> (
+    def u = se.unwrapSingleBlock(expr)
+    if u is ast.IdentExpr then (makesCoreList(scope.lookupNonMember(u.name)?.value, scope)) else (makesCoreList(u, scope))
+)
+
+# ---------------------------------------------------------------- Flow-sensitive nothrow predicates
+
+export def isProvenNonZero = fn (
+    flow: NothrowFlowState,
+    expr: ast.Expr?,
+    ty: shared m.TType,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string
+): bool -> (
+    if expr == null then (return false)
+    def c = constantIntValue(expr)
+    if c != null and c != 0L then (return true)
+    if esyn.isProvenNonZeroInt(expr, ty) then (return true)
+    def id = trackableBinding(expr, scope, currentDepth, captured)
+    id != null and flow.nonZero.contains(id)
+)
+
+export def isProvenNonNegative = fn (
+    flow: NothrowFlowState,
+    expr: ast.Expr?,
+    ty: shared m.TType,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string
+): bool -> (
+    if expr == null then (return false)
+    def c = constantIntValue(expr)
+    if c != null and c >= 0L then (return true)
+    if esyn.isProvenNonNegativeInt(expr, ty) then (return true)
+    def id = trackableBinding(expr, scope, currentDepth, captured)
+    id != null and flow.nonNegative.contains(id)
+)
+
+def containerOfSizeExpr = fn (
+    flow: mut shared NothrowFlowState,
+    expr: ast.Expr?,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): string? -> (
+    if expr == null then (return null)
+    def u = se.unwrapSingleBlock(expr)
+    if not (u is ast.CallExpr) or not u.args.isEmpty() then (return null)
+    if not (u.callee is ast.MemberExpr) or u.callee.safe then (return null)
+    def rt = m.stripNullable(exprTypeOf(spanTypes, u.callee.target.span))
+    def mem = u.callee.member
+    if mem == "size" and rt is m.TGeneric and (rt.base == "list" or rt.base == "array" or rt.base == "slice") then (
+        return trackableContainerBinding(flow, u.callee.target, scope, currentDepth, captured, spanTypes)
+    )
+    if mem == "length" and rt is m.TPrim and rt.name == "string" then (
+        return trackableContainerBinding(flow, u.callee.target, scope, currentDepth, captured, spanTypes)
+    )
+    null
+)
+
+def containerOfIsEmptyExpr = fn (
+    flow: mut shared NothrowFlowState,
+    expr: ast.Expr?,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): string? -> (
+    if expr == null then (return null)
+    def u = se.unwrapSingleBlock(expr)
+    if not (u is ast.CallExpr) or not u.args.isEmpty() then (return null)
+    if not (u.callee is ast.MemberExpr) or u.callee.safe or u.callee.member != "isEmpty" then (return null)
+    def rt = m.stripNullable(exprTypeOf(spanTypes, u.callee.target.span))
+    def isCont = (rt is m.TGeneric and (rt.base == "list" or rt.base == "array" or rt.base == "slice")) or (rt is m.TPrim and rt.name == "string")
+    if isCont then (
+        return trackableContainerBinding(flow, u.callee.target, scope, currentDepth, captured, spanTypes)
+    )
+    null
+)
+
+def containerOfSizeMinusOneExpr = fn (
+    flow: mut shared NothrowFlowState,
+    expr: ast.Expr?,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): string? -> (
+    if expr == null then (return null)
+    def u = se.unwrapSingleBlock(expr)
+    if not (u is ast.BinaryExpr) then (return null)
+    def c = constantIntValue(u.right) otherwise (return null)
+    if (u.op == "-" and c == 1L) or (u.op == "+" and c == -1L) then (
+        return containerOfSizeExpr(flow, u.left, scope, currentDepth, captured, spanTypes)
+    )
+    null
+)
+
+def rangeZeroToSizeContainer = fn (
+    flow: mut shared NothrowFlowState,
+    expr: ast.Expr?,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): string? -> (
+    if expr == null then (return null)
+    def u = se.unwrapSingleBlock(expr)
+    if not (u is ast.RangeExpr) then (return null)
+    def startVal = constantIntValue(u.lo) otherwise (return null)
+    if startVal < 0L then (return null)
+    if u.inclusive then (
+        containerOfSizeMinusOneExpr(flow, u.hi, scope, currentDepth, captured, spanTypes)
+    ) else (
+        containerOfSizeExpr(flow, u.hi, scope, currentDepth, captured, spanTypes)
+    )
+)
+
+export def isProvenInBounds = fn (
+    flow: mut shared NothrowFlowState,
+    recvExpr: ast.Expr?,
+    idxExpr: ast.Expr?,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): bool -> (
+    def containerId = trackableContainerBinding(flow, recvExpr, scope, currentDepth, captured, spanTypes) otherwise (return false)
+    if idxExpr == null then (return false)
+    def idxId = trackableBinding(idxExpr, scope, currentDepth, captured)
+    if idxId != null then (
+        def cs = flow.inBoundsOf.get(idxId)
+        if cs != null and cs.contains(containerId) then (return true)
+    )
+    if flow.nonEmpty.contains(containerId) then (
+        def c = constantIntValue(idxExpr)
+        if c != null and c == 0L then (return true)
+        def minusOneCont = containerOfSizeMinusOneExpr(flow, idxExpr, scope, currentDepth, captured, spanTypes)
+        if minusOneCont == containerId then (return true)
+    )
+    false
+)
+
+# ---------------------------------------------------------------- Guard application & invalidation
+
+def addToSetMap = fn (mp: mut map of (string, mut set of string), k: string, v: string): void -> (
+    def s = mp.get(k)
+    if s != null then (s.add(v)) else (mp.put(k, set(v)))
+)
+
+def addInBounds = fn (flow: mut shared NothrowFlowState, idxId: string, containerId: string): void -> (addToSetMap(flow.inBoundsOf, idxId, containerId))
+
+def addUpperBound = fn (flow: mut shared NothrowFlowState, idxId: string, containerId: string): void -> (addToSetMap(flow.upperBoundOf, idxId, containerId))
+
+def addNonNegativeAndPromote = fn (flow: mut shared NothrowFlowState, id: string): void -> (
+    flow.nonNegative.add(id)
+    def uppers = flow.upperBoundOf.get(id)
+    if uppers != null then (
+        for c in uppers do (addInBounds(flow, id, c))
+    )
+)
+
+def effectiveCmpOp = fn (op: string, negated: bool): string? -> (
+    if not negated then (
+        return match op
+            case "==" or "!=" or "<" or "<=" or ">" or ">=" then (op)
+            else (null)
+    )
+    match op
+        case "==" then ("!=")
+        case "!=" then ("==")
+        case "<" then (">=")
+        case ">=" then ("<")
+        case ">" then ("<=")
+        case "<=" then (">")
+        else (null)
+)
+
+def flipCmp = fn (op: string): string -> (
+    match op
+        case "<" then (">")
+        case ">" then ("<")
+        case "<=" then (">=")
+        case ">=" then ("<=")
+        else (op)
+)
+
+def applyConstRightComparison = fn (
+    flow: mut shared NothrowFlowState,
+    lhs: ast.Expr,
+    op: string,
+    k: long,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): void -> (
+    def containerSize = containerOfSizeExpr(flow, lhs, scope, currentDepth, captured, spanTypes)
+    if containerSize != null then (
+        def nonEmpty = match op
+            case ">" then (k >= 0L)
+            case ">=" then (k >= 1L)
+            case "!=" then (k == 0L)
+            case "==" then (k >= 1L)
+            else (false)
+        if nonEmpty then (flow.nonEmpty.add(containerSize))
+        return
+    )
+    def id = trackableBinding(lhs, scope, currentDepth, captured) otherwise (return)
+    def nonZero = match op
+        case "!=" then (k == 0L)
+        case ">" then (k >= 0L)
+        case ">=" then (k >= 1L)
+        case "<" then (k <= 0L)
+        case "<=" then (k <= -1L)
+        case "==" then (k != 0L)
+        else (false)
+    def nonNeg = match op
+        case ">=" then (k >= 0L)
+        case ">" then (k >= -1L)
+        case "==" then (k >= 0L)
+        else (false)
+    if nonZero then (flow.nonZero.add(id))
+    if nonNeg then (addNonNegativeAndPromote(flow, id))
+)
+
+def applySymbolicComparison = fn (
+    flow: mut shared NothrowFlowState,
+    lhs: ast.Expr,
+    op: string,
+    rhs: ast.Expr,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): void -> (
+    def idxId = trackableBinding(lhs, scope, currentDepth, captured) otherwise (return)
+    def containerId: string? = if op == "<" then (
+        containerOfSizeExpr(flow, rhs, scope, currentDepth, captured, spanTypes)
+    ) else if op == "<=" then (
+        containerOfSizeMinusOneExpr(flow, rhs, scope, currentDepth, captured, spanTypes)
+    ) else (
+        null
+    )
+    if containerId != null then (
+        addUpperBound(flow, idxId, containerId)
+        def lt = exprTypeOf(spanTypes, se.unwrapSingleBlock(lhs).span)
+        if isProvenNonNegative(flow, lhs, lt, scope, currentDepth, captured) then (
+            addInBounds(flow, idxId, containerId)
+        )
+    )
+)
+
+export def applyConditionGuards = fn (
+    flow: mut shared NothrowFlowState,
+    cond: ast.Expr?,
+    negated: bool,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): void -> (
+    if cond == null then (return)
+    def u = se.unwrapSingleBlock(cond)
+    match u
+        case is ast.NotExpr then (
+            applyConditionGuards(flow, u.operand, not negated, scope, currentDepth, captured, spanTypes)
+        )
+        case is ast.BoolOpExpr then (
+            if u.op == "and" and not negated then (
+                applyConditionGuards(flow, u.left, false, scope, currentDepth, captured, spanTypes)
+                applyConditionGuards(flow, u.right, false, scope, currentDepth, captured, spanTypes)
+            ) else if u.op == "or" and negated then (
+                applyConditionGuards(flow, u.left, true, scope, currentDepth, captured, spanTypes)
+                applyConditionGuards(flow, u.right, true, scope, currentDepth, captured, spanTypes)
+            )
+        )
+        case is ast.InExpr then (
+            def effNeg = (negated and not u.negated) or (not negated and u.negated)
+            if not effNeg then (
+                def idxId = trackableBinding(u.left, scope, currentDepth, captured)
+                def containerId = rangeZeroToSizeContainer(flow, u.right, scope, currentDepth, captured, spanTypes)
+                if idxId != null and containerId != null then (
+                    flow.nonNegative.add(idxId)
+                    addInBounds(flow, idxId, containerId)
+                )
+            )
+        )
+        case is ast.BinaryExpr then (
+            def op = effectiveCmpOp(u.op, negated) otherwise (return)
+            def lt = exprTypeOf(spanTypes, u.left.span)
+            def rt = exprTypeOf(spanTypes, u.right.span)
+            if not isIntegralScalarType(lt) or not isIntegralScalarType(rt) then (return)
+            def rightConst = constantIntValue(u.right)
+            if rightConst != null then (
+                applyConstRightComparison(flow, u.left, op, rightConst, scope, currentDepth, captured, spanTypes)
+                return
+            )
+            def leftConst = constantIntValue(u.left)
+            if leftConst != null then (
+                applyConstRightComparison(flow, u.right, flipCmp(op), leftConst, scope, currentDepth, captured, spanTypes)
+                return
+            )
+            applySymbolicComparison(flow, u.left, op, u.right, scope, currentDepth, captured, spanTypes)
+            applySymbolicComparison(flow, u.right, flipCmp(op), u.left, scope, currentDepth, captured, spanTypes)
+        )
+        else (
+            if negated then (
+                def emptyCont = containerOfIsEmptyExpr(flow, u, scope, currentDepth, captured, spanTypes)
+                if emptyCont != null then (flow.nonEmpty.add(emptyCont))
+            )
+        )
+)
+
+export def countedIndexLoopContainer = fn (
+    flow: mut shared NothrowFlowState,
+    forExpr: ast.ForExpr,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): string? -> (
+    var it = se.unwrapSingleBlock(forExpr.iterable)
+    while it is ast.CallExpr and it.callee is ast.MemberExpr and not it.callee.safe and it.callee.member == "step" and it.args.size() == 1 and not it.args.get(0).spread do (
+        def stepVal = constantIntValue(it.args.get(0).value) otherwise (return null)
+        if stepVal <= 0L then (return null)
+        it = se.unwrapSingleBlock(it.callee.target)
+    )
+    rangeZeroToSizeContainer(flow, it, scope, currentDepth, captured, spanTypes)
+)
+
+export def seedForLoopIndex = fn (flow: mut shared NothrowFlowState, loopKey: string, containerId: string): void -> (
+    flow.nonNegative.add(loopKey)
+    addInBounds(flow, loopKey, containerId)
+)
+
+def rangeExcludesZero = fn (e: ast.Expr): bool -> (
+    def r = se.unwrapRangeExpr(e) otherwise (return false)
+    def lo = constantIntValue(r.lo) otherwise (return false)
+    def hi = constantIntValue(r.hi) otherwise (return false)
+    if r.inclusive then ((lo > 0L and hi > 0L) or (lo < 0L and hi < 0L)) else ((lo > 0L and hi >= 0L) or (lo < 0L and hi <= 0L))
+)
+
+def rangeCoversZero = fn (e: ast.Expr): bool -> (
+    def r = se.unwrapRangeExpr(e) otherwise (return false)
+    def lo = constantIntValue(r.lo) otherwise (return false)
+    def hi = constantIntValue(r.hi) otherwise (return false)
+    lo <= 0L and (if r.inclusive then (hi >= 0L) else (hi > 0L))
+)
+
+export def patternExcludesZero = fn (pat: ast.PatternAst): bool -> (
+    match pat
+        case is ast.ValuePattern then (def c = constantIntValue(pat.expr); if c != null then (c != 0L) else (rangeExcludesZero(pat.expr)))
+        case is ast.MembershipPattern then (rangeExcludesZero(pat.container))
+        case is ast.RelationalPattern then (
+            def rhs = constantIntValue(pat.rhs) otherwise (return false)
+            match pat.op
+                case ast.BinOp.GT then (rhs >= 0L)
+                case ast.BinOp.GE then (rhs >= 1L)
+                case ast.BinOp.LT then (rhs <= 0L)
+                case ast.BinOp.LE then (rhs <= -1L)
+                case ast.BinOp.NE then (rhs == 0L)
+                case ast.BinOp.EQ then (rhs != 0L)
+                else (false)
+        )
+        case is ast.OrPattern then (
+            if pat.alternatives.isEmpty() then (return false)
+            for alt in pat.alternatives do (if not patternExcludesZero(alt) then (return false))
+            true
+        )
+        else (false)
+)
+
+export def patternCoversZero = fn (pat: ast.PatternAst): bool -> (
+    match pat
+        case is ast.BindingPattern then (pat.args == null and pat.bindingType == null)
+        case is ast.ValuePattern then (
+            def c = constantIntValue(pat.expr)
+            if c != null then (c == 0L) else (rangeCoversZero(pat.expr))
+        )
+        case is ast.MembershipPattern then (rangeCoversZero(pat.container))
+        case is ast.RelationalPattern then (
+            def rhs = constantIntValue(pat.rhs) otherwise (return false)
+            match pat.op
+                case ast.BinOp.EQ then (rhs == 0L)
+                case ast.BinOp.NE then (rhs != 0L)
+                case ast.BinOp.LT then (0L < rhs)
+                case ast.BinOp.LE then (0L <= rhs)
+                case ast.BinOp.GT then (0L > rhs)
+                case ast.BinOp.GE then (0L >= rhs)
+                else (false)
+        )
+        case is ast.OrPattern then (
+            for alt in pat.alternatives do (if patternCoversZero(alt) then (return true))
+            false
+        )
+        else (false)
+)
+
+def removeContainerFromMap = fn (mp: mut map of (string, mut set of string), containerId: string): void -> (
+    if mp.isEmpty() then (return)
+    def keys = list of string ()
+    for k in mp.keySet() do (keys.add(k))
+    for k in keys do (
+        def cs = mp.get(k)
+        if cs != null then (
+            cs.remove(containerId)
+            if cs.isEmpty() then (mp.remove(k))
+        )
+    )
+)
+
+export def onBindingAssigned = fn (flow: mut shared NothrowFlowState, id: string): void -> (
+    flow.nonZero.remove(id)
+    flow.nonNegative.remove(id)
+    flow.nonEmpty.remove(id)
+    flow.inBoundsOf.remove(id)
+    flow.upperBoundOf.remove(id)
+    removeContainerFromMap(flow.inBoundsOf, id)
+    removeContainerFromMap(flow.upperBoundOf, id)
+)
+
+export def onVarAssigned = fn (
+    flow: mut shared NothrowFlowState,
+    ent: esc.VarEntry?,
+    plainRhs: ast.Expr?,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): void -> (
+    if ent == null then (return)
+    def id = bindingKey(ent.name, ent.declStart)
+    def trackable = ent.depth > 0 and ent.depth == currentDepth and not captured.contains(ent.name)
+    def valRhs: ast.Expr? = if trackable then (plainRhs) else (null)
+    def rhsTy = if valRhs != null then (exprTypeOf(spanTypes, valRhs.span)) else (m.T_UNKNOWN)
+    def nz = valRhs != null and isProvenNonZero(flow, valRhs, rhsTy, scope, currentDepth, captured)
+    def nn = valRhs != null and isProvenNonNegative(flow, valRhs, rhsTy, scope, currentDepth, captured)
+    onBindingAssigned(flow, id)
+    if nz then (flow.nonZero.add(id))
+    if nn then (addNonNegativeAndPromote(flow, id))
+)
+
+export def onListMutated = fn (
+    flow: mut shared NothrowFlowState,
+    recvExpr: ast.Expr?,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType)
+): void -> (
+    def directId = trackableContainerBinding(flow, recvExpr, scope, currentDepth, captured, spanTypes)
+    if directId != null and flow.listContainers.contains(directId) then (
+        flow.nonEmpty.remove(directId)
+        removeContainerFromMap(flow.inBoundsOf, directId)
+        removeContainerFromMap(flow.upperBoundOf, directId)
+    )
+    # Also evict any mutable tracked list that might alias recvExpr
+    for c in flow.listContainers do (
+        if c != directId and not flow.constSharedLists.contains(c) then (
+            flow.nonEmpty.remove(c)
+            removeContainerFromMap(flow.inBoundsOf, c)
+            removeContainerFromMap(flow.upperBoundOf, c)
+        )
+    )
+)
+
+export def onExternalOrUnknownMutation = fn (flow: mut shared NothrowFlowState): void -> (
+    if flow.listContainers.isEmpty() then (return)
+    for c in flow.listContainers do (
+        if not flow.constSharedLists.contains(c) then (
+            flow.nonEmpty.remove(c)
+            removeContainerFromMap(flow.inBoundsOf, c)
+            removeContainerFromMap(flow.upperBoundOf, c)
+        )
+    )
+)
+
+export def isNonMutatingListMethod = fn (name: string): bool -> (
+    match name
+        case "get" or "at" or "size" or "isEmpty" or "contains" or "containsAll" or "indexOf" or "lastIndexOf" or "equals" or "hashCode" or "toString" or "set" or "getFirst" or "getLast" then (
+            true
+        )
+        else (false)
+)
+
+def scanTryModifications = fn (
+    expr: ast.Expr,
+    assignedNames: mut set of string,
+    mayMutateList: mut list of bool
+): void -> (
+    match expr
+        case is ast.AssignExpr then (
+            if expr.lhs is ast.IdentExpr then (assignedNames.add(expr.lhs.name))
+            if expr.lhs is ast.MemberExpr then (mayMutateList.set(0, true))
+            scanTryModifications(expr.lhs, assignedNames, mayMutateList)
+            scanTryModifications(expr.value, assignedNames, mayMutateList)
+        )
+        case is ast.CallExpr then (
+            mayMutateList.set(0, true)
+            scanTryModifications(expr.callee, assignedNames, mayMutateList)
+            for a in expr.args do (scanTryModifications(a.value, assignedNames, mayMutateList))
+        )
+        case is ast.BlockExpr then (for st in expr.exprs do (scanTryModifications(st, assignedNames, mayMutateList)))
+        case is ast.LiterallyExpr | ast.ForeverExpr then (scanTryModifications(expr.body, assignedNames, mayMutateList))
+        case is ast.DefExpr then (if expr.value != null then (scanTryModifications(expr.value, assignedNames, mayMutateList)))
+        case is ast.DefDestrExpr then (scanTryModifications(expr.value, assignedNames, mayMutateList))
+        case is ast.IfExpr then (
+            scanTryModifications(expr.test, assignedNames, mayMutateList)
+            scanTryModifications(expr.thenBlock, assignedNames, mayMutateList)
+            if expr.elseBranch != null then (scanTryModifications(expr.elseBranch, assignedNames, mayMutateList))
+        )
+        case is ast.MatchExpr then (
+            scanTryModifications(expr.scrutinee, assignedNames, mayMutateList)
+            for cc in expr.cases do (
+                if cc.guard != null then (scanTryModifications(cc.guard, assignedNames, mayMutateList))
+                scanTryModifications(cc.body, assignedNames, mayMutateList)
+            )
+            if expr.elseClause != null then (scanTryModifications(expr.elseClause.body, assignedNames, mayMutateList))
+        )
+        case is ast.WhileExpr then (
+            scanTryModifications(expr.test, assignedNames, mayMutateList)
+            scanTryModifications(expr.body, assignedNames, mayMutateList)
+        )
+        case is ast.ForExpr then (
+            scanTryModifications(expr.iterable, assignedNames, mayMutateList)
+            scanTryModifications(expr.body, assignedNames, mayMutateList)
+        )
+        case is ast.TryExpr then (
+            scanTryModifications(expr.tryBlock, assignedNames, mayMutateList)
+            for cc in expr.catches do (scanTryModifications(cc.body, assignedNames, mayMutateList))
+            if expr.finallyBlock != null then (scanTryModifications(expr.finallyBlock, assignedNames, mayMutateList))
+        )
+        case is ast.ParallelExpr then (
+            scanTryModifications(expr.parallelBlock, assignedNames, mayMutateList)
+            if expr.joinBlock != null then (scanTryModifications(expr.joinBlock, assignedNames, mayMutateList))
+        )
+        case is ast.BinaryExpr | ast.BoolOpExpr | ast.NullCoalesceExpr | ast.InExpr then (
+            scanTryModifications(expr.left, assignedNames, mayMutateList)
+            scanTryModifications(expr.right, assignedNames, mayMutateList)
+        )
+        case is ast.RangeExpr then (
+            scanTryModifications(expr.lo, assignedNames, mayMutateList)
+            scanTryModifications(expr.hi, assignedNames, mayMutateList)
+        )
+        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (scanTryModifications(expr.operand, assignedNames, mayMutateList))
+        case is ast.MemberExpr | ast.NonNullExpr | ast.TypeApplyExpr then (scanTryModifications(expr.target, assignedNames, mayMutateList))
+        case is ast.AsExpr | ast.IsExpr then (scanTryModifications(expr.expr, assignedNames, mayMutateList))
+        case is ast.ReturnExpr | ast.BreakExpr then (def v = expr.value; if v != null then (scanTryModifications(v, assignedNames, mayMutateList)))
+        case is ast.ThrowExpr then (scanTryModifications(expr.value, assignedNames, mayMutateList))
+        else ()
+)
+
+export def evictModifiedIn = fn (
+    flow: NothrowFlowState,
+    snap: NothrowSnapshot,
+    expr: ast.Expr,
+    scope: mut shared esc.EffScope
+): NothrowSnapshot -> (
+    def assigned = set of string ()
+    def mayMut = list(false)
+    scanTryModifications(expr, assigned, mayMut)
+    var cur = snap
+    for nm in assigned do (
+        def ent = scope.lookupNonMember(nm)
+        if ent != null then (
+            cur = withoutBindingFromSnap(cur, bindingKey(ent.name, ent.declStart))
+        )
+    )
+    if mayMut.get(0) then (
+        for c in flow.listContainers do (
+            if not flow.constSharedLists.contains(c) then (
+                cur = withoutBindingFromSnap(cur, c)
+            )
+        )
+    )
+    cur
+)
+
+# ---------------------------------------------------------------- Detail string helpers
+
+export def divisorDetail = fn (divisor: ast.Expr): string -> (
+    def u = se.unwrapSingleBlock(divisor)
+    if u is ast.IdentExpr then (return u.name)
+    def c = constantIntValue(u)
+    if c != null and c == 0L then (return "0")
+    ""
+)
+
+export def nameOf = fn (e: ast.Expr): string -> (if e is ast.IdentExpr then (e.name) else (""))
+
+export def memberDetail = fn (recv: ast.Expr, methodName: string): string -> (
+    def u = se.unwrapSingleBlock(recv)
+    def recvLabel: string? = if u is ast.IdentExpr then (u.name) else (null)
+    if methodName.isEmpty() then (return recvLabel otherwise "")
+    if recvLabel != null then (recvLabel + "." + methodName) else (methodName)
+)
+
+# ---------------------------------------------------------------- Builtin call & container invalidation
+
+export def applyBuiltinMemberCall = fn (
+    flow: mut shared NothrowFlowState,
+    expr: ast.CallExpr,
+    rawCallee: ast.MemberExpr,
+    recT: shared m.TType,
+    meth: string,
+    biEff: em.EffectFlags,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType),
+    accum: mut shared esc.EvalAccum
+): void -> (
+    def core = m.stripNullable(recT)
+    def isArrOrSlice = core is m.TGeneric and (core.base == "array" or core.base == "slice")
+    def isList = core is m.TGeneric and core.base == "list"
+    def isStr = core is m.TPrim and core.name == "string"
+    def noSafeOrSpread = not rawCallee.safe and not expr.args.isEmpty() and not expr.args.get(0).spread
+    def isCore = isList and not rawCallee.safe and isCoreList(rawCallee.target, scope)
+    def idxSafe = noSafeOrSpread and (isCore or not isList) and isProvenInBounds(flow, rawCallee.target, expr.args.get(0).value, scope, currentDepth, captured, spanTypes)
+    if isCore and (meth == "size" or meth == "isEmpty") and expr.args.isEmpty() then (
+        accum.merge(em.PURE_NOTHROW_FLAGS)
+    ) else if (isArrOrSlice or isList) and (meth == "at" or meth == "get") and expr.args.size() == 1 then (
+        if idxSafe then (
+            accum.merge(em.PURE_NOTHROW_FLAGS)
+        ) else (
+            accum.merge(biEff)
+            accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, memberDetail(rawCallee.target, if isList and meth == "at" then ("get") else (meth))))
+        )
+    ) else if isArrOrSlice and meth == "set" and expr.args.size() == 2 and not expr.args.get(1).spread then (
+        if idxSafe and isPrimitiveElemType(recT) then (
+            accum.merge(em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE))
+        ) else if idxSafe then (
+            accum.merge(biEff)
+            accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.CAST, ""))
+        ) else (
+            accum.merge(biEff)
+            accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, memberDetail(rawCallee.target, "set")))
+        )
+    ) else if isStr and meth == "charAt" and expr.args.size() == 1 then (
+        if idxSafe then (
+            accum.merge(em.PURE_NOTHROW_FLAGS)
+        ) else (
+            accum.merge(biEff)
+            accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, memberDetail(rawCallee.target, "charAt")))
+        )
+    ) else (
+        accum.merge(biEff)
+        if em.EffectFlag.NOTHROW not in biEff then (
+            if isList and meth == "set" then (
+                accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, memberDetail(rawCallee.target, "set")))
+            ) else (
+                def reason = if isList or isStr or (core is m.TGeneric and (core.base == "set" or core.base == "sortedset" or core.base == "map" or core.base == "sortedmap")) then (
+                    esc.ThrowReason.JAVA_CALL
+                ) else (
+                    esc.ThrowReason.CALLEE
+                )
+                accum.recordThrowSite(esc.ThrowSite(expr.span, reason, meth))
+            )
+        )
+    )
+    if isList and not isNonMutatingListMethod(meth) then (
+        onListMutated(flow, rawCallee.target, scope, currentDepth, captured, spanTypes)
+    ) else if not isList and meth == "remove" then (
+        # `Iterator.remove()` shortens the list behind the iterator.
+        onExternalOrUnknownMutation(flow)
+    )
+)

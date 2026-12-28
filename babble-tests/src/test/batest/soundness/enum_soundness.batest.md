@@ -348,12 +348,21 @@ error[E0307]: Function boom declared nothrow violates nothrow guarantee
  3 | |     E.A.ordinal
  4 | | )
    | |^
+ 2 |     def E = enum ( def A ) static ( throw exception("boom") )
+   |                                     ----------------------- explicit throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: explicit 'throw' is not caught locally
 
 error[E0307]: static block inside nothrow function violates nothrow guarantee
   --> <input>:2:35
    |
  2 |     def E = enum ( def A ) static ( throw exception("boom") )
    |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                     ----------------------- explicit throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: explicit 'throw' is not caught locally
 ```
 
 ## Try inside EnumRange start bound must pass bytecode verification and preserve parity

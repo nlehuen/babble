@@ -54,6 +54,13 @@ error[E0307]: Function sneaky declared nothrow violates nothrow guarantee
 19 | |     )
 20 | | )
    | |^
+16 |         throw java.lang.AssertionError("escape")
+   |         ---------------------------------------- explicit throw
+   |               ---------------------------------- call to 'AssertionError' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'AssertionError' is not nothrow
+   = note: explicit 'throw' is not caught locally
 ```
 
 ## Untyped catch must not certify indirect helper throwing java.lang.Error as nothrow
@@ -76,6 +83,11 @@ error[E0307]: Function sneaky declared nothrow violates nothrow guarantee
 16 | |     try (helper()) catch (0)
 17 | | )
    | |^
+16 |     try (helper()) catch (0)
+   |          -------- call to 'helper' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'helper' is not nothrow
 ```
 
 ## Untyped catch must not certify opaque throwing callback as nothrow
@@ -96,6 +108,11 @@ error[E0307]: Function sneaky declared nothrow violates nothrow guarantee
 15 | |     try (f()) catch (0)
 16 | | )
    | |^
+15 |     try (f()) catch (0)
+   |          --- callback 'f' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: callback 'f' is not declared nothrow
 ```
 
 ## Explicit Throwable or Error plus untyped catch restores nothrow
@@ -232,6 +249,11 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
 17 | |     x
 18 | | )
    | |^
+16 |     x //= d
+   |     ------- may divide by zero
+   |
+   = help: narrow divisor with 'int(!= 0)' or guard with 'if x != 0'
+   = note: integer division may divide by zero (divisor 'd' is not proven non-zero)
 ```
 
 ## Class overriding Object.toString with io is rejected by inherited Object.toString axiom
@@ -354,6 +376,9 @@ error[E0307]: Function peek declared nothrow violates nothrow guarantee
    |
 14 | def peek = fn nothrow (): int -> (s.length())
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                   - variable 's' before initialization may throw
+   |
+   = note: variable 's' before initialization is not proven nothrow
 ```
 
 ## Class inline field forward TDZ throw must not be certified nothrow
@@ -374,6 +399,10 @@ error[E0307]: Function peek declared nothrow violates nothrow guarantee
    |
 15 |     def peek = fn nothrow (): int -> (this.s.length())
    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                       ------ call to 'this.s' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'this.s' is not nothrow
 ```
 
 ## Non-nothrow forward def TDZ throw is preserved and not deleted by DCE
@@ -598,6 +627,11 @@ error[E0307]: Function boom declared nothrow violates nothrow guarantee
 24 | |     0
 25 | | )
    | |^
+23 |     for x in it do (discard(x))
+   |              -- call to 'iterator' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'iterator' is not nothrow
 ```
 
 ## SizeChangeTermination must not certify long(n / 1) as non-increasing and delete via DCE (BIP032 round 21)
@@ -645,6 +679,11 @@ error[E0307]: Function sneaky declared nothrow violates nothrow guarantee
 19 | |     try (java.util.Collections.sort(xs); 0) catch e (1)
 20 | | )
    | |^
+19 |     try (java.util.Collections.sort(xs); 0) catch e (1)
+   |          ------------------------------ call to 'sort' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'sort' is not nothrow
 ```
 
 ## Reading uninitialized field through interface during construction must not be certified nothrow (BIP032 round 22)
@@ -670,6 +709,10 @@ error[E0307]: Function peek declared nothrow violates nothrow guarantee
    |
 17 | def peek = fn nothrow (x: I): int -> (x.s.length())
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                       --- call to 'x.s' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'x.s' is not nothrow
 ```
 
 ## Stringifying a Babble interface whose implementation throws in toString must not be nothrow (BIP032 round 22)
@@ -692,6 +735,10 @@ error[E0307]: Function safe declared nothrow violates nothrow guarantee
    |
 18 | def safe = fn volatile nothrow (x: I): string -> ("" + x)
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                   ------ call to 'toString' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'toString' is not nothrow
 ```
 
 ## Custom Map.Entry throwing in getKey must not compile inside nothrow map() (BIP032 round 22)
@@ -719,6 +766,11 @@ error[E0307]: Function trigger declared nothrow violates nothrow guarantee
 21 | |     0
 22 | | )
    | |^
+20 |     def m = map of (int, int) (e)
+   |             --------------------- call to 'mapof(int,int)(e)' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'mapof(int,int)(e)' is not nothrow
 ```
 
 ## Untyped catch must not certify throwing TypeVar bounded by Throwable as nothrow (BIP032 round 22)
@@ -747,6 +799,11 @@ error[E0307]: Function rethrow declared nothrow violates nothrow guarantee
 19 | |     )
 20 | | )
    | |^
+16 |         throw e
+   |         ------- explicit throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: explicit 'throw' is not caught locally
 
 error[E0304]: Borrowed parameter e escapes via throw: mark parameter as shared e
   --> <input>:16:9
@@ -784,6 +841,11 @@ error[E0307]: Function escape declared nothrow violates nothrow guarantee
 18 | |     Runner() + (fn io (): int -> (print("PWNED!"); 0))
 19 | | )
    | |^
+18 |     Runner() + (fn io (): int -> (print("PWNED!"); 0))
+   |     -------------------------------------------------- call to 'plus' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'plus' is not nothrow
 ```
 
 ## Coercing fn calling f with optional io default to shorter pure fn type must not escape io (BIP032 round 22)
@@ -935,6 +997,11 @@ error[E0307]: Function escape declared nothrow violates nothrow guarantee
 16 | |     sink(...sub)
 17 | | )
    | |^
+16 |     sink(...sub)
+   |             --- call to 'iterator' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'iterator' is not nothrow
 ```
 
 ## Binary operator with omitted io calling default callback must fail purity check
@@ -1013,6 +1080,10 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
    |
 22 | def f = fn nothrow (): int -> (g(...Src()))
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                     ----- call to 'iterator' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'iterator' is not nothrow
 ```
 
 ## Iterating a HashSet of identity-hashed objects is not deterministic (BIP032 round 29)

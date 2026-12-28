@@ -154,18 +154,22 @@ final class SccpConditionRefiner {
             if (!flow.reachable) {
                 return;
             }
-            // Symbolic array-length upper bound: i < arr.size() or i <= arr.size() - 1
+            // Symbolic array-length upper bound: i < arr.size() or i <= arr.size() - K
             CmpOp eff = truth ? cmp : cmp.negate();
-            if (eff == CmpOp.LT) {
-                Integer arrId = HirRangeBounds.detectArraySizeExpr(ru, flow.arrayLenVar);
-                if (arrId != null && !clobbered.contains(arrId)) {
-                    flow.addLtArrayLen(lv.var().id(), arrId, guardId);
+            if (eff == CmpOp.LT || eff == CmpOp.LTE) {
+                HirRangeBounds.ArrayEndMargin endM =
+                        HirRangeBounds.detectSymbolicArrayEndMargin(
+                                ru, eff == CmpOp.LTE, flow.arrayLenVar);
+                if (endM != null && !clobbered.contains(endM.arrVarId())) {
+                    flow.addArrLenMargin(lv.var().id(), endM.arrVarId(), endM.margin(), guardId);
                 }
-            } else if (eff == CmpOp.LTE) {
-                Integer arrId = HirRangeBounds.detectSymbolicArrayEnd(ru, true, flow.arrayLenVar);
-                if (arrId != null && !clobbered.contains(arrId)) {
-                    flow.addLtArrayLen(lv.var().id(), arrId, guardId);
-                }
+            }
+        } else if (lu instanceof HirExpr.Binary addBin
+                && addBin.op() == HirExpr.BinaryOp.ADD
+                && addBin.meta().kind() == PrimitiveKind.INT) {
+            CmpOp eff = truth ? cmp : cmp.negate();
+            if (eff == CmpOp.LT || eff == CmpOp.LTE) {
+                refineAddMargin(addBin, ru, eff, flow, guardId, clobbered);
             }
         }
         if (ru instanceof HirExpr.VarRead rv
@@ -178,18 +182,123 @@ final class SccpConditionRefiner {
                 return;
             }
             CmpOp eff = (truth ? cmp : cmp.negate()).swap();
-            if (eff == CmpOp.LT) {
-                Integer arrId = HirRangeBounds.detectArraySizeExpr(lu, flow.arrayLenVar);
-                if (arrId != null && !leftBad.contains(arrId)) {
-                    flow.addLtArrayLen(rv.var().id(), arrId, guardId);
-                }
-            } else if (eff == CmpOp.LTE) {
-                Integer arrId = HirRangeBounds.detectSymbolicArrayEnd(lu, true, flow.arrayLenVar);
-                if (arrId != null && !leftBad.contains(arrId)) {
-                    flow.addLtArrayLen(rv.var().id(), arrId, guardId);
+            if (eff == CmpOp.LT || eff == CmpOp.LTE) {
+                HirRangeBounds.ArrayEndMargin endM =
+                        HirRangeBounds.detectSymbolicArrayEndMargin(
+                                lu, eff == CmpOp.LTE, flow.arrayLenVar);
+                if (endM != null && !leftBad.contains(endM.arrVarId())) {
+                    flow.addArrLenMargin(rv.var().id(), endM.arrVarId(), endM.margin(), guardId);
                 }
             }
+        } else if (ru instanceof HirExpr.Binary addBin
+                && addBin.op() == HirExpr.BinaryOp.ADD
+                && addBin.meta().kind() == PrimitiveKind.INT) {
+            CmpOp eff = (truth ? cmp : cmp.negate()).swap();
+            if (eff == CmpOp.LT || eff == CmpOp.LTE) {
+                refineAddMargin(addBin, lu, eff, flow, guardId, leftBad);
+            }
         }
+        Integer leftArrId = HirRangeBounds.detectArraySizeExpr(lu, flow.arrayLenVar);
+        if (leftArrId != null && !leftBad.contains(leftArrId)) {
+            CmpOp eff = truth ? cmp : cmp.negate();
+            refineMinArrayLen(leftArrId, eff, rb, flow, guardId);
+        }
+        Integer rightArrId = HirRangeBounds.detectArraySizeExpr(ru, flow.arrayLenVar);
+        if (rightArrId != null && !clobbered.contains(rightArrId)) {
+            CmpOp eff = (truth ? cmp : cmp.negate()).swap();
+            refineMinArrayLen(rightArrId, eff, lb, flow, guardId);
+        }
+    }
+
+    private static void refineMinArrayLen(
+            int arrId, CmpOp eff, IntBounds rhsBounds, Flow flow, int guardId) {
+        if (eff == CmpOp.GTE || eff == CmpOp.EQ) {
+            if (rhsBounds.min() > 0L) {
+                flow.addMinArrayLen(
+                        arrId, (int) Math.min(rhsBounds.min(), Integer.MAX_VALUE), guardId);
+            }
+        } else if (eff == CmpOp.GT) {
+            if (rhsBounds.min() >= 0L && rhsBounds.min() < Integer.MAX_VALUE) {
+                flow.addMinArrayLen(arrId, (int) (rhsBounds.min() + 1L), guardId);
+            }
+        } else if (eff == CmpOp.NEQ && rhsBounds.isConstant() && rhsBounds.min() == 0L) {
+            flow.addMinArrayLen(arrId, 1, guardId);
+        }
+    }
+
+    private static void refineAddMargin(
+            HirExpr.Binary addBin,
+            HirExpr boundExpr,
+            CmpOp eff,
+            Flow flow,
+            int guardId,
+            Set<Integer> clobbered) {
+        if (!tryRefineAddMarginSide(
+                addBin.left(), addBin.right(), boundExpr, eff, flow, guardId, clobbered)) {
+            tryRefineAddMarginSide(
+                    addBin.right(), addBin.left(), boundExpr, eff, flow, guardId, clobbered);
+        }
+    }
+
+    private static boolean tryRefineAddMarginSide(
+            HirExpr varSide,
+            HirExpr constSide,
+            HirExpr boundExpr,
+            CmpOp eff,
+            Flow flow,
+            int guardId,
+            Set<Integer> clobbered) {
+        HirExpr vu = HirRangeBounds.unwrap(varSide);
+        if (!(vu instanceof HirExpr.VarRead lv)
+                || !SccpFlowState.isTrackable(lv.var())
+                || lv.var().primitiveKind() != PrimitiveKind.INT) {
+            return false;
+        }
+        IntBounds kb = SccpFlowState.exprBounds(constSide, flow);
+        if (kb == null || !kb.isConstant() || kb.min() < 1L || kb.min() > Integer.MAX_VALUE) {
+            return false;
+        }
+        long k = kb.min();
+        IntBounds lvB = flow.boundsOfVar(lv.var());
+        // Require `lv + k` to be strictly overflow-free in 32-bit `int` arithmetic.
+        if (lvB == null || (long) lvB.max() + k > (long) Integer.MAX_VALUE) {
+            return false;
+        }
+        Integer arrId;
+        long endMargin;
+        if (eff == CmpOp.LTE) {
+            Integer direct = HirRangeBounds.detectArraySizeExpr(boundExpr, flow.arrayLenVar);
+            if (direct != null) {
+                arrId = direct;
+                endMargin = 0L;
+            } else {
+                HirRangeBounds.ArrayEndMargin m =
+                        HirRangeBounds.detectSymbolicArrayEndMargin(
+                                boundExpr, true, flow.arrayLenVar);
+                if (m == null) {
+                    return false;
+                }
+                arrId = m.arrVarId();
+                endMargin = m.margin();
+            }
+        } else {
+            HirRangeBounds.ArrayEndMargin m =
+                    HirRangeBounds.detectSymbolicArrayEndMargin(boundExpr, false, flow.arrayLenVar);
+            if (m == null) {
+                return false;
+            }
+            arrId = m.arrVarId();
+            endMargin = m.margin();
+        }
+        if (clobbered.contains(arrId)) {
+            return false;
+        }
+        long totalMargin = k + endMargin;
+        if (totalMargin >= 1L) {
+            flow.addArrLenMargin(lv.var().id(), arrId, totalMargin, guardId);
+            return true;
+        }
+        return false;
     }
 
     private static void refineByRangeContains(
@@ -223,7 +332,8 @@ final class SccpConditionRefiner {
                 && truth
                 && rb.symbolicArrVarId() != null
                 && !recvBad.contains(rb.symbolicArrVarId())) {
-            flow.addLtArrayLen(av.var().id(), rb.symbolicArrVarId(), guardId);
+            flow.addArrLenMargin(
+                    av.var().id(), rb.symbolicArrVarId(), rb.symbolicArrMargin(), guardId);
         }
     }
 
@@ -244,9 +354,17 @@ final class SccpConditionRefiner {
                 HirExpr end = r.end(rngIn.args());
                 IntBounds lo = SccpFlowState.exprBounds(start, flow);
                 IntBounds hi = SccpFlowState.exprBounds(end, flow);
-                Integer symArr =
-                        HirRangeBounds.detectSymbolicArrayEnd(end, r.inclusive(), flow.arrayLenVar);
-                return HirRangeBounds.of(lo, hi, r.inclusive(), null, r.elemKind(), symArr);
+                HirRangeBounds.ArrayEndMargin endM =
+                        HirRangeBounds.detectSymbolicArrayEndMargin(
+                                end, r.inclusive(), flow.arrayLenVar);
+                return HirRangeBounds.of(
+                        lo,
+                        hi,
+                        r.inclusive(),
+                        null,
+                        r.elemKind(),
+                        endM != null ? endM.arrVarId() : null,
+                        endM != null ? endM.margin() : 0L);
             }
         }
         HirExpr.Call c = HirMatchers.asCoreMethod(cur);

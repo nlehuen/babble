@@ -34,7 +34,7 @@ fn run (hi:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (hi:int) -> int {pure unique}
+fn run (hi:int) -> int {nothrow unique}
   (block
     (def $seqAcc#0 0:int)
     (for-range $seqEl#1 .. 0:int var(hi)
@@ -80,40 +80,39 @@ fn run () -> int {pure unique}
 ```hir
 ;; hir -O2 fn=run
 fn run () -> int {pure unique}
-  (block
-    (def a
-      (block
-        (def $seqSrc#0 (core-new list 1:int 2:int 1:int 3:int 2:int 4:int))
-        (def $seqSeen#1 (core-new set))
-        (def $seqCnt#2 1:int)
-        (def $seqCnt#3 2:int)
-        (def $seqList#4 (core-new list))
-        (for $seqEl#5 in var($seqSrc#0)
-          (block
-            (if (jcall Set.add var($seqSeen#1) var($seqEl#5))
-              (if (>:bool var($seqCnt#2) 0:int)
-                (set $seqCnt#2 0:int)
-                (block
-                  (if (<=:bool var($seqCnt#3) 0:int) (break))
-                  (set $seqCnt#3 (-:int var($seqCnt#3) 1:int))
-                  (jcall List.add var($seqList#4) var($seqEl#5)))))))
-        var($seqList#4)))
-    (def b
-      (block
-        (def $seqSet#6 (core-new set))
-        (for-range $seqEl#7 ..< 0:int 10:int
-          (block
-            (if (==:bool (%:int var($seqEl#7) 2:int) 0:int) (jcall Set.add var($seqSet#6) (box var($seqEl#7))))))
-        var($seqSet#6)))
-    (def c
-      (block
-        (def $seqDrop#8 true:bool)
-        (def $seqCount#9 0:int)
-        (for-range $seqEl#10 .. 1:int 20:int
-          (block
-            (if var($seqDrop#8) (if (<:bool var($seqEl#10) 5:int) (continue) (set $seqDrop#8 false:bool)))
-            (if (<:bool var($seqEl#10) 10:int) (set $seqCount#9 (+:int var($seqCount#9) 1:int)) (break))))
-        var($seqCount#9))))
+  (def a
+    (block
+      (def $seqSrc#0 (core-new list 1:int 2:int 1:int 3:int 2:int 4:int))
+      (def $seqSeen#1 (core-new set))
+      (def $seqCnt#2 1:int)
+      (def $seqCnt#3 2:int)
+      (def $seqList#4 (core-new list))
+      (for $seqEl#5 in var($seqSrc#0)
+        (block
+          (if (jcall Set.add var($seqSeen#1) var($seqEl#5))
+            (if (>:bool var($seqCnt#2) 0:int)
+              (set $seqCnt#2 0:int)
+              (block
+                (if (<=:bool var($seqCnt#3) 0:int) (break))
+                (set $seqCnt#3 (-:int var($seqCnt#3) 1:int))
+                (jcall List.add var($seqList#4) var($seqEl#5)))))))
+      var($seqList#4)))
+  (def b
+    (block
+      (def $seqSet#6 (core-new set))
+      (for-range $seqEl#7 ..< 0:int 10:int
+        (block
+          (if (==:bool (%:int var($seqEl#7) 2:int) 0:int) (jcall Set.add var($seqSet#6) (box var($seqEl#7))))))
+      var($seqSet#6)))
+  (def c
+    (block
+      (def $seqDrop#8 true:bool)
+      (def $seqCount#9 0:int)
+      (for-range $seqEl#10 .. 1:int 20:int
+        (block
+          (if var($seqDrop#8) (if (<:bool var($seqEl#10) 5:int) (continue) (set $seqDrop#8 false:bool)))
+          (if (<:bool var($seqEl#10) 10:int) (set $seqCount#9 (+:int var($seqCount#9) 1:int)) (break))))
+      var($seqCount#9)))
   (+:int (+:int (jcall List.size var(a)) (jcall Set.size var(b))) var(c))
 ```
 
@@ -150,40 +149,39 @@ fn run () -> bool {pure unique}
 ```hir
 ;; hir -O2 fn=run
 fn run () -> bool {pure unique}
-  (block
-    (def a
-      (block
-        (def $seqFound#0 null)
-        (for-range $seqEl#1 .. 51:int 99:int
-          (block
-            (set $seqFound#0 (box var($seqEl#1)))
-            (break)))
-        var($seqFound#0)))
-    (def b
-      (block
-        (def $seqFound#2 null)
-        (for-range $seqEl#3 .. 1:int 99:int
-          (block
-            (if (==:bool (*:int var($seqEl#3) var($seqEl#3)) 49:int)
-              (block
-                (set $seqFound#2 (box var($seqEl#3)))
-                (break)))))
-        var($seqFound#2)))
-    (and (and (and (and (==:bool var(a) 51:int) (==:bool var(b) 7:int)) (block
-            (def $seqAny#4 false:bool)
-            (for-range $seqEl#5 .. 1:int 9:int
-              (block
-                (if (==:bool var($seqEl#5) 8:int)
-                  (block
-                    (set $seqAny#4 true:bool)
-                    (break)))))
-            var($seqAny#4))) (block
-          (for-range $seqEl#7 .. 1:int 9:int
+  (def a
+    (block
+      (def $seqFound#0 null)
+      (for-range $seqEl#1 .. 51:int 99:int
+        (block
+          (set $seqFound#0 (box var($seqEl#1)))
+          (break)))
+      var($seqFound#0)))
+  (def b
+    (block
+      (def $seqFound#2 null)
+      (for-range $seqEl#3 .. 1:int 99:int
+        (block
+          (if (==:bool (*:int var($seqEl#3) var($seqEl#3)) 49:int)
             (block
-              null))
-          true:bool)) (block
-        (for-range $seqEl#9 .. 1:int 9:int
+              (set $seqFound#2 (box var($seqEl#3)))
+              (break)))))
+      var($seqFound#2)))
+  (and (and (and (and (==:bool var(a) 51:int) (==:bool var(b) 7:int)) (block
+          (def $seqAny#4 false:bool)
+          (for-range $seqEl#5 .. 1:int 9:int
+            (block
+              (if (==:bool var($seqEl#5) 8:int)
+                (block
+                  (set $seqAny#4 true:bool)
+                  (break)))))
+          var($seqAny#4))) (block
+        (for-range $seqEl#7 .. 1:int 9:int
           (block
             null))
-        true:bool)))
+        true:bool)) (block
+      (for-range $seqEl#9 .. 1:int 9:int
+        (block
+          null))
+      true:bool))
 ```

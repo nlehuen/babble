@@ -50,7 +50,7 @@ fn sumQuot (n:int, x:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=sumQuot
-fn sumQuot (n:int, x:int) -> int {pure unique}
+fn sumQuot (n:int, x:int) -> int {nothrow unique}
   (if (==:bool var(x) 1:int)
     (*:int var(n) 5:int)
     (block
@@ -209,7 +209,7 @@ fn classify (x:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=classify
-fn classify (x:int) -> int {pure unique}
+fn classify (x:int) -> int {nothrow unique}
   (match var(x)
     (case 0:int 10:int)
     (case 1:int 20:int)

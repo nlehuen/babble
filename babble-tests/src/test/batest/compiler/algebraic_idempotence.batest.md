@@ -169,10 +169,7 @@ fn checkGuard (x:int) -> bool {pure unique}
   (def wd (widen[double] (jcall Math.abs var(x#1))))
   (call name(assert) (and (==:bool var(wd) 5.0:double) (==:bool (block
           name(lateClamp)
-          (def x#2
-            (block
-              name(lateClamp)
-              (if (<:bool var(x#1) 0:int) 0:int var(x#1))))
+          (def x#2 (if (<:bool var(x#1) 0:int) 0:int var(x#1)))
           (if (<:bool var(x#2) 0:int) 0:int var(x#2))) 0:int)))
 ```
 

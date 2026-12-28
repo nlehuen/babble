@@ -393,7 +393,7 @@ fn r () -> int {pure unique}
 ```hir
 ;; hir -O2 fn=r
 fn r () -> int {pure unique}
-  (+:int 5:int (call-method (call name(Leak) 5:int).get))
+  (+:int (call-method (call name(Leak) 5:int).get) 5:int)
 ```
 
 ## Inlining with parameter reassignment, widening read, for loop, and move inside callee

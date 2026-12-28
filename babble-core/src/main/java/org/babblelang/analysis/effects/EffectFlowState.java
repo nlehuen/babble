@@ -24,6 +24,8 @@ import org.babblelang.analysis.model.CallableSummary;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.SymbolicEffectSummary;
+import org.babblelang.analysis.model.ThrowSite;
+import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.StructuredFlow;
 
 /**
@@ -76,14 +78,26 @@ final class EffectFlowState {
             AliasHeap heap,
             Map<Object, ValueRef> env,
             Map<Object, Capability> bindingCaps,
-            Map<Object, Capability> narrowCaps) {
+            Map<Object, Capability> narrowCaps,
+            Set<BindingId> nonZeroBindings,
+            Set<BindingId> nonNegativeBindings,
+            Map<BindingId, Set<BindingId>> inBoundsOf,
+            Map<BindingId, Set<BindingId>> upperBoundOf,
+            Set<BindingId> nonEmptyContainers,
+            Set<BindingId> coreListBindings) {
 
         FlowSnapshot copy() {
             return new FlowSnapshot(
                     heap,
                     new HashMap<>(env),
                     new HashMap<>(bindingCaps),
-                    narrowCaps.isEmpty() ? Map.of() : new HashMap<>(narrowCaps));
+                    narrowCaps.isEmpty() ? Map.of() : new HashMap<>(narrowCaps),
+                    nonZeroBindings,
+                    nonNegativeBindings,
+                    inBoundsOf,
+                    upperBoundOf,
+                    nonEmptyContainers,
+                    coreListBindings);
         }
 
         static FlowSnapshot join(FlowSnapshot a, FlowSnapshot b, boolean widen) {
@@ -92,7 +106,79 @@ final class EffectFlowState {
             Map<Object, ValueRef> mergedEnv = mergeEnvs(a.env, b.env);
             Map<Object, Capability> mergedCaps = mergeCaps(a.bindingCaps, b.bindingCaps);
             Map<Object, Capability> mergedNarrow = mergeNarrowCaps(a.narrowCaps, b.narrowCaps);
-            return new FlowSnapshot(mergedHeap, mergedEnv, mergedCaps, mergedNarrow);
+            Set<BindingId> mergedNonZero = intersectSets(a.nonZeroBindings, b.nonZeroBindings);
+            Set<BindingId> mergedNonNeg =
+                    intersectSets(a.nonNegativeBindings, b.nonNegativeBindings);
+            Map<BindingId, Set<BindingId>> mergedInBounds =
+                    intersectSetMaps(a.inBoundsOf, b.inBoundsOf);
+            Map<BindingId, Set<BindingId>> mergedUpperBound =
+                    intersectSetMaps(a.upperBoundOf, b.upperBoundOf);
+            Set<BindingId> mergedNonEmpty =
+                    intersectSets(a.nonEmptyContainers, b.nonEmptyContainers);
+            Set<BindingId> mergedCoreLists = intersectSets(a.coreListBindings, b.coreListBindings);
+            return new FlowSnapshot(
+                    mergedHeap,
+                    mergedEnv,
+                    mergedCaps,
+                    mergedNarrow,
+                    mergedNonZero,
+                    mergedNonNeg,
+                    mergedInBounds,
+                    mergedUpperBound,
+                    mergedNonEmpty,
+                    mergedCoreLists);
+        }
+
+        static Set<BindingId> intersectSets(Set<BindingId> a, Set<BindingId> b) {
+            if (a.isEmpty() || b.isEmpty()) {
+                return Set.of();
+            }
+            Set<BindingId> out = new HashSet<>();
+            for (BindingId id : a) {
+                if (b.contains(id)) {
+                    out.add(id);
+                }
+            }
+            return out.isEmpty() ? Set.of() : Set.copyOf(out);
+        }
+
+        static Map<BindingId, Set<BindingId>> intersectSetMaps(
+                Map<BindingId, Set<BindingId>> a, Map<BindingId, Set<BindingId>> b) {
+            if (a.isEmpty() || b.isEmpty()) {
+                return Map.of();
+            }
+            Map<BindingId, Set<BindingId>> out = null;
+            for (Map.Entry<BindingId, Set<BindingId>> e : a.entrySet()) {
+                Set<BindingId> sb = b.get(e.getKey());
+                if (sb == null || sb.isEmpty()) {
+                    continue;
+                }
+                Set<BindingId> inter = intersectSets(e.getValue(), sb);
+                if (!inter.isEmpty()) {
+                    if (out == null) {
+                        out = new HashMap<>();
+                    }
+                    out.put(e.getKey(), inter);
+                }
+            }
+            return out != null ? Map.copyOf(out) : Map.of();
+        }
+
+        static Set<BindingId> freezeSet(Set<BindingId> s) {
+            return s.isEmpty() ? Set.of() : Set.copyOf(s);
+        }
+
+        static Map<BindingId, Set<BindingId>> freezeSetMap(Map<BindingId, Set<BindingId>> m) {
+            if (m.isEmpty()) {
+                return Map.of();
+            }
+            Map<BindingId, Set<BindingId>> out = new HashMap<>();
+            for (Map.Entry<BindingId, Set<BindingId>> e : m.entrySet()) {
+                if (!e.getValue().isEmpty()) {
+                    out.put(e.getKey(), Set.copyOf(e.getValue()));
+                }
+            }
+            return out.isEmpty() ? Map.of() : Map.copyOf(out);
         }
 
         static Map<Object, Capability> mergeNarrowCaps(
@@ -154,7 +240,87 @@ final class EffectFlowState {
             return a.heap.equals(b.heap)
                     && a.env.equals(b.env)
                     && a.bindingCaps.equals(b.bindingCaps)
-                    && a.narrowCaps.equals(b.narrowCaps);
+                    && a.narrowCaps.equals(b.narrowCaps)
+                    && a.nonZeroBindings.equals(b.nonZeroBindings)
+                    && a.nonNegativeBindings.equals(b.nonNegativeBindings)
+                    && a.inBoundsOf.equals(b.inBoundsOf)
+                    && a.upperBoundOf.equals(b.upperBoundOf)
+                    && a.nonEmptyContainers.equals(b.nonEmptyContainers)
+                    && a.coreListBindings.equals(b.coreListBindings);
+        }
+
+        FlowSnapshot withoutNothrowBinding(BindingId id) {
+            if (id == null) {
+                return this;
+            }
+            Set<BindingId> nz = withoutFromSet(nonZeroBindings, id);
+            Set<BindingId> nn = withoutFromSet(nonNegativeBindings, id);
+            Map<BindingId, Set<BindingId>> ib = withoutFromMap(inBoundsOf, id);
+            Map<BindingId, Set<BindingId>> ub = withoutFromMap(upperBoundOf, id);
+            Set<BindingId> ne = withoutFromSet(nonEmptyContainers, id);
+            Set<BindingId> cl = withoutFromSet(coreListBindings, id);
+            if (nz == nonZeroBindings
+                    && nn == nonNegativeBindings
+                    && ib == inBoundsOf
+                    && ub == upperBoundOf
+                    && ne == nonEmptyContainers
+                    && cl == coreListBindings) {
+                return this;
+            }
+            return new FlowSnapshot(heap, env, bindingCaps, narrowCaps, nz, nn, ib, ub, ne, cl);
+        }
+
+        private static Set<BindingId> withoutFromSet(Set<BindingId> s, BindingId id) {
+            if (!s.contains(id)) {
+                return s;
+            }
+            Set<BindingId> copy = new HashSet<>(s);
+            copy.remove(id);
+            return copy.isEmpty() ? Set.of() : Set.copyOf(copy);
+        }
+
+        private static Map<BindingId, Set<BindingId>> withoutFromMap(
+                Map<BindingId, Set<BindingId>> m, BindingId id) {
+            if (m.isEmpty()) {
+                return m;
+            }
+            boolean changed = m.containsKey(id);
+            if (!changed) {
+                for (Set<BindingId> v : m.values()) {
+                    if (v.contains(id)) {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+            if (!changed) {
+                return m;
+            }
+            Map<BindingId, Set<BindingId>> out = new HashMap<>();
+            for (Map.Entry<BindingId, Set<BindingId>> e : m.entrySet()) {
+                if (id.equals(e.getKey())) {
+                    continue;
+                }
+                Set<BindingId> v = withoutFromSet(e.getValue(), id);
+                if (!v.isEmpty()) {
+                    out.put(e.getKey(), v);
+                }
+            }
+            return out.isEmpty() ? Map.of() : Map.copyOf(out);
+        }
+
+        FlowSnapshot withNothrowGuardsFrom(FlowSnapshot guards) {
+            return new FlowSnapshot(
+                    heap,
+                    env,
+                    bindingCaps,
+                    narrowCaps,
+                    guards.nonZeroBindings(),
+                    guards.nonNegativeBindings(),
+                    guards.inBoundsOf(),
+                    guards.upperBoundOf(),
+                    guards.nonEmptyContainers(),
+                    guards.coreListBindings());
         }
     }
 
@@ -227,6 +393,12 @@ final class EffectFlowState {
         Map<Object, ValueRef> env = new HashMap<>();
         Map<Object, Capability> bindingCaps = new HashMap<>();
         Map<Object, Capability> narrowCaps = new HashMap<>();
+        Set<BindingId> nonZeroBindings = new HashSet<>();
+        Set<BindingId> nonNegativeBindings = new HashSet<>();
+        Map<BindingId, Set<BindingId>> inBoundsOf = new HashMap<>();
+        Map<BindingId, Set<BindingId>> upperBoundOf = new HashMap<>();
+        Set<BindingId> nonEmptyContainers = new HashSet<>();
+        Set<BindingId> coreListBindings = new HashSet<>();
         final StructuredFlow<FlowSnapshot> structured = new StructuredFlow<>(SNAPSHOT_DOMAIN);
         final Deque<ValueRef> inFlightOperands = new ArrayDeque<>();
         final List<ActiveForLoop> activeForIterables = new ArrayList<>();
@@ -250,7 +422,13 @@ final class EffectFlowState {
                     heap,
                     new HashMap<>(env),
                     new HashMap<>(bindingCaps),
-                    narrowCaps.isEmpty() ? Map.of() : new HashMap<>(narrowCaps));
+                    narrowCaps.isEmpty() ? Map.of() : new HashMap<>(narrowCaps),
+                    FlowSnapshot.freezeSet(nonZeroBindings),
+                    FlowSnapshot.freezeSet(nonNegativeBindings),
+                    FlowSnapshot.freezeSetMap(inBoundsOf),
+                    FlowSnapshot.freezeSetMap(upperBoundOf),
+                    FlowSnapshot.freezeSet(nonEmptyContainers),
+                    FlowSnapshot.freezeSet(coreListBindings));
         }
 
         void restore(FlowSnapshot saved) {
@@ -261,6 +439,18 @@ final class EffectFlowState {
                     saved.narrowCaps().isEmpty()
                             ? new HashMap<>()
                             : new HashMap<>(saved.narrowCaps());
+            this.nonZeroBindings = new HashSet<>(saved.nonZeroBindings());
+            this.nonNegativeBindings = new HashSet<>(saved.nonNegativeBindings());
+            this.inBoundsOf = new HashMap<>();
+            for (Map.Entry<BindingId, Set<BindingId>> e : saved.inBoundsOf().entrySet()) {
+                this.inBoundsOf.put(e.getKey(), new HashSet<>(e.getValue()));
+            }
+            this.upperBoundOf = new HashMap<>();
+            for (Map.Entry<BindingId, Set<BindingId>> e : saved.upperBoundOf().entrySet()) {
+                this.upperBoundOf.put(e.getKey(), new HashSet<>(e.getValue()));
+            }
+            this.nonEmptyContainers = new HashSet<>(saved.nonEmptyContainers());
+            this.coreListBindings = new HashSet<>(saved.coreListBindings());
         }
 
         Capability constBackedCursorCap(ValueRef ref) {
@@ -452,6 +642,27 @@ final class EffectFlowState {
         final Set<String> thisMutatedFields = new java.util.LinkedHashSet<>();
         boolean wholeThisRead;
         boolean wholeThisMutated;
+        final List<ThrowSite> throwSites = new ArrayList<>();
+        int throwEventSerial;
+
+        void recordThrowSite(ThrowSite site) {
+            throwEventSerial++;
+            if (site == null || throwSites.size() >= ThrowSite.MAX_PER_CALLABLE) {
+                return;
+            }
+            for (ThrowSite existing : throwSites) {
+                if (Objects.equals(existing.span(), site.span())
+                        && existing.reason() == site.reason()) {
+                    return;
+                }
+            }
+            throwSites.add(site);
+        }
+
+        void markMayThrow(ThrowSite site) {
+            nothrow = false;
+            recordThrowSite(site);
+        }
 
         void recordThisFieldRead(String field) {
             if (wholeThisRead || field == null) {

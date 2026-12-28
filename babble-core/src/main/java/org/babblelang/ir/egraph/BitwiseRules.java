@@ -70,18 +70,17 @@ public final class BitwiseRules {
                 out.union(id, other);
                 return;
             }
-            if (vc == 0L && g.isDroppable(other)) {
+            if (vc == 0L && (g.isDroppable(other) || g.allowsEffectRetainingRewrite())) {
                 out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
                 return;
             }
         }
-        if (g.find(a) == g.find(b) && g.isDroppable(a)) {
+        if (g.find(a) == g.find(b) && (g.isDroppable(a) || g.allowsEffectRetainingRewrite())) {
             out.union(id, a);
             return;
         }
         if ((isBitNotOf(g, b, a, n.kind()) || isBitNotOf(g, a, b, n.kind()))
-                && g.isDroppable(a)
-                && g.isDroppable(b)) {
+                && ((g.isDroppable(a) && g.isDroppable(b)) || g.allowsEffectRetainingRewrite())) {
             out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
             return;
         }
@@ -115,18 +114,17 @@ public final class BitwiseRules {
                 out.union(id, other);
                 return;
             }
-            if (vc == -1L && g.isDroppable(other)) {
+            if (vc == -1L && (g.isDroppable(other) || g.allowsEffectRetainingRewrite())) {
                 out.addAndUnion(id, RuleSupport.integralConst(n.kind(), -1L));
                 return;
             }
         }
-        if (g.find(a) == g.find(b) && g.isDroppable(a)) {
+        if (g.find(a) == g.find(b) && (g.isDroppable(a) || g.allowsEffectRetainingRewrite())) {
             out.union(id, a);
             return;
         }
         if ((isBitNotOf(g, b, a, n.kind()) || isBitNotOf(g, a, b, n.kind()))
-                && g.isDroppable(a)
-                && g.isDroppable(b)) {
+                && ((g.isDroppable(a) && g.isDroppable(b)) || g.allowsEffectRetainingRewrite())) {
             out.addAndUnion(id, RuleSupport.integralConst(n.kind(), -1L));
             return;
         }
@@ -165,13 +163,12 @@ public final class BitwiseRules {
                 return;
             }
         }
-        if (g.find(a) == g.find(b) && g.isDroppable(a)) {
+        if (g.find(a) == g.find(b) && (g.isDroppable(a) || g.allowsEffectRetainingRewrite())) {
             out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
             return;
         }
         if ((isBitNotOf(g, b, a, n.kind()) || isBitNotOf(g, a, b, n.kind()))
-                && g.isDroppable(a)
-                && g.isDroppable(b)) {
+                && ((g.isDroppable(a) && g.isDroppable(b)) || g.allowsEffectRetainingRewrite())) {
             out.addAndUnion(id, RuleSupport.integralConst(n.kind(), -1L));
             return;
         }
@@ -194,7 +191,7 @@ public final class BitwiseRules {
             int xorSide,
             int otherSide,
             EGraphView.MatchRecorder out) {
-        if (!g.isDroppable(otherSide)) {
+        if (!g.isDroppable(otherSide) && !g.allowsEffectRetainingRewrite()) {
             return false;
         }
         int fOther = g.find(otherSide);
@@ -232,10 +229,15 @@ public final class BitwiseRules {
         for (ENode left : g.nodesIn(innerClass)) {
             if (left.op() == n.op() && left.kind() == n.kind()) {
                 Long c1 = RuleSupport.integralValue(g, left.child(1));
+                int x = left.child(0);
+                if (c1 == null) {
+                    c1 = RuleSupport.integralValue(g, left.child(0));
+                    x = left.child(1);
+                }
                 if (c1 != null) {
                     long merged = combineBitwiseConst(n.op(), c1, outerConst);
                     int cId = g.addHelper(RuleSupport.integralConst(n.kind(), merged));
-                    out.addAndUnion(id, ENode.binary(n.op(), n.kind(), left.child(0), cId));
+                    out.addAndUnion(id, ENode.binary(n.op(), n.kind(), x, cId));
                 }
             }
         }
@@ -248,6 +250,11 @@ public final class BitwiseRules {
                 continue;
             }
             Long c1 = RuleSupport.integralValue(g, left.child(1));
+            int x = left.child(0);
+            if (c1 == null) {
+                c1 = RuleSupport.integralValue(g, left.child(0));
+                x = left.child(1);
+            }
             if (c1 == null) {
                 continue;
             }
@@ -256,11 +263,14 @@ public final class BitwiseRules {
                     continue;
                 }
                 Long c2 = RuleSupport.integralValue(g, right.child(1));
+                int y = right.child(0);
+                if (c2 == null) {
+                    c2 = RuleSupport.integralValue(g, right.child(0));
+                    y = right.child(1);
+                }
                 if (c2 != null) {
                     long merged = combineBitwiseConst(n.op(), c1, c2);
-                    int xy =
-                            g.addHelper(
-                                    ENode.binary(n.op(), n.kind(), left.child(0), right.child(0)));
+                    int xy = g.addHelper(ENode.binary(n.op(), n.kind(), x, y));
                     int cId = g.addHelper(RuleSupport.integralConst(n.kind(), merged));
                     out.addAndUnion(id, ENode.binary(n.op(), n.kind(), xy, cId));
                 }
@@ -279,12 +289,12 @@ public final class BitwiseRules {
                 out.union(id, other);
                 return;
             }
-            if (g.isDroppable(other)) {
+            if (g.isDroppable(other) || g.allowsEffectRetainingRewrite()) {
                 out.addAndUnion(id, ENode.constVal(!isAnd, PrimitiveKind.BOOL));
                 return;
             }
         }
-        if (g.find(a) == g.find(b) && g.isDroppable(a)) {
+        if (g.find(a) == g.find(b) && (g.isDroppable(a) || g.allowsEffectRetainingRewrite())) {
             out.union(id, a);
         }
     }
@@ -303,7 +313,7 @@ public final class BitwiseRules {
             }
             return;
         }
-        if (g.find(a) == g.find(b) && g.isDroppable(a)) {
+        if (g.find(a) == g.find(b) && (g.isDroppable(a) || g.allowsEffectRetainingRewrite())) {
             out.addAndUnion(id, ENode.constVal(false, PrimitiveKind.BOOL));
             return;
         }
@@ -325,7 +335,7 @@ public final class BitwiseRules {
             return;
         }
         Long va = RuleSupport.integralValue(g, a);
-        if (va != null && g.isDroppable(b)) {
+        if (va != null && (g.isDroppable(b) || g.allowsEffectRetainingRewrite())) {
             if (va == 0L) {
                 out.addAndUnion(id, RuleSupport.integralConst(n.kind(), 0L));
             } else if (op == ENode.Op.SHR && va == -1L) {

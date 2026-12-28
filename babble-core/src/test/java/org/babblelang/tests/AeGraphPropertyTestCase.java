@@ -219,15 +219,11 @@ public class AeGraphPropertyTestCase {
                 expectedVals.putIfAbsent(root, refVals);
                 expectedEffects.putIfAbsent(root, refEffs);
                 pool.add(root);
-                expectedVals.put(id, refVals);
-                expectedEffects.put(id, refEffs);
 
-                // Every constant and every ENode in root must match the semantic oracle & effect
-                // order
+                // Every constant and every ENode in root must match the semantic oracle & preserve
+                // non-droppable subsequence order (BIP096-I1).
                 ENode cn = g.constantOf(root);
                 if (cn != null) {
-                    Assertions.assertTrue(
-                            refEffs.isEmpty(), "Non-droppable expression folded to constant");
                     int cv = ((Number) cn.literal()).intValue();
                     for (int k = 0; k < assignments.length; k++) {
                         Assertions.assertEquals(refVals[k], cv);
@@ -240,7 +236,12 @@ public class AeGraphPropertyTestCase {
                     }
                     List<String> altEffs = new ArrayList<>();
                     collectNodeEffects(g, alt, altEffs);
-                    Assertions.assertEquals(refEffs, altEffs);
+                    Assertions.assertTrue(
+                            isSubsequence(altEffs, refEffs),
+                            "Effects reordered or duplicated: expected subsequence of "
+                                    + refEffs
+                                    + ", got "
+                                    + altEffs);
                 }
             }
             while (!scopeMarks.isEmpty()) {
@@ -320,6 +321,16 @@ public class AeGraphPropertyTestCase {
             ENode first = g.nodesIn(ch).iterator().next();
             collectNodeEffects(g, first, out);
         }
+    }
+
+    private static boolean isSubsequence(List<String> sub, List<String> seq) {
+        int j = 0;
+        for (int i = 0; i < seq.size() && j < sub.size(); i++) {
+            if (seq.get(i).equals(sub.get(j))) {
+                j++;
+            }
+        }
+        return j == sub.size();
     }
 
     @Test
@@ -405,7 +416,13 @@ public class AeGraphPropertyTestCase {
     @Test
     public void testL4DropSafetyForNonDroppableOperands() {
         AeGraph g = new AeGraph(AlgebraicRules.aeGraphRules());
+        Assertions.assertTrue(g.allowsEffectRetainingRewrite());
+        Assertions.assertFalse(
+                new org.babblelang.ir.egraph.EGraph().allowsEffectRetainingRewrite());
+
         int eff = g.addOpaque("eff", PrimitiveKind.INT, false, false, true, null);
+        int eff2 = g.addOpaque("eff2", PrimitiveKind.INT, false, false, true, null);
+        int pureX = g.addOpaque("x", PrimitiveKind.INT, true, false, true, null);
         int zero = g.addConst(0, PrimitiveKind.INT);
         int one = g.addConst(1, PrimitiveKind.INT);
         int minusOne = g.addConst(-1, PrimitiveKind.INT);
@@ -425,33 +442,65 @@ public class AeGraphPropertyTestCase {
                 eff,
                 g.addAndElaborate(ENode.binary(ENode.Op.SHL, PrimitiveKind.INT, eff, zero), false));
 
-        // Dropping rules MUST NOT fire on non-droppable operands:
+        // Tier 2a: single-throw commutative swap allowed with droppable sibling, never two
+        // non-droppable operands:
+        int xPlusEff =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, pureX, eff), false, true);
+        int effPlusX =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, eff, pureX), false, true);
+        Assertions.assertEquals(xPlusEff, effPlusX);
+
+        int eff1PlusEff2 =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, eff, eff2), false, true);
+        int eff2PlusEff1 =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, eff2, eff), false, true);
+        Assertions.assertNotEquals(eff1PlusEff2, eff2PlusEff1);
+
+        // Effect-retaining cancelling/absorbing rules fire in AeGraph for integral/reflexive kinds
+        // so AeGraphExtractor can emit discard prefixes (BIP096-I1):
         int mul0 =
                 g.addAndElaborate(ENode.binary(ENode.Op.MUL, PrimitiveKind.INT, eff, zero), false);
-        Assertions.assertNull(g.constantOf(mul0));
-
+        Assertions.assertEquals(zero, mul0);
         int subSelf =
                 g.addAndElaborate(ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, eff, eff), false);
-        Assertions.assertNull(g.constantOf(subSelf));
-
+        Assertions.assertEquals(zero, subSelf);
         int eqSelf =
                 g.addAndElaborate(ENode.binary(ENode.Op.EQ, PrimitiveKind.BOOL, eff, eff), false);
-        Assertions.assertNull(g.constantOf(eqSelf));
-
+        Assertions.assertEquals(Boolean.TRUE, g.constantOf(eqSelf).literal());
         int and0 =
                 g.addAndElaborate(
                         ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.INT, eff, zero), false);
-        Assertions.assertNull(g.constantOf(and0));
-
+        Assertions.assertEquals(zero, and0);
         int orM1 =
                 g.addAndElaborate(
                         ENode.binary(ENode.Op.BIT_OR, PrimitiveKind.INT, eff, minusOne), false);
-        Assertions.assertNull(g.constantOf(orM1));
-
+        Assertions.assertEquals(minusOne, orM1);
         int xorSelf =
                 g.addAndElaborate(
                         ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.INT, eff, eff), false);
-        Assertions.assertNull(g.constantOf(xorSelf));
+        Assertions.assertEquals(zero, xorSelf);
+
+        // Strict IEEE-754 exclusions (BIP096-D2): never fold float/double a - a, 0 * a, or a == a:
+        int effD = g.addOpaque("effD", PrimitiveKind.DOUBLE, false, false, false, null);
+        int dZero = g.addConst(0.0, PrimitiveKind.DOUBLE);
+        Assertions.assertNull(
+                g.constantOf(
+                        g.addAndElaborate(
+                                ENode.binary(ENode.Op.SUB, PrimitiveKind.DOUBLE, effD, effD),
+                                false)));
+        Assertions.assertNull(
+                g.constantOf(
+                        g.addAndElaborate(
+                                ENode.binary(ENode.Op.MUL, PrimitiveKind.DOUBLE, effD, dZero),
+                                false)));
+        Assertions.assertNull(
+                g.constantOf(
+                        g.addAndElaborate(
+                                ENode.binary(ENode.Op.EQ, PrimitiveKind.BOOL, effD, effD), false)));
         g.verifyAcyclicityInvariants();
     }
 

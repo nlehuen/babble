@@ -154,15 +154,15 @@ assert(runSole(OnlyImpl(40), 2) == 42)
 ```
 
 ```hir
-;; hir -O0,-O1 fn=runSole
+;; hir -O0 fn=runSole
 fn runSole (s:obj, k:int) -> int {pure unique}
   (call-iface var(s).compute var(k))
 ```
 
 ```hir
-;; hir -O2 fn=runSole
-fn runSole (s:obj, k:int) -> int {pure unique}
-  (call-iface var(s).compute var(k))
+;; hir -O1,-O2 fn=runSole
+fn runSole (s:obj, k:int) -> int {nothrow unique}
+  (+:int (get-field var(s).base) var(k))
 ```
 
 ```wat
@@ -170,8 +170,9 @@ fn runSole (s:obj, k:int) -> int {pure unique}
 (func $M0_fn4_runSole (type $t1) (param $s (ref null $Object)) (param $k i32) (result i32)
   local.get 0
   ref.cast (ref $C0_OnlyImpl)
+  struct.get $C0_OnlyImpl 1
   local.get 1
-  call $M0_fn3_compute
+  i32.add
 )
 ```
 

@@ -516,6 +516,56 @@ public final class HirLicmPass implements HirPass {
                         || c.target() instanceof HirCallTarget.JavaMethod);
     }
 
+    private static boolean isInBoundsArrayOrSliceRead(
+            org.babblelang.ir.hir.HirIntrinsic.ArrayOp op) {
+        if (!op.inBounds()) {
+            return false;
+        }
+        return switch (op.kind()) {
+            case GET,
+                    GET_U8,
+                    GET_I16_LE,
+                    GET_I16_BE,
+                    GET_U16_LE,
+                    GET_U16_BE,
+                    GET_I32_LE,
+                    GET_I32_BE,
+                    GET_I64_LE,
+                    GET_I64_BE,
+                    GET_F32_LE,
+                    GET_F32_BE,
+                    GET_F64_LE,
+                    GET_F64_BE ->
+                    true;
+            default -> false;
+        };
+    }
+
+    private static boolean isInBoundsArrayOrSliceRead(
+            org.babblelang.ir.hir.HirIntrinsic.SliceOp op) {
+        if (!op.inBounds()) {
+            return false;
+        }
+        return switch (op.kind()) {
+            case GET,
+                    GET_U8,
+                    GET_I16_LE,
+                    GET_I16_BE,
+                    GET_U16_LE,
+                    GET_U16_BE,
+                    GET_I32_LE,
+                    GET_I32_BE,
+                    GET_I64_LE,
+                    GET_I64_BE,
+                    GET_F32_LE,
+                    GET_F32_BE,
+                    GET_F64_LE,
+                    GET_F64_BE ->
+                    true;
+            default -> false;
+        };
+    }
+
     private static boolean isWorthHoisting(HirExpr expr, boolean inHeader, HirEffectAnalysis fx) {
         if (isHoistableCall(expr)) {
             return true;
@@ -531,7 +581,17 @@ public final class HirLicmPass implements HirPass {
                 if (op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
                     return true;
                 }
-                if (op.kind() == LoweringTargets.ArrayOpKind.GET && op.inBounds()) {
+                if (isInBoundsArrayOrSliceRead(op)) {
+                    IrEffect efx = fx.shallowEffectOf(in);
+                    return efx.isPureFloatable() || efx.isReadFloatable();
+                }
+                return false;
+            }
+            if (in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.SliceOp op) {
+                if (op.kind() == LoweringTargets.SliceOpKind.SIZE) {
+                    return true;
+                }
+                if (isInBoundsArrayOrSliceRead(op)) {
                     IrEffect efx = fx.shallowEffectOf(in);
                     return efx.isPureFloatable() || efx.isReadFloatable();
                 }
@@ -577,8 +637,10 @@ public final class HirLicmPass implements HirPass {
                     true;
             case HirExpr.Intrinsic in
                     when in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayOp op ->
-                    op.kind() == LoweringTargets.ArrayOpKind.SIZE
-                            || (op.kind() == LoweringTargets.ArrayOpKind.GET && op.inBounds());
+                    op.kind() == LoweringTargets.ArrayOpKind.SIZE || isInBoundsArrayOrSliceRead(op);
+            case HirExpr.Intrinsic in
+                    when in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.SliceOp op ->
+                    op.kind() == LoweringTargets.SliceOpKind.SIZE || isInBoundsArrayOrSliceRead(op);
             case HirExpr.Binary b ->
                     containsCallOrNestedOp(b.left())
                             || containsCallOrNestedOp(b.right())
@@ -617,12 +679,15 @@ public final class HirLicmPass implements HirPass {
                                 && ((in.op()
                                                         instanceof
                                                         org.babblelang.ir.hir.HirIntrinsic.ArrayOp
-                                                                op
-                                                && (op.kind() == LoweringTargets.ArrayOpKind.SIZE
-                                                        || (op.kind()
-                                                                        == LoweringTargets
-                                                                                .ArrayOpKind.GET
-                                                                && op.inBounds())))
+                                                                aop
+                                                && (aop.kind() == LoweringTargets.ArrayOpKind.SIZE
+                                                        || isInBoundsArrayOrSliceRead(aop)))
+                                        || (in.op()
+                                                        instanceof
+                                                        org.babblelang.ir.hir.HirIntrinsic.SliceOp
+                                                                sop
+                                                && (sop.kind() == LoweringTargets.SliceOpKind.SIZE
+                                                        || isInBoundsArrayOrSliceRead(sop)))
                                         || (in.op()
                                                         instanceof
                                                         org.babblelang.ir.hir.HirIntrinsic.TensorOp
@@ -828,8 +893,41 @@ public final class HirLicmPass implements HirPass {
                     case org.babblelang.ir.hir.HirIntrinsic.ArrayOp op -> {
                         if (op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
                             checkChild.accept(in.receiver());
-                        } else if (op.kind() == LoweringTargets.ArrayOpKind.GET && op.inBounds()) {
+                        } else if (isInBoundsArrayOrSliceRead(op)) {
+                            checkOperandsInvariant(
+                                    in.receiver(),
+                                    modified,
+                                    localGuardVars,
+                                    localBoundsGuardVars,
+                                    blockDefinedVars,
+                                    true,
+                                    ok);
+                            for (HirExpr arg : in.args()) {
+                                checkOperandsInvariant(
+                                        arg,
+                                        modified,
+                                        localGuardVars,
+                                        localBoundsGuardVars,
+                                        blockDefinedVars,
+                                        true,
+                                        ok);
+                            }
+                        } else {
+                            ok[0] = false;
+                        }
+                    }
+                    case org.babblelang.ir.hir.HirIntrinsic.SliceOp op -> {
+                        if (op.kind() == LoweringTargets.SliceOpKind.SIZE) {
                             checkChild.accept(in.receiver());
+                        } else if (isInBoundsArrayOrSliceRead(op)) {
+                            checkOperandsInvariant(
+                                    in.receiver(),
+                                    modified,
+                                    localGuardVars,
+                                    localBoundsGuardVars,
+                                    blockDefinedVars,
+                                    true,
+                                    ok);
                             for (HirExpr arg : in.args()) {
                                 checkOperandsInvariant(
                                         arg,
@@ -936,6 +1034,21 @@ public final class HirLicmPass implements HirPass {
         if (expr == null) {
             return;
         }
+        if (expr instanceof HirExpr.For innerFor) {
+            boolean structuredBuiltin =
+                    innerFor.countedRange() != null
+                            || (innerFor.target() != null
+                                    && (innerFor.target().kind() == LoweringTargets.ForKind.ARRAY
+                                            || innerFor.target().kind()
+                                                    == LoweringTargets.ForKind.COUNTED_RANGE
+                                            || innerFor.target().kind()
+                                                    == LoweringTargets.ForKind.FLAGSET));
+            if (!structuredBuiltin) {
+                barriers.add(IrEffect.IMPURE_THROW);
+            }
+            expr.forEachChild(c -> collectLoopBarriers(c, fx, barriers));
+            return;
+        }
         IrEffect own = fx.shallowEffectOf(expr);
         if (own.kind() == IrEffect.Kind.WRITE || own.kind() == IrEffect.Kind.IMPURE) {
             barriers.add(own);
@@ -1025,9 +1138,19 @@ public final class HirLicmPass implements HirPass {
             }
             if (l instanceof HirExpr.VarRead vr) {
                 boundsOut.add(vr.var().id());
+            } else {
+                Integer arrId = HirRangeBounds.detectArraySizeExpr(l, Map.of());
+                if (arrId != null) {
+                    boundsOut.add(arrId);
+                }
             }
             if (r instanceof HirExpr.VarRead vr) {
                 boundsOut.add(vr.var().id());
+            } else {
+                Integer arrId = HirRangeBounds.detectArraySizeExpr(r, Map.of());
+                if (arrId != null) {
+                    boundsOut.add(arrId);
+                }
             }
             return;
         }

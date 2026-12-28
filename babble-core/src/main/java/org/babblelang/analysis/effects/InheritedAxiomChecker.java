@@ -50,7 +50,15 @@ final class InheritedAxiomChecker {
             return;
         }
         int[] range = callableArityRange(fn);
-        verifyFor(ec, owner.typeDescriptor(), methodName, range[0], range[1], verified, fn.span());
+        verifyFor(
+                ec,
+                owner.typeDescriptor(),
+                methodName,
+                range[0],
+                range[1],
+                verified,
+                fn.span(),
+                fn.id());
     }
 
     static void verifyInheritedInterfaceDefaults(EffectChecker ec, TypedProgramTree tree) {
@@ -124,7 +132,7 @@ final class InheritedAxiomChecker {
                 sum = summaryFromFunctionType(tf);
             }
             int[] range = functionTypeArityRange(tf);
-            verifyFor(ec, node, methodName, range[0], range[1], sum, reportAt);
+            verifyFor(ec, node, methodName, range[0], range[1], sum, reportAt, cid);
         }
     }
 
@@ -161,7 +169,7 @@ final class InheritedAxiomChecker {
                     TypedCallable fn = tree.callable(cid);
                     if (sum != null && fn != null) {
                         int[] range = callableArityRange(fn);
-                        verifyFor(ec, node, m.name, range[0], range[1], sum, td.span());
+                        verifyFor(ec, node, m.name, range[0], range[1], sum, td.span(), cid);
                     }
                 }
                 return;
@@ -184,7 +192,8 @@ final class InheritedAxiomChecker {
                         range[0],
                         range[1],
                         summaryFromFunctionType(tf),
-                        td.span());
+                        td.span(),
+                        -1);
             }
         }
     }
@@ -273,7 +282,8 @@ final class InheritedAxiomChecker {
             int minArity,
             int maxArity,
             CallableSummary verified,
-            SourceSpan reportSite) {
+            SourceSpan reportSite,
+            int callableId) {
         if ("removeAt".equals(methodName)
                 && minArity <= 1
                 && maxArity >= 1
@@ -318,7 +328,8 @@ final class InheritedAxiomChecker {
                 if (c != null
                         && JavaEffectResolver.hasJavaMethodWithArity(
                                 c.ownerClass(), methodName, arity)
-                        && checkContract(ec, memberOf, reportSite, verified, c, methodName)) {
+                        && checkContract(
+                                ec, memberOf, reportSite, verified, c, methodName, callableId)) {
                     return;
                 }
             }
@@ -336,7 +347,8 @@ final class InheritedAxiomChecker {
             SourceSpan fnSpan,
             CallableSummary verified,
             AxiomData.MemberAxiom contract,
-            String methodName) {
+            String methodName,
+            int callableId) {
         boolean violated = false;
         EffectSet required = contract.effects();
         if (required.isIO()) {
@@ -360,8 +372,11 @@ final class InheritedAxiomChecker {
                             fnSpan);
         }
         if (required.isNothrow() && !actual.isNothrow()) {
-            violated =
-                    report(ec, prefixMsg + " violates nothrow guarantee of " + axiomLabel, fnSpan);
+            ec.reportNothrowViolation(
+                    prefixMsg + " violates nothrow guarantee of " + axiomLabel,
+                    fnSpan,
+                    ec.callableThrowSites.get(callableId));
+            violated = true;
         }
         for (Effect req : required.effects()) {
             if (req == Effect.IDEMPOTENT

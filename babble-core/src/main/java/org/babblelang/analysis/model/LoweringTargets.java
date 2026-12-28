@@ -302,7 +302,32 @@ public final class LoweringTargets {
                             staticSlotIndex,
                             overloadAltIndex,
                             cf,
-                            targetFunctionId);
+                            targetFunctionId,
+                            callableType);
+        }
+
+        public ExportedFunctionTarget withEffects(EffectSet newEffects) {
+            EffectSet normalized = newEffects != null ? newEffects : EffectSet.EMPTY;
+            return Objects.equals(effects, normalized)
+                    ? this
+                    : new ExportedFunctionTarget(
+                            moduleKey,
+                            moduleName,
+                            exportName,
+                            ownerJvmName,
+                            ownerIsInterface,
+                            jvmMethodName,
+                            signature,
+                            hasMutParam,
+                            normalized,
+                            returnBounds,
+                            staticOwnerTypeId,
+                            staticMemberName,
+                            staticSlotIndex,
+                            overloadAltIndex,
+                            captureFreeStatic,
+                            targetFunctionId,
+                            callableType);
         }
 
         public String canonicalKey() {
