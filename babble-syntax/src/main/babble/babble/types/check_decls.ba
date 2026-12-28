@@ -11,6 +11,7 @@ def cc = import("babble/types/call_check.ba")
 def ic = import("babble/types/init_check.ba")
 def dims = import("babble/types/dims.ba")
 def se = import("babble/types/scalar_eval.ba")
+def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
 def nar = import("babble/types/narrowing.ba")
 def cm = import("babble/capabilities/cap_model.ba")
@@ -297,12 +298,13 @@ export def checkFnExpr = fn io (
             )
         )
         def pt: shared m.TType = if p.paramType != null then (
-            tr.resolveTypeAst(p.paramType, fnScope, h, diags, resilient)
+            tr.resolveTypeAst(targ.restType(p.paramType, p.restKind), fnScope, h, diags, resilient)
         ) else if expFn != null and pi < expFn.params.size() then (
             expFn.params.get(pi).paramType
         ) else (
             m.T_UNKNOWN
         )
+        targ.checkPackParam(pt, p.restKind, pi == f.params.size() - 1, p.span, diags)
         def localT: shared m.TType = if p.restKind == ast.RestKind.PACK_VARIADIC then (
             m.TGeneric("tuple", list(pt))
         ) else if p.restKind != ast.RestKind.NONE then (

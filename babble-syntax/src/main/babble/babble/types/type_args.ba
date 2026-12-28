@@ -1,0 +1,153 @@
+# Type arguments and type parameter packs in type positions (BIP021, BIP059, BIP095-I6).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def Span = tok.Span
+
+# `T...` in a type argument list.
+export def isSplat = fn (a: ast.TypeAst): bool -> (
+    def t = ast.stripQualType(a)
+    t is ast.SimpleTypeAst and t.isSpread
+)
+
+export def isPack = fn (t: m.TType): bool -> (t is m.TTypeVar and t.variadic)
+
+export def wrongCount = fn (expected: int, got: int, sp: Span): env.TypeDiag -> (
+    env.TypeDiag("E0204", false, "Wrong number of type arguments: expected " + string(expected) + ", got " + string(got), sp)
+)
+
+# `...` after a type that is neither a pack nor a tuple.
+export def checkSplat = fn (a: ast.TypeAst, resolved: shared m.TType, diags: mut shared list of env.TypeDiag): bool -> (
+    if not isSplat(a) or m.isUnknown(resolved) or isPack(resolved) or (resolved is m.TGeneric and resolved.base == "tuple") then (return true)
+    def got = m.formatType(resolved)
+    diags.add(env.TypeDiag("E0222", false, "Type error: pack expansion ... requires a variadic type parameter or tuple type, got " + got, a.span))
+    false
+)
+
+# Whether `T` stands for the elements of an array in `t`, where a primitive cannot replace it.
+def isArrayElement = fn (t: shared m.TType, name: string, depth: int = 0): bool -> (
+    if depth > 12 then (return false)
+    match t
+        case is m.TNullable then (isArrayElement(t.inner, name, depth + 1))
+        case is m.TUnion | m.TIntersection then (
+            for mem in t.members do (if isArrayElement(mem, name, depth + 1) then (return true))
+            false
+        )
+        case is m.TGeneric then (
+            for a in t.args do (
+                if t.base == "array" and a is m.TTypeVar and a.name == name then (return true)
+                if isArrayElement(a, name, depth + 1) then (return true)
+            )
+            false
+        )
+        case is m.TNominal then (
+            for a in t.typeArgs do (if isArrayElement(a, name, depth + 1) then (return true))
+            false
+        )
+        case is m.TFn then (
+            for p in t.params do (if isArrayElement(p.paramType, name, depth + 1) then (return true))
+            isArrayElement(t.ret, name, depth + 1)
+        )
+        case is m.TOverload then (
+            for a in t.alts do (if isArrayElement(a, name, depth + 1) then (return true))
+            false
+        )
+        else (false)
+)
+
+def fillsArray = fn (info: sub.NominalInfo, name: string): bool -> (
+    def ctor = info.ctor
+    if ctor != null and isArrayElement(ctor, name) then (return true)
+    for sig in info.members.values() do (if isArrayElement(sig.ty, name) then (return true))
+    false
+)
+
+def isArrayPrimitive = fn (t: m.TType): bool -> (
+    t is m.TPrim and (m.isNumericName(t.name) or t.name == "bool" or t.name == "char")
+)
+
+export def primitiveInArray = fn (info: sub.NominalInfo, args: list of m.TType): int -> (
+    for i in 0..<args.size() do (
+        if i < info.typeParams.size() and isArrayPrimitive(args.get(i)) and fillsArray(info, info.typeParams.get(i).name) then (return i)
+    )
+    -1
+)
+
+export def primitiveInArrayError = fn (info: sub.NominalInfo, args: list of m.TType, i: int, sp: Span): env.TypeDiag -> (
+    def arg = m.formatType(args.get(i))
+    env.TypeDiag("E0220", false, "Type error: type argument " + arg + " cannot be a primitive in array of " + info.typeParams.get(i).name, sp)
+)
+
+def satisfiesBound = fn (tp: m.TTypeParam, arg: shared m.TType, bound: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    if not tp.variadic then (return sub.isSubtype(arg, bound, h))
+    if not (arg is m.TGeneric) then (return true)
+    for el in arg.args do (if not isPack(el) and not sub.isSubtype(el, bound, h) then (return false))
+    true
+)
+
+# Checks `params` against explicit arguments; false after an error.
+export def checkArgs = fn (
+    params: list of m.TTypeParam,
+    args: shared list of m.TType,
+    asts: list of ast.TypeAst,
+    whole: Span,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): bool -> (
+    if args.size() != params.size() then (
+        diags.add(wrongCount(params.size(), args.size(), whole))
+        return false
+    )
+    def subst = map of (string, m.TType) ()
+    for i in 0..<params.size() do (subst.put(params.get(i).name, args.get(i)))
+    def bySubst = freeze(subst)
+    for i in 0..<params.size() do (
+        def tp = params.get(i)
+        def arg = args.get(i)
+        def a = asts.get(i)
+        if m.isUnknown(arg) then (continue)
+        if isSplat(a) and not tp.variadic then (
+            diags.add(env.TypeDiag("E0209", false, "Type error: cannot expand pack into non-variadic type parameter " + tp.name, a.span))
+            return false
+        )
+        if tp.variadic and not isPack(arg) and not (arg is m.TGeneric and arg.base == "tuple") then (
+            def got = m.formatType(arg)
+            diags.add(env.TypeDiag("E0209", false, "Type error: variadic type parameter " + tp.name + " requires a tuple type argument, got " + got, a.span))
+            return false
+        )
+        def rawBound = tp.bound
+        if rawBound == null or m.isUnknown(rawBound) or rawBound == m.T_DIM or (rawBound is m.TGeneric and rawBound.base == "shape") then (continue)
+        def bound = m.substitute(rawBound, bySubst)
+        if not satisfiesBound(tp, arg, bound, h) then (
+            def code = if tp.variadic then ("E0209") else ("E0205")
+            def text = "Type error: type argument " + m.formatType(arg) + " does not satisfy bound " + m.formatType(bound)
+            diags.add(env.TypeDiag(code, false, text, a.span))
+            return false
+        )
+    )
+    true
+)
+
+# A `xs: Args...` parameter, whose pack stands for all the arguments that are left.
+export def checkPackParam = fn (t: shared m.TType, kind: ast.RestKind, isLast: bool, sp: Span, diags: mut shared list of env.TypeDiag): void -> (
+    if kind == ast.RestKind.NONE or not isPack(t) then (return)
+    if kind == ast.RestKind.OPTIONAL_VARIADIC then (
+        diags.add(env.TypeDiag("E0222", false, "Type error: variadic pack parameter cannot use ?...", sp))
+    )
+    if not isLast then (
+        diags.add(env.TypeDiag("E0209", false, "Type error: variadic pack parameter must be trailing", sp))
+    )
+    null
+)
+
+# The type of a rest parameter, in which a pack needs no `...` of its own.
+export def restType = fn (t: shared ast.TypeAst, kind: ast.RestKind): shared ast.TypeAst -> (
+    if kind == ast.RestKind.NONE then (return t)
+    if t is ast.QualTypeAst then (return ast.QualTypeAst(t.mutability, t.ownership, restType(t.inner, kind), t.capSpan, t.span))
+    if not (t is ast.SimpleTypeAst) or not t.typeArgs.isEmpty() then (return t)
+    ast.SimpleTypeAst(t.name, t.typeArgs, t.nullMod, t.span, isSpread: true)
+)

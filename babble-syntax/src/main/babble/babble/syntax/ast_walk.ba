@@ -114,3 +114,16 @@ export def children = fn (e: ast.Expr): list of ast.Expr -> (
         else ()
     out
 )
+
+def addAssigned = fn (e: ast.Expr, out: mut set of string): void -> (
+    if e is ast.AssignExpr and e.lhs is ast.IdentExpr then (out.add(e.lhs.name))
+    for c in children(e) do (addAssigned(c, out))
+    null
+)
+
+# The variables that `e` assigns, functions inside it included.
+export def assignedNames = fn (e: ast.Expr): set of string -> (
+    def out = set of string ()
+    addAssigned(e, out)
+    out
+)

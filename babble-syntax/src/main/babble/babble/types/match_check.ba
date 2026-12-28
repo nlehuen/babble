@@ -486,7 +486,7 @@ export def lowerAndCheckPattern = fn io (
                 host.addErr("E0412", "Wildcard _ is not allowed as a top-level case: use else (...)", pat.span)
             )
             def bt = if pat.bindingType != null then (
-                tr.resolveTypeAst(pat.bindingType, scope, h, diags, resilient)
+                tr.resolveTypeAst(pat.bindingType, env.TypeScope(scope, allowsRaw: true), h, diags, resilient)
             ) else (
                 scrutT
             )
@@ -500,7 +500,7 @@ export def lowerAndCheckPattern = fn io (
             if pat.bindingType == null then (WILD) else (PType(bt))
         )
         case is ast.TypeOrDestructurePattern then (
-            def tt = tr.resolveTypeAst(pat.targetType, scope, h, diags, resilient)
+            def tt = tr.resolveTypeAst(pat.targetType, env.TypeScope(scope, allowsRaw: true), h, diags, resilient)
             if pat.args != null then (
                 def subPats = checkPatternArgs(host, pat.args, tt, scrutT, scope)
                 return PDestr(tt, subPats, pat.args.rest != null)

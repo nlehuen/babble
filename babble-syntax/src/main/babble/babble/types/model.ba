@@ -528,7 +528,16 @@ export def substitute = fn (t: shared TType, subst: map of (string, shared TType
         case is TFn then (
             def ps = list of TFnParam ()
             for p in t.params do (
-                ps.add(TFnParam(p.name, substitute(p.paramType, subst), p.hasDefault, p.restKind, p.cap))
+                def pt = substitute(p.paramType, subst)
+                if p.paramType is TTypeVar and p.paramType.variadic and pt is TGeneric and pt.base == "tuple" then (
+                    # A pack that is known now stands for one parameter per element.
+                    for el in pt.args do (
+                        def kind = if el is TTypeVar and el.variadic then (ast.RestKind.PACK_VARIADIC) else (ast.RestKind.NONE)
+                        ps.add(TFnParam("p" + string(ps.size()), el, false, kind, p.cap))
+                    )
+                ) else (
+                    ps.add(TFnParam(p.name, pt, p.hasDefault, p.restKind, p.cap))
+                )
             )
             TFn(t.typeParams, freeze(ps), t.kwOnlyStart, substitute(t.ret, subst), t.retCap, t.mutThis, t.effects, t.dimConstraints)
         )
