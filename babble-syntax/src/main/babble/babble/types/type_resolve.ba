@@ -359,6 +359,13 @@ def inheritedBuiltin = fn (core: m.TNominal, memberName: string, h: sub.NominalH
     null
 )
 
+# The owned field that `this.f` names (BIP109), or null when `e` is another expression.
+export def ownedFieldOf = fn (e: ast.Expr, recT: shared m.TType, h: sub.NominalHierarchy): m.MemberSig? -> (
+    if not (e is ast.MemberExpr) or e.safe or not (e.target is ast.ThisExpr) then (return null)
+    def sig = lookupMember(recT, e.member, h)
+    if sig != null and sig.isPrivate and not sig.isMethod and cm.isOwnedDisplay(sig.cap) then (sig) else (null)
+)
+
 # Resolves member lookup across built-ins, modules, and user-defined nominals
 export def lookupMember = fn (
     receiver: shared m.TType,
@@ -723,7 +730,7 @@ export def registerClassSkeleton = fn (
         cScope.bindings.put(cp.name, fb)
         def ptCore = m.stripNullable(pt)
         def pCap = if cp.paramType != null and (cm.hasExplicitQual(cp.paramType) or not (ptCore is m.TTypeVar)) then (
-            cm.display(cm.resolveAstCap(if ce.isRecord or cp.hasBinding then (cm.CapPos.STORED) else (cm.CapPos.PARAM), cp.paramType) otherwise cm.Capability.CONST_SHARED)
+            cm.display(cm.resolveAstCap(if ce.isRecord or cp.hasBinding then (cm.memberPos(cp.isPrivate)) else (cm.CapPos.PARAM), cp.paramType) otherwise cm.Capability.CONST_SHARED)
         ) else (
             ""
         )
@@ -767,7 +774,7 @@ export def registerClassSkeleton = fn (
             )
             def mtCore = m.stripNullable(mt)
             def fCap = if st.typeAnn != null and (cm.hasExplicitQual(st.typeAnn) or not (mtCore is m.TTypeVar)) then (
-                cm.display(cm.resolveAstCap(cm.CapPos.STORED, st.typeAnn) otherwise cm.Capability.CONST_SHARED)
+                cm.display(cm.resolveAstCap(cm.memberPos(st.visibility == ast.Visibility.PRIVATE), st.typeAnn) otherwise cm.Capability.CONST_SHARED)
             ) else (
                 ""
             )

@@ -199,7 +199,7 @@ export def CapChecker = class (
         if effTa is ast.QualTypeAst then (
             def rc = cm.resolve(pos, effTa.mutability, effTa.ownership)
             if rc == null then (
-                if pos == cm.CapPos.STORED and effTa.ownership == ast.CapOwn.BORROWED then (
+                if (pos == cm.CapPos.STORED or pos == cm.CapPos.PRIVATE_FIELD) and effTa.ownership == ast.CapOwn.BORROWED then (
                     this.addErr("E0306", "Stored position cannot be borrowed: " + cm.formatCapTypeAst(effTa.inner), effTa.capSpan)
                 ) else if pos == cm.CapPos.STORED then (
                     this.addErr("E0312", "Capability '" + effTa.ownership.value + "' is not allowed in a stored position", effTa.capSpan)
@@ -296,6 +296,42 @@ export def CapChecker = class (
         if sig == null then (return null)
         if sig.cap.length() > 0 then (return cm.fromDisplay(sig.cap))
         null
+    )
+
+    # `move(this.f)` empties an owned `var` field, so its type must include null (BIP109).
+    private def checkOwnedVar = fn mut shared (name: string, cap: cm.Capability?, ty: shared m.TType, sp: Span): void -> (
+        if cap != null and cm.isUnique(cap) and not m.isUnknown(ty) and not m.isNullable(ty) then (
+            this.addErr("E0312", "Unique var field must be nullable: " + name + " (move(this." + name + ") leaves null in it)", sp)
+        )
+    )
+
+    private def reportOwnedRead = fn mut shared (name: string, sp: Span): void -> (
+        this.addErr("E0312", "Cannot read unique var field ." + name + ": take its value with move(this." + name + ") and assign it back", sp)
+    )
+
+    # `move(this.f)` hands the value out as the field becomes null, so nothing else refers to it.
+    private def checkTake = fn mut shared io (arg: ast.MemberExpr, sig: m.MemberSig, sp: Span, scope: mut shared CapScope): cm.Capability? -> (
+        if this.inInit then (
+            this.addErr("E0201", "Cannot move field ." + sig.name + " inside init", sp)
+        ) else (
+            this.checkMutation(arg.target, "move of field ." + sig.name, sp, scope, null)
+        )
+        this.lastExprRef = ah.EMPTY_REF
+        def cap = if mk.isDeeplyImmutable(sig.ty, this.hierarchy) then (cm.Capability.CONST_SHARED) else (cm.fromDisplay(sig.cap))
+        this.recordExprCap(sp, cap)
+    )
+
+    # A value enters an owned field only when it is unique and no name keeps it.
+    private def checkOwnedStore = fn mut shared (value: ast.Expr, valCap: cm.Capability?, sig: m.MemberSig, sp: Span): void -> (
+        def valT = this.exprTypeOf(value.span)
+        if valCap == null or value is ast.NullLit or m.isNullType(valT) or m.isNothingType(valT) or mk.isDeeplyImmutable(valT, this.hierarchy) then (return)
+        def fCap = cm.fromDisplay(sig.cap) otherwise cm.Capability.MUT_UNIQUE
+        if value is ast.IdentExpr and cm.isUnique(valCap) then (
+            this.addErr("E0312", "Cannot store " + value.name + " in unique field ." + sig.name + ": use move(" + value.name + ")", sp)
+        ) else if cm.transfer(valCap, fCap) == null then (
+            def msg = "Cannot transfer " + cm.display(valCap) + " to " + cm.display(fCap) + " (field ." + sig.name + ")"
+            this.addErr(ch.transferErrorCode(valCap, fCap), msg, sp, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, false, null))
+        )
     )
 
     private def checkMutation = fn mut shared io (
@@ -524,6 +560,8 @@ export def CapChecker = class (
                 def baseRef = this.lastExprRef
                 def recT = this.receiverTypeOf(expr.span, expr.target.span)
                 def resT = this.exprTypeOf(expr.span)
+                def owned = tr.ownedFieldOf(expr, recT, this.hierarchy)
+                if owned != null and owned.isVar then (this.reportOwnedRead(expr.member, expr.span))
                 if recT is m.TModule then (
                     this.lastExprRef = ah.EMPTY_REF
                     def mc = this.moduleExportCaps.get(recT.path + "\n" + expr.member)
@@ -729,7 +767,16 @@ export def CapChecker = class (
             case is ast.BoolOpExpr then (this.checkExpr(expr.left, scope, false); this.checkExpr(expr.right, scope, false); this.recordExprCap(expr.span, cm.Capability.CONST_SHARED))
             case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (this.checkExpr(expr.operand, scope, false); this.recordExprCap(expr.span, cm.Capability.CONST_SHARED))
             case is ast.NonNullExpr then (this.recordExprCap(expr.span, this.checkExpr(expr.target, scope, false)))
-            case is ast.NullCoalesceExpr then (this.recordExprCap(expr.span, this.joinOpt(this.checkExpr(expr.left, scope, false), this.checkExpr(expr.right, scope, false))))
+            case is ast.NullCoalesceExpr then (
+                def lc = this.checkExpr(expr.left, scope, false)
+                def lRef = this.lastExprRef
+                def rc = this.checkExpr(expr.right, scope, false)
+                # A right side that returns, throws, or is null gives no reference of its own.
+                def rT = this.exprTypeOf(expr.right.span)
+                def leftOnly = m.isNothingType(rT) or m.isNullType(rT)
+                if leftOnly then (this.lastExprRef = lRef)
+                this.recordExprCap(expr.span, if leftOnly then (lc) else (this.joinOpt(lc, rc)))
+            )
             case is ast.AsExpr then (
                 def vc = this.checkExpr(expr.expr, scope, false)
                 def tgtCap = this.validateTypeAst(expr.targetType, cm.CapPos.ANNOTATED_LOCAL)
@@ -806,13 +853,20 @@ export def CapChecker = class (
         )
         def nSpan = e.nameSpan otherwise e.span
         def bTy = this.bindingTypeOf(nSpan)
-        def pos = if this.inClassBody or (isTopLevel and e.visibility == ast.Visibility.EXPORT) then (cm.CapPos.STORED) else (cm.CapPos.ANNOTATED_LOCAL)
+        def pos = if this.inClassBody then (
+            cm.memberPos(e.visibility == ast.Visibility.PRIVATE and not this.inStaticBody)
+        ) else if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
+            cm.CapPos.STORED
+        ) else (
+            cm.CapPos.ANNOTATED_LOCAL
+        )
         def annCap: cm.Capability? = if e.typeAnn != null then (
             this.validateTypeAst(e.typeAnn, pos)
         ) else (
             null
         )
         ch.checkQualOnDeeplyImmutable(e.typeAnn, bTy, this.hierarchy, this.diags)
+        if pos == cm.CapPos.PRIVATE_FIELD and e.isVar then (this.checkOwnedVar(e.name, annCap, bTy, e.span))
         var valCap: cm.Capability? = cm.Capability.CONST_SHARED
         var valRef: ah.ValueRef = ah.EMPTY_REF
         if e.value != null then (
@@ -954,10 +1008,11 @@ export def CapChecker = class (
     ): void -> (
         def cScope = CapScope(scope)
         for cp in ce.params do (
-            def pos = if ce.isRecord or cp.hasBinding then (cm.CapPos.STORED) else (cm.CapPos.PARAM)
+            def pos = if ce.isRecord or cp.hasBinding then (cm.memberPos(cp.isPrivate)) else (cm.CapPos.PARAM)
             def pCap = this.validateTypeAst(cp.paramType, pos)
             def pTy = this.bindingTypeOf(cp.span)
             def effCap = if mk.isDeeplyImmutable(pTy, this.hierarchy) then (cm.Capability.CONST_SHARED) else (pCap)
+            if pos == cm.CapPos.PRIVATE_FIELD and cp.isVar and not ce.isRecord then (this.checkOwnedVar(cp.name, pCap, pTy, cp.span))
             this.recordBindingCap(cp.span, effCap)
             cScope.put(CapEntry(cp.name, effCap, pTy, not ce.isRecord and not cp.hasBinding, cp.isVar, ce.isRecord or cp.hasBinding))
             if cp.defaultValue != null then (this.checkExpr(cp.defaultValue, cScope, false))
@@ -1037,6 +1092,10 @@ export def CapChecker = class (
             )
             if e.callee.name == "move" then (
                 def argE = e.args.get(0).value
+                if argE is ast.MemberExpr then (
+                    def owned = tr.ownedFieldOf(argE, this.receiverTypeOf(argE.span, argE.target.span), this.hierarchy)
+                    if owned != null and owned.isVar then (return this.checkTake(argE, owned, e.span, scope))
+                )
                 def ac = this.checkExpr(argE, scope, false)
                 def argRef = this.lastExprRef
                 def at = this.exprTypeOf(argE.span)
@@ -1293,6 +1352,12 @@ export def CapChecker = class (
                 if not e.lhs.safe then (
                     def recT = this.receiverTypeOf(e.lhs.span, e.lhs.target.span)
                     def sig = tr.lookupMember(recT, e.lhs.member, this.hierarchy)
+                    def owned = tr.ownedFieldOf(e.lhs, recT, this.hierarchy)
+                    if owned != null then (
+                        this.checkMutation(e.lhs.target, "field assignment ." + e.lhs.member, e.span, scope, null)
+                        if e.op != "=" then (this.reportOwnedRead(e.lhs.member, e.span)) else (this.checkOwnedStore(e.value, valCap, owned, e.span))
+                        return this.recordExprCap(e.span, cm.Capability.CONST_SHARED)
+                    )
                     if sig == null or not sig.isMethod then (
                         this.checkMutation(e.lhs.target, "field assignment ." + e.lhs.member, e.span, scope, null)
                         this.heap.writeField(this.lastExprRef, e.lhs.member, valRef)

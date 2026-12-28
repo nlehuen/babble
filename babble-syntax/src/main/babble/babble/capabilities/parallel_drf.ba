@@ -184,6 +184,8 @@ def BranchScan = class (
                         this.movedOuter.add(argE.name)
                         return
                     )
+                    # `move(this.f)` empties the field (BIP109).
+                    if argE is ast.MemberExpr and argE.target is ast.ThisExpr then (this.mutate(argE.target, localNames))
                 )
                 this.scan(expr.callee, localNames)
                 for a in expr.args do (this.scan(a.value, localNames))

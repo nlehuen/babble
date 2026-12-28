@@ -1538,6 +1538,7 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
             if rt.state.sig != vals.FlowSignal.NONE then (return rv)
             if recv is vals.InstanceVal then (
                 objs.setInstanceMember(recv, mname, rv, callerClass, isInitTarget)
+                if ownedField(recv, mname) != null then (return vals.NULL_VAL)
             ) else (
                 objs.setStaticMember(recv, mname, rv)
             )
@@ -1671,9 +1672,33 @@ def selectMember = fn io (target: shared Val, name: string, callerClass: vals.Cl
 
 # --- Calls, spreads, BIP024 self-tail-call trampoline, and method invocation ---
 
+def ownedField = fn (recv: vals.InstanceVal, name: string): shared vals.FieldDecl? -> (
+    def idx = recv.cls.fieldIndex.get(name)
+    if idx == null then (return null)
+    def fd = recv.cls.fieldDecls.get(idx)
+    if fd.isOwned() then (fd) else (null)
+)
+
+# Evaluates `move(this.f)` on an owned `var` field, which hands its value out and leaves null in it. Returns null for any other call.
+def tryTakeField = fn io (call: shared ast.CallExpr, env: Env): shared Val? -> (
+    if call.args.size() != 1 or not (call.callee is ast.IdentExpr) or call.callee.name != "move" then (return null)
+    def arg = call.args.get(0).value
+    if not (arg is ast.MemberExpr) or not (arg.target is ast.ThisExpr) then (return null)
+    def recv = env.resolveThis()
+    if not (recv is vals.InstanceVal) then (return null)
+    def fd = ownedField(recv, arg.member)
+    if fd == null or not fd.isVar then (return null)
+    def callerClass = env.resolveThisClass()
+    def v = selectMember(recv, arg.member, callerClass)
+    objs.setInstanceMember(recv, arg.member, vals.NULL_VAL, callerClass, false)
+    v
+)
+
 def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr, env: Env): shared Val -> (
     def calleeExpr = call.callee
     def argc = call.args.size()
+    def taken = tryTakeField(call, env)
+    if taken != null then (return taken)
     if call.simplePositional then (
         if calleeExpr is ast.MemberExpr then (
             def target = evalExpr(rt, calleeExpr.target, env, null)

@@ -497,7 +497,7 @@ export def isSyncType = fn (t: m.TType, h: NominalHierarchy, depth: int = 0): bo
                 )
                 if mem.isVar then (return false)
                 def mt = if subst.isEmpty() then (mem.ty) else (m.substitute(mem.ty, subst))
-                if mem.cap == "mut shared" and not isSyncType(mt, h, depth + 1) then (return false)
+                if (mem.cap == "mut shared" or mem.cap == "mut unique") and not isSyncType(mt, h, depth + 1) then (return false)
                 if not isSendType(mt, h, depth + 1) then (return false)
             )
             true

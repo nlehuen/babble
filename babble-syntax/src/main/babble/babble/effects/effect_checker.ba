@@ -1035,6 +1035,11 @@ export def EffectChecker = class (
             )
             return
         )
+        # `move(this.f)` empties an owned field (BIP109).
+        if rawCallee is ast.IdentExpr and rawCallee.name == "move" and expr.args.size() == 1 then (
+            def argE = expr.args.get(0).value
+            if argE is ast.MemberExpr and argE.target is ast.ThisExpr then (accum.hasSideEffect = true)
+        )
         # Walk callee & args first
         this.walkExpr(expr.callee, scope, accum, false)
         def argTypes = list of m.TType ()

@@ -227,7 +227,7 @@ export def checkClassHierarchy = fn io (
                     if needSync and ms.isVar then (badField = ent.getKey(); break)
                     def ft = if tvSubst.isEmpty() then (ms.ty) else (m.substitute(ms.ty, tvSubst))
                     def ok = if needSync then (
-                        if ms.cap == "mut shared" then (sub.isSyncType(ft, h)) else (sub.isSendType(ft, h))
+                        if ms.cap == "mut shared" or ms.cap == "mut unique" then (sub.isSyncType(ft, h)) else (sub.isSendType(ft, h))
                     ) else (
                         sub.isSendType(ft, h)
                     )

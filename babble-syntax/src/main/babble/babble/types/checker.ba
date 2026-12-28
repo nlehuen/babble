@@ -1277,6 +1277,12 @@ export def Checker = class (
                 )
             )
         )
-        this.recordExprType(e.span, lhsT)
+        # Filling an owned field yields null, since its value may have no second reference (BIP109).
+        def owned = tr.ownedFieldOf(e.lhs, this.lhsReceiverType(e.lhs), this.hierarchy)
+        this.recordExprType(e.span, if owned != null then (m.T_NULL) else (lhsT))
+    )
+
+    private def lhsReceiverType = fn (lhs: ast.Expr): shared m.TType -> (
+        if lhs is ast.MemberExpr then (this.receiverTypes.get(lhs.span.end) otherwise m.T_UNKNOWN) else (m.T_UNKNOWN)
     )
 )
