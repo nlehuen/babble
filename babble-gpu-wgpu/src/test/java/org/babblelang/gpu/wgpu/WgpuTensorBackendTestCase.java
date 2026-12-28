@@ -346,30 +346,41 @@ final class WgpuTensorBackendTestCase {
         checkQuantizedFormat(StorageFormat.MXFP4, 4, 64, 32L, 5);
         checkQuantizedFormat(StorageFormat.Q2_K, 4, 256, 64L, 6);
         checkQuantizedFormat(StorageFormat.Q4_K, 4, 256, 64L, 7);
+        checkQuantizedFormat(StorageFormat.Q4_K, 19, 512, 64L, 10);
+        checkQuantizedFormat(StorageFormat.Q4_K, 19, 512, 66L, 11);
         checkQuantizedFormat(StorageFormat.Q5_K, 4, 256, 64L, 8);
         checkQuantizedFormat(StorageFormat.Q6_K, 4, 256, 64L, 9);
 
-        // Single-pass rank-3 MXFP4 MoE matmulIndexed over FfmMappedRegion
-        Path moeFile = writeSyntheticQuantFile("moe_mxfp4.bin", StorageFormat.MXFP4, 4 * 5 * 2, 32);
-        try (FfmMappedRegion reg = FfmMappedRegion.openRead(moeFile)) {
-            Tensor wMoe = Tensor.fromMapped(reg, 32L, StorageFormat.MXFP4, DType.FLOAT, 4, 5, 64);
-            Tensor ids = Tensor.fromArray(DType.INT, new int[] {3, 0, 2, 1}, 2, 2);
-            Tensor x =
-                    Tensor.arange(0, 128, 1)
-                            .reshape(64, 2)
-                            .cast(DType.FLOAT)
-                            .mulScalar(0.02)
-                            .addScalar(-0.6);
-            Tensor gpuOut = wMoe.matmulIndexed(ids, x);
-            Assertions.assertTrue(gpuOut.storage().hasGpuHandle());
-            Tensor cpuOut;
-            TensorBackend.enterForceCpu();
-            try {
-                cpuOut = wMoe.matmulIndexed(ids, x);
-            } finally {
-                TensorBackend.leaveForceCpu();
+        // Single-pass rank-3 MoE matmulIndexed over FfmMappedRegion across MXFP4, Q8_0, Q4_K, Q2_K
+        for (StorageFormat moeFmt :
+                java.util.List.of(
+                        StorageFormat.MXFP4,
+                        StorageFormat.Q8_0,
+                        StorageFormat.Q4_K,
+                        StorageFormat.Q2_K)) {
+            int moeK = moeFmt.blockElements() * 2;
+            Path moeFile =
+                    writeSyntheticQuantFile("moe_" + moeFmt.name() + ".bin", moeFmt, 4 * 5 * 2, 32);
+            try (FfmMappedRegion reg = FfmMappedRegion.openRead(moeFile)) {
+                Tensor wMoe = Tensor.fromMapped(reg, 32L, moeFmt, DType.FLOAT, 4, 5, moeK);
+                Tensor ids = Tensor.fromArray(DType.INT, new int[] {3, 0, 2, 1}, 2, 2);
+                Tensor x =
+                        Tensor.arange(0, moeK * 2, 1)
+                                .reshape(moeK, 2)
+                                .cast(DType.FLOAT)
+                                .mulScalar(0.01)
+                                .addScalar(-0.4);
+                Tensor gpuOut = wMoe.matmulIndexed(ids, x);
+                Assertions.assertTrue(gpuOut.storage().hasGpuHandle(), moeFmt + " MoE on GPU");
+                Tensor cpuOut;
+                TensorBackend.enterForceCpu();
+                try {
+                    cpuOut = wMoe.matmulIndexed(ids, x);
+                } finally {
+                    TensorBackend.leaveForceCpu();
+                }
+                assertClose(gpuOut.toFloatArray(), cpuOut.toFloatArray(), 1.0e-3f);
             }
-            assertClose(gpuOut.toFloatArray(), cpuOut.toFloatArray(), 1.0e-3f);
         }
 
         // Verify --gpu-layers 0 routes quantized matmul cleanly to CPU over the same
@@ -506,16 +517,23 @@ final class WgpuTensorBackendTestCase {
         try (FfmMappedRegion reg = FfmMappedRegion.openRead(file)) {
             Tensor w = Tensor.fromMapped(reg, baseOff, fmt, DType.FLOAT, rows, cols);
             Tensor x1 = Tensor.arange(0, cols, 1).cast(DType.FLOAT).mulScalar(0.02).addScalar(-0.7);
-            Tensor x8 =
-                    Tensor.arange(0, cols * 8, 1)
-                            .reshape(cols, 8)
+            Tensor x2 =
+                    Tensor.arange(0, cols * 2, 1)
+                            .reshape(cols, 2)
+                            .cast(DType.FLOAT)
+                            .mulScalar(0.015)
+                            .addScalar(-0.5);
+            Tensor x19 =
+                    Tensor.arange(0, cols * 19, 1)
+                            .reshape(cols, 19)
                             .cast(DType.FLOAT)
                             .mulScalar(0.01)
                             .addScalar(-0.3);
             Tensor bias = Tensor.arange(0, rows, 1).cast(DType.FLOAT).mulScalar(0.125);
 
             Tensor y1Gpu = w.matmul(x1);
-            Tensor y8Gpu = w.matmul(x8);
+            Tensor y2Gpu = w.matmul(x2);
+            Tensor y8Gpu = w.matmul(x19);
             Tensor[] multiGpu =
                     TensorBackend.current()
                             .matmulMulti(new Tensor[] {w, w}, x1, new Tensor[] {bias, null}, null);
@@ -524,10 +542,12 @@ final class WgpuTensorBackendTestCase {
             Tensor gGpu = w.gather(0, Tensor.fromArray(DType.INT, new int[] {rows - 1, 0}, 2));
             Tensor rowContigGpu = w.index(0, 1).contiguous();
 
-            Assertions.assertTrue(y1Gpu.storage().hasGpuHandle(), fmt + " GEMV on GPU");
-            Assertions.assertTrue(y8Gpu.storage().hasGpuHandle(), fmt + " GEMM on GPU");
+            Assertions.assertTrue(y1Gpu.storage().hasGpuHandle(), fmt + " GEMV n=1 on GPU");
+            Assertions.assertTrue(y2Gpu.storage().hasGpuHandle(), fmt + " GEMV n=2 on GPU");
+            Assertions.assertTrue(y8Gpu.storage().hasGpuHandle(), fmt + " GEMM n=19 on GPU");
 
             Tensor y1Cpu;
+            Tensor y2Cpu;
             Tensor y8Cpu;
             Tensor[] multiCpu;
             Tensor ySubCpu;
@@ -536,7 +556,8 @@ final class WgpuTensorBackendTestCase {
             TensorBackend.enterForceCpu();
             try {
                 y1Cpu = w.matmul(x1);
-                y8Cpu = w.matmul(x8);
+                y2Cpu = w.matmul(x2);
+                y8Cpu = w.matmul(x19);
                 multiCpu =
                         TensorBackend.current()
                                 .matmulMulti(
@@ -549,6 +570,7 @@ final class WgpuTensorBackendTestCase {
             }
 
             assertClose(y1Gpu.toFloatArray(), y1Cpu.toFloatArray(), 1.0e-3f);
+            assertClose(y2Gpu.toFloatArray(), y2Cpu.toFloatArray(), 1.0e-3f);
             assertClose(y8Gpu.toFloatArray(), y8Cpu.toFloatArray(), 1.0e-3f);
             assertClose(multiGpu[0].toFloatArray(), multiCpu[0].toFloatArray(), 1.0e-3f);
             assertClose(multiGpu[1].toFloatArray(), multiCpu[1].toFloatArray(), 1.0e-3f);

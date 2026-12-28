@@ -158,31 +158,34 @@ public final class WgslQuantizedShaders {
                 );
             }
 
-            fn dequant_elem(fmt: u32, byte_base: u32, elem_idx: u32) -> f32 {
+            fn dequant_blk32_elem(fmt: u32, byte_base: u32, blk_idx: u32, j: u32) -> f32 {
                 switch (fmt) {
-                    case 2u: {
-                        return load_f16_as_f32(byte_base + elem_idx * 2u);
-                    }
-                    case 3u: {
-                        return load_bf16_as_f32(byte_base + elem_idx * 2u);
-                    }
                     case 8u: {
-                        let blk_off = byte_base + (elem_idx >> 5u) * 18u;
-                        let j = elem_idx & 31u;
+                        let blk_off = byte_base + blk_idx * 18u;
                         let d = load_f16_as_f32(blk_off);
                         let b = load_u8(blk_off + 2u + (j & 15u));
                         let nib = select(b & 15u, b >> 4u, j >= 16u);
                         return d * f32(i32(nib) - 8);
                     }
                     case 9u: {
-                        let blk_off = byte_base + (elem_idx >> 5u) * 34u;
-                        let j = elem_idx & 31u;
+                        let blk_off = byte_base + blk_idx * 34u;
                         let d = load_f16_as_f32(blk_off);
                         return d * f32(load_i8(blk_off + 2u + j));
                     }
+                    default: {
+                        let blk_off = byte_base + blk_idx * 17u;
+                        let d = e8m0_to_f32_half(load_u8(blk_off));
+                        let b = load_u8(blk_off + 1u + (j & 15u));
+                        let q = select(b & 15u, b >> 4u, j >= 16u);
+                        return d * mxfp4_kval(q);
+                    }
+                }
+            }
+
+            fn dequant_blk256_elem(fmt: u32, byte_base: u32, blk_idx: u32, j: u32) -> f32 {
+                switch (fmt) {
                     case 10u: {
-                        let blk_off = byte_base + (elem_idx >> 8u) * 84u;
-                        let j = elem_idx & 255u;
+                        let blk_off = byte_base + blk_idx * 84u;
                         let d = load_f16_as_f32(blk_off + 80u);
                         let dmin = load_f16_as_f32(blk_off + 82u);
                         let half = j >> 7u;
@@ -195,8 +198,7 @@ public final class WgslQuantizedShaders {
                         return d * f32(sc & 15u) * f32(q) - dmin * f32(sc >> 4u);
                     }
                     case 11u: {
-                        let blk_off = byte_base + (elem_idx >> 8u) * 144u;
-                        let j = elem_idx & 255u;
+                        let blk_off = byte_base + blk_idx * 144u;
                         let d = load_f16_as_f32(blk_off);
                         let dmin = load_f16_as_f32(blk_off + 2u);
                         let chunk = j >> 6u;
@@ -208,8 +210,7 @@ public final class WgslQuantizedShaders {
                         return d * f32(sm.x) * f32(q) - dmin * f32(sm.y);
                     }
                     case 12u: {
-                        let blk_off = byte_base + (elem_idx >> 8u) * 176u;
-                        let j = elem_idx & 255u;
+                        let blk_off = byte_base + blk_idx * 176u;
                         let d = load_f16_as_f32(blk_off);
                         let dmin = load_f16_as_f32(blk_off + 2u);
                         let chunk = j >> 6u;
@@ -223,9 +224,8 @@ public final class WgslQuantizedShaders {
                         let lo = select(qb & 15u, qb >> 4u, rem >= 32u);
                         return d * f32(sm.x) * f32(lo | hi) - dmin * f32(sm.y);
                     }
-                    case 13u: {
-                        let blk_off = byte_base + (elem_idx >> 8u) * 210u;
-                        let j = elem_idx & 255u;
+                    default: {
+                        let blk_off = byte_base + blk_idx * 210u;
                         let half = j >> 7u;
                         let rem = j & 127u;
                         let quarter = rem >> 5u;
@@ -242,15 +242,30 @@ public final class WgslQuantizedShaders {
                         let sc = load_i8(sc_off + (l >> 4u) + quarter * 2u);
                         return d * f32(sc) * f32(q);
                     }
-                    default: {
-                        let blk_off = byte_base + (elem_idx >> 5u) * 17u;
-                        let j = elem_idx & 31u;
-                        let d = e8m0_to_f32_half(load_u8(blk_off));
-                        let b = load_u8(blk_off + 1u + (j & 15u));
-                        let q = select(b & 15u, b >> 4u, j >= 16u);
-                        return d * mxfp4_kval(q);
-                    }
                 }
+            }
+
+            fn dequant_elem(fmt: u32, byte_base: u32, elem_idx: u32) -> f32 {
+                if (fmt == 2u) {
+                    return load_f16_as_f32(byte_base + elem_idx * 2u);
+                }
+                if (fmt == 3u) {
+                    return load_bf16_as_f32(byte_base + elem_idx * 2u);
+                }
+                if (fmt >= 10u && fmt <= 13u) {
+                    return dequant_blk256_elem(fmt, byte_base, elem_idx >> 8u, elem_idx & 255u);
+                }
+                return dequant_blk32_elem(fmt, byte_base, elem_idx >> 5u, elem_idx & 31u);
+            }
+
+            fn dequant_row_elem(fmt: u32, byte_base: u32, row_idx: u32, k: u32, col_k: u32) -> f32 {
+                if ((fmt == 8u || fmt == 9u || fmt == 14u) && (k & 31u) == 0u) {
+                    return dequant_blk32_elem(fmt, byte_base, row_idx * (k >> 5u) + (col_k >> 5u), col_k & 31u);
+                }
+                if (fmt >= 10u && fmt <= 13u && (k & 255u) == 0u) {
+                    return dequant_blk256_elem(fmt, byte_base, row_idx * (k >> 8u) + (col_k >> 8u), col_k & 255u);
+                }
+                return dequant_elem(fmt, byte_base, row_idx * k + col_k);
             }
             """;
 
@@ -319,8 +334,8 @@ public final class WgslQuantizedShaders {
                             out_buf[i] = 0.0;
                             return;
                         }
-                        let elem = (params.start_row + u32(row_idx)) * params.cols + col;
-                        out_buf[i] = dequant_elem(params.fmt, params.byte_off_rem, elem);
+                        let full_row = params.start_row + u32(row_idx);
+                        out_buf[i] = dequant_row_elem(params.fmt, params.byte_off_rem, full_row, params.cols, col);
                     }
                     """;
 
@@ -365,17 +380,17 @@ public final class WgslQuantizedShaders {
                         return v;
                     }
 
-                    fn dot_lane_vec(row_start: u32, lane: u32) -> vec4<f32> {
+                    fn dot_lane_vec(row_idx: u32, lane: u32) -> vec4<f32> {
                         let fmt = params.fmt;
                         let base = params.byte_off_rem;
                         let k = params.k;
                         let n = params.n;
                         var acc = vec4<f32>(0.0);
 
-                        if (fmt == 9u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
+                        if (fmt == 9u && (k & 31u) == 0u) {
                             // Q8_0 fast path: 32 weights (34B) -> 1 byte per lane
-                            let first_blk = row_start >> 5u;
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
                                 let boff = base + (first_blk + b) * 34u;
                                 let d = load_f16_as_f32(boff);
@@ -384,10 +399,10 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 8u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
+                        if (fmt == 8u && (k & 31u) == 0u) {
                             // Q4_0 fast path: 32 weights (18B)
-                            let first_blk = row_start >> 5u;
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             let b_off = 2u + (lane & 15u);
                             let hi_half = lane >= 16u;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
@@ -400,10 +415,10 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 14u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
+                        if (fmt == 14u && (k & 31u) == 0u) {
                             // MXFP4 fast path: 32 weights (17B)
-                            let first_blk = row_start >> 5u;
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             let b_off = 1u + (lane & 15u);
                             let hi_half = lane >= 16u;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
@@ -415,10 +430,10 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 11u && (row_start & 255u) == 0u && (k & 255u) == 0u) {
+                        if (fmt == 11u && (k & 255u) == 0u) {
                             // Q4_K fast path: 256 weights (144B), each lane decodes 2 weights per 64-chunk
-                            let first_blk = row_start >> 8u;
                             let nb = k >> 8u;
+                            let first_blk = row_idx * nb;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
                                 let boff = base + (first_blk + b) * 144u;
                                 let d = load_f16_as_f32(boff);
@@ -436,10 +451,10 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 12u && (row_start & 255u) == 0u && (k & 255u) == 0u) {
+                        if (fmt == 12u && (k & 255u) == 0u) {
                             // Q5_K fast path: 256 weights (176B), qh loaded once per super-block
-                            let first_blk = row_start >> 8u;
                             let nb = k >> 8u;
+                            let first_blk = row_idx * nb;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
                                 let boff = base + (first_blk + b) * 176u;
                                 let d = load_f16_as_f32(boff);
@@ -460,10 +475,10 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 13u && (row_start & 255u) == 0u && (k & 255u) == 0u) {
+                        if (fmt == 13u && (k & 255u) == 0u) {
                             // Q6_K fast path: 256 weights (210B), 4 weights per 128-half per lane
-                            let first_blk = row_start >> 8u;
                             let nb = k >> 8u;
+                            let first_blk = row_idx * nb;
                             let is_sub = lane >> 4u;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
                                 let boff = base + (first_blk + b) * 210u;
@@ -497,22 +512,22 @@ public final class WgslQuantizedShaders {
 
                         // General strided lane loop for F16, BF16, Q2_K, or unaligned K
                         for (var col_k: u32 = lane; col_k < k; col_k = col_k + 32u) {
-                            let w = dequant_elem(fmt, base, row_start + col_k);
+                            let w = dequant_row_elem(fmt, base, row_idx, k, col_k);
                             acc = acc + w * load_x_vec(col_k, n);
                         }
                         return acc;
                     }
 
-                    fn dot_lane_n1(row_start: u32, lane: u32) -> f32 {
+                    fn dot_lane_n1(row_idx: u32, lane: u32) -> f32 {
                         let fmt = params.fmt;
                         let base = params.byte_off_rem;
                         let k = params.k;
                         let x_off = params.off_x;
                         var acc: f32 = 0.0;
 
-                        if (fmt == 11u && (base & 3u) == 0u && (row_start & 255u) == 0u && (k & 255u) == 0u) {
-                            let w_base = (base >> 2u) + (row_start >> 8u) * 36u;
+                        if (fmt == 11u && (base & 3u) == 0u && (k & 255u) == 0u) {
                             let nb = k >> 8u;
+                            let w_base = (base >> 2u) + row_idx * nb * 36u;
                             let c = lane >> 3u;
                             let in_c = (lane & 7u) << 2u;
                             let is0 = c << 1u;
@@ -544,9 +559,9 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 12u && (base & 3u) == 0u && (row_start & 255u) == 0u && (k & 255u) == 0u) {
-                            let w_base = (base >> 2u) + (row_start >> 8u) * 44u;
+                        if (fmt == 12u && (base & 3u) == 0u && (k & 255u) == 0u) {
                             let nb = k >> 8u;
+                            let w_base = (base >> 2u) + row_idx * nb * 44u;
                             let c = lane >> 3u;
                             let lane7 = lane & 7u;
                             let in_c = lane7 << 2u;
@@ -581,9 +596,9 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 13u && (base & 1u) == 0u && (row_start & 255u) == 0u && (k & 255u) == 0u) {
-                            let first_blk = row_start >> 8u;
+                        if (fmt == 13u && (base & 1u) == 0u && (k & 255u) == 0u) {
                             let nb = k >> 8u;
+                            let first_blk = row_idx * nb;
                             let h = lane >> 4u;
                             let in_h = (lane & 15u) << 1u;
                             let is_sub = select(0u, 1u, in_h >= 16u);
@@ -622,9 +637,9 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 9u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
-                            let first_blk = row_start >> 5u;
+                        if (fmt == 9u && (k & 31u) == 0u) {
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
                                 let boff = base + (first_blk + b) * 34u;
                                 let d = load_f16_as_f32(boff);
@@ -632,9 +647,9 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 8u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
-                            let first_blk = row_start >> 5u;
+                        if (fmt == 8u && (k & 31u) == 0u) {
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             let b_off = 2u + (lane & 15u);
                             let hi_half = lane >= 16u;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
@@ -646,9 +661,9 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 14u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
-                            let first_blk = row_start >> 5u;
+                        if (fmt == 14u && (k & 31u) == 0u) {
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             let b_off = 1u + (lane & 15u);
                             let hi_half = lane >= 16u;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
@@ -661,7 +676,7 @@ public final class WgslQuantizedShaders {
                             return acc;
                         }
                         for (var col_k: u32 = lane; col_k < k; col_k = col_k + 32u) {
-                            let w = dequant_elem(fmt, base, row_start + col_k);
+                            let w = dequant_row_elem(fmt, base, row_idx, k, col_k);
                             acc = acc + w * x_buf[x_off + col_k];
                         }
                         return acc;
@@ -681,7 +696,7 @@ public final class WgslQuantizedShaders {
                         if (params.n == 1u) {
                             var p1: f32 = 0.0;
                             if (row < params.m) {
-                                p1 = dot_lane_n1((params.start_row + row) * params.k, lane);
+                                p1 = dot_lane_n1(params.start_row + row, lane);
                             }
                             wg_acc[flat_tid].x = p1;
                             workgroupBarrier();
@@ -705,8 +720,7 @@ public final class WgslQuantizedShaders {
 
                         var partial = vec4<f32>(0.0);
                         if (row < params.m) {
-                            let row_start = (params.start_row + row) * params.k;
-                            partial = dot_lane_vec(row_start, lane);
+                            partial = dot_lane_vec(params.start_row + row, lane);
                         }
                         wg_acc[flat_tid] = partial;
                         workgroupBarrier();
@@ -781,21 +795,43 @@ public final class WgslQuantizedShaders {
                         let num_tiles = (params.k + 31u) >> 5u;
                         let row_valid = row < params.m;
                         let col_valid = col < params.n;
-                        let row_base = (params.start_row + row) * params.k;
+                        let row_idx = params.start_row + row;
+                        let fast_q4k = params.fmt == 11u && (params.byte_off_rem & 3u) == 0u && (params.k & 255u) == 0u;
+                        let q4k_row_w0 = (params.byte_off_rem >> 2u) + row_idx * (params.k >> 8u) * 36u;
                         for (var t: u32 = 0u; t < num_tiles; t = t + 1u) {
                             let k_base = t << 5u;
-                            let wk0 = k_base + lx;
-                            let wk1 = wk0 + 16u;
-                            tile_w[ly * 32u + lx] = select(
-                                0.0,
-                                dequant_elem(params.fmt, params.byte_off_rem, row_base + wk0),
-                                row_valid && wk0 < params.k
-                            );
-                            tile_w[ly * 32u + lx + 16u] = select(
-                                0.0,
-                                dequant_elem(params.fmt, params.byte_off_rem, row_base + wk1),
-                                row_valid && wk1 < params.k
-                            );
+                            if (fast_q4k) {
+                                if (row_valid) {
+                                    let w0 = q4k_row_w0 + (t >> 3u) * 36u;
+                                    let sub_t = t & 7u;
+                                    let dd = unpack2x16float(w_words[w0]);
+                                    let sm = unpack_scale_min_k4_words(
+                                        w_words[w0 + 1u], w_words[w0 + 2u], w_words[w0 + 3u], sub_t
+                                    );
+                                    let ds = dd.x * f32(sm.x);
+                                    let dm = dd.y * f32(sm.y);
+                                    let qw = w_words[w0 + 4u + ((sub_t >> 1u) << 3u) + (lx >> 1u)];
+                                    let sh = ((lx & 1u) << 4u) + ((sub_t & 1u) << 2u);
+                                    tile_w[ly * 32u + (lx << 1u)] = ds * f32((qw >> sh) & 15u) - dm;
+                                    tile_w[ly * 32u + (lx << 1u) + 1u] = ds * f32((qw >> (sh + 8u)) & 15u) - dm;
+                                } else {
+                                    tile_w[ly * 32u + (lx << 1u)] = 0.0;
+                                    tile_w[ly * 32u + (lx << 1u) + 1u] = 0.0;
+                                }
+                            } else {
+                                let wk0 = k_base + lx;
+                                let wk1 = wk0 + 16u;
+                                tile_w[ly * 32u + lx] = select(
+                                    0.0,
+                                    dequant_row_elem(params.fmt, params.byte_off_rem, row_idx, params.k, wk0),
+                                    row_valid && wk0 < params.k
+                                );
+                                tile_w[ly * 32u + lx + 16u] = select(
+                                    0.0,
+                                    dequant_row_elem(params.fmt, params.byte_off_rem, row_idx, params.k, wk1),
+                                    row_valid && wk1 < params.k
+                                );
+                            }
 
                             let xk0 = k_base + ly;
                             let xk1 = xk0 + 16u;
@@ -874,16 +910,16 @@ public final class WgslQuantizedShaders {
                         return x_buf[params.off_x + col_k * params.x_cols + x_col];
                     }
 
-                    fn dot_indexed_lane(row_start: u32, lane: u32, x_col: u32) -> f32 {
+                    fn dot_indexed_lane(row_idx: u32, lane: u32, x_col: u32) -> f32 {
                         let fmt = params.fmt;
                         let base = params.byte_off_rem;
                         let k = params.k;
                         var acc: f32 = 0.0;
 
-                        if (fmt == 14u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
+                        if (fmt == 14u && (k & 31u) == 0u) {
                             // MXFP4 MoE fast path (NemoChonk 512-expert MXFP4!)
-                            let first_blk = row_start >> 5u;
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             let b_off = 1u + (lane & 15u);
                             let hi_half = lane >= 16u;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
@@ -895,9 +931,9 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 9u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
-                            let first_blk = row_start >> 5u;
+                        if (fmt == 9u && (k & 31u) == 0u) {
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
                                 let boff = base + (first_blk + b) * 34u;
                                 let d = load_f16_as_f32(boff);
@@ -905,9 +941,9 @@ public final class WgslQuantizedShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 11u && (row_start & 255u) == 0u && (k & 255u) == 0u) {
-                            let first_blk = row_start >> 8u;
+                        if (fmt == 11u && (k & 255u) == 0u) {
                             let nb = k >> 8u;
+                            let first_blk = row_idx * nb;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
                                 let boff = base + (first_blk + b) * 144u;
                                 let d = load_f16_as_f32(boff);
@@ -926,7 +962,7 @@ public final class WgslQuantizedShaders {
                             return acc;
                         }
                         for (var col_k: u32 = lane; col_k < k; col_k = col_k + 32u) {
-                            let w = dequant_elem(fmt, base, row_start + col_k);
+                            let w = dequant_row_elem(fmt, base, row_idx, k, col_k);
                             acc = acc + w * load_x_slot(col_k, x_col);
                         }
                         return acc;
@@ -966,8 +1002,7 @@ public final class WgslQuantizedShaders {
 
                         var partial: f32 = 0.0;
                         if (eid_valid && row < params.m) {
-                            let row_start = (eid_u * params.m + row) * params.k;
-                            partial = dot_indexed_lane(row_start, lane, x_col);
+                            partial = dot_indexed_lane(eid_u * params.m + row, lane, x_col);
                         }
                         wg_acc[flat_tid] = partial;
                         workgroupBarrier();
