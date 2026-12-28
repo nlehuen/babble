@@ -1121,6 +1121,8 @@ final class ClassGen {
     private void emitJavaInterfaceBridges(
             LoweringTargets.TypeHierarchyInfo hierarchy,
             Map<String, BridgeHelpers.AncestorMethod> babbleAncestors) {
+        int openMask = OpenCollectionBridgeGen.computeOpenMask(hierarchy);
+        int roMask = OpenCollectionBridgeGen.computeReadOnlyMask(this, hierarchy);
         TreeMap<String, List<Method>> grouped = new TreeMap<>();
         for (Class<?> jc : javaInterfaces) {
             for (Method jm : jc.getMethods()) {
@@ -1158,6 +1160,16 @@ final class ClassGen {
             boolean hasActiveJavaDefault = hasActiveJavaDefault(candidates);
             Integer overloadAltIdx =
                     hierarchy != null ? hierarchy.javaBridgeOverloads().get(key) : null;
+            boolean hasCompatibleOwn =
+                    ownMethod
+                            && (ownOverload
+                                    ? overloadAltIdx != null
+                                    : acceptsJavaDefaultOverload(
+                                            methodFunction(mName), jm.getParameterTypes()));
+            if (OpenCollectionBridgeGen.tryEmitBridge(
+                    this, jm, jvmDesc, openMask, roMask, hasCompatibleOwn)) {
+                continue;
+            }
             if (!hasBabbleImpl) {
                 if (hasActiveJavaDefault) {
                     continue;

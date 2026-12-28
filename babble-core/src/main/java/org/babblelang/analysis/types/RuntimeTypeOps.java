@@ -227,7 +227,9 @@ public final class RuntimeTypeOps {
             Type elemBase = Type.withoutNull(elem);
             return !(Type.containsNull(elem) && Type.isPrimitiveScalar(elemBase));
         }
-        if (base instanceof InstanceType inst && !inst.typeArguments().isEmpty()) {
+        if (base instanceof InstanceType inst
+                && (!inst.typeArguments().isEmpty()
+                        || OpenCollectionCapRules.hasOpenCollectionSupertype(inst))) {
             return true;
         }
         if (base instanceof JavaInstanceType ji && !ji.typeArguments().isEmpty()) {

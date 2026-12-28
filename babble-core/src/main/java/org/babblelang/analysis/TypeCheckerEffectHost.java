@@ -420,6 +420,11 @@ final class TypeCheckerEffectHost implements EffectHost {
                     public boolean capturesEnclosing(TypeDescriptor node) {
                         return checker.capturesEnclosing(node);
                     }
+
+                    @Override
+                    public boolean capturesOnlyBorrowedMethodThis(TypeDescriptor node) {
+                        return checker.capturesOnlyBorrowedMethodThis(node);
+                    }
                 });
     }
 

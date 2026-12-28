@@ -332,6 +332,7 @@ final class CoreOpEffectEvaluator {
                     false,
                     w.capOf(expr),
                     expectedCap,
+                    expectedType,
                     false,
                     -1,
                     List.of());

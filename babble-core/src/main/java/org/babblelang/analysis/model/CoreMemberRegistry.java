@@ -539,6 +539,47 @@ public final class CoreMemberRegistry {
                             List.of());
                 },
                 new CoreLoweringSpec.CollectionHelper(CollectionHelperKind.LIST_AT, 1, 1));
+        addDelegated(
+                out,
+                CoreOpId.LIST_REMOVE_AT,
+                CoreTypeFamily.LIST,
+                "removeAt",
+                ElementFilter.ANY,
+                (r, ctx) -> {
+                    JavaInstanceType instance = (JavaInstanceType) r;
+                    Type elem =
+                            instance.typeArguments().isEmpty()
+                                    ? Type.NULLABLE_ANY
+                                    : instance.typeArguments().get(0);
+                    Capability elemCap =
+                            instance.typeArgCapabilities().isEmpty()
+                                    ? Capability.CONST_SHARED
+                                    : instance.typeArgCapabilities().get(0);
+                    EffectSet mutListFx =
+                            EffectSet.ofDeclared(
+                                    EnumSet.of(
+                                            Effect.HERMETIC,
+                                            Effect.DETERMINISTIC,
+                                            Effect.THREADSAFE),
+                                    true,
+                                    true,
+                                    false,
+                                    false,
+                                    false,
+                                    false,
+                                    true);
+                    return new FunctionType(
+                            List.of(),
+                            List.of(
+                                    new CallableParam(
+                                            "index", Type.INT, false, false, true, false)),
+                            elem,
+                            elemCap,
+                            mutListFx,
+                            Set.of(),
+                            Set.of());
+                },
+                new CoreLoweringSpec.CollectionHelper(CollectionHelperKind.LIST_REMOVE_AT, 1, 1));
         for (var e :
                 List.of(
                         Map.entry(CoreOpId.MAP_GET_OR_BUILD, CoreTypeFamily.MAP),

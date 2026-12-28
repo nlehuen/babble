@@ -195,6 +195,7 @@ public record CoreOpSpec(
             COPY,
             LIST_SLICE,
             LIST_AT,
+            LIST_REMOVE_AT,
             MAP_GET_OR_BUILD,
             MAP_GET_OR_FILL
         }

@@ -2,11 +2,11 @@
 
 | | |
 |--|--|
-| **BIP** | 104 |
+| **BIP** | 106 |
 | **Date** | 2026-12-27 |
-| **Status** | Decided (`BIP106-D1`–`BIP106-D9` settled; `BIP106-Q1`–`BIP106-Q2` resolved; `BIP106-P1`–`BIP106-P3` planned) |
-| **Depends on** | Interfaces with default methods ([bip002_object-model.md](../04-implemented/bip002_object-model.md)) |
-| **Amends** | The core collections of [bip011_core-types.md](../04-implemented/bip011_core-types.md), and `BIP051-D10` ([bip051_standard-library.md](../04-implemented/bip051_standard-library.md)) |
+| **Status** | Implemented (`BIP106-D1`–`BIP106-D9` settled; `BIP106-Q1`–`BIP106-Q2` resolved; `BIP106-I1`–`BIP106-I3` implemented) |
+| **Depends on** | Interfaces with default methods ([bip002_object-model.md](bip002_object-model.md)) |
+| **Amends** | The core collections of [bip011_core-types.md](bip011_core-types.md), and `BIP051-D10` ([bip051_standard-library.md](bip051_standard-library.md)) |
 | **Scope** | Make `list`, `set`, `sortedset`, `map`, `sortedmap` and `entry` interfaces that any Babble class can implement on every target, with the current types as their default implementations. |
 | **Compatibility** | Existing programs keep their meaning. Programs that use only the default implementations keep their generated code. |
 
@@ -82,7 +82,7 @@ The rest are default methods, which a class can override when it has a faster wa
 | `sortedset`, `sortedmap` | those of `set` or `map`, in order, and `comparator` | those of `set` or `map`              |
 | `entry of (K, V)`        | `getKey`, `getValue`                                | none                                 |
 
-`BIP106-P1` settles the exact lists against the members that the type checker knows today.
+`BIP106-I1` settles the exact lists against the members that the type checker knows today.
 
 ### 2.4 `BIP106-D4`: A class without the changing members is read-only, and the type says so
 
@@ -92,7 +92,7 @@ Java makes a read-only list throw `UnsupportedOperationException` from `add`. Ba
 
 - **Checked:** the effects, capabilities and `Send`/`Sync` markers that the interface declares hold for every implementation, or the class is rejected. Effects are checked today; the markers must be (§1.1). The optimizer can rely on them. For example, it can merge two calls to `get` with no change in between, because `get` is pure.
 - **Not checked:** laws that a wrong implementation can break, such as `size() >= 0`, "`contains` agrees with iteration" or "`get` succeeds below `size`". An optimization or a type can use such a law only where the value is known to be a default implementation. A wrong implementation may give wrong results, but must never break memory safety, types, effects, or agreement between engines.
-- `BIP106-P1` lists every place that assumes a law about these six types (`W0004`, bounds, e-graph rules, indexed loops, collection effects) and guards or removes it.
+- `BIP106-I1` lists every place that assumes a law about these six types (`W0004`, bounds, e-graph rules, indexed loops, collection effects) and guards or removes it.
 
 ### 2.6 `BIP106-D6`: The language treats every implementation alike
 
@@ -129,8 +129,8 @@ The portable `ArrayList`, `LinkedHashSet`, `LinkedHashMap`, `TreeSet`, `TreeMap`
 
 ---
 
-## 4. Planned Phases
+## 4. Implemented Phases
 
-- **`BIP106-P1` (Front end, interpreter & JVM):** the interface declarations, `implements` and `extends` with the open types, generated Java methods, the audit of assumed laws, the capability check of `BIP106-D4`, the constructs of `BIP106-D6`, and equality (`BIP106-D9`). Ends with an adversarial round (`BIP032`) of wrong implementations: negative or changing sizes, throwing `get`, lying `contains`, reentrant iterators.
-- **`BIP106-P2` (Wasm, `babble-syntax` & `babblebabble`):** the guarded dispatch of `BIP106-D7`. Programs with no user implementation keep their `wat` goldens unchanged.
-- **`BIP106-P3` (`std/collections`, specs & docs):** `BIP106-D8`, `.batest.md` specs with one user implementation of each open type on every engine that supports them, `README.md`, and the `babble-language` skill.
+- **`BIP106-I1` (Front end, interpreter & JVM):** the interface declarations, `implements` and `extends` with the open types, generated Java methods, the audit of assumed laws, the capability check of `BIP106-D4`, the constructs of `BIP106-D6`, and equality (`BIP106-D9`). Ends with an adversarial round (`BIP032`) of wrong implementations: negative or changing sizes, throwing `get`, lying `contains`, reentrant iterators.
+- **`BIP106-I2` (Wasm, `babble-syntax` & `babblebabble`):** the guarded dispatch of `BIP106-D7`. Programs with no user implementation keep their `wat` goldens unchanged.
+- **`BIP106-I3` (`std/collections`, specs & docs):** `BIP106-D8`, `.batest.md` specs with one user implementation of each open type on every engine that supports them, `README.md`, and the `babble-language` skill.

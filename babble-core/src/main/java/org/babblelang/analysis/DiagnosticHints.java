@@ -736,6 +736,9 @@ public final class DiagnosticHints {
             return DiagnosticCode.E0235;
         }
         // Scope & declarations
+        if (message.contains("closed built-in type:")) {
+            return DiagnosticCode.E0122;
+        }
         if (message.startsWith("Spread ")
                 || containsAny(message, "spread", "pack expansion ...", "?...")) {
             return DiagnosticCode.E0222;
@@ -813,10 +816,10 @@ public final class DiagnosticHints {
         if (containsAny(message, "extends itself", "cycle")) {
             return DiagnosticCode.E0120;
         }
-        if (message.contains("sealed interface")) {
+        if (containsAny(message, "sealed interface", "closed built-in type:")) {
             return DiagnosticCode.E0122;
         }
-        if (containsAny(message, "does not implement", "cannot implement")) {
+        if (containsAny(message, "does not implement", "cannot implement", " cannot override ")) {
             return DiagnosticCode.E0121;
         }
         if (containsAny(
@@ -892,7 +895,13 @@ public final class DiagnosticHints {
                         && containsAny(message, ", got io ", ", got volatile ", ", got mut "))) {
             return DiagnosticCode.E0311;
         }
-        if (containsAny(message, "unique", "capability", "shared")) {
+        if (containsAny(
+                message,
+                "unique",
+                "capability",
+                "shared",
+                "Cannot use read-only ",
+                " on read-only ")) {
             return DiagnosticCode.E0312;
         }
         if (containsAny(message, "Value members are read-only", "Cannot assign final field")) {

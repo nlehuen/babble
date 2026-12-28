@@ -74,10 +74,19 @@ public final class WasmArrayOpsGen {
 
     public WasmArrayOpsGen(
             WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt, WasmRuntimeOpsGen ops) {
+        this(mod, ts, rt, ops, -1);
+    }
+
+    public WasmArrayOpsGen(
+            WasmModule mod,
+            WasmTypeSystem ts,
+            WasmRuntimeGen rt,
+            WasmRuntimeOpsGen ops,
+            int fnIsOpenCoreElem) {
         this.ts = ts;
         this.rt = rt;
         this.ops = ops;
-        this.typeDescs = new WasmArrayTypeDescGen(this, ts, rt);
+        this.typeDescs = new WasmArrayTypeDescGen(this, ts, rt, fnIsOpenCoreElem);
         this.bulkOps = new WasmBulkArrayOpsGen(this, mod, ts);
         this.structOps = new WasmArrayStructOpsGen(this, mod, ts, rt);
 
@@ -498,6 +507,9 @@ public final class WasmArrayOpsGen {
                 c.i32Const(0).return_().end();
             }
             c.i32Const(0).return_().end();
+        }
+        if (objects.linker().openCollections().hasAny()) {
+            typeDescs.emitOpenCoreJavaSubtypes(c, objects, ak, ek, aid, eid);
         }
         typeDescs.emitCoreJavaSubtypes(c, ak, ek, aid, eid);
         c.i32Const(0);

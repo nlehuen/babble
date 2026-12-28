@@ -280,7 +280,8 @@ public final class WasmCompiler {
         WasmModule wasmMod = linked.module();
         if (options.verify()) {
             boolean skipRuntime = false;
-            if (options.verifyUserOnly()) {
+            if (options.verifyUserOnly()
+                    && !WasmOpenCollectionGen.Flags.analyze(modules).hasAny()) {
                 String rtKey =
                         options.target().cliName()
                                 + ":O"

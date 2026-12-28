@@ -560,7 +560,7 @@ error[E0312]: Type error: expected list(shared Box), got list(mut Box)
 ## Map.entrySet() on const shared and const borrowed maps rejects setValue
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def m: shared map of (string, int) = freeze(map(entry("k", 1)))
 for e in m.entrySet() do (e.setValue(42))
 ```

@@ -21,6 +21,7 @@ import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.TypedExpr;
+import org.babblelang.analysis.types.OpenCollectionCapRules;
 import org.babblelang.analysis.types.PureOperatorRules;
 
 /**
@@ -105,12 +106,48 @@ final class CallTransfer {
             boolean directThis,
             Capability capability,
             Capability expectedCap,
+            Type expectedType,
             boolean forwardedCallbackParam,
             int ownerSymbolicCallbackIdx,
             List<CallbackCandidate> callbackCandidates) {
 
         CallArg {
             capability = capability != null ? capability : Capability.CONST_BORROWED;
+        }
+
+        CallArg(
+                int formalIndex,
+                String paramName,
+                String label,
+                Object siteKey,
+                Type type,
+                ValueRef rawRef,
+                ValueRef effectiveRef,
+                boolean copiedSpread,
+                boolean mutableCopiedSpread,
+                boolean directThis,
+                Capability capability,
+                Capability expectedCap,
+                boolean forwardedCallbackParam,
+                int ownerSymbolicCallbackIdx,
+                List<CallbackCandidate> callbackCandidates) {
+            this(
+                    formalIndex,
+                    paramName,
+                    label,
+                    siteKey,
+                    type,
+                    rawRef,
+                    effectiveRef,
+                    copiedSpread,
+                    mutableCopiedSpread,
+                    directThis,
+                    capability,
+                    expectedCap,
+                    null,
+                    forwardedCallbackParam,
+                    ownerSymbolicCallbackIdx,
+                    callbackCandidates);
         }
 
         CallArg(
@@ -141,6 +178,7 @@ final class CallTransfer {
                     directThis,
                     capability,
                     null,
+                    null,
                     forwardedCallbackParam,
                     ownerSymbolicCallbackIdx,
                     callbackCandidates);
@@ -165,6 +203,7 @@ final class CallTransfer {
                     false,
                     false,
                     Capability.MUT_SHARED,
+                    null,
                     null,
                     false,
                     -1,
@@ -671,12 +710,22 @@ final class CallTransfer {
             boolean borrowP = pm.borrow();
 
             boolean reportedCapError = false;
+            if (!arg.copiedSpread() && arg.expectedType() != null) {
+                OpenCollectionCapRules.MissingMutConversion roArg =
+                        OpenCollectionCapRules.checkMutTransfer(
+                                arg.type(), dstCap, arg.expectedType());
+                if (roArg != null) {
+                    reportedCapError = true;
+                    port.report(roArg.formatConversionError(), arg.siteKey());
+                }
+            }
             boolean checkUniqueRef =
                     uniqueP
                             && !Type.isCoreScalar(arg.type())
                             && arg.type() != Type.STRING
                             && arg.type() != Type.NULL;
-            if (!arg.copiedSpread()
+            if (!reportedCapError
+                    && !arg.copiedSpread()
                     && arg.effectiveRef() == arg.rawRef()
                     && arg.type() != Type.ERROR
                     && arg.type() != Type.NOTHING

@@ -1,4 +1,4 @@
-# Internal Layer 1: Statically acyclic pure-Babble ArrayList & collection primitives (BIP051-D10, BIP051-D17).
+# Internal Layer 1: Statically acyclic pure-Babble ArrayList & collection primitives (BIP051-D10, BIP051-D17, BIP106-D8).
 
 export def Box of T = class (def value: T)
 
@@ -35,6 +35,14 @@ export def detHash = fn (v: any?): int -> (
             def x = java.lang.Float.floatToIntBits(f)
             x ^ (x >>> 16)
         )
+        case def f16: float16 then (
+            def x = java.lang.Float.floatToIntBits(float(f16))
+            x ^ (x >>> 16)
+        )
+        case def bf16: bfloat16 then (
+            def x = java.lang.Float.floatToIntBits(float(bf16))
+            x ^ (x >>> 16)
+        )
         else (0)
 )
 
@@ -44,22 +52,16 @@ export def keyEq = fn (a: any?, b: any?): bool -> (
     match a
         case def x: int then (match b case def y: int then (x == y) else (false))
         case def x: long then (match b case def y: long then (x == y) else (false))
-        case def x: double then (
-            match b
-                case def y: double then (java.lang.Double.doubleToLongBits(x) == java.lang.Double.doubleToLongBits(y))
-                else (false)
-        )
-        case def x: float then (
-            match b
-                case def y: float then (java.lang.Float.floatToIntBits(x) == java.lang.Float.floatToIntBits(y))
-                else (false)
-        )
+        case def x: double then (match b case def y: double then (same(x, y)) else (false))
+        case def x: float then (match b case def y: float then (same(x, y)) else (false))
+        case def x: float16 then (match b case def y: float16 then (same(x, y)) else (false))
+        case def x: bfloat16 then (match b case def y: bfloat16 then (same(x, y)) else (false))
         case def x: short then (match b case def y: short then (x == y) else (false))
         case def x: byte then (match b case def y: byte then (x == y) else (false))
         case def x: char then (match b case def y: char then (x == y) else (false))
         else (
             match b
-                case is int | long | double | float | short | byte | char then (false)
+                case is int | long | double | float | float16 | bfloat16 | short | byte | char then (false)
                 else (a == b)
         )
 )
@@ -67,15 +69,15 @@ export def keyEq = fn (a: any?, b: any?): bool -> (
 export def MapEntry of (K, V) = record (
     key: K,
     value: V
-) (
+) implements entry of (K, V) (
     def getKey = fn (): K -> (this.key)
     def getValue = fn (): V -> (this.value)
 )
 
-export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable of T (
+export def ArrayList of T = class (initialCapacity: int = 8) implements list of T (
     private var data: mut array of Box? of T = array of Box? of T (if initialCapacity < 4 then (4) else (initialCapacity))
     private var len: int = 0
-    private def modCnt: mut ModCounter = ModCounter()
+    private var modCnt: int = 0
 
     private def ensureCapacity = fn mut (needed: int): void -> (
         if needed <= this.data.size() then (return)
@@ -88,7 +90,6 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
             i += 1
         )
         this.data = next
-        null
     )
 
     def size = fn (): int -> (this.len)
@@ -102,7 +103,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         this.data.get(index)!.value
     )
 
-    def set = fn mut (index: int, value: T): T -> (
+    def set = fn mut (index: int, value: shared T): T -> (
         if index < 0 or index >= this.len then (
             throw exception("Index out of bounds: " + index)
         )
@@ -111,15 +112,7 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         prev
     )
 
-    def add = fn mut (value: T): bool -> (
-        this.ensureCapacity(this.len + 1)
-        this.data.set(this.len, Box(value))
-        this.len += 1
-        this.modCnt.value += 1
-        true
-    )
-
-    def addAt = fn mut (index: int, value: T): void -> (
+    def addAt = fn mut (index: int, value: shared T): void -> (
         if index < 0 or index > this.len then (
             throw exception("Index out of bounds: " + index)
         )
@@ -131,8 +124,20 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         )
         this.data.set(index, Box(value))
         this.len += 1
-        this.modCnt.value += 1
-        null
+        this.modCnt += 1
+    )
+
+    def add = overload (
+        fn mut (value: shared T): bool -> (
+            this.ensureCapacity(this.len + 1)
+            this.data.set(this.len, Box(value))
+            this.len += 1
+            this.modCnt += 1
+            true
+        ),
+        fn mut (index: int, value: shared T): void -> (
+            this.addAt(index, value)
+        ),
     )
 
     def removeAt = fn mut (index: int): T -> (
@@ -147,11 +152,9 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         )
         this.len -= 1
         this.data.set(this.len, null)
-        this.modCnt.value += 1
+        this.modCnt += 1
         removed
     )
-
-    def remove = fn mut (index: int): T -> (this.removeAt(index))
 
     def indexOf = fn (value: any?): int -> (
         var i = 0
@@ -180,6 +183,11 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
         true
     )
 
+    def remove = overload (
+        fn mut (index: int): T -> (this.removeAt(index)),
+        fn mut (value: any?): bool -> (this.removeValue(value)),
+    )
+
     def clear = fn mut (): void -> (
         var i = 0
         while i < this.len do (
@@ -187,40 +195,35 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements Iterable
             i += 1
         )
         this.len = 0
-        this.modCnt.value += 1
-        null
+        this.modCnt += 1
     )
 
-    def toList = fn (): mut unique list of T -> (
-        def out = list of T ()
-        var i = 0
-        while i < this.len do (
-            out.add(this.data.get(i)!.value)
-            i += 1
+    def iterAt = fn (index: int, expectedMod: int): T -> (
+        if this.modCnt != expectedMod then (
+            throw exception("ConcurrentModificationException")
         )
-        out
+        this.get(index)
     )
 
     def iterator = fn (): mut borrowed Iterator of T -> (
-        def snap = this.data
+        def self = this
         def len = this.len
-        def modCnt = this.modCnt
-        def expectedMod = this.modCnt.value
+        def expectedMod = this.modCnt
         def Iter = class () implements Iterator of T (
             private var idx: int = 0
 
             def hasNext = fn (): bool -> (this.idx < len)
 
             def next = fn mut (): T -> (
-                if modCnt.value != expectedMod then (
-                    throw exception("ConcurrentModificationException")
-                )
                 if this.idx >= len then (
+                    if self.size() != len then (
+                        throw exception("ConcurrentModificationException")
+                    )
                     throw exception("No more elements")
                 )
-                def b = snap.get(this.idx)!
-                this.idx += 1
-                b.value
+                def cur = this.idx
+                this.idx = cur + 1
+                self.iterAt(cur, expectedMod)
             )
         )
         Iter()

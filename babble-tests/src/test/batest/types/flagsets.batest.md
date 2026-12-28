@@ -371,3 +371,82 @@ assert(a == b and a != w and m.get(b) == 1 and m.get(w) == 2)
 assert("" + a == "flagset(READ, WRITE)" and "" + w == "flagset(LOW, TOP)")
 assert((w as flagset of WideFlag).bits == (1L | (1L << 63)))
 ```
+
+## Error: malformed `flagset` type annotations and `mut flagset`
+
+```babble
+# skip babblebabble: expects a front-end error
+def a: flagset = 1
+def b: flagset of (Perm, Perm) = flagset(Perm.READ)
+def c: mut flagset of Perm = flagset(Perm.READ)
+```
+
+```diagnostic
+error[E0220]: flagset requires an enum type argument: flagset of E
+  --> <input>:18:8
+   |
+18 | def a: flagset = 1
+   |        ^^^^^^^
+
+error[E0204]: Wrong number of type arguments for flagset: expected 1, got 2
+  --> <input>:19:8
+   |
+19 | def b: flagset of (Perm, Perm) = flagset(Perm.READ)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0303]: flagset is immutable and cannot be mut: flagset of Perm
+  --> <input>:20:8
+   |
+20 | def c: mut flagset of Perm = flagset(Perm.READ)
+   |        ^^^
+```
+
+## Error: invalid `flagset` expression type arguments and constructor calls
+
+```babble
+# skip babblebabble: expects a front-end error
+def a = flagset of (Perm, Perm) ()
+def b = flagset of int ()
+def c = flagset()
+def d = flagset(1, 2)
+def e = flagset(x: Perm.READ)
+def f = flagset(...list(Perm.READ))
+```
+
+```diagnostic
+error[E0204]: Wrong number of type arguments for flagset: expected 1, got 2
+  --> <input>:18:20
+   |
+18 | def a = flagset of (Perm, Perm) ()
+   |                    ^^^^^^^^^^^^
+
+error[E0220]: flagset type argument must be a Babble enum: int
+  --> <input>:19:20
+   |
+19 | def b = flagset of int ()
+   |                    ^^^
+
+error[E0201]: Cannot infer enum type for empty flagset(): write 'flagset of E ()' or '(flagset of E).empty'
+  --> <input>:20:9
+   |
+20 | def c = flagset()
+   |         ^^^^^^^^^
+
+error[E0220]: flagset type argument must be a Babble enum: int
+  --> <input>:21:17
+   |
+21 | def d = flagset(1, 2)
+   |                 ^
+
+error[E0220]: flagset does not accept named arguments
+  --> <input>:22:17
+   |
+22 | def e = flagset(x: Perm.READ)
+   |                 ^^^^^^^^^^^^
+
+error[E0222]: flagset constructor does not support spread arguments
+  --> <input>:23:17
+   |
+23 | def f = flagset(...list(Perm.READ))
+   |                 ^^^^^^^^^^^^^^^^^^
+```

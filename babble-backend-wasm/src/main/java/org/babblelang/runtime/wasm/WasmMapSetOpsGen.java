@@ -17,6 +17,7 @@ final class WasmMapSetOpsGen {
     private final WasmListOpsGen listOps;
     private final WasmHashIndexGen hashIndex;
     private final WasmMapViewGen views;
+    private final int fnOpenMapPutAll;
 
     WasmMapSetOpsGen(
             WasmCollectionOpsGen col,
@@ -24,13 +25,15 @@ final class WasmMapSetOpsGen {
             WasmRuntimeGen rt,
             WasmListOpsGen listOps,
             WasmHashIndexGen hashIndex,
-            WasmMapViewGen views) {
+            WasmMapViewGen views,
+            int fnOpenMapPutAll) {
         this.col = col;
         this.ts = ts;
         this.rt = rt;
         this.listOps = listOps;
         this.hashIndex = hashIndex;
         this.views = views;
+        this.fnOpenMapPutAll = fnOpenMapPutAll;
     }
 
     // ---------------------------------------------------------------- Set / SortedSet
@@ -860,8 +863,11 @@ final class WasmMapSetOpsGen {
                     .localSet(i)
                     .br(1)
                     .end()
-                    .end()
                     .end();
+            if (fnOpenMapPutAll >= 0) {
+                c.else_().localGet(0).localGet(1).localGet(2).call(fnOpenMapPutAll);
+            }
+            c.end();
         }
     }
 

@@ -42,6 +42,9 @@ public final class WasmRuntimeOpsGen {
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
     private final CompilationTarget target;
+    private final int fnIsOpenBuiltin;
+    private final int fnOpenEntryKey;
+    private final int fnOpenEntryVal;
 
     public final int fnDynAdd;
     public final int fnDynSub;
@@ -87,10 +90,24 @@ public final class WasmRuntimeOpsGen {
 
     public WasmRuntimeOpsGen(
             WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt, CompilationTarget target) {
+        this(mod, ts, rt, target, -1, -1, -1);
+    }
+
+    public WasmRuntimeOpsGen(
+            WasmModule mod,
+            WasmTypeSystem ts,
+            WasmRuntimeGen rt,
+            CompilationTarget target,
+            int fnIsOpenBuiltin,
+            int fnOpenEntryKey,
+            int fnOpenEntryVal) {
         this.mod = mod;
         this.ts = ts;
         this.rt = rt;
         this.target = target;
+        this.fnIsOpenBuiltin = fnIsOpenBuiltin;
+        this.fnOpenEntryKey = fnOpenEntryKey;
+        this.fnOpenEntryVal = fnOpenEntryVal;
 
         WasmValType refAnyNull = ts.anyRef();
         WasmValType refStr = WasmValType.ref(ts.stringType);
@@ -1405,6 +1422,16 @@ public final class WasmRuntimeOpsGen {
                 .return_()
                 .end();
         c.localGet(0).refIsNull().if_().i32Const(0).return_().end();
+        if (fnIsOpenBuiltin >= 0) {
+            c.localGet(0)
+                    .refTest(ts.objectType)
+                    .if_()
+                    .localGet(0)
+                    .localGet(1)
+                    .call(fnIsOpenBuiltin)
+                    .return_()
+                    .end();
+        }
 
         int[] boxMap = {
             BUILTIN_BYTE, ts.boxByteType,
@@ -1786,14 +1813,18 @@ public final class WasmRuntimeOpsGen {
                         .localGet(i)
                         .arrayGet(ts.anyArrType)
                         .localSet(e)
-                        .localGet(m)
-                        .localGet(e)
-                        .refCast(ts.entryType)
-                        .structGet(ts.entryType, 0)
-                        .localGet(e)
-                        .refCast(ts.entryType)
-                        .structGet(ts.entryType, 1)
-                        .i32Const(0)
+                        .localGet(m);
+                if (fnOpenEntryKey >= 0) {
+                    c.localGet(e).call(fnOpenEntryKey).localGet(e).call(fnOpenEntryVal);
+                } else {
+                    c.localGet(e)
+                            .refCast(ts.entryType)
+                            .structGet(ts.entryType, 0)
+                            .localGet(e)
+                            .refCast(ts.entryType)
+                            .structGet(ts.entryType, 1);
+                }
+                c.i32Const(0)
                         .call(colOps.fnMapPut)
                         .drop()
                         .localGet(i)

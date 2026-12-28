@@ -112,6 +112,10 @@ def collectInterfaceMembers = fn (
     for s in info.supers do (
         if s is m.TNominal then (
             collectInterfaceMembers(s.id, h, visited, required, defaultOwners)
+        ) else if s is m.TGeneric and sub.isOpenCollectionBase(s.base) then (
+            for rm in sub.openRequiredReadMembers(s.base) do (
+                if not required.containsKey(rm) then (required.put(rm, s.base))
+            )
         )
     )
 )
@@ -139,8 +143,17 @@ export def checkClassHierarchy = fn io (
             )
         )
     )
-    # Check `equals` on non-record class (W0001)
-    if not ce.isRecord and host.shouldEmitWarnings() then (
+    def openBases = if info != null then (h.openCollectionBases(info.id)) else (list of string ())
+    # Plain records reject manual equals/hashCode (E0230), while open collections reject equals/hashCode/toString with E0121 (BIP106-D9)
+    if ce.isRecord and openBases.isEmpty() then (
+        for st in ce.body.exprs do (
+            if st is ast.DefExpr and (st.name == "equals" or st.name == "hashCode") then (
+                host.addErr("E0230", st.name + " is generated for value classes", st.span)
+            )
+        )
+    )
+    # Check `equals` on non-record class (W0001) — skipped on open collections, which reject overriding equals with E0121 (BIP106-D9)
+    if not ce.isRecord and openBases.isEmpty() and host.shouldEmitWarnings() then (
         for st in ce.body.exprs do (
             if st is ast.DefExpr and st.name == "equals" and not st.isVar and st.value is ast.FnExpr then (
                 host.addWarn(
@@ -178,6 +191,58 @@ export def checkClassHierarchy = fn io (
                 ) else (
                     collectInterfaceMembers(sup.id, h, visited, required, defaultOwners)
                 )
+            )
+        ) else if sup is m.TPrim then (
+            host.addErr("E0122", "Cannot implement closed built-in type: " + sup.name, sp)
+        ) else if sup is m.TGeneric then (
+            if sub.isClosedBuiltinBase(sup.base) then (
+                host.addErr("E0122", "Cannot implement closed built-in type: " + sup.base, sp)
+            ) else if sub.isOpenCollectionBase(sup.base) then (
+                for rm in sub.openRequiredReadMembers(sup.base) do (
+                    if not required.containsKey(rm) then (required.put(rm, sup.base))
+                )
+            )
+        )
+    )
+    # Check locked Object methods and Send/Sync marker obligations on open collection implementations (BIP106-D5, D9)
+    if not openBases.isEmpty() then (
+        def primaryOpen = openBases.get(0)
+        for st in ce.body.exprs do (
+            if st is ast.DefExpr and (st.name == "equals" or st.name == "hashCode" or st.name == "toString") then (
+                host.addErr(
+                    "E0121",
+                    clsName + " cannot override " + primaryOpen + "." + st.name + ": collection " + st.name + " is defined by contents",
+                    st.span
+                )
+            )
+        )
+        def tvSubst = map of (string, shared m.TType) ()
+        for tp in info.typeParams do (tvSubst.put(tp.name, m.T_INT))
+        for spec in openBases do (
+            def needSync = spec == "entry"
+            var badField: string? = null
+            for ent in info.members.entrySet() do (
+                def ms = ent.getValue()
+                if not ms.isMethod then (
+                    if needSync and ms.isVar then (badField = ent.getKey(); break)
+                    def ft = if tvSubst.isEmpty() then (ms.ty) else (m.substitute(ms.ty, tvSubst))
+                    def ok = if needSync then (
+                        if ms.cap == "mut shared" then (sub.isSyncType(ft, h)) else (sub.isSendType(ft, h))
+                    ) else (
+                        sub.isSendType(ft, h)
+                    )
+                    if not ok then (badField = ent.getKey(); break)
+                )
+            )
+            if badField != null then (
+                def marker = if needSync then ("Sync") else ("Send")
+                def label = if needSync then ("member '") else ("field '")
+                host.addErr(
+                    "E0205",
+                    clsName + " does not satisfy " + marker + ", declared by " + spec + ": " + label + badField + "' is not " + marker,
+                    ce.span
+                )
+                break
             )
         )
     )
@@ -250,6 +315,10 @@ export def checkInterfaceBody = fn io (
                 ) else if sup.id == info.id or hasInheritanceCycle(info.id, sup.id, h, set of string ()) then (
                     host.addErr("E0120", "Interface " + info.name + " extends itself", sp)
                 )
+            ) else if sup is m.TPrim then (
+                host.addErr("E0122", "Cannot extend closed built-in type: " + sup.name, sp)
+            ) else if sup is m.TGeneric and sub.isClosedBuiltinBase(sup.base) then (
+                host.addErr("E0122", "Cannot extend closed built-in type: " + sup.base, sp)
             )
         )
     )

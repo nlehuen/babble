@@ -116,6 +116,18 @@ public final class OverloadSet implements Callable {
         return alternatives[index];
     }
 
+    /** Number of flattened alternatives in this overload set. */
+    public int size() {
+        return alternatives.length;
+    }
+
+    /** Returns a copy of this overload set with {@code alternatives[index]} replaced. */
+    public OverloadSet withAlternative(int index, Callable replacement) {
+        Callable[] copy = Arrays.copyOf(alternatives, alternatives.length);
+        copy[index] = replacement;
+        return new OverloadSet(copy, metas);
+    }
+
     /**
      * Indexed access from an arbitrary callable target (returns {@code target} directly when a
      * single function satisfies an overload set type per BIP021-D12).

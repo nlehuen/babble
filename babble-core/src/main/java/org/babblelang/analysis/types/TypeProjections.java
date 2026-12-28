@@ -179,6 +179,19 @@ final class TypeProjections {
             return new JavaInstanceType(targetClass, args, caps);
         }
         if (source instanceof InstanceType inst) {
+            if (inst.descriptor().openCollectionSpec != null) {
+                Type viaOpen =
+                        projectToJava(
+                                algebra,
+                                new JavaInstanceType(
+                                        inst.descriptor().openCollectionSpec.javaInterface,
+                                        inst.typeArguments(),
+                                        inst.typeArgCapabilities()),
+                                targetClass);
+                if (viaOpen != null) {
+                    return viaOpen;
+                }
+            }
             Map<TypeVar, Type> bindings = instanceEnv(algebra.env, inst);
             Map<TypeVar, Capability> capBindings = instanceCapEnv(algebra.env, inst);
             for (int i = 0; i < inst.descriptor().parents.size(); i++) {
@@ -326,6 +339,10 @@ final class TypeProjections {
     }
 
     static boolean implementsJava(TypeDescriptor node, Class<?> java) {
+        if (node.openCollectionSpec != null
+                && java.isAssignableFrom(node.openCollectionSpec.javaInterface)) {
+            return true;
+        }
         for (Object parent : node.parents) {
             if (parent instanceof TypeDescriptor parentNode
                     ? implementsJava(parentNode, java)

@@ -191,6 +191,9 @@ export def isBuiltinMutMethod = fn (recv: shared m.TType, methodName: string): b
                     case "put" or "putAll" or "putIfAbsent" or "remove" or "clear" or "getOrFill" or "replace" then (true)
                     else (false)
             )
+            case "entry" then (
+                methodName == "setValue"
+            )
             case "array" or "slice" then (
                 match methodName
                     case "fill" or "sort" or "swap" or "copyFrom" or "set" then (true)

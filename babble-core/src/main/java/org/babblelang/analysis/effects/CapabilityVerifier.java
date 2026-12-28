@@ -26,6 +26,7 @@ import org.babblelang.analysis.typed.TypedPattern;
 import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.analysis.typed.TypedTreeWalk;
 import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.analysis.types.OpenCollectionCapRules;
 import org.babblelang.common.ClassShape;
 import org.babblelang.common.SourceSpan;
 
@@ -886,7 +887,22 @@ public final class CapabilityVerifier {
             Type dstType,
             String targetDesc,
             SourceSpan span) {
-        if (srcCap == null || isImmOrNullOrNothing(srcType) || isImmOrNullOrNothing(dstType)) {
+        if (srcCap == null
+                || dstCap == null
+                || srcType == null
+                || dstType == null
+                || srcType == Type.ERROR
+                || dstType == Type.ERROR
+                || srcType == Type.NOTHING
+                || srcType == Type.NULL) {
+            return;
+        }
+        OpenCollectionCapRules.MissingMutConversion roConv =
+                OpenCollectionCapRules.checkMutTransfer(srcType, dstCap, dstType);
+        if (roConv != null) {
+            fail(roConv.formatConversionError() + " at " + targetDesc, span);
+        }
+        if (isImmOrNullOrNothing(srcType) || isImmOrNullOrNothing(dstType)) {
             return;
         }
         Capability effectiveSrc = srcCap;

@@ -81,6 +81,10 @@ public final class InterpretedInstance implements DynamicInstance, Comparable<Ob
             if (objectMethod != null) {
                 return objectMethod;
             }
+            Callable synthetic = Members.syntheticCollectionMember(this, name);
+            if (synthetic != null) {
+                return synthetic;
+            }
             throw Members.noSuchMember(name);
         }
         if (shape.isPrivate(index) && !own) {
@@ -91,6 +95,7 @@ public final class InterpretedInstance implements DynamicInstance, Comparable<Ob
             throw Members.usedBeforeDefinition(name);
         }
         if (shape.isMethod(index)) {
+            value = babbleClass.augmentOpenMethod(name, value);
             if (value instanceof OverloadSet ov) {
                 return ov.bind(this);
             }
@@ -149,7 +154,7 @@ public final class InterpretedInstance implements DynamicInstance, Comparable<Ob
             if (!shape.isMethod(index)) {
                 return null;
             }
-            Object v = values[index];
+            Object v = babbleClass.augmentOpenMethod(name, values[index]);
             return (v instanceof BabbleFunction || v instanceof OverloadSet) ? v : null;
         }
         return babbleClass.defaultMethod(name);
@@ -248,6 +253,9 @@ public final class InterpretedInstance implements DynamicInstance, Comparable<Ob
         }
         if (ts instanceof OverloadSet ov && ov.acceptsZeroArgs()) {
             return String.valueOf(ov.bind(this).call(runtime, Arguments.NONE, null, TO_STRING));
+        }
+        if (babbleClass.comparedByContents()) {
+            return CollectionEquality.format(this);
         }
         ClassShape shape = babbleClass.shape();
         if (!shape.isValue()) {

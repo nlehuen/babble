@@ -726,6 +726,37 @@ final class JavaCallLowering {
                             argExprs[i]);
                 }
             }
+            Type formalJavaType = null;
+            if (javaParamTypes != null && pIdx < javaParamTypes.length) {
+                Class<?> rawParam = javaParamTypes[pIdx];
+                if (varArgs && pIdx == fixed && rawParam != null && rawParam.isArray()) {
+                    rawParam = rawParam.getComponentType();
+                }
+                if (rawParam != null && !rawParam.isPrimitive()) {
+                    formalJavaType = new JavaInstanceType(rawParam);
+                }
+            }
+            if (formalJavaType != null
+                    && genericParamTypes != null
+                    && pIdx < genericParamTypes.length
+                    && genericParamTypes[pIdx] instanceof java.lang.reflect.TypeVariable<?> tv) {
+                Type tvHost =
+                        recvType != null
+                                ? recvType
+                                : ("<init>".equals(methodName) ? resType : null);
+                if (tvHost instanceof JavaInstanceType jiHost) {
+                    java.lang.reflect.TypeVariable<?>[] hostVars =
+                            jiHost.type().getTypeParameters();
+                    for (int vi = 0;
+                            vi < hostVars.length && vi < jiHost.typeArguments().size();
+                            vi++) {
+                        if (hostVars[vi].getName().equals(tv.getName())) {
+                            formalJavaType = jiHost.typeArguments().get(vi);
+                            break;
+                        }
+                    }
+                }
+            }
             callArgs.add(
                     new CallTransfer.CallArg(
                             pIdx,
@@ -740,6 +771,7 @@ final class JavaCallLowering {
                             false,
                             argCap,
                             expectedCap,
+                            formalJavaType,
                             false,
                             -1,
                             candidates));

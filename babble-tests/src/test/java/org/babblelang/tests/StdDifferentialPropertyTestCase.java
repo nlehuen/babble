@@ -280,9 +280,12 @@ public class StdDifferentialPropertyTestCase {
             Assertions.assertEquals(ref.size(), invoke(rt, bl, "size"));
             if (step % 50 == 0) {
                 Assertions.assertEquals(ref, drainIterable(rt, bl));
+                Assertions.assertEquals(ref, bl);
             }
         }
+        Assertions.assertInstanceOf(List.class, bl);
         Assertions.assertEquals(ref, drainIterable(rt, bl));
+        Assertions.assertEquals(ref, bl);
     }
 
     @Test
@@ -321,14 +324,18 @@ public class StdDifferentialPropertyTestCase {
             Assertions.assertEquals(refMap.size(), invoke(rt, bMap, "size"));
             if (step % 60 == 0) {
                 Assertions.assertEquals(new ArrayList<>(refSet), drainIterable(rt, bSet));
-                Assertions.assertEquals(
-                        new ArrayList<>(refMap.keySet()), invoke(rt, bMap, "keySet"));
+                Assertions.assertEquals(refSet, bSet);
+                Assertions.assertEquals(refMap.keySet(), invoke(rt, bMap, "keySet"));
                 Assertions.assertEquals(
                         new ArrayList<>(refMap.values()), invoke(rt, bMap, "values"));
+                Assertions.assertEquals(refMap, bMap);
             }
         }
+        Assertions.assertInstanceOf(java.util.Set.class, bSet);
+        Assertions.assertInstanceOf(Map.class, bMap);
         Assertions.assertEquals(new ArrayList<>(refSet), drainIterable(rt, bSet));
-        Assertions.assertEquals(new ArrayList<>(refMap.keySet()), invoke(rt, bMap, "keySet"));
+        Assertions.assertEquals(refMap.keySet(), invoke(rt, bMap, "keySet"));
+        Assertions.assertEquals(refMap, bMap);
     }
 
     @Test
@@ -370,14 +377,18 @@ public class StdDifferentialPropertyTestCase {
             Assertions.assertEquals(refMap.size(), invoke(rt, bMap, "size"));
             if (step % 75 == 0) {
                 Assertions.assertEquals(new ArrayList<>(refSet), drainIterable(rt, bSet));
-                Assertions.assertEquals(
-                        new ArrayList<>(refMap.keySet()), invoke(rt, bMap, "keySet"));
+                Assertions.assertEquals(refSet, bSet);
+                Assertions.assertEquals(refMap.keySet(), invoke(rt, bMap, "keySet"));
                 Assertions.assertEquals(
                         new ArrayList<>(refMap.values()), invoke(rt, bMap, "values"));
+                Assertions.assertEquals(refMap, bMap);
             }
         }
+        Assertions.assertInstanceOf(java.util.SortedSet.class, bSet);
+        Assertions.assertInstanceOf(java.util.SortedMap.class, bMap);
         Assertions.assertEquals(new ArrayList<>(refSet), drainIterable(rt, bSet));
-        Assertions.assertEquals(new ArrayList<>(refMap.keySet()), invoke(rt, bMap, "keySet"));
+        Assertions.assertEquals(refMap.keySet(), invoke(rt, bMap, "keySet"));
+        Assertions.assertEquals(refMap, bMap);
     }
 
     @Test

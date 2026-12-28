@@ -129,7 +129,15 @@ public final class ErrorFormat {
     /** Formats any Babble value for display, printing arrays by contents. */
     public static String format(Object value) {
         Object raw = Values.unwrap(value);
-        return raw != null && raw.getClass().isArray() ? deepToString(raw) : String.valueOf(raw);
+        if (raw != null && raw.getClass().isArray()) {
+            return deepToString(raw);
+        }
+        if (raw instanceof java.util.Map.Entry<?, ?> entry && !BabbleObjects.isInstance(raw)) {
+            return format(Values.fromJava(entry.getKey()))
+                    + "="
+                    + format(Values.fromJava(entry.getValue()));
+        }
+        return String.valueOf(raw);
     }
 
     /**

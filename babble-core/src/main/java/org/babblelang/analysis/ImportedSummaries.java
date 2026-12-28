@@ -39,10 +39,16 @@ final class ImportedSummaries {
             if (pass.preludeAtoms != null) {
                 queue.add(pass.preludeAtoms);
             }
+            if (pass.openCollections != null) {
+                queue.add(pass.openCollections);
+            }
             if (pass.session != null) {
                 queue.addAll(pass.session.modules.values());
                 if (pass.session.preludeAtoms != null) {
                     queue.add(pass.session.preludeAtoms);
+                }
+                if (pass.session.openCollections != null) {
+                    queue.add(pass.session.openCollections);
                 }
             }
             while (!queue.isEmpty()) {

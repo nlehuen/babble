@@ -29,7 +29,42 @@ export def isActiveInitTarget = fn io (inst: vals.InstanceVal): bool -> (
     same(activeInitStack.get(activeInitStack.size() - 1), inst)
 )
 
-def resolveInterfaceList = fn io (typeAsts: list of ast.TypeAst, env: Env): mut unique list of vals.InterfaceVal -> (
+def isOpenCollectionKeyword = fn (name: string): bool -> (
+    match name
+        case "list" or "set" or "sortedset" or "map" or "sortedmap" or "entry" then (true)
+        else (false)
+)
+
+def canonicalOpenBaseForDecl = fn (name: string, sourcePath: string?): string? -> (
+    if sourcePath == null or (sourcePath.indexOf("open_collections") < 0) then (return null)
+    match name
+        case "OpenList" then ("list")
+        case "OpenSet" then ("set")
+        case "OpenSortedSet" then ("sortedset")
+        case "OpenMap" then ("map")
+        case "OpenSortedMap" then ("sortedmap")
+        case "OpenEntry" then ("entry")
+        else (null)
+)
+
+def collectOpenBases = fn (ifaces: list of vals.InterfaceVal): shared set of string -> (
+    def out = set of string ()
+    def stack = list of vals.InterfaceVal ()
+    for iface in ifaces do (stack.add(iface))
+    while not stack.isEmpty() do (
+        def cur = stack.remove(stack.size() - 1)
+        def ob = cur.openBase
+        if ob != null then (
+            out.add(ob)
+            if ob == "sortedset" then (out.add("set"))
+            if ob == "sortedmap" then (out.add("map"))
+        )
+        for p in cur.parents do (stack.add(p))
+    )
+    freeze(out)
+)
+
+def resolveInterfaceList = fn io (typeAsts: list of ast.TypeAst, env: Env, hook: shared CallHook): mut unique list of vals.InterfaceVal -> (
     def out = list of vals.InterfaceVal ()
     for t in typeAsts do (
         if t is ast.SimpleTypeAst then (
@@ -37,8 +72,11 @@ def resolveInterfaceList = fn io (typeAsts: list of ast.TypeAst, env: Env): mut 
             if resolved != null and resolved is vals.InterfaceVal then (
                 out.add(resolved)
             ) else if resolved != null and resolved is vals.TypeVal then (
-                def sub = resolveInterfaceList(list(resolved.typeAst), envMod.asEnv(resolved.env))
+                def sub = resolveInterfaceList(list(resolved.typeAst), envMod.asEnv(resolved.env), hook)
                 for s in sub do (out.add(s))
+            ) else if isOpenCollectionKeyword(t.name) then (
+                def openIface = hook.resolveOpenCollectionIface(t.name)
+                if openIface != null then (out.add(openIface))
             )
         )
     )
@@ -158,7 +196,7 @@ export def evalInterfaceExpr = fn io (
     sourcePath: string?
 ): shared Val -> (
     envMod.markCaptured(env)
-    def parents = resolveInterfaceList(ie.extendsList, env)
+    def parents = resolveInterfaceList(ie.extendsList, env, hook)
     def methods = map of (string, Val) ()
     def absMethods = set of string ()
     def staticId = vals.allocStatics(map())
@@ -189,7 +227,8 @@ export def evalInterfaceExpr = fn io (
         freeze(absMethods),
         staticId,
         staticMut,
-        sourcePath
+        sourcePath,
+        canonicalOpenBaseForDecl(ifaceName, sourcePath)
     )
     vals.registerInterface(iface)
     if ie.staticBody != null then (
@@ -212,7 +251,7 @@ def buildClassMeta = fn io (
     sourcePath: string?
 ): vals.ClassVal -> (
     envMod.markCaptured(env)
-    def ifaces = resolveInterfaceList(implTypes, env)
+    def ifaces = resolveInterfaceList(implTypes, env, hook)
     def fieldDecls = list of vals.FieldDecl ()
     def fieldIndex = map of (string, int) ()
     def methods = map of (string, Val) ()
@@ -291,6 +330,7 @@ def buildClassMeta = fn io (
         )
     )
 
+    def openBases = collectOpenBases(ifaces)
     def cls = vals.ClassVal(
         clsId,
         name,
@@ -314,7 +354,8 @@ def buildClassMeta = fn io (
         staticId,
         staticMut,
         sourcePath,
-        fastRec
+        fastRec,
+        openBases
     )
 
     if staticBody != null then (
@@ -421,8 +462,8 @@ export def evalEnumExpr = fn io (
     envMod.markCaptured(env)
     def enumName = nameHint otherwise "enum"
     def hasValue = ee.valueType != null
-    def ifaces = resolveInterfaceList(ee.implementsList, env)
-    def compIfaces = resolveInterfaceList(list(ast.SimpleTypeAst("Comparable", list(), ast.NullMod.NONE, ee.span)), env)
+    def ifaces = resolveInterfaceList(ee.implementsList, env, hook)
+    def compIfaces = resolveInterfaceList(list(ast.SimpleTypeAst("Comparable", list(), ast.NullMod.NONE, ee.span)), env, hook)
     for compIface in compIfaces do (
         var alreadyComp = false
         for iface in ifaces do (

@@ -310,6 +310,9 @@ export def Checker = class (
                 ) else if val is ast.TypeAliasExpr then (
                     def aScope = env.TypeScope(scope)
                     for tp in e.typeParams do (
+                        aScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic))
+                    )
+                    for tp in e.typeParams do (
                         def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, aScope, this.hierarchy, this.diags, this.resilient)) else (null)
                         aScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
                     )
@@ -697,7 +700,7 @@ export def Checker = class (
             case is ast.ForExpr then (
                 def itT = this.checkExpr(expr.iterable, scope, null)
                 hyg.checkForIterable(itT, expr.iterable.span, this.hierarchy, this.diags)
-                def elemT = tr.extractIterableElem(itT)
+                def elemT = tr.extractIterableElem(itT, this.hierarchy)
                 def varT = if expr.varType != null then (
                     tr.resolveTypeAst(expr.varType, scope, this.hierarchy, this.diags, this.resilient)
                 ) else (
@@ -904,16 +907,6 @@ export def Checker = class (
             if colRes is m.TGeneric then (return this.recordExprType(e.span, m.TGeneric(colRes.base, colRes.args, colRes.shape, freeze(acs))))
             return colRes
         )
-        if this.emitWarnings and e.callee is ast.MemberExpr and e.callee.member == "remove" and e.args.size() == 1 then (
-            def recT = this.checkExpr(e.callee.target, scope, null)
-            def core = m.stripNullable(recT)
-            if core is m.TGeneric and core.base == "list" and core.args.size() == 1 then (
-                def elem0 = core.args.get(0)
-                if elem0 is m.TPrim and elem0.name == "int" then (
-                    this.addWarn("W0006", "Ambiguous list.remove call on list of int (resolves to index removal)", e.span, "ambiguous remove(int)")
-                )
-            )
-        )
         def rawCalleeT = this.checkExpr(e.callee, scope, null)
         def isSafeCall = e.callee is ast.MemberExpr and e.callee.safe
         def effCalleeT: shared m.TType = if isSafeCall then (m.stripNullable(rawCalleeT)) else (rawCalleeT)
@@ -924,6 +917,21 @@ export def Checker = class (
             def a = e.args.get(ai)
             def expArgT = if a.value is ast.FnExpr then (si.expectedArgTypeForCall(effCalleeT, ai, a.label)) else (null)
             argTypes.add(this.checkExpr(a.value, scope, expArgT))
+        )
+        if this.emitWarnings and e.callee is ast.MemberExpr and e.callee.member == "remove" and argTypes.size() == 1 then (
+            def argExpr0 = e.args.get(0).value
+            def isExplicitIntCast = argExpr0 is ast.CallExpr and argExpr0.callee is ast.CoreScalarRef and argExpr0.callee.kind.value == "int"
+            if not isExplicitIntCast then (
+                def recT = this.checkExpr(e.callee.target, scope, null)
+                def core = m.stripNullable(recT)
+                def arg0 = argTypes.get(0)
+                if core is m.TGeneric and core.base == "list" and core.args.size() == 1 and arg0 is m.TPrim and (arg0.name == "int" or arg0.name == "short" or arg0.name == "byte") then (
+                    def elem0 = core.args.get(0)
+                    if elem0 is m.TPrim and elem0.name == "int" then (
+                        this.addWarn("W0006", "Ambiguous list.remove call on list of int (resolves to index removal)", e.span, "ambiguous remove(int)")
+                    )
+                )
+            )
         )
         this.integralBinDepth = savedBinDepth
         def argList = freeze(argTypes)

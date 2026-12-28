@@ -203,8 +203,23 @@ def evalBoundsRec = fn (
             )
             if cur.callee is ast.MemberExpr and not cur.callee.safe and cur.args.isEmpty() then (
                 def mem = cur.callee.member
-                if mem == "size" or mem == "length" then (
+                if mem == "length" then (
                     return bnd.rangeIntervals(0L, bnd.INT_MAX)
+                )
+                if mem == "size" then (
+                    def tgt = unwrapSingleBlock(cur.callee.target)
+                    if tgt is ast.CallExpr and (tgt.callee is ast.CoreCollectionRef or (tgt.callee is ast.TypeApplyExpr and tgt.callee.target is ast.CoreCollectionRef)) then (
+                        return bnd.rangeIntervals(0L, bnd.INT_MAX)
+                    )
+                    if tgt is ast.IdentExpr then (
+                        def rt = scope.lookupNarrowed(tgt.name) otherwise scope.lookupBindingConst(tgt.name)?.ty
+                        if rt != null then (
+                            def rc = m.stripNullable(rt)
+                            if rc is m.TGeneric and (rc.base == "array" or rc.base == "slice" or rc.base == "tuple" or rc.base == "range" or rc.base == "flagset") then (
+                                return bnd.rangeIntervals(0L, bnd.INT_MAX)
+                            )
+                        )
+                    )
                 )
                 if mem == "toUnsignedInt" then (
                     def rk = inferStaticExprKind(cur.callee.target, scope)

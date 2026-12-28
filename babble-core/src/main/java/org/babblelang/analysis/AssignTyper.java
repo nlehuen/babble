@@ -9,6 +9,7 @@ import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.analysis.types.Coercion;
 import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.OpenCollectionCapRules;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstText;
@@ -46,6 +47,12 @@ final class AssignTyper {
             if (Type.isUnresolved(receiver)) {
                 return new LValue.Implicit(Type.ERROR);
             }
+            OpenCollectionCapRules.MissingMutConversion roSet =
+                    OpenCollectionCapRules.checkDirectChangingCall(receiver, "set");
+            if (roSet != null) {
+                checker.warn(roSet.formatMethodCallError("set"), ctx.lhs());
+                return new LValue.Implicit(Type.ERROR);
+            }
             if (receiver instanceof Type.Array arr) {
                 return new LValue.Indexed(arr.element());
             }
@@ -57,6 +64,15 @@ final class AssignTyper {
                         ji.typeArguments().isEmpty()
                                 ? Type.NULLABLE_ANY
                                 : ji.typeArguments().get(0);
+                return new LValue.Indexed(elem);
+            }
+            if (receiver instanceof InstanceType
+                    && checker.algebra.projectToJava(receiver, List.class)
+                            instanceof JavaInstanceType projList) {
+                Type elem =
+                        projList.typeArguments().isEmpty()
+                                ? Type.NULLABLE_ANY
+                                : projList.typeArguments().get(0);
                 return new LValue.Indexed(elem);
             }
             checker.warn("Cannot assign to .at() on " + receiver, ctx.lhs());

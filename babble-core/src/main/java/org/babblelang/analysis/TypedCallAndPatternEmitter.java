@@ -10,6 +10,7 @@ import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.OpenCollectionSpec;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorShape;
@@ -171,8 +172,8 @@ final class TypedCallAndPatternEmitter {
                 if ("toArray".equals(ref.name())
                         && args.isEmpty()
                         && callType instanceof Type.Array resArr
-                        && TypedExpr.rawType(recv) instanceof JavaInstanceType ji
-                        && java.util.List.class.isAssignableFrom(ji.type())) {
+                        && classifyCollectionReceiver(TypedExpr.rawType(recv))
+                                == TypedExpr.CollectionReceiverKind.LIST) {
                     cjSpreads = null;
                     cjTarget = new ResolvedTarget.Call.ListToArray(resArr);
                     shortCircuited = true;
@@ -269,6 +270,64 @@ final class TypedCallAndPatternEmitter {
                             args,
                             spreadAdapts,
                             rangeTarget,
+                            checkedType,
+                            b.span(sel.target()),
+                            callType,
+                            b.span(ctx),
+                            b.origin(ctx));
+                }
+            }
+            if ("removeAt".equals(sel.member())
+                    && args.size() == 1
+                    && (args.get(0).namedParam() == null
+                            || "index".equals(args.get(0).namedParam()))) {
+                Type recvBase = Type.withoutNull(recvRaw);
+                if (recvBase instanceof JavaInstanceType ji
+                        && java.util.List.class.isAssignableFrom(ji.type())
+                        && !org.babblelang.analysis.types.JavaTypeBridge.hasJavaMethod(
+                                ji.type(), "removeAt")) {
+                    TypedExpr recv = b.buildExpr(sel.target());
+                    Method listRem = resolveListRemoveIndexMethod();
+                    TypedExpr.JavaMemberRef ref =
+                            new TypedExpr.JavaMemberRef(
+                                    java.util.List.class, "remove", listRem, null, false);
+                    TypedExpr.CallArg a0 = args.get(0);
+                    List<TypedExpr.CallArg> posArgs =
+                            a0.namedParam() == null
+                                    ? args
+                                    : List.of(
+                                            new TypedExpr.CallArg(
+                                                    null,
+                                                    a0.isSpread(),
+                                                    a0.expr(),
+                                                    a0.argSpan(),
+                                                    a0.spreadAdapt(),
+                                                    a0.samTarget(),
+                                                    a0.checkedType(),
+                                                    a0.astOrigin()));
+                    ResolvedTarget.Call colTarget =
+                            !sel.safe()
+                                    ? new ResolvedTarget.Call.JavaMethod(
+                                            new LoweringTargets.JavaCallTarget(
+                                                    listRem, false, false))
+                                    : null;
+                    return new TypedExpr.CallCollection(
+                            b.nextNodeId++,
+                            recv,
+                            sel.safe(),
+                            TypedExpr.CollectionReceiverKind.LIST,
+                            CoreCollectionSpec.LIST,
+                            "removeAt",
+                            ref,
+                            false,
+                            calleeType,
+                            b.origin(calleeExpr),
+                            calleeSpan,
+                            calleeLine,
+                            calleeCheckedType,
+                            posArgs,
+                            spreadAdapts,
+                            colTarget,
                             checkedType,
                             b.span(sel.target()),
                             callType,
@@ -522,6 +581,53 @@ final class TypedCallAndPatternEmitter {
                         sel.safe() && calleeType != null
                                 ? Type.withoutNull(calleeType)
                                 : calleeType;
+                if (!isStatic
+                        && "add".equals(mName)
+                        && !m.isOverload
+                        && effCallee instanceof Type.Overloaded
+                        && ownerNode.openCollectionSpec == null
+                        && ownerNode.allOpenCollectionSpecs().contains(OpenCollectionSpec.LIST)) {
+                    TypeChecker.ResolvedOverloadCall ov = b.results.resolvedOverloadCalls.get(ctx);
+                    if (ov != null && !ov.isSplit()) {
+                        if (ov.altIndex() == 0 && !sel.safe()) {
+                            b.results.overloadSelections.remove(ctx);
+                            Method listAdd = resolveListAddOneArgMethod();
+                            TypedExpr.JavaMemberRef addRef =
+                                    new TypedExpr.JavaMemberRef(
+                                            java.util.List.class, "add", listAdd, null, false);
+                            ResolvedTarget.Call addTarget =
+                                    new ResolvedTarget.Call.JavaMethod(
+                                            new LoweringTargets.JavaCallTarget(
+                                                    listAdd, false, false));
+                            return new TypedExpr.CallCollection(
+                                    b.nextNodeId++,
+                                    recv,
+                                    false,
+                                    TypedExpr.CollectionReceiverKind.LIST,
+                                    CoreCollectionSpec.LIST,
+                                    "add",
+                                    addRef,
+                                    false,
+                                    ov.altType(),
+                                    b.origin(calleeExpr),
+                                    calleeSpan,
+                                    calleeLine,
+                                    calleeCheckedType,
+                                    args,
+                                    spreadAdapts,
+                                    addTarget,
+                                    checkedType,
+                                    b.span(sel.target()),
+                                    callType,
+                                    b.span(ctx),
+                                    b.origin(ctx));
+                        }
+                        if (ov.altIndex() == 1 && ov.altType() != null) {
+                            b.results.overloadSelections.remove(ctx);
+                            effCallee = ov.altType();
+                        }
+                    }
+                }
                 LoweringTargets.ArgumentBinding cmBinding = null;
                 ResolvedTarget.Call cmTarget = null;
                 if (effCallee instanceof Type.Overloaded) {
@@ -831,11 +937,48 @@ final class TypedCallAndPatternEmitter {
         return false;
     }
 
+    private static Method resolveListAddOneArgMethod() {
+        try {
+            return java.util.List.class.getMethod("add", Object.class);
+        } catch (NoSuchMethodException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static Method resolveListRemoveIndexMethod() {
+        try {
+            return java.util.List.class.getMethod("remove", int.class);
+        } catch (NoSuchMethodException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     private static TypedExpr.CollectionReceiverKind classifyCollectionReceiver(Type recvType) {
         if (recvType == null) {
             return null;
         }
         Type base = Type.withoutNull(recvType);
+        if (base instanceof InstanceType inst) {
+            java.util.Set<OpenCollectionSpec> specs = inst.descriptor().allOpenCollectionSpecs();
+            if (specs.contains(OpenCollectionSpec.SORTEDSET)) {
+                return TypedExpr.CollectionReceiverKind.SORTEDSET;
+            }
+            if (specs.contains(OpenCollectionSpec.SET)) {
+                return TypedExpr.CollectionReceiverKind.SET;
+            }
+            if (specs.contains(OpenCollectionSpec.LIST)) {
+                return TypedExpr.CollectionReceiverKind.LIST;
+            }
+            if (specs.contains(OpenCollectionSpec.SORTEDMAP)) {
+                return TypedExpr.CollectionReceiverKind.SORTEDMAP;
+            }
+            if (specs.contains(OpenCollectionSpec.MAP)) {
+                return TypedExpr.CollectionReceiverKind.MAP;
+            }
+            if (specs.contains(OpenCollectionSpec.ENTRY)) {
+                return TypedExpr.CollectionReceiverKind.ENTRY;
+            }
+        }
         if (base instanceof JavaInstanceType ji) {
             Class<?> c = ji.type();
             if (java.util.List.class.isAssignableFrom(c)) {

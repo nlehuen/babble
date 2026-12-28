@@ -238,3 +238,46 @@ error[E0306]: Cannot transfer const borrowed to const shared (return)
  5 | def hold = fn (n: Node): shared Node -> (n)
    |                                         ^^^
 ```
+
+## Generic sealed interface prunes disjoint and bounded subtypes
+
+```babble
+# skip babblebabble: generic sealed subtype pruning
+# skip interpreter-lean: unsupported: 'match'
+def Expr of _T = sealed interface ()
+def IntLit = record (v: int) implements Expr of int
+def StrLit = record (s: string) implements Expr of string
+def BoolBox of (B: bool) = record (b: B) implements Expr of B
+def eval = fn (e: Expr of int): int -> (match e case is IntLit(def v) then (v))
+assert(eval(IntLit(3)) == 3)
+```
+
+## Generic sealed interface prunes repeated and phantom type-variable subtypes
+
+```babble
+# skip babblebabble: generic sealed subtype pruning
+# skip interpreter-lean: unsupported: 'match'
+def Val of _T = sealed interface ()
+def PairVal of (A: int | string) = record (a: A, b: A) implements Val of A
+def Phantom of (_U: int | string) = record (tag: int) implements Val of int
+def sum = fn (e: Val of int): int -> (
+    match e
+    case is PairVal(def a: int, def b: int) then (a + b)
+    case is Phantom(def t) then (t)
+)
+assert(sum(PairVal(4, 5)) == 9 and sum(Phantom of int (7)) == 7)
+```
+
+## Generic two-parameter sealed interface prunes repeated type-variable mismatch
+
+```babble
+# skip babblebabble: generic sealed subtype pruning
+# skip interpreter-lean: unsupported: 'match'
+def Bi of (_A, _B) = sealed interface ()
+def Same of T = record (a: T, b: T) implements Bi of (T, T)
+def Diff of (A, B) = record (a: A, b: B) implements Bi of (A, B)
+def pick = fn (x: Bi of (int, string)): string -> (
+    match x case is Diff(def a: int, def b: string) then (b + a)
+)
+assert(pick(Diff(2, "ok")) == "ok2")
+```

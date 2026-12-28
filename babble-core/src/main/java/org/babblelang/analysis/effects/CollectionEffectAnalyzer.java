@@ -456,7 +456,14 @@ final class CollectionEffectAnalyzer {
                                 hasNonNullComparator,
                                 eff);
                 boolean fromImm = true;
-                if (fromType instanceof JavaInstanceType ji && !ji.typeArguments().isEmpty()) {
+                Type projFrom =
+                        fromType instanceof JavaInstanceType
+                                ? fromType
+                                : (spec.isMap
+                                        ? ec.host.projectToJava(fromType, java.util.Map.class)
+                                        : ec.host.projectToJava(
+                                                fromType, java.lang.Iterable.class));
+                if (projFrom instanceof JavaInstanceType ji && !ji.typeArguments().isEmpty()) {
                     for (Type ta : ji.typeArguments()) {
                         if (!ec.javaResolver.isDeeplyImmutable(ta)) {
                             fromImm = false;
@@ -623,7 +630,11 @@ final class CollectionEffectAnalyzer {
     private static Type extractFromKeyType(
             EffectChecker ec, CoreCollectionSpec spec, Type fromType) {
         if (spec.isMap) {
-            return fromType instanceof JavaInstanceType ji
+            Type proj =
+                    fromType instanceof JavaInstanceType
+                            ? fromType
+                            : ec.host.projectToJava(fromType, java.util.Map.class);
+            return proj instanceof JavaInstanceType ji
                             && java.util.Map.class.isAssignableFrom(ji.type())
                             && !ji.typeArguments().isEmpty()
                     ? ji.typeArguments().get(0)
@@ -786,6 +797,7 @@ final class CollectionEffectAnalyzer {
                 false,
                 argCap,
                 expectedCap,
+                expectedType,
                 false,
                 -1,
                 candidates);
@@ -799,6 +811,20 @@ final class CollectionEffectAnalyzer {
             TypedExpr fromExpr) {
         TypeDescriptor.Member iterMem = ec.host.findMember(inst.descriptor(), "iterator");
         if (iterMem == null) {
+            TypeDescriptor.Member esMem = ec.host.findMember(inst.descriptor(), "entrySet");
+            if (esMem != null
+                    && ec.host.memberType(inst.descriptor(), esMem) instanceof FunctionType esFn) {
+                int esCid = ec.host.memberCallableId(esMem);
+                if (esCid <= 0) {
+                    esCid = w.tree.typingFacts().functionLiteralId(esFn);
+                }
+                CallableSummary esSum = esCid > 0 ? ec.summaries.get(esCid) : null;
+                if (esSum != null) {
+                    w.applyCallableSummaryEffects(esSum);
+                } else {
+                    w.applyEffects(esFn.effects());
+                }
+            }
             return;
         }
         Type mt = ec.host.memberType(inst.descriptor(), iterMem);

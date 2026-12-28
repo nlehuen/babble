@@ -24,44 +24,83 @@ final class WasmOverloadMembers {
     static void emitBoundAlternatives(
             WasmModule mod, WasmTypeSystem ts, WasmObjectSystem.ClassInfo ci, WasmCallEmitter ce) {
         for (Map.Entry<String, List<Integer>> e : ci.hir.overloadMethodFunctionIds().entrySet()) {
-            List<LoweringTargets.OverloadAltMetaInfo> metas = null;
-            for (HirExpr stmt : ci.hir.body()) {
-                if (stmt instanceof HirExpr.Def d
-                        && e.getKey().equals(d.name())
-                        && d.value() instanceof HirExpr.MakeOverloadSet mos) {
-                    metas = mos.metas();
-                    break;
+            emitBoundAlternativeSet(
+                    mod,
+                    ts,
+                    ci,
+                    ce,
+                    e.getKey(),
+                    e.getValue(),
+                    ci.hir.body(),
+                    ci.modInfo.functions,
+                    "_bm_");
+        }
+        for (WasmObjectSystem.IfaceInfo ii : ci.implementedIfaces) {
+            for (Map.Entry<String, List<Integer>> e :
+                    ii.hir.defaultOverloadFunctionIds().entrySet()) {
+                String defName = e.getKey();
+                if (ci.overloadBoundMethodFns.containsKey(defName)
+                        || ci.shape.memberIndex(defName) >= 0) {
+                    continue;
                 }
-            }
-            if (metas == null || metas.size() != e.getValue().size()) {
-                continue;
-            }
-            List<Integer> fns = new ArrayList<>();
-            for (int k = 0; k < e.getValue().size(); k++) {
-                WasmProgramLinker.FuncInfo mfi = ci.modInfo.functions.get(e.getValue().get(k));
-                if (mfi == null) {
-                    fns = null;
-                    break;
-                }
-                WasmModule.FuncDef bm =
-                        mod.addFunction(
-                                "C"
-                                        + ci.classId
-                                        + "_bm_"
-                                        + WasmProgramLinker.sanitizeName(e.getKey())
-                                        + "$"
-                                        + k,
-                                ts.genericCallSigType,
-                                List.of("self", "args", "names"));
-                mod.declareFuncRef(bm.funcIndex());
-                ce.emitBoundMethodTrampoline(bm, ci, mfi);
-                fns.add(bm.funcIndex());
-            }
-            if (fns != null) {
-                ci.overloadBoundMethodFns.put(e.getKey(), fns);
-                ci.overloadAltMetas.put(e.getKey(), metas);
+                emitBoundAlternativeSet(
+                        mod,
+                        ts,
+                        ci,
+                        ce,
+                        defName,
+                        e.getValue(),
+                        ii.hir.body(),
+                        ii.modInfo.functions,
+                        "_bm_def_");
             }
         }
+    }
+
+    private static void emitBoundAlternativeSet(
+            WasmModule mod,
+            WasmTypeSystem ts,
+            WasmObjectSystem.ClassInfo ci,
+            WasmCallEmitter ce,
+            String memberName,
+            List<Integer> fnIds,
+            List<HirExpr> ownerBody,
+            Map<Integer, WasmProgramLinker.FuncInfo> ownerFunctions,
+            String prefix) {
+        List<LoweringTargets.OverloadAltMetaInfo> metas = null;
+        for (HirExpr stmt : ownerBody) {
+            if (stmt instanceof HirExpr.Def d
+                    && memberName.equals(d.name())
+                    && d.value() instanceof HirExpr.MakeOverloadSet mos) {
+                metas = mos.metas();
+                break;
+            }
+        }
+        if (metas == null || metas.size() != fnIds.size()) {
+            return;
+        }
+        List<Integer> fns = new ArrayList<>();
+        for (int k = 0; k < fnIds.size(); k++) {
+            WasmProgramLinker.FuncInfo mfi = ownerFunctions.get(fnIds.get(k));
+            if (mfi == null) {
+                return;
+            }
+            WasmModule.FuncDef bm =
+                    mod.addFunction(
+                            "C"
+                                    + ci.classId
+                                    + prefix
+                                    + WasmProgramLinker.sanitizeName(memberName)
+                                    + "$"
+                                    + k,
+                            ts.genericCallSigType,
+                            List.of("self", "args", "names"));
+            mod.declareFuncRef(bm.funcIndex());
+            ce.emitBoundMethodTrampoline(bm, ci, mfi);
+            fns.add(bm.funcIndex());
+        }
+        ci.overloadBoundMethodFns.put(memberName, fns);
+        ci.overloadAltMetas.put(memberName, metas);
     }
 
     /**

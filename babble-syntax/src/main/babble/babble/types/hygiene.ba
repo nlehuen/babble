@@ -233,8 +233,14 @@ def isContainerSizeCall = fn (e: ast.Expr, exprType: shared m.TType, receiverTyp
     def rc = m.stripNullable(recT)
     if rc is m.TPrim and rc.name == "string" then (return true)
     if rc is m.TGeneric then (
+        # Open collections (`list`, `set`, `sortedset`, `map`, `sortedmap`) may have user implementations
+        # returning negative `size()` (BIP106-D5); trust `size() >= 0` only on closed built-ins or inline default factories.
         return match rc.base
-            case "list" or "set" or "sortedset" or "map" or "sortedmap" or "array" or "slice" or "tuple" or "range" or "flagset" then (true)
+            case "array" or "slice" or "tuple" or "range" or "flagset" then (true)
+            case "list" or "set" or "sortedset" or "map" or "sortedmap" then (
+                def tgt = se.unwrapSingleBlock(u.callee.target)
+                tgt is ast.CallExpr and (tgt.callee is ast.CoreCollectionRef or (tgt.callee is ast.TypeApplyExpr and tgt.callee.target is ast.CoreCollectionRef))
+            )
             else (false)
     )
     false
@@ -401,7 +407,7 @@ export def checkBinaryHygiene = fn (
                 e.span,
                 "'" + disp + "' is non-nullable"
             ))
-        ) else if not lNull and not rNull and isConcreteDisjointType(lt) and isConcreteDisjointType(rt) and not sub.typesOverlap(lt, rt, h) then (
+        ) else if not lNull and not rNull and isConcreteDisjointType(lt) and isConcreteDisjointType(rt) and not sub.equalityTypesOverlap(lt, rt, h) then (
             def ld = m.formatType(lt)
             def rd = m.formatType(rt)
             diags.add(env.TypeDiag(
@@ -968,7 +974,7 @@ export def checkInRhs = fn (
             )
             case is m.TNominal then (
                 def info = h.lookup(rt.id)
-                info == null or info.members.containsKey("contains") or h.isNominalSubtype(rt.id, "Iterable")
+                info == null or info.members.containsKey("contains") or h.isNominalSubtype(rt.id, "Iterable") or h.isNominalSubtype(rt.id, "map")
             )
             else (false)
     )

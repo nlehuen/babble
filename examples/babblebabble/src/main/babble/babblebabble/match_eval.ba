@@ -21,9 +21,17 @@ def mergeMaps = fn (a: map of (string, shared Val), b: map of (string, shared Va
     out
 )
 
+def isListPatternType = fn (t: ast.TypeAst?): bool -> (
+    if t == null then (return false)
+    if t is ast.QualTypeAst then (return isListPatternType(t.inner))
+    if t is ast.ParenTypeAst then (return isListPatternType(t.inner))
+    t is ast.SimpleTypeAst and t.name == "list"
+)
+
 def matchDestructure = fn io (
     target: shared Val,
     pargs: shared ast.PatternArgsAst,
+    patTargetType: ast.TypeAst?,
     env: Env,
     hook: shared CallHook
 ): shared map? of (string, Val) -> (
@@ -53,6 +61,36 @@ def matchDestructure = fn io (
             def tail = cols.listSlice(target, k)
             def extra = map of (string, Val) ()
             extra.put(restPat.bindingName, tail)
+            acc = mergeMaps(acc, extra)
+        )
+        return acc
+    )
+
+    # 1a. Open list implementation destructuring: case is list (a, b, ...rest)
+    if isListPatternType(patTargetType) and target is vals.InstanceVal and target.cls.openBases.contains("list") then (
+        def szVal = hook.invokeMethod(target, "size", list(), list()) otherwise vals.intVal(0)
+        def n = ops.asInt(szVal)
+        def k = argPats.size()
+        if restPat == null then (
+            if n != k then (return null)
+        ) else (
+            if n < k then (return null)
+        )
+        for i in 0..<k do (
+            def pa = argPats.get(i)
+            if pa.label != null then (return null)
+            def elem = hook.invokeMethod(target, "get", list(vals.intVal(i)), list(null)) otherwise vals.NULL_VAL
+            def sub = matchPattern(pa.pattern, elem, env, hook)
+            if sub == null then (return null)
+            acc = mergeMaps(acc, sub)
+        )
+        if restPat != null and restPat.bindingName != null and restPat.bindingName != "_" then (
+            def tailItems = list of Val ()
+            for j in k..<n do (
+                tailItems.add(hook.invokeMethod(target, "get", list(vals.intVal(j)), list(null)) otherwise vals.NULL_VAL)
+            )
+            def extra = map of (string, Val) ()
+            extra.put(restPat.bindingName, vals.newListVal(tailItems))
             acc = mergeMaps(acc, extra)
         )
         return acc
@@ -200,7 +238,7 @@ export def matchPattern = fn io (
         )
         var acc: shared map of (string, Val) = map()
         if pat.args != null then (
-            def sub = matchDestructure(scrutinee, pat.args, env, hook)
+            def sub = matchDestructure(scrutinee, pat.args, pat.bindingType, env, hook)
             if sub == null then (return null)
             acc = sub
         )
@@ -216,7 +254,7 @@ export def matchPattern = fn io (
             return null
         )
         if pat.args != null then (
-            return matchDestructure(scrutinee, pat.args, env, hook)
+            return matchDestructure(scrutinee, pat.args, pat.targetType, env, hook)
         )
         return map()
     )

@@ -253,6 +253,7 @@ public final class WasmProgramLinker {
             deferredNoopGpuImports = new ArrayList<>();
     private boolean usesByteArrayHostImports;
     private final WasmRuntimeGen rt;
+    private final WasmOpenCollectionGen openCols;
     private final org.babblelang.runtime.wasm.WasmLinearMemoryGen linearMem;
     private final org.babblelang.runtime.wasm.WasmGpuRuntimeGen gpuRuntime;
     private final org.babblelang.runtime.wasm.WasmSimdKernelsGen simdKernels;
@@ -311,6 +312,8 @@ public final class WasmProgramLinker {
                         : null;
         this.rt = new WasmRuntimeGen(mod, ts, target);
         emitDeferredNoopGpuImports();
+        WasmOpenCollectionGen.Flags openFlags = WasmOpenCollectionGen.Flags.analyze(this.inputs);
+        this.openCols = new WasmOpenCollectionGen(this, mod, ts, rt, openFlags);
         this.linearMem = new org.babblelang.runtime.wasm.WasmLinearMemoryGen(mod, ts, rt);
         this.gpuRuntime =
                 gpuImports != null
@@ -321,11 +324,21 @@ public final class WasmProgramLinker {
         this.linearByteKernels =
                 new org.babblelang.runtime.wasm.WasmLinearByteKernelsGen(mod, ts, linearMem);
         this.sharedMem = new org.babblelang.runtime.wasm.WasmSharedMemGen(mod, ts);
-        this.ops = new WasmRuntimeOpsGen(mod, ts, rt, target);
-        this.arrOps = new WasmArrayOpsGen(mod, ts, rt, ops);
+        this.ops =
+                new WasmRuntimeOpsGen(
+                        mod,
+                        ts,
+                        rt,
+                        target,
+                        openCols.fnIsOpenBuiltin,
+                        openCols.fnOpenEntryKey,
+                        openCols.fnOpenEntryVal);
+        this.arrOps = new WasmArrayOpsGen(mod, ts, rt, ops, openCols.fnIsOpenCoreElem);
         this.strOps = new WasmStringOpsGen(mod, ts, rt, arrOps);
         this.rangeOps = new WasmRangeOpsGen(mod, ts, rt);
-        this.colOps = new WasmCollectionOpsGen(mod, ts, rt, rangeOps);
+        this.colOps =
+                new WasmCollectionOpsGen(
+                        mod, ts, rt, rangeOps, openCols.fnOpenColEq, openCols.fnOpenMapPutAll);
         this.tupleOps = new org.babblelang.runtime.wasm.WasmTupleOpsGen(mod, ts, rt, colOps);
         this.sliceOps =
                 new org.babblelang.runtime.wasm.WasmSliceOpsGen(
@@ -353,7 +366,9 @@ public final class WasmProgramLinker {
         this.objects = new WasmObjectSystem(this);
         this.enums = new WasmEnumSystem(this);
         this.flagSets = new WasmFlagSetSystem(this);
-        this.arrOps.emitTdSubtypeBody(objects);
+        if (!openCols.hasAny()) {
+            this.arrOps.emitTdSubtypeBody(objects);
+        }
         this.ops.emitClassofWithTable(objects.gClassVals);
         this.fnInitSingletonsDef =
                 mod.addFunction("init_fn_singletons", ts.internFuncType(List.of(), List.of()));
@@ -552,6 +567,10 @@ public final class WasmProgramLinker {
         return rt;
     }
 
+    public WasmOpenCollectionGen openCollections() {
+        return openCols;
+    }
+
     public org.babblelang.runtime.wasm.WasmLinearMemoryGen linearMem() {
         return linearMem;
     }
@@ -724,6 +743,10 @@ public final class WasmProgramLinker {
 
         // Phase 1b: Declare all interfaces, classes, records, objects, bitsets & itables globally
         objects.declareAll(linkedModules);
+        openCols.bindInterfaces(objects);
+        if (openCols.hasAny()) {
+            arrOps.emitTdSubtypeBody(objects);
+        }
         enums.declareAll();
 
         // Phase 1c: Declare all functions, class methods, and interface default methods
@@ -794,6 +817,7 @@ public final class WasmProgramLinker {
             }
         }
         objects.emitAll(funcEmitter, callEmitter);
+        openCols.emitBodies();
         enums.emitAll();
 
         for (ModuleLinkInfo info : linkedModules) {

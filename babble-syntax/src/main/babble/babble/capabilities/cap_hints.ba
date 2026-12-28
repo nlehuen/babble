@@ -14,6 +14,18 @@ def isCoreCollectionBase = fn (base: string): bool -> (
         else (false)
 )
 
+def projectCoreCollection = fn (recvT: shared m.TType, h: sub.NominalHierarchy): shared m.TGeneric? -> (
+    def core = m.stripNullable(recvT)
+    if core is m.TGeneric and isCoreCollectionBase(core.base) then (return core)
+    if core is m.TNominal then (
+        for base in list("sortedset", "set", "list", "sortedmap", "map") do (
+            def proj = h.projectToOpenGeneric(core, base)
+            if proj != null then (return proj)
+        )
+    )
+    null
+)
+
 # Whether a call on a core collection hands out one of its `const shared` elements (BIP100-D1):
 # e.g., `m.get(k)` or the previous value returned by `m.put(k, v)`.
 # Entries, iterators, views, and mutable elements do not qualify and stay tied to the container.
@@ -23,8 +35,7 @@ export def readsFrozenElement = fn (
     h: sub.NominalHierarchy
 ): bool -> (
     if m.isUnknown(resultT) or m.isVoidType(resultT) or m.isNothingType(resultT) then (return false)
-    def core = m.stripNullable(recvT)
-    if not (core is m.TGeneric) or not isCoreCollectionBase(core.base) then (return false)
+    def core = projectCoreCollection(recvT, h) otherwise (return false)
     if core.args.isEmpty() then (return false)
     def resKey = m.typeKey(m.stripNullable(resultT))
     var isElem = false
@@ -38,33 +49,30 @@ export def readsFrozenElement = fn (
     isElem
 )
 
-export def isCoreCollectionType = fn (recvT: shared m.TType): bool -> (
-    def core = m.stripNullable(recvT)
-    core is m.TGeneric and isCoreCollectionBase(core.base)
+export def isCoreCollectionType = fn (recvT: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    projectCoreCollection(recvT, h) != null
 )
 
-export def isCollectionViewMethod = fn (recvT: shared m.TType, methodName: string): bool -> (
-    def core = m.stripNullable(recvT)
-    if not (core is m.TGeneric) then (return false)
-    if isCoreCollectionBase(core.base) then (
+export def isCollectionViewMethod = fn (recvT: shared m.TType, methodName: string, h: sub.NominalHierarchy): bool -> (
+    def proj = projectCoreCollection(recvT, h)
+    if proj != null then (
         return match methodName
             case "keySet" or "entrySet" or "values" or "subList" or "iterator" or "listIterator" or "headSet" or "tailSet" or "subSet" or "headMap" or "tailMap" or "subMap" or "reversed" then (true)
             else (false)
     )
-    core.base == "Iterator" and methodName == "next"
+    def core = m.stripNullable(recvT)
+    core is m.TGeneric and core.base == "Iterator" and methodName == "next"
 )
 
-export def isCollectionStoreMethod = fn (recvT: shared m.TType, methodName: string): bool -> (
-    def core = m.stripNullable(recvT)
-    if not (core is m.TGeneric) or not isCoreCollectionBase(core.base) then (return false)
+export def isCollectionStoreMethod = fn (recvT: shared m.TType, methodName: string, h: sub.NominalHierarchy): bool -> (
+    if projectCoreCollection(recvT, h) == null then (return false)
     match methodName
         case "add" or "addAll" or "set" or "put" or "putAll" or "putIfAbsent" or "replace" or "push" then (true)
         else (false)
 )
 
 export def hasMutArgCap = fn (recvT: shared m.TType, h: sub.NominalHierarchy): bool -> (
-    def core = m.stripNullable(recvT)
-    if not (core is m.TGeneric) or not isCoreCollectionBase(core.base) then (return false)
+    def core = projectCoreCollection(recvT, h) otherwise (return false)
     for i in 0..<core.args.size() do (
         def argCap = if i < core.argCaps.size() then (core.argCaps.get(i)) else ("")
         if argCap == "mut shared" and not mk.isDeeplyImmutable(core.args.get(i), h) then (
@@ -192,4 +200,90 @@ export def checkQualOnDeeplyImmutable = fn (
 
 export def transferErrorCode = fn (src: cm.Capability, dst: cm.Capability): string -> (
     if cm.isBorrowed(src) or dst == cm.Capability.MUT_BORROWED then ("E0306") else ("E0312")
+)
+
+def joinComma = fn (items: list of string): string -> (
+    var out = ""
+    for i in 0..<items.size() do (
+        if i > 0 then (out = out + ", ")
+        out = out + items.get(i)
+    )
+    out
+)
+
+def collectTargetOpenSpecs = fn (t: shared m.TType, h: sub.NominalHierarchy, out: mut list of string, seen: mut set of string): void -> (
+    def core = m.stripNullable(t)
+    match core
+        case is m.TUnion | m.TIntersection then (
+            def parts = if core is m.TUnion then (core.members) else (core.members)
+            for part in parts do (collectTargetOpenSpecs(part, h, out, seen))
+        )
+        case is m.TGeneric then (
+            if sub.isOpenCollectionBase(core.base) and seen.add(core.base) then (out.add(core.base))
+        )
+        case is m.TNominal then (
+            if core.kind == m.NominalKind.INTERFACE then (
+                for sb in h.openCollectionBases(core.id) do (
+                    if not h.missingOpenWriteMembers(core.id, sb).isEmpty() and seen.add(sb) then (
+                        out.add(sb)
+                    )
+                )
+            )
+        )
+        else ()
+)
+
+# BIP106-D4: returns E0312 error message if converting `srcT` to `dstCap dstT` converts a read-only open collection to `mut`.
+export def checkOpenMutTransfer = fn (
+    srcT: shared m.TType,
+    dstCap: cm.Capability?,
+    dstT: shared m.TType,
+    h: sub.NominalHierarchy
+): string? -> (
+    if dstCap == null or not cm.isMut(dstCap) or m.isUnknown(srcT) or m.isUnknown(dstT) or m.isNothingType(srcT) or m.isNullType(srcT) then (
+        return null
+    )
+    def targetSpecs = list of string ()
+    collectTargetOpenSpecs(dstT, h, targetSpecs, set of string ())
+    if targetSpecs.isEmpty() then (return null)
+    def srcCore = m.stripNullable(srcT)
+    def arms: list of m.TType = if srcCore is m.TUnion then (srcCore.members) else (list(srcCore))
+    for arm in arms do (
+        if arm is m.TNominal then (
+            for spec in targetSpecs do (
+                def missing = h.missingOpenWriteMembers(arm.id, spec)
+                if not missing.isEmpty() then (
+                    return "Cannot use read-only " + spec + " " + arm.name + " as mut " + spec + ": implement " + joinComma(missing)
+                )
+            )
+        )
+    )
+    null
+)
+
+# BIP106-D4: returns E0312 error message if calling `methodName` directly on `recvT` invokes an omitted changing member.
+export def checkDirectOpenMutCall = fn (
+    recvT: shared m.TType,
+    methodName: string,
+    h: sub.NominalHierarchy
+): string? -> (
+    def core = m.stripNullable(recvT)
+    def arms: list of m.TType = if core is m.TUnion then (core.members) else (list(core))
+    for arm in arms do (
+        if arm is m.TNominal then (
+            def info = h.lookup(arm.id)
+            for spec in h.openCollectionBases(arm.id) do (
+                if sub.isOpenChangingMethod(spec, methodName) then (
+                    def missing = h.missingOpenWriteMembers(arm.id, spec)
+                    if not missing.isEmpty() then (
+                        def own = info?.members?.get(methodName)
+                        if own == null or not own.isMethod then (
+                            return "Cannot call mut method " + methodName + " on read-only " + spec + " " + arm.name + ": implement " + joinComma(missing)
+                        )
+                    )
+                )
+            )
+        )
+    )
+    null
 )

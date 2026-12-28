@@ -331,3 +331,22 @@ error[E0205]: Local does not satisfy Sync, declared by java.util.Map.Entry: capt
 11 | |     )
    | |^
 ```
+
+## Non-generic open list of java.lang.Object cannot leak identity toString in pure function
+
+```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
+def HoldObj = record (o: shared java.lang.Object) implements list of java.lang.Object (
+    def size = fn (): int -> (1)
+    def get = fn (_i: int): shared java.lang.Object -> (this.o)
+)
+def leak = fn (x: shared java.lang.Object): string -> ("" + HoldObj(x))
+```
+
+```diagnostic
+error[E0302]: Function leak violates deterministic guarantee: mark function as volatile (or io)
+  --> <input>:10:12
+   |
+10 | def leak = fn (x: shared java.lang.Object): string -> ("" + HoldObj(x))
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```

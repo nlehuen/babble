@@ -191,47 +191,24 @@ final class WasmControlAndTypeEmitter {
                             c.localGet(valLocal).refTest(ts.tupleType);
                     case "org.babblelang.runtime.jvm.Slice" ->
                             c.localGet(valLocal).refTest(ts.sliceType);
-                    case "java.util.List" -> c.localGet(valLocal).refTest(ts.listType);
-                    case "java.util.Set" -> c.localGet(valLocal).refTest(ts.setType);
+                    case "java.util.List" -> fn.linker().openCollections().emitIsList(c, valLocal);
+                    case "java.util.Set" -> fn.linker().openCollections().emitIsSet(c, valLocal);
                     case "java.util.Collection" ->
-                            c.localGet(valLocal)
-                                    .refTest(ts.listType)
-                                    .localGet(valLocal)
-                                    .refTest(ts.setType)
-                                    .op(WasmInstr.SimpleOp.I32_OR);
+                            fn.linker().openCollections().emitIsCollection(c, valLocal);
                     case "java.util.SortedSet" ->
-                            c.localGet(valLocal)
-                                    .refTest(ts.setType)
-                                    .if_(WasmValType.I32)
-                                    .localGet(valLocal)
-                                    .refCast(ts.setType)
-                                    .structGet(ts.setType, 2)
-                                    .else_()
-                                    .i32Const(0)
-                                    .end();
-                    case "java.util.Map" -> c.localGet(valLocal).refTest(ts.mapType);
+                            fn.linker().openCollections().emitIsSortedSet(c, valLocal);
+                    case "java.util.Map" -> fn.linker().openCollections().emitIsMap(c, valLocal);
                     case "java.util.SortedMap" ->
-                            c.localGet(valLocal)
-                                    .refTest(ts.mapType)
-                                    .if_(WasmValType.I32)
-                                    .localGet(valLocal)
-                                    .refCast(ts.mapType)
-                                    .structGet(ts.mapType, 3)
-                                    .else_()
-                                    .i32Const(0)
-                                    .end();
-                    case "java.util.Map$Entry" -> c.localGet(valLocal).refTest(ts.entryType);
+                            fn.linker().openCollections().emitIsSortedMap(c, valLocal);
+                    case "java.util.Map$Entry" ->
+                            fn.linker().openCollections().emitIsEntry(c, valLocal);
                     case "java.lang.Throwable",
                             "java.lang.Exception",
                             "java.lang.RuntimeException" ->
                             c.localGet(valLocal).refTest(ts.babbleExnType);
                     case "java.lang.Iterable" -> {
+                        fn.linker().openCollections().emitIsCollection(c, valLocal);
                         c.localGet(valLocal)
-                                .refTest(ts.listType)
-                                .localGet(valLocal)
-                                .refTest(ts.setType)
-                                .op(WasmInstr.SimpleOp.I32_OR)
-                                .localGet(valLocal)
                                 .refTest(ts.intRangeType)
                                 .op(WasmInstr.SimpleOp.I32_OR)
                                 .localGet(valLocal)
@@ -243,6 +220,25 @@ final class WasmControlAndTypeEmitter {
                                 .localGet(valLocal)
                                 .refTest(ts.tupleType)
                                 .op(WasmInstr.SimpleOp.I32_OR);
+                        if (fn.linker().openCollections().hasAny()) {
+                            for (WasmObjectSystem.ClassInfo ci : objects.allClasses()) {
+                                if (ci.hir.javaInterfaces().contains(Iterable.class)) {
+                                    c.localGet(valLocal)
+                                            .refTest(ci.structTypeIdx)
+                                            .op(WasmInstr.SimpleOp.I32_OR);
+                                }
+                            }
+                        }
+                    }
+                    case "java.util.Comparator" -> {
+                        c.localGet(valLocal).refTest(ts.fnBaseType);
+                        for (WasmObjectSystem.ClassInfo ci : objects.allClasses()) {
+                            if (ci.hir.javaInterfaces().contains(java.util.Comparator.class)) {
+                                c.localGet(valLocal)
+                                        .refTest(ci.structTypeIdx)
+                                        .op(WasmInstr.SimpleOp.I32_OR);
+                            }
+                        }
                     }
                     case "java.lang.Comparable" -> {
                         c.localGet(valLocal)
@@ -269,12 +265,22 @@ final class WasmControlAndTypeEmitter {
                             }
                         }
                     }
-                    case "java.util.Iterator" ->
-                            c.localGet(valLocal)
-                                    .refTest(ts.collectionIterType)
-                                    .localGet(valLocal)
-                                    .refTest(ts.rangeIterType)
-                                    .op(WasmInstr.SimpleOp.I32_OR);
+                    case "java.util.Iterator" -> {
+                        c.localGet(valLocal)
+                                .refTest(ts.collectionIterType)
+                                .localGet(valLocal)
+                                .refTest(ts.rangeIterType)
+                                .op(WasmInstr.SimpleOp.I32_OR);
+                        if (fn.linker().openCollections().hasAny()) {
+                            for (WasmObjectSystem.ClassInfo ci : objects.allClasses()) {
+                                if (ci.hir.javaInterfaces().contains(java.util.Iterator.class)) {
+                                    c.localGet(valLocal)
+                                            .refTest(ci.structTypeIdx)
+                                            .op(WasmInstr.SimpleOp.I32_OR);
+                                }
+                            }
+                        }
+                    }
                     case "java.lang.Appendable" -> {
                         c.localGet(valLocal).refTest(ts.hostStreamType);
                         for (WasmObjectSystem.ClassInfo ci : objects.allClasses()) {
@@ -1406,30 +1412,18 @@ final class WasmControlAndTypeEmitter {
             case WasmRuntimeOpsGen.BUILTIN_FLAGSET ->
                     c.localGet(valLocal).refTest(ts.boxFlagSetType);
             case WasmRuntimeOpsGen.BUILTIN_STRING -> c.localGet(valLocal).refTest(ts.stringType);
-            case WasmRuntimeOpsGen.BUILTIN_LIST -> c.localGet(valLocal).refTest(ts.listType);
-            case WasmRuntimeOpsGen.BUILTIN_SET -> c.localGet(valLocal).refTest(ts.setType);
+            case WasmRuntimeOpsGen.BUILTIN_LIST ->
+                    fn.linker().openCollections().emitIsList(c, valLocal);
+            case WasmRuntimeOpsGen.BUILTIN_SET ->
+                    fn.linker().openCollections().emitIsSet(c, valLocal);
             case WasmRuntimeOpsGen.BUILTIN_SORTEDSET ->
-                    c.localGet(valLocal)
-                            .refTest(ts.setType)
-                            .if_(WasmValType.I32)
-                            .localGet(valLocal)
-                            .refCast(ts.setType)
-                            .structGet(ts.setType, 2)
-                            .else_()
-                            .i32Const(0)
-                            .end();
-            case WasmRuntimeOpsGen.BUILTIN_MAP -> c.localGet(valLocal).refTest(ts.mapType);
+                    fn.linker().openCollections().emitIsSortedSet(c, valLocal);
+            case WasmRuntimeOpsGen.BUILTIN_MAP ->
+                    fn.linker().openCollections().emitIsMap(c, valLocal);
             case WasmRuntimeOpsGen.BUILTIN_SORTEDMAP ->
-                    c.localGet(valLocal)
-                            .refTest(ts.mapType)
-                            .if_(WasmValType.I32)
-                            .localGet(valLocal)
-                            .refCast(ts.mapType)
-                            .structGet(ts.mapType, 3)
-                            .else_()
-                            .i32Const(0)
-                            .end();
-            case WasmRuntimeOpsGen.BUILTIN_ENTRY -> c.localGet(valLocal).refTest(ts.entryType);
+                    fn.linker().openCollections().emitIsSortedMap(c, valLocal);
+            case WasmRuntimeOpsGen.BUILTIN_ENTRY ->
+                    fn.linker().openCollections().emitIsEntry(c, valLocal);
             case WasmRuntimeOpsGen.BUILTIN_RANGE -> c.localGet(valLocal).refTest(ts.rangeBaseType);
             case WasmRuntimeOpsGen.BUILTIN_TUPLE -> c.localGet(valLocal).refTest(ts.tupleType);
             case WasmRuntimeOpsGen.BUILTIN_EXCEPTION -> emitBabbleExnOnlyTest(c, valLocal);

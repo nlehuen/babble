@@ -544,9 +544,8 @@ final class MatchDestructureTyper {
     private org.babblelang.analysis.model.Capability inferListElementCapability(Type matched) {
         org.babblelang.analysis.model.Capability joined = null;
         for (Type m : Type.membersOf(matched)) {
-            if (m instanceof JavaInstanceType ji
-                    && java.util.List.class.isAssignableFrom(ji.type())
-                    && !ji.typeArgCapabilities().isEmpty()) {
+            Type projected = checker.algebra.projectToJava(m, java.util.List.class);
+            if (projected instanceof JavaInstanceType ji && !ji.typeArgCapabilities().isEmpty()) {
                 org.babblelang.analysis.model.Capability c = ji.typeArgCapabilities().get(0);
                 joined =
                         joined == null

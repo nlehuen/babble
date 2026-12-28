@@ -1,4 +1,4 @@
-# Internal Layer 1: Statically acyclic, parent-pointer-free AVL TreeMap & TreeSet (BIP051-D10, BIP051-D17).
+# Internal Layer 1: Statically acyclic, parent-pointer-free AVL TreeMap & TreeSet (BIP051-D10, BIP051-D17, BIP106-D8).
 # Index-addressed flat parallel arrays + explicit int stack for O(log N) ops and zero object cycles.
 
 def colList = import("./col_list.ba")
@@ -13,12 +13,28 @@ def compareAny = fn (a: any?, b: any?): int -> (
             def y = b as long
             if x < y then (-1) else if x > y then (1) else (0)
         )
+        case def x: byte then (
+            def y = b as byte
+            if x < y then (-1) else if x > y then (1) else (0)
+        )
+        case def x: short then (
+            def y = b as short
+            if x < y then (-1) else if x > y then (1) else (0)
+        )
         case def x: double then (
             def y = b as double
             if x < y then (-1) else if x > y then (1) else (0)
         )
         case def x: float then (
             def y = b as float
+            if x < y then (-1) else if x > y then (1) else (0)
+        )
+        case def x: float16 then (
+            def y = b as float16
+            if x < y then (-1) else if x > y then (1) else (0)
+        )
+        case def x: bfloat16 then (
+            def y = b as bfloat16
             if x < y then (-1) else if x > y then (1) else (0)
         )
         case def x: string then (x.compareTo(b as string))
@@ -49,7 +65,6 @@ def treeUpdateH = fn (left: array of int, right: array of int, height: mut array
     def hl = treeH(height, left.get(idx))
     def hr = treeH(height, right.get(idx))
     height.set(idx, (if hl > hr then (hl) else (hr)) + 1)
-    null
 )
 
 def treeBalanceFactor = fn (left: array of int, right: array of int, height: array of int, idx: int): int -> (
@@ -97,8 +112,8 @@ def treeRebalance = fn (left: mut array of int, right: mut array of int, height:
 )
 
 export def TreeMap of (K, V) = class (
-    private def cmp: (fn (borrowed K, borrowed K): int)? = null
-) implements Iterable of (colList.MapEntry of (K, V)) (
+    private def cmp: shared (fn threadsafe (borrowed K, borrowed K): int)? = null,
+) implements sortedmap of (K, V) (
     private var keys: mut array of (colList.Box? of K) = (array of (colList.Box? of K))(8)
     private var vals: mut array of (colList.Box? of V) = (array of (colList.Box? of V))(8)
     private var left: mut array of int = array of int (8)
@@ -113,11 +128,31 @@ export def TreeMap of (K, V) = class (
     private var inserted: bool = false
     private var removedBox: colList.Box? of V = null
     private var didRemove: bool = false
-    private def modCnt: mut colList.ModCounter = colList.ModCounter()
+    private var modCnt: int = 0
 
     private def cmpKeys = fn (a: borrowed K, b: borrowed K): int -> (
         def c = this.cmp
         if c != null then (c(a, b)) else (compareAny(a, b))
+    )
+
+    private def cmpAnyKey = fn (a: any?, b: borrowed K): int -> (
+        def c = this.cmp
+        if c != null then (
+            def comp: Comparator of K = c
+            (comp as Comparator).compare(a, b)
+        ) else (
+            compareAny(a, b)
+        )
+    )
+
+    def comparator = fn nothrow (): Comparator? of K -> (
+        def c = this.cmp
+        if c != null then (
+            def comp: Comparator of K = c
+            comp
+        ) else (
+            null
+        )
     )
 
     private def grow = fn mut (): void -> (
@@ -142,10 +177,9 @@ export def TreeMap of (K, V) = class (
         this.left = nLeft
         this.right = nRight
         this.height = nHeight
-        null
     )
 
-    private def allocNode = fn mut (key: K, value: V): int -> (
+    private def allocNode = fn mut (key: shared K, value: shared V): int -> (
         var idx = -1
         if this.freeHead >= 0 then (
             idx = this.freeHead
@@ -170,10 +204,9 @@ export def TreeMap of (K, V) = class (
         this.right.set(idx, -1)
         this.height.set(idx, 0)
         this.freeHead = idx
-        null
     )
 
-    private def insertRec = fn mut (node: int, key: K, value: V): int -> (
+    private def insertRec = fn mut (node: int, key: shared K, value: shared V): int -> (
         if node < 0 then (
             this.inserted = true
             return this.allocNode(key, value)
@@ -209,9 +242,9 @@ export def TreeMap of (K, V) = class (
         treeRebalance(this.left, this.right, this.height, node)
     )
 
-    private def removeRec = fn mut (node: int, key: borrowed K): int -> (
+    private def removeRec = fn mut (node: int, key: any?): int -> (
         if node < 0 then (return -1)
-        def c = this.cmpKeys(key, this.keys.get(node)!.value)
+        def c = this.cmpAnyKey(key, this.keys.get(node)!.value)
         if c < 0 then (
             this.left.set(node, this.removeRec(this.left.get(node), key))
             return treeRebalance(this.left, this.right, this.height, node)
@@ -240,10 +273,10 @@ export def TreeMap of (K, V) = class (
         treeRebalance(this.left, this.right, this.height, node)
     )
 
-    private def findNode = fn (key: borrowed K): int -> (
+    private def findNode = fn (key: any?): int -> (
         var cur = this.root
         while cur >= 0 do (
-            def c = this.cmpKeys(key, this.keys.get(cur)!.value)
+            def c = this.cmpAnyKey(key, this.keys.get(cur)!.value)
             if c < 0 then (cur = this.left.get(cur)) else if c > 0 then (cur = this.right.get(cur)) else (return cur)
         )
         -1
@@ -251,14 +284,14 @@ export def TreeMap of (K, V) = class (
 
     def size = fn (): int -> (this.count)
     def isEmpty = fn (): bool -> (this.count == 0)
-    def containsKey = fn (key: borrowed K): bool -> (this.findNode(key) >= 0)
+    def containsKey = fn (key: any?): bool -> (this.findNode(key) >= 0)
 
-    def get = fn (key: borrowed K): V? -> (
+    def get = fn (key: any?): V? -> (
         def idx = this.findNode(key)
         if idx < 0 then (null) else (this.vals.get(idx)!.value)
     )
 
-    def getOrDefault = fn (key: borrowed K, defaultValue: V): V -> (
+    def getOrDefault = fn (key: any?, defaultValue: borrowed V): V -> (
         def idx = this.findNode(key)
         if idx < 0 then (defaultValue) else (this.vals.get(idx)!.value)
     )
@@ -273,10 +306,10 @@ export def TreeMap of (K, V) = class (
             def existing = this.get(key)
             if existing != null then (return existing)
             builder(key)
-        )
+        ),
     )
 
-    private def fillRec = fn mut calling builder (node: int, key: K, builder: fn (): shared V): int -> (
+    private def fillRec = fn mut calling builder (node: int, key: shared K, builder: fn (): shared V): int -> (
         if node < 0 then (
             def built = builder()
             this.fillResult = colList.Box(built)
@@ -312,13 +345,13 @@ export def TreeMap of (K, V) = class (
         node
     )
 
-    private def fillWith = fn mut calling builder (key: K, builder: fn (): shared V): V -> (
+    private def fillWith = fn mut calling builder (key: shared K, builder: fn (): shared V): V -> (
         this.fillResult = null
         this.inserted = false
         this.root = this.fillRec(this.root, key, builder)
         if this.inserted then (
             this.count += 1
-            this.modCnt.value += 1
+            this.modCnt += 1
         )
         def out = this.fillResult!.value
         this.fillResult = null
@@ -326,34 +359,34 @@ export def TreeMap of (K, V) = class (
     )
 
     def getOrFill = overload (
-        fn mut calling builder (key: K, builder: fn (): shared V): V -> (
+        fn mut calling builder (key: shared K, builder: fn (): shared V): V -> (
             this.fillWith(key, builder)
         ),
-        fn mut calling builder (key: K, builder: fn (K): shared V): V -> (
+        fn mut calling builder (key: shared K, builder: fn (shared K): shared V): V -> (
             this.fillWith(key, fn () -> (builder(key)))
-        )
+        ),
     )
 
-    def put = fn mut (key: K, value: V): V? -> (
+    def put = fn mut (key: shared K, value: shared V): V? -> (
         this.lastReplaced = null
         this.inserted = false
         this.root = this.insertRec(this.root, key, value)
         if this.inserted then (
             this.count += 1
-            this.modCnt.value += 1
+            this.modCnt += 1
         )
         def r = this.lastReplaced
         this.lastReplaced = null
         if r == null then (null) else (r.value)
     )
 
-    def remove = fn mut (key: borrowed K): V? -> (
+    def remove = fn mut (key: any?): V? -> (
         this.didRemove = false
         this.removedBox = null
         this.root = this.removeRec(this.root, key)
         if this.didRemove then (
             this.count -= 1
-            this.modCnt.value += 1
+            this.modCnt += 1
         )
         def r = this.removedBox
         this.removedBox = null
@@ -384,59 +417,35 @@ export def TreeMap of (K, V) = class (
         this.freeHead = -1
         this.root = -1
         this.count = 0
-        this.modCnt.value += 1
-        null
+        this.modCnt += 1
     )
 
-    def keyList = fn (): mut unique list of K -> (
-        def out = list of K ()
-        def stack = array of int (64)
-        var sp = 0
-        var cur = this.root
-        while cur >= 0 or sp > 0 do (
-            while cur >= 0 do (
-                stack.set(sp, cur)
-                sp += 1
-                cur = this.left.get(cur)
-            )
-            sp -= 1
-            def idx = stack.get(sp)
-            out.add(this.keys.get(idx)!.value)
-            cur = this.right.get(idx)
+    def leftChild = fn (idx: int): int -> (this.left.get(idx))
+    def rightChild = fn (idx: int): int -> (this.right.get(idx))
+
+    def iterEntryAt = fn (idx: int): colList.MapEntry of (K, V) -> (
+        colList.MapEntry(this.keys.get(idx)!.value, this.vals.get(idx)!.value)
+    )
+
+    def checkIterMod = fn (expectedMod: int): void -> (
+        if this.modCnt != expectedMod then (
+            throw exception("ConcurrentModificationException")
         )
-        out
     )
 
-    def keySet = fn (): mut unique list of K -> (this.keyList())
-
-    def values = fn (): mut unique list of V -> (
-        def out = list of V ()
-        def stack = array of int (64)
-        var sp = 0
-        var cur = this.root
-        while cur >= 0 or sp > 0 do (
-            while cur >= 0 do (
-                stack.set(sp, cur)
-                sp += 1
-                cur = this.left.get(cur)
-            )
-            sp -= 1
-            def idx = stack.get(sp)
-            out.add(this.vals.get(idx)!.value)
-            cur = this.right.get(idx)
-        )
-        out
+    def containsEntry = fn (v: any?): bool -> (
+        if not (v is entry) then (return false)
+        def k = v.getKey()
+        def idx = this.findNode(k)
+        if idx < 0 then (return false)
+        colList.keyEq(this.vals.get(idx)!.value, v.getValue())
     )
 
-    def iterator = fn (): mut borrowed Iterator of (colList.MapEntry of (K, V)) -> (
-        def keys = this.keys
-        def vals = this.vals
-        def left = this.left
-        def right = this.right
+    def entrySetIterator = fn (): mut borrowed Iterator of (entry of (K, V)) -> (
+        def self = this
         def root = this.root
-        def modCnt = this.modCnt
-        def expectedMod = this.modCnt.value
-        def Iter = class () implements Iterator of (colList.MapEntry of (K, V)) (
+        def expectedMod = this.modCnt
+        def Iter = class () implements Iterator of (entry of (K, V)) (
             private def stack: mut array of int = array of int (64)
             private var sp: int = 0
 
@@ -445,9 +454,8 @@ export def TreeMap of (K, V) = class (
                 while cur >= 0 do (
                     this.stack.set(this.sp, cur)
                     this.sp += 1
-                    cur = left.get(cur)
+                    cur = self.leftChild(cur)
                 )
-                null
             )
 
             init (
@@ -456,29 +464,253 @@ export def TreeMap of (K, V) = class (
 
             def hasNext = fn (): bool -> (this.sp > 0)
 
-            def next = fn mut (): colList.MapEntry of (K, V) -> (
-                if modCnt.value != expectedMod then (
-                    throw exception("ConcurrentModificationException")
-                )
+            def next = fn mut (): entry of (K, V) -> (
+                self.checkIterMod(expectedMod)
                 if this.sp <= 0 then (throw exception("No more elements"))
                 this.sp -= 1
                 def idx = this.stack.get(this.sp)
-                def e = colList.MapEntry(keys.get(idx)!.value, vals.get(idx)!.value)
-                this.pushLeft(right.get(idx))
+                def e = self.iterEntryAt(idx)
+                this.pushLeft(self.rightChild(idx))
                 e
             )
         )
         Iter()
     )
 
-    def keyIterator = fn (): mut borrowed Iterator of K -> (
-        def keys = this.keys
-        def left = this.left
-        def right = this.right
+    def entrySet = fn nothrow (): set of (entry of (K, V)) -> (
+        def self = this
+        def EntrySetView = class () implements set of (entry of (K, V)) (
+            def size = fn (): int -> (self.size())
+            def contains = fn (v: any?): bool -> (self.containsEntry(v))
+            def iterator = fn (): mut borrowed Iterator of (entry of (K, V)) -> (self.entrySetIterator())
+        )
+        EntrySetView()
+    )
+)
+
+export def TreeSet of T = class (
+    private def cmp: shared (fn threadsafe (borrowed T, borrowed T): int)? = null,
+) implements sortedset of T (
+    private var keys: mut array of (colList.Box? of T) = (array of (colList.Box? of T))(8)
+    private var left: mut array of int = array of int (8)
+    private var right: mut array of int = array of int (8)
+    private var height: mut array of int = array of int (8)
+    private var allocCount: int = 0
+    private var freeHead: int = -1
+    private var root: int = -1
+    private var count: int = 0
+    private var inserted: bool = false
+    private var didRemove: bool = false
+    private var modCnt: int = 0
+
+    private def cmpElems = fn (a: borrowed T, b: borrowed T): int -> (
+        def c = this.cmp
+        if c != null then (c(a, b)) else (compareAny(a, b))
+    )
+
+    private def cmpAnyElem = fn (a: any?, b: borrowed T): int -> (
+        def c = this.cmp
+        if c != null then (
+            def comp: Comparator of T = c
+            (comp as Comparator).compare(a, b)
+        ) else (
+            compareAny(a, b)
+        )
+    )
+
+    def comparator = fn nothrow (): Comparator? of T -> (
+        def c = this.cmp
+        if c != null then (
+            def comp: Comparator of T = c
+            comp
+        ) else (
+            null
+        )
+    )
+
+    private def grow = fn mut (): void -> (
+        def oldCap = this.keys.size()
+        def newCap = oldCap * 2
+        def nKeys = (array of (colList.Box? of T))(newCap)
+        def nLeft = array of int (newCap)
+        def nRight = array of int (newCap)
+        def nHeight = array of int (newCap)
+        var i = 0
+        while i < oldCap do (
+            nKeys.set(i, this.keys.get(i))
+            nLeft.set(i, this.left.get(i))
+            nRight.set(i, this.right.get(i))
+            nHeight.set(i, this.height.get(i))
+            i += 1
+        )
+        this.keys = nKeys
+        this.left = nLeft
+        this.right = nRight
+        this.height = nHeight
+    )
+
+    private def allocNode = fn mut (value: shared T): int -> (
+        var idx = -1
+        if this.freeHead >= 0 then (
+            idx = this.freeHead
+            this.freeHead = this.left.get(idx)
+        ) else (
+            if this.allocCount >= this.keys.size() then (this.grow())
+            idx = this.allocCount
+            this.allocCount += 1
+        )
+        this.keys.set(idx, colList.Box(value))
+        this.left.set(idx, -1)
+        this.right.set(idx, -1)
+        this.height.set(idx, 1)
+        idx
+    )
+
+    private def freeNode = fn mut (idx: int): void -> (
+        this.keys.set(idx, null)
+        this.left.set(idx, this.freeHead)
+        this.right.set(idx, -1)
+        this.height.set(idx, 0)
+        this.freeHead = idx
+    )
+
+    private def insertRec = fn mut (node: int, value: shared T): int -> (
+        if node < 0 then (
+            this.inserted = true
+            return this.allocNode(value)
+        )
+        def c = this.cmpElems(value, this.keys.get(node)!.value)
+        if c < 0 then (
+            def newLeft = this.insertRec(this.left.get(node), value)
+            this.left.set(node, newLeft)
+            return treeRebalance(this.left, this.right, this.height, node)
+        )
+        if c > 0 then (
+            def newRight = this.insertRec(this.right.get(node), value)
+            this.right.set(node, newRight)
+            return treeRebalance(this.left, this.right, this.height, node)
+        )
+        node
+    )
+
+    private def minNode = fn (start: int): int -> (
+        var cur = start
+        while this.left.get(cur) >= 0 do (cur = this.left.get(cur))
+        cur
+    )
+
+    private def removeMinRec = fn mut (node: int): int -> (
+        def l = this.left.get(node)
+        if l < 0 then (return this.right.get(node))
+        this.left.set(node, this.removeMinRec(l))
+        treeRebalance(this.left, this.right, this.height, node)
+    )
+
+    private def removeRec = fn mut (node: int, value: any?): int -> (
+        if node < 0 then (return -1)
+        def c = this.cmpAnyElem(value, this.keys.get(node)!.value)
+        if c < 0 then (
+            this.left.set(node, this.removeRec(this.left.get(node), value))
+            return treeRebalance(this.left, this.right, this.height, node)
+        )
+        if c > 0 then (
+            this.right.set(node, this.removeRec(this.right.get(node), value))
+            return treeRebalance(this.left, this.right, this.height, node)
+        )
+        this.didRemove = true
+        def l = this.left.get(node)
+        def r = this.right.get(node)
+        if l < 0 then (
+            this.freeNode(node)
+            return r
+        )
+        if r < 0 then (
+            this.freeNode(node)
+            return l
+        )
+        def succ = this.minNode(r)
+        this.keys.set(node, this.keys.get(succ))
+        this.right.set(node, this.removeMinRec(r))
+        this.freeNode(succ)
+        treeRebalance(this.left, this.right, this.height, node)
+    )
+
+    def size = fn (): int -> (this.count)
+    def isEmpty = fn (): bool -> (this.count == 0)
+
+    def contains = fn (value: any?): bool -> (
+        var cur = this.root
+        while cur >= 0 do (
+            def c = this.cmpAnyElem(value, this.keys.get(cur)!.value)
+            if c < 0 then (cur = this.left.get(cur)) else if c > 0 then (cur = this.right.get(cur)) else (return true)
+        )
+        false
+    )
+
+    def add = fn mut (value: shared T): bool -> (
+        this.inserted = false
+        this.root = this.insertRec(this.root, value)
+        if this.inserted then (
+            this.count += 1
+            this.modCnt += 1
+        )
+        this.inserted
+    )
+
+    def remove = fn mut (value: any?): bool -> (
+        this.didRemove = false
+        this.root = this.removeRec(this.root, value)
+        if this.didRemove then (
+            this.count -= 1
+            this.modCnt += 1
+        )
+        this.didRemove
+    )
+
+    def first = fn (): T -> (
+        if this.root < 0 then (throw exception("NoSuchElementException"))
+        var cur = this.root
+        while this.left.get(cur) >= 0 do (cur = this.left.get(cur))
+        this.keys.get(cur)!.value
+    )
+
+    def last = fn (): T -> (
+        if this.root < 0 then (throw exception("NoSuchElementException"))
+        var cur = this.root
+        while this.right.get(cur) >= 0 do (cur = this.right.get(cur))
+        this.keys.get(cur)!.value
+    )
+
+    def clear = fn mut (): void -> (
+        this.keys = (array of (colList.Box? of T))(8)
+        this.left = array of int (8)
+        this.right = array of int (8)
+        this.height = array of int (8)
+        this.allocCount = 0
+        this.freeHead = -1
+        this.root = -1
+        this.count = 0
+        this.modCnt += 1
+    )
+
+    def leftChild = fn (idx: int): int -> (this.left.get(idx))
+    def rightChild = fn (idx: int): int -> (this.right.get(idx))
+
+    def checkIterMod = fn (expectedMod: int): void -> (
+        if this.modCnt != expectedMod then (
+            throw exception("ConcurrentModificationException")
+        )
+    )
+
+    def iterKeyAt = fn (idx: int): T -> (
+        this.keys.get(idx)!.value
+    )
+
+    def iterator = fn (): mut borrowed Iterator of T -> (
+        def self = this
         def root = this.root
-        def modCnt = this.modCnt
-        def expectedMod = this.modCnt.value
-        def Iter = class () implements Iterator of K (
+        def expectedMod = this.modCnt
+        def Iter = class () implements Iterator of T (
             private def stack: mut array of int = array of int (64)
             private var sp: int = 0
 
@@ -487,9 +719,8 @@ export def TreeMap of (K, V) = class (
                 while cur >= 0 do (
                     this.stack.set(this.sp, cur)
                     this.sp += 1
-                    cur = left.get(cur)
+                    cur = self.leftChild(cur)
                 )
-                null
             )
 
             init (
@@ -498,48 +729,16 @@ export def TreeMap of (K, V) = class (
 
             def hasNext = fn (): bool -> (this.sp > 0)
 
-            def next = fn mut (): K -> (
-                if modCnt.value != expectedMod then (
-                    throw exception("ConcurrentModificationException")
-                )
+            def next = fn mut (): T -> (
+                self.checkIterMod(expectedMod)
                 if this.sp <= 0 then (throw exception("No more elements"))
                 this.sp -= 1
                 def idx = this.stack.get(this.sp)
-                def k = keys.get(idx)!.value
-                this.pushLeft(right.get(idx))
+                def k = self.iterKeyAt(idx)
+                this.pushLeft(self.rightChild(idx))
                 k
             )
         )
         Iter()
-    )
-)
-
-export def TreeSet of T = class (
-    cmp: shared ((fn (borrowed T, borrowed T): int)?) = null
-) implements Iterable of T (
-    private def backing: mut TreeMap of (T, bool) = TreeMap(cmp)
-
-    def size = fn (): int -> (this.backing.size())
-    def isEmpty = fn (): bool -> (this.backing.isEmpty())
-    def contains = fn (value: borrowed T): bool -> (this.backing.containsKey(value))
-
-    def add = fn mut (value: T): bool -> (
-        def had = this.backing.containsKey(value)
-        if had then (return false)
-        this.backing.put(value, true)
-        true
-    )
-
-    def remove = fn mut (value: borrowed T): bool -> (
-        this.backing.remove(value) != null
-    )
-
-    def first = fn (): T -> (this.backing.firstKey())
-    def last = fn (): T -> (this.backing.lastKey())
-    def clear = fn mut (): void -> (this.backing.clear())
-    def toList = fn (): mut unique list of T -> (this.backing.keyList())
-
-    def iterator = fn (): mut borrowed Iterator of T -> (
-        this.backing.keyIterator()
     )
 )

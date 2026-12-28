@@ -101,12 +101,30 @@ public final class Values {
             case "char" -> value instanceof Character;
             case "string" -> value instanceof String;
             case "any" -> value != null;
-            case "list" -> value instanceof java.util.List;
-            case "set" -> value instanceof java.util.Set;
-            case "sortedset" -> value instanceof java.util.SortedSet;
-            case "map" -> value instanceof java.util.Map;
-            case "sortedmap" -> value instanceof java.util.SortedMap;
-            case "entry" -> value instanceof java.util.Map.Entry;
+            case "list" ->
+                    value instanceof DynamicInstance di
+                            ? di.babbleClass().isJava(java.util.List.class)
+                            : value instanceof java.util.List;
+            case "set" ->
+                    value instanceof DynamicInstance di
+                            ? di.babbleClass().isJava(java.util.Set.class)
+                            : value instanceof java.util.Set;
+            case "sortedset" ->
+                    value instanceof DynamicInstance di
+                            ? di.babbleClass().isJava(java.util.SortedSet.class)
+                            : value instanceof java.util.SortedSet;
+            case "map" ->
+                    value instanceof DynamicInstance di
+                            ? di.babbleClass().isJava(java.util.Map.class)
+                            : value instanceof java.util.Map;
+            case "sortedmap" ->
+                    value instanceof DynamicInstance di
+                            ? di.babbleClass().isJava(java.util.SortedMap.class)
+                            : value instanceof java.util.SortedMap;
+            case "entry" ->
+                    value instanceof DynamicInstance di
+                            ? di.babbleClass().isJava(java.util.Map.Entry.class)
+                            : value instanceof java.util.Map.Entry;
             case "tuple" -> value instanceof Tuple;
             case "range" -> value instanceof Range;
             case "tensor" -> value instanceof org.babblelang.runtime.tensor.Tensor;

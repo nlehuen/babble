@@ -74,6 +74,12 @@ public final class Members {
                     && !JavaClass.of(target.getClass()).isDeclared("at")) {
                 return JavaObject.member(target, "get");
             }
+            // BIP106-D3: synthetic xs.removeAt(i) on core list.
+            if ("removeAt".equals(name)
+                    && target instanceof java.util.List<?> list
+                    && !JavaClass.of(target.getClass()).isDeclared("removeAt")) {
+                return listRemoveAtMethod(list);
+            }
             // BIP077-D6: synthetic xs.slice(start, end = xs.size()) on core list.
             if ("slice".equals(name)
                     && target instanceof java.util.List<?> list
@@ -171,6 +177,96 @@ public final class Members {
             return builder.call(rt, Arguments.NONE, null, site);
         }
         return builder.call(rt, new Object[] {key}, null, site);
+    }
+
+    private static Callable listRemoveAtMethod(java.util.List<?> list) {
+        return (rt, args, names, site) -> {
+            if (args.length != 1 || names != null) {
+                throw new BabbleException(
+                        "removeAt(index) takes 1 positional argument, " + args.length + " given");
+            }
+            if (!(args[0] instanceof Number n)) {
+                throw new BabbleException("Not an integer: " + args[0]);
+            }
+            return list.remove(n.intValue());
+        };
+    }
+
+    /**
+     * Synthetic Babble collection helpers ({@code copy}, {@code slice}, {@code toArray}, {@code
+     * getOrBuild}, {@code getOrFill}, {@code equals}, {@code hashCode}, {@code toString}) on Babble
+     * instances implementing open collections when the class itself does not override them.
+     */
+    static Callable syntheticCollectionMember(Object instance, String name) {
+        Object viewed = Faces.face(instance);
+        if ("copy".equals(name)) {
+            if (viewed instanceof java.util.List<?> list) {
+                return collectionCopyMethod(list, 0);
+            }
+            if (viewed instanceof java.util.SortedSet<?> set) {
+                return collectionCopyMethod(set, 1);
+            }
+            if (viewed instanceof java.util.Set<?> set) {
+                return collectionCopyMethod(set, 2);
+            }
+            if (viewed instanceof java.util.SortedMap<?, ?> map) {
+                return collectionCopyMethod(map, 3);
+            }
+            if (viewed instanceof java.util.Map<?, ?> map) {
+                return collectionCopyMethod(map, 4);
+            }
+        }
+        if ("slice".equals(name) && viewed instanceof java.util.List<?> list) {
+            return listSliceMethod(list);
+        }
+        if ("toArray".equals(name) && viewed instanceof java.util.List<?> list) {
+            return (rt, args, names, site) -> {
+                if (args.length != 0) {
+                    throw new BabbleException(
+                            "toArray() takes 0 arguments, " + args.length + " given");
+                }
+                return Spreads.asArray(list, Object.class, rt);
+            };
+        }
+        if (("getOrBuild".equals(name) || "getOrFill".equals(name))
+                && viewed instanceof java.util.Map<?, ?> map) {
+            return mapLookupHelperMethod(map, "getOrFill".equals(name));
+        }
+        if (CollectionEquality.isByContents(viewed.getClass())) {
+            switch (name) {
+                case "equals" -> {
+                    return (rt, args, names, site) -> {
+                        if (args.length != 1 || names != null) {
+                            throw new BabbleException(
+                                    "equals(other) takes 1 positional argument, "
+                                            + args.length
+                                            + " given");
+                        }
+                        return CollectionEquality.equal(instance, args[0]);
+                    };
+                }
+                case "hashCode" -> {
+                    return (rt, args, names, site) -> {
+                        if (args.length != 0) {
+                            throw new BabbleException(
+                                    "hashCode() takes 0 arguments, " + args.length + " given");
+                        }
+                        return CollectionEquality.hash(instance);
+                    };
+                }
+                case "toString" -> {
+                    return (rt, args, names, site) -> {
+                        if (args.length != 0) {
+                            throw new BabbleException(
+                                    "toString() takes 0 arguments, " + args.length + " given");
+                        }
+                        return CollectionEquality.format(instance);
+                    };
+                }
+                default -> {}
+            }
+        }
+        return null;
     }
 
     private static Callable listSliceMethod(java.util.List<?> list) {

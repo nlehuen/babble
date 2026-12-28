@@ -146,7 +146,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             case "char" then (return v is vals.CharVal)
             case "dim" then (return v is vals.IntVal and v.v >= 0)
             case "double" then (return v is vals.DoubleVal)
-            case "entry" then (return v is vals.EntryVal)
+            case "entry" then (return v is vals.EntryVal or (v is vals.InstanceVal and v.cls.openBases.contains("entry")))
             case "exception" then (return v is vals.ExceptionVal)
             case "flagset" then (
                 if not (v is vals.FlagSetVal) then (return false)
@@ -165,12 +165,12 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             case "float" then (return v is vals.FloatVal)
             case "float16" then (return v is vals.Float16Val)
             case "int" then (return v is vals.IntVal)
-            case "list" then (return v is vals.ListVal)
+            case "list" then (return v is vals.ListVal or (v is vals.InstanceVal and v.cls.openBases.contains("list")))
             case "long" then (return v is vals.LongVal)
-            case "map" then (return v is vals.MapVal)
+            case "map" then (return v is vals.MapVal or (v is vals.InstanceVal and v.cls.openBases.contains("map")))
             case "null" or "void" or "nothing" then (return false)
             case "range" then (return v is vals.RangeVal)
-            case "set" then (return v is vals.SetVal)
+            case "set" then (return v is vals.SetVal or (v is vals.InstanceVal and v.cls.openBases.contains("set")))
             case "short" then (return v is vals.ShortVal)
             case "slice" then (
                 if not (v is vals.SliceVal) then (return false)
@@ -184,8 +184,8 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
                 if b.elemTag == "any" and vals.arrayItems(b).isEmpty() then (return true)
                 return b.elemTag == expected.elemTag and b.nestedDims == expected.nestedDims
             )
-            case "sortedmap" then (return v is vals.MapVal and v.isSorted)
-            case "sortedset" then (return v is vals.SetVal and v.isSorted)
+            case "sortedmap" then (return (v is vals.MapVal and v.isSorted) or (v is vals.InstanceVal and v.cls.openBases.contains("sortedmap")))
+            case "sortedset" then (return (v is vals.SetVal and v.isSorted) or (v is vals.InstanceVal and v.cls.openBases.contains("sortedset")))
             case "string" then (return v is vals.StringVal)
             case "tuple" then (
                 if not (v is vals.TupleVal) then (return false)
@@ -222,6 +222,9 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
                         if v is vals.IntVal or v is vals.LongVal or v is vals.DoubleVal or v is vals.FloatVal or v is vals.Float16Val or v is vals.BFloat16Val or v is vals.ByteVal or v is vals.ShortVal or v is vals.CharVal or v is vals.BoolVal or v is vals.StringVal or v is vals.TupleVal then (
                             return true
                         )
+                    )
+                    if resolved.name == "Comparator" then (
+                        if isCallableVal(v) then (return true)
                     )
                     if not (v is vals.InstanceVal and classImplements(v.cls, resolved.id)) then (
                         return false
@@ -1522,7 +1525,29 @@ export def findInterfaceMethod = fn (iface: vals.InterfaceVal, name: string): sh
 
 export def findClassMethod = fn (cls: vals.ClassVal, name: string): shared Val? -> (
     def own = cls.methods.get(name)
-    if own != null then (return own)
+    if own != null then (
+        if own is vals.FnVal then (
+            def ownArity = own.expr.params.size()
+            for iface in cls.interfaces do (
+                def im = findInterfaceMethod(iface, name)
+                if im != null and im is vals.OverloadVal then (
+                    def merged = list of Val (own)
+                    for alt in im.alts do (
+                        if alt is vals.FnVal then (
+                            def altArity = alt.expr.params.size()
+                            if altArity != ownArity then (
+                                merged.add(alt)
+                            )
+                        )
+                    )
+                    if merged.size() > 1 then (
+                        return vals.OverloadVal(name, freeze(merged))
+                    )
+                )
+            )
+        )
+        return own
+    )
     for iface in cls.interfaces do (
         def m = findInterfaceMethod(iface, name)
         if m != null then (return m)

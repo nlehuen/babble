@@ -15,6 +15,7 @@ import org.babblelang.analysis.model.IntersectionType;
 import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeVar;
+import org.babblelang.analysis.types.OpenCollectionCapRules;
 import org.babblelang.analysis.types.TypeAlgebra;
 
 /**
@@ -740,10 +741,20 @@ final class EffectEscapeRules {
             Type branchType,
             Type joinedType,
             EffectDiagnosticPort port) {
-        if (branchType == null
-                || branchType == Type.NOTHING
-                || branchType == Type.NULL
-                || port.isDeeplyImmutable(branchType)) {
+        if (branchType == null || branchType == Type.NOTHING || branchType == Type.NULL) {
+            return acc;
+        }
+        if (OpenCollectionCapRules.requiresConstBranchJoin(branchType, joinedType)) {
+            Capability roCap =
+                    (port.isDeeplyImmutable(branchType)
+                                    || (branchCap != null
+                                            && branchCap.guaranteesDeepImmutability()))
+                            ? Capability.CONST_SHARED
+                            : Capability.CONST_BORROWED;
+            Capability cap = joinedViewCap(roCap, branchType, joinedType, port);
+            return acc == null ? cap : Capability.join(acc, cap);
+        }
+        if (port.isDeeplyImmutable(branchType)) {
             return acc;
         }
         Capability cap = joinedViewCap(branchCap, branchType, joinedType, port);
@@ -910,9 +921,16 @@ final class EffectEscapeRules {
                 || dstCap == null
                 || srcType == Type.ERROR
                 || dstType == Type.ERROR
-                || srcType == Type.NOTHING
-                || port.isDeeplyImmutable(srcType)
-                || port.isDeeplyImmutable(dstType)) {
+                || srcType == Type.NOTHING) {
+            return true;
+        }
+        OpenCollectionCapRules.MissingMutConversion roConv =
+                OpenCollectionCapRules.checkMutTransfer(srcType, dstCap, dstType);
+        if (roConv != null) {
+            port.report(roConv.formatConversionError(), siteKey);
+            return false;
+        }
+        if (port.isDeeplyImmutable(srcType) || port.isDeeplyImmutable(dstType)) {
             return true;
         }
         boolean isTemporary = srcRef == null || srcRef.sourceBinding() == null;

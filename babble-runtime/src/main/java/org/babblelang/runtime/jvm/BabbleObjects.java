@@ -115,6 +115,10 @@ public final class BabbleObjects {
                             en);
                 }
             }
+            Callable synthetic = Members.syntheticCollectionMember(instance, name);
+            if (synthetic != null) {
+                return synthetic;
+            }
             throw Members.noSuchMember(name);
         }
         if (shape.isPrivate(index) && !own) {
@@ -125,6 +129,7 @@ public final class BabbleObjects {
             throw Members.usedBeforeDefinition(name);
         }
         if (shape.isMethod(index)) {
+            value = babbleClass.augmentOpenMethod(name, value);
             if (value instanceof OverloadSet ov) {
                 return ov.bind(instance);
             }
@@ -184,7 +189,9 @@ public final class BabbleObjects {
         BabbleClass babbleClass = compiled.$babble$class();
         int index = babbleClass.shape().memberIndex(name);
         if (index >= 0) {
-            return babbleClass.shape().isMethod(index) ? compiled.$babble$field(index) : null;
+            return babbleClass.shape().isMethod(index)
+                    ? babbleClass.augmentOpenMethod(name, compiled.$babble$field(index))
+                    : null;
         }
         return babbleClass.defaultMethod(name);
     }
@@ -286,6 +293,9 @@ public final class BabbleObjects {
         }
         if (instance instanceof Enum<?> en) {
             return en.name();
+        }
+        if (babbleClass.comparedByContents()) {
+            return CollectionEquality.format(instance);
         }
         ClassShape shape = babbleClass.shape();
         if (!shape.isValue()) {

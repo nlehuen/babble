@@ -37,6 +37,9 @@ public final class AnalysisSession {
     /** The implicit {@code std/atoms} module interface if any earlier input referenced it. */
     ModuleInterface preludeAtoms;
 
+    /** The implicit {@code std/internal/open_collections} module interface if referenced. */
+    ModuleInterface openCollections;
+
     /** Frozen inferred declaration types from earlier inputs (§6, Q5). */
     final Map<AstNode, Type> declarationTypes = new IdentityHashMap<>();
 
@@ -92,6 +95,9 @@ public final class AnalysisSession {
         modules.putAll(pass.modules);
         if (pass.preludeAtoms != null) {
             preludeAtoms = pass.preludeAtoms;
+        }
+        if (pass.openCollections != null) {
+            openCollections = pass.openCollections;
         }
         typeHierarchies.putAll(analysis.hierarchy().typeHierarchies());
         TypedModuleSummary summary = pass.summary;

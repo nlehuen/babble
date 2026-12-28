@@ -268,6 +268,10 @@ public final class WasmObjectSystem {
         this.fnInitObjects = fnInitObjectsDef.funcIndex();
     }
 
+    public WasmProgramLinker linker() {
+        return linker;
+    }
+
     public int capturingIfaceCount() {
         return capturingIfaceCount;
     }
@@ -1160,6 +1164,9 @@ public final class WasmObjectSystem {
                 ci.boundMethodGenericFns.put(defName, bm.funcIndex());
             }
         }
+        if (linker.openCollections().openKindOf(ci) != WasmOpenCollectionGen.KIND_NONE) {
+            linker.openCollections().registerObjectBoundMethods(ci.boundMethodGenericFns);
+        }
         if (ci.hir.isEnum()) {
             if (!ci.boundMethodGenericFns.containsKey("toString")
                     && !hasShapeMember(ci.shape, "toString")) {
@@ -1233,6 +1240,10 @@ public final class WasmObjectSystem {
 
     private void emitEqualsHook(ClassInfo ci) {
         WasmCodeBuilder c = ci.equalsDef.code();
+        if (linker.openCollections().openKindOf(ci) != WasmOpenCollectionGen.KIND_NONE) {
+            c.localGet(0).localGet(1).call(linker.openCollections().fnOpenColEq);
+            return;
+        }
         if (!ci.shape.isValue()) {
             c.localGet(0).localGet(1).refEq();
             return;
@@ -1322,6 +1333,10 @@ public final class WasmObjectSystem {
 
     private void emitHashCodeHook(ClassInfo ci) {
         WasmCodeBuilder c = ci.hashDef.code();
+        if (linker.openCollections().openKindOf(ci) != WasmOpenCollectionGen.KIND_NONE) {
+            c.localGet(0).call(linker.openCollections().fnOpenColHash);
+            return;
+        }
         Integer hMethodId = ci.hir.methodFunctionIds().get("hashCode");
         if (hMethodId != null) {
             WasmProgramLinker.FuncInfo mfi = ci.modInfo.functions.get(hMethodId);
@@ -1372,6 +1387,10 @@ public final class WasmObjectSystem {
 
     private void emitToStringHook(ClassInfo ci) {
         WasmCodeBuilder c = ci.toStringDef.code();
+        if (linker.openCollections().openKindOf(ci) != WasmOpenCollectionGen.KIND_NONE) {
+            c.localGet(0).call(linker.openCollections().fnOpenColFmt);
+            return;
+        }
         WasmProgramLinker.FuncInfo tsMfi = null;
         Integer tsMethodId = ci.hir.methodFunctionIds().get("toString");
         if (tsMethodId != null) {
@@ -1529,6 +1548,22 @@ public final class WasmObjectSystem {
             c.i32Const(-1).localGet(0).structNew(ts.boundMethodType).return_();
             c.end();
         }
+        for (Map.Entry<String, List<Integer>> e : ci.overloadBoundMethodFns.entrySet()) {
+            if (hasShapeMember(ci.shape, e.getKey())) continue;
+            c.localGet(1);
+            rt.emitStringLit(c, e.getKey());
+            c.call(rt.fnStrEq).if_();
+            WasmOverloadMembers.emitBoundOverloadSet(
+                    ts,
+                    rt,
+                    c,
+                    ce,
+                    e.getKey(),
+                    -1,
+                    e.getValue(),
+                    ci.overloadAltMetas.get(e.getKey()));
+            c.end();
+        }
         rt.emitStringLit(c, "No such member in " + ci.shape.name() + ": ");
         c.localGet(1)
                 .call(rt.fnStrConcat)
@@ -1607,6 +1642,14 @@ public final class WasmObjectSystem {
             c.end();
         }
         for (String defName : ci.boundMethodGenericFns.keySet()) {
+            if (hasShapeMember(ci.shape, defName)) continue;
+            c.localGet(1);
+            rt.emitStringLit(c, defName);
+            c.call(rt.fnStrEq).if_();
+            rt.emitStringLit(c, "Cannot assign method: " + defName);
+            c.i32Const(ci.hir.line()).call(rt.fnThrowMsg).unreachable().end();
+        }
+        for (String defName : ci.overloadBoundMethodFns.keySet()) {
             if (hasShapeMember(ci.shape, defName)) continue;
             c.localGet(1);
             rt.emitStringLit(c, defName);

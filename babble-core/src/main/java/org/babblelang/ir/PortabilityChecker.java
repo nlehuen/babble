@@ -78,6 +78,8 @@ public final class PortabilityChecker {
                     "add",
                     "addAll",
                     "remove",
+                    "removeAt",
+                    "comparator",
                     "get",
                     "getFirst",
                     "getLast",
@@ -309,7 +311,12 @@ public final class PortabilityChecker {
                 || owner == java.util.ArrayList.class
                 || owner == java.util.Collection.class) {
             if (!PORTABLE_COLLECTION_METHODS.contains(name)) return null;
-            if ("addAll".equals(name) && arity != 1) return null;
+            if ("addAll".equals(name)
+                    && (owner == java.util.Collection.class
+                            ? arity != 1
+                            : (arity != 1 && arity != 2))) {
+                return null;
+            }
             return "list";
         }
         if (owner == java.util.SortedSet.class
@@ -478,7 +485,12 @@ public final class PortabilityChecker {
             checkList(fn.body(), ctx);
         }
         for (HirClass cls : mod.classes().values()) {
-            if (!cls.javaInterfaces().isEmpty()) {
+            LoweringTargets.TypeHierarchyInfo clsHierarchy =
+                    cls.shape() != null ? mod.typeHierarchies().get(cls.shape().id()) : null;
+            if (clsHierarchy != null) {
+                checkNonPortableDirectJavaParents(
+                        clsHierarchy, mod.typeHierarchies(), cls.line(), ctx, new HashSet<>());
+            } else if (!cls.javaInterfaces().isEmpty()) {
                 for (Class<?> jf : cls.javaInterfaces()) {
                     if (!isPortableProtocolInterface(jf)) {
                         ctx.add(cls.line(), jf.getName());
@@ -668,11 +680,14 @@ public final class PortabilityChecker {
                 }
             }
             case HirExpr.Coerce c -> {
-                if (c.op() instanceof org.babblelang.ir.hir.CoerceOp.JavaSamAdapt a) {
+                if (c.op() instanceof org.babblelang.ir.hir.CoerceOp.JavaSamAdapt a
+                        && a.target().samInterface() != java.util.Comparator.class) {
                     ctx.add(line, a.target().samInterface().getName());
                 } else if (c.op() instanceof org.babblelang.ir.hir.CoerceOp.SpreadAdapt s
                         && s.adapt() != null
-                        && s.adapt().elementSamTarget() != null) {
+                        && s.adapt().elementSamTarget() != null
+                        && s.adapt().elementSamTarget().samInterface()
+                                != java.util.Comparator.class) {
                     ctx.add(line, s.adapt().elementSamTarget().samInterface().getName());
                 }
                 checkExpr(c.operand(), ctx);
@@ -939,6 +954,25 @@ public final class PortabilityChecker {
                 || fqcn.equals("java.lang.Exception")
                 || fqcn.equals("java.lang.RuntimeException")
                 || CoreRuntimeTypes.ofClassName(fqcn) != null;
+    }
+
+    private static void checkNonPortableDirectJavaParents(
+            LoweringTargets.TypeHierarchyInfo info,
+            Map<String, LoweringTargets.TypeHierarchyInfo> allHierarchies,
+            int line,
+            CheckCtx ctx,
+            Set<String> seen) {
+        if (info == null || (info.id() != null && !seen.add(info.id()))) {
+            return;
+        }
+        for (LoweringTargets.ParentRef p : info.directParents()) {
+            if (p.javaClass() != null && !isPortableProtocolInterface(p.javaClass())) {
+                ctx.add(line, p.javaClass().getName());
+            } else if (p.babbleTypeId() != null && allHierarchies != null) {
+                checkNonPortableDirectJavaParents(
+                        allHierarchies.get(p.babbleTypeId()), allHierarchies, line, ctx, seen);
+            }
+        }
     }
 
     private static boolean isPortableProtocolInterface(Class<?> jf) {

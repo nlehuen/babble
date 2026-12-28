@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import org.babblelang.runtime.jvm.BabbleException;
+import org.babblelang.runtime.jvm.CollectionEquality;
 import org.babblelang.runtime.jvm.JavaValue;
 import org.babblelang.runtime.jvm.Scope;
 import org.babblelang.runtime.jvm.Slot;
@@ -92,7 +93,7 @@ public class JavaObject implements Scope<Object>, JavaValue {
     /** Java objects compare with their own equals(), as Babble's "==" does. */
     @Override
     public boolean equals(Object o) {
-        return o instanceof JavaObject other && Objects.equals(value, other.value);
+        return this == o || (o != null && value.equals(CollectionEquality.view(o)));
     }
 
     @Override

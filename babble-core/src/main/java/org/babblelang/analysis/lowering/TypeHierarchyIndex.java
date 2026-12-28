@@ -95,6 +95,9 @@ public final class TypeHierarchyIndex {
         }
         Set<String> babbleIds = new LinkedHashSet<>();
         Set<Class<?>> javaIfaces = new LinkedHashSet<>();
+        if (node.openCollectionSpec != null) {
+            collectJavaInterfaces(node.openCollectionSpec.javaInterface, javaIfaces);
+        }
         Map<String, OwnerMember> inherited = new LinkedHashMap<>();
         boolean hitCycle = false;
         for (Object parent : node.parents) {
@@ -982,23 +985,26 @@ public final class TypeHierarchyIndex {
             int resolvedAltIndex,
             FunctionType alt,
             int expectedArity) {
-        OwnerMember found = findDeclaringInterfaceOnType(recvType, memberName);
-        if (found == null) {
+        FoundInterfaceWithType best = findBestInterfaceMember(recvType, memberName);
+        if (best == null) {
             return null;
         }
+        OwnerMember found = best.found();
         Type mt = memberTypeFn.apply(found.owner(), found.member());
-        if (!(mt instanceof Type.Overloaded ifaceOv)) {
+        if (!(mt instanceof Type.Overloaded rawIfaceOv)) {
             return null;
         }
+        Type.Overloaded substOv =
+                best.substitutedType() instanceof Type.Overloaded so ? so : rawIfaceOv;
         int ifaceAltIdx =
                 (recvType instanceof InstanceType ri && ri.descriptor() == found.owner())
                         ? resolvedAltIndex
-                        : OverloadSolver.selectAlternativeForFunction(algebra, ifaceOv, alt, false);
-        if (ifaceAltIdx < 0 || ifaceAltIdx >= ifaceOv.alternatives().size()) {
+                        : OverloadSolver.selectAlternativeForFunction(algebra, substOv, alt, false);
+        if (ifaceAltIdx < 0 || ifaceAltIdx >= rawIfaceOv.alternatives().size()) {
             return null;
         }
         LoweringTargets.FunctionSignature ifaceSig =
-                uninstantiatedSignature(ifaceOv.alternatives().get(ifaceAltIdx));
+                uninstantiatedSignature(rawIfaceOv.alternatives().get(ifaceAltIdx));
         if (ifaceSig == null || expectedArity != ifaceSig.parameterKinds().length) {
             return null;
         }

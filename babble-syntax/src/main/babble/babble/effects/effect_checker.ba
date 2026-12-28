@@ -821,6 +821,17 @@ export def EffectChecker = class (
                 this.walkExpr(expr.left, scope, accum, false)
                 this.walkExpr(expr.right, scope, accum, false)
                 if expr.op == "//" or expr.op == "%" then (this.checkDivisor(expr.right, accum))
+                if expr.op == "+" then (
+                    def lt = m.stripNullable(this.exprTypeOf(expr.left.span))
+                    def rt = m.stripNullable(this.exprTypeOf(expr.right.span))
+                    def lStr = lt is m.TPrim and lt.name == "string"
+                    def rStr = rt is m.TPrim and rt.name == "string"
+                    def lSafe = lt is m.TPrim and lt.name != "any" and lt.name != "exception"
+                    def rSafe = rt is m.TPrim and rt.name != "any" and rt.name != "exception"
+                    if (lStr and not rSafe) or (rStr and not lSafe) then (
+                        accum.markMayThrow()
+                    )
+                )
             )
             case is ast.BoolOpExpr then (
                 this.walkExpr(expr.left, scope, accum, false)

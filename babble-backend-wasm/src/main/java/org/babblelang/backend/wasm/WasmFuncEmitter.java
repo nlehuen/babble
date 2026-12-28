@@ -934,10 +934,16 @@ public final class WasmFuncEmitter {
                 widenStackRank(w.wideningRank(), c.meta().line());
             }
             case org.babblelang.ir.hir.CoerceOp.SpreadAdapt s -> emitSpreadAdapt(c, s);
-            case org.babblelang.ir.hir.CoerceOp.JavaSamAdapt ignored -> {
-                rt.emitStringLit(ctx.code, "Not yet implemented in Wasm backend: JavaSamAdapt");
-                ctx.code.i32Const(siteId(c)).call(rt.fnThrowMsg).unreachable();
-                ctx.stackKind = PrimitiveKind.NONE;
+            case org.babblelang.ir.hir.CoerceOp.JavaSamAdapt jsa -> {
+                if (jsa.target() != null
+                        && jsa.target().samInterface() == java.util.Comparator.class) {
+                    emitBoxed(c.operand());
+                    ctx.stackKind = PrimitiveKind.NONE;
+                } else {
+                    rt.emitStringLit(ctx.code, "Not yet implemented in Wasm backend: JavaSamAdapt");
+                    ctx.code.i32Const(siteId(c)).call(rt.fnThrowMsg).unreachable();
+                    ctx.stackKind = PrimitiveKind.NONE;
+                }
             }
         }
     }
@@ -1310,7 +1316,8 @@ public final class WasmFuncEmitter {
                         .localGet(l);
             }
             case TO_LIST_BORROWED -> {
-                c.localGet(src).refTest(ts.listType).if_(ts.anyRef()).localGet(src).else_();
+                linker.openCollections().emitIsList(c, src);
+                c.if_(ts.anyRef()).localGet(src).else_();
                 int l = ctx.newLocal("$spListB", WasmValType.ref(ts.listType));
                 c.i32Const(4)
                         .call(linker.collections().fnListNew)

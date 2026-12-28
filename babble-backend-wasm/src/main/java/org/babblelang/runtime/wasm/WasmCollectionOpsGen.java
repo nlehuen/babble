@@ -85,6 +85,16 @@ public final class WasmCollectionOpsGen {
 
     public WasmCollectionOpsGen(
             WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt, WasmRangeOpsGen ranges) {
+        this(mod, ts, rt, ranges, -1, -1);
+    }
+
+    public WasmCollectionOpsGen(
+            WasmModule mod,
+            WasmTypeSystem ts,
+            WasmRuntimeGen rt,
+            WasmRangeOpsGen ranges,
+            int fnOpenColEq,
+            int fnOpenMapPutAll) {
         this.mod = mod;
         this.ts = ts;
         this.rt = rt;
@@ -420,7 +430,8 @@ public final class WasmCollectionOpsGen {
         WasmMapViewGen views = new WasmMapViewGen(this, mod, ts, rt, hashIndex);
         this.fnSetSync = views.fnSync;
         this.fnSetSize = views.fnSize;
-        WasmMapSetOpsGen mapSetOps = new WasmMapSetOpsGen(this, ts, rt, listOps, hashIndex, views);
+        WasmMapSetOpsGen mapSetOps =
+                new WasmMapSetOpsGen(this, ts, rt, listOps, hashIndex, views, fnOpenMapPutAll);
         listOps.emitListOps(
                 dListNew,
                 dListAdd,
@@ -468,7 +479,7 @@ public final class WasmCollectionOpsGen {
         mapSetOps.emitIterOps(dIterHas, dIterNext);
         views.emit(dMapKeys, dMapEntries);
         hashIndex.emit();
-        emitColEq(dColEq, hashIndex);
+        emitColEq(dColEq, hashIndex, fnOpenColEq);
         emitColHash(dColHash);
         emitColFmt(dColFmt);
     }
@@ -476,7 +487,7 @@ public final class WasmCollectionOpsGen {
     // ---------------------------------------------------------------- Equality, HashCode,
     // Formatting
 
-    private void emitColEq(WasmModule.FuncDef fn, WasmHashIndexGen hashIndex) {
+    private void emitColEq(WasmModule.FuncDef fn, WasmHashIndexGen hashIndex, int fnOpenColEq) {
         WasmCodeBuilder c = fn.code();
         int i = fn.addLocal("i", WasmValType.I32, 2);
         int sz = fn.addLocal("sz", WasmValType.I32, 2);
@@ -697,7 +708,11 @@ public final class WasmCollectionOpsGen {
                 .i32Const(1)
                 .return_()
                 .end();
-        c.i32Const(0);
+        if (fnOpenColEq >= 0) {
+            c.localGet(0).localGet(1).call(fnOpenColEq);
+        } else {
+            c.i32Const(0);
+        }
     }
 
     private void emitResolveListBacking(

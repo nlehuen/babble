@@ -197,6 +197,66 @@ def formatRange = fn io (v: shared vals.RangeVal, hook: shared CallHook?): strin
 
 def fmtSeen = set of string ()
 
+def drainOpenIter = fn io (iterObj: shared Val?, hook: shared CallHook): mut unique list of Val -> (
+    def out = list of Val ()
+    if iterObj == null then (return out)
+    def it = iterObj
+    if it is vals.IteratorVal then (
+        while it.iter.hasNext() do (out.add(it.iter.next()))
+        return out
+    )
+    while true do (
+        def hn = hook.invokeMethod(it, "hasNext", list(), list())
+        if hn == null or not isTruthy(hn) then (break)
+        def nxt = hook.invokeMethod(it, "next", list(), list())
+        out.add(nxt otherwise vals.NULL_VAL)
+    )
+    out
+)
+
+def openCollectionItems = fn io (inst: shared vals.InstanceVal, hook: shared CallHook): mut unique list of Val -> (
+    drainOpenIter(hook.invokeMethod(inst, "iterator", list(), list()), hook)
+)
+
+def openEntryPair = fn io (item: shared Val, hook: shared CallHook): mut unique vals.MapEntryPair -> (
+    if item is vals.EntryVal then (
+        def p = vals.entryPair(item)
+        return vals.MapEntryPair(p.key, p.value)
+    )
+    def k = hook.invokeMethod(item, "getKey", list(), list()) otherwise vals.NULL_VAL
+    def v = hook.invokeMethod(item, "getValue", list(), list()) otherwise vals.NULL_VAL
+    vals.MapEntryPair(k, v)
+)
+
+def openMapPairs = fn io (inst: shared vals.InstanceVal, hook: shared CallHook): mut unique list of mut vals.MapEntryPair -> (
+    def out = list of mut vals.MapEntryPair ()
+    def es = hook.invokeMethod(inst, "entrySet", list(), list())
+    if es == null then (return out)
+    def rawEntries: mut list of Val = if es is vals.SetVal then (
+        vals.setItems(es)
+    ) else (
+        drainOpenIter(hook.invokeMethod(es, "iterator", list(), list()), hook)
+    )
+    for item in rawEntries do (out.add(openEntryPair(item, hook)))
+    out
+)
+
+def isListLike = fn (v: Val): bool -> (
+    v is vals.ListVal or (v is vals.InstanceVal and v.cls.openBases.contains("list"))
+)
+
+def isSetLike = fn (v: Val): bool -> (
+    v is vals.SetVal or (v is vals.InstanceVal and v.cls.openBases.contains("set"))
+)
+
+def isMapLike = fn (v: Val): bool -> (
+    v is vals.MapVal or (v is vals.InstanceVal and v.cls.openBases.contains("map"))
+)
+
+def isEntryLike = fn (v: Val): bool -> (
+    v is vals.EntryVal or (v is vals.InstanceVal and v.cls.openBases.contains("entry"))
+)
+
 export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> (
     if v is vals.NullVal then (return "null")
     if v is vals.BoolVal then (return string(v.v))
@@ -212,6 +272,51 @@ export def formatVal = fn io (v: shared Val, hook: shared CallHook?): string -> 
     if v is vals.StringVal then (return v.v)
     if v is vals.ExceptionVal then (return v.message)
     if v is vals.InstanceVal then (
+        if not v.cls.openBases.isEmpty() and hook != null then (
+            def ob = v.cls.openBases
+            def key = if v.mutId >= 0 then ("OI:" + string(v.mutId)) else ("")
+            if ob.contains("map") then (
+                if key.length() > 0 and fmtSeen.contains(key) then (return "(this Map)")
+                if key.length() > 0 then (fmtSeen.add(key))
+                try (
+                    def entries = openMapPairs(v, hook)
+                    def sb = text.StringBuilder()
+                    sb.append("{")
+                    for i in 0..<entries.size() do (
+                        if i > 0 then (sb.append(", "))
+                        def pair = entries.get(i)
+                        sb.append(formatVal(pair.key, hook))
+                        sb.append("=")
+                        sb.append(formatVal(pair.value, hook))
+                    )
+                    sb.append("}")
+                    return sb.toString()
+                ) finally (
+                    if key.length() > 0 then (fmtSeen.remove(key))
+                )
+            )
+            if ob.contains("list") or ob.contains("set") then (
+                if key.length() > 0 and fmtSeen.contains(key) then (return "(this Collection)")
+                if key.length() > 0 then (fmtSeen.add(key))
+                try (
+                    def items = openCollectionItems(v, hook)
+                    def sb = text.StringBuilder()
+                    sb.append("[")
+                    for i in 0..<items.size() do (
+                        if i > 0 then (sb.append(", "))
+                        sb.append(formatVal(items.get(i), hook))
+                    )
+                    sb.append("]")
+                    return sb.toString()
+                ) finally (
+                    if key.length() > 0 then (fmtSeen.remove(key))
+                )
+            )
+            if ob.contains("entry") then (
+                def pair = openEntryPair(v, hook)
+                return formatVal(pair.key, hook) + "=" + formatVal(pair.value, hook)
+            )
+        )
         if hook != null then (
             def custom = hook.invokeMethod(v, "toString", list(), list())
             if custom != null then (
@@ -467,6 +572,28 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
         if v.cls.isEnum then (
             return 31 * v.cls.id + asInt(vals.instGetField(v, 1))
         )
+        if not v.cls.openBases.isEmpty() and hook != null then (
+            def ob = v.cls.openBases
+            if ob.contains("list") then (
+                var h = 1
+                for item in openCollectionItems(v, hook) do (h = 31 * h + valHash(item, hook))
+                return h
+            )
+            if ob.contains("set") then (
+                var h = 0
+                for item in openCollectionItems(v, hook) do (h += valHash(item, hook))
+                return h
+            )
+            if ob.contains("map") then (
+                var h = 0
+                for p in openMapPairs(v, hook) do (h += valHash(p.key, hook) ^ valHash(p.value, hook))
+                return h
+            )
+            if ob.contains("entry") then (
+                def pair = openEntryPair(v, hook)
+                return valHash(pair.key, hook) ^ valHash(pair.value, hook)
+            )
+        )
         if hook != null then (
             def custom = hook.invokeMethod(v, "hashCode", list(), list())
             if custom != null and isIntegral(custom) then (
@@ -516,7 +643,7 @@ export def keyEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
 # of a plain class by its class, since collections compare those by reference.
 export def keyHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
     if v is vals.ArrayVal then (return v.heapId)
-    if v is vals.InstanceVal and not v.cls.isRecord and not v.cls.isEnum then (return v.cls.id)
+    if v is vals.InstanceVal and not v.cls.isRecord and not v.cls.isEnum and v.cls.openBases.isEmpty() then (return v.cls.id)
     valHash(v, hook)
 )
 
@@ -593,36 +720,84 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         )
         return true
     )
-    if a is vals.ListVal and b is vals.ListVal then (
-        def ai = vals.listItems(a)
-        def bi = vals.listItems(b)
+    if isListLike(a) and isListLike(b) then (
+        if a is vals.ListVal and b is vals.ListVal then (
+            def ai = vals.listItems(a)
+            def bi = vals.listItems(b)
+            if ai.size() != bi.size() then (return false)
+            var i = 0
+            while i < ai.size() do (
+                if not valEqual(ai.get(i), bi.get(i), hook) then (return false)
+                i += 1
+            )
+            return true
+        )
+        if hook == null then (return false)
+        def ai: list of shared Val = if a is vals.ListVal then (vals.listItems(a)) else if a is vals.InstanceVal then (openCollectionItems(a, hook)) else (list())
+        def bi: list of shared Val = if b is vals.ListVal then (vals.listItems(b)) else if b is vals.InstanceVal then (openCollectionItems(b, hook)) else (list())
         if ai.size() != bi.size() then (return false)
-        var i = 0
-        while i < ai.size() do (
+        for i in 0..<ai.size() do (
             if not valEqual(ai.get(i), bi.get(i), hook) then (return false)
-            i += 1
         )
         return true
     )
-    if a is vals.SetVal and b is vals.SetVal then (
-        def ai = vals.setItems(a)
-        def bi = vals.setItems(b)
+    if isSetLike(a) and isSetLike(b) then (
+        if a is vals.SetVal and b is vals.SetVal then (
+            def ai = vals.setItems(a)
+            def bi = vals.setItems(b)
+            if ai.size() != bi.size() then (return false)
+            for x in ai do (
+                var found = false
+                for y in bi do (
+                    if valEqual(x, y, hook) then (
+                        found = true
+                        break
+                    )
+                )
+                if not found then (return false)
+            )
+            return true
+        )
+        if hook == null then (return false)
+        def sza = if a is vals.SetVal then (vals.setItems(a).size()) else (asInt(hook.invokeMethod(a, "size", list(), list()) otherwise vals.intVal(0)))
+        def szb = if b is vals.SetVal then (vals.setItems(b).size()) else (asInt(hook.invokeMethod(b, "size", list(), list()) otherwise vals.intVal(0)))
+        if sza != szb then (return false)
+        def ai: list of shared Val = if a is vals.SetVal then (vals.setItems(a)) else if a is vals.InstanceVal then (openCollectionItems(a, hook)) else (list())
+        def bi: list of shared Val = if b is vals.SetVal then (vals.setItems(b)) else if b is vals.InstanceVal then (openCollectionItems(b, hook)) else (list())
         if ai.size() != bi.size() then (return false)
         for x in ai do (
             var found = false
             for y in bi do (
-                if valEqual(x, y, hook) then (
-                    found = true
-                    break
-                )
+                if valEqual(x, y, hook) then (found = true; break)
             )
             if not found then (return false)
         )
         return true
     )
-    if a is vals.MapVal and b is vals.MapVal then (
-        def ae = vals.mapEntries(a)
-        def be = vals.mapEntries(b)
+    if isMapLike(a) and isMapLike(b) then (
+        if a is vals.MapVal and b is vals.MapVal then (
+            def ae = vals.mapEntries(a)
+            def be = vals.mapEntries(b)
+            if ae.size() != be.size() then (return false)
+            for ea in ae do (
+                var found = false
+                for eb in be do (
+                    if valEqual(ea.key, eb.key, hook) then (
+                        if not valEqual(ea.value, eb.value, hook) then (return false)
+                        found = true
+                        break
+                    )
+                )
+                if not found then (return false)
+            )
+            return true
+        )
+        if hook == null then (return false)
+        def sza = if a is vals.MapVal then (vals.mapEntries(a).size()) else (asInt(hook.invokeMethod(a, "size", list(), list()) otherwise vals.intVal(0)))
+        def szb = if b is vals.MapVal then (vals.mapEntries(b).size()) else (asInt(hook.invokeMethod(b, "size", list(), list()) otherwise vals.intVal(0)))
+        if sza != szb then (return false)
+        def ae: list of vals.MapEntryPair = if a is vals.MapVal then (vals.mapEntries(a)) else if a is vals.InstanceVal then (openMapPairs(a, hook)) else (list())
+        def be: list of vals.MapEntryPair = if b is vals.MapVal then (vals.mapEntries(b)) else if b is vals.InstanceVal then (openMapPairs(b, hook)) else (list())
         if ae.size() != be.size() then (return false)
         for ea in ae do (
             var found = false
@@ -637,9 +812,15 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         )
         return true
     )
-    if a is vals.EntryVal and b is vals.EntryVal then (
-        def pa = vals.entryPair(a)
-        def pb = vals.entryPair(b)
+    if isEntryLike(a) and isEntryLike(b) then (
+        if a is vals.EntryVal and b is vals.EntryVal then (
+            def pa = vals.entryPair(a)
+            def pb = vals.entryPair(b)
+            return valEqual(pa.key, pb.key, hook) and valEqual(pa.value, pb.value, hook)
+        )
+        if hook == null then (return false)
+        def pa = openEntryPair(a, hook)
+        def pb = openEntryPair(b, hook)
         return valEqual(pa.key, pb.key, hook) and valEqual(pa.value, pb.value, hook)
     )
     if a is vals.RangeVal and b is vals.RangeVal then (

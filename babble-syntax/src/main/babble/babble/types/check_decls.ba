@@ -92,6 +92,9 @@ export def checkDefExpr = fn io (
                 if e.typeAnn != null then (
                     def annScope = env.TypeScope(scope)
                     for tp in e.typeParams do (
+                        annScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic))
+                    )
+                    for tp in e.typeParams do (
                         def bd = if tp.bound != null then (tr.resolveTypeAst(tp.bound, annScope, h, diags, resilient)) else (null)
                         annScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
                     )
@@ -233,6 +236,14 @@ export def checkFnExpr = fn io (
     def resilient = host.isResilient()
     def fnScope = env.TypeScope(scope, true, false, false, scope.enclosingNominal())
     def tps = list of m.TTypeParam ()
+    for tp in outerTParams do (
+        if tp.name == "_dimConstraint" then (continue)
+        fnScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic, tr.typeParamKindOf(tp)))
+    )
+    for tp in f.typeParams do (
+        if tp.name == "_dimConstraint" then (continue)
+        fnScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic, tr.typeParamKindOf(tp)))
+    )
     for tp in outerTParams do (
         if tp.name == "_dimConstraint" then (continue)
         def kind = tr.typeParamKindOf(tp)

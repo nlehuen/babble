@@ -440,6 +440,7 @@ final class BabbleCallContracts {
                             InitEffectAnalyzer.isDirectThisExpr(argExprs[i]),
                             argCap,
                             expectedCap,
+                            formalParamType,
                             forwardedParam,
                             ownerSymIdx,
                             candidates));
@@ -564,6 +565,7 @@ final class BabbleCallContracts {
                             false,
                             w.capOf(argExprs[i]),
                             param.capability(),
+                            param.type(),
                             false,
                             -1,
                             cbSlot ? buildBabbleCallbackCandidates(elemType, ref) : List.of()));
@@ -932,6 +934,7 @@ final class BabbleCallContracts {
     }
 
     ResolvedBabbleTarget resolveBabbleCallTarget(
+            TypedExpr call,
             FunctionType fn,
             TypedExpr calleeExpr,
             TypedExpr receiverExpr,
@@ -1058,6 +1061,16 @@ final class BabbleCallContracts {
                 fn.capturedCallings().isEmpty() ? fn.effects() : withCapturedCallbackEffects(fn);
         boolean isStaticReceiver =
                 receiverExpr != null && w.effectiveType(receiverExpr) instanceof Type.ClassValue;
+        String ifaceMethodName = extractCalledMemberName(call, calleeExpr);
+        boolean deepMutThis =
+                effects.mutThis()
+                        && !(interfaceDispatch
+                                && ifaceMethodName != null
+                                && InheritedAxiomChecker.isGuaranteedShallowInterfaceCall(
+                                        ec,
+                                        w.effectiveType(receiverExpr),
+                                        ifaceMethodName,
+                                        args.size()));
         CallableSummary sigSum =
                 new CallableSummary(
                         effects,
@@ -1066,7 +1079,7 @@ final class BabbleCallContracts {
                         up,
                         Set.of(),
                         Set.of(),
-                        effects.mutThis(),
+                        deepMutThis,
                         CallableSummary.EMPTY_BITS,
                         false,
                         false,
@@ -1076,6 +1089,20 @@ final class BabbleCallContracts {
                         !isStaticReceiver,
                         !effects.isNothrow());
         return new ResolvedBabbleTarget(sigSum, null, -1);
+    }
+
+    private static String extractCalledMemberName(TypedExpr call, TypedExpr calleeExpr) {
+        if (call instanceof TypedExpr.CallMethod cm) {
+            return cm.methodName();
+        }
+        TypedExpr inner = CallTargetResolver.unwrapParensAndTypeApply(calleeExpr);
+        if (inner instanceof TypedExpr.FieldRead fr) {
+            return fr.fieldName();
+        }
+        if (inner instanceof TypedExpr.BoundMethod bm) {
+            return bm.methodName();
+        }
+        return null;
     }
 
     /**

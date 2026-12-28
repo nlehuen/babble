@@ -56,6 +56,10 @@ export def resolveTypeAst = fn (
             def tps = list of m.TTypeParam ()
             for tp in ta.typeParams do (
                 if tp.name == "_dimConstraint" then (continue)
+                fnScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic, typeParamKindOf(tp)))
+            )
+            for tp in ta.typeParams do (
+                if tp.name == "_dimConstraint" then (continue)
                 def kind = typeParamKindOf(tp)
                 def b = if tp.bound != null then (resolveTypeAst(tp.bound, fnScope, h, diags, resilient)) else (null)
                 fnScope.defineType(tp.name, m.TTypeVar(tp.name, b, tp.variadic, kind))
@@ -105,7 +109,7 @@ def applyNullMod = fn (t: shared m.TType, nm: ast.NullMod): shared m.TType -> (
 
 def expectedGenericArity = fn (base: string): int -> (
     match base
-        case "list" or "set" or "sortedset" or "array" or "slice" or "flagset" or "range" or "Iterable" or "Iterator" then (1)
+        case "list" or "set" or "sortedset" or "array" or "slice" or "flagset" or "range" or "Iterable" or "Iterator" or "Comparable" or "Comparator" then (1)
         case "map" or "sortedmap" or "entry" then (2)
         else (-1)
 )
@@ -184,7 +188,7 @@ def resolveSimpleType = fn (
     # Generic built-in container / structural types
     if nm == "list" or nm == "set" or nm == "sortedset" or nm == "map" or nm == "sortedmap" or
         nm == "entry" or nm == "array" or nm == "slice" or nm == "flagset" or nm == "range" or nm == "tuple" or
-        nm == "tensor" or nm == "Iterable" or nm == "Iterator" then (
+        nm == "tensor" or nm == "Iterable" or nm == "Iterator" or nm == "Comparable" or nm == "Comparator" then (
         if nm == "tensor" then (
             def dtype: shared m.TType? = if not ta.typeArgs.isEmpty() then (
                 resolveTypeAst(ta.typeArgs.get(0), scope, h, diags, resilient)
@@ -334,12 +338,18 @@ def instantiateNominal = fn (
     base
 )
 
-# The member that a nominal type inherits from a built-in interface such as `Closer`.
-def inheritedBuiltin = fn (id: string, memberName: string, h: sub.NominalHierarchy, depth: int): m.MemberSig? -> (
-    def info = h.lookup(id)
+# The member that a nominal type inherits from a built-in interface such as `Closer` or an open collection.
+def inheritedBuiltin = fn (core: m.TNominal, memberName: string, h: sub.NominalHierarchy, depth: int): m.MemberSig? -> (
+    def info = h.lookup(core.id)
     if info == null or depth > 32 then (return null)
-    for s in info.supers do (
-        def hit = if s is m.TNominal then (inheritedBuiltin(s.id, memberName, h, depth + 1)) else (bi.lookupBuiltinMember(s, memberName))
+    def subst = map of (string, shared m.TType) ()
+    if not info.typeParams.isEmpty() and not core.typeArgs.isEmpty() then (
+        def n = if info.typeParams.size() < core.typeArgs.size() then (info.typeParams.size()) else (core.typeArgs.size())
+        for i in 0..<n do (subst.put(info.typeParams.get(i).name, core.typeArgs.get(i)))
+    )
+    for rawS in info.supers do (
+        def s: shared m.TType = if subst.isEmpty() then (rawS) else (m.substitute(rawS, subst))
+        def hit = if s is m.TNominal then (inheritedBuiltin(s, memberName, h, depth + 1)) else (bi.lookupBuiltinMember(s, memberName))
         if hit != null then (return hit)
     )
     null
@@ -512,7 +522,7 @@ def lookupNominalMember = fn (
             case "compareTo" then (return m.MemberSig("compareTo", m.TFn(list(), list(m.TFnParam("other", core)), -1, m.T_INT), true))
             else ()
     )
-    def builtin = inheritedBuiltin(core.id, memberName, h, 0)
+    def builtin = inheritedBuiltin(core, memberName, h, 0)
     if builtin != null then (return builtin)
     match memberName
         case "toString" then (m.MemberSig("toString", m.TFn(list(), list(), -1, m.T_STRING), true))
@@ -541,6 +551,14 @@ export def extractFnHeader = fn (
 ): m.TFn -> (
     def hdrScope: mut shared env.TypeScope = env.TypeScope(scope)
     def tps = list of m.TTypeParam ()
+    for tp in outerTParams do (
+        if tp.name == "_dimConstraint" then (continue)
+        hdrScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic, typeParamKindOf(tp)))
+    )
+    for tp in f.typeParams do (
+        if tp.name == "_dimConstraint" then (continue)
+        hdrScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic, typeParamKindOf(tp)))
+    )
     for tp in outerTParams do (
         if tp.name == "_dimConstraint" then (continue)
         def kind = typeParamKindOf(tp)
@@ -675,6 +693,10 @@ export def registerClassSkeleton = fn (
     def tps = list of m.TTypeParam ()
     for tp in typeParams do (
         if tp.name == "_dimConstraint" then (continue)
+        cScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic, typeParamKindOf(tp)))
+    )
+    for tp in typeParams do (
+        if tp.name == "_dimConstraint" then (continue)
         def kind = typeParamKindOf(tp)
         def bd = if tp.bound != null then (resolveTypeAst(tp.bound, cScope, h, diags, resilient)) else (null)
         cScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic, kind))
@@ -789,6 +811,9 @@ export def registerInterfaceSkeleton = fn (
     def cScope: mut shared env.TypeScope = env.TypeScope(scope)
     def tps = list of m.TTypeParam ()
     for tp in typeParams do (
+        cScope.defineType(tp.name, m.TTypeVar(tp.name, null, tp.variadic))
+    )
+    for tp in typeParams do (
         def bd = if tp.bound != null then (resolveTypeAst(tp.bound, cScope, h, diags, resilient)) else (null)
         cScope.defineType(tp.name, m.TTypeVar(tp.name, bd, tp.variadic))
         tps.add(m.TTypeParam(tp.name, bd, tp.variadic))
@@ -870,7 +895,7 @@ export def registerEnumSkeleton = fn (
     h.register(sub.NominalInfo(nomId, name, m.NominalKind.ENUM, list(), freeze(supers), freeze(members), freeze(statics), null, freeze(variants), valT))
 )
 
-export def extractIterableElem = fn (itT: shared m.TType): shared m.TType -> (
+export def extractIterableElem = fn (itT: shared m.TType, h: sub.NominalHierarchy? = null): shared m.TType -> (
     def core = m.stripNullable(itT)
     if core is m.TGeneric and core.args.size() >= 1 then (
         if core.base == "map" or core.base == "sortedmap" then (
@@ -878,6 +903,21 @@ export def extractIterableElem = fn (itT: shared m.TType): shared m.TType -> (
             return m.TGeneric("entry", list(core.args.get(0), vt))
         )
         return core.args.get(0)
+    )
+    if core is m.TNominal and h != null then (
+        def proj = h.projectToOpenGeneric(core, "Iterable")
+        if proj != null and not proj.args.isEmpty() then (return proj.args.get(0))
+        def iterSig = lookupMember(core, "iterator", h)
+        if iterSig != null and iterSig.ty is m.TFn then (
+            def iterRet = m.stripNullable(iterSig.ty.ret)
+            if iterRet is m.TGeneric and iterRet.base == "Iterator" and not iterRet.args.isEmpty() then (
+                return iterRet.args.get(0)
+            )
+            def nextSig = lookupMember(iterRet, "next", h)
+            if nextSig != null and nextSig.ty is m.TFn then (return nextSig.ty.ret)
+        )
+        def selfNext = lookupMember(core, "next", h)
+        if selfNext != null and selfNext.ty is m.TFn then (return selfNext.ty.ret)
     )
     if core is m.TPrim and core.name == "string" then (return m.T_CHAR)
     m.T_UNKNOWN
@@ -1033,12 +1073,21 @@ export def resolveCollectionResult = fn (
         )
     )
     if kind == ast.CoreCollectionKind.MAP or kind == ast.CoreCollectionKind.SORTED_MAP then (
-        if fromT != null and fromT is m.TGeneric and fromT.args.size() >= 2 then (
-            return m.TGeneric(kind.value, list(fromT.args.get(0), fromT.args.get(1)), null, fromT.argCaps)
+        if fromT != null then (
+            def fc = m.stripNullable(fromT)
+            if fc is m.TGeneric and fc.args.size() >= 2 then (
+                return m.TGeneric(kind.value, list(fc.args.get(0), fc.args.get(1)), null, fc.argCaps)
+            )
+            if fc is m.TNominal then (
+                def pm = h.projectToOpenGeneric(fc, "map")
+                if pm != null and pm.args.size() >= 2 then (
+                    return m.TGeneric(kind.value, list(pm.args.get(0), pm.args.get(1)), null, pm.argCaps)
+                )
+            )
         )
         return m.TGeneric(kind.value, list(m.T_UNKNOWN, m.T_UNKNOWN))
     )
-    var elem: shared m.TType = if fromT != null then (extractIterableElem(fromT)) else (m.T_UNKNOWN)
+    var elem: shared m.TType = if fromT != null then (extractIterableElem(fromT, h)) else (m.T_UNKNOWN)
     def fromCaps: shared list of string = if fromT != null and fromT is m.TGeneric then (fromT.argCaps) else (list())
     if not elemTs.isEmpty() then (
         elem = if m.isUnknown(elem) then (elemTs.get(0)) else (sub.lub(elem, elemTs.get(0), h))

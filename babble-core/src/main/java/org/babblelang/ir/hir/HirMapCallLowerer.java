@@ -3,8 +3,10 @@ package org.babblelang.ir.hir;
 import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.OpenCollectionSpec;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.VariableKind;
@@ -60,9 +62,16 @@ final class HirMapCallLowerer {
             return null;
         }
         Type baseRecv = Type.withoutNull(sel.receiver().type());
-        if (!(baseRecv instanceof JavaInstanceType ji)
-                || !java.util.Map.class.isAssignableFrom(ji.type())
-                || hasJavaMethod(ji.type(), mName)) {
+        boolean eligible =
+                (baseRecv instanceof JavaInstanceType ji
+                                && java.util.Map.class.isAssignableFrom(ji.type())
+                                && !hasJavaMethod(ji.type(), mName))
+                        || (baseRecv instanceof InstanceType inst
+                                && inst.descriptor().findMember(mName) == null
+                                && inst.descriptor()
+                                        .allOpenCollectionSpecs()
+                                        .contains(OpenCollectionSpec.MAP));
+        if (!eligible) {
             return null;
         }
         TypedExpr keyTyped;

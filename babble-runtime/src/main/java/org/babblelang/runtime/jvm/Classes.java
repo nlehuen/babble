@@ -80,6 +80,34 @@ public final class Classes {
     }
 
     /**
+     * Resolves an unshadowed open collection keyword ({@code list}, {@code set}, {@code sortedset},
+     * {@code map}, {@code sortedmap}, {@code entry}) in {@code implements}, {@code extends}, or
+     * {@code super(...)} to its canonical {@code std/internal/open_collections} {@link
+     * BabbleInterface} ({@code BIP106-D2}).
+     */
+    public static Object openCollectionType(String keyword, String sourceName) {
+        return openCollectionType(ScriptRuntime.current(), keyword, sourceName);
+    }
+
+    public static Object openCollectionType(ScriptRuntime rt, String keyword, String sourceName) {
+        if (rt == null || rt.modules() == null) {
+            throw new BabbleException("Cannot resolve open collection " + keyword + ": no modules");
+        }
+        String exportName =
+                switch (keyword) {
+                    case "list" -> "OpenList";
+                    case "set" -> "OpenSet";
+                    case "sortedset" -> "OpenSortedSet";
+                    case "map" -> "OpenMap";
+                    case "sortedmap" -> "OpenSortedMap";
+                    case "entry" -> "OpenEntry";
+                    default -> throw new BabbleException("Not an open collection: " + keyword);
+                };
+        Module mod = rt.modules().load("std/internal/open_collections", sourceName, rt);
+        return type(mod.getMember(exportName, false), keyword);
+    }
+
+    /**
      * An entry of an implements or extends list, as the analysis resolved it: a Babble interface,
      * or a Java interface given as its class.
      */
