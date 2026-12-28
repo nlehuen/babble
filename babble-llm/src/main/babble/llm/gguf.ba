@@ -217,42 +217,72 @@ export def metaString = fn (m: GgufMeta, key: string, fallback: string): string 
     m.strings.getOrDefault(key, fallback)
 )
 
-export def load1D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): shared tensor of (float, dyn) -> (
-    def info = m.tensors.get(name)!
-    def fmt = ggmlTypeToFormat(info.ggmlType)
-    def n = info.dims.size()
-    def len = info.dims.get(n - 1)
-    (tensor of (float, dyn)).fromMmap(region, info.byteOffset, fmt, len)
+# Returns the size of tensor `name`'s axis counted from the end (`0` is the innermost axis), for
+# widths that the GGUF metadata does not record.
+export def trailingDim = fn (m: GgufMeta, name: string, fromEnd: int): dim -> (
+    def dims = m.tensors.get(name)!.dims
+    dims.get(dims.size() - 1 - fromEnd) as dim
 )
 
+# Looks up tensor `name` and checks its trailing axes against `expected` (leading axes are GGUF
+# padding), throwing when they differ.
+def tensorInfoOf = fn (m: GgufMeta, name: string, expected: list of int): TensorInfo -> (
+    def info = m.tensors.get(name) otherwise (throw exception("Missing GGUF tensor: " + name))
+    def pad = info.dims.size() - expected.size()
+    var ok = pad >= 0
+    for i in 0..<expected.size() do (
+        if ok and info.dims.get(pad + i) != expected.get(i) then (ok = false)
+    )
+    if not ok then (
+        throw exception(
+            "GGUF tensor " + name + " has shape " + string(info.dims) + ", expected " + string(expected)
+        )
+    )
+    info
+)
+
+# Memory-maps the 1-D tensor `name`, which must have `n` elements.
+export def load1D = fn io (
+    region: io.MappedRegion,
+    m: GgufMeta,
+    name: string,
+    n: dim,
+): shared tensor of (float, n) -> (
+    def info = tensorInfoOf(m, name, list(n))
+    (tensor of (float, n)).fromMmap(region, info.byteOffset, ggmlTypeToFormat(info.ggmlType))
+)
+
+# Like `load1D`, but returns `null` when the file has no tensor `name`.
 export def load1DOpt = fn io (
     region: io.MappedRegion,
     m: GgufMeta,
-    name: string
-): shared tensor? of (float, dyn) -> (
-    def info = m.tensors.get(name)
-    if info == null then (return null)
-    def fmt = ggmlTypeToFormat(info.ggmlType)
-    def n = info.dims.size()
-    def len = info.dims.get(n - 1)
-    (tensor of (float, dyn)).fromMmap(region, info.byteOffset, fmt, len)
+    name: string,
+    n: dim,
+): shared tensor? of (float, n) -> (
+    if m.tensors.containsKey(name) then (load1D(region, m, name, n)) else (null)
 )
 
-export def load2D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): shared tensor of (float, dyn, dyn) -> (
-    def info = m.tensors.get(name)!
-    def fmt = ggmlTypeToFormat(info.ggmlType)
-    def n = info.dims.size()
-    def rows = info.dims.get(n - 2)
-    def cols = info.dims.get(n - 1)
-    (tensor of (float, dyn, dyn)).fromMmap(region, info.byteOffset, fmt, rows, cols)
+# Memory-maps the 2-D tensor `name`, which must have shape `[rows, cols]`.
+export def load2D = fn io (
+    region: io.MappedRegion,
+    m: GgufMeta,
+    name: string,
+    rows: dim,
+    cols: dim,
+): shared tensor of (float, rows, cols) -> (
+    def info = tensorInfoOf(m, name, list(rows, cols))
+    (tensor of (float, rows, cols)).fromMmap(region, info.byteOffset, ggmlTypeToFormat(info.ggmlType))
 )
 
-export def load3D = fn io (region: io.MappedRegion, m: GgufMeta, name: string): shared tensor of (float, dyn, dyn, dyn) -> (
-    def info = m.tensors.get(name)!
-    def fmt = ggmlTypeToFormat(info.ggmlType)
-    def n = info.dims.size()
-    def d0 = info.dims.get(n - 3)
-    def d1 = info.dims.get(n - 2)
-    def d2 = info.dims.get(n - 1)
-    (tensor of (float, dyn, dyn, dyn)).fromMmap(region, info.byteOffset, fmt, d0, d1, d2)
+# Memory-maps the 3-D tensor `name`, which must have shape `[d0, d1, d2]`.
+export def load3D = fn io (
+    region: io.MappedRegion,
+    m: GgufMeta,
+    name: string,
+    d0: dim,
+    d1: dim,
+    d2: dim,
+): shared tensor of (float, d0, d1, d2) -> (
+    def info = tensorInfoOf(m, name, list(d0, d1, d2))
+    (tensor of (float, d0, d1, d2)).fromMmap(region, info.byteOffset, ggmlTypeToFormat(info.ggmlType))
 )

@@ -26,6 +26,15 @@ def makeTailArrays = fn (nKv: int, hDim: int): mut shared list of (mut array of 
     out
 )
 
+# Device-resident K/V buffers with room for `cap` tokens.
+export def GpuKvBuffers = record (
+    cap: dim,
+    numKvHeads: dim,
+    headDim: dim,
+    k: shared tensor of (float, cap, numKvHeads, headDim),
+    v: shared tensor of (float, cap, numKvHeads, headDim),
+)
+
 export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
     def numKvHeads: dim = nKv as dim
     def headDim: dim = hDim as dim
@@ -34,9 +43,7 @@ export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
     def vPages: mut list of (mut list of (shared array of float)) = makePageLists(nKv)
     def kTails: mut list of (mut array of float) = makeTailArrays(nKv, hDim)
     def vTails: mut list of (mut array of float) = makeTailArrays(nKv, hDim)
-    var gpuCap: int = 0
-    var kGpu: shared tensor? of (float, dyn, dyn, dyn) = null
-    var vGpu: shared tensor? of (float, dyn, dyn, dyn) = null
+    var gpu: shared GpuKvBuffers? of (numKvHeads = this.numKvHeads, headDim = this.headDim) = null
     var count: int = 0
 
     def reset = fn mut () -> (
@@ -44,9 +51,7 @@ export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
             this.kPages.at(kh).clear()
             this.vPages.at(kh).clear()
         )
-        this.gpuCap = 0
-        this.kGpu = null
-        this.vGpu = null
+        this.gpu = null
         this.count = 0
     )
 
@@ -61,20 +66,18 @@ export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
 
     # Appends `[tokens, numKvHeads, headDim]` K/V slices at `startPos` directly in VRAM,
     # growing the device-resident buffer geometrically when capacity is exceeded.
-    def appendGpu = fn mut (
+    def appendGpu of (S: dim) = fn mut (
         startPos: int,
-        kStep: shared tensor of (float, dyn, dyn, dyn),
-        vStep: shared tensor of (float, dyn, dyn, dyn),
+        kStep: shared tensor of (float, S, this.numKvHeads, this.headDim),
+        vStep: shared tensor of (float, S, this.numKvHeads, this.headDim),
     ): void -> (
-        def stepLen = kStep.dim(0)
-        def needed = startPos + stepLen
-        def curK = this.kGpu
-        def curV = this.vGpu
-        if needed > this.gpuCap or curK == null or curV == null then (
-            var newCap = if this.gpuCap > 0 then (
-                this.gpuCap
+        def needed = startPos + S
+        def cur = this.gpu
+        if cur == null or needed > cur.cap then (
+            var newCap = if cur != null then (
+                int(cur.cap)
             ) else (
-                math.min(KV_PAGE_SIZE, math.max(stepLen, this.maxSeqCap))
+                math.min(KV_PAGE_SIZE, math.max(S, this.maxSeqCap))
             )
             while newCap < needed do (
                 newCap = newCap * 2
@@ -82,24 +85,27 @@ export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
             if this.maxSeqCap >= needed and newCap > this.maxSeqCap then (
                 newCap = this.maxSeqCap
             )
-            def capDim: dim = newCap as dim
-            var nextK: unique tensor of (float, dyn, dyn, dyn) =
-                (tensor of (float, capDim, this.numKvHeads, this.headDim)).zeros()
-            var nextV: unique tensor of (float, dyn, dyn, dyn) =
-                (tensor of (float, capDim, this.numKvHeads, this.headDim)).zeros()
+            def cap: dim = newCap as dim
+            var nextK: unique tensor of (float, cap, this.numKvHeads, this.headDim) =
+                (tensor of (float, cap, this.numKvHeads, this.headDim)).zeros()
+            var nextV: unique tensor of (float, cap, this.numKvHeads, this.headDim) =
+                (tensor of (float, cap, this.numKvHeads, this.headDim)).zeros()
             def copyLen = math.min(startPos, this.count)
-            if curK != null and curV != null and copyLen > 0 then (
-                nextK = move(nextK).sliceUpdate(0, 0, curK.slice(0, 0, copyLen))
-                nextV = move(nextV).sliceUpdate(0, 0, curV.slice(0, 0, copyLen))
+            if cur != null and copyLen > 0 then (
+                nextK = move(nextK).sliceUpdate(0, 0, cur.k.slice(0, 0, copyLen))
+                nextV = move(nextV).sliceUpdate(0, 0, cur.v.slice(0, 0, copyLen))
             )
             nextK = move(nextK).sliceUpdate(0, startPos, kStep)
             nextV = move(nextV).sliceUpdate(0, startPos, vStep)
-            this.kGpu = nextK
-            this.vGpu = nextV
-            this.gpuCap = newCap
+            this.gpu = GpuKvBuffers(cap, this.numKvHeads, this.headDim, nextK, nextV)
         ) else (
-            this.kGpu = curK.sliceUpdate(0, startPos, kStep)
-            this.vGpu = curV.sliceUpdate(0, startPos, vStep)
+            this.gpu = GpuKvBuffers(
+                cur.cap,
+                this.numKvHeads,
+                this.headDim,
+                cur.k.sliceUpdate(0, startPos, kStep),
+                cur.v.sliceUpdate(0, startPos, vStep),
+            )
         )
         if needed > this.count then (
             this.count = needed

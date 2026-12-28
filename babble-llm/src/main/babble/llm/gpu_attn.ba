@@ -32,50 +32,47 @@ export def buildRopePerm = fn (
 )
 
 # Precomputes `[rows, headDim]` expanded RoPE `cos` and `sin` tables for
-# `[startPos..<startPos + seqCount)`.
+# `[startPos..<startPos + rows)`.
 export def buildRopeTrigTables = fn (
     startPos: int,
-    seqCount: int,
+    rows: dim,
     headDim: dim,
     invFreq: array of double,
     interleaved: bool,
 ): tuple of (
-    shared tensor of (float, dyn, headDim),
-    shared tensor of (float, dyn, headDim),
+    shared tensor of (float, rows, headDim),
+    shared tensor of (float, rows, headDim),
 ) -> (
-    def rows = if seqCount > 0 then (seqCount) else (1)
     def half = invFreq.size()
     def cosBuf = array of float (rows * headDim)
     def sinBuf = array of float (rows * headDim)
-    if seqCount > 0 then (
-        for m in 0..<rows do (
-            def pos = startPos + m
-            def base = m * headDim
-            if interleaved then (
-                for i in 0..<half do (
-                    def angle = double(pos) * invFreq.at(i)
-                    def cs = float(math.cos(angle))
-                    def sn = float(math.sin(angle))
-                    cosBuf.at(base + 2 * i) = cs
-                    cosBuf.at(base + 2 * i + 1) = cs
-                    sinBuf.at(base + 2 * i) = sn
-                    sinBuf.at(base + 2 * i + 1) = sn
-                )
-            ) else (
-                for i in 0..<half do (
-                    def angle = double(pos) * invFreq.at(i)
-                    def cs = float(math.cos(angle))
-                    def sn = float(math.sin(angle))
-                    cosBuf.at(base + i) = cs
-                    cosBuf.at(base + i + half) = cs
-                    sinBuf.at(base + i) = sn
-                    sinBuf.at(base + i + half) = sn
-                )
+    for m in 0..<rows do (
+        def pos = startPos + m
+        def base = m * headDim
+        if interleaved then (
+            for i in 0..<half do (
+                def angle = double(pos) * invFreq.at(i)
+                def cs = float(math.cos(angle))
+                def sn = float(math.sin(angle))
+                cosBuf.at(base + 2 * i) = cs
+                cosBuf.at(base + 2 * i + 1) = cs
+                sinBuf.at(base + 2 * i) = sn
+                sinBuf.at(base + 2 * i + 1) = sn
+            )
+        ) else (
+            for i in 0..<half do (
+                def angle = double(pos) * invFreq.at(i)
+                def cs = float(math.cos(angle))
+                def sn = float(math.sin(angle))
+                cosBuf.at(base + i) = cs
+                cosBuf.at(base + i + half) = cs
+                sinBuf.at(base + i) = sn
+                sinBuf.at(base + i + half) = sn
             )
         )
     )
-    def cosT = (tensor of (float, dyn, headDim)).fromUnique(move(cosBuf), rows, headDim)
-    def sinT = (tensor of (float, dyn, headDim)).fromUnique(move(sinBuf), rows, headDim)
+    def cosT = (tensor of (float, rows, headDim)).fromUnique(move(cosBuf), rows, headDim)
+    def sinT = (tensor of (float, rows, headDim)).fromUnique(move(sinBuf), rows, headDim)
     tuple(cosT, sinT)
 )
 
@@ -111,8 +108,8 @@ export def applyNormBatchGpu of (D: dim, B: dim) = fn (
 export def applyRopeDecode of (H: dim, D: dim) = fn (
     heads: tensor of (float, H, D),
     ropePerm: shared tensor of (float, D, D),
-    cosRow: tensor of (float, dyn, D),
-    sinRow: tensor of (float, dyn, D),
+    cosRow: tensor of (float, 1, D),
+    sinRow: tensor of (float, 1, D),
 ): const unique tensor of (float, H, D) -> (
     def swapped = heads.matmul(ropePerm)
     heads * cosRow.broadcast of (H, D) () + swapped * sinRow.broadcast of (H, D) ()
@@ -122,8 +119,8 @@ export def applyRopeDecode of (H: dim, D: dim) = fn (
 export def applyRopePrefill of (B: dim, H: dim, D: dim) = fn (
     heads: tensor of (float, B, H, D),
     ropePerm: shared tensor of (float, D, D),
-    cosRows: tensor of (float, dyn, D),
-    sinRows: tensor of (float, dyn, D),
+    cosRows: tensor of (float, B, D),
+    sinRows: tensor of (float, B, D),
 ): shared tensor of (float, B, H, D) -> (
     def headsFlat = heads.reshape of (B * H, D) ()
     def swapped = headsFlat.matmul(ropePerm)
@@ -134,10 +131,10 @@ export def applyRopePrefill of (B: dim, H: dim, D: dim) = fn (
 
 # Single-token Grouped-Query Attention over device-resident `[cap, Hkv, D]` KV cache slices.
 # Fuses at `-O2` into `OP_FLASH_ATTENTION` (`FLASH_GQA_SUBGROUP_F32`) with zero-copy strided KV views.
-export def gqaFlashDecode of (Hkv: dim, G: dim, D: dim) = fn (
+export def gqaFlashDecode of (Hkv: dim, G: dim, D: dim, Cap: dim) = fn (
     qG: tensor of (float, Hkv, G, D),
-    kCache: tensor of (float, dyn, dyn, dyn),
-    vCache: tensor of (float, dyn, dyn, dyn),
+    kCache: tensor of (float, Cap, Hkv, D),
+    vCache: tensor of (float, Cap, Hkv, D),
     startPos: int,
     endPos: int,
     scale: float,
@@ -154,13 +151,13 @@ export def gqaFlashDecode of (Hkv: dim, G: dim, D: dim) = fn (
 # Builds a `[nKv, B * groupSize, seqLen]` causal (and optional sliding-window) additive mask.
 export def buildPrefillMask = fn (
     startPos: int,
-    batch: int,
-    kvStart: int,
-    endPos: int,
-    nKv: int,
-    groupSize: int,
+    batch: dim,
+    kvStart: dim,
+    endPos: dim,
+    nKv: dim,
+    groupSize: dim,
     slidingWindow: int,
-): shared tensor of (float, dyn, dyn, dyn) -> (
+): shared tensor of (float, nKv, batch * groupSize, endPos - kvStart) -> (
     def seqLen = endPos - kvStart
     def qRows = batch * groupSize
     def planeElems = qRows * seqLen
@@ -182,18 +179,18 @@ export def buildPrefillMask = fn (
     for kh in 1..<nKv do (
         plane0.copyTo(buf, kh * planeElems)
     )
-    (tensor of (float, dyn, dyn, dyn)).fromUnique(move(buf), nKv, qRows, seqLen)
+    (tensor of (float, nKv, batch * groupSize, endPos - kvStart)).fromUnique(move(buf), nKv, qRows, seqLen)
 )
 
 # Batched causal Grouped-Query Attention over device-resident `[cap, Hkv, D]` KV cache slices,
 # returning `[Hkv * G * D, B]` feature-major activations. Fuses at `-O2` into `OP_FLASH_ATTENTION`.
-export def gqaFlashPrefill of (B: dim, Hkv: dim, G: dim, D: dim) = fn (
+export def gqaFlashPrefill of (B: dim, Hkv: dim, G: dim, D: dim, Cap: dim) = fn (
     q: tensor of (float, B, Hkv, G, D),
-    kCache: tensor of (float, dyn, dyn, dyn),
-    vCache: tensor of (float, dyn, dyn, dyn),
-    mask: tensor of (float, dyn, dyn, dyn),
-    kvStart: int,
-    endPos: int,
+    kCache: tensor of (float, Cap, Hkv, D),
+    vCache: tensor of (float, Cap, Hkv, D),
+    kvStart: dim,
+    endPos: dim,
+    mask: tensor of (float, Hkv, B * G, endPos - kvStart),
     scale: float,
 ): shared tensor of (float, Hkv * G * D, B) -> (
     def qG = q.transpose(0, 1).contiguous().reshape of (Hkv, B * G, D) ()
