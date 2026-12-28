@@ -7,6 +7,7 @@ def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 def mk = import("babble/capabilities/modal_kind.ba")
+def tr = import("babble/types/type_resolve.ba")
 
 def isCoreCollectionBase = fn (base: string): bool -> (
     match base
@@ -80,6 +81,31 @@ export def hasMutArgCap = fn (recvT: shared m.TType, h: sub.NominalHierarchy): b
         )
     )
     false
+)
+
+# Whether the method changes its receiver.
+export def isMutMethodOn = fn (recvT: shared m.TType, methodName: string, h: sub.NominalHierarchy): bool -> (
+    if cm.isBuiltinMutMethod(recvT, methodName) then (return true)
+    def sig = tr.lookupMember(recvT, methodName, h)
+    if sig != null and sig.isMutMethod then (return true)
+    def core = m.stripNullable(recvT)
+    if core is m.TNominal then (
+        for spec in h.openCollectionBases(core.id) do (
+            if sub.isOpenChangingMethod(spec, methodName) then (return true)
+        )
+    )
+    false
+)
+
+# Whether a receiver with the capability `cap` can call the method, maybe after `freeze` (BIP053 §4.3.1).
+export def canCallMethod = fn (cap: cm.Capability, recvT: shared m.TType, sig: m.MemberSig, h: sub.NominalHierarchy): bool -> (
+    if not sig.isMethod or mk.isDeeplyImmutable(recvT, h) then (return true)
+    def isMutMethod = isMutMethodOn(recvT, sig.name, h)
+    if isMutMethod and cm.isConst(cap) then (return false)
+    def ty = sig.ty
+    if not (ty is m.TFn) or ty.effects.indexOf("shared") < 0 then (return true)
+    # A `shared` method may keep `this`, and without `mut` it relies on nothing else changing it.
+    not cm.isBorrowed(cap) and (isMutMethod or cap != cm.Capability.MUT_SHARED)
 )
 
 export def unwrapTransparent = fn (e: ast.Expr): ast.Expr -> (

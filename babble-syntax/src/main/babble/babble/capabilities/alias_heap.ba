@@ -75,14 +75,23 @@ def mergeStringLists = fn (a: list of string, b: list of string): unique list of
     freeze(out)
 )
 
+# A value that a function captures, with the name to show for it.
+export def Capture = record (label: string, ref: ValueRef, isMut: bool)
+
+# Whether a field stands for an element of a container.
+def isElement = fn (field: string): bool -> (field.startsWith("["))
+
 export def AliasHeap = class () (
     def nodes: mut map of (string, HeapNode) = map()
+    # What the function at a node captures.
+    def captures: mut map of (string, list of Capture) = map()
 
     def copy = fn (): mut shared AliasHeap -> (
         def h = AliasHeap()
         for ent in this.nodes.entrySet() do (
             h.nodes.put(ent.getKey(), ent.getValue())
         )
+        for ent in this.captures.entrySet() do (h.captures.put(ent.getKey(), ent.getValue()))
         h
     )
 
@@ -148,6 +157,38 @@ export def AliasHeap = class () (
         )
     )
 
+    # `index` is the text of a literal index, or null for an unknown place.
+    def readElem = fn mut shared (base: ValueRef, index: string? = null): ValueRef -> (
+        def known = list of string ()
+        for bk in base.nodes do (
+            def node = this.nodes.get(bk)
+            if node == null then (continue)
+            for e in node.elemNodes do (if not known.contains(e) then (known.add(e)))
+            for ent in node.fields.entrySet() do (
+                if not isElement(ent.getKey()) or (index != null and ent.getKey() != "[" + index + "]") then (continue)
+                for e in ent.getValue() do (if not known.contains(e) then (known.add(e)))
+            )
+        )
+        if known.isEmpty() then (return this.readField(base, "[" + (index otherwise "*") + "]"))
+        ValueRef(freeze(known), null, false)
+    )
+
+    # A closure or a bound method refers to what it captures.
+    def allocateClosure = fn mut shared (siteId: int, captured: shared list of Capture): ValueRef -> (
+        if captured.isEmpty() then (return EMPTY_REF)
+        def key = this.ensureNode(AllocSite(siteId, true), Ownership.LOCAL_FRESH)
+        def ref = ValueRef(list(key), null, false)
+        for c in captured do (this.writeElem(ref, c.ref))
+        this.captures.put(key, captured)
+        ref
+    )
+
+    def capturesOf = fn (ref: ValueRef): list of Capture -> (
+        def out = list of Capture ()
+        for k in ref.nodes do (for c in this.captures.get(k) otherwise list of Capture () do (out.add(c)))
+        out
+    )
+
     def readField = fn mut shared (base: ValueRef, field: string): ValueRef -> (
         if base.nodes.isEmpty() then (return EMPTY_REF)
         def out = list of string ()
@@ -210,6 +251,20 @@ export def AliasHeap = class () (
         false
     )
 
+    # Whether a node of `from` is a field of a node of `whole`, at any depth.
+    private def isUnder = fn (from: set of string, whole: set of string): bool -> (
+        for k in from do (
+            var cur: string? = k
+            while cur != null do (
+                def id = this.nodes.get(cur)?.id
+                cur = if id is FieldProj then (id.baseKey) else (null)
+                if cur != null and whole.contains(cur) then (return true)
+            )
+        )
+        false
+    )
+
+    # A shallow reference stands for its object only, any other one for what the object reaches too.
     def staticallyAliases = fn (
         a: ValueRef,
         aShallow: bool,
@@ -222,7 +277,7 @@ export def AliasHeap = class () (
         for k in ra do (
             if rb.contains(k) then (return true)
         )
-        false
+        (not bShallow and this.isUnder(ra, rb)) or (not aShallow and this.isUnder(rb, ra))
     )
 
     def isDeeplyUnique = fn (ref: ValueRef): bool -> (
@@ -247,6 +302,7 @@ export def AliasHeap = class () (
     )
 
     def joinWith = fn mut shared (other: AliasHeap): void -> (
+        for ent in other.captures.entrySet() do (this.captures.put(ent.getKey(), ent.getValue()))
         for ent in other.nodes.entrySet() do (
             def k = ent.getKey()
             def oNode = ent.getValue()

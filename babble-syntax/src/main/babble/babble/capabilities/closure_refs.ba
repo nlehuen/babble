@@ -1,0 +1,104 @@
+# The variables of enclosing functions that a function literal uses, for the aliasing rules (BIP053, BIP095-I5).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def walk = import("babble/syntax/ast_walk.ba")
+
+# `target.member`, for a caller that knows the types.
+export def MethodUse = record (name: string, call: ast.MemberExpr)
+
+export def FreeNames = class () (
+    # In the order of their first use.
+    def read: mut list of string = list()
+    # Names whose fields the closure assigns.
+    def assigned: mut set of string = set()
+    def methods: mut list of MethodUse = list()
+    private def bound: mut set of string = set()
+
+    private def bindDestr = fn mut (pat: ast.DefDestrPat): void -> (
+        match pat
+            case is ast.DefDestrBind then (this.bound.add(pat.name))
+            case is ast.DefDestrTuple | ast.DefDestrRecord then (for el in pat.elems do (this.bindDestr(el)))
+        null
+    )
+
+    private def bindPattern = fn mut (pat: ast.PatternAst): void -> (
+        match pat
+            case is ast.BindingPattern then (
+                this.bound.add(pat.name)
+                this.bindArgs(pat.args)
+            )
+            case is ast.TypeOrDestructurePattern then (this.bindArgs(pat.args))
+            case is ast.OrPattern then (for alt in pat.alternatives do (this.bindPattern(alt)))
+            else ()
+    )
+
+    private def bindArgs = fn mut (args: ast.PatternArgsAst?): void -> (
+        if args == null then (return)
+        for a in args.args do (this.bindPattern(a.pattern))
+        def rest = args.rest?.bindingName
+        if rest != null then (this.bound.add(rest))
+        null
+    )
+
+    private def bindParams = fn mut (params: list of ast.ParamAst): void -> (for p in params do (this.bound.add(p.name)))
+
+    # A name bound anywhere inside counts as the closure's own, so a shadowed outer variable is missed, never wrong.
+    def visit = fn mut (e: ast.Expr): void -> (
+        match e
+            case is ast.IdentExpr then (if not this.read.contains(e.name) then (this.read.add(e.name)))
+            case is ast.DefExpr then (this.bound.add(e.name))
+            case is ast.DefDestrExpr then (this.bindDestr(e.pat))
+            case is ast.FnExpr then (this.bindParams(e.params))
+            case is ast.InitExpr then (this.bindParams(e.params otherwise list()))
+            case is ast.ClassExpr then (for p in e.params do (this.bound.add(p.name)))
+            case is ast.ForExpr then (this.bound.add(e.varName))
+            case is ast.MatchExpr then (for c in e.cases do (this.bindPattern(c.pattern)))
+            case is ast.TryExpr then (for c in e.catches do (this.bound.add(c.name otherwise "_")))
+            case is ast.AssignExpr then (
+                def lhs = e.lhs
+                if lhs is ast.MemberExpr and lhs.target is ast.IdentExpr then (this.assigned.add(lhs.target.name))
+                null
+            )
+            case is ast.CallExpr then (
+                def callee = e.callee
+                if callee is ast.MemberExpr and callee.target is ast.IdentExpr then (this.methods.add(MethodUse(callee.target.name, callee)))
+                null
+            )
+            else ()
+        for c in walk.children(e) do (this.visit(c))
+    )
+
+    def names = fn (): list of string -> (
+        def out = list of string ()
+        for n in this.read do (if not this.bound.contains(n) then (out.add(n)))
+        out
+    )
+)
+
+def rootOf = fn (e: ast.Expr): string? -> (
+    match e
+        case is ast.IdentExpr then (e.name)
+        case is ast.MemberExpr then (rootOf(e.target))
+        case is ast.NonNullExpr then (rootOf(e.target))
+        else (null)
+)
+
+def addDeep = fn (e: ast.Expr, isMutMethod: borrowed fn (ast.MemberExpr): bool, out: mut set of string): void -> (
+    if e is ast.AssignExpr then (
+        def lhs = e.lhs
+        if lhs is ast.MemberExpr and not (lhs.target is ast.IdentExpr) then (out.add(rootOf(lhs.target) otherwise ""))
+    )
+    if e is ast.CallExpr then (
+        def callee = e.callee
+        if callee is ast.MemberExpr and callee.target is ast.MemberExpr and isMutMethod(callee) then (out.add(rootOf(callee.target) otherwise ""))
+    )
+    for c in walk.children(e) do (addDeep(c, isMutMethod, out))
+)
+
+# The names of `f` whose fields it changes from the inside, as `p.a.x = 1` does.
+export def deepWrites = fn (f: ast.FnExpr, isMutMethod: borrowed fn (ast.MemberExpr): bool): set of string -> (
+    def out = set of string ()
+    addDeep(f.body, isMutMethod, out)
+    out
+)

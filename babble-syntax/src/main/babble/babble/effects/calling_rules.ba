@@ -1,0 +1,229 @@
+# What a `calling` clause may name, and what may happen to a callback that it names (BIP017, BIP032, BIP095-I4).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def walk = import("babble/syntax/ast_walk.ba")
+def env = import("babble/types/env.ba")
+
+def Span = tok.Span
+
+# A parameter that a `calling` clause may name.
+def Param = record (name: string, paramType: ast.TypeAst?)
+
+def Params = class (def parent: shared Params?, def own: list of Param) (
+    def find = fn (name: string): Param? -> (
+        for p in this.own do (if p.name == name then (return p))
+        if this.parent != null then (this.parent.find(name)) else (null)
+    )
+
+    def ownsName = fn (name: string): bool -> (
+        for p in this.own do (if p.name == name then (return true))
+        false
+    )
+)
+
+def isShared = fn (t: ast.TypeAst?): bool -> (
+    t is ast.QualTypeAst and (t.ownership == ast.CapOwn.SHARED or t.ownership == ast.CapOwn.UNIQUE)
+)
+
+# Whether the written type is surely no function. An alias may be one.
+def isNoFunction = fn (t: ast.TypeAst?): bool -> (
+    match t
+        case is ast.QualTypeAst | ast.ParenTypeAst then (isNoFunction(t.inner))
+        case is ast.SimpleTypeAst then (t.builtinKind != null and t.builtinKind != ast.BuiltinKind.USER)
+        else (false)
+)
+
+def fnTypeOf = fn (t: ast.TypeAst?): shared ast.FnTypeAst? -> (
+    match t
+        case is ast.QualTypeAst | ast.ParenTypeAst then (fnTypeOf(t.inner))
+        case is ast.FnTypeAst then (t)
+        else (null)
+)
+
+export def CallingRules = class (def diags: mut shared list of env.TypeDiag) (
+    # Where the function literals start that a function returns while they run one of its callbacks.
+    def escaping: mut set of int = set()
+    private var locals: map of (string, ast.Expr) = map()
+
+    private def report = fn mut shared (code: string, msg: string, sp: Span): void -> (
+        this.diags.add(env.TypeDiag(code, false, msg, sp))
+        null
+    )
+
+    def checkFile = fn mut shared (file: ast.FileAst): void -> (
+        for st in file.exprs do (this.walkExpr(st, null))
+    )
+
+    private def checkClause = fn mut shared (eff: ast.EffectPrefixAst?, own: shared list of Param, outer: shared Params?): void -> (
+        if eff == null or eff.callingNames.isEmpty() then (return)
+        def at = eff.callingSpan otherwise eff.span
+        def seen = set of string ()
+        for name in eff.callingNames do (
+            if not seen.add(name) then (
+                this.report("E0102", "Duplicate parameter in calling clause: " + name, at)
+                continue
+            )
+            def p = Params(outer, own).find(name)
+            if p == null then (
+                this.report("E0220", "Unknown parameter in calling clause: " + name, at)
+            ) else if isNoFunction(p.paramType) then (
+                this.report("E0201", "Parameter in calling clause must be a function: " + name, at)
+            ) else if isShared(p.paramType) then (
+                this.report("E0306", "Parameter in calling clause must be borrowed: " + name, at)
+            )
+        )
+    )
+
+    private def walkType = fn mut shared (t: ast.TypeAst?, outer: shared Params?): void -> (
+        match t
+            case is ast.QualTypeAst | ast.ParenTypeAst then (this.walkType(t.inner, outer))
+            case is ast.SimpleTypeAst then (for a in t.typeArgs do (this.walkType(a, outer)))
+            case is ast.UnionTypeAst | ast.IntersectionTypeAst then (for a in t.members do (this.walkType(a, outer)))
+            case is ast.OverloadTypeAst then (for a in t.alts do (this.walkType(a, outer)))
+            case is ast.FnTypeAst then (
+                def own = list of Param ()
+                for p in t.params do (
+                    def name = p.name
+                    if name != null then (own.add(Param(name, p.paramType)))
+                    # A parameter does not see the others.
+                    this.walkType(p.paramType, null)
+                )
+                def params = freeze(own)
+                this.checkClause(t.effects, params, outer)
+                this.walkType(t.returnType, Params(outer, params))
+            )
+            else ()
+    )
+
+    private def walkExpr = fn mut shared (e: ast.Expr, outer: shared Params?): void -> (
+        match e
+            case is ast.FnExpr then (
+                def own = list of Param ()
+                for p in e.params do (
+                    own.add(Param(p.name, p.paramType))
+                    this.walkType(p.paramType, null)
+                )
+                def params = freeze(own)
+                this.checkClause(e.effects, params, outer)
+                def inner = Params(outer, params)
+                this.walkType(e.returnType, inner)
+                this.checkEager(e, inner)
+                for c in walk.children(e) do (this.walkExpr(c, inner))
+                if e.effects != null then (this.checkCallbackResults(e, e.effects.callingNames, inner))
+                return
+            )
+            case is ast.DefExpr then (this.walkType(e.typeAnn, outer))
+            case is ast.ClassExpr then (for p in e.params do (this.walkType(p.paramType, null)))
+            case is ast.InitExpr then (
+                def written = e.params
+                def own = list of Param ()
+                if written != null then (for p in written do (own.add(Param(p.name, p.paramType))))
+                this.checkClause(e.effects, freeze(own), outer)
+            )
+            else ()
+        for c in walk.children(e) do (this.walkExpr(c, outer))
+    )
+
+    # `fn (f): fn calling f ()` promises that `f` runs only when the result does.
+    private def checkEager = fn mut shared (e: ast.FnExpr, params: Params): void -> (
+        def ret = fnTypeOf(e.returnType)
+        if ret == null or ret.effects == null then (return)
+        for name in ret.effects.callingNames do (
+            if params.ownsName(name) and callsNow(e.body, name) then (
+                this.report("E0201", "Callback named in the returned calling clause cannot be called eagerly: " + name, e.span)
+            )
+        )
+    )
+
+    private def checkCallbackResults = fn mut shared (e: ast.FnExpr, callingNames: list of string, params: Params): void -> (
+        def names = list of string ()
+        for name in callingNames do (
+            def p = params.find(name)
+            if p != null and not isNoFunction(p.paramType) and not isShared(p.paramType) then (names.add(name))
+        )
+        if names.isEmpty() then (return)
+        def bound = map of (string, ast.Expr) ()
+        for st in e.body.exprs do (if st is ast.DefExpr and not st.isVar and st.value != null then (bound.put(st.name, st.value)))
+        this.locals = freeze(bound)
+        this.checkResults(e.body, e.body.span, names)
+    )
+
+    # Reports the results of a function that are one of its callbacks, or that run one without naming it. `at` is where
+    # to report a result, or null when the value of `e` is none.
+    private def checkResults = fn mut shared (e: ast.Expr, at: Span?, names: list of string): void -> (
+        match e
+            case is ast.ReturnExpr then (if e.value != null then (this.checkResults(e.value, e.value.span, names)))
+            case is ast.IdentExpr then (
+                if at == null then (return)
+                if names.contains(e.name) then (
+                    this.reportEscape(e.name, at)
+                    return
+                )
+                def value = this.locals.get(e.name)
+                if value != null then (this.checkInstance(value, at, names))
+            )
+            case is ast.FnExpr then (
+                if at == null then (return)
+                for name in names do (
+                    def isNamed = e.effects != null and e.effects.callingNames.contains(name)
+                    var isOwn = false
+                    for p in e.params do (if p.name == name then (isOwn = true))
+                    if not isNamed and not isOwn and mentions(e.body, name) then (
+                        this.escaping.add(e.span.start)
+                        this.reportEscape(name, at)
+                    )
+                )
+            )
+            case is ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr | ast.OverloadExpr then ()
+            case is ast.BlockExpr then (
+                for i in 0..<e.exprs.size() do (this.checkResults(e.exprs.get(i), if i == e.exprs.size() - 1 then (at) else (null), names))
+            )
+            case is ast.LiterallyExpr then (this.checkResults(e.body, at, names))
+            case is ast.IfExpr then (
+                this.checkResults(e.test, null, names)
+                this.checkResults(e.thenBlock, at, names)
+                if e.elseBranch != null then (this.checkResults(e.elseBranch, at, names))
+            )
+            case is ast.MatchExpr then (
+                for c in e.cases do (this.checkResults(c.body, at, names))
+                if e.elseClause != null then (this.checkResults(e.elseClause.body, at, names))
+            )
+            else (
+                if at != null then (this.checkInstance(e, at, names))
+                for c in walk.children(e) do (this.checkResults(c, null, names))
+            )
+    )
+
+    # A new object of a class that is written in this function may keep a callback that a method runs.
+    private def checkInstance = fn mut shared (e: ast.Expr, at: Span, names: list of string): void -> (
+        if not (e is ast.CallExpr) then (return)
+        var made: ast.Expr? = e.callee
+        if made is ast.IdentExpr then (made = this.locals.get(made.name))
+        if made is ast.BlockExpr and made.exprs.size() == 1 then (made = made.exprs.get(0))
+        if not (made is ast.ClassExpr) then (return)
+        for name in names do (if mentions(made.body, name) then (this.reportEscape(name, at)))
+        null
+    )
+
+    private def reportEscape = fn mut shared (name: string, sp: Span): void -> (
+        this.report("E0201", "Parameter in calling clause escapes via return: remove " + name + " from calling", sp)
+    )
+)
+
+# Whether running `e` calls `name` itself, not only a function that `e` makes.
+def callsNow = fn (e: ast.Expr, name: string): bool -> (
+    match e
+        case is ast.FnExpr | ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then (return false)
+        case is ast.CallExpr then (if e.callee is ast.IdentExpr and e.callee.name == name then (return true))
+        else ()
+    for c in walk.children(e) do (if callsNow(c, name) then (return true))
+    false
+)
+
+def mentions = fn (e: ast.Expr, name: string): bool -> (
+    if e is ast.IdentExpr then (return e.name == name)
+    for c in walk.children(e) do (if mentions(c, name) then (return true))
+    false
+)

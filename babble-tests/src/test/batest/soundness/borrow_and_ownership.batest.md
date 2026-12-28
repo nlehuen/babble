@@ -404,7 +404,7 @@ run(fn volatile (): int -> (b.x), b)
 ```
 
 ```diagnostic
-error[E0302]: Exclusivity error: mut target b aliases argument fnvolatile():int->(b.x)
+error[E0306]: Exclusivity error: mut target b aliases argument fnvolatile():int->(b.x)
   --> <input>:23:35
    |
 23 | run(fn volatile (): int -> (b.x), b)

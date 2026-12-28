@@ -145,6 +145,7 @@ export def Checker = class (
         hier.checkExposedPrivateTypes(this, file, rootScope)
         def bindingCaps = map of (int, string) ()
         def exprCaps = map of (int, string) ()
+        def receiverCaps = map of (int, string) ()
         def exportCaps = map of (string, string) ()
         def bindingEffects = map of (int, string) ()
         def exprEffects = map of (int, string) ()
@@ -167,6 +168,7 @@ export def Checker = class (
                 )
             )
         )
+        def importedCaps = freeze(modExpCaps)
         def ccPass = capChk.CapChecker(
             this.hierarchy,
             this.spanTypes,
@@ -175,8 +177,9 @@ export def Checker = class (
             this.diags,
             bindingCaps,
             exprCaps,
+            receiverCaps,
             exportCaps,
-            freeze(modExpCaps)
+            importedCaps
         )
         ccPass.checkFile(file)
         def ecPass = effChk.EffectChecker(
@@ -188,6 +191,8 @@ export def Checker = class (
             exprEffects,
             exportEffects,
             freeze(modExpEffs),
+            freeze(bindingCaps.copy()),
+            importedCaps,
             this.emitWarnings
         )
         ecPass.checkFile(file)
@@ -205,6 +210,7 @@ export def Checker = class (
             not this.resilient,
             bindingCaps,
             exprCaps,
+            receiverCaps,
             exportCaps,
             bindingEffects,
             exprEffects,
@@ -479,7 +485,11 @@ export def Checker = class (
                 )
                 this.recordExprType(expr.span, m.TOverload(freeze(alts)))
             )
-            case is ast.ClassExpr then (decls.checkClassBody(this, expr, null, scope))
+            case is ast.ClassExpr then (
+                def anonId = this.nextAnonNomId()
+                tr.registerClassSkeleton(anonId, "<anonymous>", list(), expr, scope, this.hierarchy, this.diags, this.resilient)
+                decls.checkClassBody(this, expr, anonId, scope)
+            )
             case is ast.InitExpr then (
                 if not scope.isClass then (
                     this.addErr("E0403", "init is only allowed in a class, record, or object body", expr.span)

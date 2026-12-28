@@ -1,0 +1,116 @@
+# The direct children of an expression, for passes that treat only a few kinds of node themselves (BIP095-I4).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+
+def add = fn (e: shared ast.Expr?, out: mut list of ast.Expr): void -> (
+    if e != null then (out.add(e))
+    null
+)
+
+def addArgExprs = fn (args: ast.PatternArgsAst?, out: mut list of ast.Expr): void -> (
+    if args != null then (for a in args.args do (addPatternExprs(a.pattern, out)))
+    null
+)
+
+def addPatternExprs = fn (pat: ast.PatternAst, out: mut list of ast.Expr): void -> (
+    match pat
+        case is ast.ValuePattern then (out.add(pat.expr))
+        case is ast.MembershipPattern then (out.add(pat.container))
+        case is ast.RelationalPattern then (out.add(pat.rhs))
+        case is ast.OrPattern then (for alt in pat.alternatives do (addPatternExprs(alt, out)))
+        case is ast.BindingPattern then (addArgExprs(pat.args, out))
+        case is ast.TypeOrDestructurePattern then (addArgExprs(pat.args, out))
+        else ()
+)
+
+# The expressions that a `case` pattern evaluates.
+export def patternExprs = fn (pat: ast.PatternAst): list of ast.Expr -> (
+    def out = list of ast.Expr ()
+    addPatternExprs(pat, out)
+    out
+)
+
+# In evaluation order. Default values of parameters come before the body.
+export def children = fn (e: ast.Expr): list of ast.Expr -> (
+    def out = list of ast.Expr ()
+    match e
+        case is ast.BlockExpr then (for st in e.exprs do (out.add(st)))
+        case is ast.LiterallyExpr | ast.ForeverExpr then (out.add(e.body))
+        case is ast.DefExpr then (add(e.value, out))
+        case is ast.DefDestrExpr then (out.add(e.value))
+        case is ast.FnExpr then (
+            for p in e.params do (add(p.defaultValue, out))
+            out.add(e.body)
+        )
+        case is ast.InitExpr then (
+            def params = e.params
+            if params != null then (for p in params do (add(p.defaultValue, out)))
+            out.add(e.body)
+        )
+        case is ast.OverloadExpr then (for a in e.alts do (out.add(a)))
+        case is ast.ClassExpr then (
+            for p in e.params do (add(p.defaultValue, out))
+            out.add(e.body)
+            add(e.staticBody, out)
+        )
+        case is ast.InterfaceExpr | ast.EnumExpr then (
+            out.add(e.body)
+            add(e.staticBody, out)
+        )
+        case is ast.IfExpr then (
+            out.add(e.test)
+            out.add(e.thenBlock)
+            add(e.elseBranch, out)
+        )
+        case is ast.MatchExpr then (
+            out.add(e.scrutinee)
+            for c in e.cases do (
+                addPatternExprs(c.pattern, out)
+                add(c.guard, out)
+                out.add(c.body)
+            )
+            if e.elseClause != null then (out.add(e.elseClause.body))
+        )
+        case is ast.WhileExpr then (
+            out.add(e.test)
+            out.add(e.body)
+        )
+        case is ast.ForExpr then (
+            out.add(e.iterable)
+            out.add(e.body)
+        )
+        case is ast.TryExpr then (
+            out.add(e.tryBlock)
+            for c in e.catches do (out.add(c.body))
+            add(e.finallyBlock, out)
+        )
+        case is ast.ParallelExpr then (
+            out.add(e.parallelBlock)
+            add(e.joinBlock, out)
+        )
+        case is ast.CallExpr then (
+            out.add(e.callee)
+            for a in e.args do (out.add(a.value))
+        )
+        case is ast.AssignExpr then (
+            out.add(e.value)
+            out.add(e.lhs)
+        )
+        case is ast.ReturnExpr | ast.BreakExpr then (add(e.value, out))
+        case is ast.ThrowExpr then (out.add(e.value))
+        case is ast.BinaryExpr | ast.BoolOpExpr | ast.NullCoalesceExpr | ast.InExpr then (
+            out.add(e.left)
+            out.add(e.right)
+        )
+        case is ast.RangeExpr then (
+            out.add(e.lo)
+            out.add(e.hi)
+        )
+        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (out.add(e.operand))
+        case is ast.MemberExpr | ast.NonNullExpr | ast.TypeApplyExpr then (out.add(e.target))
+        case is ast.IncompleteSelectExpr then (out.add(e.receiver))
+        case is ast.AsExpr | ast.IsExpr then (out.add(e.expr))
+        else ()
+    out
+)

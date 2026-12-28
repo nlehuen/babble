@@ -1,0 +1,337 @@
+# A `case` pattern or guard only looks at values: the arms after it must see the same ones (BIP038, BIP095-I4).
+# It may still build values of its own, change them, and loop.
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def walk = import("babble/syntax/ast_walk.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def tr = import("babble/types/type_resolve.ba")
+def df = import("babble/types/diag_format.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+def ch = import("babble/capabilities/cap_hints.ba")
+def mk = import("babble/capabilities/modal_kind.ba")
+def esyn = import("babble/effects/effect_syntax.ba")
+
+def Span = tok.Span
+
+export def PREFIX = "Case expression must be pure: "
+
+# Names in scope, with the function that a name is bound to. `level` counts scopes from the file.
+def Names = class (def parent: mut shared Names?) (
+    def fns: mut map of (string, ast.FnExpr?) = map()
+    def level: int = if this.parent == null then (0) else (this.parent.level + 1)
+
+    def put = fn mut (name: string, f: shared ast.FnExpr? = null): void -> (
+        this.fns.put(name, f)
+        null
+    )
+
+    # The level that declares `name`, or -1.
+    def levelOf = fn (name: string): int -> (
+        if this.fns.containsKey(name) then (return this.level)
+        if this.parent != null then (this.parent.levelOf(name)) else (-1)
+    )
+
+    def fnOf = fn (name: string): shared ast.FnExpr? -> (
+        if this.fns.containsKey(name) then (return this.fns.get(name))
+        if this.parent != null then (this.parent.fnOf(name)) else (null)
+    )
+)
+
+# What `e` reads or changes through fields and elements: `b` in `b.items.get(0).v`. Null for a new value.
+def rootOf = fn (e: ast.Expr): ast.Expr? -> (
+    match e
+        case is ast.IdentExpr | ast.ThisExpr then (e)
+        case is ast.MemberExpr | ast.NonNullExpr then (rootOf(e.target))
+        case is ast.BlockExpr then (if e.exprs.size() == 1 then (rootOf(e.exprs.get(0))) else (null))
+        else (null)
+)
+
+def callingNamesOf = fn (eff: shared ast.EffectPrefixAst?): shared list of string -> (
+    if eff == null then (freeze(list of string ())) else (eff.callingNames)
+)
+
+export def CasePurity = class (
+    def hierarchy: mut shared sub.NominalHierarchy,
+    def spanTypes: mut shared map of (string, m.TType),
+    def receiverTypes: mut shared map of (int, m.TType),
+    def diags: mut shared list of env.TypeDiag
+) (
+    private def reported: mut set of string = set()
+    # The scope level of the innermost pattern or guard, or -1 outside of any.
+    private var frameLevel: int = -1
+    private var loops: int = 0
+    private var ownThis: bool = false
+    private var calling: list of string = list()
+
+    private def report = fn mut shared (code: string, what: string, sp: Span): void -> (
+        def key = string(sp.start) + ":" + what
+        if this.reported.contains(key) then (return)
+        this.reported.add(key)
+        this.diags.add(env.TypeDiag(code, false, PREFIX + what, sp))
+    )
+
+    private def typeOf = fn (sp: Span): shared m.TType -> (
+        this.spanTypes.get(string(sp.start) + ":" + string(sp.end)) otherwise m.T_UNKNOWN
+    )
+
+    private def isOuterName = fn (name: string, names: Names): bool -> (
+        def at = names.levelOf(name)
+        at >= 0 and at < this.frameLevel
+    )
+
+    # Whether the value was there before the case expression.
+    private def isOuterValue = fn (e: ast.Expr, names: Names): bool -> (
+        def root = rootOf(e)
+        match root
+            case is ast.ThisExpr then (not this.ownThis)
+            case is ast.IdentExpr then (this.isOuterName(root.name, names))
+            else (false)
+    )
+
+    def checkFile = fn mut shared (file: ast.FileAst): void -> (
+        this.walkBlock(file.exprs, Names(null))
+    )
+
+    private def declare = fn (stmts: list of ast.Expr, names: mut Names): void -> (
+        for st in stmts do (
+            if st is ast.DefExpr then (
+                def v = st.value
+                names.put(st.name, if v is ast.FnExpr then (v) else (null))
+            ) else if st is ast.DefDestrExpr then (
+                def bound = list of string ()
+                esyn.addDestrNames(st.pat, bound)
+                for n in bound do (names.put(n))
+            )
+        )
+    )
+
+    private def walkBlock = fn mut shared (stmts: list of ast.Expr, names: mut shared Names): void -> (
+        this.declare(stmts, names)
+        for st in stmts do (this.walkExpr(st, names))
+    )
+
+    private def walkPure = fn mut shared (e: ast.Expr, names: mut shared Names): void -> (
+        def savedLevel = this.frameLevel
+        def savedLoops = this.loops
+        def savedThis = this.ownThis
+        def inner: mut shared Names = Names(names)
+        this.frameLevel = inner.level
+        this.loops = 0
+        this.ownThis = false
+        this.walkExpr(e, inner)
+        this.frameLevel = savedLevel
+        this.loops = savedLoops
+        this.ownThis = savedThis
+    )
+
+    # A function runs when it is called, so what surrounds it says nothing about its body.
+    private def walkFn = fn mut shared (params: list of ast.ParamAst, body: ast.BlockExpr, callingNames: shared list of string, names: mut shared Names): void -> (
+        def savedLevel = this.frameLevel
+        def savedCalling = this.calling
+        this.frameLevel = -1
+        this.calling = callingNames
+        def inner: mut shared Names = Names(names)
+        for p in params do (
+            inner.put(p.name)
+            if p.defaultValue != null then (this.walkExpr(p.defaultValue, inner))
+        )
+        this.walkExpr(body, inner)
+        this.frameLevel = savedLevel
+        this.calling = savedCalling
+    )
+
+    private def walkExpr = fn mut shared (e: ast.Expr, names: mut shared Names): void -> (
+        if this.frameLevel >= 0 then (this.checkPure(e, names))
+        match e
+            case is ast.BlockExpr then (this.walkBlock(e.exprs, Names(names)))
+            case is ast.FnExpr then (this.walkFn(e.params, e.body, callingNamesOf(e.effects), names))
+            case is ast.InitExpr then (
+                this.walkFn(e.params otherwise list(), e.body, callingNamesOf(e.effects), names)
+            )
+            case is ast.ClassExpr then (
+                def savedThis = this.ownThis
+                this.ownThis = true
+                def inner: mut shared Names = Names(names)
+                for p in e.params do (inner.put(p.name))
+                for st in e.body.exprs do (this.walkExpr(st, inner))
+                if e.staticBody != null then (this.walkBlock(e.staticBody.exprs, Names(names)))
+                this.ownThis = savedThis
+            )
+            case is ast.ForExpr then (
+                this.walkExpr(e.iterable, names)
+                def inner: mut shared Names = Names(names)
+                inner.put(e.varName)
+                this.loops += 1
+                this.walkExpr(e.body, inner)
+                this.loops -= 1
+            )
+            case is ast.WhileExpr then (
+                this.loops += 1
+                for c in walk.children(e) do (this.walkExpr(c, names))
+                this.loops -= 1
+            )
+            case is ast.TryExpr then (
+                this.walkExpr(e.tryBlock, names)
+                for c in e.catches do (
+                    def inner: mut shared Names = Names(names)
+                    if c.name != null then (inner.put(c.name))
+                    this.walkExpr(c.body, inner)
+                )
+                if e.finallyBlock != null then (this.walkExpr(e.finallyBlock, names))
+            )
+            case is ast.MatchExpr then (
+                this.walkExpr(e.scrutinee, names)
+                for c in e.cases do (
+                    for p in walk.patternExprs(c.pattern) do (this.walkPure(p, names))
+                    def inner: mut shared Names = Names(names)
+                    def bound = list of string ()
+                    esyn.addPatternNames(c.pattern, bound)
+                    for n in bound do (inner.put(n))
+                    if c.guard != null then (this.walkPure(c.guard, inner))
+                    this.walkExpr(c.body, inner)
+                )
+                if e.elseClause != null then (
+                    def inner: mut shared Names = Names(names)
+                    def bound = e.elseClause.bindingName
+                    if bound != null then (inner.put(bound))
+                    this.walkExpr(e.elseClause.body, inner)
+                )
+            )
+            else (for c in walk.children(e) do (this.walkExpr(c, names)))
+    )
+
+    private def checkPure = fn mut shared (e: ast.Expr, names: mut shared Names): void -> (
+        match e
+            case is ast.ReturnExpr then (this.report("E0201", "cannot return from case expression", e.span))
+            case is ast.BreakExpr then (
+                if this.loops == 0 then (this.report("E0201", "cannot break out of case expression", e.span))
+            )
+            case is ast.ContinueExpr then (
+                if this.loops == 0 then (this.report("E0201", "cannot continue out of case expression", e.span))
+            )
+            case is ast.AssignExpr then (this.checkAssign(e, names))
+            case is ast.CallExpr then (this.checkCall(e, names))
+            case is ast.BinaryExpr then (this.checkOperator(e.left, ast.binaryOpMethodName(e.op), e.span, names))
+            case is ast.NegateExpr then (this.checkOperator(e.operand, "neg", e.span, names))
+            case is ast.BitNotExpr then (this.checkOperator(e.operand, "bitNot", e.span, names))
+            else ()
+    )
+
+    private def checkAssign = fn mut shared (e: ast.AssignExpr, names: Names): void -> (
+        def lhs = e.lhs
+        if lhs is ast.IdentExpr then (
+            if this.isOuterName(lhs.name, names) then (this.report("E0201", "cannot assign to variable " + lhs.name, e.span))
+        ) else if lhs is ast.MemberExpr then (
+            if this.isOuterValue(lhs.target, names) then (
+                this.report("E0201", "cannot perform field assignment ." + lhs.member, e.span)
+            )
+        )
+        null
+    )
+
+    private def checkOperator = fn mut shared (operand: ast.Expr, name: string?, sp: Span, names: Names): void -> (
+        if name == null or not this.isOuterValue(operand, names) then (return)
+        def sig = tr.lookupMember(this.typeOf(operand.span), name, this.hierarchy)
+        if sig != null and sig.isMutMethod then (this.report("E0124", "cannot perform operator method " + name, sp))
+    )
+
+    # Whether calling `f` changes a variable that is neither its own nor one of the case expression.
+    private def writesOuter = fn mut shared (f: ast.FnExpr, names: Names): bool -> (
+        def own = set of string ()
+        for p in f.params do (own.add(p.name))
+        this.assignsOuter(f.body, own, names)
+    )
+
+    private def assignsOuter = fn mut shared (e: ast.Expr, own: mut set of string, names: Names): bool -> (
+        match e
+            case is ast.FnExpr | ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then (return false)
+            case is ast.DefExpr then (own.add(e.name))
+            case is ast.AssignExpr then (
+                def lhs = e.lhs
+                # A write to a variable of the file is an effect, which the effect checker reports.
+                if lhs is ast.IdentExpr and not own.contains(lhs.name) and this.isOuterName(lhs.name, names) and names.levelOf(lhs.name) > 0 then (
+                    return true
+                )
+            )
+            else ()
+        for c in walk.children(e) do (if this.assignsOuter(c, own, names) then (return true))
+        false
+    )
+
+    private def closureOf = fn (e: ast.Expr, names: Names): shared ast.FnExpr? -> (
+        match e
+            case is ast.FnExpr then (e)
+            case is ast.IdentExpr then (names.fnOf(e.name))
+            case is ast.BlockExpr then (if e.exprs.size() == 1 then (this.closureOf(e.exprs.get(0), names)) else (null))
+            else (null)
+    )
+
+    private def checkCall = fn mut shared (e: ast.CallExpr, names: mut shared Names): void -> (
+        def callee = e.callee
+        def frameWrite = "cannot mutate outer variable via closure"
+        def called = this.closureOf(callee, names)
+        if called != null and this.writesOuter(called, names) then (this.report("E0303", frameWrite, e.span))
+        for a in e.args do (
+            def passed = this.closureOf(a.value, names)
+            if passed != null and this.writesOuter(passed, names) then (
+                this.report("E0303", frameWrite, e.span)
+                this.report("E0303", frameWrite, a.value.span)
+            )
+        )
+        if callee is ast.IdentExpr then (
+            if this.calling.contains(callee.name) then (
+                this.report("E0220", "cannot invoke calling parameter " + callee.name, callee.span)
+                return
+            )
+            def isPrelude = names.levelOf(callee.name) < 0
+            if isPrelude and (callee.name == "move" or callee.name == "freeze") and e.args.size() == 1 then (
+                def a = e.args.get(0).value
+                if a is ast.IdentExpr and this.isOuterName(a.name, names) and not mk.isDeeplyImmutable(this.typeOf(a.span), this.hierarchy) then (
+                    this.report("E0201", "cannot " + callee.name + " variable " + a.name, a.span)
+                )
+                return
+            )
+        ) else if callee is ast.MemberExpr and this.isOuterValue(callee.target, names) then (
+            this.checkMethod(callee, e.span)
+        )
+        this.checkArgs(e, called, names)
+    )
+
+    private def checkMethod = fn mut shared (callee: ast.MemberExpr, sp: Span): void -> (
+        def recT = this.receiverTypes.get(callee.span.end) otherwise this.typeOf(callee.target.span)
+        if not ch.isMutMethodOn(recT, callee.member, this.hierarchy) then (return)
+        def core = m.stripNullable(recT)
+        def isArray = core is m.TGeneric and (core.base == "array" or core.base == "slice")
+        def kind = if core is m.TGeneric and not isArray then ("mut Java method ") else ("mut method ")
+        def label = if isArray then (callee.member) else (df.compactExpr(callee))
+        this.report("E0303", "cannot perform " + kind + label, sp)
+    )
+
+    private def checkArgs = fn mut shared (e: ast.CallExpr, called: ast.FnExpr?, names: Names): void -> (
+        def forwarded = called?.effects?.callingNames otherwise list of string ()
+        def calleeT = this.typeOf(e.callee.span)
+        if not (calleeT is m.TFn) then (return)
+        for i in 0..<e.args.size() do (
+            def a = e.args.get(i).value
+            def pi = cm.paramIndexOf(calleeT, e.args, i)
+            if pi < 0 then (continue)
+            def p = calleeT.params.get(pi)
+            if a is ast.IdentExpr and forwarded.contains(p.name) and this.calling.contains(a.name) then (
+                this.report("E0220", "cannot invoke calling parameter " + a.name, a.span)
+                continue
+            )
+            if not this.isOuterValue(a, names) or mk.isDeeplyImmutable(this.typeOf(a.span), this.hierarchy) then (continue)
+            def cap = cm.fromDisplay(p.cap)
+            if cap == null then (continue)
+            if cm.isUnique(cap) then (
+                if a is ast.IdentExpr then (this.report("E0201", "cannot consume variable " + a.name, a.span))
+            ) else if cap == cm.Capability.MUT_BORROWED or cap == cm.Capability.MUT_SHARED then (
+                this.report("E0303", "cannot perform mut parameter " + p.name, a.span)
+            )
+        )
+    )
+)
