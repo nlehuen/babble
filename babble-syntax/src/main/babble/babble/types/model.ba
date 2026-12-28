@@ -543,6 +543,16 @@ export def substitute = fn (t: shared TType, subst: map of (string, shared TType
         else (t)
 )
 
+# `ty`, the type of a member of a generic class, with the type parameters of the class replaced. A
+# type parameter of the member itself hides the one of the class with the same name.
+export def substituteMember = fn (ty: shared TType, subst: map of (string, shared TType)): shared TType -> (
+    if not (ty is TFn) or ty.typeParams.isEmpty() then (return substitute(ty, subst))
+    def visible = map of (string, shared TType) ()
+    for e in subst.entrySet() do (visible.put(e.getKey(), e.getValue()))
+    for tp in ty.typeParams do (visible.remove(tp.name))
+    substitute(ty, visible)
+)
+
 export def baseHeadName = fn (t: shared TType): string? -> (
     def core = stripNullable(t)
     if core is TPrim then (return core.name)

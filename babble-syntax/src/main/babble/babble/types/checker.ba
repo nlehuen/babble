@@ -932,20 +932,9 @@ export def Checker = class (
             def expArgT = if a.value is ast.FnExpr then (si.expectedArgTypeForCall(effCalleeT, ai, a.label)) else (null)
             argTypes.add(this.checkExpr(a.value, scope, expArgT))
         )
-        if this.emitWarnings and e.callee is ast.MemberExpr and e.callee.member == "remove" and argTypes.size() == 1 then (
-            def argExpr0 = e.args.get(0).value
-            def isExplicitIntCast = argExpr0 is ast.CallExpr and argExpr0.callee is ast.CoreScalarRef and argExpr0.callee.kind.value == "int"
-            if not isExplicitIntCast then (
-                def recT = this.checkExpr(e.callee.target, scope, null)
-                def core = m.stripNullable(recT)
-                def arg0 = argTypes.get(0)
-                if core is m.TGeneric and core.base == "list" and core.args.size() == 1 and arg0 is m.TPrim and (arg0.name == "int" or arg0.name == "short" or arg0.name == "byte") then (
-                    def elem0 = core.args.get(0)
-                    if elem0 is m.TPrim and elem0.name == "int" then (
-                        this.addWarn("W0006", "Ambiguous list.remove call on list of int (resolves to index removal)", e.span, "ambiguous remove(int)")
-                    )
-                )
-            )
+        if e.callee is ast.MemberExpr and e.callee.member == "remove" and argTypes.size() == 1 then (
+            def recvT = this.receiverTypes.get(e.callee.span.end) otherwise m.T_UNKNOWN
+            if this.shouldEmitWarnings() then (hyg.checkAmbiguousListRemove(e, e.callee.target, recvT, argTypes.get(0), this.diags))
         )
         this.integralBinDepth = savedBinDepth
         def argList = freeze(argTypes)

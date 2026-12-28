@@ -84,6 +84,13 @@ def typeCovers = fn (patT: shared m.TType, scrutT: shared m.TType, h: sub.Nomina
     sub.isSubtype(scrutT, patT, h)
 )
 
+# Whether tuple type `t` has a type pack, as `tuple of (int, A...)`: its size is then unknown, so no
+# tuple pattern covers it.
+def hasPack = fn (t: m.TGeneric): bool -> (
+    for a in t.args do (if a is m.TTypeVar and a.variadic then (return true))
+    false
+)
+
 # Checks if a pattern covers a single atomic domain element (bool, null, enum variant, union member).
 def patCoversNull = fn (p: Pat, h: sub.NominalHierarchy): bool -> (
     match p
@@ -133,6 +140,7 @@ def patCoversType = fn (p: Pat, scrutT: shared m.TType, h: sub.NominalHierarchy)
                 return p.subPats.isEmpty() and p.hasRest
             )
             if core is m.TGeneric and core.base == "tuple" and scrutT is m.TGeneric and scrutT.base == "tuple" and not scrutT.args.isEmpty() then (
+                if hasPack(scrutT) then (return false)
                 if not p.hasRest and p.subPats.size() != scrutT.args.size() then (return false)
                 if p.hasRest and p.subPats.size() > scrutT.args.size() then (return false)
             )
@@ -263,25 +271,39 @@ def missingWitnessMatrix = fn (
     m.formatType(t0)
 )
 
-def isSealedLeafCompatible = fn (
+# The type that a value of `scrutT` has when it is a `leaf` of that sealed interface, or null when it
+# cannot be one: `IntLit implements Expr of int` is no `Expr of string`. A type parameter of `leaf`
+# takes the type argument it stands for, unless its bound or another occurrence excludes it.
+def sealedLeafType = fn (
     leaf: sub.NominalInfo,
     scrutT: m.TNominal,
     h: sub.NominalHierarchy
-): bool -> (
-    if scrutT.typeArgs.isEmpty() then (return true)
+): shared m.TNominal? -> (
+    def erased = m.TNominal(leaf.id, leaf.name, leaf.kind)
+    if scrutT.typeArgs.isEmpty() then (return erased)
     for s in leaf.supers do (
         if s is m.TNominal and (s.id == scrutT.id or s.name == scrutT.name) and s.typeArgs.size() == scrutT.typeArgs.size() then (
+            def bound = map of (string, shared m.TType) ()
             for i in 0..<s.typeArgs.size() do (
                 def sa = s.typeArgs.get(i)
                 def ta = scrutT.typeArgs.get(i)
-                if not (sa is m.TTypeVar) and not (ta is m.TTypeVar) and not sub.typesOverlap(sa, ta, h) then (
-                    return false
+                if ta is m.TTypeVar then (continue)
+                if sa is m.TTypeVar then (
+                    def prev = bound.get(sa.name)
+                    if prev != null and not sub.typesOverlap(prev, ta, h) then (return null)
+                    if sa.bound != null and not sub.typesOverlap(sa.bound, ta, h) then (return null)
+                    bound.put(sa.name, ta)
+                ) else if not sub.typesOverlap(sa, ta, h) then (
+                    return null
                 )
             )
-            return true
+            if bound.isEmpty() then (return erased)
+            def args = list of m.TType ()
+            for tp in leaf.typeParams do (args.add(bound.get(tp.name) otherwise m.TTypeVar(tp.name, tp.bound, tp.variadic)))
+            return m.TNominal(leaf.id, leaf.name, leaf.kind, freeze(args))
         )
     )
-    true
+    erased
 )
 
 # Returns a counterexample witness string if `pats` do NOT exhaust `scrutT`, or `null` if exhaustive.
@@ -330,8 +352,8 @@ export def missingWitness = fn (
             def leaves = h.sealedLeaves(scrutT.id)
             if not leaves.isEmpty() then (
                 for leaf in leaves do (
-                    if not isSealedLeafCompatible(leaf, scrutT, h) then (continue)
-                    def leafT = m.TNominal(leaf.id, leaf.name, leaf.kind)
+                    def leafT = sealedLeafType(leaf, scrutT, h)
+                    if leafT == null then (continue)
                     def w = missingWitness(pats, leafT, h, depth + 1)
                     if w != null then (return w)
                 )
@@ -378,7 +400,11 @@ export def missingWitness = fn (
         if info != null and info.ctor is m.TFn and not info.ctor.params.isEmpty() then (
             def arity = info.ctor.params.size()
             def colTypes = list of m.TType ()
-            for p in info.ctor.params do (colTypes.add(p.paramType))
+            def subst = map of (string, shared m.TType) ()
+            if scrutT.typeArgs.size() == info.typeParams.size() then (
+                for i in 0..<scrutT.typeArgs.size() do (subst.put(info.typeParams.get(i).name, scrutT.typeArgs.get(i)))
+            )
+            for p in info.ctor.params do (colTypes.add(m.substitute(p.paramType, subst)))
             def rows = list of (list of Pat) ()
             for p in pats do (
                 for ep in expandOr(p) do (
@@ -397,7 +423,7 @@ export def missingWitness = fn (
         )
     )
     # Tuple destructuring: multi-column Maranget matrix over element types
-    if scrutT is m.TGeneric and scrutT.base == "tuple" and not scrutT.args.isEmpty() then (
+    if scrutT is m.TGeneric and scrutT.base == "tuple" and not scrutT.args.isEmpty() and not hasPack(scrutT) then (
         def arity = scrutT.args.size()
         def rows = list of (list of Pat) ()
         for p in pats do (

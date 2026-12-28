@@ -281,7 +281,7 @@ export def builtinMemberReturnType = fn (receiverType: string, memberName: strin
                 case "isEmpty" or "startsWith" or "endsWith" or "contains" then ("bool")
                 case "charAt" then ("char")
                 case "substring" or "trim" or "toLowerCase" or "toUpperCase" or "replace" or "repeat" then ("string")
-                case "split" then ("list of string")
+                case "split" then ("array of string")
                 case "toBytes" then ("array of byte")
                 else (null)
         )

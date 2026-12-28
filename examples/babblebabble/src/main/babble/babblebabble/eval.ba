@@ -1358,7 +1358,11 @@ def bindDefDestrPat = fn io (rt: mut shared EvalRuntime, pat: shared ast.DefDest
             def fname = if fnOpt != null then (
                 fnOpt
             ) else if value is vals.InstanceVal then (
-                value.cls.headerParams.get(i).name
+                def fields = value.cls.headerParams
+                if i >= fields.size() then (
+                    vals.runtimeErrorAt("Record " + value.cls.name + " has " + string(fields.size()) + " field(s), got " + string(pat.elems.size()), pat.span, rt.currentPath)
+                )
+                fields.get(i).name
             ) else (
                 vals.runtimeErrorAt("Cannot destructure non-record value", pat.span, rt.currentPath)
                 ""
@@ -1453,9 +1457,11 @@ def evalTryExpr = fn io (rt: mut shared EvalRuntime, t: shared ast.TryExpr, env:
         def savedSig = rt.state.sig
         def savedSigVal = rt.state.sigVal
         rt.state.resetSignal()
+        var finallyThrew = false
         try (
             evalBlock(rt, t.finallyBlock, env)
         ) catch fgt: vals.GuestThrow (
+            finallyThrew = true
             if pendingThrow != null then (
                 def th = pendingThrow.thrown
                 if th is vals.ExceptionVal then (
@@ -1463,7 +1469,7 @@ def evalTryExpr = fn io (rt: mut shared EvalRuntime, t: shared ast.TryExpr, env:
                     for s in th.suppressed do (newSup.add(s))
                     newSup.add(fgt.thrown)
                     pendingThrow = vals.GuestThrow(
-                        vals.ExceptionVal(th.message, th.cause, freeze(newSup)),
+                        vals.ExceptionVal(th.message, th.cause, freeze(newSup), th.isNative),
                         pendingThrow.span,
                         pendingThrow.sourcePath,
                         pendingThrow.code,
@@ -1474,7 +1480,8 @@ def evalTryExpr = fn io (rt: mut shared EvalRuntime, t: shared ast.TryExpr, env:
                 pendingThrow = fgt
             )
         )
-        if rt.state.sig == vals.FlowSignal.NONE then (
+        # A `finally` that throws drops the pending break, continue or return of its try
+        if rt.state.sig == vals.FlowSignal.NONE and not finallyThrew then (
             rt.state.sig = savedSig
             rt.state.sigVal = savedSigVal
         )
@@ -1538,8 +1545,8 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
             def rv = evalExpr(rt, a.value, env, null)
             if rt.state.sig != vals.FlowSignal.NONE then (return rv)
             if recv is vals.InstanceVal then (
-                objs.setInstanceMember(recv, mname, rv, callerClass, isInitTarget)
-                if ownedField(recv, mname) != null then (return vals.NULL_VAL)
+                def stored = objs.setInstanceMember(recv, mname, rv, callerClass, isInitTarget)
+                return if ownedField(recv, mname) != null then (vals.NULL_VAL) else (stored)
             ) else (
                 objs.setStaticMember(recv, mname, rv)
             )
@@ -1549,11 +1556,8 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
         def rv = evalExpr(rt, a.value, env, null)
         if rt.state.sig != vals.FlowSignal.NONE then (return rv)
         def res = ops.evalBinaryCode(a.baseOpCode, a.baseOpCode.value, cur, rv, rt.hook)
-        if recv is vals.InstanceVal then (
-            objs.setInstanceMember(recv, mname, res, callerClass, isInitTarget)
-        ) else (
-            objs.setStaticMember(recv, mname, res)
-        )
+        if recv is vals.InstanceVal then (return objs.setInstanceMember(recv, mname, res, callerClass, isInitTarget))
+        objs.setStaticMember(recv, mname, res)
         return res
     )
 
@@ -1691,7 +1695,7 @@ def tryTakeField = fn io (call: shared ast.CallExpr, env: Env): shared Val? -> (
     if fd == null or not fd.isVar then (return null)
     def callerClass = env.resolveThisClass()
     def v = selectMember(recv, arg.member, callerClass)
-    objs.setInstanceMember(recv, arg.member, vals.NULL_VAL, callerClass, false)
+    discard(objs.setInstanceMember(recv, arg.member, vals.NULL_VAL, callerClass, false))
     v
 )
 
@@ -1720,7 +1724,7 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                         def items = vals.listItems(target)
                         def idx = a0.v
                         if idx < 0 or idx >= items.size() then (
-                            vals.runtimeError("Index out of bounds: " + string(idx))
+                            vals.nativeError("Index out of bounds: " + string(idx))
                         )
                         return items.get(idx)
                     )
@@ -1729,12 +1733,12 @@ def evalCallExpr = fn io (rt: mut shared EvalRuntime, call: shared ast.CallExpr,
                     return cols.evalListMethod(target, mname, freeze(oneArg), rt.hook)
                 )
                 if mname == "size" and argc == 0 then (
-                    return vals.intVal(vals.listItems(target).size())
+                    return vals.intVal(vals.listSize(target))
                 )
                 if mname == "isEmpty" and argc == 0 then (
-                    return vals.boolVal(vals.listItems(target).isEmpty())
+                    return vals.boolVal(vals.listSize(target) == 0)
                 )
-                if mname == "add" and argc == 1 then (
+                if mname == "add" and argc == 1 and not target.isView then (
                     def a0 = evalExpr(rt, call.args.get(0).value, env, null)
                     if rt.state.sig != vals.FlowSignal.NONE then (return a0)
                     vals.listItems(target).add(a0)

@@ -377,7 +377,7 @@ def FlagSetIter = record (id: int) implements vals.GuestIterator (
     def next = fn shared io (): shared Val -> (
         def st = fsIterTable.get(this.id)
         if st == null or st.rem == 0L then (
-            return vals.runtimeError("No more elements in flagset iterator")
+            return vals.runtimeError("java.util.NoSuchElementException")
         )
         def tz = countTrailingZeros64(st.rem)
         st.rem &= st.rem - 1L

@@ -298,7 +298,10 @@ export def normalizePath = fn (path: string): string -> (
 export def ExceptionVal = class (
     def message: string,
     def cause: Val?,
-    def suppressed: list of Val
+    def suppressed: list of Val,
+    # Raised by the runtime as a Java exception, such as an ArithmeticException: a bare `catch`
+    # catches it, `catch: exception` does not.
+    def isNative: bool = false
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_EXCEPTION)
 )
@@ -315,8 +318,14 @@ export def GuestThrow = record (
     frames: list of diag.BabbleFrame = list()
 )
 
+# A message that starts with a Java class name is the one of a Java exception.
 export def runtimeError = fn (msg: string): shared Val -> (
-    throw GuestThrow(ExceptionVal(msg, null, list()), null, null)
+    throw GuestThrow(ExceptionVal(msg, null, list(), msg.startsWith("java.")), null, null)
+)
+
+# A Java exception that babblebabble words its own way, without the class name.
+export def nativeError = fn (msg: string): shared Val -> (
+    throw GuestThrow(ExceptionVal(msg, null, list(), true), null, null)
 )
 
 export def runtimeErrorAt = fn (msg: string, span: tok.Span?, path: string?): shared Val -> (
@@ -401,7 +410,9 @@ export def ArrayCtorVal = class (
     def elemTag: string,
     def elemTypeVal: Val?,
     def nestedDims: int,
-    def elemNullable: bool
+    def elemNullable: bool,
+    # The bare `array` constructor, which takes its element type from its arguments.
+    def infersElem: bool = false
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_ARRAY_CTOR)
 )
@@ -682,17 +693,83 @@ export def SliceVal = class (
 )
 
 export def ListVal = class (
-    def heapId: int
+    def heapId: int,
+    # A `subList` view: `heapId` is then an index in `subListHeap`, not in `valListHeap`.
+    def isView: bool = false
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_LIST)
+)
+
+# How many elements were removed from each list, by its `heapId`.
+def listRemovals: mut map of (int, int) = map()
+
+export def noteRemoved = fn io (l: shared ListVal, count: int): void -> (
+    listRemovals.put(l.heapId, (listRemovals.get(l.heapId) otherwise 0) + count)
+)
+
+# A number that differs after each change of the size of `l`, as `modCount` of java.util.ArrayList.
+export def listStamp = fn io (l: shared ListVal): int -> (
+    if l.isView then (return listStamp(subListHeap.get(l.heapId).parent))
+    getValList(l.heapId).size() + 2 * (listRemovals.get(l.heapId) otherwise 0)
+)
+
+# The part of `parent` a `subList` view shows. As java.util.ArrayList's, the view is invalid once
+# its parent changed size other than through the view (`parentStamp`).
+def SubListBox = class (
+    def parent: ListVal,
+    def from: int,
+    var size: int,
+    var parentStamp: int
+)
+
+def subListHeap: mut list of mut SubListBox = list()
+
+export def listSize = fn io (l: shared ListVal): int -> (
+    if l.isView then (liveSubList(l).size) else (getValList(l.heapId).size())
+)
+
+def liveSubList = fn io (l: shared ListVal): mut shared SubListBox -> (
+    def box = subListHeap.get(l.heapId)
+    if listStamp(box.parent) != box.parentStamp then (
+        runtimeError("java.util.ConcurrentModificationException")
+    )
+    box
+)
+
+export def newSubListVal = fn io (parent: shared ListVal, from: int, to: int): shared ListVal -> (
+    def id = subListHeap.size()
+    subListHeap.add(SubListBox(parent, from, to - from, listStamp(parent)))
+    ListVal(id, true)
+)
+
+# Puts `items` in place of all the elements that the view `l` shows, in its parents too.
+export def replaceSubList = fn io (l: shared ListVal, items: list of shared Val): void -> (
+    def box = liveSubList(l)
+    def all = listItems(box.parent)
+    def out = list of Val ()
+    for i in 0..<box.from do (out.add(all.get(i)))
+    for item in items do (out.add(item))
+    for i in (box.from + box.size)..<all.size() do (out.add(all.get(i)))
+    if box.parent.isView then (
+        replaceSubList(box.parent, out)
+    ) else (
+        if out.size() != all.size() then (noteRemoved(box.parent, all.size()))
+        all.clear()
+        for item in out do (all.add(item))
+    )
+    box.size = items.size()
+    box.parentStamp = listStamp(box.parent)
 )
 
 export def newListVal = fn io (items: mut shared list of Val): shared ListVal -> (
     ListVal(allocValList(items))
 )
 
-export def listItems = fn io (l: ListVal): mut shared list of Val -> (
-    getValList(l.heapId)
+# The elements of `l`: its own list, or for a `subList` view a copy that `replaceSubList` stores.
+export def listItems = fn io (l: shared ListVal): mut shared list of Val -> (
+    if not l.isView then (return getValList(l.heapId))
+    def box = liveSubList(l)
+    listItems(box.parent).slice(box.from, box.from + box.size)
 )
 
 export def TupleVal = class (
@@ -709,22 +786,46 @@ export def tupleItems = fn io (t: TupleVal): mut shared list of Val -> (
     getValList(t.heapId)
 )
 
+# What a set shows of its `parentMap`: a live view, as Java's `keySet()` and `entrySet()`.
+export def SetViewKind = enum (
+    def NONE
+    def KEYS
+    def ENTRIES
+)
+
 export def SetVal = class (
     def heapId: int,
     def isSorted: bool,
     def comparator: Val?,
-    # The map a keySet() view removes through, as Java's key-set views do
+    def view: SetViewKind = SetViewKind.NONE,
     def parentMap: MapVal? = null
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_SET)
 )
 
-export def newSetVal = fn io (isSorted: bool, items: mut shared list of Val, comparator: shared Val? = null, parentMap: shared MapVal? = null): shared SetVal -> (
-    SetVal(allocValList(items), isSorted, comparator, parentMap)
+export def newSetVal = fn io (isSorted: bool, items: mut shared list of Val, comparator: shared Val? = null): shared SetVal -> (
+    SetVal(allocValList(items), isSorted, comparator)
 )
 
+export def newMapViewVal = fn (view: SetViewKind, m: shared MapVal): shared SetVal -> (
+    def sortedKeys = view == SetViewKind.KEYS and m.isSorted
+    SetVal(-1, sortedKeys, if sortedKeys then (m.comparator) else (null), view, m)
+)
+
+# The elements of `s`: its own list, or for a map view a list of what the map holds now.
 export def setItems = fn io (s: SetVal): mut shared list of Val -> (
-    getValList(s.heapId)
+    def m = s.parentMap
+    if m == null then (return getValList(s.heapId))
+    def out = list of Val ()
+    for p in mapEntries(m) do (
+        out.add(if s.view == SetViewKind.KEYS then (p.key) else (newEntryVal(p)))
+    )
+    out
+)
+
+export def setSize = fn io (s: SetVal): int -> (
+    def m = s.parentMap
+    if m != null then (mapEntries(m).size()) else (getValList(s.heapId).size())
 )
 
 export def MapEntryPair = class (
@@ -732,7 +833,9 @@ export def MapEntryPair = class (
     var value: Val,
     # The key's hash when an insertion-ordered map stored it, as java.util.HashMap keeps it: a
     # key changed afterwards is no longer found (null: not stored, compare keys only)
-    def hash: int? = null
+    def hash: int? = null,
+    # The entry value that shows this pair, once there is one (0: none yet)
+    var entryId: int = 0
 )
 
 def mapHeap: mut map of (int, mut list of mut MapEntryPair) = map()
@@ -767,10 +870,12 @@ export def EntryVal = class (
 )
 
 export def newEntryVal = fn io (pair: mut shared MapEntryPair): shared EntryVal -> (
-    def id = nextEntryId
-    nextEntryId += 1
-    entryHeap.put(id, pair)
-    EntryVal(id)
+    if pair.entryId == 0 then (
+        pair.entryId = nextEntryId
+        nextEntryId += 1
+        entryHeap.put(pair.entryId, pair)
+    )
+    EntryVal(pair.entryId)
 )
 
 export def entryPair = fn io (e: EntryVal): mut shared MapEntryPair -> (
