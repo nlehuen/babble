@@ -81,6 +81,41 @@ class BabbleTypesTestCase {
     }
 
     @Test
+    void rejectsReadingPrivateRecordFieldInPatternWithoutOracle(@TempDir Path tmp)
+            throws Exception {
+        WorkspaceDiscovery.WorkspaceLayout layout =
+                WorkspaceDiscovery.discover(tmp, List.of(), List.of());
+        BabbleLspHost host = new BabbleLspHost(layout, false, true);
+        host.handleLspMessage(
+                """
+                {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}
+                """);
+
+        String src =
+                """
+                def Acc = record (id: int, private _pin: int) ()
+                def a = Acc(7, 42)
+                def Acc(%1$s) = a
+                print(x)
+                print(match a case is Acc(%2$s) then (y) else (0))
+                """;
+        String goodUri = tmp.resolve("good.ba").toUri().toString();
+        List<Map<String, Object>> good =
+                openAndGetDiagnostics(host, goodUri, src.formatted("x, _", "def y, def _"));
+        assertEquals(
+                List.of(),
+                good.stream().filter(d -> "E0211".equals(d.get("code"))).toList(),
+                "Expected _ to skip the private field, got: " + good);
+        String badUri = tmp.resolve("bad.ba").toUri().toString();
+        List<Map<String, Object>> bad =
+                openAndGetDiagnostics(host, badUri, src.formatted("_, x", "_pin: def y, ..."));
+        assertEquals(
+                2,
+                bad.stream().filter(d -> "E0211".equals(d.get("code"))).count(),
+                "Expected both patterns to be rejected, got: " + bad);
+    }
+
+    @Test
     void checksEntrySetValueArgumentWithoutOracle(@TempDir Path tmp) throws Exception {
         WorkspaceDiscovery.WorkspaceLayout layout =
                 WorkspaceDiscovery.discover(tmp, List.of(), List.of());

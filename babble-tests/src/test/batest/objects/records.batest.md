@@ -203,3 +203,87 @@ assert(R1(5) != R2(5))
 assert(not java.util.Objects.equals(R1(5), R2(5)))
 assert(R1(5).tag() + R2(5).tag() == 13)
 ```
+
+## Patterns skip a private field with an underscore or an ellipsis
+
+```babble
+def Acc = record (id: int, private pin: int) (def ok = fn (p: int): bool -> (this.pin == p))
+def a = Acc(7, 42)
+def Acc(x, _) = a
+def Acc(y, ...) = a
+def Acc(pin: _, id: z) = a
+assert(x == 7 and y == 7 and z == 7 and a.ok(42))
+assert((match a case is Acc(def i, _) then (i)) == 7)
+assert((match a case is Acc(pin: def _, id: def i) then (i)) == 7)
+```
+
+## Error: a def pattern can't read a private field
+
+```babble
+# skip babblebabble: expects a front-end error
+def Acc = record (id: int, private _pin: int) ()
+def a = Acc(7, 42)
+def Acc(x, p) = a
+def Acc(_pin: q, ...) = a
+```
+
+```diagnostic
+error[E0211]: _pin is private
+  --> <input>:13:12
+   |
+13 | def Acc(x, p) = a
+   |            ^
+
+error[E0211]: _pin is private
+  --> <input>:14:9
+   |
+14 | def Acc(_pin: q, ...) = a
+   |         ^^^^^^^
+```
+
+## Error: a match pattern can't read or test a private field
+
+```babble
+# skip babblebabble: expects a front-end error
+def Acc = record (id: int, private _pin: int) ()
+def f = fn (a: Acc): int -> (
+    match a
+        case is Acc(_, 42) then (1)
+        case is Acc(_pin: def p, ...) then (p)
+        else (0)
+)
+```
+
+```diagnostic
+error[E0211]: _pin is private
+  --> <input>:14:24
+   |
+14 |         case is Acc(_, 42) then (1)
+   |                        ^^
+
+error[E0211]: _pin is private
+  --> <input>:15:21
+   |
+15 |         case is Acc(_pin: def p, ...) then (p)
+   |                     ^^^^^^^^^^^
+```
+
+## Error: a record's own method reads its private field through this, not a pattern
+
+```babble
+# skip babblebabble: expects a front-end error
+def Acc = record (id: int, private pin: int) (
+    def same = fn (o: Acc): bool -> (
+        def Acc(_, p) = o
+        p == this.pin
+    )
+)
+```
+
+```diagnostic
+error[E0211]: pin is private
+  --> <input>:13:20
+   |
+13 |         def Acc(_, p) = o
+   |                    ^
+```

@@ -43,12 +43,12 @@ final class InterpreterDestructure {
             }
             case AstPattern.DefDestrPattern.DefRecord rp -> {
                 LoweringTargets.RecordDestructureTarget rd = interp.recordDestructureTarget(rp);
-                String targetText = String.join(".", rp.targetPath());
                 List<AstPattern.DefRecordArg> args = rp.args();
                 for (int i = 0; i < args.size(); i++) {
                     AstPattern.DefRecordArg a = args.get(i);
                     String fieldName = a.fieldName() != null ? a.fieldName() : rd.fieldNames()[i];
-                    Object fv = Members.select(value, fieldName, targetText);
+                    // The checker lets a pattern skip a private field with _, but not read it.
+                    Object fv = Members.selectOwn(value, fieldName);
                     bindRecordElem(interp, a.elem(), fv);
                 }
             }

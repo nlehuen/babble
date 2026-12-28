@@ -483,6 +483,13 @@ export def bindDestrPat = fn io (
                     def sig = tr.lookupMember(valT, fnm, h)
                     if sig != null then (ft = sig.ty)
                 )
+                def elem = pat.elems.get(i)
+                def skipped = elem is ast.DefDestrBind and elem.name == "_"
+                def hidden = if skipped then (null) else (tr.privatePatternField(valT, fnm, i, h))
+                if hidden != null then (
+                    def at = if i < pat.argSpans.size() then (pat.argSpans.get(i)) else (elem.span)
+                    diags.add(env.TypeDiag("E0211", false, "Cannot access private member '" + hidden + "'", at, "private member"))
+                )
                 bindDestrPat(pat.elems.get(i), ft, scope, h, diags, resilient)
             )
         )

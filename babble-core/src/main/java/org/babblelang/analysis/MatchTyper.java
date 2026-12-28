@@ -448,6 +448,16 @@ final class MatchTyper {
         return new PatternTyping(matched, remaining);
     }
 
+    /** Whether {@code pattern} is {@code _} or {@code def _}, which never looks at the value. */
+    static boolean skipsValue(AstPattern pattern) {
+        return switch (pattern) {
+            case AstPattern.Value v -> isWildcardExpr(v.expr());
+            case AstPattern.Binding b ->
+                    "_".equals(b.name()) && b.type() == null && b.args() == null;
+            default -> false;
+        };
+    }
+
     private static boolean isWildcardExpr(AstExpr expr) {
         return expr instanceof AstExpr.Ident id && "_".equals(id.name());
     }

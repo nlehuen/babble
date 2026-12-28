@@ -566,6 +566,19 @@ export def lowerAndCheckPattern = fn io (
         )
 )
 
+# `_` and `def _` skip a component without looking at it.
+def skipsValue = fn (pat: ast.PatternAst): bool -> (
+    match pat
+        case is ast.ValuePattern then (
+            def pe = pat.expr
+            pe is ast.IdentExpr and pe.name == "_"
+        )
+        case is ast.BindingPattern then (
+            pat.name == "_" and pat.bindingType == null and pat.args == null
+        )
+        else (false)
+)
+
 def checkPatternArgs = fn io (
     host: mut shared env.CheckerHost,
     pargs: ast.PatternArgsAst,
@@ -615,6 +628,10 @@ def checkPatternArgs = fn io (
             ft = posFieldTypes.get(i)
         ) else if not m.isUnknown(restElemT) then (
             ft = restElemT
+        )
+        def hidden = if skipsValue(pa.pattern) then (null) else (tr.privatePatternField(ownerT, pa.label, i, h))
+        if hidden != null then (
+            host.addErr("E0211", "Cannot access private member '" + hidden + "'", pa.span, "private member")
         )
         subPats.add(lowerAndCheckPattern(host, pa.pattern, ft, scope, false))
     )

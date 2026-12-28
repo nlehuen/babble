@@ -160,6 +160,10 @@ final class MatchDestructureTyper {
                 posIdx++;
             }
             TypeDescriptor.Member member = node.members.get(fieldName);
+            if (member != null && member.isPrivate() && !MatchTyper.skipsValue(arg.pattern())) {
+                checker.warn(fieldName + " is private", arg);
+                hadError = true;
+            }
             Type rawFieldType =
                     member != null ? checker.memberType(node, member) : Type.NULLABLE_ANY;
             if (rawFieldType == Type.ERROR) {

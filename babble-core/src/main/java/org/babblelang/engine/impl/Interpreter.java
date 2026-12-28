@@ -844,7 +844,8 @@ public class Interpreter {
             if (!rd.isJavaRecord()) {
                 for (int i = 0; i < argList.size(); i++) {
                     String fn = rd.fieldNames()[i];
-                    Object fv = Members.select(value, fn, fn);
+                    // The checker lets a pattern skip a private field with _, but not read it.
+                    Object fv = Members.selectOwn(value, fn);
                     if (!matchPattern(fv, argList.get(i).pattern(), bindings)) {
                         return false;
                     }

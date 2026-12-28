@@ -457,7 +457,7 @@ static (
 
 - **Always use explicit `this.field` / `this.method()`**—bare names are strictly lexical.
 - **Header parameters:** Every `record` param is a public `def` field. In `class (x: int, def id: int, var count: int = 0)`, bare `x` is constructor-only while `def`/`var` declares a field.
-- **`private` is object-private:** reachable only syntactically via `this.secret` inside the class's own body/methods/closures (never `other.secret`).
+- **`private` is object-private:** reachable only syntactically via `this.secret` inside the class's own body/methods/closures (never `other.secret`). Record patterns can only skip a private field with `_` or `...`, never bind or test it.
 - **Declarative bodies & `init` (`BIP040`):** Bodies allow only fields, methods, and `init` clauses—put construction logic and temporaries inside `init` so temporaries stay on the stack:
   - Primary initializer: `[private] init [effects] ( ... )` (cannot be mixed with parameterized `init (params) -> (...)` on `class ()`; on `class ()` with overloaded constructors, write the 0-arg overload as `init () -> (...)`).
   - Explicit / secondary constructors: `[private] init [effects] (params) -> ( ... )` (on `class ()`, root or delegating via `this(...)`; on `class (params)`/`record (params)`, every path delegates via `this(...)`). Do not reference `this` before `this(...)` or place `this(...)` inside loops, closures, or partial branches.

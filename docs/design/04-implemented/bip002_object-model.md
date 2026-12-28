@@ -403,6 +403,10 @@ def Money = class (private def cents) (
 Two instances therefore can't read each other's private state. Comparison and combination go
 through public members or value classes, whose generated equality does see private fields.
 
+**Patterns.** A record pattern is a selection too: `def Acc(id, pin) = a` and `case is Acc(_, def pin)`
+are rejected with `pin is private`, even in the record's own methods. A private component still
+counts towards the pattern's arity, and `_` or a trailing `...` skips it.
+
 **Why `this`-only.** Whether an access is allowed depends only on how it is written, not on
 who is calling. So:
 
