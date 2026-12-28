@@ -107,7 +107,7 @@ final class BabbleBabbleEngines {
                 && reference.kind() == BatestRunner.Kind.USER_ERROR
                 && reference.frames().isEmpty()) {
             if (!isPortableStaticError(reference.renderedDiagnostic())) {
-                return "expects a front-end error";
+                return "expects an error outside the portable checker's scope";
             }
         }
         String token = nonPortableToken(entry);
@@ -228,17 +228,79 @@ final class BabbleBabbleEngines {
                 mismatch == null ? Status.PASS : Status.FAIL,
                 mismatch == null ? null : oneLine(mismatch),
                 durationMs,
-                null);
+                mismatch == null ? null : cause(failureCause(entry, outcome, mismatch)));
     }
 
-    /** A record of {@code status} with {@code reason} that needed no run. */
+    /** The record field that lets the engine gate check a declared skip's reason. */
+    private static Map<String, Object> cause(String cause) {
+        return Map.of(BatestOutcomeWriter.CAUSE, cause);
+    }
+
+    /** A line of {@link BatestRunner#evaluateBehavioral} about something else than warnings. */
+    private static final Pattern BEHAVIORAL_MISMATCH =
+            Pattern.compile(
+                    "(?m)^(expected (success|error|runtime error)|error (mismatch|block)"
+                            + "|stdout mismatch|stderr mismatch|INTERNAL_CRASH)");
+
+    /** The run-time errors of a program that needs the tensor runtime, which only Java has. */
+    private static final Pattern NO_TENSOR_RUNTIME =
+            Pattern.compile("^(Unknown core collection: tensor|No such member: \\w+ on tensor)$");
+
+    /**
+     * Why {@code entry} fails, in the words its {@code skip} declaration must use ({@code
+     * BIP067-D3}). {@code mismatch} is what {@link #evaluate} says about it.
+     */
+    static String failureCause(Entry entry, BatestRunner.CaseOutcome outcome, String mismatch) {
+        var expected = entry.testCase().expectedDiagnostic();
+        boolean expectsStaticError =
+                entry.testCase().expectedError() == null
+                        && expected != null
+                        && !expected.expectsWarningOnly()
+                        && (expected.expected() == null
+                                || !expected.expected().contains("error[E06"));
+        if (outcome.compileTimeError()) {
+            return expectsStaticError
+                    ? "reports a different diagnostic"
+                    : "rejects a valid program";
+        }
+        if (expectsStaticError) {
+            return "accepts an invalid program";
+        }
+        if (outcome.error() != null && NO_TENSOR_RUNTIME.matcher(outcome.error()).find()) {
+            return "has no tensor runtime";
+        }
+        return BEHAVIORAL_MISMATCH.matcher(mismatch).find()
+                ? "behaves differently at run time"
+                : "reports a different diagnostic";
+    }
+
+    /** The reason of a record of a case that did not run because of its own declared skip. */
+    static final String DECLARED = "declared";
+
+    /**
+     * A record of {@code status} with {@code reason} for a case that has no outcome: it was not
+     * run, outlived the timeout or crashed its host.
+     */
     static void record(
             BatestOutcomeWriter writer,
             BatestEngine engine,
             Entry entry,
             Status status,
             String reason) {
-        writer.write(engine, entry.relativePath(), entry.testCase(), status, reason, 0.0, null);
+        String cause =
+                switch (status) {
+                    case SKIP -> reason.equals(DECLARED) ? null : reason;
+                    case FAIL -> reason.startsWith("timeout") ? "hangs" : "crashes the host";
+                    case PASS -> null;
+                };
+        writer.write(
+                engine,
+                entry.relativePath(),
+                entry.testCase(),
+                status,
+                reason,
+                0.0,
+                cause == null ? null : cause(cause));
     }
 
     /** The first line of {@code text}, whitespace collapsed, at most 200 characters. */

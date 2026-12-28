@@ -69,6 +69,12 @@ public final class BatestOutcomeWriter {
         }
     }
 
+    /**
+     * The record field in which an engine says, in the words its {@code skip} declarations use, why
+     * it does not pass a case.
+     */
+    public static final String CAUSE = "cause";
+
     /** The file this writer appends to. */
     public Path file() {
         return file;
@@ -128,6 +134,20 @@ public final class BatestOutcomeWriter {
      */
     public static String skipProblem(
             BatestEngine engine, String declaredReason, Status status, String reportedReason) {
+        return skipProblem(engine, declaredReason, status, reportedReason, null);
+    }
+
+    /**
+     * As {@link #skipProblem(BatestEngine, String, Status, String)}, for an engine that also
+     * reports the {@code cause} it cannot pass the case for ({@link #CAUSE}): a declaration that
+     * gives another reason is a problem too, since it would hide a new failure behind an old skip.
+     */
+    public static String skipProblem(
+            BatestEngine engine,
+            String declaredReason,
+            Status status,
+            String reportedReason,
+            String cause) {
         if (declaredReason != null && status == Status.PASS) {
             return "stale skip: "
                     + engine.id()
@@ -141,6 +161,35 @@ public final class BatestOutcomeWriter {
                     + " skips this case ("
                     + reportedReason
                     + "); declare it in a 'skip' block or make the engine support it";
+        }
+        if (declaredReason != null && cause != null && !namesCause(declaredReason, cause)) {
+            return "wrong skip reason: "
+                    + engine.id()
+                    + " declares '"
+                    + declaredReason
+                    + "', but it "
+                    + cause
+                    + " ("
+                    + reportedReason
+                    + ")";
+        }
+        return null;
+    }
+
+    /**
+     * Whether one of the {@code "; "}-separated reasons of {@code declaredReason} is {@code cause},
+     * alone or followed by {@code ": "} and a detail.
+     */
+    public static boolean namesCause(String declaredReason, String cause) {
+        return reasonNaming(declaredReason, cause) != null;
+    }
+
+    /** The reason of {@code declaredReason} that {@link #namesCause}, or {@code null}. */
+    public static String reasonNaming(String declaredReason, String cause) {
+        for (String reason : declaredReason.split("; ")) {
+            if (reason.equals(cause) || reason.startsWith(cause + ": ")) {
+                return reason;
+            }
         }
         return null;
     }

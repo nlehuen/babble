@@ -165,4 +165,5 @@ Follow-up after `BIP095-I5` landed: `cap_check.ba` keys moved bindings by scope,
 
 - **Rejected although valid:** some tensor dimension equalities (`E0240`), members of some Java-typed values, including `putIfAbsent` (`E0210`), and a few narrowings.
 - **Accepted although invalid:** exclusivity between two fields of one object (`p.a` and `p.b`), a narrowing invalidated by a later loop iteration or a closure, `io` in a constructor called from a pure function, and unconditional `case` bindings (`E0222`).
-- **Hidden by the gate:** `BatestEngineGate` accepts any failure of a case with a declared skip, so a skip that says "expects a front-end error" can also hide a wrong diagnostic.
+- **How to list them:** the skip reasons of the `babblebabble` engines name the cause (`accepts an invalid program`, `reports a different diagnostic`), and `BatestEngineGate` checks it (`BIP067-D3`).
+- **Static types at run time (`BIP095-D1`):** `babblebabble` evaluates without the checker's types, so it does not widen an inferred `int` to `double`, picks an overload by run-time class, and words a failed `!` without the static type.

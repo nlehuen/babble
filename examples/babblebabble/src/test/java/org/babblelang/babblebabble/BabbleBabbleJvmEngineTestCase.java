@@ -45,7 +45,8 @@ public class BabbleBabbleJvmEngineTestCase {
         int skip = 0;
         for (Entry entry : corpus) {
             if (BabbleBabbleEngines.mustNotRun(entry, ENGINE)) {
-                BabbleBabbleEngines.record(writer, ENGINE, entry, Status.SKIP, "declared");
+                BabbleBabbleEngines.record(
+                        writer, ENGINE, entry, Status.SKIP, BabbleBabbleEngines.DECLARED);
                 skip++;
                 continue;
             }
