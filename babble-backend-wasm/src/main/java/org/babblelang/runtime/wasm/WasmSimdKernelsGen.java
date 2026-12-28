@@ -1161,14 +1161,29 @@ public final class WasmSimdKernelsGen {
                 .call(core.fnFlatOffset)
                 .localSet(bSliceOff);
         c.localGet(simdMode).i32Const(1).op(SimpleOp.I32_EQ).if_();
-        c.localGet(a2)
-                .structGet(ts.tensorType, 5)
-                .refCast(ts.f32ArrType)
-                .localGet(aSliceOff)
-                .localGet(b2)
-                .structGet(ts.tensorType, 5)
-                .refCast(ts.f32ArrType)
-                .localGet(bSliceOff)
+        if (core.gpuRuntime() != null) {
+            int fnHost = core.gpuRuntime().ensureHostDataHelper();
+            c.i32Const(WasmTensorCoreGen.DT_FLOAT)
+                    .localGet(a2)
+                    .structGet(ts.tensorType, 5)
+                    .call(fnHost)
+                    .refCast(ts.f32ArrType)
+                    .localGet(aSliceOff)
+                    .i32Const(WasmTensorCoreGen.DT_FLOAT)
+                    .localGet(b2)
+                    .structGet(ts.tensorType, 5)
+                    .call(fnHost)
+                    .refCast(ts.f32ArrType);
+        } else {
+            c.localGet(a2)
+                    .structGet(ts.tensorType, 5)
+                    .refCast(ts.f32ArrType)
+                    .localGet(aSliceOff)
+                    .localGet(b2)
+                    .structGet(ts.tensorType, 5)
+                    .refCast(ts.f32ArrType);
+        }
+        c.localGet(bSliceOff)
                 .localGet(outData)
                 .refCast(ts.f32ArrType)
                 .localGet(pos)

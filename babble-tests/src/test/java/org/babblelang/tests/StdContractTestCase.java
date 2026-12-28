@@ -100,7 +100,8 @@ public class StdContractTestCase {
                                     "std/sys")),
                     Map.entry(
                             "std/parallel",
-                            Set.of("std/atoms", "std/collections", "std/func", "std/sys")));
+                            Set.of("std/atoms", "std/collections", "std/func", "std/sys")),
+                    Map.entry("std/gpu", Set.of("std/atoms")));
 
     private static final Set<String> LAYER0_AND_1 =
             Set.of(

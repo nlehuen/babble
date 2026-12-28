@@ -295,6 +295,7 @@ public final class SpinPool {
             myEpoch = d.epoch;
             if (id < d.activeWorkers) {
                 spin = 0;
+                Thread.interrupted();
                 try {
                     d.task.run(id, d.activeWorkers);
                 } catch (Throwable t) {

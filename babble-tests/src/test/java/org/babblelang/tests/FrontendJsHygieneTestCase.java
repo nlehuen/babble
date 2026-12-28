@@ -107,6 +107,15 @@ public class FrontendJsHygieneTestCase {
                                 "jsPath",
                                 RepoPaths.resolve("examples/doom/doom.js")
                                         .toAbsolutePath()
+                                        .toString()),
+                        Map.of(
+                                "htmlPath",
+                                RepoPaths.resolve("babble-llm/web/index.html")
+                                        .toAbsolutePath()
+                                        .toString(),
+                                "jsPath",
+                                RepoPaths.resolve("babble-llm/web/app.js")
+                                        .toAbsolutePath()
                                         .toString()));
 
         List<Map<String, Object>> diagnostics = runLinter(tmp, fileSpecs, htmlSpecs, htmlPairs);
@@ -287,6 +296,7 @@ public class FrontendJsHygieneTestCase {
     private static void collectFrontendFiles(Path root, List<Path> jsFiles, List<Path> htmlFiles)
             throws IOException {
         Path examplesDir = root.resolve("examples").toAbsolutePath().normalize();
+        Path llmWebDir = root.resolve("babble-llm/web").toAbsolutePath().normalize();
         Files.walkFileTree(
                 root,
                 new SimpleFileVisitor<>() {
@@ -305,7 +315,10 @@ public class FrontendJsHygieneTestCase {
                         if (name.endsWith(".js") || name.endsWith(".mjs")) {
                             jsFiles.add(file);
                         } else if (name.endsWith(".html")
-                                && file.toAbsolutePath().normalize().startsWith(examplesDir)) {
+                                && (file.toAbsolutePath().normalize().startsWith(examplesDir)
+                                        || file.toAbsolutePath()
+                                                .normalize()
+                                                .startsWith(llmWebDir))) {
                             htmlFiles.add(file);
                         }
                         return FileVisitResult.CONTINUE;

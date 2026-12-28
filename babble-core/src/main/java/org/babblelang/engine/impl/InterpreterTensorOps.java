@@ -256,6 +256,7 @@ final class InterpreterTensorOps {
                     OP_MATMUL_BIAS,
                     OP_MATMUL_SCALE,
                     OP_LOG_SOFTMAX,
+                    OP_FLASH_ATTENTION,
                     OP_HOIST_CONTIG_FLOAT,
                     OP_GET_HOISTED_FLOAT ->
                     throw new IllegalStateException(

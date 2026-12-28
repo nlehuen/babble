@@ -107,11 +107,12 @@ public final class TensorOptPass implements HirPass {
             return current;
         }
 
-        // 2. -O2 E-graph tensor rewrite pass on segments + standalone tensor expressions
+        // 2. -O2 E-graph tensor rewrite pass + FlashAttention GQA chain fusion
         if (isO2) {
             current =
                     TensorO2Optimizer.runEGraphOnStatements(
                             current, module, fn, ownerId, nextVarId, rewrites);
+            current = HirTensorFlashAttention.fuseStatements(current, module, fn, rewrites);
         }
 
         // 3. Direct view/metadata algebra + elementwise TensorFusedKernel fusion (incl. CLAMP &
@@ -969,6 +970,7 @@ public final class TensorOptPass implements HirPass {
                     OP_MATMUL_BIAS,
                     OP_MATMUL_SCALE,
                     OP_LOG_SOFTMAX,
+                    OP_FLASH_ATTENTION,
                     BUILDER_BUILD ->
                     true;
             default -> false;

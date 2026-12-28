@@ -16,12 +16,12 @@ import org.babblelang.runtime.jvm.mmap.MappedRegion;
 public final class TensorStorage {
     private final DType dtype;
     private final StorageFormat format;
-    private final Object backingArray;
+    private volatile Object backingArray;
     private final MappedRegion mapped;
     private final long mappedByteOffset;
     private final long mappedByteLength;
     private final long elementCount;
-    private final Object backendHandle;
+    private volatile Object backendHandle;
 
     private TensorStorage(
             DType dtype,
@@ -101,6 +101,18 @@ public final class TensorStorage {
                 dtype, format, null, region, byteOffset, byteLen, elementCount, null);
     }
 
+    /** Wraps a device-resident {@link GpuBufferHandle} with lazy host array materialization. */
+    public static TensorStorage wrapGpuBuffer(
+            DType dtype, long elementCount, GpuBufferHandle handle) {
+        Objects.requireNonNull(dtype, "dtype");
+        Objects.requireNonNull(handle, "handle");
+        if (elementCount < 0 || elementCount > Integer.MAX_VALUE) {
+            throw new TensorShapeException("Invalid GPU tensor element count: " + elementCount);
+        }
+        return new TensorStorage(
+                dtype, StorageFormat.DENSE_ARRAY, null, null, 0L, 0L, elementCount, handle);
+    }
+
     public DType dtype() {
         return dtype;
     }
@@ -110,11 +122,64 @@ public final class TensorStorage {
     }
 
     public boolean isMutableDenseArray() {
-        return format == StorageFormat.DENSE_ARRAY && backingArray != null;
+        return format == StorageFormat.DENSE_ARRAY;
+    }
+
+    public boolean hasHostArray() {
+        return backingArray != null;
+    }
+
+    public boolean hasGpuHandle() {
+        return backendHandle instanceof GpuBufferHandle h && h.isLive();
+    }
+
+    public GpuBufferHandle gpuHandle() {
+        return backendHandle instanceof GpuBufferHandle h ? h : null;
+    }
+
+    /**
+     * Atomically attaches {@code candidate} to this storage when no live GPU handle is attached
+     * yet, returning the winning live {@link GpuBufferHandle}.
+     */
+    public GpuBufferHandle cacheOrGetGpuHandle(GpuBufferHandle candidate) {
+        Objects.requireNonNull(candidate, "candidate");
+        synchronized (this) {
+            if (this.backendHandle instanceof GpuBufferHandle existing && existing.isLive()) {
+                return existing;
+            }
+            this.backendHandle = candidate;
+            return candidate;
+        }
+    }
+
+    /** Invalidates any cached host array mirror after an in-place {@code const unique} GPU op. */
+    public void invalidateHostArrayForGpuWrite() {
+        if (!(backendHandle instanceof GpuBufferHandle)) {
+            throw new IllegalStateException("Expected GPU-backed TensorStorage");
+        }
+        this.backingArray = null;
+    }
+
+    private Object ensureHostArray() {
+        Object arr = backingArray;
+        if (arr != null) {
+            return arr;
+        }
+        if (backendHandle instanceof GpuBufferHandle h) {
+            synchronized (this) {
+                arr = backingArray;
+                if (arr == null) {
+                    arr = h.materializeHostArray(dtype, (int) elementCount);
+                    backingArray = Objects.requireNonNull(arr, "materialized host array");
+                }
+                return arr;
+            }
+        }
+        return null;
     }
 
     public Object backingArray() {
-        return backingArray;
+        return ensureHostArray();
     }
 
     public MappedRegion mapped() {
@@ -138,31 +203,31 @@ public final class TensorStorage {
     }
 
     public byte[] byteArray() {
-        return (byte[]) backingArray;
+        return (byte[]) ensureHostArray();
     }
 
     public short[] shortArray() {
-        return (short[]) backingArray;
+        return (short[]) ensureHostArray();
     }
 
     public int[] intArray() {
-        return (int[]) backingArray;
+        return (int[]) ensureHostArray();
     }
 
     public long[] longArray() {
-        return (long[]) backingArray;
+        return (long[]) ensureHostArray();
     }
 
     public float[] floatArray() {
-        return (float[]) backingArray;
+        return (float[]) ensureHostArray();
     }
 
     public double[] doubleArray() {
-        return (double[]) backingArray;
+        return (double[]) ensureHostArray();
     }
 
     public boolean[] boolArray() {
-        return (boolean[]) backingArray;
+        return (boolean[]) ensureHostArray();
     }
 
     /**
@@ -173,17 +238,18 @@ public final class TensorStorage {
         if (format != StorageFormat.DENSE_ARRAY) {
             return QuantizationKernels.readElementAsFloat(mapped, mappedByteOffset, format, idx);
         }
+        Object arr = ensureHostArray();
         int i = (int) idx;
         return switch (dtype) {
-            case BYTE -> ((byte[]) backingArray)[i];
-            case SHORT -> ((short[]) backingArray)[i];
-            case INT -> ((int[]) backingArray)[i];
-            case LONG -> ((long[]) backingArray)[i];
-            case FLOAT16 -> Float16.toFloat(((short[]) backingArray)[i]);
-            case BFLOAT16 -> BFloat16.toFloat(((short[]) backingArray)[i]);
-            case FLOAT -> ((float[]) backingArray)[i];
-            case DOUBLE -> ((double[]) backingArray)[i];
-            case BOOL -> ((boolean[]) backingArray)[i] ? 1.0 : 0.0;
+            case BYTE -> ((byte[]) arr)[i];
+            case SHORT -> ((short[]) arr)[i];
+            case INT -> ((int[]) arr)[i];
+            case LONG -> ((long[]) arr)[i];
+            case FLOAT16 -> Float16.toFloat(((short[]) arr)[i]);
+            case BFLOAT16 -> BFloat16.toFloat(((short[]) arr)[i]);
+            case FLOAT -> ((float[]) arr)[i];
+            case DOUBLE -> ((double[]) arr)[i];
+            case BOOL -> ((boolean[]) arr)[i] ? 1.0 : 0.0;
         };
     }
 
@@ -191,17 +257,18 @@ public final class TensorStorage {
         if (format != StorageFormat.DENSE_ARRAY) {
             return QuantizationKernels.readElementAsFloat(mapped, mappedByteOffset, format, idx);
         }
+        Object arr = ensureHostArray();
         int i = (int) idx;
         return switch (dtype) {
-            case BYTE -> ((byte[]) backingArray)[i];
-            case SHORT -> ((short[]) backingArray)[i];
-            case INT -> ((int[]) backingArray)[i];
-            case LONG -> ((long[]) backingArray)[i];
-            case FLOAT16 -> Float16.toFloat(((short[]) backingArray)[i]);
-            case BFLOAT16 -> BFloat16.toFloat(((short[]) backingArray)[i]);
-            case FLOAT -> ((float[]) backingArray)[i];
-            case DOUBLE -> (float) ((double[]) backingArray)[i];
-            case BOOL -> ((boolean[]) backingArray)[i] ? 1.0f : 0.0f;
+            case BYTE -> ((byte[]) arr)[i];
+            case SHORT -> ((short[]) arr)[i];
+            case INT -> ((int[]) arr)[i];
+            case LONG -> ((long[]) arr)[i];
+            case FLOAT16 -> Float16.toFloat(((short[]) arr)[i]);
+            case BFLOAT16 -> BFloat16.toFloat(((short[]) arr)[i]);
+            case FLOAT -> ((float[]) arr)[i];
+            case DOUBLE -> (float) ((double[]) arr)[i];
+            case BOOL -> ((boolean[]) arr)[i] ? 1.0f : 0.0f;
         };
     }
 
@@ -210,17 +277,18 @@ public final class TensorStorage {
             return (long)
                     QuantizationKernels.readElementAsFloat(mapped, mappedByteOffset, format, idx);
         }
+        Object arr = ensureHostArray();
         int i = (int) idx;
         return switch (dtype) {
-            case BYTE -> ((byte[]) backingArray)[i];
-            case SHORT -> ((short[]) backingArray)[i];
-            case INT -> ((int[]) backingArray)[i];
-            case LONG -> ((long[]) backingArray)[i];
-            case FLOAT16 -> (long) Float16.toFloat(((short[]) backingArray)[i]);
-            case BFLOAT16 -> (long) BFloat16.toFloat(((short[]) backingArray)[i]);
-            case FLOAT -> (long) ((float[]) backingArray)[i];
-            case DOUBLE -> (long) ((double[]) backingArray)[i];
-            case BOOL -> ((boolean[]) backingArray)[i] ? 1L : 0L;
+            case BYTE -> ((byte[]) arr)[i];
+            case SHORT -> ((short[]) arr)[i];
+            case INT -> ((int[]) arr)[i];
+            case LONG -> ((long[]) arr)[i];
+            case FLOAT16 -> (long) Float16.toFloat(((short[]) arr)[i]);
+            case BFLOAT16 -> (long) BFloat16.toFloat(((short[]) arr)[i]);
+            case FLOAT -> (long) ((float[]) arr)[i];
+            case DOUBLE -> (long) ((double[]) arr)[i];
+            case BOOL -> ((boolean[]) arr)[i] ? 1L : 0L;
         };
     }
 
@@ -229,17 +297,18 @@ public final class TensorStorage {
             return QuantizationKernels.readElementAsFloat(mapped, mappedByteOffset, format, idx)
                     != 0.0f;
         }
+        Object arr = ensureHostArray();
         int i = (int) idx;
         return switch (dtype) {
-            case BOOL -> ((boolean[]) backingArray)[i];
-            case BYTE -> ((byte[]) backingArray)[i] != 0;
-            case SHORT -> ((short[]) backingArray)[i] != 0;
-            case INT -> ((int[]) backingArray)[i] != 0;
-            case LONG -> ((long[]) backingArray)[i] != 0L;
-            case FLOAT16 -> Float16.toFloat(((short[]) backingArray)[i]) != 0.0f;
-            case BFLOAT16 -> BFloat16.toFloat(((short[]) backingArray)[i]) != 0.0f;
-            case FLOAT -> ((float[]) backingArray)[i] != 0.0f;
-            case DOUBLE -> ((double[]) backingArray)[i] != 0.0;
+            case BOOL -> ((boolean[]) arr)[i];
+            case BYTE -> ((byte[]) arr)[i] != 0;
+            case SHORT -> ((short[]) arr)[i] != 0;
+            case INT -> ((int[]) arr)[i] != 0;
+            case LONG -> ((long[]) arr)[i] != 0L;
+            case FLOAT16 -> Float16.toFloat(((short[]) arr)[i]) != 0.0f;
+            case BFLOAT16 -> BFloat16.toFloat(((short[]) arr)[i]) != 0.0f;
+            case FLOAT -> ((float[]) arr)[i] != 0.0f;
+            case DOUBLE -> ((double[]) arr)[i] != 0.0;
         };
     }
 
@@ -259,17 +328,18 @@ public final class TensorStorage {
                 case BOOL -> f != 0.0f;
             };
         }
+        Object arr = ensureHostArray();
         int i = (int) idx;
         return switch (dtype) {
-            case BYTE -> ((byte[]) backingArray)[i];
-            case SHORT -> ((short[]) backingArray)[i];
-            case INT -> ((int[]) backingArray)[i];
-            case LONG -> ((long[]) backingArray)[i];
-            case FLOAT16 -> Float16.fromBits(((short[]) backingArray)[i]);
-            case BFLOAT16 -> BFloat16.fromBits(((short[]) backingArray)[i]);
-            case FLOAT -> ((float[]) backingArray)[i];
-            case DOUBLE -> ((double[]) backingArray)[i];
-            case BOOL -> ((boolean[]) backingArray)[i];
+            case BYTE -> ((byte[]) arr)[i];
+            case SHORT -> ((short[]) arr)[i];
+            case INT -> ((int[]) arr)[i];
+            case LONG -> ((long[]) arr)[i];
+            case FLOAT16 -> Float16.fromBits(((short[]) arr)[i]);
+            case BFLOAT16 -> BFloat16.fromBits(((short[]) arr)[i]);
+            case FLOAT -> ((float[]) arr)[i];
+            case DOUBLE -> ((double[]) arr)[i];
+            case BOOL -> ((boolean[]) arr)[i];
         };
     }
 

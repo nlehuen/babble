@@ -301,12 +301,21 @@ public final class WasmCodeBuilder {
     }
 
     /**
-     * Rewrites every function, global, and memory index ({@code BIP073-D11}, {@code BIP089-D1}).
+     * Rewrites every function, global, memory, and data-segment index ({@code BIP073-D11}, {@code
+     * BIP089-D1}, {@code BIP092-D11}).
      */
     void remapFuncsGlobalsAndMemories(
             java.util.function.IntUnaryOperator funcMap,
             java.util.function.IntUnaryOperator globalMap,
             java.util.function.IntUnaryOperator memMap) {
+        remapFuncsGlobalsMemoriesAndData(funcMap, globalMap, memMap, idx -> idx);
+    }
+
+    void remapFuncsGlobalsMemoriesAndData(
+            java.util.function.IntUnaryOperator funcMap,
+            java.util.function.IntUnaryOperator globalMap,
+            java.util.function.IntUnaryOperator memMap,
+            java.util.function.IntUnaryOperator dataMap) {
         for (int k = 0; k < instructions.size(); k++) {
             WasmInstr cur = instructions.get(k);
             if (cur instanceof WasmInstr.Idx i) {
@@ -317,6 +326,8 @@ public final class WasmCodeBuilder {
                     instructions.set(k, new WasmInstr.Idx(i.op(), globalMap.applyAsInt(i.index())));
                 } else if (kind == WasmInstr.IdxOp.IdxKind.MEMORY) {
                     instructions.set(k, new WasmInstr.Idx(i.op(), memMap.applyAsInt(i.index())));
+                } else if (kind == WasmInstr.IdxOp.IdxKind.DATA) {
+                    instructions.set(k, new WasmInstr.Idx(i.op(), dataMap.applyAsInt(i.index())));
                 }
             } else if (cur instanceof WasmInstr.Idx2 i2) {
                 if (i2.op() == WasmInstr.Idx2Op.MEMORY_COPY) {
@@ -330,7 +341,14 @@ public final class WasmCodeBuilder {
                     instructions.set(
                             k,
                             new WasmInstr.Idx2(
-                                    i2.op(), i2.index1(), memMap.applyAsInt(i2.index2())));
+                                    i2.op(),
+                                    dataMap.applyAsInt(i2.index1()),
+                                    memMap.applyAsInt(i2.index2())));
+                } else if (i2.op() == WasmInstr.Idx2Op.ARRAY_NEW_DATA) {
+                    instructions.set(
+                            k,
+                            new WasmInstr.Idx2(
+                                    i2.op(), i2.index1(), dataMap.applyAsInt(i2.index2())));
                 }
             } else if (cur instanceof WasmInstr.MemOp m) {
                 int mapped = memMap.applyAsInt(m.memArg().memoryIndex());

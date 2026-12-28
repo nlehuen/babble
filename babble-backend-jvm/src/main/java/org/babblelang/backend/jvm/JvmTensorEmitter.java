@@ -498,6 +498,7 @@ final class JvmTensorEmitter {
             case OP_MATMUL_BIAS -> JvmTensorO2Emitter.emitMatmulBias(this, in, op, plan);
             case OP_MATMUL_SCALE -> JvmTensorO2Emitter.emitMatmulScale(this, in, op, plan);
             case OP_LOG_SOFTMAX -> JvmTensorO2Emitter.emitLogSoftmax(this, in, plan);
+            case OP_FLASH_ATTENTION -> JvmTensorO2Emitter.emitFlashAttention(this, in, op, plan);
             case OP_HOIST_CONTIG_FLOAT -> JvmTensorOptEmitter.emitHoistContigFloat(this, in, plan);
             case OP_GET_HOISTED_FLOAT ->
                     JvmTensorOptEmitter.emitGetHoistedFloat(this, in, op, plan);

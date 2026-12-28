@@ -644,11 +644,10 @@ final class CpuFusedTensorKernels {
         Tensor mm = acc == null ? a.matmul(b) : a.matmulAccum(b, acc);
         if (mm.dtype() == DType.FLOAT
                 && bias.dtype() == DType.FLOAT
-                && mm.isContiguous()
+                && mm.canReuseInPlace()
+                && !bias.storage().hasGpuHandle()
                 && bias.isContiguous()
-                && mm.offset() == 0L
                 && bias.offset() == 0L
-                && mm.storage().isMutableDenseArray()
                 && bias.storage().isMutableDenseArray()) {
             float[] mf = mm.storage().floatArray();
             float[] bf = bias.storage().floatArray();
@@ -711,10 +710,11 @@ final class CpuFusedTensorKernels {
     static Tensor matmulScale(Tensor a, Tensor b, Object scalar, String accumDtype) {
         DType acc = parseAccum(accumDtype);
         Tensor mm = acc == null ? a.matmul(b) : a.matmulAccum(b, acc);
-        if (mm.dtype() == DType.FLOAT
-                && mm.isContiguous()
-                && mm.offset() == 0L
-                && mm.storage().isMutableDenseArray()) {
+        return applyScaleEpilogue(mm, scalar);
+    }
+
+    private static Tensor applyScaleEpilogue(Tensor mm, Object scalar) {
+        if (mm.dtype() == DType.FLOAT && mm.canReuseInPlace()) {
             float s = ((Number) scalar).floatValue();
             float[] mf = mm.storage().floatArray();
             dispatch1D(
@@ -726,6 +726,32 @@ final class CpuFusedTensorKernels {
             return mm;
         }
         return Tensor.binaryWithScalar(TensorBackend.BinaryOp.MUL, mm, scalar, false, true);
+    }
+
+    /**
+     * Bit-exact CPU reference implementation of {@code OP_FLASH_ATTENTION} ({@code softmax((Q @
+     * K^T) * scale + mask) @ V}), matching the unfused sequence at {@code 0} ULP ({@code
+     * BIP085-D1}, {@code BIP092-D8}).
+     */
+    static Tensor flashAttention(
+            Tensor q, Tensor k, Tensor v, Tensor mask, Object scale, int scaleMode) {
+        Tensor scores;
+        if (scaleMode == 1) {
+            Tensor qScaled =
+                    Tensor.binaryWithScalar(TensorBackend.BinaryOp.MUL, q, scale, false, false);
+            scores = matmulNT(qScaled, k, null);
+        } else if (scaleMode == 2) {
+            scores = matmulNT(q, k, null);
+        } else {
+            scores = applyScaleEpilogue(matmulNT(q, k, null), scale);
+        }
+        if (mask != null) {
+            scores =
+                    TensorBackend.current()
+                            .elementwiseBinary(TensorBackend.BinaryOp.ADD, scores, mask, true);
+        }
+        Tensor probs = CpuFloatKernels.softmax(scores, new int[] {scores.rank() - 1}, true);
+        return probs.matmul(v);
     }
 
     // ---------------------------------------------------------------- logSoftmax

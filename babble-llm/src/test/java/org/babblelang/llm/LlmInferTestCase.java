@@ -398,7 +398,7 @@ final class LlmInferTestCase {
         return n > 0 ? new String(buf, 0, n, StandardCharsets.US_ASCII) : "";
     }
 
-    private static String evalMode(String mode, int optLevel, String script) throws Exception {
+    static String evalMode(String mode, int optLevel, String script) throws Exception {
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         engine.put(BabbleScriptEngine.MODE, mode);
@@ -465,7 +465,7 @@ final class LlmInferTestCase {
 
     private record TensorSpec(String name, long[] ggufDims, int ggmlType, byte[] data) {}
 
-    private static void writeSyntheticGemma4Gguf(Path path) throws IOException {
+    static void writeSyntheticGemma4Gguf(Path path) throws IOException {
         int vocab = 8;
         int dModel = 32; // multiple of 32 for Q8_0 quantized weight blocks!
         int ffnDim = 32;
@@ -537,7 +537,7 @@ final class LlmInferTestCase {
         writeGguf(path, kv, tensors);
     }
 
-    private static void writeSyntheticDeepSeekLlama31Gguf(Path path) throws IOException {
+    static void writeSyntheticDeepSeekLlama31Gguf(Path path) throws IOException {
         int dModel = 256; // exact Q4_K / Q6_K block size
         int ffnDim = 256;
         int nHeads = 4;
@@ -626,7 +626,7 @@ final class LlmInferTestCase {
         writeGguf(path, kv, tensors);
     }
 
-    private static void writeSyntheticQwen2Gguf(Path path) throws IOException {
+    static void writeSyntheticQwen2Gguf(Path path) throws IOException {
         int vocab = 8;
         int dModel = 32;
         int ffnDim = 32;
@@ -918,7 +918,7 @@ final class LlmInferTestCase {
         return new TensorSpec(name, new long[] {n}, 0, buf.array());
     }
 
-    private record NemoChonkSpec(
+    record NemoChonkSpec(
             int vocab,
             int dModel,
             int nLayers,
@@ -958,7 +958,7 @@ final class LlmInferTestCase {
         return out;
     }
 
-    private static NemoChonkSpec writeSyntheticNemoChonkGguf(Path path) throws IOException {
+    static NemoChonkSpec writeSyntheticNemoChonkGguf(Path path) throws IOException {
         int dModel = 32;
         int nLayers = 4; // 0: M- (GDP+dense), 1: M (GDP only), 2: *E (MQA+MoE), 3: ME (GDP+MoE)
         int nHeads = 4;

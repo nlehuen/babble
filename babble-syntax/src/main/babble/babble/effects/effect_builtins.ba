@@ -191,6 +191,7 @@ export def stdMemberEffect = fn (moduleSpec: string, memberName: string): em.Eff
                 em.IO_MAY_THROW_FLAGS
             )
         )
+        case "std/gpu" then (em.IO_MAY_THROW_FLAGS)
         case "std/time" then (
             match memberName
                 case "sleep" or "sleepMillis" then (em.IO_MAY_THROW_FLAGS)

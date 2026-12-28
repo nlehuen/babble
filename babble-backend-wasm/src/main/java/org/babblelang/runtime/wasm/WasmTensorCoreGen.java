@@ -33,6 +33,11 @@ public final class WasmTensorCoreGen {
     public static final int FMT_I64 = 7;
     public static final int FMT_Q4_0 = 8;
     public static final int FMT_Q8_0 = 9;
+    public static final int FMT_Q2_K = 10;
+    public static final int FMT_Q4_K = 11;
+    public static final int FMT_Q5_K = 12;
+    public static final int FMT_Q6_K = 13;
+    public static final int FMT_MXFP4 = 14;
 
     public static int dtypeCode(String name) {
         if (name == null) return DT_FLOAT;
@@ -63,6 +68,11 @@ public final class WasmTensorCoreGen {
             case "i64", "long" -> FMT_I64;
             case "q4_0" -> FMT_Q4_0;
             case "q8_0" -> FMT_Q8_0;
+            case "q2_k" -> FMT_Q2_K;
+            case "q4_k" -> FMT_Q4_K;
+            case "q5_k" -> FMT_Q5_K;
+            case "q6_k" -> FMT_Q6_K;
+            case "mxfp4" -> FMT_MXFP4;
             default -> -1;
         };
     }
@@ -120,12 +130,32 @@ public final class WasmTensorCoreGen {
     public final int fnTensorHash;
     public final int fnTensorFmt;
     public final int fnTensorTypeCheck;
+    public final WasmQuantDequantGen quant;
+    private final WasmGpuRuntimeGen gpuRuntime;
+
+    public WasmGpuRuntimeGen gpuRuntime() {
+        return gpuRuntime;
+    }
 
     public WasmTensorCoreGen(
             WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt, WasmArrayOpsGen arrOps) {
+        this(mod, ts, rt, arrOps, null);
+    }
+
+    public WasmTensorCoreGen(
+            WasmModule mod,
+            WasmTypeSystem ts,
+            WasmRuntimeGen rt,
+            WasmArrayOpsGen arrOps,
+            WasmGpuRuntimeGen gpuRuntime) {
         this.ts = ts;
         this.rt = rt;
         this.arrOps = arrOps;
+        this.gpuRuntime = gpuRuntime;
+        this.quant = new WasmQuantDequantGen(mod, ts, rt, this);
+        if (this.gpuRuntime != null) {
+            this.gpuRuntime.setQuantDequant(this.quant);
+        }
         this.refAnyNull = WasmValType.refNull(ts.anyType);
         this.refAnyNonNull = new WasmValType.Ref(WasmValType.HeapType.Abstract.ANY, false);
         this.refTensor = WasmValType.ref(ts.tensorType);
@@ -467,6 +497,9 @@ public final class WasmTensorCoreGen {
 
     private void emitReadF64(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
+        if (gpuRuntime != null) {
+            c.localGet(0).localGet(1).call(gpuRuntime.ensureHostDataHelper()).localSet(1);
+        }
         c.localGet(0).i32Const(DT_FLOAT).op(SimpleOp.I32_EQ).if_();
         c.localGet(1)
                 .refCast(ts.f32ArrType)
@@ -538,6 +571,9 @@ public final class WasmTensorCoreGen {
 
     private void emitReadI64(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
+        if (gpuRuntime != null) {
+            c.localGet(0).localGet(1).call(gpuRuntime.ensureHostDataHelper()).localSet(1);
+        }
         c.localGet(0).i32Const(DT_INT).op(SimpleOp.I32_EQ).if_();
         c.localGet(1)
                 .refCast(ts.i32ArrType)
@@ -579,6 +615,9 @@ public final class WasmTensorCoreGen {
 
     private void emitReadBoxed(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
+        if (gpuRuntime != null) {
+            c.localGet(0).localGet(1).call(gpuRuntime.ensureHostDataHelper()).localSet(1);
+        }
         c.localGet(0).i32Const(DT_FLOAT).op(SimpleOp.I32_EQ).if_();
         c.localGet(1)
                 .refCast(ts.f32ArrType)

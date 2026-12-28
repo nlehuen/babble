@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.babblelang.analysis.model.CompilationTarget;
+import org.babblelang.compiler.GpuMode;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.runtime.wasm.WasmJsGlueGen;
 
@@ -34,7 +35,39 @@ public final class WasmCompiler {
             int optLevel,
             boolean emitJsGlue,
             boolean omitNameSection,
-            boolean verifyUserOnly) {
+            boolean verifyUserOnly,
+            GpuMode gpuMode) {
+        public Options {
+            gpuMode = gpuMode != null ? gpuMode : GpuMode.NONE;
+        }
+
+        public Options(
+                CompilationTarget target,
+                boolean verify,
+                boolean debugNames,
+                boolean dumpWat,
+                boolean wasmOpt,
+                boolean debug,
+                boolean embedSourcesContent,
+                int optLevel,
+                boolean emitJsGlue,
+                boolean omitNameSection,
+                boolean verifyUserOnly) {
+            this(
+                    target,
+                    verify,
+                    debugNames,
+                    dumpWat,
+                    wasmOpt,
+                    debug,
+                    embedSourcesContent,
+                    optLevel,
+                    emitJsGlue,
+                    omitNameSection,
+                    verifyUserOnly,
+                    GpuMode.NONE);
+        }
+
         public Options(
                 CompilationTarget target,
                 boolean verify,
@@ -101,7 +134,8 @@ public final class WasmCompiler {
                     optLevel,
                     emitJsGlue,
                     omitNameSection,
-                    verifyUserOnly);
+                    verifyUserOnly,
+                    gpuMode);
         }
 
         public Options withOmitNameSection(boolean omitNameSection) {
@@ -116,7 +150,8 @@ public final class WasmCompiler {
                     optLevel,
                     emitJsGlue,
                     omitNameSection,
-                    verifyUserOnly);
+                    verifyUserOnly,
+                    gpuMode);
         }
 
         public Options withVerifyUserOnly(boolean verifyUserOnly) {
@@ -131,7 +166,24 @@ public final class WasmCompiler {
                     optLevel,
                     emitJsGlue,
                     omitNameSection,
-                    verifyUserOnly);
+                    verifyUserOnly,
+                    gpuMode);
+        }
+
+        public Options withGpuMode(GpuMode gpuMode) {
+            return new Options(
+                    target,
+                    verify,
+                    debugNames,
+                    dumpWat,
+                    wasmOpt,
+                    debug,
+                    embedSourcesContent,
+                    optLevel,
+                    emitJsGlue,
+                    omitNameSection,
+                    verifyUserOnly,
+                    gpuMode);
         }
 
         public static Options defaults(CompilationTarget target) {
@@ -206,6 +258,12 @@ public final class WasmCompiler {
             throw new IllegalArgumentException(
                     "WasmCompiler requires a WebAssembly target, got: jvm");
         }
+        if (options.target() == CompilationTarget.WASM_BARE
+                && options.gpuMode() == GpuMode.WEBGPU) {
+            throw new IllegalArgumentException(
+                    "-target wasm-bare does not support --gpu=webgpu (wasm-bare emits zero host"
+                            + " imports)");
+        }
         List<WasmPortabilityChecker.Diagnostic> diags =
                 WasmPortabilityChecker.checkInputs(modules, options.target());
         if (!diags.isEmpty()) {
@@ -214,12 +272,21 @@ public final class WasmCompiler {
 
         WasmProgramLinker.LinkResult linked =
                 WasmProgramLinker.linkWithMetadata(
-                        modules, options.target(), options.debug(), options.optLevel());
+                        modules,
+                        options.target(),
+                        options.debug(),
+                        options.optLevel(),
+                        options.gpuMode());
         WasmModule wasmMod = linked.module();
         if (options.verify()) {
             boolean skipRuntime = false;
             if (options.verifyUserOnly()) {
-                String rtKey = options.target().cliName() + ":O" + options.optLevel();
+                String rtKey =
+                        options.target().cliName()
+                                + ":O"
+                                + options.optLevel()
+                                + ":gpu="
+                                + options.gpuMode().cliName();
                 skipRuntime = !VERIFIED_RUNTIME_KEYS.add(rtKey);
             }
             WasmVerifier.verify(wasmMod, skipRuntime);
@@ -262,7 +329,8 @@ public final class WasmCompiler {
                             linked.spanTable().toJson(),
                             encodeFuncSymbolsJson(linked.userFuncSymbols()),
                             sourceMapFile,
-                            WasmHostExports.toJson(linked.hostExports()));
+                            WasmHostExports.toJson(linked.hostExports()),
+                            options.gpuMode().cliName());
             if (options.emitJsGlue()) {
                 jsGlue = WasmJsGlueGen.generate(effectiveWasmName, debugMeta);
             }
@@ -341,6 +409,8 @@ public final class WasmCompiler {
                         "--enable-exception-handling",
                         "--enable-tail-call",
                         "--enable-multivalue",
+                        "--enable-bulk-memory",
+                        "--enable-simd",
                         normalized.toString(),
                         "-o",
                         tmp.toString());

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.CompilationTarget;
+import org.babblelang.compiler.GpuMode;
 import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
@@ -242,14 +243,18 @@ public final class WasmProgramLinker {
     private final CompilationTarget target;
     private final boolean debug;
     private final int optLevel;
+    private final GpuMode gpuMode;
     private final WasmSpanTableGen spanTable;
     private final Map<Integer, String[]> userFuncSymbols = new LinkedHashMap<>();
     private final WasmModule mod;
     private final WasmTypeSystem ts;
     private final Map<String, WasmImportBinding> wasmImports = new LinkedHashMap<>();
+    private final List<org.babblelang.analysis.model.LoweringTargets.WasmImportSpec>
+            deferredNoopGpuImports = new ArrayList<>();
     private boolean usesByteArrayHostImports;
     private final WasmRuntimeGen rt;
     private final org.babblelang.runtime.wasm.WasmLinearMemoryGen linearMem;
+    private final org.babblelang.runtime.wasm.WasmGpuRuntimeGen gpuRuntime;
     private final org.babblelang.runtime.wasm.WasmSimdKernelsGen simdKernels;
     private final org.babblelang.runtime.wasm.WasmLinearByteKernelsGen linearByteKernels;
     private final org.babblelang.runtime.wasm.WasmSharedMemGen sharedMem;
@@ -265,6 +270,8 @@ public final class WasmProgramLinker {
     private final org.babblelang.runtime.wasm.WasmTensorCoreGen tensorCore;
     private final org.babblelang.runtime.wasm.WasmTensorViewGen tensorViews;
     private final org.babblelang.runtime.wasm.WasmTensorOpsGen tensorOps;
+    private final org.babblelang.runtime.wasm.WasmGpuTensorGen gpuTensor;
+    private final org.babblelang.runtime.wasm.WasmGpuMatmulGen gpuMatmul;
     private final WasmObjectSystem objects;
     private final WasmEnumSystem enums;
     private final WasmFlagSetSystem flagSets;
@@ -274,19 +281,42 @@ public final class WasmProgramLinker {
     private final List<WasmModulePruner.SingletonInit> pendingSingletons = new ArrayList<>();
 
     private WasmProgramLinker(
-            List<ModuleInput> inputs, CompilationTarget target, boolean debug, int optLevel) {
+            List<ModuleInput> inputs,
+            CompilationTarget target,
+            boolean debug,
+            int optLevel,
+            GpuMode gpuMode) {
         this.inputs = List.copyOf(inputs);
         this.target = target;
         this.debug = debug;
         this.optLevel = optLevel;
+        this.gpuMode =
+                (target == CompilationTarget.WASM_JS && gpuMode != null) ? gpuMode : GpuMode.NONE;
         this.spanTable = new WasmSpanTableGen(debug);
         String modName = inputs.isEmpty() ? "babble" : sanitizeName(inputs.get(0).displayName());
         this.mod = new WasmModule(modName);
-        this.ts = new WasmTypeSystem(mod, target);
+        this.ts = new WasmTypeSystem(mod, target, this.gpuMode.isEnabled());
         declareUserWasmImports();
         mod.markRuntimeStart();
+        org.babblelang.runtime.wasm.WasmGpuRuntimeGen.Imports gpuImports =
+                this.gpuMode.isEnabled()
+                        ? org.babblelang.runtime.wasm.WasmGpuRuntimeGen.declareImports(
+                                mod,
+                                ts,
+                                (modNameKey, fieldName) -> {
+                                    WasmImportBinding b =
+                                            wasmImports.get(modNameKey + "." + fieldName);
+                                    return b != null ? b.funcIdx() : null;
+                                })
+                        : null;
         this.rt = new WasmRuntimeGen(mod, ts, target);
+        emitDeferredNoopGpuImports();
         this.linearMem = new org.babblelang.runtime.wasm.WasmLinearMemoryGen(mod, ts, rt);
+        this.gpuRuntime =
+                gpuImports != null
+                        ? new org.babblelang.runtime.wasm.WasmGpuRuntimeGen(
+                                mod, ts, rt, linearMem, this.gpuMode, gpuImports)
+                        : null;
         this.simdKernels = new org.babblelang.runtime.wasm.WasmSimdKernelsGen(mod, ts, linearMem);
         this.linearByteKernels =
                 new org.babblelang.runtime.wasm.WasmLinearByteKernelsGen(mod, ts, linearMem);
@@ -301,12 +331,23 @@ public final class WasmProgramLinker {
                 new org.babblelang.runtime.wasm.WasmSliceOpsGen(
                         mod, ts, rt, arrOps, colOps, tupleOps);
         this.sliceOps.setSimdKernels(linearMem, simdKernels);
-        this.tensorCore = new org.babblelang.runtime.wasm.WasmTensorCoreGen(mod, ts, rt, arrOps);
+        this.tensorCore =
+                new org.babblelang.runtime.wasm.WasmTensorCoreGen(mod, ts, rt, arrOps, gpuRuntime);
         this.tensorViews =
                 new org.babblelang.runtime.wasm.WasmTensorViewGen(mod, ts, rt, tensorCore);
         this.tensorOps =
                 new org.babblelang.runtime.wasm.WasmTensorOpsGen(
                         mod, ts, rt, tensorCore, tensorViews, simdKernels);
+        this.gpuTensor =
+                this.gpuRuntime != null
+                        ? new org.babblelang.runtime.wasm.WasmGpuTensorGen(
+                                gpuRuntime, tensorCore, tensorViews, tensorOps)
+                        : null;
+        this.gpuMatmul =
+                this.gpuRuntime != null
+                        ? new org.babblelang.runtime.wasm.WasmGpuMatmulGen(
+                                gpuRuntime, tensorCore, tensorViews, tensorOps, gpuTensor)
+                        : null;
         this.ops.setCollections(colOps);
         this.ops.setTuples(tupleOps);
         this.objects = new WasmObjectSystem(this);
@@ -329,33 +370,14 @@ public final class WasmProgramLinker {
                 if (wasmImports.containsKey(key)) {
                     continue;
                 }
-                List<WasmValType> params = new ArrayList<>(spec.paramKinds().length);
-                for (int i = 0; i < spec.paramKinds().length; i++) {
-                    if (spec.paramIsString()[i]) {
-                        params.add(WasmValType.EXTERNREF);
-                    } else if (spec.paramIsByteArray()[i]) {
-                        params.add(WasmValType.refNull(ts.i8ArrType));
-                        usesByteArrayHostImports = true;
-                    } else if (spec.paramKinds()[i]
-                            != org.babblelang.analysis.model.PrimitiveKind.NONE) {
-                        params.add(ts.valTypeFor(spec.paramKinds()[i]));
-                    } else {
-                        params.add(WasmValType.EXTERNREF);
-                    }
+                if (!gpuMode.isEnabled() && "babble_gpu".equals(spec.module())) {
+                    // Under --gpu=none, std/gpu.wasm-js.ba folds to internal no-op stubs so zero
+                    // babble_gpu host imports are emitted (BIP092-D1).
+                    deferredNoopGpuImports.add(spec);
+                    continue;
                 }
-                List<WasmValType> results;
-                if (spec.returnIsVoid()) {
-                    results = List.of();
-                } else if (spec.returnIsString()) {
-                    results = List.of(WasmValType.EXTERNREF);
-                } else if (spec.returnIsByteArray()) {
-                    results = List.of(WasmValType.refNull(ts.i8ArrType));
-                    usesByteArrayHostImports = true;
-                } else if (spec.returnKind() != org.babblelang.analysis.model.PrimitiveKind.NONE) {
-                    results = List.of(ts.valTypeFor(spec.returnKind()));
-                } else {
-                    results = List.of(WasmValType.EXTERNREF);
-                }
+                List<WasmValType> params = buildWasmImportParams(spec, true);
+                List<WasmValType> results = buildWasmImportResults(spec, true);
                 int sigIdx = ts.internFuncType(params, results);
                 int fidx =
                         mod.addFuncImport(
@@ -368,6 +390,87 @@ public final class WasmProgramLinker {
                                         + sanitizeName(spec.name()));
                 wasmImports.put(key, new WasmImportBinding(spec, fidx));
             }
+        }
+    }
+
+    private List<WasmValType> buildWasmImportParams(
+            org.babblelang.analysis.model.LoweringTargets.WasmImportSpec spec,
+            boolean trackByteArrays) {
+        List<WasmValType> params = new ArrayList<>(spec.paramKinds().length);
+        for (int i = 0; i < spec.paramKinds().length; i++) {
+            if (spec.paramIsString()[i]) {
+                params.add(WasmValType.EXTERNREF);
+            } else if (spec.paramIsByteArray()[i]) {
+                params.add(WasmValType.refNull(ts.i8ArrType));
+                if (trackByteArrays) {
+                    usesByteArrayHostImports = true;
+                }
+            } else if (spec.paramKinds()[i] != org.babblelang.analysis.model.PrimitiveKind.NONE) {
+                params.add(ts.valTypeFor(spec.paramKinds()[i]));
+            } else {
+                params.add(WasmValType.EXTERNREF);
+            }
+        }
+        return params;
+    }
+
+    private List<WasmValType> buildWasmImportResults(
+            org.babblelang.analysis.model.LoweringTargets.WasmImportSpec spec,
+            boolean trackByteArrays) {
+        if (spec.returnIsVoid()) {
+            return List.of();
+        }
+        if (spec.returnIsString()) {
+            return List.of(WasmValType.EXTERNREF);
+        }
+        if (spec.returnIsByteArray()) {
+            if (trackByteArrays) {
+                usesByteArrayHostImports = true;
+            }
+            return List.of(WasmValType.refNull(ts.i8ArrType));
+        }
+        if (spec.returnKind() != org.babblelang.analysis.model.PrimitiveKind.NONE) {
+            return List.of(ts.valTypeFor(spec.returnKind()));
+        }
+        return List.of(WasmValType.EXTERNREF);
+    }
+
+    private void emitDeferredNoopGpuImports() {
+        for (var spec : deferredNoopGpuImports) {
+            String key = spec.module() + "." + spec.name();
+            if (wasmImports.containsKey(key)) {
+                continue;
+            }
+            // For string returns under --gpu=none, return null externref? Wait: WasmCallEmitter
+            // calls extern.convert_any / js-string import on externref! Let's return empty $String
+            // or handle string in WasmCallEmitter, or call js-string empty externref!
+            List<WasmValType> params = buildWasmImportParams(spec, false);
+            List<WasmValType> results = buildWasmImportResults(spec, false);
+            int sigIdx = ts.internFuncType(params, results);
+            WasmModule.FuncDef stub =
+                    mod.addFunction("gpu_noop_" + sanitizeName(spec.name()), sigIdx);
+            if (!results.isEmpty()) {
+                WasmValType r = results.get(0);
+                if (r == WasmValType.I32) {
+                    stub.code().i32Const(0);
+                } else if (r == WasmValType.I64) {
+                    stub.code().i64Const(0L);
+                } else if (r == WasmValType.F32) {
+                    stub.code().f32Const(0.0f);
+                } else if (r == WasmValType.F64) {
+                    stub.code().f64Const(0.0);
+                } else if (r == WasmValType.EXTERNREF) {
+                    if (spec.returnIsString()) {
+                        rt.emitStringLit(stub.code(), "");
+                        stub.code().call(rt.fnToExternStr);
+                    } else {
+                        stub.code().refNull(WasmValType.HeapType.Abstract.EXTERN);
+                    }
+                } else if (r instanceof WasmValType.Ref ref) {
+                    stub.code().refNull(ref.heapType());
+                }
+            }
+            wasmImports.put(key, new WasmImportBinding(spec, stub.funcIndex()));
         }
     }
 
@@ -386,7 +489,16 @@ public final class WasmProgramLinker {
 
     public static LinkResult linkWithMetadata(
             List<ModuleInput> inputs, CompilationTarget target, boolean debug, int optLevel) {
-        WasmProgramLinker linker = new WasmProgramLinker(inputs, target, debug, optLevel);
+        return linkWithMetadata(inputs, target, debug, optLevel, GpuMode.NONE);
+    }
+
+    public static LinkResult linkWithMetadata(
+            List<ModuleInput> inputs,
+            CompilationTarget target,
+            boolean debug,
+            int optLevel,
+            GpuMode gpuMode) {
+        WasmProgramLinker linker = new WasmProgramLinker(inputs, target, debug, optLevel, gpuMode);
         linker.build();
         linker.mod.pruneUnusedLocals();
         return new LinkResult(
@@ -442,6 +554,14 @@ public final class WasmProgramLinker {
 
     public org.babblelang.runtime.wasm.WasmLinearMemoryGen linearMem() {
         return linearMem;
+    }
+
+    public org.babblelang.runtime.wasm.WasmGpuRuntimeGen gpuRuntime() {
+        return gpuRuntime;
+    }
+
+    public GpuMode gpuMode() {
+        return gpuMode;
     }
 
     public org.babblelang.runtime.wasm.WasmSimdKernelsGen simdKernels() {
@@ -506,6 +626,14 @@ public final class WasmProgramLinker {
 
     public org.babblelang.runtime.wasm.WasmTensorOpsGen tensorOps() {
         return tensorOps;
+    }
+
+    public org.babblelang.runtime.wasm.WasmGpuTensorGen gpuTensor() {
+        return gpuTensor;
+    }
+
+    public org.babblelang.runtime.wasm.WasmGpuMatmulGen gpuMatmul() {
+        return gpuMatmul;
     }
 
     public WasmObjectSystem objects() {
@@ -689,8 +817,12 @@ public final class WasmProgramLinker {
         // Phase 3: Emit entry-point exports (_start stub, _babble_run, and result/error readers)
         WasmModule.FuncDef startFn = emitEntryPoints();
 
-        // Phase 3b: Emit deferred SIMD matmul bodies after markUserStart() (BIP089-D1)
+        // Phase 3b: Emit deferred SIMD matmul bodies and passive WGSL shaders (BIP089-D1,
+        // BIP092-D11)
         tensorOps.finalizeMatmulBodies();
+        if (gpuRuntime != null) {
+            gpuRuntime.finalizeShadersAndExports();
+        }
 
         // Phase 4: Closed-world gating, deferred init/string finalization, and reachability pruning
         WasmModulePruner.finalizeAndPrune(

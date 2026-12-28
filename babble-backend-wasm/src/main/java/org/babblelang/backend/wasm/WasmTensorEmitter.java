@@ -9,6 +9,8 @@ import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorCallPlan.OpKind;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirIntrinsic;
+import org.babblelang.runtime.wasm.WasmGpuMatmulGen;
+import org.babblelang.runtime.wasm.WasmGpuTensorGen;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;
 import org.babblelang.runtime.wasm.WasmTensorCoreGen;
 import org.babblelang.runtime.wasm.WasmTensorOpsGen;
@@ -26,6 +28,8 @@ final class WasmTensorEmitter {
     private final WasmTensorCoreGen core;
     private final WasmTensorViewGen views;
     private final WasmTensorOpsGen ops;
+    private final WasmGpuTensorGen gpuTensor;
+    private final WasmGpuMatmulGen gpuMatmul;
 
     WasmTensorEmitter(WasmProgramLinker linker, WasmFuncEmitter fn) {
         this.fn = fn;
@@ -35,6 +39,8 @@ final class WasmTensorEmitter {
         this.core = linker.tensorCore();
         this.views = linker.tensorViews();
         this.ops = linker.tensorOps();
+        this.gpuTensor = linker.gpuTensor();
+        this.gpuMatmul = linker.gpuMatmul();
     }
 
     void emitTensorOp(HirExpr.Intrinsic in, HirIntrinsic.TensorOp op) {
@@ -123,7 +129,7 @@ final class WasmTensorEmitter {
                 emitTensor(args.get(0));
                 emitTensor(args.get(1));
                 emitTensor(args.get(2));
-                c.call(views.fnWhere);
+                c.call(gpuTensor != null ? gpuTensor.selectReduce.ensureGpuWhere() : views.fnWhere);
             }
             case FACTORY_EINSUM -> emitEinsum(args, plan);
             // Metadata
@@ -262,7 +268,10 @@ final class WasmTensorEmitter {
             // Updates
             case OP_CONTIGUOUS -> {
                 emitTensor(target);
-                c.call(views.fnContiguous);
+                c.call(
+                        gpuTensor != null
+                                ? gpuTensor.ensureGpuContiguousOrCpu()
+                                : views.fnContiguous);
             }
             case OP_TO_ARRAY -> emitTensorToArray(target, plan);
             case OP_TO_LIST -> emitTensorToList(target);
@@ -279,7 +288,10 @@ final class WasmTensorEmitter {
                 fn.emitAs(args.get(1), PrimitiveKind.INT);
                 emitTensor(args.get(2));
                 c.i32Const(op.reuseFirstUnique() ? 1 : 0);
-                c.call(views.fnSliceUpdate);
+                c.call(
+                        gpuTensor != null
+                                ? gpuTensor.selectReduce.ensureGpuSliceUpdate()
+                                : views.fnSliceUpdate);
             }
             case OP_WITH_DIMS -> {
                 int tLoc = ctx.newLocal("$wdT", WasmValType.ref(ts.tensorType));
@@ -303,7 +315,7 @@ final class WasmTensorEmitter {
                 emitTensor(target);
                 c.i32Const(WasmTensorOpsGen.unaryOpCode(plan.opDetail()));
                 c.i32Const(op.reuseFirstUnique() ? 1 : 0);
-                c.call(ops.fnUnary);
+                c.call(gpuTensor != null ? gpuTensor.ensureGpuUnary() : ops.fnUnary);
             }
             case OP_BINARY -> {
                 int opCode = WasmTensorOpsGen.binaryOpCode(plan.opDetail());
@@ -318,7 +330,10 @@ final class WasmTensorEmitter {
                     c.i32Const(opCode)
                             .i32Const(plan.scalarOnLeft() ? 1 : 0)
                             .i32Const(op.reuseFirstUnique() ? 1 : 0)
-                            .call(ops.fnBinaryScalar);
+                            .call(
+                                    gpuTensor != null
+                                            ? gpuTensor.ensureGpuBinaryScalar()
+                                            : ops.fnBinaryScalar);
                 } else {
                     emitTensor(target);
                     emitTensor(args.get(0));
@@ -331,50 +346,55 @@ final class WasmTensorEmitter {
                         c.refNull(ts.i32ArrType).refNull(ts.i32ArrType).i32Const(0);
                     }
                     c.i32Const(op.reuseFirstUnique() ? 1 : 0);
-                    c.call(ops.fnBinary);
+                    c.call(gpuTensor != null ? gpuTensor.ensureGpuBinary() : ops.fnBinary);
                 }
             }
             case OP_CLAMP -> {
                 emitTensor(target);
                 fn.emitBoxed(args.get(0));
                 fn.emitBoxed(args.get(1));
-                c.i32Const(op.reuseFirstUnique() ? 1 : 0).call(ops.norm.fnClamp);
+                c.i32Const(op.reuseFirstUnique() ? 1 : 0)
+                        .call(gpuTensor != null ? gpuTensor.ensureGpuClamp() : ops.norm.fnClamp);
             }
             case OP_REDUCE -> {
                 emitTensor(target);
                 c.i32Const(WasmTensorOpsGen.reduceOpCode(plan.opDetail()));
                 emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
                 c.i32Const(plan.keepDims() ? 1 : 0);
-                c.call(ops.fnReduce);
+                c.call(gpuTensor != null ? gpuTensor.selectReduce.ensureGpuReduce() : ops.fnReduce);
             }
             case OP_TOPK -> {
                 emitTensor(target);
                 c.i32Const(plan.resolvedAxes()[0]);
                 fn.emitAs(args.get(1), PrimitiveKind.INT);
-                c.call(ops.fnTopk);
+                c.call(gpuTensor != null ? gpuTensor.selectReduce.ensureGpuTopk() : ops.fnTopk);
             }
             case OP_GATHER -> {
                 emitTensor(target);
                 c.i32Const(plan.resolvedAxes()[0]);
                 emitTensor(args.get(1));
-                c.call(views.fnGather);
+                c.call(
+                        gpuTensor != null
+                                ? gpuTensor.selectReduce.ensureGpuGather()
+                                : views.fnGather);
             }
             case OP_CAST -> {
                 emitTensor(target);
                 c.i32Const(WasmTensorCoreGen.dtypeCode(plan.dtypeName()));
-                c.call(views.fnCast);
+                c.call(gpuTensor != null ? gpuTensor.selectReduce.ensureGpuCast() : views.fnCast);
             }
             case OP_MATMUL -> {
                 ops.markMatmulUsed();
                 emitTensor(target);
                 emitTensor(args.get(0));
-                c.i32Const(-1).call(ops.fnMatmul);
+                c.i32Const(-1).call(gpuMatmul != null ? gpuMatmul.ensureGpuMatmul() : ops.fnMatmul);
             }
             case OP_MATMUL_ACCUM -> {
                 ops.markMatmulUsed();
                 emitTensor(target);
                 emitTensor(args.get(0));
-                c.i32Const(WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())).call(ops.fnMatmul);
+                c.i32Const(WasmTensorCoreGen.dtypeCode(plan.accumDtypeName()))
+                        .call(gpuMatmul != null ? gpuMatmul.ensureGpuMatmul() : ops.fnMatmul);
             }
             case OP_MATMUL_INDEXED -> {
                 ops.markMatmulUsed();
@@ -385,7 +405,10 @@ final class WasmTensorEmitter {
                                 plan.accumDtypeName() != null
                                         ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
                                         : -1)
-                        .call(ops.norm.fnMatmulIndexed);
+                        .call(
+                                gpuMatmul != null
+                                        ? gpuMatmul.ensureGpuMatmulIndexed()
+                                        : ops.norm.fnMatmulIndexed);
             }
             case OP_MATMUL_MULTI -> {
                 ops.markMatmulUsed();
@@ -413,7 +436,11 @@ final class WasmTensorEmitter {
                         plan.accumDtypeName() != null
                                 ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
                                 : -1);
-                c.call(ops.norm.fnMatmulMulti).structNew(ts.tupleType);
+                c.call(
+                                gpuMatmul != null
+                                        ? gpuMatmul.ensureGpuMatmulMulti()
+                                        : ops.norm.fnMatmulMulti)
+                        .structNew(ts.tupleType);
             }
             case OP_MATMUL_MULTI_GET -> {
                 fn.emitBoxed(target);
@@ -442,7 +469,7 @@ final class WasmTensorEmitter {
                 c.i32Const(plan.keepDims() ? 1 : 0);
                 c.i32Const("addsOne".equals(plan.opDetail()) ? 1 : 0);
                 c.i32Const(plan.kind() == OpKind.OP_RMS_NORM_DIV ? 1 : 0);
-                c.call(ops.norm.fnRmsNorm);
+                c.call(gpuMatmul != null ? gpuMatmul.norm.ensureGpuRmsNorm() : ops.norm.fnRmsNorm);
             }
             case OP_LAYER_NORM -> {
                 emitTensor(target);
@@ -452,13 +479,16 @@ final class WasmTensorEmitter {
                 emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
                 c.i32Const(plan.keepDims() ? 1 : 0);
                 c.i32Const("div".equals(plan.opDetail()) ? 1 : 0);
-                c.call(ops.norm.fnLayerNorm);
+                c.call(
+                        gpuMatmul != null
+                                ? gpuMatmul.norm.ensureGpuLayerNorm()
+                                : ops.norm.fnLayerNorm);
             }
             case OP_SOFTMAX -> {
                 emitTensor(target);
                 emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
                 c.i32Const(plan.keepDims() ? 1 : 0);
-                c.call(ops.norm.fnSoftmax);
+                c.call(gpuMatmul != null ? gpuMatmul.norm.ensureGpuSoftmax() : ops.norm.fnSoftmax);
             }
             case OP_ADD_RMS_NORM, OP_ADD_RMS_NORM_DIV -> {
                 emitTensor(target);
@@ -470,7 +500,10 @@ final class WasmTensorEmitter {
                 c.i32Const("addsOne".equals(plan.opDetail()) ? 1 : 0);
                 c.i32Const(plan.kind() == OpKind.OP_ADD_RMS_NORM_DIV ? 1 : 0);
                 c.i32Const(op.reuseFirstUnique() ? 1 : 0);
-                c.call(ops.fused.fnAddRmsNorm);
+                c.call(
+                        gpuMatmul != null
+                                ? gpuMatmul.norm.ensureGpuAddRmsNorm()
+                                : ops.fused.fnAddRmsNorm);
             }
             case OP_ADD_RMS_NORM_PAIR, OP_ADD_RMS_NORM_DIV_PAIR -> {
                 emitTensor(target);
@@ -482,7 +515,11 @@ final class WasmTensorEmitter {
                 c.i32Const(TensorCallPlan.hasDetailFlag(plan.opDetail(), "addsOne") ? 1 : 0);
                 c.i32Const(plan.kind() == OpKind.OP_ADD_RMS_NORM_DIV_PAIR ? 1 : 0);
                 c.i32Const(op.reuseFirstUnique() ? 1 : 0);
-                c.call(ops.fused.fnAddRmsNormPair).structNew(ts.tupleType);
+                c.call(
+                                gpuMatmul != null
+                                        ? gpuMatmul.norm.ensureGpuAddRmsNormPair()
+                                        : ops.fused.fnAddRmsNormPair)
+                        .structNew(ts.tupleType);
             }
             case OP_ADD_LAYER_NORM -> {
                 emitTensor(target);
@@ -494,7 +531,10 @@ final class WasmTensorEmitter {
                 c.i32Const(plan.keepDims() ? 1 : 0);
                 c.i32Const("div".equals(plan.opDetail()) ? 1 : 0);
                 c.i32Const(op.reuseFirstUnique() ? 1 : 0);
-                c.call(ops.fused.fnAddLayerNorm);
+                c.call(
+                        gpuMatmul != null
+                                ? gpuMatmul.norm.ensureGpuAddLayerNorm()
+                                : ops.fused.fnAddLayerNorm);
             }
             case OP_ADD_LAYER_NORM_PAIR -> {
                 emitTensor(target);
@@ -506,7 +546,11 @@ final class WasmTensorEmitter {
                 c.i32Const(plan.keepDims() ? 1 : 0);
                 c.i32Const("div".equals(plan.opDetail()) ? 1 : 0);
                 c.i32Const(op.reuseFirstUnique() ? 1 : 0);
-                c.call(ops.fused.fnAddLayerNormPair).structNew(ts.tupleType);
+                c.call(
+                                gpuMatmul != null
+                                        ? gpuMatmul.norm.ensureGpuAddLayerNormPair()
+                                        : ops.fused.fnAddLayerNormPair)
+                        .structNew(ts.tupleType);
             }
             case OP_TENSOR_PAIR_GET -> {
                 fn.emitBoxed(target);
@@ -522,7 +566,7 @@ final class WasmTensorEmitter {
                         plan.accumDtypeName() != null
                                 ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
                                 : -1);
-                c.call(ops.fused.fnMatmulNT);
+                c.call(gpuMatmul != null ? gpuMatmul.ensureGpuMatmulNT() : ops.fused.fnMatmulNT);
             }
             case OP_MATMUL_TN -> {
                 ops.markMatmulUsed();
@@ -532,7 +576,7 @@ final class WasmTensorEmitter {
                         plan.accumDtypeName() != null
                                 ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
                                 : -1);
-                c.call(ops.fused.fnMatmulTN);
+                c.call(gpuMatmul != null ? gpuMatmul.ensureGpuMatmulTN() : ops.fused.fnMatmulTN);
             }
             case OP_MATMUL_BIAS -> {
                 ops.markMatmulUsed();
@@ -543,7 +587,10 @@ final class WasmTensorEmitter {
                         plan.accumDtypeName() != null
                                 ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
                                 : -1);
-                c.call(ops.fused.fnMatmulBias);
+                c.call(
+                        gpuMatmul != null
+                                ? gpuMatmul.ensureGpuMatmulBias()
+                                : ops.fused.fnMatmulBias);
             }
             case OP_MATMUL_SCALE -> {
                 ops.markMatmulUsed();
@@ -554,14 +601,37 @@ final class WasmTensorEmitter {
                         plan.accumDtypeName() != null
                                 ? WasmTensorCoreGen.dtypeCode(plan.accumDtypeName())
                                 : -1);
-                c.call(ops.fused.fnMatmulScale);
+                c.call(
+                        gpuMatmul != null
+                                ? gpuMatmul.ensureGpuMatmulScale()
+                                : ops.fused.fnMatmulScale);
             }
             case OP_LOG_SOFTMAX -> {
                 emitTensor(target);
                 emitConstIntArray(plan.resolvedAxes() != null ? plan.resolvedAxes() : new int[0]);
                 c.i32Const(plan.keepDims() ? 1 : 0);
                 c.i32Const("logOfSoftmax".equals(plan.opDetail()) ? 1 : 0);
-                c.call(ops.fused.fnLogSoftmax);
+                c.call(
+                        gpuMatmul != null
+                                ? gpuMatmul.norm.ensureGpuLogSoftmax()
+                                : ops.fused.fnLogSoftmax);
+            }
+            case OP_FLASH_ATTENTION -> {
+                ops.markMatmulNtUsed();
+                emitTensor(target);
+                emitTensor(args.get(0));
+                emitTensor(args.get(1));
+                emitNullableTensor(args.get(2));
+                fn.emitBoxed(args.get(3));
+                int scaleMode =
+                        "preScaleQ".equals(plan.opDetail())
+                                ? 1
+                                : ("unscaled".equals(plan.opDetail()) ? 2 : 0);
+                c.i32Const(scaleMode);
+                c.call(
+                        gpuMatmul != null
+                                ? gpuMatmul.attn.ensureGpuFlashAttention()
+                                : ops.fused.fnFlashAttention);
             }
             case OP_HOIST_CONTIG_FLOAT -> {
                 int rank =
@@ -590,13 +660,17 @@ final class WasmTensorEmitter {
                         .call(core.fnIsContig)
                         .op(WasmInstr.SimpleOp.I32_AND);
                 c.if_(ts.anyRef());
-                c.globalGet(fn.linker().arrays().gTdFloat)
-                        .refAsNonNull()
-                        .i32Const(0)
-                        .localGet(tLoc)
-                        .structGet(ts.tensorType, 5)
-                        .refCast(ts.f32ArrType)
-                        .structNew(ts.floatArrayType);
+                c.globalGet(fn.linker().arrays().gTdFloat).refAsNonNull().i32Const(0);
+                if (core.gpuRuntime() != null) {
+                    c.i32Const(WasmTensorCoreGen.DT_FLOAT)
+                            .localGet(tLoc)
+                            .structGet(ts.tensorType, 5)
+                            .call(core.gpuRuntime().ensureHostDataHelper())
+                            .refCast(ts.f32ArrType);
+                } else {
+                    c.localGet(tLoc).structGet(ts.tensorType, 5).refCast(ts.f32ArrType);
+                }
+                c.structNew(ts.floatArrayType);
                 c.else_();
                 c.refNull(ts.anyType);
                 c.end();
@@ -650,104 +724,121 @@ final class WasmTensorEmitter {
                 c.localSet(inLocs[i]);
             }
         }
-        List<HirExpr.FusedTensorStep> steps = fk.steps();
-        int[] lastUse = new int[nInputs + steps.size()];
-        java.util.Arrays.fill(lastUse, -1);
-        for (int s = 0; s < steps.size(); s++) {
-            HirExpr.FusedTensorStep st = steps.get(s);
-            lastUse[st.leftRef()] = s;
-            if (!st.isUnary()) {
-                lastUse[st.rightRef()] = s;
-            }
-            if (st.isTernary()) {
-                lastUse[st.thirdRef()] = s;
-            }
+        Runnable emitSteps =
+                () -> {
+                    int fnUnary = gpuTensor != null ? gpuTensor.ensureGpuUnary() : ops.fnUnary;
+                    int fnClamp = gpuTensor != null ? gpuTensor.ensureGpuClamp() : ops.norm.fnClamp;
+                    int fnBinSc =
+                            gpuTensor != null
+                                    ? gpuTensor.ensureGpuBinaryScalar()
+                                    : ops.fnBinaryScalar;
+                    int fnBin = gpuTensor != null ? gpuTensor.ensureGpuBinary() : ops.fnBinary;
+                    List<HirExpr.FusedTensorStep> steps = fk.steps();
+                    int[] lastUse = new int[nInputs + steps.size()];
+                    java.util.Arrays.fill(lastUse, -1);
+                    for (int s = 0; s < steps.size(); s++) {
+                        HirExpr.FusedTensorStep st = steps.get(s);
+                        lastUse[st.leftRef()] = s;
+                        if (!st.isUnary()) {
+                            lastUse[st.rightRef()] = s;
+                        }
+                        if (st.isTernary()) {
+                            lastUse[st.thirdRef()] = s;
+                        }
+                    }
+                    int[] stepLocs = new int[steps.size()];
+                    for (int s = 0; s < steps.size(); s++) {
+                        HirExpr.FusedTensorStep st = steps.get(s);
+                        stepLocs[s] = ctx.newLocal("$fkSt" + s, WasmValType.ref(ts.tensorType));
+                        if (st.isUnary()) {
+                            boolean isLastUse = lastUse[st.leftRef()] == s;
+                            boolean reuse =
+                                    isLastUse
+                                            && (st.leftRef() >= nInputs
+                                                    || (st.leftRef() == 0
+                                                            && !isScalarIn[0]
+                                                            && fk.reuseFirstUnique()));
+                            loadStepRef(c, inLocs, stepLocs, st.leftRef());
+                            c.i32Const(WasmTensorOpsGen.unaryOpCode(st.op()))
+                                    .i32Const(reuse ? 1 : 0)
+                                    .call(fnUnary)
+                                    .localSet(stepLocs[s]);
+                        } else if (st.isTernary() && "CLAMP".equals(st.op())) {
+                            boolean isLastUse = lastUse[st.leftRef()] == s;
+                            boolean reuse =
+                                    isLastUse
+                                            && (st.leftRef() >= nInputs
+                                                    || (st.leftRef() == 0
+                                                            && !isScalarIn[0]
+                                                            && fk.reuseFirstUnique()));
+                            loadStepRef(c, inLocs, stepLocs, st.leftRef());
+                            c.localGet(inLocs[st.rightRef()])
+                                    .localGet(inLocs[st.thirdRef()])
+                                    .i32Const(reuse ? 1 : 0)
+                                    .call(fnClamp)
+                                    .localSet(stepLocs[s]);
+                        } else {
+                            boolean leftScalar = st.leftRef() < nInputs && isScalarIn[st.leftRef()];
+                            boolean rightScalar =
+                                    st.rightRef() < nInputs && isScalarIn[st.rightRef()];
+                            if (leftScalar) {
+                                boolean isLastUse = lastUse[st.rightRef()] == s;
+                                boolean reuse =
+                                        isLastUse
+                                                && (st.rightRef() >= nInputs
+                                                        || (st.rightRef() == 0
+                                                                && !isScalarIn[0]
+                                                                && fk.reuseFirstUnique()));
+                                loadStepRef(c, inLocs, stepLocs, st.rightRef());
+                                c.localGet(inLocs[st.leftRef()])
+                                        .i32Const(WasmTensorOpsGen.binaryOpCode(st.op()))
+                                        .i32Const(1)
+                                        .i32Const(reuse ? 1 : 0)
+                                        .call(fnBinSc)
+                                        .localSet(stepLocs[s]);
+                            } else if (rightScalar) {
+                                boolean isLastUse = lastUse[st.leftRef()] == s;
+                                boolean reuse =
+                                        isLastUse
+                                                && (st.leftRef() >= nInputs
+                                                        || (st.leftRef() == 0
+                                                                && !isScalarIn[0]
+                                                                && fk.reuseFirstUnique()));
+                                loadStepRef(c, inLocs, stepLocs, st.leftRef());
+                                c.localGet(inLocs[st.rightRef()])
+                                        .i32Const(WasmTensorOpsGen.binaryOpCode(st.op()))
+                                        .i32Const(0)
+                                        .i32Const(reuse ? 1 : 0)
+                                        .call(fnBinSc)
+                                        .localSet(stepLocs[s]);
+                            } else {
+                                boolean isLastUse =
+                                        lastUse[st.leftRef()] == s && st.rightRef() != st.leftRef();
+                                boolean reuse =
+                                        isLastUse
+                                                && (st.leftRef() >= nInputs
+                                                        || (st.leftRef() == 0
+                                                                && !isScalarIn[0]
+                                                                && fk.reuseFirstUnique()));
+                                loadStepRef(c, inLocs, stepLocs, st.leftRef());
+                                loadStepRef(c, inLocs, stepLocs, st.rightRef());
+                                c.i32Const(WasmTensorOpsGen.binaryOpCode(st.op()))
+                                        .refNull(ts.i32ArrType)
+                                        .refNull(ts.i32ArrType)
+                                        .i32Const(0)
+                                        .i32Const(reuse ? 1 : 0)
+                                        .call(fnBin)
+                                        .localSet(stepLocs[s]);
+                            }
+                        }
+                    }
+                    c.localGet(stepLocs[steps.size() - 1]);
+                };
+        if (gpuTensor != null) {
+            gpuTensor.emitFusedKernelOrFallback(fn, fk, inLocs, isScalarIn, emitSteps);
+            return;
         }
-        int[] stepLocs = new int[steps.size()];
-        for (int s = 0; s < steps.size(); s++) {
-            HirExpr.FusedTensorStep st = steps.get(s);
-            stepLocs[s] = ctx.newLocal("$fkSt" + s, WasmValType.ref(ts.tensorType));
-            if (st.isUnary()) {
-                boolean isLastUse = lastUse[st.leftRef()] == s;
-                boolean reuse =
-                        isLastUse
-                                && (st.leftRef() >= nInputs
-                                        || (st.leftRef() == 0
-                                                && !isScalarIn[0]
-                                                && fk.reuseFirstUnique()));
-                loadStepRef(c, inLocs, stepLocs, st.leftRef());
-                c.i32Const(WasmTensorOpsGen.unaryOpCode(st.op()))
-                        .i32Const(reuse ? 1 : 0)
-                        .call(ops.fnUnary)
-                        .localSet(stepLocs[s]);
-            } else if (st.isTernary() && "CLAMP".equals(st.op())) {
-                boolean isLastUse = lastUse[st.leftRef()] == s;
-                boolean reuse =
-                        isLastUse
-                                && (st.leftRef() >= nInputs
-                                        || (st.leftRef() == 0
-                                                && !isScalarIn[0]
-                                                && fk.reuseFirstUnique()));
-                loadStepRef(c, inLocs, stepLocs, st.leftRef());
-                c.localGet(inLocs[st.rightRef()])
-                        .localGet(inLocs[st.thirdRef()])
-                        .i32Const(reuse ? 1 : 0)
-                        .call(ops.norm.fnClamp)
-                        .localSet(stepLocs[s]);
-            } else {
-                boolean leftScalar = st.leftRef() < nInputs && isScalarIn[st.leftRef()];
-                boolean rightScalar = st.rightRef() < nInputs && isScalarIn[st.rightRef()];
-                if (leftScalar) {
-                    boolean isLastUse = lastUse[st.rightRef()] == s;
-                    boolean reuse =
-                            isLastUse
-                                    && (st.rightRef() >= nInputs
-                                            || (st.rightRef() == 0
-                                                    && !isScalarIn[0]
-                                                    && fk.reuseFirstUnique()));
-                    loadStepRef(c, inLocs, stepLocs, st.rightRef());
-                    c.localGet(inLocs[st.leftRef()])
-                            .i32Const(WasmTensorOpsGen.binaryOpCode(st.op()))
-                            .i32Const(1)
-                            .i32Const(reuse ? 1 : 0)
-                            .call(ops.fnBinaryScalar)
-                            .localSet(stepLocs[s]);
-                } else if (rightScalar) {
-                    boolean isLastUse = lastUse[st.leftRef()] == s;
-                    boolean reuse =
-                            isLastUse
-                                    && (st.leftRef() >= nInputs
-                                            || (st.leftRef() == 0
-                                                    && !isScalarIn[0]
-                                                    && fk.reuseFirstUnique()));
-                    loadStepRef(c, inLocs, stepLocs, st.leftRef());
-                    c.localGet(inLocs[st.rightRef()])
-                            .i32Const(WasmTensorOpsGen.binaryOpCode(st.op()))
-                            .i32Const(0)
-                            .i32Const(reuse ? 1 : 0)
-                            .call(ops.fnBinaryScalar)
-                            .localSet(stepLocs[s]);
-                } else {
-                    boolean isLastUse = lastUse[st.leftRef()] == s && st.rightRef() != st.leftRef();
-                    boolean reuse =
-                            isLastUse
-                                    && (st.leftRef() >= nInputs
-                                            || (st.leftRef() == 0
-                                                    && !isScalarIn[0]
-                                                    && fk.reuseFirstUnique()));
-                    loadStepRef(c, inLocs, stepLocs, st.leftRef());
-                    loadStepRef(c, inLocs, stepLocs, st.rightRef());
-                    c.i32Const(WasmTensorOpsGen.binaryOpCode(st.op()))
-                            .refNull(ts.i32ArrType)
-                            .refNull(ts.i32ArrType)
-                            .i32Const(0)
-                            .i32Const(reuse ? 1 : 0)
-                            .call(ops.fnBinary)
-                            .localSet(stepLocs[s]);
-                }
-            }
-        }
-        c.localGet(stepLocs[steps.size() - 1]);
+        emitSteps.run();
         ctx.stackKind = PrimitiveKind.NONE;
     }
 
@@ -767,7 +858,6 @@ final class WasmTensorEmitter {
         int fmtLoc = ctx.newLocal("$mmFmt", WasmValType.ref(ts.stringType));
         int shLoc = ctx.newLocal("$mmSh", WasmValType.ref(ts.i32ArrType));
         int szLoc = ctx.newLocal("$mmSz", WasmValType.I32);
-        int bpeLoc = ctx.newLocal("$mmBpe", WasmValType.I32);
         int fnLoc = ctx.newLocal("$mmFn", WasmValType.refNull(ts.fnBaseType));
         int byteLenLoc = ctx.newLocal("$mmBLen", WasmValType.I32);
         int rawBytes = ctx.newLocal("$mmRaw", WasmValType.ref(ts.i8ArrType));
@@ -782,32 +872,12 @@ final class WasmTensorEmitter {
         emitIntArray(dims);
         c.localTee(shLoc).call(core.fnTotalSize).localSet(szLoc);
 
-        // Compute bytes-per-element from format string ("f64"/"i64"=8, "f32"/"i32"=4,
-        // "f16"/"bf16"/"i16"=2, else 1)
-        c.i32Const(4).localSet(bpeLoc);
-        for (String[] pair :
-                new String[][] {
-                    {"f64", "F64", "8"},
-                    {"i64", "I64", "8"},
-                    {"f16", "F16", "2"},
-                    {"bf16", "BF16", "2"},
-                    {"i16", "I16", "2"},
-                    {"i8", "I8", "1"}
-                }) {
-            c.localGet(fmtLoc);
-            rt.emitStringLit(c, pair[0]);
-            c.call(rt.fnStrEq);
-            c.localGet(fmtLoc);
-            rt.emitStringLit(c, pair[1]);
-            c.call(rt.fnStrEq)
-                    .op(WasmInstr.SimpleOp.I32_OR)
-                    .if_()
-                    .i32Const(Integer.parseInt(pair[2]))
-                    .localSet(bpeLoc)
-                    .end();
-        }
-
-        c.localGet(szLoc).localGet(bpeLoc).op(WasmInstr.SimpleOp.I32_MUL).localTee(byteLenLoc);
+        // Compute exact byte size across dense and GGML block-quantized formats
+        c.localGet(fmtLoc)
+                .call(core.quant.ensureFormatCodeFromStr())
+                .localGet(szLoc)
+                .call(core.quant.ensureFormatByteLen())
+                .localTee(byteLenLoc);
         c.arrayNewDefault(ts.i8ArrType).localSet(rawBytes);
         c.globalGet(fn.linker().arrays().gTdByte)
                 .refAsNonNull()

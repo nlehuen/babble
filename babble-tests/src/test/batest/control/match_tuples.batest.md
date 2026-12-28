@@ -203,3 +203,71 @@ def f = fn (v: any): string -> (
 )
 assert(f(tuple(1)) == "short" and f(tuple(1, "x")) == "x1:0" and f(tuple(1, "x", 9)) == "x1:1")
 ```
+
+## Destructuring union of distinct-arity tuples exhaustively
+
+```babble
+def uniTup = fn (v: tuple of (int, int) | tuple of (int, int, int)): int -> (
+    match v
+    case is tuple of (int, int, int)(def a, def b, def c) then (a + b + c)
+    case is tuple of (int, int)(def a, def b) then (a * b)
+)
+assert(uniTup(tuple(2, 3)) == 6 and uniTup(tuple(1, 2, 3)) == 6)
+```
+
+## Impossible explicit typed tuple pattern on int
+
+```babble
+# skip babblebabble: expects a front-end error
+def f = fn (x: int): int -> (
+    match x
+    case def p: tuple of (int, int)(def a, def b) then (a + b)
+    else (0)
+)
+```
+
+```diagnostic
+error[E0209]: Impossible pattern: int cannot match is tuple of (int, int)
+  --> <input>:4:10
+   |
+ 4 |     case def p: tuple of (int, int)(def a, def b) then (a + b)
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Impossible untyped tuple pattern on int
+
+```babble
+# skip babblebabble: expects a front-end error
+def f = fn (x: int): int -> (
+    match x
+    case def p: tuple(def a, def b) then (0)
+    else (1)
+)
+```
+
+```diagnostic
+error[E0209]: Impossible pattern: int cannot match is tuple
+  --> <input>:4:10
+   |
+ 4 |     case def p: tuple(def a, def b) then (0)
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Too many fixed elements in rest tuple pattern
+
+```babble
+# skip babblebabble: expects a front-end error
+def f = fn (p: tuple of (int, string)): int -> (
+    match p
+    case is tuple(def a, def b, def c, ...def r) then (a)
+    else (0)
+)
+```
+
+```diagnostic
+error[E0209]: Too many tuple pattern elements: expected at most 2, got 3
+  --> <input>:4:10
+   |
+ 4 |     case is tuple(def a, def b, def c, ...def r) then (a)
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```

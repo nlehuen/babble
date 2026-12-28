@@ -264,7 +264,11 @@ public interface PlatformRuntime {
                     () -> {
                         while (!cancelled.get()) {
                             if (Thread.currentThread().isInterrupted()) {
-                                cancelled.set(true);
+                                recordError(
+                                        PlatformRuntime.interruptedError(),
+                                        cancelled,
+                                        firstError,
+                                        extraErrors);
                                 return;
                             }
                             int lo = nextIdx.getAndAdd(step);
@@ -346,14 +350,19 @@ public interface PlatformRuntime {
                 if (!handle.started.compareAndSet(false, true)) {
                     return;
                 }
-                handle.runner.set(Thread.currentThread());
+                Thread.interrupted();
+                synchronized (handle) {
+                    handle.runner.set(Thread.currentThread());
+                }
                 try {
                     if (!cancelled.get()) {
                         ScriptRuntime.runWith(parentRuntime, body);
                     }
                 } finally {
-                    handle.runner.set(null);
-                    Thread.interrupted();
+                    synchronized (handle) {
+                        handle.runner.set(null);
+                        Thread.interrupted();
+                    }
                     handle.done.countDown();
                 }
             };
@@ -366,11 +375,13 @@ public interface PlatformRuntime {
                     h.done.countDown();
                     h.future.cancel(false);
                 } else {
-                    Thread t = h.runner.get();
-                    if (t != null) {
-                        t.interrupt();
+                    synchronized (h) {
+                        Thread t = h.runner.get();
+                        if (t != null) {
+                            t.interrupt();
+                        }
                     }
-                    h.future.cancel(true);
+                    h.future.cancel(false);
                 }
             }
         }

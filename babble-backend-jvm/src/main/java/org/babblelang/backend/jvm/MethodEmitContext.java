@@ -23,6 +23,7 @@ final class MethodEmitContext {
 
     static final class ActiveFinally {
         final org.babblelang.ir.hir.HirExpr.Try tryNode;
+        final Runnable customFinallyAction;
         final int loopDepthAtEntry;
         final boolean hasFinally;
         final List<JvmLabel> rangeStarts = new ArrayList<>();
@@ -36,7 +37,18 @@ final class MethodEmitContext {
                 JvmLabel start,
                 int startInsn,
                 boolean hasFinally) {
+            this(tryNode, null, loopDepthAtEntry, start, startInsn, hasFinally);
+        }
+
+        ActiveFinally(
+                org.babblelang.ir.hir.HirExpr.Try tryNode,
+                Runnable customFinallyAction,
+                int loopDepthAtEntry,
+                JvmLabel start,
+                int startInsn,
+                boolean hasFinally) {
             this.tryNode = tryNode;
+            this.customFinallyAction = customFinallyAction;
             this.loopDepthAtEntry = loopDepthAtEntry;
             this.currentStart = start;
             this.currentStartInsn = startInsn;

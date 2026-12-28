@@ -884,7 +884,7 @@ public final class WasmFuncEmitter {
             case HirExpr.InterfaceExpr i -> members.emitInterfaceExpr(i);
             case HirExpr.EnumConstRef e -> linker.enums().emitEnumConstRef(this, e);
             case HirExpr.DirectNew r -> members.emitRecordNew(r);
-            case HirExpr.Literally l -> emitAndWiden(l.body());
+            case HirExpr.Literally l -> controlTypes.emitLiterally(l);
             case HirExpr.SelfTailCall c -> calls.emitSelfTailCall(c);
             case HirExpr.Call c -> {
                 switch (c.target()) {

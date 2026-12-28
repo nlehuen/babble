@@ -61,7 +61,7 @@ public final class Main {
               --deny-warnings        treat compiler warnings (W00xx) as fatal errors (alias: -Werror)
               --explain CODE         show detailed documentation and examples for a diagnostic code
               -help                  this text
-            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare] [-o app.jar|app.wasm] [-root dir] [-I dir]... [-path dirs] [--no-std-override] [-O0|-O1|-O2] [-dbg] [--no-embed-sources] [-wasm-opt] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N] [--deny-warnings]
+            Or: java -jar babble.jar -compile main.ba [-target jvm|wasm-js|wasm-bare] [--gpu=none|auto|webgpu] [-o app.jar|app.wasm] [-root dir] [-I dir]... [-path dirs] [--no-std-override] [-O0|-O1|-O2] [-dbg] [--no-embed-sources] [-wasm-opt] [--error-format=rich|plain|json] [--color=auto|always|never] [--max-errors=N] [--deny-warnings]
               Compiles a program, main.ba and the modules it imports, into a jar that runs on a plain JRE
               (java -jar app.jar [arguments...]) or a WebAssembly 3.0 module (-target wasm-js writes
               app.wasm and a Node.js/browser app.mjs loader; -target wasm-bare writes a standalone
@@ -380,6 +380,7 @@ public final class Main {
         boolean debug = false;
         boolean embedSourcesContent = true;
         boolean wasmOpt = false;
+        org.babblelang.compiler.GpuMode gpuMode = org.babblelang.compiler.GpuMode.NONE;
         CliDiagnostics defaults = CliDiagnostics.fromDefaults(console);
         DiagnosticFormat errorFormat = defaults.format();
         ColorMode colorMode =
@@ -442,6 +443,24 @@ public final class Main {
                 String tVal = args[++i];
                 try {
                     target = org.babblelang.analysis.model.CompilationTarget.parse(tVal);
+                } catch (IllegalArgumentException e) {
+                    err.println("Error: " + e.getMessage());
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+            } else if (option.startsWith("--gpu=") || option.startsWith("-gpu=")) {
+                String gVal = option.substring(option.indexOf('=') + 1);
+                try {
+                    gpuMode = org.babblelang.compiler.GpuMode.parse(gVal);
+                } catch (IllegalArgumentException e) {
+                    err.println("Error: " + e.getMessage());
+                    err.flush();
+                    return USAGE_ERROR;
+                }
+            } else if ((option.equals("--gpu") || option.equals("-gpu")) && i + 1 < args.length) {
+                String gVal = args[++i];
+                try {
+                    gpuMode = org.babblelang.compiler.GpuMode.parse(gVal);
                 } catch (IllegalArgumentException e) {
                     err.println("Error: " + e.getMessage());
                     err.flush();
@@ -515,6 +534,7 @@ public final class Main {
                                 debug,
                                 embedSourcesContent,
                                 wasmOpt,
+                                gpuMode,
                                 searchPath,
                                 allowStdOverride);
                 out.println(

@@ -24,6 +24,7 @@ const MIME_TYPES = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.wasm': 'application/wasm',
   '.wad': 'application/octet-stream',
+  '.gguf': 'application/octet-stream',
   '.ba': 'text/plain; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
@@ -38,6 +39,7 @@ function parseArgs(argv) {
     stagedBabbleDir: null,
     raytracerDir: null,
     doomDir: null,
+    webgpuDir: null,
     firebaseJsonPath: null,
     requireBrowser: false,
   };
@@ -49,6 +51,8 @@ function parseArgs(argv) {
       opts.raytracerDir = argv[++i];
     } else if (arg === '--doom' && i + 1 < argv.length) {
       opts.doomDir = argv[++i];
+    } else if (arg === '--webgpu' && i + 1 < argv.length) {
+      opts.webgpuDir = argv[++i];
     } else if (arg === '--firebase-json' && i + 1 < argv.length) {
       opts.firebaseJsonPath = argv[++i];
     } else if (arg === '--require-browser') {
@@ -57,9 +61,9 @@ function parseArgs(argv) {
       throw new Error('Unknown argument: ' + arg);
     }
   }
-  if (!opts.stagedBabbleDir && !opts.raytracerDir && !opts.doomDir) {
+  if (!opts.stagedBabbleDir && !opts.raytracerDir && !opts.doomDir && !opts.webgpuDir) {
     throw new Error(
-      'Usage: smoke_browser_pages.mjs [--staged-babble <publicDir>] [--raytracer <raytracerDir>] [--doom <doomDir>] [--firebase-json <path>] [--require-browser]',
+      'Usage: smoke_browser_pages.mjs [--staged-babble <publicDir>] [--raytracer <raytracerDir>] [--doom <doomDir>] [--webgpu <webgpuDir>] [--firebase-json <path>] [--require-browser]',
     );
   }
   return opts;
@@ -92,6 +96,25 @@ function findChromeBinary() {
     const res = spawnSync('which', [cand], { encoding: 'utf8' });
     if (res.status === 0 && res.stdout.trim()) {
       return res.stdout.trim().split('\n')[0];
+    }
+  }
+  const pwRoot = path.join(os.homedir(), '.cache', 'ms-playwright');
+  if (fs.existsSync(pwRoot)) {
+    const dirs = fs
+      .readdirSync(pwRoot)
+      .filter((d) => d.startsWith('chromium-'))
+      .sort()
+      .reverse();
+    for (const d of dirs) {
+      for (const sub of [
+        ['chrome-linux64', 'chrome'],
+        ['chrome-linux', 'chrome'],
+        ['chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'],
+        ['chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'],
+      ]) {
+        const p = path.join(pwRoot, d, ...sub);
+        if (fs.existsSync(p)) return p;
+      }
     }
   }
   return null;
@@ -155,14 +178,24 @@ function startStaticServer(rootDir, headers) {
   });
 }
 
-async function launchChromeOnce(chromeBin, dirPrefix) {
+async function launchChromeOnce(chromeBin, dirPrefix, enableWebGpu = false) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), dirPrefix));
+  const gpuFlags = enableWebGpu
+    ? [
+        '--use-angle=vulkan',
+        '--use-vulkan=swiftshader',
+        '--enable-unsafe-webgpu',
+        '--enable-unsafe-swiftshader',
+        '--use-webgpu-adapter=swiftshader',
+        '--disable-vulkan-surface',
+      ]
+    : ['--disable-gpu'];
   const args = [
     '--headless=new',
     '--window-size=1280,1024',
     '--no-sandbox',
     '--disable-setuid-sandbox',
-    '--disable-gpu',
+    ...gpuFlags,
     '--disable-dev-shm-usage',
     '--no-first-run',
     '--no-default-browser-check',
@@ -230,11 +263,11 @@ async function launchChromeOnce(chromeBin, dirPrefix) {
   }
 }
 
-async function launchChrome(chromeBin) {
+async function launchChrome(chromeBin, enableWebGpu = false) {
   let lastErr;
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      return await launchChromeOnce(chromeBin, 'babble-chrome-');
+      return await launchChromeOnce(chromeBin, 'babble-chrome-', enableWebGpu);
     } catch (err) {
       lastErr = err;
     }
@@ -1262,6 +1295,44 @@ async function smokeDoomStandalone(doomDir, headers, chromeBin) {
   }
 }
 
+async function smokeWebGpuPage(webgpuDir, headers, chromeBin) {
+  const srv = await startStaticServer(webgpuDir, headers);
+  const chrome = await launchChrome(chromeBin, true);
+  try {
+    const cdp = await openCdpPage(chrome.debugPort);
+    try {
+      await cdp.navigate(srv.url + '/index.html');
+      await cdp.waitFor(
+        "document.getElementById('status')?.dataset?.done === '1'",
+        'WebGPU compute smoke page',
+        30000,
+        "document.getElementById('status')?.dataset?.error || ''",
+      );
+      await cdp.assertClean(new Set(), false);
+      const summary = await cdp.evalJs(`
+        return {
+          status: document.getElementById('status')?.textContent || '',
+          output: document.getElementById('output')?.textContent || '',
+        };
+      `);
+      if (!summary.status.startsWith('PASS')) {
+        throw new Error(
+          'WebGPU smoke page failed: ' + summary.status + '\n' + summary.output,
+        );
+      }
+      if (summary.output) {
+        console.log(summary.output);
+      }
+      console.log(`[PASS] WebGPU WasmGC + JSPI compute smoke (${summary.status})`);
+    } finally {
+      cdp.close();
+    }
+  } finally {
+    await chrome.close();
+    await srv.close();
+  }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const chromeBin = findChromeBinary();
@@ -1282,6 +1353,9 @@ async function main() {
   }
   if (opts.doomDir) {
     await smokeDoomStandalone(opts.doomDir, headers, chromeBin);
+  }
+  if (opts.webgpuDir) {
+    await smokeWebGpuPage(opts.webgpuDir, headers, chromeBin);
   }
 }
 

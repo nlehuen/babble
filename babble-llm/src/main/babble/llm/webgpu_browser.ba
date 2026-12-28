@@ -1,0 +1,117 @@
+# Browser & WebAssembly 3.0 WebGPU entry point for Babble LLM (`BIP092-D9`).
+#
+# Runs zero-repack GGUF v3 Transformer (Gemma 4, DeepSeek-R1 Llama 3.1, Qwen2) and hybrid
+# Mistral 5 Nano (`NemoChonk`) MoE inference over an in-memory `array of byte` via
+# `std/io.BytesMappedRegion` with zero filesystem or network host dependencies.
+
+def gpu = import("std/gpu")
+def io = import("std/io")
+def math = import("std/math")
+def sys = import("std/sys")
+def gguf = import("./gguf.ba")
+def mdl = import("./model.ba")
+def nc = import("./nemochonk.ba")
+def smp = import("./sampler.ba")
+def tok = import("./tokenizer.ba")
+
+def effectiveKvLen = fn (cfgMax: int, requestedCap: int): int -> (
+    if requestedCap > 0 and requestedCap < cfgMax then (requestedCap) else (cfgMax)
+)
+
+# Returns active WebGPU telemetry formatted as `available|deviceName|maxBufferSize|vramUsedBytes`.
+export def gpuInfo = fn io (): string -> (
+    string(gpu.isAvailable()) + "|" + gpu.deviceName() + "|" + string(gpu.maxBufferSize()) + "|" +
+        string(gpu.vramUsedBytes())
+)
+
+# Runs GGUF v3 prefill + autoregressive decode over an in-memory `.gguf` byte buffer and returns
+# `decodedText||tok0,tok1,...||rawFloatBits0,rawFloatBits1,...`.
+export def runGgufBytes = fn io (
+    ggufBytes: shared array of byte,
+    prompt: string,
+    maxTokens: int,
+    temperature: float,
+    topK: int,
+    topP: float,
+    seed: int,
+    maxSeq: int,
+): string -> (
+    def region = io.BytesMappedRegion(ggufBytes, 0L, long(ggufBytes.size()))
+    def meta = gguf.parseHeader(region)
+    def arch = gguf.metaString(meta, "general.architecture", "gemma4")
+    def tokenizer = tok.fromGguf(meta)
+    def promptIds = tokenizer.encode(prompt)
+    def rng = sys.Lcg32(seed)
+
+    if arch == "nemochonk" then (
+        def cfg = nc.readConfig(meta)
+        def model = nc.loadWeights(region, meta, cfg)
+        def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
+        def state = nc.allocateState(cfg)
+        def total = math.min(promptIds.size(), kvLen)
+        var pos = 0
+        var logits: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+        var idx = 0
+        while idx < total do (
+            def chunkLen = math.min(total - idx, mdl.PREFILL_BATCH_SIZE)
+            def chunk = list of int ()
+            for j in 0..<chunkLen do (chunk.add(promptIds.at(idx + j)))
+            logits = nc.runPrefillBatch(model, chunk, pos, state, idx + chunkLen >= total)
+            pos = pos + chunkLen
+            idx = idx + chunkLen
+        )
+        def generated = list of int ()
+        for _ in 0..<maxTokens do (
+            if pos >= kvLen then (break)
+            def nextId = logits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+                smp.sampleToken(lv, temperature, topK, topP, rng)
+            ))
+            generated.add(nextId)
+            if nextId == tokenizer.eosId then (break)
+            logits = nc.runForwardStep(model, nextId, pos, state, true)
+            pos = pos + 1
+        )
+        def genFrozen = freeze(generated)
+        var tokStr = ""
+        for t in genFrozen do (tokStr = tokStr + string(t) + ",")
+        var bitStr = ""
+        for lg in logits.toList() do (bitStr = bitStr + string(math.floatToRawBits(lg)) + ",")
+        return tokenizer.decode(genFrozen) + "||" + tokStr + "||" + bitStr
+    )
+
+    def cfg = mdl.readConfig(meta)
+    def model = mdl.loadWeights(region, meta, cfg)
+    def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
+    def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim, kvLen)
+    def total = math.min(promptIds.size(), kvLen)
+    var pos = 0
+    var logits: shared tensor? of (float, model.config.vocabSize) = null
+    var idx = 0
+    while idx < total do (
+        def chunkLen = math.min(total - idx, mdl.PREFILL_BATCH_SIZE)
+        def chunk = list of int ()
+        for j in 0..<chunkLen do (chunk.add(promptIds.at(idx + j)))
+        logits = mdl.runPrefillBatch(model, chunk, pos, kvCaches, idx + chunkLen >= total)
+        pos = pos + chunkLen
+        idx = idx + chunkLen
+    )
+
+    def generated = list of int ()
+    for _ in 0..<maxTokens do (
+        if pos >= kvLen or logits == null then (break)
+        def nextId = smp.sampleToken(logits, temperature, topK, topP, rng)
+        generated.add(nextId)
+        if nextId == tokenizer.eosId then (break)
+        logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true)
+        pos = pos + 1
+    )
+
+    def genFrozen = freeze(generated)
+    var tokStr = ""
+    for t in genFrozen do (tokStr = tokStr + string(t) + ",")
+    var bitStr = ""
+    if logits != null then (
+        for lg in logits.toList() do (bitStr = bitStr + string(math.floatToRawBits(lg)) + ",")
+    )
+    tokenizer.decode(genFrozen) + "||" + tokStr + "||" + bitStr
+)

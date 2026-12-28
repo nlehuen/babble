@@ -1040,6 +1040,27 @@ public class ParallelRuntimeAndInterpreterTestCase {
                     org.babblelang.engine.ExecutionInterruptedError.class, pfThrown.get());
             Assertions.assertTrue(pfInterrupted.get());
             Assertions.assertEquals(0, pfActive.get());
+
+            // 5. PlatformRuntime edge cases: zero-count adaptiveChunkSize, null interrupt factory
+            //    no-op, and parallelFor work-stealing inside ForkJoinPool.commonPool().
+            Assertions.assertEquals(1, PlatformRuntime.adaptiveChunkSize(0, 4, 0));
+            Assertions.assertEquals(1, PlatformRuntime.adaptiveChunkSize(-5, 2, 0));
+            PlatformRuntime.setInterruptErrorFactory(null);
+            AtomicInteger commonSum = new AtomicInteger();
+            java.util.concurrent.ForkJoinPool.commonPool()
+                    .submit(() ->
+                            PlatformRuntime.current()
+                                    .parallelFor(
+                                            64,
+                                            0,
+                                            4,
+                                            (lo, hi) -> {
+                                                for (int i = lo; i < hi; i++) {
+                                                    commonSum.addAndGet(i);
+                                                }
+                                            }))
+                    .get(5, java.util.concurrent.TimeUnit.SECONDS);
+            Assertions.assertEquals(63 * 64 / 2, commonSum.get());
         }
     }
 }

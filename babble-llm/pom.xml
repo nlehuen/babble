@@ -69,6 +69,12 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <groupId>org.babblelang</groupId>
+            <artifactId>babble-backend-wasm</artifactId>
+            <version>${babble.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <version>${junit.version}</version>
@@ -184,6 +190,18 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>compile-llm-wasm-webgpu</id>
+                        <goals>
+                            <goal>compile-wasm</goal>
+                        </goals>
+                        <configuration>
+                            <mainScript>llm/webgpu_browser.ba</mainScript>
+                            <wasmTarget>wasm-js</wasmTarget>
+                            <gpu>auto</gpu>
+                            <outputFile>${project.build.directory}/web/babble-llm.wasm</outputFile>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>babble-tests</id>
                         <goals>
                             <goal>test</goal>
@@ -211,10 +229,60 @@
                         </goals>
                         <configuration>
                             <argLine>--enable-native-access=ALL-UNNAMED</argLine>
+                            <excludes>
+                                <exclude>**/LlmWebGpuTestCase.java</exclude>
+                                <exclude>**/LlmWgpuTestCase.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <id>stage-webgpu-ui</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/web</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/web</directory>
+                                </resource>
+                            </resources>
                         </configuration>
                     </execution>
                 </executions>
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>gpu</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.babblelang</groupId>
+                    <artifactId>babble-gpu-wgpu</artifactId>
+                    <version>${babble.version}</version>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <argLine>--enable-native-access=ALL-UNNAMED -Dbabble.llm.native=false</argLine>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

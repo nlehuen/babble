@@ -564,6 +564,7 @@ final class WasmModulePruner {
         boolean[] liveFunc = new boolean[oldTotalFuncs];
         boolean[] liveGlobal = new boolean[oldGlobals.size()];
         boolean[] liveMemory = new boolean[oldTotalMemories];
+        boolean[] liveData = new boolean[mod.dataSegments().size()];
         ArrayDeque<Integer> fq = new ArrayDeque<>();
         ArrayDeque<Integer> gq = new ArrayDeque<>();
 
@@ -619,13 +620,18 @@ final class WasmModulePruner {
                                     gq.add(i.index());
                                 } else if (i.op().idxKind() == WasmInstr.IdxOp.IdxKind.MEMORY) {
                                     liveMemory[i.index()] = true;
+                                } else if (i.op().idxKind() == WasmInstr.IdxOp.IdxKind.DATA) {
+                                    liveData[i.index()] = true;
                                 }
                             } else if (ins instanceof WasmInstr.Idx2 i2) {
                                 if (i2.op() == WasmInstr.Idx2Op.MEMORY_COPY) {
                                     liveMemory[i2.index1()] = true;
                                     liveMemory[i2.index2()] = true;
                                 } else if (i2.op() == WasmInstr.Idx2Op.MEMORY_INIT) {
+                                    liveData[i2.index1()] = true;
                                     liveMemory[i2.index2()] = true;
+                                } else if (i2.op() == WasmInstr.Idx2Op.ARRAY_NEW_DATA) {
+                                    liveData[i2.index2()] = true;
                                 }
                             } else if (ins instanceof WasmInstr.MemOp m) {
                                 liveMemory[m.memArg().memoryIndex()] = true;
@@ -747,10 +753,33 @@ final class WasmModulePruner {
             }
         }
 
+        List<WasmModule.DataSegment> oldDataSegments = mod.dataSegments();
+        int[] dataRemap = new int[oldDataSegments.size()];
+        Arrays.fill(dataRemap, -1);
+        List<WasmModule.DataSegment> newDataSegments = new ArrayList<>(oldDataSegments.size());
+        int nextData = 0;
+        for (int d = 0; d < oldDataSegments.size(); d++) {
+            WasmModule.DataSegment seg = oldDataSegments.get(d);
+            if (seg instanceof WasmModule.ActiveData a) {
+                int mappedMem = a.memoryIndex() < memRemap.length ? memRemap[a.memoryIndex()] : -1;
+                if (mappedMem >= 0) {
+                    dataRemap[d] = nextData++;
+                    newDataSegments.add(
+                            new WasmModule.ActiveData(mappedMem, a.offset(), a.bytes()));
+                }
+            } else if (liveData[d]) {
+                dataRemap[d] = nextData++;
+                newDataSegments.add(seg);
+            }
+        }
+
         for (WasmModule.FuncDef fn : newDefined) {
             fn.code()
-                    .remapFuncsGlobalsAndMemories(
-                            idx -> funcRemap[idx], idx -> globalRemap[idx], idx -> memRemap[idx]);
+                    .remapFuncsGlobalsMemoriesAndData(
+                            idx -> funcRemap[idx],
+                            idx -> globalRemap[idx],
+                            idx -> memRemap[idx],
+                            idx -> dataRemap[idx]);
         }
 
         List<WasmModule.ExportDef> newExports = new ArrayList<>(mod.exports().size());
@@ -763,22 +792,6 @@ final class WasmModulePruner {
                         case TAG -> e.index();
                     };
             newExports.add(new WasmModule.ExportDef(e.name(), e.kind(), remapped));
-        }
-
-        List<WasmModule.DataSegment> newDataSegments = new ArrayList<>(mod.dataSegments().size());
-        for (WasmModule.DataSegment seg : mod.dataSegments()) {
-            if (seg instanceof WasmModule.ActiveData a) {
-                int mappedMem = a.memoryIndex() < memRemap.length ? memRemap[a.memoryIndex()] : -1;
-                if (mappedMem >= 0) {
-                    newDataSegments.add(
-                            new WasmModule.ActiveData(mappedMem, a.offset(), a.bytes()));
-                } else {
-                    // Pruned memory: replace with empty passive segment to preserve data indices
-                    newDataSegments.add(new WasmModule.PassiveData(new byte[0]));
-                }
-            } else {
-                newDataSegments.add(seg);
-            }
         }
 
         Set<Integer> newDeclaredFuncRefs = new LinkedHashSet<>();

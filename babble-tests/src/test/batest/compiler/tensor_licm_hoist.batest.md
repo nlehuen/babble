@@ -689,10 +689,6 @@ fn sumMmap (t:obj) -> float {pure unique}
 
 ## Quantized Q8_0 mmap fallback parity
 
-```skip
-wasm: q8_0 mmap format is not supported in Wasm fromMmap
-```
-
 ```babble
 def io = import("std/io")
 def sumQ8 = fn (t: tensor of (float, dyn)): float -> (

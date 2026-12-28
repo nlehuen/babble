@@ -3,6 +3,7 @@ package org.babblelang.backend.jvm;
 import static java.lang.classfile.ClassFile.*;
 import static org.babblelang.backend.jvm.JvmPrimitives.*;
 
+import java.lang.classfile.Opcode;
 import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
@@ -92,7 +93,9 @@ final class TryCatchEmitter {
             MethodEmitContext.ActiveFinally af = c.activeFinallies.pop();
             popped.add(af);
             af.splitBefore(mv, c.insnCount);
-            if (af.hasFinally) {
+            if (af.customFinallyAction != null) {
+                af.customFinallyAction.run();
+            } else if (af.hasFinally) {
                 emitTryFinallyBlock(af.tryNode);
             }
         }
@@ -473,6 +476,77 @@ final class TryCatchEmitter {
         c.line(t.meta().line());
         loadKindOn(mv, targetKind, resultLocal);
         c.stackKind = targetKind;
+    }
+
+    private static final String TENSOR_BACKEND_JVM = "org/babblelang/runtime/tensor/TensorBackend";
+
+    void emitForceCpuLiterally(HirExpr.Literally l, boolean valueNeeded) {
+        MethodEmitContext c = ctx();
+        JvmCodeWriter mv = c.mv;
+        PrimitiveKind targetKind = valueNeeded ? l.meta().kind() : PrimitiveKind.NONE;
+        int resultLocal = valueNeeded ? c.newLocal(targetKind) : -1;
+        Runnable leaveAction =
+                () -> mv.invokestatic(TENSOR_BACKEND_JVM, "leaveForceCpu", "()V", true);
+
+        mv.invokestatic(TENSOR_BACKEND_JVM, "enterForceCpu", "()V", true);
+        JvmLabel tryStart = new JvmLabel();
+        JvmLabel tryEnd = new JvmLabel();
+        JvmLabel abnormal = new JvmLabel();
+        mv.labelBinding(tryStart);
+        MethodEmitContext.ActiveFinally range =
+                new MethodEmitContext.ActiveFinally(
+                        null, leaveAction, c.loopTargets.size(), tryStart, c.insnCount, true);
+        c.activeFinallies.push(range);
+        boolean terminates = isTerminator(l.body());
+        try {
+            if (valueNeeded && !terminates) {
+                emitter.emitAndWiden(l.body());
+                emitter.convertStack(c.stackKind, targetKind);
+                storeKindOn(mv, targetKind, resultLocal);
+            } else {
+                emitter.emitStmt(l.body());
+            }
+        } finally {
+            c.activeFinallies.pop();
+        }
+        range.close(mv, c.insnCount);
+        if (!terminates) {
+            leaveAction.run();
+            mv.goto_(tryEnd);
+        }
+        if (!range.rangeStarts.isEmpty()) {
+            for (int seg = 0; seg < range.rangeStarts.size(); seg++) {
+                mv.exceptionCatch(
+                        range.rangeStarts.get(seg), range.rangeEnds.get(seg), abnormal, null);
+            }
+            mv.labelBinding(abnormal);
+            int exLocal = c.newLocal();
+            mv.astore(exLocal);
+            leaveAction.run();
+            mv.aload(exLocal);
+            mv.athrow();
+        }
+        mv.labelBinding(tryEnd);
+        if (valueNeeded) {
+            if (terminates) {
+                pushDefaultForKind(mv, targetKind);
+            } else {
+                loadKindOn(mv, targetKind, resultLocal);
+            }
+            c.stackKind = targetKind;
+        } else {
+            c.stackKind = PrimitiveKind.NONE;
+        }
+    }
+
+    private static void pushDefaultForKind(JvmCodeWriter mv, PrimitiveKind kind) {
+        switch (kind) {
+            case DOUBLE -> mv.insn(Opcode.DCONST_0);
+            case FLOAT -> mv.insn(Opcode.FCONST_0);
+            case LONG -> mv.insn(Opcode.LCONST_0);
+            case NONE -> mv.aconst_null();
+            default -> mv.insn(Opcode.ICONST_0);
+        }
     }
 
     List<String> resolveBabbleCatchJvms(List<LoweringTargets.IsTarget> targets) {

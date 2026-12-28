@@ -1,0 +1,37 @@
+# WebAssembly/JS overlay for compute GPU telemetry, synchronization, and VRAM budget controls (BIP092-D10).
+#
+# Bridges to the opt-in babble_gpu WebGPU host namespace (folding to zero-import no-ops under --gpu=none).
+
+axiom wasm.babble_gpu.available: fn io (): int
+axiom wasm.babble_gpu.device_name: fn io (): string
+axiom wasm.babble_gpu.max_buffer_size: fn io (): long
+axiom wasm.babble_gpu.vram_used_bytes: fn io (): long
+axiom wasm.babble_gpu.flush: fn io (): void
+axiom wasm.babble_gpu.set_vram_budget: fn io (bytes: long): void
+
+# Reports whether an opt-in compute GPU tensor backend is currently active.
+export def isAvailable = fn io (): bool -> (wasm.babble_gpu.available() != 0)
+
+# Returns the active compute GPU adapter description, or "" when running on CPU.
+export def deviceName = fn io (): string -> (
+    if wasm.babble_gpu.available() == 0 then ("") else (wasm.babble_gpu.device_name())
+)
+
+# Returns the maximum single GPU storage buffer size in bytes, or 0L when running on CPU.
+export def maxBufferSize = fn io (): long -> (wasm.babble_gpu.max_buffer_size())
+
+# Returns the total bytes currently allocated or pooled in GPU VRAM, or 0L on CPU.
+export def vramUsedBytes = fn io (): long -> (wasm.babble_gpu.vram_used_bytes())
+
+# Flushes all pending GPU compute dispatches and waits for device completion.
+export def sync = fn io (): void -> (
+    wasm.babble_gpu.flush()
+)
+
+# Sets the advisory GPU VRAM pool and weight-cache budget in bytes (<= 0L resets to default).
+export def setVramBudgetBytes = fn io (
+    # Advisory VRAM cap in bytes.
+    bytes: long,
+): void -> (
+    wasm.babble_gpu.set_vram_budget(bytes)
+)
