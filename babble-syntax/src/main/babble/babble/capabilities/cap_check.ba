@@ -57,6 +57,13 @@ def CapScope = class (def parent: mut shared CapScope?) (
         null
     )
 
+    # The scope of the chain that binds `name`.
+    def declaring = fn mut shared (name: string): mut shared CapScope? -> (
+        if this.entries.containsKey(name) then (return this)
+        if this.parent != null then (return this.parent.declaring(name))
+        null
+    )
+
     def snapshotAll = fn mut shared (): map of (string, CapSnapshot) -> (
         def out = map of (string, CapSnapshot) ()
         if this.parent != null then (
@@ -1152,6 +1159,7 @@ export def CapChecker = class (
         if calleeT is m.TFn then (
             this.checkFnArgCaps(calleeT, e.args, frozenArgCaps2, scope)
             ct.checkFnCallExclusivity(this.heap, null, e.callee, calleeT, e.args, frozenArgRefs2, this.spanTypes, this.hierarchy, this.diags)
+            this.checkOmittedDefaults(e.callee, calleeT, e.args, frozenArgRefs2, scope)
             if calleeT.retCap.length() > 0 then (
                 def rc = cm.fromDisplay(calleeT.retCap)
                 if rc != null then (
@@ -1185,6 +1193,38 @@ export def CapChecker = class (
             if ent != null and not ent.isVar then (ent.initExpr) else (null)
         ) else (null)
         ch.borrowedCalleeName(site, resolvedInit, this.spanTypes)
+    )
+
+    # Defaults that name an earlier parameter or a binding of the scope declaring the callee.
+    private def checkOmittedDefaults = fn mut shared io (
+        callee: ast.Expr,
+        fnT: m.TFn,
+        args: list of ast.CallArgAst,
+        argRefs: list of ah.ValueRef,
+        scope: mut shared CapScope
+    ): void -> (
+        def raw = ch.unwrapTransparent(callee)
+        if not (raw is ast.IdentExpr) then (return)
+        def owner = scope.declaring(raw.name)
+        def f = owner?.entries?.get(raw.name)?.initExpr
+        if owner == null or not (f is ast.FnExpr) or f.params.size() != fnT.params.size() then (return)
+        def names = set of string ()
+        for p in f.params do (names.add(p.name))
+        def byParam = map of (string, ah.ValueRef) ()
+        for i in 0..<args.size() do (
+            if args.get(i).spread then (return)
+            def pi = cm.paramIndexOf(fnT, args, i)
+            if pi >= 0 then (byParam.put(f.params.get(pi).name, argRefs.get(i)))
+        )
+        def defaults = map of (int, ah.ValueRef) ()
+        for pi in 0..<f.params.size() do (
+            def p = f.params.get(pi)
+            def dv = p.defaultValue
+            if byParam.containsKey(p.name) or not (dv is ast.IdentExpr) or mk.isDeeplyImmutable(fnT.params.get(pi).paramType, this.hierarchy) then (continue)
+            def ref = if names.contains(dv.name) then (byParam.get(dv.name)) else (owner.lookup(dv.name)?.ref)
+            if ref != null and not ah.isEmptyRef(ref) then (defaults.put(pi, ref))
+        )
+        ct.checkOmittedDefaultExclusivity(this.heap, fnT, args, argRefs, freeze(defaults), this.diags)
     )
 
     private def checkFnArgCaps = fn mut shared io (
