@@ -207,6 +207,32 @@ class LspOracleParityTestCase {
                                         + "def area = fn (s: Shape): int -> (\n"
                                         + "    match s case is Dot then (0)\n"
                                         + ")\n"),
+                        Map.entry(
+                                "cap_default_aliases_outer.ba",
+                                "def Counter = class (var n: int)\n"
+                                        + "def c = Counter(1)\n"
+                                        + "def f = fn volatile (a: mut Counter, b: Counter = c): int -> (a.n += 1; b.n)\n"
+                                        + "println(f(c))\n"),
+                        Map.entry(
+                                "cap_default_aliases_earlier_param.ba",
+                                "def f = fn (a: mut list of int, b: list of int = a): int -> (a.clear(); b.size())\n"
+                                        + "def xs = list(1, 2)\n"
+                                        + "println(f(xs))\n"),
+                        Map.entry(
+                                "cap_default_disjoint.ba",
+                                "def Counter = class (var n: int)\n"
+                                        + "def c = Counter(1)\n"
+                                        + "def d = Counter(5)\n"
+                                        + "def f = fn volatile (a: mut Counter, b: Counter = c): int -> (a.n += 1; b.n)\n"
+                                        + "println(f(d))\n"
+                                        + "println(f(c, d))\n"),
+                        Map.entry(
+                                "cap_default_shadowed_name.ba",
+                                "def Counter = class (var n: int)\n"
+                                        + "def c = Counter(1)\n"
+                                        + "def f = fn volatile (a: mut Counter, b: Counter = c): int -> (a.n += 1; b.n)\n"
+                                        + "def g = fn volatile (): int -> (def c = Counter(9); f(c))\n"
+                                        + "println(g())\n"),
                         // BIP095-I5: AliasHeap, BorrowLiveness (E0305), CallTransfer exclusivity
                         // (E0306), parallel DRF
                         Map.entry(

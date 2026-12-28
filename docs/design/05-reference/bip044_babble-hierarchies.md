@@ -326,7 +326,7 @@ Babble tracks local points-to and ownership provenance on a **finite-height poin
 
 ### 4.4 Two Strengths of `mut` Exclusivity (`BIP007-D9`, `BIP053` §1.6)
 
-1. **Plain `mut` (shallow static bug catcher):** At any call site, `AliasHeap.staticallyAliases` rejects passing two arguments (or `this`) where at least one is `mut` if they statically resolve to the same node or overlapping path projection (`a` overlaps `a.x`; `a.x` and `a.y` stay disjoint; `xs` overlaps `xs.get(i)`). Plain `mut` grants **permission to mutate**, *not* deep non-aliasing — `swap(p.a, p.b)` is accepted even for `Pair(x, x)`. No soundness invariant relies on this shallow check (`BIP053` §1.6).
+1. **Plain `mut` (shallow static bug catcher):** At any call site, `AliasHeap.staticallyAliases` rejects passing two arguments (or `this`) where at least one is `mut` if they statically resolve to the same node or overlapping path projection (`a` overlaps `a.x`; `a.x` and `a.y` stay disjoint; `xs` overlaps `xs.get(i)`). The default of an omitted parameter counts as an argument when it names an outer value, an earlier parameter, `this`, or a field of one of these. Plain `mut` grants **permission to mutate**, *not* deep non-aliasing — `swap(p.a, p.b)` is accepted even for `Pair(x, x)`. No soundness invariant relies on this shallow check (`BIP053` §1.6).
 2. **`unique` (deep graph disjointness):** Because `AliasHeap.isDeeplyUnique` proves every mutable node reachable from a `unique` reference is reachable *only* through it, a `unique` graph is deeply disjoint from every other argument, `this`, captured variable, and global by construction — driving `freeze` soundness, optimizer no-alias reasoning, and `FbipReusePass` reuse.
 
 ```babble

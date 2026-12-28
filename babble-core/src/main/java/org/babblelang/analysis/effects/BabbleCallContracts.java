@@ -572,6 +572,107 @@ final class BabbleCallContracts {
         }
     }
 
+    /**
+     * The value of an omitted defaulted parameter is an argument of the call too, so it takes part
+     * in the shallow {@code mut} disjointness check ({@code BIP007-D9}). Follows defaults that name
+     * an outer binding, an earlier parameter, {@code this}, or a field of one of these; any other
+     * default yields a value the call site cannot name.
+     */
+    void checkOmittedDefaultExclusivity(
+            TypedExpr call,
+            CallContract contract,
+            int targetCid,
+            List<TypedExpr.CallArg> args,
+            List<CallTransfer.CallArg> callArgs,
+            CallTransfer.CallSiteInput input) {
+        TypedCallable target =
+                targetCid > 0 && ec.currentTree != null ? ec.currentTree.callable(targetCid) : null;
+        if (target == null || args.stream().anyMatch(TypedExpr.CallArg::isSpread)) {
+            return;
+        }
+        Map<Integer, CallTransfer.CallArg> supplied = new HashMap<>();
+        for (CallTransfer.CallArg a : callArgs) {
+            supplied.putIfAbsent(a.formalIndex(), a);
+        }
+        CallContract.SlotMode recvMode = input.hasReceiver() ? contract.receiverMode() : null;
+        for (int i = 0; i < target.params().size(); i++) {
+            TypedParam p = target.params().get(i);
+            if (p.defaultValue() == null
+                    || p.isMut() // bindDefaultParam already requires a fresh unique value
+                    || supplied.containsKey(i)
+                    || ec.javaResolver.isDeeplyImmutable(p.type())) {
+                continue;
+            }
+            AliasHeapModel.ValueRef ref =
+                    omittedDefaultRef(p.defaultValue(), target, supplied, input.receiverRef());
+            if (ref.isEmpty()) {
+                continue;
+            }
+            if (recvMode != null
+                    && isExclusiveSlot(recvMode)
+                    && w.flow.heap.staticallyAliases(
+                            input.receiverRef(), recvMode.shallow(), ref, false)) {
+                reportDefaultAlias(input.receiverLabel(), p, call);
+                return;
+            }
+            for (CallTransfer.CallArg a : supplied.values()) {
+                CallContract.SlotMode pm = contract.paramModeFor(a.formalIndex());
+                if (pm != null
+                        && isExclusiveSlot(pm)
+                        && w.flow.heap.staticallyAliases(a.rawRef(), pm.shallow(), ref, false)) {
+                    reportDefaultAlias(a.label(), p, a.siteKey());
+                    return;
+                }
+            }
+        }
+    }
+
+    private static boolean isExclusiveSlot(CallContract.SlotMode pm) {
+        return (pm.mut() && pm.borrow()) || pm.unique();
+    }
+
+    private void reportDefaultAlias(String label, TypedParam param, Object site) {
+        w.report(
+                "Exclusivity error: mut target "
+                        + label
+                        + " aliases default value of parameter "
+                        + param.name(),
+                site);
+    }
+
+    private AliasHeapModel.ValueRef omittedDefaultRef(
+            TypedExpr expr,
+            TypedCallable target,
+            Map<Integer, CallTransfer.CallArg> supplied,
+            AliasHeapModel.ValueRef recvRef) {
+        TypedExpr inner = CoreEffectAnalyzer.unwrapParens(expr);
+        if (inner instanceof TypedExpr.ThisRef) {
+            return recvRef;
+        }
+        if (inner instanceof TypedExpr.FieldRead fr && !fr.isStatic()) {
+            AliasHeapModel.ValueRef base =
+                    omittedDefaultRef(fr.receiver(), target, supplied, recvRef);
+            return base.isEmpty()
+                    ? base
+                    : w.flow.heap.readField(base, fr.fieldName(), false).value();
+        }
+        if (!(inner instanceof TypedExpr.VarRef var) || var.binding() == null) {
+            return AliasHeapModel.ValueRef.EMPTY;
+        }
+        for (int i = 0; i < target.params().size(); i++) {
+            if (var.binding().equals(target.params().get(i).binding())) {
+                CallTransfer.CallArg arg = supplied.get(i);
+                return arg != null ? arg.rawRef() : AliasHeapModel.ValueRef.EMPTY;
+            }
+        }
+        AliasHeapModel.ValueRef bound = w.flow.env.get(var.binding());
+        if (bound != null) {
+            return bound.moved() ? AliasHeapModel.ValueRef.EMPTY : bound;
+        }
+        w.flow.heap = w.flow.heap.ensureOuterBinding(var.binding());
+        return AliasHeapModel.ValueRef.of(new AliasHeapModel.NodeId.OuterBinding(var.binding()));
+    }
+
     private static boolean exclusiveParam(CallableParam p) {
         org.babblelang.analysis.model.Capability c = p.capability();
         return c != null && (c.isMut() || c.isUnique());

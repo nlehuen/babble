@@ -1212,6 +1212,7 @@ final class CallTargetResolver {
                         lexicallyEnclosed,
                         callArgs,
                         omittedDefaults);
+        contracts.checkOmittedDefaultExclusivity(call, contract, targetCid, args, callArgs, input);
         ValueRef out = CallTransfer.apply(contract, input, w.state, w);
         Capability retCap =
                 resolveBabbleReturnCap(call, fn, summary, resType, isMethodCall, recvCap, recvType);

@@ -926,3 +926,88 @@ error[E0201]: Callback named in the returned calling clause cannot be called eag
  5 |     def mk = fn (f: fn (): int): fn calling f (): int -> (def _ = f(); f)
    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
+
+## An omitted default naming an outer value that the mut argument aliases is rejected (BIP007-D9)
+
+```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
+def Counter = class (var n: int)
+def c = Counter(1)
+def f = fn volatile (a: mut Counter, b: Counter = c): int -> (a.n += 1; b.n)
+println(f(c))
+```
+
+```diagnostic
+error[E0306]: Exclusivity error: mut target c aliases default value of parameter b
+  --> <input>:4:11
+   |
+ 4 | println(f(c))
+   |           ^
+```
+
+## An omitted default naming an earlier mut parameter is rejected (BIP007-D9)
+
+```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
+def f = fn (a: mut list of int, b: list of int = a): int -> (a.clear(); b.size())
+println(f(list(1, 2)))
+```
+
+```diagnostic
+error[E0306]: Exclusivity error: mut target list(1,2) aliases default value of parameter b
+  --> <input>:2:11
+   |
+ 2 | println(f(list(1, 2)))
+   |           ^^^^^^^^^^
+```
+
+## An omitted default naming a field that the mut argument aliases is rejected (BIP007-D9)
+
+```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
+def Counter = class (var n: int)
+def Holder = class (def item: mut Counter)
+def h = Holder(Counter(1))
+def f = fn volatile (a: mut Counter, b: Counter = h.item): int -> (a.n += 1; b.n)
+println(f(h.item))
+```
+
+```diagnostic
+error[E0306]: Exclusivity error: mut target h.item aliases default value of parameter b
+  --> <input>:5:11
+   |
+ 5 | println(f(h.item))
+   |           ^^^^^^
+```
+
+## An omitted default naming the mut receiver is rejected (BIP007-D9)
+
+```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
+def Counter = class (var n: int) (
+    def add = fn mut (o: Counter = this): int -> (this.n += o.n; this.n)
+)
+def c = Counter(1)
+println(c.add())
+```
+
+```diagnostic
+error[E0306]: Exclusivity error: mut target c aliases default value of parameter o
+  --> <input>:5:9
+   |
+ 5 | println(c.add())
+   |         ^^^^^^^
+```
+
+## Omitted defaults that do not alias the mut argument stay legal (BIP007-D9)
+
+```babble
+def Counter = class (var n: int)
+def c = Counter(1)
+def d = Counter(5)
+def f = fn volatile (a: mut Counter, b: Counter = c): int -> (a.n += 1; b.n)
+def g = fn (a: mut Counter, b: Counter = Counter(2), k: int = 3): int -> (a.n += b.n + k; a.n)
+assert(f(d) == 1)
+assert(f(c, d) == 6)
+assert(g(c) == 7)
+```

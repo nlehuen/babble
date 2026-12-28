@@ -118,6 +118,39 @@ export def checkFnCallExclusivity = fn (
     def _ = checkExclusivity(heap, freeze(parts), diags)
 )
 
+# The value of an omitted defaulted parameter is an argument too (BIP007-D9): `defaults` holds the
+# ref of each default the call site can name, by parameter index.
+export def checkOmittedDefaultExclusivity = fn (
+    heap: ah.AliasHeap,
+    fnT: m.TFn,
+    args: list of ast.CallArgAst,
+    argRefs: list of ah.ValueRef,
+    defaults: map of (int, ah.ValueRef),
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    for i in 0..<args.size() do (
+        def a = args.get(i)
+        def pi = cm.paramIndexOf(fnT, args, i)
+        def aRef = argRefs.get(i)
+        if pi < 0 or ah.isEmptyRef(aRef) or fnT.params.get(pi).cap != "mut borrowed" then (continue)
+        for d in defaults.entrySet() do (
+            if heap.staticallyAliases(aRef, true, d.getValue(), true) then (
+                def aLbl = if a.value is ast.IdentExpr then (a.value.name) else ("arg#" + string(i))
+                def pName = fnT.params.get(d.getKey()).name
+                diags.add(
+                    env.TypeDiag(
+                        "E0306",
+                        false,
+                        "Exclusivity error: mut target " + aLbl + " aliases default value of parameter " + pName,
+                        a.span
+                    )
+                )
+                return
+            )
+        )
+    )
+)
+
 export def checkMutRecvExclusivity = fn (
     heap: ah.AliasHeap,
     recvRef: ah.ValueRef,
