@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -177,6 +178,40 @@ class LspEditingTestCase {
                         """),
                 new Fix(
                         Reporter.BOTH,
+                        "Mark the parameter 'p' as 'mut'",
+                        """
+                        def P = class (var n: int)
+                        def fill = fn (p: P, n: int): void -> (p.n = n; null)
+                        def p = P(1)
+                        fill(p, 2)
+                        println(p.n)
+                        """,
+                        """
+                        def P = class (var n: int)
+                        def fill = fn (p: mut P, n: int): void -> (p.n = n; null)
+                        def p = P(1)
+                        fill(p, 2)
+                        println(p.n)
+                        """),
+                new Fix(
+                        Reporter.COMPILER,
+                        "Mark the parameter 'p' as 'shared'",
+                        """
+                        def P = class (var n: int)
+                        def keep = fn (all: mut list of (mut P), p: mut P): void -> (all.add(p); null)
+                        def all = list of (mut P) ()
+                        keep(all, P(1))
+                        println(all.size())
+                        """,
+                        """
+                        def P = class (var n: int)
+                        def keep = fn (all: mut list of (mut P), p: mut shared P): void -> (all.add(p); null)
+                        def all = list of (mut P) ()
+                        keep(all, P(1))
+                        println(all.size())
+                        """),
+                new Fix(
+                        Reporter.BOTH,
                         "Add the missing cases",
                         """
                         def c = import("lib/colors.ba")
@@ -290,6 +325,54 @@ class LspEditingTestCase {
         assertOffers(use + "def f = fn (x: c.|): int -> (1)\n", "Color");
         assertEquals(Set.of("make"), labels(false, use + "println(c.ma|ke())\n"));
         assertEquals(Set.of("Color"), labels(false, "def C = import(\"lib/colors.ba\").Co|lor\n"));
+    }
+
+    /** A name that the checker would reject after the dot is not offered. */
+    @Test
+    void completionFollowsTheCapabilityOfTheReceiver() throws Exception {
+        String counter =
+                """
+                def Counter = class (var n: int) (
+                    def value = fn (): int -> (this.n)
+                    def bump = fn mut (): void -> (this.n += 1; null)
+                    def view = fn shared (): shared Counter -> (this)
+                    def link = fn mut shared (): mut shared Counter -> (this)
+                )
+                def Holder = class (def own: mut Counter, def seen: Counter)
+                """;
+        Map<String, Set<String>> hidden = new LinkedHashMap<>();
+        hidden.put("def f = fn (c: Counter): int -> (c.|)\n", Set.of("bump", "view", "link"));
+        hidden.put("def f = fn (c: Counter): int -> (c.b|)\n", Set.of("bump"));
+        hidden.put("def f = fn (c: Counter): void -> (c.bu|mp())\n", Set.of("bump"));
+        hidden.put("def f = fn (c: Counter?): any? -> (c?.|)\n", Set.of("bump", "view", "link"));
+        hidden.put("def f = fn (c: mut Counter): int -> (c.|)\n", Set.of("view", "link"));
+        hidden.put("def f = fn (c: shared Counter): int -> (c.|)\n", Set.of("bump", "link"));
+        hidden.put("def f = fn (c: mut shared Counter): int -> (c.|)\n", Set.of("view"));
+        hidden.put("def c = Counter(1)\nprintln(c.|)\n", Set.of());
+        hidden.put("println(freeze(Counter(1)).|)\n", Set.of("bump", "link"));
+        // The path to the value counts, not only its own type.
+        hidden.put("def f = fn (h: Holder): int -> (h.own.|)\n", Set.of("bump", "view", "link"));
+        hidden.put("def f = fn (h: mut Holder): int -> (h.own.|)\n", Set.of("view"));
+        hidden.put("def f = fn (h: mut Holder): int -> (h.seen.|)\n", Set.of("bump", "link"));
+        Set<String> all = Set.of("value", "bump", "view", "link");
+        for (Map.Entry<String, Set<String>> e : hidden.entrySet()) {
+            Set<String> offered = labels(false, counter + e.getKey());
+            for (String name : all) {
+                boolean isTyped = !e.getKey().contains(".b") || name.startsWith("b");
+                assertEquals(
+                        isTyped && !e.getValue().contains(name),
+                        offered.contains(name),
+                        name + " in " + e.getKey() + ": " + offered);
+            }
+        }
+        assertHides(counter.replace("(this.n)", "(this.|)"), "bump", "view", "link");
+        assertOffers(counter.replace("this.n += 1", "this.|"), "bump", "value");
+        String list = "def f = fn (xs: %s of int): int -> (xs.|)\n";
+        assertHides(list.formatted("list"), "add", "clear", "sort", "set");
+        assertOffers(list.formatted("list"), "size", "get");
+        assertOffers(list.formatted("mut list"), "add", "clear", "size");
+        assertHides("def f = fn (m: map of (string, int)): int -> (m.|)\n", "put", "remove");
+        assertOffers("def xs = list of int ()\nxs.|\n", "add", "size");
     }
 
     @Test

@@ -7,6 +7,8 @@ def tm = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def tr = import("babble/types/type_resolve.ba")
 def members = import("babble/types/members.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+def ch = import("babble/capabilities/cap_hints.ba")
 def j = import("../json.ba")
 def pos = import("../positions.ba")
 def idxMod = import("../index.ba")
@@ -197,14 +199,22 @@ def completeMember = fn io (
     def tokens = doc.parseRes.tokens
     def dot = tokens.get(dotAt)
     # The checker knows the receiver by where its member ends, which is after the cursor when that is in a name.
-    var recT = doc.typeRes.receiverTypes.get(dot.end)
-    if recT == null and dotAt + 1 < tokens.size() then (recT = doc.typeRes.receiverTypes.get(tokens.get(dotAt + 1).end))
+    var memberEnd = dot.end
+    if not doc.typeRes.receiverTypes.containsKey(memberEnd) and dotAt + 1 < tokens.size() then (memberEnd = tokens.get(dotAt + 1).end)
+    def recT = doc.typeRes.receiverTypes.get(memberEnd)
     if recT != null and not tm.isUnknown(recT) and not tm.isAnyType(tm.stripNullable(recT)) then (
         def core = tm.stripNullable(recT)
         def isThis = dotAt > 0 and tokens.get(dotAt - 1).text == "this"
         def h = types.hierarchyOf(doc)
+        def capText = doc.typeRes.receiverCaps.get(memberEnd)
+        def recCap = if capText != null then (cm.fromDisplay(capText)) else (null)
+        var isHidden = false
         for sig in members.listMembers(core, h) do (
             if not sig.name.startsWith(prefix) or (sig.isPrivate and not isThis) then (continue)
+            if recCap != null and not ch.canCallMethod(recCap, core, sig, h) then (
+                isHidden = true
+                continue
+            )
             def hit = occ.resolveOnType(ws, core, sig.name).hit
             if hit != null then (
                 def sym = hit.symbol
@@ -225,7 +235,7 @@ def completeMember = fn io (
                 items.add(makeCompletionItem(sig.name, memberKind(sig, core), tm.formatType(sig.ty), docStr, "0_"))
             )
         )
-        if not items.isEmpty() then (return wrapCompletionList(items))
+        if isHidden or not items.isEmpty() then (return wrapCompletionList(items))
     )
     # A module in a type annotation, or something that only the compiler knows, such as a Java class.
     var first = dotAt - 1

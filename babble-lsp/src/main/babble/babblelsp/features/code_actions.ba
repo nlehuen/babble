@@ -12,6 +12,7 @@ def vfsMod = import("../vfs.ba")
 def wsMod = import("../workspace.ba")
 def imports = import("imports.ba")
 def occ = import("occurrences.ba")
+def types = import("type_at.ba")
 def ren = import("rename.ba")
 
 def TextEdit = record (start: int, end: int, newText: string)
@@ -82,7 +83,10 @@ export def computeCodeActions = fn io (
             case "E0001" or "E0010" or "E0012" then (fixSyntax(site, out))
             case "E0101" then (fixUndefined(ws, site, out))
             case "E0103" then (fixAssignment(ws, site, out))
-            case "E0301" or "E0302" or "E0303" or "E0306" then (fixEffect(site, out))
+            case "E0301" or "E0302" or "E0303" or "E0304" or "E0306" then (
+                fixEffect(site, out)
+                fixParameter(site, out)
+            )
             case "E0410" then (fixMatch(site, out))
             case "W0016" or "W0019" then (fixUnused(ws, site, out))
             case "W0018" then (fixVar(site, out))
@@ -311,6 +315,33 @@ def fixEffect = fn (site: Site, out: mut Actions): void -> (
     def isPurity = purity.kind == tok.TokenKind.TK_PURE or purity.kind == tok.TokenKind.TK_VOLATILE or purity.kind == tok.TokenKind.TK_IO
     def edit = if isPurity then (TextEdit(purity.start, purity.end, word)) else (TextEdit(purity.start, purity.start, word + " "))
     out.add(site, "Mark the function as '" + word + "'", site.doc, list(edit))
+)
+
+# Writes the capability that `mark parameter as mut p` or `mark parameter as shared p` asks for.
+def fixParameter = fn (site: Site, out: mut Actions): void -> (
+    def lead = "mark parameter as "
+    def from = site.message.indexOf(lead)
+    if from < 0 then (return)
+    def asked = site.message.substring(from + lead.length(), site.message.length())
+    def space = asked.indexOf(" ")
+    if space < 0 then (return)
+    def word = asked.substring(0, space)
+    def name = asked.substring(space + 1, asked.length())
+    def isMut = word == "mut"
+    if not isMut and word != "shared" then (return)
+    def param = types.symbolInScope(site.doc, name, site.start)
+    if param == null or param.kind != idxMod.SymKind.PARAM then (return)
+    def tokens = site.doc.parseRes.tokens
+    # A parameter without a type has nowhere to write it.
+    var i = tokenFrom(site.doc, param.nameSpan.start) + 1
+    if i + 1 >= tokens.size() or tokens.get(i).text != ":" then (return)
+    i += 1
+    if not isMut and (tokens.get(i).kind == tok.TokenKind.TK_MUT or tokens.get(i).kind == tok.TokenKind.TK_CONST) then (i += 1)
+    def at = tokens.get(i)
+    if at.text == word then (return)
+    def isReplaced = at.text == (if isMut then ("const") else ("borrowed"))
+    def edit = if isReplaced then (TextEdit(at.start, at.end, word)) else (TextEdit(at.start, at.start, word + " "))
+    out.add(site, "Mark the parameter '" + name + "' as '" + word + "'", site.doc, list(edit))
 )
 
 # --- Missing cases ---
