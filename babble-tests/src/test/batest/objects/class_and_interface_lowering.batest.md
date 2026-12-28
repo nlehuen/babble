@@ -138,7 +138,7 @@ assert(Num(0).isZero() and not Num(5).isZero())
 ## Babble interface extending Java interface rejects unknown this member
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def BadI = interface extends java.lang.Runnable (
     def helper = fn () -> ( this.noSuchJavaMethod() )
 )
@@ -167,7 +167,7 @@ assert(C1().tag() == "a" and C2().tag() == "b" and not C3().isDestroyed())
 ## implements rejects union type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI | OvBase
 ```
 
@@ -184,7 +184,7 @@ error[E0122]: implements needs a statically known interface
 ## implements rejects nullable interface type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI?
 ```
 
@@ -201,7 +201,7 @@ error[E0122]: implements needs a statically known interface
 ## implements rejects parenthesized nullable interface type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () implements (BaseI)?
 ```
 
@@ -218,7 +218,7 @@ error[E0122]: implements needs a statically known interface
 ## implements rejects function type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () implements fn (): int
 ```
 
@@ -235,7 +235,7 @@ error[E0122]: implements needs a statically known interface
 ## implements rejects reassigned interface variable
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 var I = BaseI
 I = OvBase
 def C = class () implements I
@@ -254,7 +254,7 @@ error[E0122]: implements needs a statically known interface
 ## implements rejects parameter name
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def mk = fn (x: any) -> ( class () implements x )
 ```
 
@@ -271,7 +271,7 @@ error[E0122]: implements needs a statically known interface
 ## implements rejects unknown Java interface
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def C = class () implements java.NoSuchIface
 ```
 
@@ -299,7 +299,7 @@ R().run()
 ## Variadic Babble method with too many required params fails Java interface arity
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def R = class () implements java.lang.Runnable (
     def run = fn (a: any?, b: any?, xs: any?...) -> ( () )
 )
@@ -318,7 +318,7 @@ error[E0220]: R.run takes at least 2 arguments, but Runnable.run() passes 0
 ## Optional-param Babble method fails Java interface arity with range wording
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def R = class () implements java.lang.Runnable (
     def run = fn (a: any?, b: any? = 1) -> ( () )
 )
@@ -337,7 +337,7 @@ error[E0220]: R.run takes 1 to 2 arguments, but Runnable.run() passes 0
 ## Qualified super call to undeclared member reports No default
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI (
     def tag = fn (): string -> ( super(BaseI).missing() )
 )
@@ -354,7 +354,7 @@ error[E0122]: No default missing to call
 ## Safe navigation on super is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI (
     def tag = fn (): string -> ( super?.greet() )
 )
@@ -371,7 +371,7 @@ error[E0106]: super must be called directly
 ## super inside a class field initializer is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI (
     def tag = fn (): string -> ( "ok" )
     def x = super.greet()
@@ -389,7 +389,7 @@ error[E0106]: super outside of a method
 ## super inside a static method is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI (
     def tag = fn (): string -> ( "ok" )
 ) static (
@@ -422,7 +422,7 @@ assert(R().doubled == 20 and C(b: 3).a == 1 and C.selfCls.tag == "C")
 ## Calling method on this during record construction rejects escape
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def R = record (x: int) (
     def helper = fn (): int -> ( this.x )
     def y = this.helper()
@@ -442,7 +442,7 @@ error[E0106]: this cannot escape a value class under construction
 ## Required class parameter after optional positional parameter is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Bad = class (def a: int = 1, def b: int)
 ```
 
@@ -468,7 +468,7 @@ assert(C().f(2) == 3 and C().f("hi") == 2)
 ## Interface default with nested non-literal overload is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def g = fn (x: int): int -> ( x )
 def BadI = interface (
     def f = overload(overload(g), fn (s: string): int -> ( 0 ))
@@ -488,7 +488,7 @@ error[E0201]: An interface default must be a function literal: f
 ## Private member on immediately-invoked class literal is rejected statically
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 (class () ( private def secret = 1 ))().secret
 ```
 
@@ -503,7 +503,7 @@ error[E0211]: secret is private
 ## Deep alias chain beyond staticClassOf depth still enforces privacy
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def C = class () ( private def secret = 1 )
 def a0 = C(); def a1 = a0; def a2 = a1; def a3 = a2; def a4 = a3
 def a5 = a4; def a6 = a5; def a7 = a6; def a8 = a7; def a9 = a8

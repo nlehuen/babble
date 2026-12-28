@@ -68,7 +68,7 @@ bottom
 ## An axiom partner keeps its declared contract, which promises no fresh result
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def leaf = fn axiom threadsafe (n: int): mut list of int -> (
     if n > 0 then (return grow(n - 1))
     list of int ()
@@ -98,7 +98,7 @@ error[E0201]: Function grow declared threadsafe violates threadsafe guarantee
 ## Mutual recursion still rejects mutating a module-level list
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def cache = list of int ()
 def leaf = fn io threadsafe (n: int): mut list of int -> (
     if n > 0 then (return grow(n - 1))
@@ -138,7 +138,7 @@ error[E0201]: Function grow declared threadsafe violates threadsafe guarantee
 ## Pure mutual recursion still rejects mutating a module-level list
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def cache = list of int ()
 def leaf = fn (n: int): mut list of int -> (
     if n > 0 then (return grow(n - 1))
@@ -275,7 +275,7 @@ assert(total() == 6)
 ## Pure join block still rejects mutating a module-level list from a branch
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def cache = list of int ()
 def fetch = fn io (): mut list of int -> ( println("fetch"); cache )
 def both = fn (): int -> (
@@ -317,7 +317,7 @@ error[E0301]: Cannot mutate external object in pure function (mut Java method a.
 ## Join block still rejects mutating a borrowed parameter returned by a branch
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def both = fn (xs: list of int): int -> (
     parallel (
         def a = xs

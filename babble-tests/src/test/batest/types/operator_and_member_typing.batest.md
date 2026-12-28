@@ -102,7 +102,8 @@ error[E0208]: Not a number: bad
 ## Error: Not a number: bad (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad: int | string = 1
 -bad
 ```
@@ -181,7 +182,8 @@ error[E0214]: Bad().plus is not callable
 ## Error: Too many parameters: 0 declared, 1 given
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def Bad = class () ( def plus = fn (): int -> ( 1 ) )
 Bad() + 1
 ```
@@ -197,7 +199,8 @@ error[E0220]: Too many parameters: 0 declared, 1 given
 ## Error: Missing parameter: b
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def Bad = class () ( def plus = fn (a: int, b: int): int -> ( a + b ) )
 Bad() + 1
 ```
@@ -228,7 +231,8 @@ error[E0208]: Not a number: "a"
 ## Error: Not comparable: 1 and "a"
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad = 1 < "a"
 ```
 
@@ -243,7 +247,8 @@ error[E0232]: Not comparable: 1 and "a"
 ## Error: Not comparable: A() and B()
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def A = class ()
 def B = class ()
 A() < B()
@@ -260,7 +265,8 @@ error[E0232]: Not comparable: A() and B()
 ## Error: Not comparable: f1 and f2
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f1 = fn () -> ( 1 )
 def f2 = fn () -> ( 2 )
 f1 < f2
@@ -308,7 +314,8 @@ assert(c.i == 9 and c.d == 4.5 and c.s == "hi!" and c.u == 2.5)
 ## Error: Not a number: b
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 var b = true
 b += false
 ```
@@ -330,7 +337,8 @@ error[E0208]: Not a number: false
 ## Error: Not a number: s
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 var s = "hi"
 s -= "i"
 ```
@@ -352,7 +360,7 @@ error[E0208]: Not a number: "i"
 ## Error: Cannot assign to field .x through const shared reference
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def Val = record (x: int)
 var v = Val(1)
@@ -382,7 +390,8 @@ assert(nilBox?.v == null)
 ## Error: Not nullable: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 var x = 5
 x?.foo
 ```
@@ -428,7 +437,8 @@ assert(b.v == 20 and GBox.getCount() == 5)
 ## Error: Not a scope: (5)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 (5).x = 1
 ```
 
@@ -443,7 +453,8 @@ error[E0212]: Not a scope: (5)
 ## Error: Not a scope: 42
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 42.x = 1
 ```
 
@@ -458,7 +469,7 @@ error[E0212]: Not a scope: 42
 ## Error: No such member: missing
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def c = Box(1)
 c.missing = 1
@@ -475,7 +486,7 @@ error[E0210]: No such member: missing
 ## Error: No such member: missing (2)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def C = class () static ( def s = 1 )
 C.missing = 1
@@ -492,7 +503,7 @@ error[E0210]: No such member: missing
 ## Error: x is private
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def C = class () ( private var x: int = 1 )
 def c = C()
@@ -510,7 +521,7 @@ error[E0211]: x is private
 ## Error: p is private
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def Priv = class (private def p: int)
 def b = Priv(1)
@@ -528,7 +539,8 @@ error[E0211]: p is private
 ## Error: No such field in array of char: length (use size())
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def arr = java.lang.String("abc").toCharArray()
 arr.length = 5
 ```
@@ -544,7 +556,8 @@ error[E0232]: No such field in array of char: length (use size())
 ## Assigning to a field of a const shared value is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def Cell = class (var v: int)
 def fb: shared Cell = freeze(Cell(1))
 fb.v = 2
@@ -571,7 +584,8 @@ assert(b.v == 9)
 ## Selecting a member on an unbounded TypeVar is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad of T = fn (x: T) -> ( x.foo )
 ```
 
@@ -586,7 +600,8 @@ error[E0212]: Not a scope: x
 ## CoreCollection static member errors and sortedset/sortedmap/entry selection
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def bad = sortedset.missing
 ```
 
@@ -601,7 +616,8 @@ error[E0201]: No such name in java.util.SortedSet: missing
 ## Error: No such name in java.util.List: missing
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def bad = (list of int).missing
 ```
 
@@ -616,7 +632,8 @@ error[E0201]: No such name in java.util.List: missing
 ## Error: No such name in java.util.SortedMap: missing
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def bad = sortedmap.missing
 ```
 
@@ -631,7 +648,8 @@ error[E0201]: No such name in java.util.SortedMap: missing
 ## Error: No such name in java.util.Map.Entry: missing
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def bad = entry.missing
 ```
 
@@ -646,7 +664,8 @@ error[E0201]: No such name in java.util.Map.Entry: missing
 ## Interface conformance: incompatible override return type is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def IFoo = interface ( def get: fn (): int )
 def BadFoo = class () implements IFoo ( def get = fn (): string -> ( "no" ) )
 ```
@@ -662,7 +681,8 @@ error[E0201]: Type error: expected (): int, got (): string
 ## Inherited default method conformance mismatch against sibling required interface
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def IBase = interface ( def get = fn (): any -> ( 1 ) )
 def IReq = interface ( def get: fn (): int )
 def BadSub = class () implements IBase, IReq

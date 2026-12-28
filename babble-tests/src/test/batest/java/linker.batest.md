@@ -4,7 +4,7 @@ References: BIP001 (compiler & Bootstrap), BIP011 (core types)
 Targets: Bootstrap, JavaLinker, JavaClass, Overloads
 
 ```skip
-babblebabble: uses Java classes; expects a front-end error
+babblebabble: uses Java classes
 interpreter-lean: stuck: No such name: java; expects a front-end error; unsupported: float literal; unsupported: 'type'; unsupported: c...
 ```
 

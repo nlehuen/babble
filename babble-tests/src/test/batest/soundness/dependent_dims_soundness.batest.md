@@ -26,7 +26,7 @@ error[E0244]: Path-dependent dimension requires immutable def binding, got var: 
 ## Mutable var field rejected in tensor shape (E0244)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def MutCfg = class (var D: dim)
 def c = MutCfg(4)
 def x: shared tensor of (float, c.D) = (tensor of (float, 4)).ones()
@@ -61,7 +61,7 @@ error[E0244]: Path-dependent dimension cannot traverse nullable receiver: c
 ## Non-dim int field rejected in dimension path (E0244)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def BadCfg = record (D: int)
 def c = BadCfg(4)
 def x: shared tensor of (float, c.D) = (tensor of (float, 4)).ones()
@@ -78,7 +78,7 @@ error[E0244]: Dimension path 'c.D' must have dim (int(>= 0)) type, got int
 ## Non-path argument rejected when later parameter depends on it (E0245)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def Cfg = record (D: dim)
 def makeCfg = fn (): Cfg -> (Cfg(4))
 def run = fn (c: Cfg, x: shared tensor of (float, c.D)): int -> (x.dim(0))
@@ -102,7 +102,7 @@ error[E0240]: Dimension mismatch: expected c.D, got 4
 ## Local dim cannot escape inside invariant mut list (E0245)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def bad = fn (ys: array of int): mut list of (shared tensor of (float, dyn)) -> (
     def xs = (
         def n: dim = ys.size()
@@ -153,7 +153,7 @@ error[E0240]: Dimension mismatch: expected b.D, got a.D
 ## Dynamic where constructor cannot be called inside nothrow function (E0307)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def Cfg = record (H: dim, Hkv: dim, G: dim) where H == Hkv * G
 def bad = fn nothrow (h: dim, hkv: dim, g: dim): Cfg -> (Cfg(h, hkv, g))
 ```
@@ -169,7 +169,7 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
 ## Forward parameter reference in dependent function rejected (E0245)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def Cfg = record (D: dim)
 def bad = fn (x: shared tensor of (float, c.D), c: Cfg): int -> (x.dim(0))
 ```
@@ -252,7 +252,7 @@ error[E0244]: Cannot select dimension field 'D' on non-record type int
 ## Local dim cannot escape in contravariant function parameter (E0245)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def bad = fn (ys: array of int): fn (shared tensor of (float, dyn)): int -> (
     def f = (
         def n: dim = ys.size()
@@ -282,7 +282,7 @@ error[E0312]: Type error: expected (p0: shared tensor of (float, dyn)): int, got
 ## Local dim cannot escape inside mutable array or invariant record refinement (E0245)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def Cfg = record (D: dim)
 def bad = fn (ys: array of int): mut array of Cfg -> (
     def a = (
@@ -310,7 +310,7 @@ error[E0245]: Local dimension cannot escape inside invariant type: Cfg of (D = n
 
 ```babble
 # babble large="covers this-outside-class, private field, and non-dim param/header/local path errors"
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def x1: shared tensor of (float, this.D) = (tensor of (float, 4)).ones()
 def Secret = class (private def D: dim)
 def s = Secret(4)
@@ -370,7 +370,7 @@ error[E0010]: Syntax error: unexpected 'this'
 ## Invariant generic class escape rejected
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def Inv of T = class (var item: T)
 def bad = fn (ys: array of int): Inv of (shared tensor of (float, dyn)) -> (
     def box = (
@@ -428,7 +428,7 @@ error[E0240]: Tensor shape mismatch: cannot broadcast (a.config.n) and (b.config
 ## Closure returned by an inferred function does not leak its parameter's dim
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def Cfg = record (n: dim)
 def Model = record (config: Cfg, w: shared tensor of (double, config.n))
 def keep = fn (m: Model) -> (fn () -> (m.w))
@@ -467,7 +467,7 @@ error[E0240]: Dimension mismatch: expected m.config.n, got o.config.n
 ## Function type inside a signature cannot use that signature's parameter (E0245)
 
 ```babble
-# skip babblebabble: self-hosted checker does not reject escaping dims
+# skip babblebabble: accepts an invalid program: escaping tensor dimensions
 def Cfg = record (n: dim)
 def bad = fn (c: Cfg, f: fn (x: shared tensor of (double, c.n)): int): int -> (1)
 ```
@@ -483,7 +483,7 @@ error[E0245]: Forward or cyclic dependent parameter reference: c
 ## Returned function cannot take a dim of the function that made it (E0245)
 
 ```babble
-# skip babblebabble: self-hosted checker does not reject escaping dims
+# skip babblebabble: accepts an invalid program: escaping tensor dimensions
 def Cfg = record (n: dim)
 def bad = fn (c: Cfg) -> (fn (x: shared tensor of (double, c.n)): int -> (x.dim(0)))
 ```
@@ -499,7 +499,7 @@ error[E0245]: Local dimension cannot escape inside invariant type: tensor of (do
 ## Returned function cannot leak a dim inside an invariant result (E0245)
 
 ```babble
-# skip babblebabble: self-hosted checker does not reject escaping dims
+# skip babblebabble: accepts an invalid program: escaping tensor dimensions
 def Cfg = record (n: dim)
 def Model = record (config: Cfg, w: shared tensor of (double, config.n))
 def bad = fn (m: Model) -> (fn () -> (array.of(m.w)))

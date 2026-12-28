@@ -24,7 +24,7 @@ def passStr = fn (s: string): string -> ( s )
 ```
 
 ```skip
-babblebabble: expects a front-end error; uses Java classes; expects front-end warnings
+babblebabble: uses Java classes; expects an error outside the portable checker's scope
 interpreter-lean: expects a front-end error; unsupported: Java interfaces
 ```
 

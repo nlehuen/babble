@@ -116,7 +116,7 @@ fn safeAdd (x:int) -> int {nothrow unique}
 ## HirDcePass: pure try with dead catch and non-empty finally strips catch only
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
 # skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()
@@ -223,7 +223,7 @@ top-level:
 ## HirDcePass: two catches with DCE and finally-only DCE
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
 # skip wasm: not portable: java.lang.StringBuilder
 def log = java.lang.StringBuilder()

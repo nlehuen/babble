@@ -61,7 +61,7 @@ warning[W0004]: Redundant type test: long is always long
 ## Byte and short promote to int
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: type byte
 def b: byte = 15
 def s: short = 240
@@ -192,7 +192,7 @@ assert((true & true) == true and (false | false) == false and (true ^ false) == 
 ## Java and C operator precedence
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 assert((1 + 2 << 3) == 24)
 assert((16 >> 1 + 1) == 4)
 assert((1 | 2 ^ 3 & 6) == 1)

@@ -199,7 +199,6 @@ Member used before definition: lateInt
 ## An assignment evaluates to the value it stored, widened to the target's type
 
 ```babble
-# skip babblebabble: widens an assigned int to a double field from static types
 def Meter = class () (
     var d: double = 2.0
 )

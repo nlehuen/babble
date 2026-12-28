@@ -9,7 +9,7 @@ interpreter-lean: unsupported: 'parallel'; expects a front-end error; stuck: No 
 ## Reject non-Send ThreadLocal where Send bound is required
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def acceptSend of (T: Send) = fn (v: T): int -> (1)
 def tl = java.lang.ThreadLocal of int ()
 acceptSend(tl)
@@ -26,7 +26,7 @@ error[E0205]: Type error: type argument java.lang.ThreadLocal(int) does not sati
 ## Reject capturing non-Sync StringBuilder in parallel branch
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def sb = java.lang.StringBuilder()
 def sb2: mut shared java.lang.StringBuilder = sb
 parallel (
@@ -82,7 +82,7 @@ parallel (
 ## Returning outer Sync AtomicInteger from parallel branch is allowed
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip wasm: not portable: java.util.concurrent.atomic.AtomicInteger
 def ai = java.util.concurrent.atomic.AtomicInteger(10)
 def out = parallel (
@@ -113,7 +113,7 @@ assert(okSync(MutHold(java.util.concurrent.atomic.AtomicInteger(1))) == 1)
 ## Generic record with mut field is not Sync when type argument is non-Sync
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def MutHold of T = record (x: mut T)
 def okSync of (U: Sync) = fn (v: U): int -> (1)
 okSync(MutHold(list(1)))

@@ -5,7 +5,8 @@ Covers `MatchExhaustiveness` range subsumption, `MatchEffectAnalyzer` nested pat
 ## Match range subsumption across double ranges
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: double): int -> (
     match x
     case 0.0..10.0 then (1)
@@ -47,7 +48,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Match integer range with double scalar and empty range
 
 ```babble
-# skip babblebabble: a range pattern matches a double scalar
 # skip interpreter-lean: unsupported: 'match'
 # skip wasm: not portable: range of Comparable
 def f = fn (x: int | double, hi: int): int -> (
@@ -178,7 +178,8 @@ println(C().go(4, -5))
 ## Operator method arity mismatch error
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def Box = class (var v: int) (
     def plus = fn (other: Box): Box -> (other)
     def minus = fn (): int -> (-this.v)
@@ -261,7 +262,8 @@ println(bump() + take() + hold())
 ## Default parameter with frozen value for `mut` param is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Box = class (var v: int)
 def bad = fn io (b: mut Box = freeze(Box(1))): int -> (b.v += 1; b.v)
 println(bad())
@@ -278,7 +280,8 @@ error[E0312]: Default value for mut parameter b cannot be const unique
 ## Default parameter with frozen value for `unique` param is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Box = class (var v: int)
 def bad = fn io (b: mut unique Box = freeze(Box(1))): int -> (b.v)
 println(bad())
@@ -301,7 +304,8 @@ error[E0312]: Default value for mut unique parameter b cannot be const
 ## Default parameter with non-unique outer variable for `unique` param is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Box = class (var v: int)
 def g = Box(1)
 def bad = fn io (b: mut unique Box = g): int -> (b.v)
@@ -444,7 +448,8 @@ error[E0205]: Range bound cannot be null: int?
 ## Range pattern rejects incompatible scrutinee type
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case 1..5 then (1) else (0))
 println(f("a"))
 ```
@@ -472,7 +477,8 @@ println(f(1..5))
 ## Typed array destructure impossible pattern with whole binding
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case def w: array of int(def x) then (x) else (0))
 println(f("a"))
 ```
@@ -488,7 +494,8 @@ error[E0412]: Impossible pattern: string cannot match is array of int
 ## Untyped array destructure impossible pattern with whole binding
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case def w: array(def x) then (1) else (0))
 println(f("a"))
 ```
@@ -534,7 +541,8 @@ println(go(c))
 ## For loop rejects mutating frozen custom iterator
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def It = class () (
     var i: int = 0
     def hasNext = fn (): bool -> (this.i < 2)
@@ -575,4 +583,26 @@ println(f(set("ab", "cde"), m))
 
 ```stdout
 8
+```
+
+## A typed exception catch does not make a function nothrow, since a run-time error passes it
+
+```babble
+# skip interpreter-lean: expects a front-end error
+def own = fn nothrow (): string -> (try (throw exception("x")) catch: exception ("caught"))
+def at = fn nothrow (a: array of int, i: int): int -> (try (a.get(i)) catch: exception (0))
+```
+
+```diagnostic
+error[E0307]: Function own declared nothrow violates nothrow guarantee
+  --> <input>:1:11
+   |
+ 1 | def own = fn nothrow (): string -> (try (throw exception("x")) catch: exception ("caught"))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0307]: Function at declared nothrow violates nothrow guarantee
+  --> <input>:2:10
+   |
+ 2 | def at = fn nothrow (a: array of int, i: int): int -> (try (a.get(i)) catch: exception (0))
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```

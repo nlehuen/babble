@@ -49,7 +49,8 @@ assert(twice(list(4, 5)).size() == 4)
 `setValue` writes through to the map, so an entry is not a shared element.
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: static type error
 def bad = fn (): int -> (
     def m = map of (string, int) ()
     m.put("a", 1)
@@ -71,7 +72,8 @@ error[E0312]: Cannot freeze m: field [*] reaches a non-unique value
 ## Soundness: reading a mutable element back still blocks freeze
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: static type error
 def bad = fn (): shared list of mut list of int -> (
     def xs = list of mut list of int ()
     xs.add(list(1))
@@ -93,7 +95,8 @@ error[E0312]: Cannot freeze xs: field [[lit:i:0]] reaches a non-unique value
 ## Soundness: a live key set still blocks freeze after reading an element back
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: static type error
 def bad = fn (p: shared list of string): int -> (
     def m = map of (string, list of string) ()
     m.put("a", p)
@@ -117,7 +120,8 @@ error[E0306]: Cannot freeze m: value is borrowed by keys
 ## Soundness: an element read back is shared, never unique
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: static type error
 def bad = fn (p: shared list of int): mut unique list of int -> (
     def m = list of list of int ()
     m.add(p)
@@ -153,7 +157,8 @@ error[E0312]: Cannot transfer const shared to mut unique (return)
 ## Hint: a plain closure in a mut method needs fn mut to change this
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: static type error
 def each = fn calling f (n: int, f: fn (int): void): void -> (for i in 0..<n do (f(i)))
 def Counter = class (var total: int) (
     def step = fn mut (i: int): void -> (this.total += i)

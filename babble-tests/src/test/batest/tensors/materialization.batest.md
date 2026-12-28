@@ -1,10 +1,13 @@
 # BIP077-I4: Tensor materialization (toArray, toList, copyTo)
 
+```skip
+babblebabble: has no tensor runtime; accepts an invalid program; reports a different diagnostic
+interpreter-lean: unsupported: 'tensor'; expects a compile-time diagnostic
+```
+
 ## tensor.toArray and tensor.toList on contiguous and transposed tensors (BIP077-D4)
 
 ```babble
-# skip babblebabble: unsupported: 'tensor'
-# skip interpreter-lean: unsupported: 'tensor'
 def tf = (tensor of (float, 2, 3)).of(1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f)
 def fa: mut unique array of float = tf.toArray()
 fa.at(0) = 99.0f
@@ -21,8 +24,6 @@ println(fa.at(0), "|", ft.toArray(), "|", ft.toList())
 ## tensor.toArray across all scalar dtypes (BIP077-D4)
 
 ```babble
-# skip babblebabble: unsupported: 'tensor'
-# skip interpreter-lean: unsupported: 'tensor'
 def ti = (tensor of (int, 2)).of(10, 20).toArray()
 def td = (tensor of (double, 2)).of(1.5, 2.5).toArray()
 def tl = (tensor of (long, 2)).of(100L, 200L).toArray()
@@ -39,8 +40,6 @@ println(ti, td, tl, ts, tb, tz)
 ## tensor.toArray and copyTo on half-floats (BIP077-D4)
 
 ```babble
-# skip babblebabble: unsupported: 'tensor'
-# skip interpreter-lean: unsupported: 'tensor'
 def th = (tensor of (float16, 2)).of(1.5f16, 2.5f16)
 def tbf = (tensor of (bfloat16, 2)).of(1.5bf16, 2.5bf16)
 def dstH = array of float16 (2)
@@ -55,8 +54,6 @@ println(th.toArray(), "|", tbf.toArray(), "|", dstH)
 ## tensor.copyTo supports offset, strided views, and bounds checking (BIP077-D4)
 
 ```babble
-# skip babblebabble: unsupported: 'tensor'
-# skip interpreter-lean: unsupported: 'tensor'
 def t = (tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f)
 def dst = array of float (6, init: -1.0f)
 t.copyTo(dst, 1)
@@ -74,8 +71,6 @@ println(dst, "|", dst2, "|", oob1, ",", oob2)
 ## tensor.copyTo rejects const destination array statically
 
 ```babble
-# skip babblebabble: expects a front-end error
-# skip interpreter-lean: expects a compile-time diagnostic
 def t = (tensor of (float, 2)).of(1.0f, 2.0f)
 def dst: const array of float = freeze(array of float (2))
 t.copyTo(dst)
@@ -92,8 +87,6 @@ error[E0306]: Cannot pass const borrowed value to mut borrowed parameter
 ## tensor.copyTo is preserved across -O2 optimization and covers strided scalar dtypes
 
 ```babble
-# skip babblebabble: unsupported: 'tensor'
-# skip interpreter-lean: unsupported: 'tensor'
 def dstI = array of int (4)
 (tensor of (int, 2, 2)).of(1, 2, 3, 4).transpose(0, 1).copyTo(dstI)
 def dstD = array of double (4)
@@ -110,8 +103,6 @@ println(dstI, "|", dstD, "|", dstL)
 ## tensor.copyTo on strided short, byte, bool, float16, and bfloat16 views
 
 ```babble
-# skip babblebabble: unsupported: 'tensor'
-# skip interpreter-lean: unsupported: 'tensor'
 def ds = array of short (4)
 (tensor of (short, 2, 2)).of(short(1), short(2), short(3), short(4)).transpose(0, 1).copyTo(ds)
 def db = array of byte (4)
@@ -128,8 +119,6 @@ println(ds, "|", db, "|", dz)
 ## tensor.copyTo on strided half-floats
 
 ```babble
-# skip babblebabble: unsupported: 'tensor'
-# skip interpreter-lean: unsupported: 'tensor'
 def dh = array of float16 (4)
 (tensor of (float16, 2, 2)).of(1.0f16, 2.0f16, 3.0f16, 4.0f16).transpose(0, 1).copyTo(dh)
 def dbf = array of bfloat16 (4)
@@ -144,8 +133,6 @@ println(dh, "|", dbf)
 ## tensor.copyTo and toList on empty and contiguous tensors
 
 ```babble
-# skip babblebabble: unsupported: 'tensor'
-# skip interpreter-lean: unsupported: 'tensor'
 def e = (tensor of (float, 0)).zeros()
 def de = array of float (0)
 e.copyTo(de)
@@ -160,8 +147,6 @@ println(e.toList(), "|", c.toList())
 ## tensor.copyTo inside helper function and loop is preserved across optimization
 
 ```babble
-# skip babblebabble: unsupported: 'tensor'
-# skip interpreter-lean: unsupported: 'tensor'
 def dump = fn (t: tensor of (float, 2), dst: mut array of float, off: int): void -> (
     t.copyTo(dst, off)
 )
@@ -179,8 +164,6 @@ println(out)
 ## tensor.copyTo rejects wrong argument count
 
 ```babble
-# skip babblebabble: expects a front-end error
-# skip interpreter-lean: expects a compile-time diagnostic
 def t = (tensor of (float, 2)).of(1.0f, 2.0f)
 t.copyTo()
 ```

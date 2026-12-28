@@ -62,7 +62,7 @@ assert(string(classof(res)) == "java.lang.Double")
 ## Error: Missing type: x
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def unused = fn (x) -> ( x + 1 )
 ```
 
@@ -77,7 +77,7 @@ error[E0202]: Missing type: x
 ## Int to double widening on if and early return joins
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: behaves differently at run time: widens an inferred int to double from static types
 def pickNumber = fn (c) -> ( if c then ( 1 ) else ( 2.0 ) )
 def w = pickNumber(true)
 assert(w is double and w + w == 2.0)
@@ -107,7 +107,7 @@ warning[W0004]: Redundant type test: double is always double
 ## Reassignment widening from null to int? and double?
 
 ```babble
-# skip babblebabble: widens an inferred int to double from static types
+# skip babblebabble: behaves differently at run time: widens an inferred int to double from static types
 var infInt = null
 infInt = 7
 assert(infInt == 7)

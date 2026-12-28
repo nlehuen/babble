@@ -48,7 +48,8 @@ assert(p.a.v == 2 and p.b.v == 1)
 ## Prefix overlap: mut whole pair aliases its field pair.a (BIP027-D5)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def p = Pair(Box(1), Box(2))
 mutatePairAndReadBox(p, p.a)
 ```
@@ -64,7 +65,8 @@ error[E0306]: Exclusivity error: mut target p aliases argument p.a
 ## Reverse prefix overlap: mut field pair.a aliases whole pair (BIP027-D5)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def p = Pair(Box(1), Box(2))
 mutateBoxAndReadPair(p.a, p)
 ```
@@ -80,7 +82,8 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument p
 ## Alias-root prefix overlap: local alias of pair overlaps pair.a
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def p = Pair(Box(1), Box(2))
 def alias = p
 mutatePairAndReadBox(alias, p.a)
@@ -97,7 +100,8 @@ error[E0306]: Exclusivity error: mut target alias aliases argument p.a
 ## Depth-bounded access paths (k = 3): prefix overlap still caught past depth 3
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def touch = fn (x: mut Node?, y: Node?) -> ( if x != null then ( x.v = 9 ) )
 def n = Node(1, Node(2, Node(3, Node(4, Node(5, null)))))
 def a = n.next
@@ -118,7 +122,8 @@ error[E0306]: Exclusivity error: mut target n aliases argument d
 ## Deep loop alias chain (> 8 iterations): widened loop fixpoint detects param mutation
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (p: Box, q: mut Box): int -> (
     def a0 = p; var a1 = q; var a2 = q; var a3 = q; var a4 = q
     var a5 = q; var a6 = q; var a7 = q; var a8 = q; var a9 = q
@@ -150,7 +155,8 @@ error[E0306]: Cannot assign to field .v through const borrowed reference
 ## Widened loop traversing linked path chain converges and catches param mutation
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def walkAndMut = fn (head: Node): int -> (
     var cur: Node? = head
     while cur != null do (
@@ -191,7 +197,7 @@ assert(runPure(freeze(hof.Box(21))) == 42)
 ## Cross-module BIP019 readParams forwarding: reading an external mutable Box via HOF is volatile
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: virtual modules
 def hof = import("hof_lib.ba")
 def globalBox = hof.Box(7)
@@ -211,7 +217,7 @@ error[E0302]: Function bad violates deterministic guarantee: mark function as vo
 ## Cross-module HOF mut forwarding: passing mut callback rejects non-mut caller param
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: virtual modules
 def hof = import("hof_lib.ba")
 def bump = fn (b: mut hof.Box): int -> ( b.v = b.v + 1; b.v )

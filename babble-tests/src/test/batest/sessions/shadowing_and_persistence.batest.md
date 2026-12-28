@@ -39,7 +39,7 @@ assert(inc(1) == 101)
 
 ```babble
 # babble session
-# skip interpreter-babble-jvm-o2: expects a front-end error
+# skip interpreter-babble-jvm-o2: accepts an invalid program
 var v = 1
 ```
 

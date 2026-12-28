@@ -48,7 +48,8 @@ error[E0302]: Function bad violates deterministic guarantee: mark function as vo
 ## Reading mutable var callback field on external object requires volatile
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Holder = class (var cb: fn (): int)
 def h = Holder(fn (): int -> ( 1 ))
 def bad = fn (): int -> ( h.cb() )
@@ -76,7 +77,8 @@ assert(f() == 42)
 ## Escaped closure reading captured local var requires volatile
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def makeBad = fn (): fn (): int -> (
     var n = 0
     def inc = fn io () -> ( n += 1 )
@@ -146,7 +148,7 @@ error[E0302]: Function bad violates deterministic guarantee: mark function as vo
 
 ```babble
 # babble session
-# skip interpreter-babble-jvm-o2: expects a front-end error
+# skip interpreter-babble-jvm-o2: accepts an invalid program
 # skip wasm, interpreter-babble-wasm-o2: session case (no Wasm REPL)
 # skip interpreter-lean: session
 def k = 42

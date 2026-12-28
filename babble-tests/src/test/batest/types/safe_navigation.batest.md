@@ -62,7 +62,8 @@ assert(c?.v == null)
 ## Error: Not nullable: n
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def n = 5
 print(n?.foo)
 ```

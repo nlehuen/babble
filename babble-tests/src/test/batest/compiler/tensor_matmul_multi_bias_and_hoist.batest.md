@@ -6,9 +6,8 @@ projections into `OP_MATMUL_MULTI:biases` (including unwrapping static 2-D `broa
 disjoint-mutation statements, across Interpreter, JVM, and Wasm.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime
+lean: unsupported: tensor
 ```
 
 ## Sibling biased 1D matmuls coalesce into OP_MATMUL_MULTI:biases at -O2

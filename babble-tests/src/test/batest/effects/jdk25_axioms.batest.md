@@ -3,7 +3,7 @@
 References: `BIP074` (`java/lang/curated.ba`, `java/lang/foreign/curated.ba`, `java/util/stream/curated.ba`).
 
 ```skip
-babblebabble: expects a front-end error; uses Java classes
+babblebabble: uses Java classes
 interpreter-lean: expects a front-end error; stuck: No such name: java
 ```
 

@@ -43,7 +43,8 @@ assert(xs.get(0) == "a" and xs.get(2) == "bbb")
 ## Error: Type error: type argument Bad does not satisfy bound T of java.util....
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def Bad = class ()
 def xs: java.util.List of Bad = java.util.List.of(Bad())
 java.util.Collections.max(xs)
@@ -60,7 +61,8 @@ error[E0205]: Type error: type argument Bad does not satisfy bound T of java.uti
 ## Error: Type error: type argument java.awt.Point does not satisfy bound T of...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def ptList: java.util.List of java.awt.Point = java.util.Collections.singletonList(java.awt.Point(1, 2))
 java.util.Collections.max(ptList)
 ```
@@ -110,7 +112,8 @@ assert(modes.size() == 1)
 ## Error: Type error: type argument any does not satisfy bound E of java.util....
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def badObjEnum: java.util.EnumSet? of java.lang.Object = null
 ```
 
@@ -125,7 +128,8 @@ error[E0205]: Type error: type argument any does not satisfy bound E of java.uti
 ## Error: Type error: type argument string does not satisfy bound E of java.ut...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def badEnum: java.util.EnumSet? of java.lang.String = null
 ```
 
@@ -178,7 +182,8 @@ assert(cDyn is java.lang.Appendable and not (rev is java.lang.Comparable))
 ## Error: Type error: expected list(string), got java.util.ArrayList(int)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def badList: java.util.List of string = java.util.ArrayList(java.util.List.of(1, 2))
 ```
 
@@ -292,7 +297,8 @@ assert(r == 1.0)
 ## Error: Missing type: cannot infer type arguments for uninf
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def uninf of T = fn (): T? -> ( null )
 uninf()
 ```
@@ -308,7 +314,8 @@ error[E0206]: Missing type: cannot infer type arguments for uninf
 ## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def b: Box? of (int, string) = null
 ```
 
@@ -323,7 +330,8 @@ error[E0204]: Wrong number of type arguments: expected 1, got 2
 ## Error: Wrong number of type arguments: expected 1, got 2 (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def badJava: java.util.ArrayList? of (int, string) = null
 ```
 
@@ -338,7 +346,8 @@ error[E0204]: Wrong number of type arguments: expected 1, got 2
 ## Error: Wrong number of type arguments: expected 0, got 1
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Plain = class ()
 def x: Plain of int = Plain()
 ```
@@ -354,7 +363,8 @@ error[E0204]: Wrong number of type arguments: expected 0, got 1
 ## Error: Wrong number of type arguments: expected 0, got 1 (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad: int of int = 1
 ```
 

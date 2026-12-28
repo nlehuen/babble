@@ -7,9 +7,8 @@ kernels (`addRmsNorm`, `addRmsNormPair`, `addLayerNorm`, `addLayerNormPair`,
 Interpreter, JVM `-O0`/`-O1`/`-O2`, and WebAssembly 3.0.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: uses Java classes; has no tensor runtime
+lean: unsupported: tensor
 ```
 
 ## Integral factoring and zero/self-sub identities

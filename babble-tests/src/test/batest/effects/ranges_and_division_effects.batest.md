@@ -57,7 +57,8 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
 ## Zero constant divisor in mod violates nothrow
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def bad = fn nothrow (x: int): int -> ( x % 0 )
 ```
 
@@ -135,7 +136,8 @@ assert(reconSum(-7, 10) == 3 and reconSum(10, -7) == 3)
 ## Floor division by 2 is not idempotent
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def bad = fn idempotent (x: int): int -> ( x // 2 )
 ```
 
@@ -173,7 +175,8 @@ error[E0101]: No such name: missing
 ## Range arithmetic error: number + range
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad = 1 + (2..5)
 ```
 

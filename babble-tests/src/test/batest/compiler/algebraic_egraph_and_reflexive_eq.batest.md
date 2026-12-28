@@ -407,7 +407,7 @@ fn f (x:int, y:int) -> double {nothrow unique}
 ## Reflexive equality (a == a -> true, a != a -> false) on exact primitives and strings; floats/doubles stay un-folded
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: type float
 # skip wasm: not portable: java.lang.Double.NaN
 def reflEq = fn (b: bool, x: int, s: string): bool -> (
@@ -519,7 +519,7 @@ fn reflFloat (d:double, f:float) -> bool {nothrow unique}
 ## Reflexive equality must not rewrite arbitrary any or impure operands
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
 # skip wasm: not portable: java.lang.Object
 def checkNoRefl = fn io (a: any): bool -> (

@@ -14,7 +14,8 @@ def addInt = fn (a: int, b: int): int -> ( a + b )
 ## Error: static block inside pure function violates pure guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def makeBadStatic = fn () -> (
     def C = class () static ( println("bad") )
     ()
@@ -32,7 +33,8 @@ error[E0301]: static block inside pure function violates pure guarantee
 ## Error: static block inside hermetic function violates hermetic guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class (var v: int) (
     def makeBadStatic = fn mut volatile () -> (
         def I = interface () static ( println("bad") )
@@ -53,7 +55,8 @@ error[E0201]: static block inside hermetic function violates hermetic guarantee
 ## Error: static block inside deterministic function violates deterministic gua...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 axiom java.lang.Math.random: fn volatile
 def makeBadStatic = fn () -> (
     def C = class () static ( def y = java.lang.Math.random() )
@@ -72,7 +75,8 @@ error[E0302]: static block inside deterministic function violates deterministic 
 ## Error: associative requires a pure binary (T, T): T signature
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def f = fn (g: fn associative (x: int): int): int -> ( 1 )
 ```
 
@@ -87,7 +91,8 @@ error[E0309]: associative requires a pure binary (T, T): T signature
 ## Error: associative requires a pure binary (T, T): T signature (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def f = fn (g: fn associative (a: mut Box, b: Box): Box): int -> ( 1 )
 ```
 
@@ -102,7 +107,8 @@ error[E0309]: associative requires a pure binary (T, T): T signature
 ## Error: commutative without mut requires a pure binary (T, T): R signature
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def f = fn (g: fn commutative (a: int): int): int -> ( 1 )
 ```
 
@@ -117,7 +123,8 @@ error[E0309]: commutative without mut requires a pure binary (T, T): R signature
 ## Error: mut commutative requires a value parameter on the mutated target
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def f = fn (g: fn mut commutative (): int): int -> ( 1 )
 ```
 
@@ -132,7 +139,8 @@ error[E0309]: mut commutative requires a value parameter on the mutated target
 ## Error: idempotent without mut requires a pure unary (T): T signature or an ...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (g: fn idempotent (a: int, b: int): int): int -> ( 1 )
 ```
 
@@ -149,7 +157,8 @@ error[E0501]: idempotent without mut requires a pure unary (T): T signature or a
 ## Error: monotone requires ordered parameter and return types without mut
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def f = fn (g: fn monotone (): int): int -> ( 1 )
 ```
 
@@ -164,7 +173,8 @@ error[E0309]: monotone requires ordered parameter and return types without mut
 ## Error: monotone requires ordered parameter and return types without mut (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def f = fn (g: fn monotone (b: Box): Box): int -> ( 1 )
 ```
 
@@ -179,7 +189,8 @@ error[E0309]: monotone requires ordered parameter and return types without mut
 ## Error: injective requires at least one parameter, no mut, and a non-null ret...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def f = fn (g: fn injective (x: int): null): int -> ( 1 )
 ```
 
@@ -194,7 +205,8 @@ error[E0309]: injective requires at least one parameter, no mut, and a non-null 
 ## Error: Function badAssoc declared associative violates associative guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badAssoc = fn associative (x: int, y: double): int -> ( x )
 ```
 
@@ -215,7 +227,8 @@ error[E0309]: associative requires a pure binary (T, T): T signature
 ## Error: Function badComm declared commutative violates commutative guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badComm = fn commutative (x: int, y: double): int -> ( x )
 ```
 
@@ -236,7 +249,8 @@ error[E0309]: commutative without mut requires a pure binary (T, T): R signature
 ## Error: Function bad declared commutative violates commutative guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def C = class (var v: int) (
     def bad = fn mut commutative (): int -> ( this.v )
 )
@@ -259,7 +273,8 @@ error[E0309]: mut commutative requires a value parameter on the mutated target
 ## Error: Function badIdemp declared idempotent violates idempotent guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badIdemp = fn idempotent (x: int, y: int): int -> ( x )
 ```
 
@@ -282,7 +297,8 @@ error[E0501]: idempotent without mut requires a pure unary (T): T signature or a
 ## Error: Function badMono declared monotone violates monotone guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badMono = fn monotone (x: Box): Box -> ( x )
 ```
 
@@ -303,7 +319,8 @@ error[E0309]: monotone requires ordered parameter and return types without mut
 ## Error: Function badInj declared injective violates injective guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badInj = fn injective (x: int): null -> ( null )
 ```
 
@@ -541,7 +558,8 @@ assert(m.v == 5)
 ## Error: value class constructor parameter cannot be mut: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def MutBox = class (var v: int)
 def BadV1 = record (n: int) ( init (x: mut MutBox) -> ( this(x.v) ) )
 ```
@@ -557,7 +575,8 @@ error[E0303]: value class constructor parameter cannot be mut: x
 ## Error: value class BadV2 constructor must be pure
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def BadV2 = record (x: int) (
     init ( println(x) )
 )
@@ -580,7 +599,8 @@ error[E0101]: No such name: x
 ## Error: value class BadV3 constructor must be deterministic
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 var g = 1
 g = 2
 def BadV3 = record (x: int) (
@@ -648,7 +668,8 @@ warning[W0004]: Redundant cast: int
 ## Error: Function badObj violates pure guarantee (performs I/O or external mut...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 var outer = 0
 def badObj = fn () -> (
     def o = (class () (
@@ -713,7 +734,8 @@ assert(c.reader()() == 11)
 ## Storing a returned closure that aliases borrowed parameter b escapes b (BIP017-D6)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def C = class (var v: int) (
     def reader = fn (): fn (): int -> ( fn () -> ( this.v ) )
 )

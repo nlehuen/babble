@@ -37,7 +37,8 @@ error[E0101]: No such name: inner
 ## Error: Name already defined: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def x = 1
 def x = 2
 ```
@@ -130,7 +131,8 @@ assert(f(b: 4) == 5 and g(1, null) == 2)
 ## Function type rejects two variadic parameters
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f: fn (a: int..., b: int...): int = fn (a: int): int -> ( a )
 ```
 
@@ -147,7 +149,8 @@ error[E0209]: More than one variadic parameter: b
 ## Function type rejects variadic parameter with keyword-only separator
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f: fn (..., a: int...): int = fn (a: int): int -> ( a )
 ```
 
@@ -164,7 +167,8 @@ error[E0209]: More than one variadic parameter: a
 ## Function type rejects variadic parameter with default
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f: fn (a: int... = ...): int = fn (a: int): int -> ( a )
 ```
 
@@ -181,7 +185,8 @@ error[E0220]: Variadic parameter with a default: a
 ## Function type rejects required parameter after optional positional parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f: fn (a: int = ..., b: int): int = fn (a: int, b: int): int -> ( a + b )
 ```
 
@@ -198,7 +203,8 @@ error[E0220]: Required parameter after an optional one: b
 ## Axiom declaration inside a while test is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 while axiom java.lang.Math.abs: fn pure do ( () )
 ```
 
@@ -269,7 +275,8 @@ assert(import("nowhere.ba") == "local:nowhere.ba")
 ## Unannotated function called then escaping wakes parameter readers and requires annotation
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (x) -> ( x + 1 )
 def a = f(1)
 def g = f
@@ -286,7 +293,8 @@ error[E0202]: Missing type: x
 ## Unannotated function using recurse as value requires parameter annotation
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (x) -> ( def self = recurse; x + 1 )
 f(1)
 ```

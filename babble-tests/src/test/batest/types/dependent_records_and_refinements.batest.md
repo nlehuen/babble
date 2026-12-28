@@ -27,7 +27,7 @@ print("" + acceptDim(n) + "," + acceptDim(z) + "," + acceptDim(pos) + "," + okCa
 ## Negative literal rejected for dim
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def bad: dim = -1
 ```
 
@@ -61,7 +61,7 @@ true,false,12,12
 ## Statically disproved where constraint is a compile-time error
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Cfg = record (H: dim, Hkv: dim, G: dim) where H == Hkv * G
 Cfg(7, 2, 4)
 ```
@@ -119,7 +119,7 @@ ok:8,mismatch
 ## Passing unrefined record where refined type is required is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Cfg = record (D: dim)
 def take4 = fn (c: Cfg of (D = 4)): int -> (c.D)
 def f = fn (c: Cfg): int -> (take4(c))

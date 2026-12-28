@@ -1,10 +1,13 @@
 # Diagnostic UX ergonomics (BIP099-D7, BIP099-D8)
 
+```skip
+interpreter-lean: static type error
+```
+
 ## Hint: list of long? compared to null suggests list? of long
 
 ```babble
-# skip babblebabble: static type error
-# skip interpreter-lean: static type error
+# skip babblebabble: reports a different diagnostic
 def f = fn (xs: list of long?): bool -> (xs == null)
 ```
 
@@ -21,8 +24,7 @@ error[E0234]: Impossible null comparison: non-nullable list of long? cannot be n
 ## Hint: otherwise on list of long? suggests list? of long
 
 ```babble
-# skip babblebabble: static type error
-# skip interpreter-lean: static type error
+# skip babblebabble: accepts an invalid program
 def f = fn (xs: list of long?): list of long? -> (xs otherwise list of long? ())
 ```
 
@@ -39,7 +41,6 @@ error[E0212]: Not nullable: xs
 ## Unresolved name in pure function emits only E0101 without cascading determinism errors
 
 ```babble
-# skip interpreter-lean: static type error
 def inner = fn (a: int, b: int): int -> (missingMin(a, b))
 def outer = fn (a: int, b: int): int -> (inner(a, b))
 ```
@@ -55,7 +56,7 @@ error[E0101]: No such name: missingMin
 ## Hint: safe member access on `array`, `slice`, and generic `record` of nullable elements
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: accepts an invalid program
 def Box of T = record (v: T)
 def f = fn (a: array of int?, s: slice of int?, b: Box of int?): int -> (
     (a?.size() otherwise 0) + (s?.size() otherwise 0) + (b?.v otherwise 0)
@@ -91,7 +92,7 @@ error[E0212]: Not nullable: b
 ## Hint: assigning `null` to `list of int?` and calling wrapper methods on primitives
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: reports a different diagnostic
 def bad: list of int? = null
 def n = 5; def x = n.intValue(); def y = n.longValue(); def z = n.toString()
 ```
@@ -134,7 +135,7 @@ error[E0212]: Not a scope: n
 ## Invalid collection factory `capacity`, `comparator`, and non-iterable `from` arguments
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: expects an error outside the portable checker's scope
 def a = sortedset(capacity: 4)
 def b = list(capacity: 4)
 def c = list(comparator: fn (x: int, y: int): int -> (x - y))

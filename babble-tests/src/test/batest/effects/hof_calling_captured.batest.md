@@ -43,7 +43,8 @@ in 3
 ## Error: Type error: expected (x: int): int, got io (p0: int): int
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad: fn (x: int): int = compose(ioId, dbl)
 ```
 
@@ -58,7 +59,8 @@ error[E0311]: Type error: expected (x: int): int, got io (p0: int): int
 ## Error: Function p violates pure guarantee (performs I/O or external mutation...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def p = fn (x: int): int -> (compose(ioId, inc)(x))
 ```
 
@@ -73,7 +75,8 @@ error[E0301]: Function p violates pure guarantee (performs I/O or external mutat
 ## Inferred result type: the closure's own summary takes f and g as pure, yet io still reaches p
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def composeInf = fn (f: fn (int): int, g: fn (int): int) -> (fn calling (f, g) (a: int): int -> (g(f(a))))
 def p = fn (x: int): int -> (composeInf(ioId, inc)(x))
 ```
@@ -89,7 +92,8 @@ error[E0301]: Function p violates pure guarantee (performs I/O or external mutat
 ## A closure forwarding captured callbacks is not a subtype of a plain function type
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def badCompose of (A, B, C) = fn (f: fn (A): B, g: fn (B): C): fn (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
 ```
 
@@ -104,7 +108,8 @@ error[E0201]: Type error: expected (p0: A): C, got calling (f, g) (a: A): C
 ## Error: Parameter in calling clause must be a function: n
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def k = fn (f: fn (int): int, n: int): fn calling (f, n) (int): int -> (fn calling (f, n) (a: int): int -> (f(a) + n))
 ```
 
@@ -125,7 +130,8 @@ error[E0201]: Parameter in calling clause must be a function: n
 ## A parameter type cannot name a sibling parameter in its calling clause
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def k = fn (f: fn (int): int, h: fn calling f (int): int): int -> (h(f(1)))
 ```
 
@@ -174,7 +180,8 @@ assert(ok(fn (x: int): int -> (x * 5)) == 6)
 ## Calling a forwarding closure inside the capturing function inherits the callbacks' declared effects (io rej...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad = fn (f: fn io (int): int): int -> (
     def h = fn calling f (a: int): int -> (f(a) + 1)
     h(1)
@@ -210,7 +217,7 @@ in 1
 ## Error: Function p violates pure guarantee (performs I/O or external mutation... (2)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: virtual modules
 def combinators = import("combinators.ba")
 def p = fn (x: int): int -> (combinators.compose(ioId, inc)(x))
@@ -245,7 +252,8 @@ in 2
 ## A shared callback cannot be named in a returned calling clause, since it may be stored anywhere
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def composeShared of (A, B, C) = fn (f: shared fn (A): B, g: shared fn (B): C): fn calling (f, g) (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
 assert(composeShared(inc, fn (x: int): string -> ("v" + x))(41) == "v42")
 ```
@@ -303,7 +311,8 @@ error[E0301]: Function p violates pure guarantee (performs I/O or external mutat
 ## Returning the composition of a calling callback lets it escape by return
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def both = fn calling f (f: fn (x: int): int): fn (x: int): int -> (compose(f, f))
 ```
 
@@ -318,7 +327,8 @@ error[E0201]: Parameter in calling clause escapes via return: remove f from call
 ## Error: Parameter in calling clause escapes via return: remove f from calling
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def back = fn (f: fn (x: int): int): fn calling f (x: int): fn (y: int): int -> (fn calling f (x: int) -> (f))
 ```
 
@@ -333,7 +343,8 @@ error[E0201]: Parameter in calling clause escapes via return: remove f from call
 ## Error: Parameter in calling clause escapes via call to h.put: remove f from...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def keep = fn (h: mut Holder, f: fn (x: int): int): fn io calling f (x: int): int -> (fn io calling f (x: int): int -> (h.put(f); f(x)))
 ```
 
@@ -361,7 +372,8 @@ assert(wrap(dbl)(20) == 41)
 ## A closure capturing a borrowed parameter may not be stored in a field
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def wrap = fn (f: fn (x: int): int): fn (x: int): int -> (fn (x: int): int -> (f(x) + 1))
 def stash = fn (h: mut Holder, f: fn (x: int): int) -> (h.put(wrap(f)))
 ```

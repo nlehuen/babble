@@ -3,7 +3,7 @@
 References: BIP001, BIP008, JavaPackage, JavaClass
 
 ```skip
-babblebabble: expects a front-end error; uses Java classes; expects front-end warnings
+babblebabble: uses Java classes
 interpreter-lean: expects a front-end error; stuck: No such name: java; unsupported: 'is'; stuck: No such name: import
 ```
 

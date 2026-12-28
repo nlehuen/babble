@@ -105,7 +105,7 @@ assert(jbool == flag and jc == ch and jstr == str)
 ## Error: Out of byte range: 128
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def b: byte = 128
 ```
 
@@ -120,7 +120,7 @@ error[E0238]: Out of byte range: 128
 ## Error: Out of byte range: -129
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def b: byte = -129
 ```
 
@@ -135,7 +135,7 @@ error[E0238]: Out of byte range: -129
 ## Error: Out of short range: 32768
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def s: short = 32768
 ```
 
@@ -150,7 +150,7 @@ error[E0238]: Out of short range: 32768
 ## Explicit double suffix cannot contextually narrow to float
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f: float = 1.5d
 ```
 
@@ -335,7 +335,7 @@ assert(cs.length() == 5 and cmp.compareTo("hello") == 0)
 ## Memberless primitives: long has no members
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def x = (1L).toString()
 ```
 
@@ -368,7 +368,7 @@ error[E0212]: Not a scope: 'a'
 ## Memberless primitives: a wrapper method names the conversion to write
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def y = 1.5
 def a = (y + 2.25).intValue()
 def b = 1.5f.floatValue()

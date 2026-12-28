@@ -52,7 +52,7 @@ assert(dyn.size() == 3 and dyn == tuple(1, "a", true))
 ## Tuple factory rejects unknown named parameter
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 tuple(from: list(10, 20))
 ```
 
@@ -94,7 +94,7 @@ error[E0209]: Cannot index empty tuple of ()
 ## Out-of-bounds literal index is rejected at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def t = tuple(1, "a")
 t.get(2)
 ```
@@ -110,7 +110,7 @@ error[E0209]: Tuple index 2 out of bounds for tuple of (int, string)
 ## Negative literal index is rejected at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def t = tuple(1, "a")
 t.get(-1)
 ```
@@ -171,7 +171,7 @@ assert(tuple(1, 2) is Comparable and tuple() is Comparable)
 ## Non-comparable tuple rejects ordering and compareTo at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def t = tuple(1, Box(2))
 t.compareTo(t)
 ```
@@ -187,7 +187,7 @@ error[E0209]: No such name in tuple of (int, Box): compareTo
 ## Nullable element tuple rejects ordering at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def a: tuple of (int, string?) = tuple(1, null)
 def b: tuple of (int, string?) = tuple(1, "x")
 a < b
@@ -217,7 +217,7 @@ assert(xs == list(10, 20, 30) and st.size() == 3 and arr.size() == 3 and arr.get
 ## Reified is checks on empty, typed, and nullable tuples
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def v0: any = tuple()
 def v1: any = tuple(1, "a")
 def v2: any = tuple(1, null)
@@ -268,7 +268,7 @@ assert(res == "bad")
 ## Erased inner generic type in tuple is check is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def v: any = tuple(list(1))
 v is tuple of (list of int)
 ```
@@ -293,7 +293,7 @@ assert(some?.size() == 2 and some?.get(0) == 7 and some?.get(1) == "ok")
 ## Bare tuple type without type arguments is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (t: tuple): int -> (t.size())
 ```
 
@@ -317,7 +317,7 @@ assert(t.get(0) == 42 and e.size() == 0 and s.get(0) == 1 and s.get(1) == "ok")
 ## Explicit tuple factory rejects mismatched element types
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 tuple of (int, string) (1, 2)
 ```
 
@@ -332,7 +332,7 @@ error[E0201]: Type error: expected string, got int
 ## Explicit tuple factory rejects wrong element count
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 tuple of (int, string) (1)
 ```
 
@@ -347,7 +347,7 @@ error[E0209]: Too few tuple elements: expected 2, got 1
 ## Unknown tuple member is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 tuple(1, 2).nope()
 ```
 
@@ -395,7 +395,7 @@ assert(sup.get(0) == 1 and sup.get(1) == "hi")
 ## Disjoint tuple type checks evaluate to false at runtime
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def t: tuple of (int, string) = tuple(1, "a")
 assert(not (t is tuple of (int, int)) and not (t is tuple of (int)))
 ```
@@ -448,7 +448,7 @@ assert(u1 == tuple(1, "a") and u2 == tuple(1))
 ## Explicit tuple factory rejects too many elements
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 tuple of (int, string) (1, "a", 2)
 ```
 
@@ -463,7 +463,7 @@ error[E0209]: Too many tuple elements: expected 2, got 3
 ## Explicit tuple factory rejects mismatched spread tuple
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def p = tuple(1, 2)
 tuple of (int, string) (...p)
 ```
@@ -479,7 +479,7 @@ error[E0209]: Type error: expected tuple of (int, string), got tuple of (int, in
 ## Tuple constructor rejects spreading non-tuple value
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 tuple(...123)
 ```
 
@@ -494,7 +494,7 @@ error[E0222]: Type error: tuple spread ... requires a tuple, got int
 ## Tuple constructor propagates throw expression
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def f = fn (): int -> (def _ = tuple(throw exception("boom"), 1); 0)
 def g = fn (): int -> (def _ = tuple(...(throw exception("boom"))); 0)
 def r1 = try (f()) catch _ (1)
@@ -547,7 +547,7 @@ error[E0220]: Missing parameter: index
 ## Tuple get with spread index and throw index
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def t = tuple(10, 20)
 assert(t.get(...tuple(1)) == 20)
 def f = fn (): int -> (t.get(throw exception("boom")); 0)

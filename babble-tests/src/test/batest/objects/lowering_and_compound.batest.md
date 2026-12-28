@@ -140,7 +140,7 @@ error[E0210]: No such member: missing
 ## Error: sec is private
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () static (
     private def sec = 1
 )

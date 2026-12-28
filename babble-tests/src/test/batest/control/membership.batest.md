@@ -143,7 +143,7 @@ value
 Ranges, collections and maps compare with Java equality, so a `long` is never in a `range of int`.
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def r = 2..5
 print(3L in r)
@@ -160,7 +160,7 @@ error[E0230]: Impossible membership: long is never in r of int(2..5)
 ## Error: membership in a list of another numeric type is impossible
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def l = list of int(3)
 print(3L not in l)
@@ -192,7 +192,7 @@ error[E0232]: Type error: expected range, collection, map, or array, got string
 ## Error: a nullable container is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: regex expectation
 def f = fn (x: int, l: list? of int): bool -> (x in l)
 ```
@@ -208,7 +208,7 @@ error[E0232]: Type error: expected range, collection, map, or array, got list(in
 ## Error: a value of an unrelated type is never in a collection
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 print("a" in list of int(1))
 ```

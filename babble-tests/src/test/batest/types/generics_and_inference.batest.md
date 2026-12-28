@@ -91,7 +91,8 @@ assert(xs.get(0) == "a:1" and xs.get(1) == "bb:2" and xs.get(2) == "ccc:3")
 ## Error: Missing type: cannot infer type arguments for java.util.function.Fun...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def func = java.util.function.Function(fn (s) -> ( s ))
 ```
 
@@ -126,7 +127,8 @@ assert(i.get() == "hi" and i.get2() == "hi" and i.pair().get(0) == "hi")
 ## Error: Wrong number of type arguments: expected 0, got 1
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def x: int of int = 1
 ```
 
@@ -141,7 +143,8 @@ error[E0204]: Wrong number of type arguments: expected 0, got 1
 ## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def b: Box of (int, string) = Box(1)
 ```
 
@@ -156,7 +159,8 @@ error[E0204]: Wrong number of type arguments: expected 1, got 2
 ## Error: Missing type arguments: java.util.List
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def l: java.util.List = java.util.ArrayList()
 ```
 
@@ -177,7 +181,8 @@ error[E0206]: Missing type: cannot infer type arguments for java.util.ArrayList
 ## Error: Wrong number of type arguments: expected 1, got 2 (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def l: java.util.List of (int, string) = java.util.ArrayList()
 ```
 
@@ -198,7 +203,8 @@ error[E0206]: Missing type: cannot infer type arguments for java.util.ArrayList
 ## Error: Type error: type argument string does not satisfy bound E of java.ut...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def e: java.util.EnumSet? of string = null
 ```
 
@@ -225,7 +231,8 @@ assert(xs.get(0) == "ok")
 ## Error: Missing type: cannot infer type arguments for java.util.Optional.empty
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def o = java.util.Optional.empty()
 ```
 
@@ -240,7 +247,8 @@ error[E0206]: Missing type: cannot infer type arguments for java.util.Optional.e
 ## Error: Missing type: cannot infer type arguments for java.util.ArrayList
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def l = java.util.ArrayList()
 ```
 
@@ -255,7 +263,8 @@ error[E0206]: Missing type: cannot infer type arguments for java.util.ArrayList
 ## Error: Missing type: f (recursive)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn (n: int) -> ( f(n - 1) )
 ```
 
@@ -295,7 +304,8 @@ error[E0201]: Type error: expected int, got string
 ## Error: Type error: expected int, got null
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn (): int -> ( )
 ```
 
@@ -343,7 +353,8 @@ error[E0214]: f is not callable
 ## Error: Type error: expected int, got double (x is double because of the ass...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 var x = 1
 def takeInt = fn (n: int) -> ( n )
 takeInt(x)
@@ -361,7 +372,8 @@ error[E0230]: Type error: expected int, got double (x is double because of the a
 ## Error: Type error: expected int, got double (x is double because of the call)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def takeInt = fn (n: int) -> ( n )
 def f = fn (x) -> (
     discard(takeInt(x))
@@ -382,7 +394,8 @@ error[E0230]: Type error: expected int, got double (x is double because of the c
 ## Error: Type error: type argument Item does not satisfy bound T of java.util...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def Item = class (def x: int)
 def xs: mut java.util.List of Item = java.util.ArrayList()
 xs.add(Item(1))

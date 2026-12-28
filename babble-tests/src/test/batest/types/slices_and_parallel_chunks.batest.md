@@ -227,7 +227,7 @@ assert(f(array of float (4), array of float (4)) == "mismatch")
 ## Reject `unique slice` and `shared slice`
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def bad = fn (s: unique slice of int): int -> (s.size())
 ```
@@ -260,7 +260,7 @@ error[E0306]: slice of T is always borrowed and cannot be stored in a field or c
 ## Reject `mut list of slice of int`
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def bad = fn (xs: mut list of slice of int): int -> (xs.size())
 ```
@@ -276,7 +276,7 @@ error[E0306]: slice of T is always borrowed and cannot be stored in a collection
 ## Reject mutating a `const slice of float`
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def bad = fn (s: slice of float): void -> (
     s.set(0, 1.0f)
@@ -294,7 +294,7 @@ error[E0306]: Cannot call mut method set on const borrowed value
 ## Reject `par.forEachChunkMut` aliasing `dst` via captured outer alias
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def par = import("std/parallel")
 def race = fn (dst: mut array of float): void -> (
@@ -541,7 +541,7 @@ assert(run(1) == 103)
 ## Slice diagnostics for length, unknown member, and BLAS-1 on int slice
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def s = (array of int).of(1, 2).asSlice()
 def _a = s.length
@@ -558,7 +558,7 @@ error[E0201]: No such name in slice of int: length (use size())
 ## Slice rejects BLAS-1 dot, scale, and axpy on non-float slice
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def s = (array of int).of(1, 2).sliceMut(0, 2)
 def _d = s.dot(s)
@@ -733,7 +733,7 @@ assert(zc.at(0) and h.at(1) == float16(0.0) and bf.at(1) == bfloat16(0.0))
 ## Array creation diagnostics for named size, invalid init fn, and unique element
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def Box = class (var v: int) ()
 def _a = array of int (size: 4)
@@ -784,7 +784,7 @@ error[E0232]: Type error: expected fn (int): T for array initializer, got Box
 ## Scalar, slice, and byte array unknown member diagnostics
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def _a = float.wrap(1)
 def _b = int.bogus(1)
@@ -910,7 +910,7 @@ assert(opt.at(1) == 1 and aov.at(1) == 2)
 ## Array factory diagnostics for named size, unknown param, unique init, generic, and bad fn
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def Box = class (var v: int) ()
 def _a = array(size: 2, init: 0)

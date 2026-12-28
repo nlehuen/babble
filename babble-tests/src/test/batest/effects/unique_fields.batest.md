@@ -20,10 +20,13 @@ def Slot = class () (
 )
 ```
 
+```skip
+interpreter-lean: expects a front-end error; stuck: No such name: move; unsupported: 'array'
+```
+
 ## A var field is emptied by move and refilled by assignment
 
 ```babble
-# skip interpreter-lean: stuck: No such name: move
 def s = Slot()
 assert(s.bump() == -1)
 s.put(Box(4))
@@ -36,7 +39,6 @@ assert(b.v == 6 and alias.take() == null and s.bump() == -1)
 ## Assigning an owned field yields null
 
 ```babble
-# skip interpreter-lean: stuck: No such name: move
 def Keep = class () (
     private var held: mut unique Box? = null
     def set = fn mut (b: mut unique Box) -> (this.held = move(b))
@@ -49,7 +51,6 @@ assert(k.set(Box(1)) == null and k.take() != null)
 ## Header fields, initializers, and init may fill an owned field
 
 ```babble
-# skip interpreter-lean: stuck: No such name: move
 def H = class (private var a: mut unique Box?) (
     private var b: mut unique Box? = Box(2)
     private var c: mut unique Box?
@@ -67,7 +68,6 @@ assert(H(Box(1)).sum() == 6)
 ## A def field lends its value to the methods of its object
 
 ```babble
-# skip interpreter-lean: stuck: No such name: move
 def Bag = class () (
     private def xs: mut unique list of int = list of int ()
     def add = fn mut (x: int): void -> (discard(this.xs.add(x)))
@@ -83,7 +83,6 @@ assert(bag.size() == 2 and bag.view().get(1) == 4)
 ## A record may own a field too
 
 ```babble
-# skip interpreter-lean: unsupported: 'array'
 def Counter = record (name: string, private hits: mut unique array of int) (
     def hit = fn mut (): int -> (
         this.hits.set(0, this.hits.at(0) + 1)
@@ -97,7 +96,6 @@ assert(c.hit() == 1 and c.hit() == 2)
 ## A const unique field owns a frozen value
 
 ```babble
-# skip interpreter-lean: stuck: No such name: move
 def Holder = class () (
     private var xs: unique list? of int = null
     def set = fn mut (xs: unique list of int): void -> (this.xs = move(xs))
@@ -111,7 +109,6 @@ assert(h.take() != null and h.take() == null)
 ## A generic class may own a value of its type parameter
 
 ```babble
-# skip interpreter-lean: stuck: No such name: move
 def Cell of T = class () (
     private var v: mut unique T? = null
     def set = fn mut (x: mut unique T): void -> (this.v = move(x))
@@ -127,7 +124,7 @@ assert(b.v == 9 and c.take() == null)
 ## Only a private field may be unique
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Bad = class (var b: mut unique Box?)
 ```
 
@@ -142,7 +139,7 @@ error[E0312]: Stored position cannot be unique: mut unique Box?
 ## A static field can't be unique
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Bad = class () static (private var b: mut unique Box? = null)
 ```
 
@@ -157,7 +154,6 @@ error[E0312]: Stored position cannot be unique: mut unique Box?
 ## A unique var field must be nullable
 
 ```babble
-# skip interpreter-lean: expects a front-end error
 def Bad = class (private var b: mut unique Box) (def f = fn mut (): void -> (this.b = Box(1)))
 ```
 
@@ -172,7 +168,6 @@ error[E0312]: Unique var field must be nullable: b (move(this.b) leaves null in 
 ## A unique var field can't be read
 
 ```babble
-# skip interpreter-lean: expects a front-end error
 def Bad = class () (
     private var b: mut unique Box? = null
     def empty = fn (): bool -> (this.b == null)
@@ -190,7 +185,6 @@ error[E0312]: Cannot read unique var field .b: take its value with move(this.b) 
 ## Moving a field needs a mut method
 
 ```babble
-# skip interpreter-lean: expects a front-end error
 def Bad = class () (
     private var b: mut unique Box? = Box(1)
     def take = fn (): mut unique Box? -> (move(this.b))
@@ -208,7 +202,6 @@ error[E0303]: Cannot mutate this (move of field .b): function is not declared mu
 ## Storing a named value needs move
 
 ```babble
-# skip interpreter-lean: expects a front-end error
 def Bad = class () (
     private var b: mut unique Box? = null
     def put = fn mut (x: mut unique Box): void -> (this.b = x)
@@ -226,7 +219,6 @@ error[E0312]: Cannot store x in unique field .b: use move(x)
 ## Storing a shared value is rejected
 
 ```babble
-# skip interpreter-lean: expects a front-end error
 def Bad = class () (
     private var b: mut unique Box? = null
     def put = fn mut (x: mut shared Box): void -> (this.b = x)
@@ -244,7 +236,7 @@ error[E0312]: Cannot transfer mut shared to mut unique (field .b)
 ## A def field can't be moved
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Bad = class () (
     private def b: mut unique Box = Box(1)
     def take = fn mut (): mut unique Box -> (move(this.b))
@@ -274,7 +266,7 @@ error[E0312]: Cannot move expression: target must be a unique local variable
 ## A lent value can't be shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Bad = class () (
     private def b: mut unique Box = Box(1)
     def leak = fn mut (): mut shared Box -> (this.b)
@@ -292,7 +284,6 @@ error[E0306]: Cannot transfer mut borrowed to mut shared (return)
 ## A field can't be moved in init
 
 ```babble
-# skip interpreter-lean: expects a front-end error
 def Bad = class () (
     private var b: mut unique Box? = Box(1)
     init (discard(move(this.b)))

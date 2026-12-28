@@ -51,7 +51,6 @@ println(id(java.lang.Math.abs(m())))
 ## A collection's hashCode hashes its double elements with Double.hashCode
 
 ```babble
-# skip babblebabble: hashCode differs from Java's
 # skip interpreter-lean: unsupported: 'list'
 println(list(2.0).hashCode())
 println(list(-0.0).hashCode())
@@ -71,7 +70,6 @@ println(entry(2.0, 1).hashCode())
 ## A collection's hashCode hashes floats, negative ints, shorts and bytes as Java does
 
 ```babble
-# skip babblebabble: hashCode differs from Java's
 # skip interpreter-lean: unsupported: 'list'
 println(list(float(2.0), float(1.5)).hashCode())
 println(list(-4).hashCode() + list(short(-4)).hashCode() + list(byte(-4)).hashCode())
@@ -87,7 +85,6 @@ println(map(entry(2.0, -0.0)).hashCode())
 ## A primitive array hashes as Arrays.hashCode
 
 ```babble
-# skip babblebabble: hashCode differs from Java's
 # skip interpreter-lean: unsupported: 'array'
 println(array.of(2.0, -0.0).hashCode())
 println(array.of(1, 2).hashCode())
@@ -101,7 +98,6 @@ println(array.of(1, 2).hashCode())
 ## A range hashes its bounds, inclusiveness, step and direction the same in every backend
 
 ```babble
-# skip babblebabble: hashCode differs from Java's
 # skip interpreter-lean: unsupported: char literal
 println((0.5..2.0).hashCode())
 println((1..3).hashCode() == (1L..3L).hashCode())
@@ -289,7 +285,6 @@ println(list(D(-(0.0 / 0.0))).hashCode())
 ## Collections compare array elements by reference identity on Wasm as on JVM (BIP032 round 20)
 
 ```babble
-# skip babblebabble: compares array elements by value, not identity
 # skip interpreter-lean: unsupported: 'array'
 def a = freeze(array.of(1, 2))
 def b = freeze(array.of(1, 2))
@@ -488,7 +483,6 @@ assert(s?.contains("a") == true and e?.getKey() == "x" and e?.getValue() == 1)
 ## Wasm safe navigation picks list overloads by arity and argument type (BIP032 round 23)
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'list'
 def f = fn (v: mut list? of int): string -> (
     v?.add(0, 5)
@@ -556,7 +550,8 @@ assert(run(0, 0) == 0)
 ## Stepped floating-point range pattern against int scrutinee is rejected as non-discrete
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def checkFloatStep = fn (x: int): bool -> (
     match x
         case (1.0..10.0).step(2) then (true)
@@ -598,7 +593,7 @@ warning[W0003]: Unchecked cast: array of Foo
 ## Reference array type test in union distinguishes Babble element classes
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'is'
 def Foo = class (def a: int)
 def Bar = class (def b: int)
@@ -617,7 +612,7 @@ warning[W0003]: Unchecked cast: array of Foo | int
 ## Nested reference array type test distinguishes Babble element classes
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'is'
 def Foo = class (def a: int)
 def Bar = class (def b: int)
@@ -638,7 +633,7 @@ warning[W0003]: Unchecked cast: array of (array of Foo)
 ## Array of string does not match array of range or list on Wasm
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'is'
 def isRangeArr = fn (xs: any): bool -> (xs is array of (range of int))
 def isListArr = fn (xs: any): bool -> (xs is array of (list of int))
@@ -665,7 +660,6 @@ warning[W0003]: Unchecked cast: array of (list(int))
 ## Parent list mutation is visible through subList view on every backend
 
 ```babble
-# skip babblebabble: subList is a copy, not a live view
 # skip interpreter-lean: unsupported: 'list'
 def xs = list(10, 20, 30, 40)
 def sub = xs.subList(1, 3)
@@ -677,7 +671,6 @@ assert(string(sub) == "[99, 30]" and sub == list(99, 30))
 ## SubList view iteration, array(from:), set, and add stay live with parent list
 
 ```babble
-# skip babblebabble: subList is a copy, not a live view
 # skip interpreter-lean: unsupported: 'list'
 def xs = list(10, 20, 30, 40)
 def sub = xs.subList(1, 3)
@@ -692,7 +685,6 @@ assert(copy.get(0) == 99 and items == list(99, 30) and xs == list(10, 99, 77, 88
 ## Invalid subList bounds throw uncaught IllegalArgumentException not caught by catch exception
 
 ```babble
-# skip babblebabble: subList does not check its bounds
 # skip interpreter-lean: regex expectation
 def xs = list(10, 20, 30)
 def r = try (
@@ -710,7 +702,6 @@ assert(r == 1)
 ## Negative subList fromIndex throws uncaught IndexOutOfBoundsException
 
 ```babble
-# skip babblebabble: subList does not check its bounds
 # skip interpreter-lean: regex expectation
 def xs = list(10, 20, 30)
 try (xs.subList(-1, 2); 0) catch _: exception (1)
@@ -748,7 +739,6 @@ println(double(h))
 ## indexOf supplementary code point with Integer.MAX_VALUE must return -1 on Wasm
 
 ```babble
-# skip babblebabble: indexOf takes no code point argument
 # skip interpreter-lean: unsupported: member indexOf of string
 def s = "😀"
 println(s.indexOf(128512, 2147483647))
@@ -942,7 +932,6 @@ assert(C().toString() == "i")
 ## catch: exception lets an integer division by zero through to an outer catch-all (BIP032 round 29)
 
 ```babble
-# skip babblebabble: catch: exception also catches run-time errors
 # skip verifier-lean: outside the fragment: typed catch
 def g = fn (z: int): int -> ( 10 // z )
 def inner = fn (z: int): string -> ( try ("" + g(z)) catch: exception ("core") )
@@ -953,7 +942,6 @@ assert(r == "outer")
 ## catch: exception lets an array index out of bounds through to an outer catch-all (BIP032 round 29)
 
 ```babble
-# skip babblebabble: catch: exception also catches run-time errors
 # skip interpreter-lean: unsupported: 'array'
 def g = fn (a: array of int): int -> ( a.get(5) )
 def inner = fn (a: array of int): string -> ( try ("" + g(a)) catch: exception ("core") )

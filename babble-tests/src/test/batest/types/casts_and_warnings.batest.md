@@ -55,7 +55,8 @@ Type error: expected int, got string
 ## Error: Type error: expected int, got string (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def n = "abc" as int
 ```
 
@@ -70,7 +71,7 @@ error[E0201]: Type error: expected int, got string
 ## Array covariance, Cloneable/Serializable array casts, and nested array assignability
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'array'
 def a: array of string = (array of string).of("a")
 def b: array of any = a
@@ -98,7 +99,8 @@ warning[W0003]: Unchecked cast: array of string
 ## Incompatible primitive array cast is statically rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def a = (array of int).of(1)
 def bad = a as array of double
 ```
@@ -135,7 +137,7 @@ warning[W0004]: Redundant cast: R
 ## Babble/Java interface overlap checks and disjoint final Java class checks
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'is'
 # skip wasm: not portable: java.io.Serializable
 def IA = interface (def a = fn (): int -> (1))
@@ -166,7 +168,8 @@ assert(f(3) == 6 and g(4) == "v4")
 ## Incompatible cast from const shared mutable class to mut class is rejected statically
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def M = class (var x: int)
 def fa: shared any = freeze(M(1))
 def bad = fa as mut M

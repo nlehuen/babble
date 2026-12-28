@@ -62,7 +62,7 @@ class GG
 ## Sub-interface extending Java IntPredicate with default method and is check
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip wasm: not portable: java.util.function.IntPredicate
 def SubP = interface extends java.util.function.IntPredicate (
     def test = fn (x: int): bool -> ( x > 0 )

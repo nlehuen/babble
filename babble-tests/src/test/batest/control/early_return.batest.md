@@ -72,7 +72,8 @@ error[E0201]: Type error: expected int, got string
 ## Error: return outside of a function
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 return 1
 ```
 

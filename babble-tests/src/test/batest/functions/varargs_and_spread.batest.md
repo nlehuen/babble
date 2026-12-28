@@ -256,7 +256,7 @@ assert(a.add(3, 4) == 7 and v.sum(1, 2, 3, 4) == 10)
 ## Error: More than one variadic parameter: b
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def bad = fn (a: int..., b: int...): int -> ( 0 )
 ```
 
@@ -273,7 +273,7 @@ error[E0209]: More than one variadic parameter: b
 ## Error: Variadic parameter with a default: a
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def bad = fn (a: int... = 1): int -> ( 0 )
 ```
 
@@ -290,7 +290,7 @@ error[E0220]: Variadic parameter with a default: a
 ## Error: No such parameter: xs
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 sumInts(xs: 1)
 ```
 
@@ -305,7 +305,7 @@ error[E0220]: No such parameter: xs
 ## Error: Spread into a parameter that takes no sequence: x
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (x: int): int -> ( x )
 f(...list(1, 2))
 ```
@@ -321,7 +321,7 @@ error[E0222]: Spread into a parameter that takes no sequence: x
 ## Error: Spread into a parameter that takes no sequence: arg0
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 "hello".substring(...list(1, 2))
 ```
 
@@ -336,7 +336,7 @@ error[E0222]: Spread into a parameter that takes no sequence: arg0
 ## Error: Type error: expected iterable or array, got java.util.Iterator(int)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def it = list(1, 2).iterator()
 sumInts(...it)
 ```
@@ -352,7 +352,7 @@ error[E0232]: Type error: expected iterable or array, got java.util.Iterator(int
 ## Error: Type error: expected int elements, got string
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 sumInts(...list("a", "b"))
 ```
 
@@ -367,7 +367,7 @@ error[E0201]: Type error: expected int elements, got string
 ## Error: Type error: expected int elements, got string (2)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (xs: list of int): int -> ( 0 )
 f(...set("a"))
 ```
@@ -383,7 +383,7 @@ error[E0201]: Type error: expected int elements, got string
 ## Error: Type error: expected (a: int, r: int...): int, got (a: int, b: ...
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (a: int, b: int): int -> ( a + b )
 def g: fn (a: int, r: int...): int = f
 ```
@@ -399,7 +399,7 @@ error[E0222]: Type error: expected (a: int, r: int...): int, got (a: int, b: int
 ## Error: Missing type: cannot infer type arguments for listOf
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 listOf()
 ```
 
@@ -414,7 +414,7 @@ error[E0206]: Missing type: cannot infer type arguments for listOf
 ## Error: Cannot mutate parameter cs (mut method c.inc): mark parameter as mut cs
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def bad = fn (cs: Counter...) -> ( for c in cs do ( c.inc() ) )
 ```
 

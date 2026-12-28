@@ -2,10 +2,6 @@
 
 References: `BIP101-D4` (`CallableSummary.ThisFieldFootprint`, `CallTransfer`, `InitEffectAnalyzer`, `AliasHeap.readField` private-field aliasing fix, and `CapabilityHints` inside `init`).
 
-```skip
-interpreter-lean: preamble uses map
-```
-
 ```babble
 # babble preamble
 def apply = fn calling f (xs: map of (string, int), f: fn (int): void): void -> (
@@ -14,6 +10,10 @@ def apply = fn calling f (xs: map of (string, int), f: fn (int): void): void -> 
 def each = fn calling f (n: int, f: fn (int): void): void -> (
     for i in 0..<n do (f(i))
 )
+```
+
+```skip
+interpreter-lean: preamble uses map
 ```
 
 ## Direct method call passes one field while mutating a disjoint private field
@@ -50,7 +50,7 @@ assert(Engine().run() == 20)
 ## Soundness: synchronous HOF rejects fn mut closure mutating the same private map
 
 ```babble
-# skip babblebabble: static type error
+# skip babblebabble: accepts an invalid program
 def Bad = class () (
     private def summaries: mut map of (string, int) = map()
     private def poison = fn mut (v: int): void -> (this.summaries.put("x", v))
@@ -72,7 +72,7 @@ error[E0306]: Exclusivity error: mut target this.summaries aliases argument this
 ## Soundness: coarse whole-this mutator still conflicts with encapsulated private field
 
 ```babble
-# skip babblebabble: static type error
+# skip babblebabble: accepts an invalid program
 def wipe = fn (b: mut Bad): void -> (b.clear())
 def Bad = class () (
     private def xs: mut list of int = list(1, 2)
@@ -109,7 +109,7 @@ assert(Counter(5).total == 10)
 ## Hint: plain closure mutating this inside init suggests fn mut
 
 ```babble
-# skip babblebabble: static type error
+# skip babblebabble: reports a different diagnostic
 def Counter = class () (
     var total: int = 0
     private def add = fn mut (i: int): void -> (this.total += i)

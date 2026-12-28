@@ -175,7 +175,6 @@ interface Base
 ## Sibling abstract + default resolution
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def AbsA = interface (def f: fn (x: int): int)
 def DefB = interface (def f = fn (x: int): int -> (x * 3))
@@ -607,7 +606,6 @@ class Rect (w:double, h:double)
 ## Forward reference on `is` target resolves as a static type (BIP012-D8)
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def check = 1 is Later
 def Later = class ()

@@ -23,7 +23,7 @@ interpreter-lean: session
 
 ```babble
 # babble session
-# skip interpreter-babble-jvm-o2: expects front-end warnings
+# skip interpreter-babble-jvm-o2: reports a different diagnostic
 def IB = interface ( def tag = fn (): string -> ("b") )
 def IS = interface extends IB ( def code: fn (): int )
 def P of (A, B) = class (def a: A, def b: B) implements IS (
@@ -55,7 +55,7 @@ warning[W0004]: Redundant type test: P of (int, string) is always IS
 
 ```babble
 # babble session
-# skip interpreter-babble-jvm-o2: expects front-end warnings
+# skip interpreter-babble-jvm-o2: reports a different diagnostic
 def I = interface ( def v: fn (): int )
 def C = class (def n: int) implements I ( def v = fn (): int -> ( this.n ) )
 var m = 1
@@ -97,7 +97,7 @@ assert(getSep().length() > 0)
 
 ```babble
 # babble session
-# skip interpreter-babble-jvm-o2: expects front-end warnings
+# skip interpreter-babble-jvm-o2: reports a different diagnostic
 def w = import("sess_wrap.ba")
 def b = import("sess_base.ba")
 ```
@@ -158,7 +158,7 @@ assert(base == 40)
 
 ```babble
 # babble session
-# skip interpreter-babble-jvm-o2: expects front-end warnings
+# skip interpreter-babble-jvm-o2: reports a different diagnostic
 def M = interface (def v: fn (): int; def d = fn (): int -> (this.v() * 2))
 def B = class (n: int) implements M (def v = fn (): int -> (n))
 def ev = fn (m: M): int -> (m.v() + m.d())

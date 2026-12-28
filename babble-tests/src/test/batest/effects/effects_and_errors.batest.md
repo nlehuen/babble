@@ -17,7 +17,7 @@ def Box = class (var v: int) (
 ```
 
 ```skip
-babblebabble: expects a front-end error; uses Java classes
+babblebabble: uses Java classes; expects an error outside the portable checker's scope
 ```
 
 ## Case 1

@@ -37,7 +37,7 @@ error[E0306]: Cannot transfer const borrowed to const shared (variable s)
 ## Frame-local closure rejects storing mut unique into shared outer var without freeze
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): shared Box -> (
     var s: shared Box = freeze(Box(0))
     def m = Box(1)
@@ -105,7 +105,7 @@ error[E0312]: Cannot transfer const shared to mut shared (variable ms)
 ## Catching a thrown local shared object does not allow mutation
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def s: shared Box = freeze(Box(1))
 def r = try (
     throw s
@@ -128,7 +128,7 @@ error[E0313]: Cannot assign to field .v through const shared reference
 ## Catching a shared object thrown through a helper does not allow mutation
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def g = fn (s: shared Box) -> (throw s)
 def s: shared Box = freeze(Box(1))
 def r = try (
@@ -152,7 +152,7 @@ error[E0306]: Cannot assign to field .v through const borrowed reference
 ## Sequence rest destructuring on frozen list does not grant mutability
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def xs = list of mut Box (Box(1), Box(2))
 def fxs = freeze(xs)
 def r = match fxs
@@ -175,7 +175,7 @@ error[E0313]: Cannot assign to field .v through const shared reference
 ## Sequence rest destructuring on frozen array does not grant mutability
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def xs = (array of mut Box).of(Box(1), Box(2))
 def fxs = freeze(xs)
 def r = match fxs
@@ -198,7 +198,7 @@ error[E0313]: Cannot assign to field .v through const shared reference
 ## Reassigning a narrowed var to mut shared inside if-then prevents freeze
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def g = fn (): mut shared array of any -> (
     def a = (array of any).of(Box(2))
     def b = a; discard(b); a
@@ -236,7 +236,7 @@ assert(f(list of (mut Box)(Box(1))) == 0)
 ## Shared nullable list rejects borrowed element type argument
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def bad: shared list? of borrowed Box = null
 ```
 
@@ -251,7 +251,7 @@ error[E0306]: Stored position cannot be borrowed: Box
 ## Class field nullable list rejects borrowed element type argument
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Holder = class (def bad: list? of borrowed Box)
 ```
 
@@ -266,7 +266,7 @@ error[E0306]: Stored position cannot be borrowed: Box
 ## Nested list of list of borrowed Box is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (xs: list of (list of borrowed Box)): int -> (0)
 ```
 
@@ -281,7 +281,7 @@ error[E0306]: Stored position cannot be borrowed: Box
 ## Plain constructor parameter shadowing a stored body field preserves field capability
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def A = class (b: mut Box) (
     def b: Box = freeze(Box(1))
 )
@@ -337,7 +337,7 @@ assert(f() == 14)
 ## Type alias with shared prefix rejects unmoved mut unique argument
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def SharedBox = type shared Box
 def f = fn (b: SharedBox): int -> (b.v)
 def m = Box(1)
@@ -355,7 +355,7 @@ error[E0201]: Cannot implicitly freeze named binding m; use freeze(m)
 ## Type alias with borrowed prefix is rejected in stored position
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def BBox = type borrowed Box
 def Holder = class (def b: BBox)
 ```
@@ -382,7 +382,7 @@ assert(f(xs).v == 7 and f(3).v == 3)
 ## Creating const shared array of Box from mut Box array is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def mutArr = (array of mut Box).of(Box(1))
 def roArr = (array of Box)(from: mutArr)
 mutArr.get(0).v = 99

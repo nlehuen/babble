@@ -5,9 +5,8 @@ Verifies bounds-check elision safety, negative wrap-around indexing, out-of-boun
 tensor mutation parity, and `DYN_RANK` (`dyn...`) guard against speculative `META_DIM` hoisting.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime
+lean: unsupported: tensor
 ```
 
 ## Negative index valid wrap-around parity

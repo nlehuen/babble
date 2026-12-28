@@ -31,7 +31,7 @@ assert(s1 == "ok" and s2 == "ok" and s3 == "ok")
 ## Cannot make null or void non-nullable with `!`
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def x: (null)! = null
 ```
 
@@ -46,7 +46,7 @@ error[E0212]: Cannot make null non-nullable: null
 ## Cannot make void non-nullable with `!`
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def x: void! = null
 ```
 
@@ -110,7 +110,7 @@ assert(make() == "ok" and unwrap(java.util.Optional.ofNullable("x")) == "x")
 ## `Optional.of` rejects nullable argument via `T!` parameter
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def s: string? = "maybe"
 java.util.Optional.of(s)
 ```
@@ -231,7 +231,7 @@ assert(s.get() == "v=1")
 ## Return-only `fn: any!` without `...` enforces `pure` override contract
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.util.function.Supplier.get: fn: any!
 var n = 0
 def S = class () implements java.util.function.Supplier of string (
@@ -258,7 +258,7 @@ error[E0501]: Function get violates pure guarantee of axiom java.util.function.S
 ## Error: `class nullmarked` removed
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.io.File: class nullmarked ()
 ```
 
@@ -273,7 +273,7 @@ error[E0501]: Unknown axiom class modifier: nullmarked
 ## Error: unmarked concrete return reference type in Java axiom
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.io.File.getName: fn ...: string
 ```
 
@@ -288,7 +288,7 @@ error[E0501]: Reference type in axiom must specify nullability with ! or ?: stri
 ## Error: unmarked parameter reference type in Java axiom
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.lang.String.valueOf: fn (obj: any): string!
 ```
 
@@ -303,7 +303,7 @@ error[E0501]: Reference type in axiom must specify nullability with ! or ?: any
 ## Error: unmarked nested generic type argument in Java axiom
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.lang.System.getenv: fn io (): java.util.Map! of (string, string!)
 ```
 
@@ -318,7 +318,7 @@ error[E0501]: Reference type in axiom must specify nullability with ! or ?: stri
 ## Error: unmarked array element reference type in Java axiom
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.util.Arrays.toString: fn ... (a: array! of any): string!
 ```
 
@@ -333,7 +333,7 @@ error[E0501]: Reference type in axiom must specify nullability with ! or ?: any
 ## Error: unmarked array itself in Java axiom
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.util.Arrays.toString: fn ... (a: array of int): string!
 ```
 
@@ -348,7 +348,7 @@ error[E0501]: Reference type in axiom must specify nullability with ! or ?: arra
 ## Error: primitive type does not take `!` in Java axiom
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.lang.Math.abs: fn nothrow (a: int!): int
 ```
 
@@ -363,7 +363,7 @@ error[E0501]: Primitive type does not take ! in axiom: int!
 ## Error: `...` cannot be combined with explicit effect words
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.lang.String.trim: fn ... nothrow (): string!
 ```
 
@@ -378,7 +378,7 @@ error[E0501]: ... cannot be combined with effect modifiers in axiom: java.lang.S
 ## Error: `...` cannot be combined with parameter effect modifiers
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.util.List.add: fn ... (e: shared any!): bool
 ```
 
@@ -393,7 +393,7 @@ error[E0501]: ... cannot be combined with effect modifiers in axiom: java.util.L
 ## Error: `...` requires a signature or return type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.lang.String.trim: fn ...
 ```
 
@@ -408,7 +408,7 @@ error[E0501]: ... requires a signature or return type in axiom: java.lang.String
 ## Error: `...` is only valid on Java axioms
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 axiom myHostFn: fn ... (x: int): int
 ```
 
@@ -423,7 +423,7 @@ error[E0501]: ... is only valid on Java axioms: myHostFn
 ## Error: constructor axiom `new` cannot declare a return type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.lang.StringBuilder: class static (
     def new: fn ...: java.lang.StringBuilder!
 )

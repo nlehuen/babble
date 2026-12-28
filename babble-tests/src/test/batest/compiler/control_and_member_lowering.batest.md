@@ -250,7 +250,7 @@ top-level:
 ## Empty finally block and early return inside try-catch without finally
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip verifier-lean: outside the fragment: typed catch
 def f = fn (flag: bool): int -> (
     try (

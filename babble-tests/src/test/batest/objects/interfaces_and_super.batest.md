@@ -154,7 +154,8 @@ error[E0121]: Bad does not implement I.run
 ## Error: Ambiguous super.m: A, B. Write super(A).m()
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def A = interface ( def m = fn (): int -> ( 1 ) )
 def B = interface ( def m = fn (): int -> ( 2 ) )
 def C = class () implements A, B (

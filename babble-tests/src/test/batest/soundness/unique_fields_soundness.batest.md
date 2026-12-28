@@ -19,10 +19,13 @@ def Slot = class () (
 )
 ```
 
+```skip
+interpreter-lean: expects a front-end error; stuck: No such name: move
+```
+
 ## Two moves in a row never yield the value twice
 
 ```babble
-# skip interpreter-lean: stuck: No such name: move
 def Twice = class () (
     private var b: mut unique Box? = Box(1)
     def both = fn mut (): bool -> (
@@ -38,7 +41,6 @@ assert(t.both() and not t.both())
 ## A move whose result is discarded still empties the field
 
 ```babble
-# skip interpreter-lean: stuck: No such name: move
 def s = Slot()
 s.put(Box(1))
 discard(s.take())
@@ -48,7 +50,6 @@ assert(s.take() == null)
 ## A method called between move and assignment finds the field empty
 
 ```babble
-# skip interpreter-lean: stuck: No such name: move
 def Re = class () (
     private var b: mut unique Box? = Box(7)
     def take = fn mut (): mut unique Box? -> (move(this.b))
@@ -66,7 +67,6 @@ assert(r.run() and r.run() and r.take()!.v == 7)
 ## An exception between move and assignment leaves the field empty
 
 ```babble
-# skip interpreter-lean: stuck: No such name: move
 def s = Slot()
 s.put(Box(7))
 def r = try (s.with(fn (b: Box): int -> (throw exception("no")))) catch (-5)
@@ -76,7 +76,6 @@ assert(r == -5 and s.take() == null)
 ## Moves in a loop see each refill
 
 ```babble
-# skip interpreter-lean: stuck: No such name: move
 def Loop = class () (
     private var b: mut unique Box? = Box(0)
     def run = fn mut (n: int): int -> (
@@ -95,7 +94,7 @@ assert(Loop().run(5) == 10)
 ## A frozen object never gives its value away
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def f = fn (): mut unique Box? -> (
     def s = Slot()
     s.put(Box(1))
@@ -132,7 +131,7 @@ error[E0312]: Cannot call mut method on const unique value
 ## A value that refers to its owner is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Node = class (def owner: mut Ring)
 def Ring = class () (
     private var n: mut unique Node? = null
@@ -152,7 +151,7 @@ error[E0312]: Cannot transfer to unique: reaches a non-unique value
 ## A value aliased by a container is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def leak = fn (s: mut Slot): int -> (
     def b = Box(1)
     def xs = list of mut Box (b)
@@ -178,7 +177,6 @@ error[E0312]: Cannot move b: variable is not unique (mut shared)
 ## A stored value can't be used under its old name
 
 ```babble
-# skip interpreter-lean: expects a front-end error
 def reuse = fn (s: mut Slot): int -> (
     def b = Box(1)
     s.put(move(b))
@@ -197,7 +195,7 @@ error[E0305]: Use of moved variable b
 ## A borrowed value can't be stored
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Bad = class () (
     private var b: mut unique Box? = null
     def put = fn mut (x: mut Box): void -> (this.b = x)
@@ -222,7 +220,7 @@ error[E0306]: Cannot transfer mut borrowed to mut unique (field .b)
 ## A lent element blocks freezing the object that owns it
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Bag = class () (
     private def xs: mut unique list of mut Box = list of mut Box ()
     def add = fn mut (x: mut shared Box): void -> (discard(this.xs.add(x)))
@@ -248,7 +246,7 @@ error[E0306]: Cannot freeze bag: value is borrowed by b
 ## A header field consumes its argument
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def R = record (private b: mut unique Box) (def v = fn (): int -> (this.b.v))
 def f = fn (): int -> (
     def b = Box(1)
@@ -269,7 +267,6 @@ error[E0305]: Use of moved variable b
 ## Two parallel branches can't both move the field
 
 ```babble
-# skip interpreter-lean: expects a front-end error
 def P = class () (
     private var b: mut unique Box? = Box(1)
     def race = fn mut (): bool -> (
@@ -298,7 +295,7 @@ error[E0303]: Parallel branch must be threadsafe: mutates 'this' inside parallel
 ## A method that moves its field is not idempotent
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
 def I = class () (
     private var b: mut unique Box? = Box(1)
     def take = fn mut idempotent (): mut unique Box? -> (move(this.b))

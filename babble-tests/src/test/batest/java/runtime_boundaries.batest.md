@@ -18,7 +18,7 @@ def Cb = class () implements tests.JavaClassDemo.TypedCallback (
 ```
 
 ```skip
-babblebabble: expects a front-end error; uses Java classes
+babblebabble: uses Java classes
 interpreter-lean: expects a front-end error; unsupported: Java interfaces
 wasm: not portable: Java package import: org.babblelang.tests
 ```

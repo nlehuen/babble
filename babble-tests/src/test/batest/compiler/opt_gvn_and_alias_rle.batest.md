@@ -374,7 +374,7 @@ fn rbNN (x:obj) -> obj {pure unique}
 ## Convert simplification: box(nonnull(null)) still throws expected int error
 
 ```babble
-# skip babblebabble: words a null error from the static type
+# skip babblebabble: behaves differently at run time: words a null error from the static type
 # skip interpreter-lean: expects a front-end error
 def rbNN = fn (x: int?): any -> (def y: int = x!; y)
 rbNN(null)

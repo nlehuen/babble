@@ -52,7 +52,7 @@ assert(inv(5) == 10 and inv(-5) == -10 and inv(0) == 0)
 Without the check, `signum(0)` would be assumed non-zero and `10 // signum(n)` certified `nothrow`.
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.lang.Integer.signum: fn pure nothrow (i: int(!= 0)): int(-1..1, != 0)
 def t = fn nothrow (n: int): int -> (10 // java.lang.Integer.signum(n))
 ```
@@ -116,7 +116,7 @@ assert(z == 3)
 ## Axiom scalar bounds require a discrete scalar
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.lang.String.isEmpty: fn pure nothrow (): bool(> 0)
 ```
 

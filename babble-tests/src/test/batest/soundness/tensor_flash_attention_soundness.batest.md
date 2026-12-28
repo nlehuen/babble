@@ -7,12 +7,6 @@ unbroadcast dynamic `mask` and `K` batch mismatches, IEEE-754 special floats (`-
 `NaN` propagation), tie-breaking across `> 256`-element `argmax`/`topk`, and `literally (...)`
 bit-exactness.
 
-```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
-```
-
 ```babble
 # babble module=attn_helpers.ba
 export def T2 = type tensor of (float, dyn, dyn)
@@ -43,6 +37,11 @@ def f3 = fn (a: int, b: int, c: int, v: float): shared ah.T3 -> (
 def q22 = (tensor of (float, 2, 2)).of(1f, 0f, 0f, 1f)
 def v22 = (tensor of (float, 2, 2)).of(2f, 4f, 6f, 8f)
 def m22 = (tensor of (float, 2, 2)).zeros()
+```
+
+```skip
+babblebabble: has no tensor runtime
+lean: unsupported: tensor
 ```
 
 ## Mismatched Q and K throws TensorShapeException before evaluating side-effecting V

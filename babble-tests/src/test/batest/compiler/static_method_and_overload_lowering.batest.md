@@ -194,7 +194,7 @@ fn g (x:int) -> int {nothrow unique}
 ## Same-module class static methods (plain, overloaded, this-call)
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def C = class (x: int) static (
     def ov = overload (fn (a: int): int -> ( a + 10 ), fn (a: double): double -> ( a + 0.5 ))
     def pair = fn (a: int): int -> ( this.ov(a) + 1 )

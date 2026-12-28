@@ -41,7 +41,8 @@ error[E0301]: Function badHerm violates pure guarantee (performs I/O or external
 ## Error: Function badDet violates deterministic guarantee: mark function as v...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 axiom java.lang.Math.random: fn volatile
 def badDet = fn () -> ( java.lang.Math.random() )
 ```
@@ -57,7 +58,8 @@ error[E0302]: Function badDet violates deterministic guarantee: mark function as
 ## Error: Function badNothrow2 declared nothrow violates nothrow guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def badNothrow = fn io () -> ( java.lang.Integer.parseInt("1") )
 def badNothrow2 = fn nothrow (s: string): int -> ( int(s) )
 ```
@@ -99,7 +101,8 @@ assert(useJavaStr(pt) == "p=java.awt.Point[x=1,y=2]")
 ## Error: Function badRegDet violates deterministic guarantee: mark function a...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def badRegDet = fn (r: Reg): string -> ( "r=" + r )
 ```
 
@@ -151,7 +154,8 @@ assert(okSam() == 1)
 ## Error: Function badSamLambda violates pure guarantee (performs I/O or extern...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 axiom java.util.ArrayList.new: fn pure
 axiom java.util.ArrayList.add: fn mut
 axiom java.util.ArrayList.forEach: fn pure
@@ -183,7 +187,8 @@ error[E0306]: Cannot call mut method add on const borrowed value
 ## Error: Function badSamClass violates pure guarantee (performs I/O or externa...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 axiom java.util.ArrayList.new: fn pure
 axiom java.util.ArrayList.add: fn mut
 axiom java.util.ArrayList.forEach: fn pure
@@ -224,7 +229,8 @@ error[E0306]: Type error: expected java.util.function.Consumer(borrowed any), go
 ## Error: Exclusivity error: mut target b aliases argument b
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def SwapBox = class (var v: int) (
     def swapWith = fn mut (other: mut SwapBox) -> (
         def t = this.v
@@ -282,7 +288,8 @@ assert(dAdd(1.5, 2.5) == 4.0)
 ## Error: Type error: expected commutative (a: int, b: int): int, got (a: ...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badSub: fn commutative (a: int, b: int): int = fn (a: int, b: int): int -> ( a - b )
 ```
 
@@ -343,7 +350,8 @@ assert(mc3(4) == 4)
 ## Error: Function badStaticRead violates deterministic guarantee: mark functi...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def nDet = class () static (
     def s = Box(1)
 )
@@ -384,7 +392,8 @@ assert(sRight(4) == "!4")
 ## Error: associative requires a pure binary (T, T): T signature
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badAssocDom = fn (f: fn associative (a: int, b: double): double): int -> ( 1 )
 ```
 
@@ -399,7 +408,8 @@ error[E0309]: associative requires a pure binary (T, T): T signature
 ## Error: associative requires a pure binary (T, T): T signature (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badAssocRet: fn associative (a: int, b: int): double = fn (a: int, b: int): double -> ( a + b )
 ```
 
@@ -420,7 +430,8 @@ error[E0309]: Type error: expected associative (a: int, b: int): double, got (a:
 ## Error: commutative without mut requires a pure binary (T, T): R signature
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badCommDom = fn (f: fn commutative (a: int, b: double): double): int -> ( 1 )
 ```
 
@@ -435,7 +446,8 @@ error[E0309]: commutative without mut requires a pure binary (T, T): R signature
 ## Error: commutative without mut requires a pure binary (T, T): R signature (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badCommParam: fn commutative (a: int, b: string): int = fn (a: int, b: string): int -> ( a )
 ```
 
@@ -456,7 +468,8 @@ error[E0309]: Type error: expected commutative (a: int, b: string): int, got (a:
 ## Error: mut commutative requires a value parameter on the mutated target
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badCommMutOne = fn (f: fn commutative (a: mut Box): null): int -> ( 1 )
 ```
 
@@ -471,7 +484,8 @@ error[E0309]: mut commutative requires a value parameter on the mutated target
 ## Error: idempotent without mut requires a pure unary (T): T signature or an ...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def badIdemRet = fn (f: fn idempotent (a: int): string): int -> ( 1 )
 ```
 
@@ -488,7 +502,8 @@ error[E0501]: idempotent without mut requires a pure unary (T): T signature or a
 ## Error: idempotent without mut requires a pure unary (T): T signature or an ... (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badIdemArity: fn idempotent (a: int, b: int): int = fn (a: int, b: int): int -> ( a + b )
 ```
 
@@ -511,7 +526,8 @@ error[E0309]: Type error: expected idempotent (a: int, b: int): int, got (a: int
 ## bool is non-null so accepted by signature check; null return triggers the error
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def injBool = fn (f: fn injective (x: int): bool): int -> ( 1 )
 def badInjNull = fn (f: fn injective (x: int): null): int -> ( 1 )
 ```
@@ -527,7 +543,8 @@ error[E0309]: injective requires at least one parameter, no mut, and a non-null 
 ## Error: monotone requires ordered parameter and return types without mut
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badMonoAny: fn monotone (x: any): any = fn (x: any): any -> ( x )
 ```
 
@@ -563,7 +580,8 @@ assert(obj.pick(true)() == 1)
 ## Error: Type error: expected (): (): int, got shared (): (): int
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class (def v: int) (
     def make = fn shared (): fn (): int -> ( fn () -> ( this.v ) )
 )
@@ -582,7 +600,8 @@ error[E0312]: Type error: expected (): (): int, got shared (): (): int
 ## Error: static block inside hermetic function violates hermetic guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def SBox = class (var v: int) (
     def fHerm = fn mut volatile () -> (
         def C = class () static ( println("side") )
@@ -603,7 +622,8 @@ error[E0201]: static block inside hermetic function violates hermetic guarantee
 ## Error: static block inside pure function violates pure guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def fPure = fn () -> (
     def C = class () static ( println("side") )
     ()
@@ -621,7 +641,8 @@ error[E0301]: static block inside pure function violates pure guarantee
 ## Error: static block inside deterministic function violates deterministic gua...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 axiom java.lang.System.nanoTime: fn volatile
 def fDet = fn () -> (
     def C = class () static ( java.lang.System.nanoTime() )
@@ -640,7 +661,7 @@ error[E0302]: static block inside deterministic function violates deterministic 
 ## Top-level io axiom allows calling Java method outside pure functions
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'axiom'
 # skip wasm: not portable: java.lang.System.nanoTime
 axiom java.lang.System.nanoTime: fn io
@@ -674,7 +695,8 @@ assert(herm(5) == 10)
 ## Wrapping 32-bit int addition cannot satisfy monotone guarantee
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badMono = fn monotone (x: int): int -> ( x + 1 )
 ```
 
@@ -715,7 +737,8 @@ assert(l.size() == 1)
 ## Calling mut method on non-mut parameter is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def bad = fn (b: MutBox) -> ( b.addTo(1) )
 ```
 

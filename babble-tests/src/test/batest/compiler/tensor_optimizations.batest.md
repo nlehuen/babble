@@ -4,9 +4,8 @@ Verifies `-O1`/`-O2` tensor HIR optimizations (`TensorOptPass` and `FbipReusePas
 Pattern C) and bit-identical numerical parity across Interpreter, JVM, and Wasm.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime
+lean: unsupported: tensor
 ```
 
 ## Elementwise chain fuses into TensorFusedKernel at -O1/-O2

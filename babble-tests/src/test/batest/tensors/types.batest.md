@@ -152,7 +152,8 @@ error[E0240]: Dimension mismatch: expected 5, got 4
 ## Error: Tensor dtype mismatch
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: tensor of (bfloat16, 4)): tensor of (float, 4) -> ( x )
 ```
 
@@ -227,7 +228,8 @@ error[E0240]: Dimension mismatch: expected 32, got dyn — narrow with 'is' or '
 ## Error: Cannot unify two distinct dyn axes for shared dim parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def pair of (B: dim) = fn (a: tensor of (float, B), b: tensor of (float, B)): tensor of (float, B) -> ( a )
 def bad = fn (x: tensor of (float, dyn), y: tensor of (float, dyn)): tensor of (float, dyn) -> (
     pair(x, y)
@@ -245,7 +247,8 @@ error[E0209]: Cannot unify distinct dyn dimensions for dim B: unpack with .withD
 ## Error: Dimension constraint failed on explicit application
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f of (H: dim, K: dim, D: dim == H * K) = fn (x: tensor of (float, D)): tensor of (float, D) -> ( x )
 def bad = f of (4, 8, 16)
 ```
@@ -338,7 +341,8 @@ error[E0240]: Tensor reshape element-count mismatch: cannot reshape (3, 4) to (5
 ## Error: Tensor cannot participate in intersection type
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I = interface ( def m: fn (): int )
 def bad = fn (x: tensor of (float, 4) & I): int -> ( 0 )
 ```

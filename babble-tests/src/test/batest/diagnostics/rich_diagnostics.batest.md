@@ -48,7 +48,7 @@ error[E0101]: No such name: widht
 ## Type mismatch with cross-module declaration provenance
 
 ```babble
-# skip babblebabble: expects a front-end error; expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def d = import("defs.ba")
 d.clamp("bad")
 ```
@@ -110,7 +110,7 @@ error[E0410]: Non-exhaustive match: missing Color.BLUE
 ## Redundant else arm warning diagnostic
 
 ```babble
-# skip babblebabble: expects a front-end error; expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def Flag = enum ( def ON; def OFF )
 def toInt = fn (f: Flag): int -> (
     match f

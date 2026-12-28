@@ -5,12 +5,6 @@ and Grouped-Query Attention chains `softmax((Q @ K^T) * scale [+ mask], axis = -
 `OP_FLASH_ATTENTION` (`postScale`, `preScaleQ`, `unscaled`, and masked), while leaving chains
 whose intermediate `scores` or `probs` bindings remain live unfused.
 
-```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
-```
-
 ```babble
 # babble preamble
 def math = import("std/math")
@@ -23,6 +17,11 @@ def v2 = (tensor of (float, 3, 4)).full(3.0f)
 def m2 = (tensor of (float, 2, 3)).zeros()
 def zq = (tensor of (float, 2, 4)).zeros()
 def zk = (tensor of (float, 3, 4)).zeros()
+```
+
+```skip
+babblebabble: has no tensor runtime
+lean: unsupported: tensor
 ```
 
 ## Multi-def 3-D GQA post-scaled attention fuses into OP_FLASH_ATTENTION:postScale at -O2

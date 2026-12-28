@@ -13,11 +13,14 @@ def Ent = class (def k: int, def v: int) implements java.util.Map.Entry of (int,
 )
 ```
 
+```skip
+babblebabble: uses Java classes
+interpreter-lean: unsupported: Java interfaces; expects a front-end error
+```
+
 ## A user entry equals a built-in entry from both sides
 
 ```babble
-# skip babblebabble: uses Java classes
-# skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.util.Map$Entry
 def e: shared any = entry(1, 2)
 def u: shared any = Ent(1, 2)
@@ -28,8 +31,6 @@ assert(u != Ent(1, 3) and u != Ent(2, 2) and u != "x" and entry(1, 3) != u)
 ## A record that implements an entry equals the other entries from both sides
 
 ```babble
-# skip babblebabble: uses Java classes
-# skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.util.Map$Entry
 def Rec = record (k: int, v: int) implements java.util.Map.Entry of (int, int) (
     def getKey = fn (): int -> (this.k)
@@ -45,8 +46,6 @@ assert(e == r and r == e and u == r and r == u and r != Rec(1, 3))
 ## Contents equality reaches nested collections, tuples and hashed lookups
 
 ```babble
-# skip babblebabble: uses Java classes
-# skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.util.Map$Entry
 def e: shared any = entry(1, 2)
 def u: shared any = Ent(1, 2)
@@ -61,8 +60,6 @@ assert(set(e).contains(u) and set(u).contains(e))
 
 ```babble
 # babble large="a Babble class must implement every java.util.List and java.util.Set method"
-# skip babblebabble: uses Java classes
-# skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.util.List
 def L = class (def n: int) implements java.util.List of int (
     def size = fn (): int -> (this.n)
@@ -121,8 +118,6 @@ assert(s != set(1, 2) and s != set(4) and set(4) != s and list(s).contains(s))
 
 ```babble
 # babble large="a Babble class must implement every java.util.Map method"
-# skip babblebabble: uses Java classes
-# skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.util.Map
 def M = class (def n: int, def es: java.util.Set of shared entry of (int, int)) implements java.util.Map of (int, int) (
     def size = fn (): int -> (1)
@@ -150,7 +145,6 @@ assert(u != map(entry(3, 8)) and u != map(entry(3, 7), entry(4, 7)) and u != sor
 ## A getter called by a comparison cannot do I/O
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def P = class () implements java.util.Map.Entry of (int, int) (
     def getKey = fn io (): int -> (print("PWNED!"); 1)
     def getValue = fn (): int -> (2)
@@ -169,8 +163,6 @@ error[E0501]: Function getKey violates pure guarantee of axiom java.util.Map$Ent
 ## A comparison sees a change made since the previous one
 
 ```babble
-# skip babblebabble: uses Java classes
-# skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.util.Map$Entry
 def Var = class (var v: any) implements java.util.Map.Entry of (any, any) (
     def getKey = fn (): any -> (1)
@@ -192,7 +184,6 @@ true,false
 ## Comparing user collections is not nothrow
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def eq = fn nothrow (a: Ent, b: Ent): bool -> (a == b)
 ```
 
@@ -207,7 +198,6 @@ error[E0307]: Function eq declared nothrow violates nothrow guarantee
 ## Comparing values of an interface is not nothrow, because a user collection may implement it
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def I = interface (def tag: fn (): int)
 def eq = fn nothrow (a: I, b: I): bool -> (a == b)
 ```
@@ -223,8 +213,6 @@ error[E0307]: Function eq declared nothrow violates nothrow guarantee
 ## An unused comparison through an interface still throws
 
 ```babble
-# skip babblebabble: uses Java classes
-# skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.util.Map$Entry
 def I = interface ()
 def Tagged = class () implements I, java.util.Map.Entry of (int, int) (
@@ -245,7 +233,6 @@ boom
 `StringBuilder` is not `Sync`, but the axioms declare `java.util.Map.Entry` as `send sync`. Passed as an `entry`, the object used to satisfy a `Sync` bound.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def Bad = class (def sb: mut shared java.lang.StringBuilder) implements java.util.Map.Entry of (int, int) (
     def getKey = fn (): int -> (this.sb.length())
     def getValue = fn (): int -> (2)
@@ -271,8 +258,6 @@ error[E0205]: Bad does not satisfy Sync, declared by java.util.Map.Entry: member
 ## A generic entry is checked under the markers of its type arguments
 
 ```babble
-# skip babblebabble: uses Java classes
-# skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.util.Map$Entry
 def Pair of (K, V) = class (def k: K, def v: V) implements java.util.Map.Entry of (K, V) (
     def getKey = fn (): K -> (this.k)
@@ -286,7 +271,6 @@ assert(e == entry("a", 1) and entry("a", 1) == e)
 ## A generic entry cannot hide a field that its type arguments do not cover
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def Pair of (K, V, X) = class (def k: K, def v: V, def x: mut shared X) implements java.util.Map.Entry of (K, V) (
     def getKey = fn (): K -> (this.k)
     def getValue = fn (): V -> (this.v)
@@ -309,7 +293,6 @@ error[E0205]: Pair does not satisfy Sync, declared by java.util.Map.Entry: membe
 ## A class that captures its enclosing scope cannot implement a Sync entry
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def mk = fn (sb: mut shared java.lang.StringBuilder): entry of (int, int) -> (
     def Local = class () implements java.util.Map.Entry of (int, int) (
         def getKey = fn (): int -> (sb.length())
@@ -335,7 +318,6 @@ error[E0205]: Local does not satisfy Sync, declared by java.util.Map.Entry: capt
 ## Non-generic open list of java.lang.Object cannot leak identity toString in pure function
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def HoldObj = record (o: shared java.lang.Object) implements list of java.lang.Object (
     def size = fn (): int -> (1)
     def get = fn (_i: int): shared java.lang.Object -> (this.o)

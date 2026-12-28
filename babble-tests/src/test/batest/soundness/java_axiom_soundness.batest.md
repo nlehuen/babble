@@ -5,10 +5,14 @@ Regressions uncovered by `AxiomSoundnessTestCase` (`BIP032-I1`) across `java/uti
 - `Collection.hashCode()` (`ArrayDeque`, `PriorityQueue`, `Map.values()`) inherits `Object.hashCode()` identity hashing and requires `volatile`, whereas `List.hashCode()` and `Set.hashCode()` stay deterministic `pure`.
 - `Comparator.reverseOrder()` (0-arg static forwarder to `Collections.reverseOrder()`) and `Map.Entry.comparingByKey()` (`LambdaMetafactory` static singleton) return cached shared singletons and must not be inferred `fresh` (`mut unique`).
 
+```skip
+babblebabble: uses Java classes; expects an error outside the portable checker's scope; accepts an invalid program
+interpreter-lean: expects a front-end error; stuck: No such name: java
+```
+
 ## PriorityQueue.comparator must be typed nullable Comparator?
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def pq = java.util.PriorityQueue of int ()
 def cmp: java.util.Comparator of any? = pq.comparator()
 println(cmp.compare(1, 2))
@@ -25,9 +29,7 @@ error[E0233]: Type error: expected java.util.Comparator(any?), got java.util.Com
 ## PriorityQueue.comparator returns null for natural order and non-null for custom comparator
 
 ```babble
-# skip babblebabble: uses Java classes
 # skip wasm: not portable: java.util.PriorityQueue
-# skip interpreter-lean: stuck: No such name: java
 def nat = java.util.PriorityQueue of int ()
 def rev = java.util.PriorityQueue of int (fn (a: int, b: int): int -> (b - a))
 rev.add(1)
@@ -38,7 +40,6 @@ assert(nat.comparator() == null and rev.comparator() != null and rev.peek() == 5
 ## ArrayDeque.hashCode inherits identity hashing and is rejected in deterministic pure functions
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def pureDequeHash = fn (): int -> (
     def dq = java.util.ArrayDeque of int ()
     dq.add(1)
@@ -62,7 +63,6 @@ error[E0302]: Function pureDequeHash violates deterministic guarantee: mark func
 ## Map.values.hashCode requires volatile while List.hashCode and Set.hashCode stay pure
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def pureListSetHash = fn (): int -> (list(1, 2).hashCode() + set(3, 4).hashCode())
 def badValuesHash = fn (): int -> (map(entry("a", 1)).values().hashCode())
 println(pureListSetHash() + badValuesHash())
@@ -79,7 +79,6 @@ error[E0302]: Function badValuesHash violates deterministic guarantee: mark func
 ## Comparator.reverseOrder returns cached singleton and cannot bind mut unique
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def takeUnique = fn (u: mut unique java.util.Comparator of int): int -> (0)
 println(takeUnique(java.util.Comparator.reverseOrder()))
 ```
@@ -95,7 +94,6 @@ error[E0312]: Argument for mut unique parameter u must be unique, got mut shared
 ## Map.Entry.comparingByKey returns LambdaMetafactory singleton and cannot bind mut unique
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
 def takeUnique = fn (u: mut unique java.util.Comparator of (java.util.Map.Entry of (string, int))): int -> (0)
 println(takeUnique(java.util.Map.Entry.comparingByKey()))
 ```

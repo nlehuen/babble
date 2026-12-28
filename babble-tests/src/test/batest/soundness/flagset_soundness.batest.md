@@ -2,10 +2,6 @@
 
 References: `BIP082` (distinct enum-typed flagsets, non-equivalence with raw integers, runtime `as` cast rejection, immutability, `Send`/`Sync` safety, bit-31/bit-63 sign-extension safety, and out-of-mask bit rejection).
 
-```skip
-interpreter-lean: unsupported: flagset
-```
-
 ```babble
 # babble preamble
 def A = enum ( def X; def Y )
@@ -18,6 +14,10 @@ def Hi64 = enum of long (
     def LO = 1L
     def HI = 1L << 63
 )
+```
+
+```skip
+interpreter-lean: unsupported: flagset
 ```
 
 ## Distinct enum flagsets are never equal even with identical bit patterns
@@ -59,7 +59,7 @@ Type error: expected flagset of A, got int
 ## mut flagset of E is statically rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def f = fn (x: mut flagset of A): int -> (x.size())
 ```
 
@@ -114,7 +114,7 @@ assert((flagset of Hi64).fromBitsTruncating(-1L) == flagset(Hi64.LO, Hi64.HI))
 ## Bare enum constants reject bitwise union without flagset constructor
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def bad = A.X | A.Y
 ```
 
@@ -129,7 +129,7 @@ error[E0210]: No such member: bitOr on A
 ## Mismatched flagset types reject bitwise operations
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def bad = flagset(A.X) | flagset(B.X)
 ```
 
@@ -144,7 +144,7 @@ error[E0201]: Cannot combine flagset of A and flagset of B
 ## Non-power-of-two enum of int rejected as flagset element type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Bad = enum of int (
     def ONE = 1
     def THREE = 3
@@ -169,7 +169,7 @@ error[E0201]: flagset enum constant value must be a single-bit power of two: Bad
 ## String-backed enum rejected as flagset element type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Str = enum of string (
     def A = "a"
 )
@@ -194,7 +194,7 @@ error[E0230]: flagset enum backing type must be int or long: Str is enum of stri
 
 ```babble
 # babble large="65-constant enum exceeds 64-bit flagset limit"
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def TooBig = enum (
     def F00; def F01; def F02; def F03; def F04; def F05; def F06; def F07
     def F08; def F09; def F10; def F11; def F12; def F13; def F14; def F15

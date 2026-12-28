@@ -14,7 +14,7 @@ assert(make().size() == 2)
 ## Slice pins backing array against move and freeze
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def a = array of int (3, init: 1)
 def s = a.slice(0, 2)
@@ -33,7 +33,7 @@ error[E0306]: Cannot freeze a: value is borrowed by s
 ## Helper returning mut slice pins backing array against freeze
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def cut = fn (a: mut array of int): mut slice of int -> (a.sliceMut(0, 2))
 def arr = array of int (4, init: 1)
@@ -54,7 +54,7 @@ error[E0306]: Cannot freeze arr: value is borrowed by s
 ## Indirect function returning mut slice pins backing array against freeze
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def cut = fn (a: mut array of int): mut slice of int -> (a.sliceMut(0, 2))
 def run = fn (f: fn (mut array of int): mut slice of int, arr: mut unique array of int): int -> (
@@ -77,7 +77,7 @@ error[E0306]: Cannot freeze arr: value is borrowed by s
 ## Interface method returning mut slice pins backing array against freeze
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def Slicer = interface (def cut: fn (a: mut array of int): mut slice of int)
 def Impl = class () implements Slicer (
@@ -110,7 +110,7 @@ error[E0303]: Cannot mutate parameter sl (indexed assignment .at()): mark parame
 ## Destructured splitAtMut pins backing array against freeze
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def arr = array of int (4, init: 1)
 def (lo, hi) = arr.splitAtMut(2)
@@ -145,7 +145,7 @@ error[E0306]: slice of T is always borrowed and cannot be stored in a field or c
 ## Slice cannot escape via returned closure
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def leak = fn (a: array of int): fn (): int -> (
     def s = a.slice(0, 2)
@@ -176,7 +176,7 @@ error[E0302]: Type error: expected (): int, got volatile (): int
 ## Exclusivity rejects axpy on aliased slices from same backing array
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def a = array of float (4, init: 1.0f)
 def s = a.sliceMut(0, 4)
@@ -194,7 +194,7 @@ error[E0306]: Exclusivity error: mut target s aliases argument s
 ## Exclusivity rejects forEachChunkMut reading the array being chunked mutably
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'import'
 def par = import("std/parallel")
 def a = array of int (4, init: 1)

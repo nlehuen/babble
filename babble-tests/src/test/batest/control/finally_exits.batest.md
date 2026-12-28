@@ -47,7 +47,6 @@ At `j == 1` the inner loop breaks and its `finally` throws, so the break never c
 next time the try runs, it must complete normally and not repeat that break.
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip verifier-lean: outside the fragment: typed catch
 var log = 0
 var runs = 0

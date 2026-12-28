@@ -61,7 +61,7 @@ assert(string(ninf) == "-Infinity")
 ## IEEE-754 NaN scalar comparison semantics (all ordered/eq false, != true, same(nan, nan) true)
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
 def nan = rtD(0.0) / rtD(0.0)
 assert(java.lang.Double.isNaN(nan))

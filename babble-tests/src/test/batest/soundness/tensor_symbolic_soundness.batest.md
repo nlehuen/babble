@@ -7,9 +7,8 @@ bit-exactness (`BIP085-D1`, `BIP087-D2`), `dyn` runtime shape exception
 preservation, and `literally (...)` escape-hatch protection.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime
+lean: unsupported: tensor
 ```
 
 ## Zero-dim tensors do NOT fold non-zero full.mean to fill constant (BIP087-D5)

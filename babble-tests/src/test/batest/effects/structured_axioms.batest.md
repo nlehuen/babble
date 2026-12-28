@@ -15,7 +15,7 @@ export def countBits = fn nothrow (x: int): int -> (java.lang.Integer.bitCount(x
 ```
 
 ```skip
-babblebabble: expects a front-end error; uses Java classes
+babblebabble: uses Java classes
 ```
 
 ## Case 1

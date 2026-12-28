@@ -190,7 +190,7 @@ fn checkRange (x:int) -> bool {nothrow unique}
 ## Dead pure range and terminating counted loop elimination
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip verifier-lean: outside the fragment: ranges as values
 def dropPure = fn (n: int): int -> (
     def unused = 0..<n

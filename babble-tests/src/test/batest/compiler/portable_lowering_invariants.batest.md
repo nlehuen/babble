@@ -174,7 +174,7 @@ fn strOps (s:obj) -> obj {pure unique}
 ## Throwing finally attaches suppressed exception to primary exception (BIP028-D5)
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 try (
     throw exception("primary")
 ) finally (

@@ -117,7 +117,7 @@ error[E0103]: Cannot assign to def: STDOUT
 ## Assigning to Babble value axiom fails at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 axiom count: int
 count = 2
 ```
@@ -133,7 +133,7 @@ error[E0501]: Cannot assign to axiom: count
 ## Assigning to Babble function axiom fails at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 axiom hostFn: fn (): int
 hostFn = fn () -> ( 1 )
 ```
@@ -149,7 +149,7 @@ error[E0501]: Cannot assign to axiom: hostFn
 ## Value axiom enforces its static type at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 axiom start: int
 if false then (
     start + "bad"
@@ -277,7 +277,7 @@ error[E0101]: No such name: innerOnly
 ## Value axiom cannot be exported
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 export axiom badExport: int
 ```
 
@@ -292,7 +292,7 @@ error[E0111]: Axiom about a Babble name cannot be exported: badExport
 ## Value axiom cannot declare type parameters
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 axiom badGeneric of T: int
 ```
 
@@ -307,7 +307,7 @@ error[E0501]: Value axiom cannot declare type parameters: badGeneric
 ## Value axiom must target a single Babble name
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.lang.System.out: java.io.PrintStream
 ```
 
@@ -322,7 +322,7 @@ error[E0501]: Value axiom must target a Babble name: java.lang.System.out
 ## Class axiom member cannot use a value type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 axiom java.lang.String: class (
     def x: int
 )
@@ -353,7 +353,7 @@ error[E0203]: Unknown type: NoSuchType
 ## Mutable value axiom cannot be read in a pure function
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 axiom xs: mut list of int
 def readFirst = fn (): int -> ( xs.get(0) )
 discard(readFirst)
@@ -370,7 +370,7 @@ error[E0302]: Function readFirst violates deterministic guarantee: mark function
 ## Mutable value axiom cannot be mutated in a pure function
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 axiom xs: mut list of int
 def push = fn (): bool -> ( xs.add(1) )
 discard(push)
@@ -393,7 +393,7 @@ error[E0301]: Cannot mutate external object in pure function (mut Java method xs
 ## Mutable value axiom cannot be frozen
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 axiom xs: mut list of int
 def f = fn io () -> ( freeze(xs) )
 discard(f)
@@ -422,7 +422,7 @@ assert(true)
 ## Value axiom read cannot satisfy nothrow due to boundary check
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 axiom n: int
 def f = fn nothrow (): int -> ( n )
 discard(f)

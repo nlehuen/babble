@@ -45,7 +45,7 @@ assert(ent.getKey() == "ans" and ent.getValue() == 42)
 ## Error: Missing type: cannot infer type arguments for list
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def xs = list()
 ```
 
@@ -128,7 +128,7 @@ assert(sm1.firstKey() == "a" and smDesc.firstKey() == "b")
 ## Static Comparable check rejects nullable keys when comparator: is omitted
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def ssNull = sortedset(1, null)
 ```
 
@@ -143,7 +143,7 @@ error[E0222]: Type error: int? is not Comparable (pass comparator: ...)
 ## Static Comparable check rejects unordered class when comparator: is omitted
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Plain = class (def n: int)
 def smBad: sortedmap of (Plain, int) = sortedmap()
 ```
@@ -182,7 +182,7 @@ assert(dq.peek() == "first" and bx.value == "hi" and d == 1.0 and emp.size() == 
 ## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def bad = list of (int, string) ()
 ```
 
@@ -197,7 +197,7 @@ error[E0204]: Wrong number of type arguments: expected 1, got 2
 ## Mutable collection invariance (BIP011-D8)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def xs: mut list of int = list(1, 2)
 def ys: mut list of int? = xs
 ```
@@ -214,7 +214,7 @@ error[E0201]: Type error: expected list(int?), got list(int)
 ## Mutable generic class invariance (BIP011-D8)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Box of T = class (var value: T)
 def b1: mut Box of int = Box(1)
 def b2: mut Box of any = b1
@@ -263,7 +263,7 @@ warning[W0013]: Self-comparison using '==' ('xs')
 ## Case 19
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def items: list of int | string = list(10, 20)
 def r1 = if items is list then ( items.get(0) ) else ( 0 )
 def s: any = sortedset(1, 2)
@@ -330,7 +330,7 @@ assert(sm1.firstKey() == "z" and sm2.firstKey() == "z")
 ## Error: No such parameter: capacity
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 sortedmap(capacity: 4)
 ```
 
@@ -345,7 +345,7 @@ error[E0220]: No such parameter: capacity
 ## Error: No such parameter: foo
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 entry(foo: 1, bar: 2)
 ```
 
@@ -360,7 +360,7 @@ error[E0220]: No such parameter: foo
 ## Error: No such parameter: capacity (2)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 sortedset(capacity: 4)
 ```
 
@@ -375,7 +375,7 @@ error[E0220]: No such parameter: capacity
 ## Error: No such parameter: comparator
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 list(comparator: null)
 ```
 
@@ -390,7 +390,7 @@ error[E0220]: No such parameter: comparator
 ## Error: No such parameter: comparator (2)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 map(comparator: null)
 ```
 
@@ -405,7 +405,7 @@ error[E0220]: No such parameter: comparator
 ## Error: Type error: expected map, got int
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 sortedmap(from: 123)
 ```
 
@@ -420,7 +420,7 @@ error[E0201]: Type error: expected map, got int
 ## Error: Type error: expected java.lang.Iterable, got int
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
 sortedset(from: 123)
 ```
 
@@ -435,7 +435,7 @@ error[E0233]: Type error: expected java.lang.Iterable, got int
 ## Error: Missing parameter: key
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 entry()
 ```
 
@@ -450,7 +450,7 @@ error[E0220]: Missing parameter: key
 ## Error: Missing parameter: value
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 entry(1)
 ```
 
@@ -465,7 +465,7 @@ error[E0220]: Missing parameter: value
 ## Error: Too many parameters: 2 declared, 3 given
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 entry(1, 2, 3)
 ```
 
@@ -480,7 +480,7 @@ error[E0220]: Too many parameters: 2 declared, 3 given
 ## Error: No such parameter: foo (2)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 list(foo: 1)
 ```
 

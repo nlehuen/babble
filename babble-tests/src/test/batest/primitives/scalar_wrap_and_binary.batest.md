@@ -113,7 +113,7 @@ println(caught)
 ## Byte binary write methods require mut array of byte
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def writeConst = fn (b: array of byte): void -> (
     b.setI32LE(0, 1)
 )

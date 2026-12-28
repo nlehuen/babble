@@ -590,7 +590,6 @@ assert(g(2) == 2)
 ## Match stepped int and long range patterns handle full-span widths without overflow
 
 ```babble
-# skip babblebabble: a full-span stepped long range overflows
 # skip interpreter-lean: unsupported: 'match'
 def checkInt = fn (x: int): int -> (
     match x
@@ -682,7 +681,7 @@ assert(emSpace.isBlank())
 ## String.split matches Java regex semantics across JVM and Wasm
 
 ```babble
-# skip babblebabble: String.split takes a literal, not a regex
+# skip babblebabble: behaves differently at run time: String.split takes a literal, not a regex
 # skip interpreter-lean: unsupported: member split of string
 # skip wasm: not portable: java.lang.String.split (regex)
 assert("a.b".split(".").size() == 0)
@@ -691,7 +690,7 @@ assert("a.b".split(".").size() == 0)
 ## Subnormal doubles print the closest two-digit decimal in every backend
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'list'
 for x in list(5.0e-324, 1.0e-323, 1.0e-322, 1.5e-323, 1.0e21) do (println("" + x))
 ```
@@ -796,7 +795,7 @@ println("" + s.strip().length() + " " + s.trim().length() + " " + t.strip().leng
 ## Const match with throwing first Or alternative must still throw (BIP032 round 14)
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'match'
 def f = fn (): int -> (
     match 1
@@ -839,7 +838,6 @@ println(test(10))
 ## Array deep equality rejects mismatched array element types in Wasm and JVM (BIP032 round 15)
 
 ```babble
-# skip babblebabble: array equality ignores element types
 # skip interpreter-lean: unsupported: 'array'
 def a: any = (array of int).of(1, 2)
 def b: any = (array of long).of(1L, 2L)
@@ -866,7 +864,6 @@ println(a)
 ## String indexOf and lastIndexOf match supplementary code points in Wasm and JVM (BIP032 round 15)
 
 ```babble
-# skip babblebabble: indexOf takes no code point argument
 # skip interpreter-lean: unsupported: member indexOf of string
 def s = "\uD83D\uDE00"
 println("" + s.indexOf(128512) + "," + s.lastIndexOf(128512))
@@ -879,7 +876,6 @@ println("" + s.indexOf(128512) + "," + s.lastIndexOf(128512))
 ## List equality uses Java Object.equals in Wasm and JVM (BIP032 round 15)
 
 ```babble
-# skip babblebabble: int and long compare equal in collections
 # skip interpreter-lean: unsupported: 'list'
 def a: list of any = list of any(1)
 def b: list of any = list of any(1L)
@@ -967,7 +963,7 @@ false
 ## HirDcePass must not strip try-catch or dead block around throwing compound //= (BIP032 round 20)
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'export'
 export def f = fn (d: int): int -> (
     try ( var x = 10; x //= d; 1 ) catch _ ( 99 )
@@ -991,7 +987,7 @@ warning[W0017]: Variable 'x' is assigned or updated, but its value is never read
 ## HirDcePass must not drop dead local block with throwing compound //= (BIP032 round 20)
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'export'
 export def f = fn (d: int): int -> (
     def _ = ( var x = 10; x //= d; 1 )

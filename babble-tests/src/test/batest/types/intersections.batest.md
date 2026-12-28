@@ -94,7 +94,8 @@ assert(run(Sign()) == "sign/2.0")
 ## Error: Type error: expected Named, got Shape & (Named | Label)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def name = fn (n: Named): string -> ( n.name() )
 def run = fn (x: Shape & (Named | Label)): string -> ( name(x) )
 ```
@@ -110,7 +111,7 @@ error[E0201]: Type error: expected Named, got Shape & (Named | Label)
 ## Case 8
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'is'
 def a: any = Tile()
 assert(Tile() is Shape & Named)
@@ -147,7 +148,8 @@ Type error: expected Shape & Named, got Disk
 ## Error: Only interfaces intersect: Disk & Named
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def d: Disk & Named = Disk()
 ```
 
@@ -162,7 +164,8 @@ error[E0201]: Only interfaces intersect: Disk & Named
 ## Error: Only interfaces intersect: Named & int
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def d: Named & int = 1
 ```
 
@@ -177,7 +180,8 @@ error[E0201]: Only interfaces intersect: Named & int
 ## Error: Nullable inside an intersection: Named? (write (Shape & Named)?)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def d: Shape & Named? = null
 ```
 
@@ -216,7 +220,8 @@ assert(f(AB()) == "ab:1:2")
 ## Error: Conflicting member m in A & B
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def A = interface ( def m: fn (): int )
 def B = interface ( def m: fn (): string )
 def f = fn (x: A & B): string -> ( "" + x.m() )

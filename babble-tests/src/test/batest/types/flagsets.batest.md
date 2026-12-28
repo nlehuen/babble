@@ -2,10 +2,6 @@
 
 References: `BIP082` (type-safe unboxed bitflags: symbolic & sparse `enum of int`/`enum of long`, set algebra, compound assignment, zero-allocation iteration, boxing/unboxing, records, closures, parallelism, cross-module exports, and contextual shadowing).
 
-```skip
-interpreter-lean: unsupported: flagset
-```
-
 ```babble
 # babble module=flags_mod.ba
 export def Perm = enum (
@@ -36,6 +32,10 @@ def WideFlag = enum of long (
     def MID = 1L << 32
     def TOP = 1L << 63
 )
+```
+
+```skip
+interpreter-lean: unsupported: flagset
 ```
 
 ## Construction, empty, all, and bits
@@ -375,7 +375,7 @@ assert((w as flagset of WideFlag).bits == (1L | (1L << 63)))
 ## Error: malformed `flagset` type annotations and `mut flagset`
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def a: flagset = 1
 def b: flagset of (Perm, Perm) = flagset(Perm.READ)
 def c: mut flagset of Perm = flagset(Perm.READ)
@@ -404,7 +404,7 @@ error[E0303]: flagset is immutable and cannot be mut: flagset of Perm
 ## Error: invalid `flagset` expression type arguments and constructor calls
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def a = flagset of (Perm, Perm) ()
 def b = flagset of int ()
 def c = flagset()

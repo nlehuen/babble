@@ -20,7 +20,7 @@ interpreter-lean: expects a front-end error; unsupported: 'match'; unsupported: 
 ## Promoted opt R5: var reassigned in match if-guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 var x = 1
 match x
 case 1 if (x = 2; false) then (println("arm1"))
@@ -38,7 +38,7 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Promoted types T3: narrowing invalidation via var mutation in match if-guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 var x: string? = "hi"
 if x != null then (
     match x
@@ -61,7 +61,7 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Compound assignment to outer var in match guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     var x = 1
     match x
@@ -200,7 +200,7 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Var assignment inside try-finally and nested match in guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 var x = 1
 match x
 case 1 if (try (false) finally (x = 2)) then (1)
@@ -218,7 +218,7 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Nested match arm inside outer guard cannot mutate outer var
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 var x = 1
 match x
 case 1 if (match 2 case 2 then (x = 2; false) else (false)) then (1)
@@ -236,7 +236,7 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Frame-local closure mutating outer var cannot be called in guard
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     var x = 1
     def bump = fn (): bool -> (x = 2; false)
@@ -257,7 +257,7 @@ error[E0303]: Case expression must be pure: cannot mutate outer variable via clo
 ## Frame-local mutating closure cannot be passed to HOF in guard
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     var x = 1
     def apply = fn (g: fn (): bool): bool -> (g())
@@ -284,7 +284,7 @@ error[E0303]: Case expression must be pure: cannot mutate outer variable via clo
 ## Calling-clause callback parameter cannot be invoked in guard
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def sneaky = fn calling f (f: fn (): bool): int -> (
     match 1
     case 1 if f() then (1)
@@ -303,7 +303,7 @@ error[E0220]: Case expression must be pure: cannot invoke calling parameter f
 ## Calling-clause callback parameter cannot be forwarded in guard
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def run = fn calling g (g: fn (): bool): bool -> (g())
 def sneaky = fn calling f (f: fn (): bool): int -> (
     match 1
@@ -323,7 +323,7 @@ error[E0220]: Case expression must be pure: cannot invoke calling parameter f
 ## Mutating enclosing unique list in guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     def xs = list(1, 2)
     match 1
@@ -343,7 +343,7 @@ error[E0303]: Case expression must be pure: cannot perform mut Java method xs.ad
 ## Mutating enclosing array in guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     def arr = array of int.of(1, 2)
     match arr.get(0)
@@ -363,7 +363,7 @@ error[E0303]: Case expression must be pure: cannot perform mut method set
 ## Mutating enclosing object field or calling mut method in guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     def b = Box()
     match b.v
@@ -383,7 +383,7 @@ error[E0201]: Case expression must be pure: cannot perform field assignment .v
 ## Calling mut method on enclosing object in guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     def b = Box()
     match b.v
@@ -403,7 +403,7 @@ error[E0303]: Case expression must be pure: cannot perform mut method b.setV
 ## Mutating this field inside init match guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () (
     var v: int = 1
     init () -> (
@@ -425,7 +425,7 @@ error[E0201]: Case expression must be pure: cannot perform field assignment .v
 ## IO call in guard is rejected even inside fn io
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn io (x: int): int -> (
     match x
     case 1 if (println("hi"); false) then (1)
@@ -444,7 +444,7 @@ error[E0303]: Case expression must be pure: performs I/O or external mutation
 ## Var mutation in guard is rejected even inside fn axiom pure
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn axiom pure (): int -> (
     var x = 1
     match x
@@ -464,7 +464,7 @@ error[E0201]: Case expression must be pure: cannot assign to variable x
 ## Moving enclosing unique local inside guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     def xs = list(1, 2)
     match 1
@@ -484,7 +484,7 @@ error[E0201]: Case expression must be pure: cannot move variable xs
 ## Freezing enclosing unique local inside guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     def xs = list(1, 2)
     match 1
@@ -504,7 +504,7 @@ error[E0201]: Case expression must be pure: cannot freeze variable xs
 ## Implicitly consuming enclosing unique local via unique param in guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     def xs = list(1, 2)
     match 1
@@ -524,7 +524,7 @@ error[E0201]: Case expression must be pure: cannot consume variable xs
 ## Moving match move(x) pattern binding inside guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     def xs = list(1, 2)
     match move(xs)
@@ -550,7 +550,7 @@ error[E0306]: Cannot move ys: value is borrowed by an in-flight expression opera
 ## Non-local return inside guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (x: int): int -> (
     match x
     case 1 if (return 42; false) then (1)
@@ -569,7 +569,7 @@ error[E0201]: Case expression must be pure: cannot return from case expression
 ## Non-local break targeting outer loop inside guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     var r = 0
     while true do (
@@ -592,7 +592,7 @@ error[E0201]: Case expression must be pure: cannot break out of case expression
 ## Non-local continue targeting outer loop inside guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     var i = 0
     while i < 2 do (
@@ -616,7 +616,7 @@ error[E0201]: Case expression must be pure: cannot continue out of case expressi
 ## Mutating operator method plus in pattern expression is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Evil = class () (
     var n: int = 1
     def plus = fn mut (other: Evil): int -> (this.n = 99; 0)
@@ -646,7 +646,7 @@ error[E0306]: Exclusivity error: mut target e aliases argument e
 ## IO operator method plus in pattern expression is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Evil = class () (
     def plus = fn io (other: Evil): int -> (println("EVIL"); 0)
 )
@@ -669,7 +669,7 @@ error[E0303]: Case expression must be pure: performs I/O or external mutation
 ## Mutating unary operator method neg in pattern expression is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Evil = class () (
     var n: int = 1
     def neg = fn mut (): int -> (this.n = 99; 0)
@@ -742,7 +742,7 @@ assert(f() == 12)
 ## Mutating a mut parameter or mut this inside a guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (b: mut Box): int -> (
     match b.v
     case 1 if (b.v = 2; false) then (0)
@@ -761,7 +761,7 @@ error[E0201]: Case expression must be pure: cannot perform field assignment .v
 ## Mutating this inside fn mut guard is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () (
     var v: int = 1
     def m = fn mut (): int -> (
@@ -783,7 +783,7 @@ error[E0201]: Case expression must be pure: cannot perform field assignment .v
 ## Deep mutation of guard-local list holding outer object is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def mutFirst = fn (xs: mut list of mut Box) -> (xs.get(0).v = 9)
 def f = fn io (): int -> (
     def b = Box()

@@ -59,7 +59,7 @@ boom
 ## Untrusted Java package class lookup before def cannot bypass TDZ guard
 
 ```babble
-# skip babblebabble: uses Java classes
+# skip babblebabble: uses Babble's own Java classes
 # skip interpreter-lean: stuck: No such name: import
 # skip wasm: not portable: Java package import: org.babblelang.tests
 def f = fn (): int -> ( K )

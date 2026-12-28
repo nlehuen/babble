@@ -44,7 +44,8 @@ assert(w == null)
 ## Error: Type error: expected int, got null
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def missElse = fn (flag: bool): int -> ( if flag then ( 1 ) )
 missElse(false)
 ```
@@ -60,7 +61,8 @@ error[E0201]: Type error: expected int, got null
 ## Error: Type error: expected int, got string
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def badIfTyped = fn (flag: bool): int -> ( if flag then ( 1 ) else ( "a" ) )
 badIfTyped(false)
 ```
@@ -76,7 +78,8 @@ error[E0201]: Type error: expected int, got string
 ## Error: Type error: expected int, got null (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def badWhileExp = fn (var k: int): int -> ( while k < 2 do ( k += 1; 42 ) )
 badWhileExp(0)
 ```
@@ -92,7 +95,8 @@ error[E0201]: Type error: expected int, got null
 ## Error: Type error: expected int, got null (3)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def w: int = while false do ( 1 )
 ```
 

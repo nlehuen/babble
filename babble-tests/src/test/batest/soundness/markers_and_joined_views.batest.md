@@ -10,7 +10,8 @@ def Blob = class (var n: int)
 ## A null bound to a Send type variable is not a non-null any
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def leak of (T: Send) = fn (v: T): any -> (v)
 def nothing: string? = null
 def a: any = leak(nothing)
@@ -27,7 +28,8 @@ error[E0201]: Type error: expected any, got T
 ## Neither Send nor Sync converts to the non-null any
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def send = fn (v: shared Send): any -> (v)
 def sync = fn (v: shared Sync): any -> (v)
 ```
@@ -65,7 +67,8 @@ error[E0201]: Type error: expected any & Send, got null
 ## Narrowing a tuple union by a null element keeps an alternative with a Send element
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: tuple of (Send, int) | tuple of (null, bool)): bool -> (
     if x is tuple of (null, any) then (x.get(1)) else (false)
 )
@@ -94,7 +97,8 @@ error[E0306]: Cannot call shared method on const borrowed value
 ## A type variable joined with any may be null
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f of T = fn (c: bool, v: shared T, w: shared any): any -> (
     def j = if c then (v) else (w)
     j
@@ -124,7 +128,7 @@ assert(k(5) == 5 and k(null) == "none")
 ## A non-null assertion on a Send is checked
 
 ```babble
-# skip babblebabble: words a null error from the static type
+# skip babblebabble: behaves differently at run time: words a null error from the static type
 # skip interpreter-lean: expects a front-end error
 def f = fn (v: shared Send): any -> (v!)
 assert(f(5) == 5)
@@ -138,7 +142,7 @@ Type error: expected any & Send, got null
 ## A non-null assertion on a type variable is checked
 
 ```babble
-# skip babblebabble: words a null error from the static type
+# skip babblebabble: behaves differently at run time: words a null error from the static type
 # skip interpreter-lean: expects a front-end error
 def f of T = fn (v: T): T -> (v!)
 def n: string? = null
@@ -189,7 +193,8 @@ assert(f(false, 1, "w") == "w")
 ## A join of lists that differ by the capability of their elements is read-only
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def push = fn (a: mut list of Blob, b: mut list of mut Blob, c: bool, x: shared Blob): null -> (
     def m = if c then (a) else (b)
     m.add(x)
@@ -208,7 +213,8 @@ error[E0306]: Cannot call mut method add on const borrowed value
 ## A join of boxes that differ by the capability of their element is read-only
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Box of T = class (var v: T)
 def push = fn (a: mut Box of Blob, b: mut Box of (mut Blob), c: bool, x: shared Blob): null -> (
     def m = match c case true then (a) else (b)
@@ -228,7 +234,8 @@ error[E0306]: Cannot assign to field .v through const borrowed reference
 ## A view joined by returns, breaks or catches is read-only
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def f = fn volatile (a: mut shared list of Blob, b: mut shared list of mut Blob, x: shared Blob) -> (
     def pick = fn volatile () -> (
         if x.n > 0 then (return a)

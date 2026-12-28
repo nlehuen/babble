@@ -7,9 +7,8 @@ residual+norm coalescing across Interpreter, JVM `-O0`/`-O1`/`-O2`, and
 WebAssembly 3.0.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime
+lean: unsupported: tensor
 ```
 
 ## Self-transpose, identity permute, and double contiguous elimination

@@ -10,7 +10,7 @@ def dyn = fn (v: any?): any? -> ( v )
 ```
 
 ```skip
-babblebabble: uses Babble's own Java classes; expects a front-end error
+babblebabble: uses Babble's own Java classes
 interpreter-lean: stuck: No such name: import; expects a front-end error; unsupported: non-null assertion '!'
 ```
 

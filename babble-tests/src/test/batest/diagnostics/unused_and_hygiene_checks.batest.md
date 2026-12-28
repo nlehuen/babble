@@ -45,7 +45,8 @@ error[E0125]: Exported declaration 'PublicAlias' exposes non-exported type 'Hidd
 ## Exported class public field exposing unexported type reports E0125 while private field is clean
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Internal = record (n: int)
 export def Service = class () (
     private def ok = Internal(1)
@@ -85,7 +86,7 @@ export def k = 1
 ```
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'export'
 def unusedImp = import("helper.ba")
 def _UnusedTop = record (a: int)
@@ -125,7 +126,7 @@ warning[W0019]: Unused private method 'unusedMethod'
 ## Unused local, loop, catch, pattern, and parameter bindings emit W0016
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'export'
 def helper = fn (a: int, unusedParam: int): int -> (a + 1)
 export def run = fn (x: int): int -> (
@@ -184,7 +185,7 @@ warning[W0016]: Unused pattern binding 'unusedPat'
 ## Fresh local containers populated but never read emit W0017
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'set'
 def run = fn (): int -> (
     def setA = set of int()
@@ -221,7 +222,7 @@ warning[W0017]: Local array 'arr' is modified, but its contents are never read
 ## Write-only private fields and unmutated private var fields emit W0017 and W0018
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def Counter = class () (
     private var writeOnly = 0
     private var readOnly = 5
@@ -252,7 +253,7 @@ warning[W0018]: Private 'var' field 'readOnly' is never reassigned; declare it a
 ## Write-only locals, unread fresh containers, and unmutated var bindings emit W0017 and W0018
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'list'
 def run = fn (var pReadOnly: int, var pWriteOnly: int): int -> (
     pWriteOnly += 1
@@ -305,7 +306,7 @@ warning[W0018]: Mutable variable 'neverMutated' is never reassigned; declare it 
 ## Unused and return-only generic type parameters emit W0020 while body-referenced type vars stay clean
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'list'
 def Tag of _T = record (v: int)
 def Bad of T = class (def x: int)
@@ -343,7 +344,7 @@ warning[W0020]: Type parameter 'T' is used only as the bare return type and neve
 ## Type parameter shadowing enclosing type parameter or nominal type emits W0021
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def Item = record (v: int)
 def Holder of T = class (def x: T) (
     def shadowTv of T = fn (y: T): T -> (y)
@@ -379,7 +380,7 @@ warning[W0021]: Type parameter 'Item' shadows in-scope type 'Item'
 ## Inherited interface and Java constant hiding emit W0022
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.io.ObjectStreamConstants
 def HasId = interface (def id: int) static (def K = 1)
@@ -409,7 +410,7 @@ warning[W0022]: Field 'STREAM_MAGIC' on 'JSub' hides inherited field 'STREAM_MAG
 ## Nested-type field hiding enclosing field emits W0022 while interface properties stay clean
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def HasId = interface (def id: int)
 def Out = class (def s: int, def id: int) (
     def calc = fn (): int -> (
@@ -454,7 +455,8 @@ error[E0125]: Exported declaration 'BadObj' exposes non-exported type 'PrivI' in
 ## Exported immediately-invoked anonymous class reports E0125
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 export def leaked = (class () (def k = 1))()
 ```
 
@@ -500,7 +502,7 @@ assert(usePats of (int, string)(Box(1)) == 1)
 ## Function type annotation shadowing enclosing type parameter and type alias shadowing emit W0021
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'type'
 def Alias = type int
 def Outer of T = class (def v: T) (
@@ -537,7 +539,7 @@ warning[W0021]: Type parameter 'Alias' shadows in-scope type 'Alias'
 ## Swapped getter/field arguments on indirect function values emit W0023
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def Dim = class (def width: int, def height: int) (
     def getWidth = fn (): int -> (this.width)
     def getHeight = fn (): int -> (this.height)
@@ -615,7 +617,8 @@ assert(bodyCtrl of (int, string, bool, int)(1) == 1)
 ## Exported generic function bound exposing unexported interface reports E0125
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def PrivI = interface (def tag: fn (): int)
 export def badBound of (T: PrivI) = fn (x: T): int -> (x.tag())
 ```
@@ -635,7 +638,8 @@ error[E0125]: Exported declaration 'badBound' exposes non-exported type 'PrivI' 
 ## Exported class constructor parameter exposing unexported record reports E0125
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def PrivR = record (n: int)
 export def BadCtor = class (_: PrivR, def ok: int)
 ```
@@ -655,7 +659,8 @@ error[E0125]: Exported declaration 'BadCtor' exposes non-exported type 'PrivR' i
 ## Exported class static field exposing unexported record reports E0125
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def PrivR = record (n: int)
 export def BadStatic = class (def x: int) static (def s: PrivR? = null)
 ```
@@ -675,7 +680,7 @@ error[E0125]: Exported declaration 'BadStatic' exposes non-exported type 'PrivR'
 ## Nested record inside static block hiding enclosing static field emits W0022
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def Outer = class (def instOnly: int) static (
     def sf = 10
     def mk = fn (): int -> (
@@ -699,7 +704,7 @@ warning[W0022]: Field 'sf' on 'Inner' hides field 'sf' of enclosing type 'Outer'
 ## Chaining constructor ignoring matching target parameter emits W0023
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: explicit init constructors
 def Rect = class (def width: int, def height: int) (
     init (width: int, height: int, _scale: int) -> (
@@ -722,7 +727,7 @@ warning[W0023]: Chaining constructor parameter 'height' matches target 'height' 
 ## Swapped positional call arguments emit W0023 while named arguments stay clean
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip verifier-lean: outside the fragment: named arguments
 def Box = record (width: int, height: int) (
     def resize = fn (width: int, height: int): int -> (width * 10 + height)
@@ -762,7 +767,8 @@ warning[W0023]: Arguments 'height' and 'width' appear swapped for parameters 'wi
 ## Exported class value, type alias bound, and class bound exposing private types report E0125
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def PrivI = interface (def m: fn (): int)
 def PrivR = record (x: int)
 export def LeakVal = PrivR
@@ -800,7 +806,7 @@ error[E0125]: Exported declaration 'BadCls' exposes non-exported type 'PrivI' in
 ## Generic type parameters shadowing type aliases and Java class defs emit W0021 while var values do not
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'type'
 # skip wasm: not portable: java.*
 def AliasT = type int
@@ -841,7 +847,7 @@ warning[W0021]: Type parameter 'JCls' shadows in-scope type 'JCls'
 ## Chaining constructor assigning var parameter stays clean while unused matching parameter warns W0023
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: explicit init constructors
 def Pair = class (def a: int, def b: int) (
     init (var a: int, b: int, _tag: int) -> (
@@ -877,7 +883,8 @@ assert(checkOr(list(1, 9)) + checkOr("a") == 3)
 ## Named rest binding inside OR-pattern is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def bad = match list(1, 2)
 case is list(1, ...def xs) or is list(2) then (xs.size())
 else (0)
@@ -897,7 +904,8 @@ error[E0412]: Pattern binding not allowed in OR-pattern: xs
 ## Duplicate named pattern variable in destructuring is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad = match tuple(1, 2)
 case is tuple(def x, def x) then (x)
 else (0)
@@ -917,7 +925,8 @@ error[E0102]: Duplicate pattern variable: x
 ## Unparenthesized parallel in value pattern is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad = match 1
 case parallel (1) then (2) then (1)
 else (0)
@@ -937,7 +946,8 @@ error[E0412]: Not a value pattern: parallel. Parenthesize it or bind it with def
 ## Unparenthesized enum in value pattern is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad = match 1
 case enum (def A) then (1)
 else (0)
@@ -965,7 +975,7 @@ export def ok = fn (): int -> (7)
 ```
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'parallel'
 def m = import("unused_types_mod.ba")
 def Box = class (private var x: int) (def get = fn (): int -> (this.x))

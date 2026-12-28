@@ -7,7 +7,8 @@ Permanent `BIP032` regressions for Layer 2 bounded scalars (`BIP047-I6`, `BIP047
 `IntStream.map` would call `f(0)`, and `f` is certified `nothrow` from its `int(> 0)` parameter.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (100 // x)
 println(java.util.stream.IntStream.of(1, 0).map(f).sum())
 ```
@@ -23,7 +24,8 @@ error[E0233]: Type error: expected java.util.function.IntUnaryOperator, got (x: 
 ## A bounded function is not a Java functional interface value
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (100 // x)
 def op: java.util.function.IntUnaryOperator = f
 ```
@@ -39,7 +41,8 @@ error[E0233]: Type error: expected java.util.function.IntUnaryOperator, got (x: 
 ## A Java interface method cannot narrow its parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def C = class () implements java.util.function.IntUnaryOperator (
     def applyAsInt = fn (x: int(> 0)): int -> (100 // x)
 )
@@ -58,7 +61,7 @@ error[E0201]: Type error: expected (p0: int): int, got (x: int(> 0)): int
 Arrays do not record element bounds at runtime, so the test can only check `array of int`.
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'array'
 def z: any = (array of int).of(0)
 def ok = z is array of int(> 0)

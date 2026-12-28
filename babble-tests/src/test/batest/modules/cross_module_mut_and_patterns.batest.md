@@ -62,7 +62,7 @@ def me = import("xm_enum.ba")
 ```
 
 ```skip
-babblebabble: expects front-end warnings
+babblebabble: reports a different diagnostic
 interpreter-lean: virtual modules
 ```
 

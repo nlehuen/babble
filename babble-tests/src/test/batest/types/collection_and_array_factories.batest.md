@@ -22,7 +22,7 @@ assert(a.size() == 0 and b.size() == 0)
 ## array.of with named argument fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 array.of(size: 1)
 ```
 
@@ -37,7 +37,7 @@ error[E0220]: No such parameter: size
 ## Empty array.of without expected type fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def a = array.of()
 ```
 
@@ -52,7 +52,7 @@ error[E0206]: Missing type: cannot infer type arguments for array
 ## Empty array.of with generic expected element fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def empty of T = fn (): array of T -> ( array.of() )
 ```
 
@@ -67,7 +67,7 @@ error[E0232]: Generic array creation: array of T
 ## array.of on shared type variable fails generic array creation
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def wrap of T = fn (x: shared T) -> ( array.of(x) )
 ```
 
@@ -82,7 +82,7 @@ error[E0232]: Generic array creation: array of T
 ## array.of falls back to join when expected element is incompatible
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def a: array of string = array.of(1, 2)
 ```
 
@@ -97,7 +97,7 @@ error[E0232]: Type error: expected array of string, got array of int
 ## array() with no arguments reports missing size
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 (array of int)()
 ```
 
@@ -112,7 +112,7 @@ error[E0220]: Missing parameter: size
 ## array() with too many arguments reports arity error
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 (array of int)(1, 2, 3)
 ```
 
@@ -127,7 +127,7 @@ error[E0220]: Too many parameters: 2 declared, 3 given
 ## array(from: non-iterable) reports type error
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 array(from: 42)
 ```
 
@@ -142,7 +142,7 @@ error[E0232]: Type error: expected iterable or array, got int
 ## array of int(from: list of string) reports element type mismatch
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 (array of int)(from: list("a", "b"))
 ```
 
@@ -157,7 +157,7 @@ error[E0201]: Type error: expected int elements, got string
 ## array(from: generic list) rejects generic array creation
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def copy of T = fn (xs: list of T) -> ( array(from: xs) )
 ```
 
@@ -172,7 +172,7 @@ error[E0232]: Generic array creation: array of T
 ## array(n) with generic expected element fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def alloc of T = fn (n: int): array of T -> ( array(n) )
 ```
 
@@ -187,7 +187,7 @@ error[E0232]: Generic array creation: array of T
 ## array(n) without type hint reports missing type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def a = array(3)
 ```
 
@@ -202,7 +202,7 @@ error[E0206]: Missing type: cannot infer type arguments for array
 ## array with unknown named parameter fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 (array of int)(size: 3)
 ```
 
@@ -236,7 +236,7 @@ assert(e1.getKey() == "a" and e1.getValue() == 1 and e2.getKey() == "b" and e2.g
 ## entry rejects duplicate key: parameter
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 entry(key: "a", key: "b")
 ```
 
@@ -251,7 +251,7 @@ error[E0220]: No such parameter: key
 ## entry rejects unknown second parameter name
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 entry(key: "a", bad: 1)
 ```
 
@@ -266,7 +266,7 @@ error[E0220]: No such parameter: bad
 ## list(capacity:) without type hint fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 list(capacity: 8)
 ```
 
@@ -281,7 +281,7 @@ error[E0206]: Missing type: cannot infer type arguments for list
 ## map(capacity:) without type hint fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 map(capacity: 8)
 ```
 
@@ -296,7 +296,7 @@ error[E0206]: Missing type: cannot infer type arguments for map
 ## sortedset(comparator: null) without type hint fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 sortedset(comparator: null)
 ```
 
@@ -311,7 +311,7 @@ error[E0206]: Missing type: cannot infer type arguments for sortedset
 ## sortedmap(comparator:) without value hint fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 sortedmap(comparator: fn (a: string, b: string): int -> ( a.compareTo(b) ))
 ```
 
@@ -336,7 +336,7 @@ assert(s1.first() == 1 and s2.first() == 1 and s3.first() == 3)
 ## sortedset with null comparator rejects non-Comparable type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
 (sortedset of Tag)(comparator: null)
 ```
 
@@ -359,7 +359,7 @@ error[E0233]: Type error: expected java.util.Comparator(Tag), got null
 ## sortedset with bad from: and comparator: reports from type error
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
 sortedset(from: 42, comparator: null)
 ```
 
@@ -382,7 +382,7 @@ assert(m.get("b") == 2 and sm.firstKey() == "a")
 ## Positional non-entry argument to map reports expected entry
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 map(42)
 ```
 
@@ -419,7 +419,7 @@ assert(not sbo.first() and sc.first() == 'a' and sbi.first() == java.math.BigInt
 ## Non-Comparable Java class rejected by sortedset
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 sortedset(java.lang.Object())
 ```
 
@@ -434,7 +434,7 @@ error[E0222]: Type error: java.lang.Object is not Comparable (pass comparator: .
 ## Array element type rejected by sortedset
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 sortedset(array.of(1, 2))
 ```
 
