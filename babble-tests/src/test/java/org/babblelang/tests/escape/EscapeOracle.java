@@ -809,13 +809,12 @@ public final class EscapeOracle {
 
         List<WasmProgramLinker.ModuleInput> inputs =
                 hirMods.stream()
-                        .map(
-                                m ->
-                                        new WasmProgramLinker.ModuleInput(
-                                                m.id().key(),
-                                                m.id().displayName(),
-                                                m.hir(),
-                                                m.staticImportKeys()))
+                        .map(m ->
+                                new WasmProgramLinker.ModuleInput(
+                                        m.id().key(),
+                                        m.id().displayName(),
+                                        m.hir(),
+                                        m.staticImportKeys()))
                         .toList();
         WasmCompiler.Options opts =
                 new WasmCompiler.Options(
