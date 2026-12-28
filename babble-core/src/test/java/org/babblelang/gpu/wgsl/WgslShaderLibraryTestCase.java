@@ -43,6 +43,40 @@ public class WgslShaderLibraryTestCase {
     }
 
     @Test
+    public void quantizedShadersUseOverflowSafeBlockIndexingAnd1dSubgroupWorkgroups() {
+        WgslShaderRegistry registry = new WgslShaderRegistry();
+        for (WgslKernelId id :
+                List.of(
+                        WgslKernelId.QUANT_GATHER_F32,
+                        WgslKernelId.QUANT_GEMV_F32,
+                        WgslKernelId.QUANT_GEMV_SUBGROUP_F32,
+                        WgslKernelId.QUANT_GEMM_F32,
+                        WgslKernelId.QUANT_MATMUL_INDEXED_F32,
+                        WgslKernelId.QUANT_MATMUL_INDEXED_SUBGROUP_F32)) {
+            String src = registry.requireBuiltin(id).wgslSource();
+            assertTrue(
+                    src.contains("dequant_row_elem"),
+                    id + " must route row-indexed fallbacks through dequant_row_elem");
+            assertFalse(
+                    src.contains("* params.k"),
+                    id + " must not multiply row index by params.k in u32 before block shift");
+            assertFalse(
+                    src.contains("* params.cols"),
+                    id + " must not multiply row index by params.cols in u32 before block shift");
+        }
+        for (WgslKernelId id : WgslKernelId.values()) {
+            if (id.requiresSubgroups()) {
+                WgslCompiledShader s = registry.requireBuiltin(id);
+                assertEquals(
+                        1,
+                        s.workgroupSizeY(),
+                        id + " must use 1D workgroup_size for Naga subgroup_invocation_id support");
+                assertEquals(1, s.workgroupSizeZ(), id + " must use 1D workgroup_size");
+            }
+        }
+    }
+
+    @Test
     public void fusedKernelGenCoversAllOpsMultiUseDagsAndFbipReuse() {
         String[] unaryOps = {
             "NEG", "ABS", "EXP", "LOG", "SQRT", "RSQRT", "SIN", "COS", "TANH", "SIGMOID", "SILU",

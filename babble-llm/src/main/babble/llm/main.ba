@@ -222,6 +222,7 @@ def runStreamingTurnNemoChonk = fn io (
     def promptIds = tokenizer.encode(promptText, includeBos)
     def sw = time.stopwatch()
     def pf = prefillPromptNemoChonk(model, promptIds, startPos, kvLen, state, gpuLayers)
+    gpu.sync()
     var logits: tensor of (float, dyn) = pf.get(0)
     var pos = pf.get(1)
     def prefilled = pos - startPos
@@ -243,6 +244,7 @@ def runStreamingTurnNemoChonk = fn io (
             pos = pos + 1
         )
     )
+    gpu.sync()
     io.print(decoder.flush() + "\n")
     def decodeElapsed = sw.elapsed()
     io.eprintln(
@@ -271,6 +273,7 @@ def runStreamingTurn = fn io (
     def promptIds = tokenizer.encode(promptText, includeBos)
     def sw = time.stopwatch()
     def pf = prefillPrompt(model, promptIds, startPos, kvLen, kvCaches, gpuLayers)
+    gpu.sync()
     var logits: shared tensor? of (float, model.config.vocabSize) = pf.get(0)
     var pos = pf.get(1)
     def prefilled = pos - startPos
@@ -290,6 +293,7 @@ def runStreamingTurn = fn io (
             pos = pos + 1
         )
     )
+    gpu.sync()
     io.print(decoder.flush() + "\n")
     def decodeElapsed = sw.elapsed()
     io.eprintln(

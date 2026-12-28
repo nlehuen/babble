@@ -48,6 +48,7 @@ public final class WgpuContext {
     private final int maxWorkgroupsPerDim;
     private final boolean hasShaderF16;
     private final boolean hasSubgroups;
+    private final boolean stripEnableSubgroupsDirective;
     private final boolean hasTimedWaitAny;
 
     private final AtomicBoolean deviceLost = new AtomicBoolean(false);
@@ -90,6 +91,7 @@ public final class WgpuContext {
             int maxWorkgroupsPerDim,
             boolean hasShaderF16,
             boolean hasSubgroups,
+            boolean stripEnableSubgroupsDirective,
             boolean hasTimedWaitAny,
             MemorySegment mapCallbackStub,
             MemorySegment workDoneCallbackStub) {
@@ -105,6 +107,7 @@ public final class WgpuContext {
         this.maxWorkgroupsPerDim = maxWorkgroupsPerDim;
         this.hasShaderF16 = hasShaderF16;
         this.hasSubgroups = hasSubgroups;
+        this.stripEnableSubgroupsDirective = stripEnableSubgroupsDirective;
         this.hasTimedWaitAny = hasTimedWaitAny;
         this.mapCallbackStub = mapCallbackStub;
         this.workDoneCallbackStub = workDoneCallbackStub;
@@ -186,11 +189,24 @@ public final class WgpuContext {
                                     b.adapterHasFeature.invokeExact(
                                             adapter, WgpuFfmBindings.WGPU_FEATURE_SHADER_F16))
                             != 0;
-            boolean subgroups =
+            boolean stdSubgroups =
                     ((int)
                                     b.adapterHasFeature.invokeExact(
                                             adapter, WgpuFfmBindings.WGPU_FEATURE_SUBGROUPS))
                             != 0;
+            boolean nativeSubgroups =
+                    !stdSubgroups
+                            && b.devicePoll != null
+                            && ((int)
+                                            b.adapterHasFeature.invokeExact(
+                                                    adapter,
+                                                    WgpuFfmBindings.WGPU_NATIVE_FEATURE_SUBGROUP))
+                                    != 0;
+            int subgroupFeature =
+                    stdSubgroups
+                            ? WgpuFfmBindings.WGPU_FEATURE_SUBGROUPS
+                            : (nativeSubgroups ? WgpuFfmBindings.WGPU_NATIVE_FEATURE_SUBGROUP : 0);
+            boolean subgroups = subgroupFeature != 0;
 
             // Prepare long-lived upcall stubs in Arena.global()
             Linker linker = Linker.nativeLinker();
@@ -206,7 +222,7 @@ public final class WgpuContext {
                             adapter,
                             adapterLimits,
                             shaderF16,
-                            subgroups,
+                            subgroupFeature,
                             timedWait,
                             lostStub,
                             errStub);
@@ -286,6 +302,7 @@ public final class WgpuContext {
                             maxWg,
                             shaderF16,
                             subgroups,
+                            nativeSubgroups,
                             timedWait,
                             mapStub,
                             workStub);
@@ -463,12 +480,16 @@ public final class WgpuContext {
 
     private synchronized PipelineEntry compilePipeline(String label, String wgslSource) {
         checkAlive();
+        String effectiveWgsl =
+                stripEnableSubgroupsDirective && wgslSource.startsWith("enable subgroups;")
+                        ? wgslSource.replaceFirst("^enable\\s+subgroups\\s*;\\s*", "")
+                        : wgslSource;
         lastUncapturedError.set("");
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment wgslChain = arena.allocate(WgpuFfmBindings.SHADER_SOURCE_WGSL_BYTES, 8L);
             wgslChain.fill((byte) 0);
             wgslChain.set(ValueLayout.JAVA_INT, 8L, WgpuFfmBindings.WGPU_STYPE_SHADER_SOURCE_WGSL);
-            WgpuFfmBindings.writeStringView(arena, wgslChain, 16L, wgslSource);
+            WgpuFfmBindings.writeStringView(arena, wgslChain, 16L, effectiveWgsl);
 
             MemorySegment smDesc =
                     arena.allocate(WgpuFfmBindings.SHADER_MODULE_DESCRIPTOR_BYTES, 8L);
@@ -478,12 +499,13 @@ public final class WgpuContext {
 
             MemorySegment shaderMod =
                     (MemorySegment) b.deviceCreateShaderModule.invokeExact(device, smDesc);
-            if (isNull(shaderMod)) {
+            String shaderErr = lastUncapturedError.get();
+            if (isNull(shaderMod) || !shaderErr.isEmpty()) {
+                if (!isNull(shaderMod)) {
+                    b.shaderModuleRelease.invokeExact(shaderMod);
+                }
                 throw new IllegalStateException(
-                        "wgpuDeviceCreateShaderModule failed for "
-                                + label
-                                + ": "
-                                + lastUncapturedError.get());
+                        "wgpuDeviceCreateShaderModule failed for " + label + ": " + shaderErr);
             }
 
             MemorySegment cpDesc =
@@ -938,7 +960,7 @@ public final class WgpuContext {
             MemorySegment adapter,
             MemorySegment adapterLimits,
             boolean shaderF16,
-            boolean subgroups,
+            int subgroupFeature,
             boolean timedWait,
             MemorySegment lostStub,
             MemorySegment errStub)
@@ -947,7 +969,7 @@ public final class WgpuContext {
         devDesc.fill((byte) 0);
         WgpuFfmBindings.writeStringView(arena, devDesc, 8L, "babble-gpu-wgpu");
 
-        int featCount = (shaderF16 ? 1 : 0) + (subgroups ? 1 : 0);
+        int featCount = (shaderF16 ? 1 : 0) + (subgroupFeature != 0 ? 1 : 0);
         if (featCount > 0) {
             MemorySegment feats = arena.allocate(ValueLayout.JAVA_INT, featCount);
             int idx = 0;
@@ -955,8 +977,8 @@ public final class WgpuContext {
                 feats.setAtIndex(
                         ValueLayout.JAVA_INT, idx++, WgpuFfmBindings.WGPU_FEATURE_SHADER_F16);
             }
-            if (subgroups) {
-                feats.setAtIndex(ValueLayout.JAVA_INT, idx, WgpuFfmBindings.WGPU_FEATURE_SUBGROUPS);
+            if (subgroupFeature != 0) {
+                feats.setAtIndex(ValueLayout.JAVA_INT, idx, subgroupFeature);
             }
             devDesc.set(ValueLayout.JAVA_LONG, 24L, featCount);
             devDesc.set(ValueLayout.ADDRESS, 32L, feats);

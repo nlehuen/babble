@@ -42,16 +42,16 @@ public final class WgslAttentionAndSubgroupShaders {
                             id,
                             QUANT_GEMV_SUBGROUP_F32_WGSL,
                             48,
-                            SUBGROUP_GEMV_LANES,
-                            SUBGROUP_GEMV_ROWS_PER_WG,
+                            SUBGROUP_GEMV_LANES * SUBGROUP_GEMV_ROWS_PER_WG,
+                            1,
                             1);
             case QUANT_MATMUL_INDEXED_SUBGROUP_F32 ->
                     shader(
                             id,
                             QUANT_MATMUL_INDEXED_SUBGROUP_F32_WGSL,
                             48,
-                            SUBGROUP_GEMV_LANES,
-                            SUBGROUP_GEMV_ROWS_PER_WG,
+                            SUBGROUP_GEMV_LANES * SUBGROUP_GEMV_ROWS_PER_WG,
+                            1,
                             1);
             case RMS_NORM_SUBGROUP_F32 ->
                     shader(
@@ -498,7 +498,7 @@ public final class WgslAttentionAndSubgroupShaders {
                         return v;
                     }
 
-                    fn dot_lane64_vec(row_start: u32, lane: u32) -> vec4<f32> {
+                    fn dot_lane64_vec(row_idx: u32, lane: u32) -> vec4<f32> {
                         let fmt = params.fmt;
                         let base = params.byte_off_rem;
                         let k = params.k;
@@ -507,9 +507,9 @@ public final class WgslAttentionAndSubgroupShaders {
                         let half_sel = lane >> 5u;
                         var acc = vec4<f32>(0.0);
 
-                        if (fmt == 9u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
-                            let first_blk = row_start >> 5u;
+                        if (fmt == 9u && (k & 31u) == 0u) {
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             for (var b: u32 = half_sel; b < nb; b = b + 2u) {
                                 let boff = base + (first_blk + b) * 34u;
                                 let d = load_f16_as_f32(boff);
@@ -518,9 +518,9 @@ public final class WgslAttentionAndSubgroupShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 8u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
-                            let first_blk = row_start >> 5u;
+                        if (fmt == 8u && (k & 31u) == 0u) {
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             let b_off = 2u + (sub_lane & 15u);
                             let hi_half = sub_lane >= 16u;
                             for (var b: u32 = half_sel; b < nb; b = b + 2u) {
@@ -533,9 +533,9 @@ public final class WgslAttentionAndSubgroupShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 14u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
-                            let first_blk = row_start >> 5u;
+                        if (fmt == 14u && (k & 31u) == 0u) {
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             let b_off = 1u + (sub_lane & 15u);
                             let hi_half = sub_lane >= 16u;
                             for (var b: u32 = half_sel; b < nb; b = b + 2u) {
@@ -547,11 +547,11 @@ public final class WgslAttentionAndSubgroupShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 11u && (row_start & 255u) == 0u && (k & 255u) == 0u) {
+                        if (fmt == 11u && (k & 255u) == 0u) {
                             // Q4_K: half_sel=0..1 processes even/odd super-blocks with 32-lane coalesced words
+                            let nb = k >> 8u;
                             if ((base & 3u) == 0u && n == 1u) {
-                                let w_base = (base >> 2u) + (row_start >> 8u) * 36u;
-                                let nb = k >> 8u;
+                                let w_base = (base >> 2u) + row_idx * nb * 36u;
                                 let c = sub_lane >> 3u;
                                 let in_c = (sub_lane & 7u) << 2u;
                                 let is0 = c << 1u;
@@ -584,8 +584,7 @@ public final class WgslAttentionAndSubgroupShaders {
                                 }
                                 return vec4<f32>(acc1, 0.0, 0.0, 0.0);
                             }
-                            let first_blk = row_start >> 8u;
-                            let nb = k >> 8u;
+                            let first_blk = row_idx * nb;
                             let c0 = half_sel << 1u;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
                                 let boff = base + (first_blk + b) * 144u;
@@ -605,9 +604,9 @@ public final class WgslAttentionAndSubgroupShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 12u && (row_start & 255u) == 0u && (k & 255u) == 0u) {
-                            let first_blk = row_start >> 8u;
+                        if (fmt == 12u && (k & 255u) == 0u) {
                             let nb = k >> 8u;
+                            let first_blk = row_idx * nb;
                             let c0 = half_sel << 1u;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
                                 let boff = base + (first_blk + b) * 176u;
@@ -630,10 +629,10 @@ public final class WgslAttentionAndSubgroupShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 13u && (row_start & 255u) == 0u && (k & 255u) == 0u) {
+                        if (fmt == 13u && (k & 255u) == 0u) {
                             // Q6_K: half_sel=0 handles half 0 (0..127), half_sel=1 handles half 1 (128..255)
-                            let first_blk = row_start >> 8u;
                             let nb = k >> 8u;
+                            let first_blk = row_idx * nb;
                             let is_sub = sub_lane >> 4u;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
                                 let boff = base + (first_blk + b) * 210u;
@@ -663,28 +662,27 @@ public final class WgslAttentionAndSubgroupShaders {
                         }
 
                         for (var col_k: u32 = lane; col_k < k; col_k = col_k + 64u) {
-                            let w = dequant_elem(fmt, base, row_start + col_k);
+                            let w = dequant_row_elem(fmt, base, row_idx, k, col_k);
                             acc = acc + w * load_x_vec(col_k, n);
                         }
                         return acc;
                     }
 
-                    @compute @workgroup_size(64, 4, 1)
+                    @compute @workgroup_size(256, 1, 1)
                     fn main(
                         @builtin(workgroup_id) wid: vec3<u32>,
-                        @builtin(local_invocation_id) lid: vec3<u32>,
+                        @builtin(local_invocation_index) flat_tid: u32,
                         @builtin(subgroup_size) sg_size: u32,
                         @builtin(subgroup_invocation_id) sg_id: u32
                     ) {
-                        let lane = lid.x;
-                        let local_row = lid.y;
+                        let lane = flat_tid & 63u;
+                        let local_row = flat_tid >> 6u;
                         let row_group = wid.x + wid.y * params.wg_row_group_stride;
                         let row = row_group * 4u + local_row;
 
                         var partial = vec4<f32>(0.0);
                         if (row < params.m) {
-                            let row_start = (params.start_row + row) * params.k;
-                            partial = dot_lane64_vec(row_start, lane);
+                            partial = dot_lane64_vec(params.start_row + row, lane);
                         }
                         let sg_sum = vec4<f32>(
                             subgroupAdd(partial.x),
@@ -757,7 +755,7 @@ public final class WgslAttentionAndSubgroupShaders {
                         return x_buf[params.off_x + col_k * params.x_cols + x_col];
                     }
 
-                    fn dot_indexed64_lane(row_start: u32, lane: u32, x_col: u32) -> f32 {
+                    fn dot_indexed64_lane(row_idx: u32, lane: u32, x_col: u32) -> f32 {
                         let fmt = params.fmt;
                         let base = params.byte_off_rem;
                         let k = params.k;
@@ -765,9 +763,9 @@ public final class WgslAttentionAndSubgroupShaders {
                         let half_sel = lane >> 5u;
                         var acc: f32 = 0.0;
 
-                        if (fmt == 14u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
-                            let first_blk = row_start >> 5u;
+                        if (fmt == 14u && (k & 31u) == 0u) {
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             let b_off = 1u + (sub_lane & 15u);
                             let hi_half = sub_lane >= 16u;
                             for (var b: u32 = half_sel; b < nb; b = b + 2u) {
@@ -779,9 +777,9 @@ public final class WgslAttentionAndSubgroupShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 9u && (row_start & 31u) == 0u && (k & 31u) == 0u) {
-                            let first_blk = row_start >> 5u;
+                        if (fmt == 9u && (k & 31u) == 0u) {
                             let nb = k >> 5u;
+                            let first_blk = row_idx * nb;
                             for (var b: u32 = half_sel; b < nb; b = b + 2u) {
                                 let boff = base + (first_blk + b) * 34u;
                                 let d = load_f16_as_f32(boff);
@@ -789,9 +787,9 @@ public final class WgslAttentionAndSubgroupShaders {
                             }
                             return acc;
                         }
-                        if (fmt == 11u && (row_start & 255u) == 0u && (k & 255u) == 0u) {
-                            let first_blk = row_start >> 8u;
+                        if (fmt == 11u && (k & 255u) == 0u) {
                             let nb = k >> 8u;
+                            let first_blk = row_idx * nb;
                             let c0 = half_sel << 1u;
                             for (var b: u32 = 0u; b < nb; b = b + 1u) {
                                 let boff = base + (first_blk + b) * 144u;
@@ -812,22 +810,21 @@ public final class WgslAttentionAndSubgroupShaders {
                             return acc;
                         }
                         for (var col_k: u32 = lane; col_k < k; col_k = col_k + 64u) {
-                            let w = dequant_elem(fmt, base, row_start + col_k);
+                            let w = dequant_row_elem(fmt, base, row_idx, k, col_k);
                             acc = acc + w * load_x_slot(col_k, x_col);
                         }
                         return acc;
                     }
 
-                    @compute @workgroup_size(64, 4, 1)
+                    @compute @workgroup_size(256, 1, 1)
                     fn main(
                         @builtin(workgroup_id) wid: vec3<u32>,
-                        @builtin(local_invocation_id) lid: vec3<u32>,
+                        @builtin(local_invocation_index) flat_tid: u32,
                         @builtin(subgroup_size) sg_size: u32,
                         @builtin(subgroup_invocation_id) sg_id: u32
                     ) {
-                        let lane = lid.x;
-                        let local_row = lid.y;
-                        let flat_tid = local_row * 64u + lane;
+                        let lane = flat_tid & 63u;
+                        let local_row = flat_tid >> 6u;
                         let slot = wid.x + wid.z * params.wg_slot_stride;
                         let row = wid.y * 4u + local_row;
 
@@ -854,8 +851,7 @@ public final class WgslAttentionAndSubgroupShaders {
 
                         var partial: f32 = 0.0;
                         if (eid_valid && row < params.m) {
-                            let row_start = (eid_u * params.m + row) * params.k;
-                            partial = dot_indexed64_lane(row_start, lane, x_col);
+                            partial = dot_indexed64_lane(eid_u * params.m + row, lane, x_col);
                         }
                         let sg_sum = subgroupAdd(partial);
                         if (sg_id == 0u) {

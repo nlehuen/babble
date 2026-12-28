@@ -55,6 +55,7 @@ public final class WgpuFfmBindings {
 
     public static final int WGPU_FEATURE_SHADER_F16 = 0x0000_000B;
     public static final int WGPU_FEATURE_SUBGROUPS = 0x0000_0012;
+    public static final int WGPU_NATIVE_FEATURE_SUBGROUP = 0x0003_0021;
 
     public static final long WGPU_BUFFER_USAGE_MAP_READ = 0x0000_0001L;
     public static final long WGPU_BUFFER_USAGE_COPY_SRC = 0x0000_0004L;
