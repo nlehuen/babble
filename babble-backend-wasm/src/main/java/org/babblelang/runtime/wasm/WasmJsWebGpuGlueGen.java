@@ -330,53 +330,71 @@ final class WasmJsWebGpuGlueGen {
                 return;
               }
               let adapter = null;
-              try {
-                adapter = await gpuApi.requestAdapter({
-                  powerPreference: options.gpuPowerPreference ?? "high-performance",
-                });
-                if (!adapter) {
-                  adapter = await gpuApi.requestAdapter();
-                }
-                if (!adapter) {
-                  adapter = await gpuApi.requestAdapter({ forceFallbackAdapter: true });
-                }
-              } catch (e) {
-                if (effectiveMode === "webgpu" || options.requireGpu) throw e;
-                return;
-              }
-              if (!adapter) {
-                if (effectiveMode === "webgpu" || options.requireGpu) {
-                  throw new Error("WebGPU requestAdapter() returned null (--gpu=webgpu)");
-                }
-                return;
-              }
-              const reqFeatures = [];
+              let device = null;
               let availMask = 1;
-              if (adapter.features && adapter.features.has("shader-f16")) {
-                reqFeatures.push("shader-f16");
-                availMask |= 2;
-              }
-              if (adapter.features && adapter.features.has("subgroups")) {
-                reqFeatures.push("subgroups");
-                availMask |= 4;
-              }
-              const reqLimits = {};
-              const lim = adapter.limits;
-              if (lim) {
-                if (lim.maxStorageBuffersPerShaderStage > 8) {
-                  reqLimits.maxStorageBuffersPerShaderStage = Math.min(lim.maxStorageBuffersPerShaderStage, 16);
+              let lastGpuErr = null;
+              for (let attempt = 0; attempt < 3; attempt++) {
+                try {
+                  adapter = await gpuApi.requestAdapter({
+                    powerPreference: options.gpuPowerPreference ?? "high-performance",
+                  });
+                  if (!adapter) {
+                    adapter = await gpuApi.requestAdapter();
+                  }
+                  if (!adapter) {
+                    adapter = await gpuApi.requestAdapter({ forceFallbackAdapter: true });
+                  }
+                  if (!adapter) {
+                    if (attempt < 2) {
+                      await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
+                      continue;
+                    }
+                    break;
+                  }
+                  const reqFeatures = [];
+                  availMask = 1;
+                  if (adapter.features && adapter.features.has("shader-f16")) {
+                    reqFeatures.push("shader-f16");
+                    availMask |= 2;
+                  }
+                  if (adapter.features && adapter.features.has("subgroups")) {
+                    reqFeatures.push("subgroups");
+                    availMask |= 4;
+                  }
+                  const reqLimits = {};
+                  const lim = adapter.limits;
+                  if (lim) {
+                    if (lim.maxStorageBuffersPerShaderStage > 8) {
+                      reqLimits.maxStorageBuffersPerShaderStage = Math.min(lim.maxStorageBuffersPerShaderStage, 16);
+                    }
+                    if (lim.maxBufferSize > 268435456) {
+                      reqLimits.maxBufferSize = lim.maxBufferSize;
+                    }
+                    if (lim.maxStorageBufferBindingSize > 134217728) {
+                      reqLimits.maxStorageBufferBindingSize = lim.maxStorageBufferBindingSize;
+                    }
+                  }
+                  device = await adapter.requestDevice({
+                    requiredFeatures: reqFeatures,
+                    requiredLimits: reqLimits,
+                  });
+                  lastGpuErr = null;
+                  break;
+                } catch (e) {
+                  lastGpuErr = e;
+                  adapter = null;
+                  device = null;
+                  if (attempt < 2) {
+                    await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
+                  }
                 }
-                if (lim.maxBufferSize > 268435456) {
-                  reqLimits.maxBufferSize = lim.maxBufferSize;
-                }
-                if (lim.maxStorageBufferBindingSize > 134217728) {
-                  reqLimits.maxStorageBufferBindingSize = lim.maxStorageBufferBindingSize;
-                }
               }
-              const device = await adapter.requestDevice({
-                requiredFeatures: reqFeatures,
-                requiredLimits: reqLimits,
-              });
+              if (!device) {
+                if (effectiveMode === "webgpu" || options.requireGpu) {
+                  throw lastGpuErr || new Error("WebGPU requestAdapter() returned null (--gpu=webgpu)");
+                }
+                return;
+              }
               st.device = device;
               st.available = availMask;
               const info = adapter.info ?? device.adapterInfo ?? null;

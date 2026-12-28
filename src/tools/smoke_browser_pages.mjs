@@ -1295,8 +1295,7 @@ async function smokeDoomStandalone(doomDir, headers, chromeBin) {
   }
 }
 
-async function smokeWebGpuPage(webgpuDir, headers, chromeBin) {
-  const srv = await startStaticServer(webgpuDir, headers);
+async function smokeWebGpuPageOnce(srv, chromeBin) {
   const chrome = await launchChrome(chromeBin, true);
   try {
     const cdp = await openCdpPage(chrome.debugPort);
@@ -1329,6 +1328,29 @@ async function smokeWebGpuPage(webgpuDir, headers, chromeBin) {
     }
   } finally {
     await chrome.close();
+  }
+}
+
+async function smokeWebGpuPage(webgpuDir, headers, chromeBin) {
+  const srv = await startStaticServer(webgpuDir, headers);
+  try {
+    try {
+      await smokeWebGpuPageOnce(srv, chromeBin);
+    } catch (firstErr) {
+      const msg = String(firstErr && firstErr.message ? firstErr.message : firstErr);
+      if (
+        msg.includes('A valid external Instance reference no longer exists') ||
+        msg.includes('Missing active GPUDevice') ||
+        msg.includes('requestDevice') ||
+        msg.includes('requestAdapter')
+      ) {
+        console.warn('[WARN] Retrying WebGPU smoke page after transient Dawn init error: ' + msg);
+        await smokeWebGpuPageOnce(srv, chromeBin);
+      } else {
+        throw firstErr;
+      }
+    }
+  } finally {
     await srv.close();
   }
 }
