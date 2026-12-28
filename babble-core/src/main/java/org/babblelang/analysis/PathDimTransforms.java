@@ -12,6 +12,7 @@ import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.SymbolId;
 import org.babblelang.analysis.model.TensorShape;
 import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.DimRoot;
@@ -96,6 +97,25 @@ final class PathDimTransforms {
                             }
                             return leaf;
                         }));
+    }
+
+    /** Replaces {@link DimRoot.Local} roots by the parameters {@code roots} maps them to. */
+    static Type abstractLocalPaths(
+            TypeChecker checker, Type type, Map<SymbolId, DimRoot.Param> roots) {
+        Predicate<DimRoot> isParam =
+                r -> r instanceof DimRoot.Local l && roots.containsKey(l.symbol());
+        return mapDimsInType(
+                type,
+                dim ->
+                        dim.mapLeaf(leaf -> {
+                            if (leaf instanceof DimExpr.Path p
+                                    && p.root() instanceof DimRoot.Local l) {
+                                DimRoot.Param param = roots.get(l.symbol());
+                                return param != null ? new DimExpr.Path(param, p.fields()) : leaf;
+                            }
+                            return leaf;
+                        }),
+                fn -> widenPathsInType(checker, fn, isParam, null, false));
     }
 
     static Type widenPathsInType(
@@ -347,17 +367,26 @@ final class PathDimTransforms {
     }
 
     static Type mapDimsInType(Type type, UnaryOperator<DimExpr> mapper) {
+        return mapDimsInType(type, mapper, fn -> null);
+    }
+
+    /** As above; {@code functions} may replace a whole nested function type (null: map inside). */
+    private static Type mapDimsInType(
+            Type type, UnaryOperator<DimExpr> mapper, UnaryOperator<Type> functions) {
         if (type == null || !hasAnyPath(type)) {
             return type;
         }
         return Type.mapTypes(
                 type,
                 t -> {
+                    if (t instanceof FunctionType) {
+                        return functions.apply(t);
+                    }
                     if (t instanceof Type.Tensor ten) {
                         return mapTensorDims(ten, mapper);
                     }
                     if (t instanceof InstanceType inst && !inst.dimRefinements().isEmpty()) {
-                        return mapInstanceDims(inst, mapper);
+                        return mapInstanceDims(inst, mapper, functions);
                     }
                     return null;
                 });
@@ -382,13 +411,14 @@ final class PathDimTransforms {
         return changed ? new Type.Tensor(t.element(), new TensorShape(items)) : t;
     }
 
-    private static InstanceType mapInstanceDims(InstanceType inst, UnaryOperator<DimExpr> mapper) {
+    private static InstanceType mapInstanceDims(
+            InstanceType inst, UnaryOperator<DimExpr> mapper, UnaryOperator<Type> functions) {
         List<Type> newArgs = inst.typeArguments();
         boolean argsChanged = false;
         if (!newArgs.isEmpty()) {
             List<Type> mappedArgs = new ArrayList<>(newArgs.size());
             for (Type a : newArgs) {
-                Type na = mapDimsInType(a, mapper);
+                Type na = mapDimsInType(a, mapper, functions);
                 if (na != a) {
                     argsChanged = true;
                 }

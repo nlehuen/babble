@@ -391,3 +391,58 @@ error[E0245]: Local dimension cannot escape inside invariant type: tensor of (fl
  6 | |     )
    | |^
 ```
+
+## Inferred result dims follow each call's own argument
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def Cfg = record (n: dim)
+def Model = record (config: Cfg, w: shared tensor of (double, config.n))
+def weights = fn (m: Model) -> (m.w + m.w)
+def bad = fn (a: Model, b: Model) -> (weights(a) + weights(b))
+```
+
+```diagnostic
+error[E0240]: Tensor shape mismatch: cannot broadcast (a.config.n) and (b.config.n) (use .broadcast of (...) () explicitly)
+  --> <input>:4:39
+   |
+ 4 | def bad = fn (a: Model, b: Model) -> (weights(a) + weights(b))
+   |                                       ^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Inferred body keeps dims of different parameters distinct
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def Cfg = record (n: dim)
+def Model = record (config: Cfg, w: shared tensor of (double, config.n))
+def bad = fn (a: Model, y: shared tensor of (double, a.config.n), b: Model) -> (y + b.w)
+```
+
+```diagnostic
+error[E0240]: Tensor shape mismatch: cannot broadcast (a.config.n) and (b.config.n) (use .broadcast of (...) () explicitly)
+  --> <input>:3:81
+   |
+ 3 | def bad = fn (a: Model, y: shared tensor of (double, a.config.n), b: Model) -> (y + b.w)
+   |                                                                                 ^^^^^^^
+```
+
+## Closure returned by an inferred function does not leak its parameter's dim
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def Cfg = record (n: dim)
+def Model = record (config: Cfg, w: shared tensor of (double, config.n))
+def keep = fn (m: Model) -> (fn () -> (m.w))
+def a = Model(Cfg(3), (tensor of (double, 3)).ones())
+def b = Model(Cfg(4), (tensor of (double, 4)).ones())
+def exact: shared tensor of (double, a.config.n) = keep(b)()
+```
+
+```diagnostic
+error[E0240]: Dimension mismatch: expected a.config.n, got dyn — narrow with 'is' or 'as'
+  --> <input>:6:52
+   |
+ 6 | def exact: shared tensor of (double, a.config.n) = keep(b)()
+   |                                                    ^^^^^^^^^
+```

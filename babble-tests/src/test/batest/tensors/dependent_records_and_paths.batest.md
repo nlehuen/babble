@@ -254,3 +254,59 @@ print(Outer(Inner(3), (tensor of (float, 3)).ones()).doubled().dim(0))
 ```stdout
 6
 ```
+
+## Inferred return types keep parameter dimensions equal to themselves
+
+```babble
+# babble large="covers binary ops, defaults, dim params, early return, and local annotations in inferred bodies"
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def Cfg = record (n: dim)
+def Model = record (config: Cfg, w: shared tensor of (double, config.n))
+def size = fn (c: Cfg, x: shared tensor of (double, c.n)): int -> (x.dim(0))
+def add = fn (m: Model, y: shared tensor of (double, m.config.n) = m.w) -> (
+    def z = m.w + y
+    size(m.config, z)
+)
+def plusOne = fn (n: dim, x: shared tensor of (double, n)) -> (x + (tensor of (double, n)).ones())
+def weights = fn (m: Model, early: bool) -> (
+    if early then (return m.w)
+    def t: shared tensor of (double, m.config.n) = (tensor of (double, m.config.n)).zeros()
+    t + m.w
+)
+def m = Model(Cfg(3), (tensor of (double, 3)).ones())
+println(add(m) + add(m, m.w))
+println(plusOne(3, (tensor of (double, 3)).ones()).sum().item())
+println(size(m.config, weights(m, true)) + size(m.config, weights(m, false)))
+```
+
+```stdout
+6
+6.0
+6
+```
+
+## Contextual and recursive function results keep parameter dimensions
+
+```babble
+# babble large="covers contextual, recursive, and closure results of path-dependent functions"
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def Cfg = record (n: dim)
+def Model = record (config: Cfg, w: shared tensor of (double, config.n))
+def twice: fn (m: Model): shared tensor of (double, m.config.n) = fn (m) -> (m.w + m.w)
+def add: fn (m: Model, y: shared tensor of (double, m.config.n)): int = fn (m, y) -> ((m.w + y).dim(0))
+def fold = fn (m: Model, k: int) -> (if k > 0 then (fold(m, k - 1) + m.w) else (m.w + m.w))
+def viaClosure = fn (m: Model) -> (
+    def inner = fn () -> (m.w + m.w)
+    inner().dim(0)
+)
+def m = Model(Cfg(3), (tensor of (double, 3)).ones())
+println((twice(m) + m.w).sum().item())
+println(add(m, m.w) + viaClosure(m))
+println((fold(m, 2) + m.w).sum().item())
+```
+
+```stdout
+9.0
+6
+15.0
+```
