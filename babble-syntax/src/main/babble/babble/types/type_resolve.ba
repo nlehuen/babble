@@ -529,7 +529,7 @@ def lookupNominalMember = fn (
             for i in 0..<n do (
                 subst.put(info.typeParams.get(i).name, core.typeArgs.get(i))
             )
-            ty = m.substitute(ty, subst)
+            ty = m.substituteMember(ty, subst)
         )
         if not core.dimRefinements.isEmpty() then (
             def dimEnv = map of (string, dims.DimExpr) ()

@@ -53,7 +53,8 @@ export def hoistExprs = fn io (exprs: list of ast.Expr, target: Env, allowExport
                     vals.runtimeErrorAt("Duplicate definition: " + e.name, e.span, sourcePath)
                 )
                 seen.add(e.name)
-                target.hoist(e.name, not e.isVar, e.visibility == ast.Visibility.EXPORT)
+                def nominal = e.value is ast.ClassExpr or e.value is ast.InterfaceExpr or e.value is ast.EnumExpr
+                target.hoist(e.name, not e.isVar, e.visibility == ast.Visibility.EXPORT, nominal)
             )
         ) else if e is ast.DefDestrExpr then (
             hoistDestrPat(e.pat, target, seen, sourcePath)

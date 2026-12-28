@@ -308,6 +308,8 @@ export def applyConditionNarrowing = fn io (
             def nextT: shared m.TType? = if truthy then (
                 if curT != null and not sub.isSubtype(tt, curT, h) and not sub.isSubtype(curT, tt, h) and (curT is m.TNominal or curT is m.TIntersection) then (
                     m.makeIntersection(list(curT, tt))
+                ) else if curT is m.TNominal and tt is m.TNominal and sub.isSubtype(curT, tt, h) then (
+                    curT
                 ) else (
                     tt
                 )

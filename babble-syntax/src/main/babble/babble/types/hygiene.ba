@@ -9,6 +9,7 @@ def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def df = import("babble/types/diag_format.ba")
+def nar = import("babble/types/narrowing.ba")
 def se = import("babble/types/scalar_eval.ba")
 
 export def parseIntLit = fn (raw: string): long? -> (
@@ -1057,4 +1058,44 @@ export def checkScopeExitWarnings = fn (
             ))
         )
     )
+)
+
+def isIndexArg = fn (receiver: ast.Expr, arg: ast.Expr): bool -> (
+    match arg
+        case is ast.BlockExpr then (arg.exprs.size() == 1 and isIndexArg(receiver, arg.exprs.get(0)))
+        case is ast.BinaryExpr then (isIndexArg(receiver, arg.left) or isIndexArg(receiver, arg.right))
+        case is ast.CallExpr then (
+            def callee = arg.callee
+            if not (callee is ast.MemberExpr) or callee.member != "size" or not arg.args.isEmpty() then (return false)
+            def key = nar.exprChainKey(receiver)
+            key != null and key == nar.exprChainKey(callee.target)
+        )
+        else (false)
+)
+
+# W0006: `xs.remove(v)` on a list of int removes at index v, unless `v` is visibly an index: an
+# `int(...)` conversion, or arithmetic on `xs.size()`.
+export def checkAmbiguousListRemove = fn (
+    call: ast.CallExpr,
+    receiver: ast.Expr,
+    recvT: shared m.TType,
+    argT: shared m.TType,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    def core = m.stripNullable(recvT)
+    if not (core is m.TGeneric) or core.base != "list" or core.args.size() != 1 then (return)
+    def elem = core.args.get(0)
+    if not (elem is m.TPrim) or elem.name != "int" then (return)
+    if not (argT is m.TPrim) or (argT.name != "int" and argT.name != "short" and argT.name != "byte") then (return)
+    def arg = call.args.get(0).value
+    if arg is ast.CallExpr and arg.callee is ast.CoreScalarRef and arg.callee.kind.value == "int" then (return)
+    if isIndexArg(receiver, arg) then (return)
+    diags.add(env.TypeDiag(
+        "W0006",
+        true,
+        "Ambiguous list.remove call on list of int (resolves to index removal)",
+        call.span,
+        "ambiguous index vs. element removal",
+        list("use remove(int(idx)) (or removeFirst()/removeLast() on JVM) for index removal, or remove(java.lang.Integer.valueOf(v)) for element removal")
+    ))
 )

@@ -86,22 +86,44 @@ export def rangeIsEmpty = fn io (r: shared vals.RangeVal, hook: shared CallHook?
         )
 )
 
+# The remainder of `x` by the positive `step`, with `x` read as unsigned: the distance between two
+# longs may not fit a signed one.
+def remainderUnsigned = fn (x: long, step: long): long -> (
+    if x >= 0L then (return x % step)
+    def quotient = ((x >>> 1) // step) << 1
+    def rest = x - quotient * step
+    if rest < 0L or rest >= step then (rest - step) else (rest)
+)
+
+# The last element of a long range from `start` to the inclusive bound `last`, `step` by `step`.
+def alignLast = fn (start: long, last: long, step: long): long -> (
+    last - remainderUnsigned(last - start, step)
+)
+
+# Whether a range pattern of numbers matches number `v`, whatever the types of both: as
+# `MatchSupport.rangeMatch`, a step counts only between integral numbers.
+def rangePatternMatches = fn (r: shared vals.RangeVal, v: shared Val): bool -> (
+    if ops.isIntegral(v) and ops.isIntegral(r.startVal) then (
+        def s = ops.asLong(r.startVal)
+        def e = ops.asLong(r.endVal)
+        def x = ops.asLong(v)
+        def inBounds = x >= s and (if r.inclusive then (x <= e) else (x < e))
+        return inBounds and remainderUnsigned(x - s, ops.asLong(r.stepVal)) == 0L
+    )
+    def x = ops.asDouble(v)
+    def e = ops.asDouble(r.endVal)
+    x >= ops.asDouble(r.startVal) and (if r.inclusive then (x <= e) else (x < e))
+)
+
 export def rangeContains = fn io (r: shared vals.RangeVal, v: shared Val, hook: shared CallHook?, widenMatch: bool = false): bool -> (
     if rangeIsEmpty(r, hook) then (
         return false
     )
+    if widenMatch and ops.isNumber(v) and ops.isNumber(r.startVal) then (
+        return rangePatternMatches(r, v)
+    )
     match r.rangeKind
         case vals.RangeKind.INT then (
-            if widenMatch and ops.isIntegral(v) then (
-                def s = long(ops.asInt(r.startVal))
-                def e = long(ops.asInt(r.endVal))
-                def ix = ops.asLong(v)
-                if ix < s then (return false)
-                if r.inclusive then (if ix > e then (return false)) else (if ix >= e then (return false))
-                def st = long(ops.asInt(r.stepVal))
-                if st == 1L then (return true)
-                return ((ix - s) % st) == 0L
-            )
             if r.startVal is vals.ByteVal then (
                 if not (v is vals.ByteVal) then (return false)
             ) else if r.startVal is vals.ShortVal then (
@@ -126,8 +148,7 @@ export def rangeContains = fn io (r: shared vals.RangeVal, v: shared Val, hook: 
             def x = v.v
             if x < s then (return false)
             if r.inclusive then (if x > e then (return false)) else (if x >= e then (return false))
-            if st == 1L then (return true)
-            ((x - s) % st) == 0L
+            remainderUnsigned(x - s, st) == 0L
         )
         case vals.RangeKind.CHAR then (
             if not (v is vals.CharVal) then (return false)
@@ -151,14 +172,6 @@ export def rangeContains = fn io (r: shared vals.RangeVal, v: shared Val, hook: 
             ((x - s) % st) == 0
         )
         case vals.RangeKind.DOUBLE then (
-            if widenMatch and v.numRank() != vals.NumericRank.NONE then (
-                def s = ops.asDouble(r.startVal)
-                def e = ops.asDouble(r.endVal)
-                def x = ops.asDouble(v)
-                if math.isNaN(x) then (return false)
-                if x < s then (return false)
-                return if r.inclusive then (x <= e) else (x < e)
-            )
             if r.startVal is vals.FloatVal then (
                 if not (v is vals.FloatVal) then (return false)
             ) else (
@@ -202,7 +215,19 @@ def IterState = class (
     def descending: bool,
     var done: bool,
     def items: list of Val,
-    var idx: int
+    var idx: int,
+    # The collection iterated over, and its stamp when the iterator was made: as Java's collections,
+    # one that changes size while it is iterated over fails.
+    def source: Val? = null,
+    def sourceStamp: int = 0
+)
+
+def collectionSize = fn io (v: shared Val): int -> (
+    if v is vals.ListVal then (vals.listSize(v)) else if v is vals.SetVal then (vals.setSize(v)) else (0)
+)
+
+def collectionStamp = fn io (v: shared Val): int -> (
+    if v is vals.ListVal then (vals.listStamp(v)) else (collectionSize(v))
 )
 
 def iterTable: mut map of (int, mut IterState) = map()
@@ -224,7 +249,10 @@ def TableGuestIter = record (id: int) implements vals.GuestIterator (
                 if st.descending then (st.curLong >= st.endLong) else (st.curLong <= st.endLong)
             )
             case IterKind.LONG then (not st.done)
-            case IterKind.LIST then (st.idx < st.items.size())
+            case IterKind.LIST then (
+                # An ArrayList iterator is at its end when its index is the current size
+                if st.source is vals.ListVal then (st.idx != collectionSize(st.source)) else (st.idx < st.items.size())
+            )
         if not more then (
             iterTable.remove(this.id)
         )
@@ -233,7 +261,7 @@ def TableGuestIter = record (id: int) implements vals.GuestIterator (
 
     def next = fn shared io (): shared Val -> (
         if not this.hasNext() then (
-            vals.runtimeError("No more elements")
+            vals.runtimeError("java.util.NoSuchElementException")
         )
         def st = iterTable.get(this.id)!
         match st.kind
@@ -272,6 +300,9 @@ def TableGuestIter = record (id: int) implements vals.GuestIterator (
                 vals.LongVal(v)
             )
             case IterKind.LIST then (
+                if st.source != null and collectionStamp(st.source) != st.sourceStamp then (
+                    vals.runtimeError("java.util.ConcurrentModificationException")
+                )
                 def v = st.items.get(st.idx)
                 st.idx += 1
                 v
@@ -306,7 +337,7 @@ export def makeRangeIterator = fn io (r: shared vals.RangeVal, hook: shared Call
             def rawEnd = ops.asLong(r.endVal)
             def lastInc = if r.inclusive then (rawEnd) else (rawEnd - 1L)
             def st = ops.asLong(r.stepVal)
-            def alignedLast = s + ((lastInc - s) // st) * st
+            def alignedLast = alignLast(s, lastInc, st)
             if r.reversed then (
                 TableGuestIter(allocIter(IterState(IterKind.LONG, alignedLast, s, st, true, false, list(), 0)))
             ) else (
@@ -379,7 +410,7 @@ export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args:
                     def e = ops.asLong(r.endVal)
                     def last = if r.inclusive then (e) else (e - 1L)
                     def st = ops.asLong(r.stepVal)
-                    vals.LongVal(s + ((last - s) // st) * st)
+                    vals.LongVal(alignLast(s, last, st))
                 )
                 case vals.RangeKind.CHAR then (
                     def s = int((r.startVal as vals.CharVal).v)
@@ -418,7 +449,7 @@ export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args:
                     def e = ops.asLong(r.endVal)
                     def last = if r.inclusive then (e) else (e - 1L)
                     def st = ops.asLong(r.stepVal)
-                    vals.LongVal(s + ((last - s) // st) * st)
+                    vals.LongVal(alignLast(s, last, st))
                 )
                 case vals.RangeKind.CHAR then (
                     def s = int((r.startVal as vals.CharVal).v)
@@ -501,12 +532,44 @@ export def evalRangeMethod = fn io (r: shared vals.RangeVal, name: string, args:
 
 # --- Portable string methods (WASM_BARE-clean) ---
 
+# The text to look for in `indexOf(needle)`: a string, a char, or an int code point (null: none).
+def needleText = fn io (needle: shared Val): string? -> (
+    if needle is vals.CharVal then (return string(needle.v))
+    if ops.isIntegral(needle) then (
+        def cp = ops.asInt(needle)
+        if cp < 0 or cp > 0x10FFFF then (return null)
+        if cp < 0x10000 then (return string(char(cp)))
+        def low = cp - 0x10000
+        return string(char(0xD800 + (low >> 10))) + string(char(0xDC00 + (low & 0x3FF)))
+    )
+    (needle as vals.StringVal).v
+)
+
+# The parts of `s` between the literal text `delim`, as Java's `String.split(regex, limit)`: a
+# positive limit bounds how many there are, and 0 drops the empty ones at the end.
+def splitWithLimit = fn (s: string, delim: string, limit: int): list of string -> (
+    def parts = text.split(s, delim)
+    if parts.size() <= 1 then (return list(s))
+    def out = list of string ()
+    for i in 0..<parts.size() do (
+        if limit > 0 and out.size() == limit - 1 then (
+            out.add(text.join(parts.slice(i), delim))
+            break
+        )
+        out.add(parts.get(i))
+    )
+    if limit == 0 then (
+        while not out.isEmpty() and out.get(out.size() - 1) == "" do (out.remove(out.size() - 1))
+    )
+    out
+)
+
 export def evalStringMethod = fn io (s: string, name: string, args: shared list of Val, hook: shared CallHook?): shared Val -> (
     match name
         #@ keep-sorted:on
         case "charAt" then (
             def idx = ops.asInt(args.get(0))
-            if idx < 0 or idx >= s.length() then (vals.runtimeError("String index out of range: " + string(idx)))
+            if idx < 0 or idx >= s.length() then (vals.nativeError("String index out of range: " + string(idx)))
             vals.CharVal(s.charAt(idx))
         )
         case "compareTo" then (vals.IntVal(s.compareTo((args.get(0) as vals.StringVal).v)))
@@ -528,13 +591,8 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
         case "equalsIgnoreCase" then (vals.boolVal(s.equalsIgnoreCase((args.get(0) as vals.StringVal).v)))
         case "hashCode" then (vals.IntVal(ops.valHash(vals.StringVal(s), hook)))
         case "indexOf" then (
-            def needle = args.get(0)
-            if needle is vals.CharVal then (
-                def from = if args.size() >= 2 then (ops.asInt(args.get(1))) else (0)
-                def sub = string(needle.v)
-                return vals.IntVal(s.indexOf(sub, from))
-            )
-            def sub = (needle as vals.StringVal).v
+            def sub = needleText(args.get(0))
+            if sub == null then (return vals.IntVal(-1))
             if args.size() >= 2 then (
                 return vals.IntVal(s.indexOf(sub, ops.asInt(args.get(1))))
             )
@@ -543,8 +601,8 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
         case "isBlank" then (vals.boolVal(s.isBlank()))
         case "isEmpty" then (vals.boolVal(s.isEmpty()))
         case "lastIndexOf" then (
-            def needle = args.get(0)
-            def sub = if needle is vals.CharVal then (string(needle.v)) else ((needle as vals.StringVal).v)
+            def sub = needleText(args.get(0))
+            if sub == null then (return vals.IntVal(-1))
             if args.size() >= 2 then (
                 return vals.IntVal(s.lastIndexOf(sub, ops.asInt(args.get(1))))
             )
@@ -553,7 +611,7 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
         case "length" then (vals.IntVal(s.length()))
         case "repeat" then (
             def count = ops.asInt(args.get(0))
-            if count < 0 then (vals.runtimeError("count is negative: " + string(count)))
+            if count < 0 then (vals.nativeError("count is negative: " + string(count)))
             vals.StringVal(s.repeat(count))
         )
         case "replace" then (
@@ -565,7 +623,7 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
         )
         case "split" then (
             def delim = (args.get(0) as vals.StringVal).v
-            def parts = text.split(s, delim)
+            def parts = splitWithLimit(s, delim, if args.size() >= 2 then (ops.asInt(args.get(1))) else (0))
             def items = list of Val ()
             for p in parts do (
                 items.add(vals.StringVal(p))
@@ -597,12 +655,12 @@ export def evalStringMethod = fn io (s: string, name: string, args: shared list 
         case "substring" then (
             def start = ops.asInt(args.get(0))
             if args.size() == 1 then (
-                if start < 0 or start > s.length() then (vals.runtimeError("String index out of range: " + string(start)))
+                if start < 0 or start > s.length() then (vals.nativeError("String index out of range: " + string(start)))
                 return vals.StringVal(s.substring(start))
             )
             def stop = ops.asInt(args.get(1))
             if start < 0 or stop > s.length() or start > stop then (
-                vals.runtimeError("String index out of range: " + string(start) + ".." + string(stop))
+                vals.nativeError("String index out of range: " + string(start) + ".." + string(stop))
             )
             vals.StringVal(s.substring(start, stop))
         )
@@ -701,12 +759,12 @@ export def makeIterator = fn io (v: shared Val, hook: shared CallHook): shared v
     if v is vals.ListVal then (
         def snap = list of Val ()
         for item in vals.listItems(v) do (snap.add(item))
-        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(snap), 0)))
+        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(snap), 0, v, collectionStamp(v))))
     )
     if v is vals.SetVal then (
         def snap = list of Val ()
         for item in vals.setItems(v) do (snap.add(item))
-        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(snap), 0)))
+        return TableGuestIter(allocIter(IterState(IterKind.LIST, 0L, 0L, 1L, false, false, freeze(snap), 0, v, collectionStamp(v))))
     )
     if v is vals.RangeVal then (
         return makeRangeIterator(v, hook)

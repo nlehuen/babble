@@ -963,10 +963,11 @@ export def EffectChecker = class (
         scope: mut shared esc.EffScope,
         outerAccum: mut shared esc.EvalAccum
     ): void -> (
+        # `catch: exception` is no catch-all: a runtime error, such as an out-of-bounds index, passes it.
         var hasCatchAll = false
         for cc in expr.catches do (
-            if cc.catchType == null then (hasCatchAll = true)
-            if cc.catchType is ast.SimpleTypeAst and (cc.catchType.name == "exception" or cc.catchType.name == "java.lang.Throwable") then (hasCatchAll = true)
+            def ct = cc.catchType
+            if ct == null or (ct is ast.SimpleTypeAst and ct.name == "java.lang.Throwable") then (hasCatchAll = true)
         )
         def savedTryDepth = this.inTryDepth
         def savedCatchAll = this.activeTryHasCatchAll

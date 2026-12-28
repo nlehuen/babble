@@ -525,16 +525,24 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
         def items = vals.arrayItems(v.backing)
         var h = 1
         for i in 0..<v.length do (
-            h = 31 * h + valHash(items.get(v.offset + i), hook)
+            h = 31 * h + keyHash(items.get(v.offset + i), hook)
         )
         return h
     )
     if v is vals.ArrayVal then (
         var h = 1
         for item in vals.arrayItems(v) do (
-            h = 31 * h + valHash(item, hook)
+            h = 31 * h + arrayElemHash(v, item, hook)
         )
         return h
+    )
+    if v is vals.RangeVal then (
+        def stepped = v.rangeKind != vals.RangeKind.DOUBLE and v.rangeKind != vals.RangeKind.COMPARABLE
+        var h = keyHash(v.startVal, hook)
+        h = 31 * h + keyHash(v.endVal, hook)
+        h = 31 * h + valHash(vals.boolVal(v.inclusive), hook)
+        h = 31 * h + (if stepped then (keyHash(v.stepVal, hook)) else (1))
+        return 31 * h + valHash(vals.boolVal(v.reversed), hook)
     )
     if v is vals.TupleVal then (
         var h = 1
@@ -546,27 +554,27 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
     if v is vals.ListVal then (
         var h = 1
         for item in vals.listItems(v) do (
-            h = 31 * h + valHash(item, hook)
+            h = 31 * h + keyHash(item, hook)
         )
         return h
     )
     if v is vals.SetVal then (
         var h = 0
         for item in vals.setItems(v) do (
-            h += valHash(item, hook)
+            h += keyHash(item, hook)
         )
         return h
     )
     if v is vals.MapVal then (
         var h = 0
         for p in vals.mapEntries(v) do (
-            h += valHash(p.key, hook) ^ valHash(p.value, hook)
+            h += keyHash(p.key, hook) ^ keyHash(p.value, hook)
         )
         return h
     )
     if v is vals.EntryVal then (
         def pair = vals.entryPair(v)
-        return valHash(pair.key, hook) ^ valHash(pair.value, hook)
+        return keyHash(pair.key, hook) ^ keyHash(pair.value, hook)
     )
     if v is vals.InstanceVal then (
         if v.cls.isEnum then (
@@ -576,28 +584,22 @@ export def valHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
             def ob = v.cls.openBases
             if ob.contains("list") then (
                 var h = 1
-                for item in openCollectionItems(v, hook) do (h = 31 * h + valHash(item, hook))
+                for item in openCollectionItems(v, hook) do (h = 31 * h + keyHash(item, hook))
                 return h
             )
             if ob.contains("set") then (
                 var h = 0
-                for item in openCollectionItems(v, hook) do (h += valHash(item, hook))
+                for item in openCollectionItems(v, hook) do (h += keyHash(item, hook))
                 return h
             )
             if ob.contains("map") then (
                 var h = 0
-                for p in openMapPairs(v, hook) do (h += valHash(p.key, hook) ^ valHash(p.value, hook))
+                for p in openMapPairs(v, hook) do (h += keyHash(p.key, hook) ^ keyHash(p.value, hook))
                 return h
             )
             if ob.contains("entry") then (
                 def pair = openEntryPair(v, hook)
-                return valHash(pair.key, hook) ^ valHash(pair.value, hook)
-            )
-        )
-        if hook != null then (
-            def custom = hook.invokeMethod(v, "hashCode", list(), list())
-            if custom != null and isIntegral(custom) then (
-                return asInt(custom)
+                return keyHash(pair.key, hook) ^ keyHash(pair.value, hook)
             )
         )
         if v.cls.isRecord then (
@@ -639,12 +641,36 @@ export def keyEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
     valEqual(a, b, hook)
 )
 
-# The hash a map stores for a key: an array hashes by identity, as it compares, and an instance
-# of a plain class by its class, since collections compare those by reference.
+# A primitive array hashes its elements as `java.util.Arrays.hashCode`, another one as `==` compares.
+def arrayElemHash = fn io (arr: vals.ArrayVal, item: shared Val, hook: shared CallHook?): int -> (
+    if isNumber(item) and primitiveTag(arr) != "" then (keyHash(item, hook)) else (valHash(item, hook))
+)
+
+# Java's hashCode of a collection element or map key, which differs from `valHash` for a number: an
+# array hashes by identity, as it compares, and an instance of a plain class by its class.
 export def keyHash = fn io (v: shared Val, hook: shared CallHook?): int -> (
     if v is vals.ArrayVal then (return v.heapId)
+    if v is vals.FloatVal or v is vals.Float16Val or v is vals.BFloat16Val then (return math.floatToBits(asFloat(v)))
+    if v is vals.DoubleVal then (
+        def bits = math.doubleToBits(v.v)
+        return truncInt(bits ^ (bits >>> 32))
+    )
+    if v is vals.IntVal or v is vals.ShortVal or v is vals.ByteVal then (return asInt(v))
     if v is vals.InstanceVal and not v.cls.isRecord and not v.cls.isEnum and v.cls.openBases.isEmpty() then (return v.cls.id)
     valHash(v, hook)
+)
+
+# Whether two arrays have the same primitive element type, or both hold references.
+def sameArrayStorage = fn (a: vals.ArrayVal, b: vals.ArrayVal): bool -> (
+    primitiveTag(a) == primitiveTag(b)
+)
+
+# The element type of an array that Java stores as an array of primitives, or "".
+def primitiveTag = fn (a: vals.ArrayVal): string -> (
+    if a.nestedDims > 0 or a.elemNullable then (return "")
+    match a.elemTag
+        case "byte" or "short" or "int" or "long" or "float" or "double" or "bool" or "char" then (a.elemTag)
+        else ("")
 )
 
 export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook?): bool -> (
@@ -687,6 +713,7 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         return true
     )
     if a is vals.ArrayVal and b is vals.ArrayVal then (
+        if not sameArrayStorage(a, b) then (return false)
         def ai = vals.arrayItems(a)
         def bi = vals.arrayItems(b)
         if ai.size() != bi.size() then (return false)
@@ -727,7 +754,7 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
             if ai.size() != bi.size() then (return false)
             var i = 0
             while i < ai.size() do (
-                if not valEqual(ai.get(i), bi.get(i), hook) then (return false)
+                if not keyEqual(ai.get(i), bi.get(i), hook) then (return false)
                 i += 1
             )
             return true
@@ -737,7 +764,7 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         def bi: list of shared Val = if b is vals.ListVal then (vals.listItems(b)) else if b is vals.InstanceVal then (openCollectionItems(b, hook)) else (list())
         if ai.size() != bi.size() then (return false)
         for i in 0..<ai.size() do (
-            if not valEqual(ai.get(i), bi.get(i), hook) then (return false)
+            if not keyEqual(ai.get(i), bi.get(i), hook) then (return false)
         )
         return true
     )
@@ -749,7 +776,7 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
             for x in ai do (
                 var found = false
                 for y in bi do (
-                    if valEqual(x, y, hook) then (
+                    if keyEqual(x, y, hook) then (
                         found = true
                         break
                     )
@@ -768,7 +795,7 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         for x in ai do (
             var found = false
             for y in bi do (
-                if valEqual(x, y, hook) then (found = true; break)
+                if keyEqual(x, y, hook) then (found = true; break)
             )
             if not found then (return false)
         )
@@ -782,8 +809,8 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
             for ea in ae do (
                 var found = false
                 for eb in be do (
-                    if valEqual(ea.key, eb.key, hook) then (
-                        if not valEqual(ea.value, eb.value, hook) then (return false)
+                    if keyEqual(ea.key, eb.key, hook) then (
+                        if not keyEqual(ea.value, eb.value, hook) then (return false)
                         found = true
                         break
                     )
@@ -802,8 +829,8 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         for ea in ae do (
             var found = false
             for eb in be do (
-                if valEqual(ea.key, eb.key, hook) then (
-                    if not valEqual(ea.value, eb.value, hook) then (return false)
+                if keyEqual(ea.key, eb.key, hook) then (
+                    if not keyEqual(ea.value, eb.value, hook) then (return false)
                     found = true
                     break
                 )
@@ -816,12 +843,12 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
         if a is vals.EntryVal and b is vals.EntryVal then (
             def pa = vals.entryPair(a)
             def pb = vals.entryPair(b)
-            return valEqual(pa.key, pb.key, hook) and valEqual(pa.value, pb.value, hook)
+            return keyEqual(pa.key, pb.key, hook) and keyEqual(pa.value, pb.value, hook)
         )
         if hook == null then (return false)
         def pa = openEntryPair(a, hook)
         def pb = openEntryPair(b, hook)
-        return valEqual(pa.key, pb.key, hook) and valEqual(pa.value, pb.value, hook)
+        return keyEqual(pa.key, pb.key, hook) and keyEqual(pa.value, pb.value, hook)
     )
     if a is vals.RangeVal and b is vals.RangeVal then (
         return a.rangeKind == b.rangeKind and a.inclusive == b.inclusive and
@@ -833,12 +860,6 @@ export def valEqual = fn io (a: shared Val, b: shared Val, hook: shared CallHook
     if a is vals.InstanceVal then (
         if a.cls.isEnum then (
             return b is vals.InstanceVal and a.cls.id == b.cls.id and asInt(vals.instGetField(a, 1)) == asInt(vals.instGetField(b, 1))
-        )
-        if hook != null then (
-            def res = hook.invokeMethod(a, "equals", oneArg(b), ONE_NULL_NAME)
-            if res != null then (
-                return isTruthy(res)
-            )
         )
         if a.cls.isRecord and b is vals.InstanceVal and a.cls.id == b.cls.id then (
             def cnt = vals.instFieldCount(a)
@@ -965,7 +986,12 @@ export def valCompare = fn io (a: shared Val, b: shared Val, hook: shared CallHo
         )
         def da = asDouble(a)
         def db = asDouble(b)
-        return if da < db then (-1) else if da > db then (1) else (0)
+        if da < db then (return -1)
+        if da > db then (return 1)
+        # As Double.compare: -0.0 comes before 0.0, and NaN after everything
+        def ba = math.doubleToBits(da)
+        def bb = math.doubleToBits(db)
+        return if ba < bb then (-1) else if ba > bb then (1) else (0)
     )
     if a is vals.StringVal and b is vals.StringVal then (
         return a.v.compareTo(b.v)
@@ -986,7 +1012,7 @@ export def valCompare = fn io (a: shared Val, b: shared Val, hook: shared CallHo
             if cmp != 0 then (return cmp)
             i += 1
         )
-        return ai.size() - bi.size()
+        return if ai.size() < bi.size() then (-1) else if ai.size() > bi.size() then (1) else (0)
     )
     if a is vals.InstanceVal and a.cls.isEnum then (
         if b is vals.InstanceVal and b.cls.id == a.cls.id then (

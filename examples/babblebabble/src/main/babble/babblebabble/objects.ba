@@ -147,7 +147,7 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             case "dim" then (return v is vals.IntVal and v.v >= 0)
             case "double" then (return v is vals.DoubleVal)
             case "entry" then (return v is vals.EntryVal or (v is vals.InstanceVal and v.cls.openBases.contains("entry")))
-            case "exception" then (return v is vals.ExceptionVal)
+            case "exception" then (return v is vals.ExceptionVal and not v.isNative)
             case "flagset" then (
                 if not (v is vals.FlagSetVal) then (return false)
                 if t.typeArgs.isEmpty() then (return true)
@@ -203,8 +203,10 @@ export def checkType = fn io (v: Val, t: shared ast.TypeAst, env: Env): bool -> 
             else (
                 def resolved = resolveNamedType(t.name, env)
                 if resolved == null then (
-                    # Unbound type parameter (e.g., generic T): accept any non-null value dynamically
-                    return true
+                    # A class whose `def` did not run yet has no instances. Otherwise this is an
+                    # unbound type parameter (e.g., generic T): accept any non-null value dynamically.
+                    def slot = env.findSlot(t.name)
+                    return slot == null or not slot.declaresNominal
                 )
                 if resolved is vals.ClassVal then (
                     if not (v is vals.InstanceVal and v.cls.id == resolved.id) then (
@@ -394,7 +396,14 @@ def castMismatch = fn io (v: shared Val, t: shared ast.TypeAst, env: Env): strin
             return "Type error: expected " + shown + ", got " + got
         )
     )
-    "Type error: expected " + typeDisplayName(t) + ", got " + got
+    def base = "Type error: expected " + typeDisplayName(t) + ", got " + got
+    if t is ast.SimpleTypeAst and v is vals.InstanceVal and v.cls.name == t.name then (
+        def resolved = resolveNamedType(t.name, env)
+        if resolved is vals.ClassVal and resolved.id != v.cls.id then (
+            return base + " (expected T" + string(resolved.id) + ", got T" + string(v.cls.id) + ")"
+        )
+    )
+    base
 )
 
 export def evalDimExprAst = fn io (d: ast.DimExprAst, thisInst: shared vals.InstanceVal?, env: Env): int -> (
@@ -1259,7 +1268,7 @@ def adaptSpreadToType = fn io (v: shared Val, pt: shared ast.TypeAst, env: Env, 
             def ctor = if not u.typeArgs.isEmpty() then (
                 makeArrayCtor(u.typeArgs.get(0), env)
             ) else (
-                vals.ArrayCtorVal(u, "any", null, 0, true)
+                vals.ArrayCtorVal(u, "any", null, 0, true, true)
             )
             return cols.evalArrayCtorMethod(ctor, "from", list(v), hook)
         )
@@ -1599,13 +1608,14 @@ export def getInstanceMember = fn io (
     vals.runtimeError("No such member: " + name)
 )
 
+# Assigns member `name` of `inst`, and returns the value it stored.
 export def setInstanceMember = fn io (
     inst: shared vals.InstanceVal,
     name: string,
     v: shared Val,
     callerClass: vals.ClassVal?,
     inInit: bool
-): void -> (
+): shared Val -> (
     def isOwn = callerClass != null and callerClass.id == inst.cls.id
     if not isOwn and inst.cls.privateMembers.contains(name) then (
         vals.runtimeError(name + " is private")
@@ -1616,7 +1626,7 @@ export def setInstanceMember = fn io (
             vals.runtimeError("Cannot assign method: " + name)
         )
         vals.runtimeError("No such member: " + name)
-        return
+        return v
     )
     def fd = inst.cls.fieldDecls.get(idx)
     # Only the class's own code may write a member its constructor has not reached yet.
@@ -1627,7 +1637,7 @@ export def setInstanceMember = fn io (
     if not fd.isVar then (
         if ownInit and not vals.instIsFieldSet(inst, idx) then (
             vals.instSetField(inst, idx, v)
-            return
+            return v
         )
         if inst.cls.isRecord then (
             vals.runtimeError("Value members are read-only: " + name)
@@ -1639,6 +1649,7 @@ export def setInstanceMember = fn io (
         maybeWidenAnnotated(v, fd.typeAnn, envMod.asEnv(inst.cls.closure))
     ) else (v)
     vals.instSetField(inst, idx, wv)
+    wv
 )
 
 # The `def` or `var` that declares static member `name` in `target`'s static block, if any.

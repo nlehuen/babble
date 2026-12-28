@@ -90,7 +90,7 @@ export def builtinMembers = fn (t: shared m.TType): list of m.MemberSig -> (
                 out.add(meth("toLowerCase", list(), m.T_STRING, "Lowercases string."))
                 out.add(meth("toUpperCase", list(), m.T_STRING, "Uppercases string."))
                 out.add(meth("replace", list(p("old", m.makeUnion(list(m.T_STRING, m.T_CHAR))), p("new", m.makeUnion(list(m.T_STRING, m.T_CHAR)))), m.T_STRING, "Replaces all literal occurrences."))
-                out.add(meth("split", list(p("sep", m.T_STRING)), m.TGeneric("list", list(m.T_STRING)), "Splits string."))
+                out.add(meth("split", list(p("sep", m.T_STRING), p("limit", m.T_INT, true)), m.TGeneric("array", list(m.T_STRING)), "Splits string."))
                 out.add(meth("repeat", list(p("n", m.T_INT)), m.T_STRING, "Repeats string n times."))
                 out.add(meth("toBytes", list(), m.TGeneric("array", list(m.T_BYTE)), "Encodes as UTF-8 bytes."))
                 out.add(meth("getBytes", list(), m.TGeneric("array", list(m.T_BYTE)), "Encodes as UTF-8 bytes."))
