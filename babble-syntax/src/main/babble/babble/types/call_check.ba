@@ -49,6 +49,26 @@ export def isIntLitForTarget = fn (e: ast.Expr, target: shared m.TType): bool ->
     false
 )
 
+# `fn (A, Args...)` given `fn (int, string, bool)` makes `Args...` the types that `A` leaves over.
+def inferPack = fn (paramT: m.TFn, argT: m.TFn, subst: mut shared map of (string, shared m.TType)): void -> (
+    for i in 0..<paramT.params.size() do (
+        def pt = paramT.params.get(i).paramType
+        if not (pt is m.TTypeVar) or not pt.variadic then (continue)
+        def els = list of m.TType ()
+        for j in i..<argT.params.size() do (
+            def ap = argT.params.get(j)
+            def isOpen = ap.restKind != ast.RestKind.NONE and not targ.isPack(ap.paramType)
+            if isOpen or ap.hasDefault or m.isUnknown(ap.paramType) then (
+                subst.put(pt.name, m.T_UNKNOWN)
+                return
+            )
+            els.add(ap.paramType)
+        )
+        if subst.get(pt.name) == null then (subst.put(pt.name, m.TGeneric("tuple", freeze(els))))
+        return
+    )
+)
+
 def inferTypeVars = fn io (
     paramT: shared m.TType,
     argT: shared m.TType,
@@ -107,8 +127,10 @@ def inferTypeVars = fn io (
             inferTypeVars(paramT.ret, argT.ret, subst, dimSubst, shapeSubst, h)
             def n = if paramT.params.size() < argT.params.size() then (paramT.params.size()) else (argT.params.size())
             for i in 0..<n do (
-                inferTypeVars(paramT.params.get(i).paramType, argT.params.get(i).paramType, subst, dimSubst, shapeSubst, h)
+                def pt = paramT.params.get(i).paramType
+                if not targ.isPack(pt) then (inferTypeVars(pt, argT.params.get(i).paramType, subst, dimSubst, shapeSubst, h))
             )
+            inferPack(paramT, argT, subst)
         )
         else ()
 )
@@ -212,6 +234,15 @@ def flattenArgs = fn (args: list of ast.CallArgAst, argTypes: shared list of m.T
         )
     )
     freeze(out)
+)
+
+# `f(...t)` where `f` takes one sequence: the elements of the tuple are the elements of the sequence.
+def isTupleAsSequence = fn (params: list of m.TFnParam, args: list of ast.CallArgAst, types: list of m.TType): bool -> (
+    if params.size() != 1 or args.size() != 1 or not args.get(0).spread then (return false)
+    def p = params.get(0)
+    def pt = m.stripNullable(p.paramType)
+    def at = types.get(0)
+    p.restKind == ast.RestKind.NONE and pt is m.TGeneric and pt.base != "tuple" and isSequenceType(pt) and at is m.TGeneric and at.base == "tuple"
 )
 
 def isSequenceType = fn (t: shared m.TType): bool -> (
@@ -330,7 +361,8 @@ def Binder = class (
 
     # A pack of an enclosing function stands for unknown types, so only `...args` of that same pack fits it.
     def checkPack = fn mut shared (pack: m.TTypeVar): void -> (
-        this.subst.put(pack.name, m.T_UNKNOWN)
+        def known = this.subst.get(pack.name)
+        if known == null then (this.subst.put(pack.name, m.T_UNKNOWN))
         if this.packUnknown then (return)
         def got = m.TGeneric("tuple", freeze(this.packTypes.copy()))
         var own: m.TTypeParam? = null
@@ -378,7 +410,9 @@ export def checkFnCall = fn io (
     report: bool
 ): shared m.TType? -> (
     def params = fnType.params
-    def items = flattenArgs(args, argTypes)
+    def flat = flattenArgs(args, argTypes)
+
+    def items = if isTupleAsSequence(params, args, argTypes) then (list(ArgItem(null, m.T_UNKNOWN, args.get(0), ArgKind.UNKNOWN))) else (flat)
     def b = Binder(fnType, callSpan, scope, h, diags, report)
     var hasRest = false
     var pack: m.TTypeVar? = null
@@ -507,6 +541,8 @@ export def checkFnCall = fn io (
         )
     )
     if not ok and not report then (return null)
+    # What the arguments say nothing about stays unknown, rather than a type parameter of the callee.
+    for tp in fnType.typeParams do (if tp.kind == dims.TypeParamKind.TYPE and subst.get(tp.name) == null then (subst.put(tp.name, m.T_UNKNOWN)))
     var retT = applyCallSubst(fnType.ret, subst, dimSubst, shapeSubst, rootMap)
     if retT is m.TNominal and retT.dimRefinements.isEmpty() and not ctorRefs.isEmpty() then (
         retT = m.TNominal(retT.id, retT.name, retT.kind, retT.typeArgs, freeze(ctorRefs.copy()))

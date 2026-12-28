@@ -21,6 +21,7 @@ def hier = import("babble/types/hierarchy.ba")
 def si = import("babble/types/slot_infer.ba")
 def se = import("babble/types/scalar_eval.ba")
 def fac = import("babble/types/factory_check.ba")
+def operand = import("babble/types/operand_rules.ba")
 def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
 def dims = import("babble/types/dims.ba")
@@ -400,14 +401,30 @@ export def Checker = class (
                 this.recordExprType(expr.span, m.T_NULL)
             )
             case is ast.IntLit then (
+                operand.checkFloatLiteral(expr, false, expected, expr.span, this.diags)
                 hyg.checkIntLitRange(expr.text, false, expr.span, this.diags)
                 this.recordExprType(expr.span, m.T_INT)
             )
-            case is ast.LongLit then (this.recordExprType(expr.span, m.T_LONG))
-            case is ast.Float16Lit then (this.recordExprType(expr.span, m.T_FLOAT16))
-            case is ast.BFloat16Lit then (this.recordExprType(expr.span, m.T_BFLOAT16))
-            case is ast.FloatLit then (this.recordExprType(expr.span, m.T_FLOAT))
-            case is ast.DoubleLit then (this.recordExprType(expr.span, m.T_DOUBLE))
+            case is ast.LongLit then (
+                operand.checkLongLiteral(expr.text, false, hyg.fitsSignedLong(expr.text, false), expr.span, this.diags)
+                this.recordExprType(expr.span, m.T_LONG)
+            )
+            case is ast.Float16Lit then (
+                operand.checkFloatLiteral(expr, false, expected, expr.span, this.diags)
+                this.recordExprType(expr.span, m.T_FLOAT16)
+            )
+            case is ast.BFloat16Lit then (
+                operand.checkFloatLiteral(expr, false, expected, expr.span, this.diags)
+                this.recordExprType(expr.span, m.T_BFLOAT16)
+            )
+            case is ast.FloatLit then (
+                operand.checkFloatLiteral(expr, false, expected, expr.span, this.diags)
+                this.recordExprType(expr.span, m.T_FLOAT)
+            )
+            case is ast.DoubleLit then (
+                operand.checkFloatLiteral(expr, false, expected, expr.span, this.diags)
+                this.recordExprType(expr.span, m.T_DOUBLE)
+            )
             case is ast.BoolLit then (this.recordExprType(expr.span, m.T_BOOL))
             case is ast.CharLit then (this.recordExprType(expr.span, m.T_CHAR))
             case is ast.StringLit then (this.recordExprType(expr.span, m.T_STRING))
@@ -526,6 +543,10 @@ export def Checker = class (
             )
             case is ast.NonNullExpr then (
                 def t = this.checkExpr(expr.target, scope, null)
+                if m.isNullType(t) then (
+                    this.diags.add(env.typeErr("Type error: expected any, got null", expr.target.span))
+                    return this.recordExprType(expr.span, m.T_UNKNOWN)
+                )
                 if not m.isUnknown(t) and not m.mayBeNull(t) then (
                     this.addWarn("W0004", "Redundant non-null assertion: " + m.formatType(t), expr.span)
                 )
@@ -535,7 +556,8 @@ export def Checker = class (
                 def lt = this.checkExpr(expr.left, scope, null)
                 def rt = this.checkExpr(expr.right, scope, expected)
                 if not m.isUnknown(lt) and not m.mayBeNull(lt) then (
-                    this.addWarn("W0004", "Redundant 'otherwise': left-hand side of type '" + m.formatType(lt) + "' is never null", expr.span, "never null")
+                    this.diags.add(env.typeErr("Not nullable: " + df.compactExpr(expr.left), expr.span))
+                    return this.recordExprType(expr.span, m.T_UNKNOWN)
                 )
                 this.recordExprType(expr.span, sub.lub(m.stripNullable(lt), rt, this.hierarchy))
             )
@@ -607,6 +629,19 @@ export def Checker = class (
             case is ast.CallExpr then (this.checkCallExpr(expr, scope, expected))
             case is ast.NegateExpr then (
                 if this.shouldEmitWarnings() then (hyg.checkNegateZero(expr, this.diags, this.literallyDepth > 0))
+                def lit = expr.operand
+                operand.checkFloatLiteral(lit, true, expected, expr.span, this.diags)
+                match lit
+                    case is ast.DoubleLit | ast.FloatLit | ast.Float16Lit | ast.BFloat16Lit then (
+                        # Checked above, with its sign.
+                        def kind = if lit is ast.DoubleLit then (m.T_DOUBLE) else if lit is ast.FloatLit then (m.T_FLOAT) else if lit is ast.Float16Lit then (m.T_FLOAT16) else (m.T_BFLOAT16)
+                        return this.recordExprType(expr.span, kind)
+                    )
+                    case is ast.LongLit then (
+                        operand.checkLongLiteral(lit.text, true, hyg.fitsSignedLong(lit.text, true), expr.span, this.diags)
+                        return this.recordExprType(expr.span, m.T_LONG)
+                    )
+                    else ()
                 if expr.operand is ast.IntLit then (
                     hyg.checkIntLitRange(expr.operand.text, true, expr.span, this.diags)
                     return this.recordExprType(expr.span, m.T_INT)
@@ -619,9 +654,11 @@ export def Checker = class (
                     )
                     return this.recordExprType(expr.span, ot)
                 )
-                if not m.isUnknown(ot) and not m.isNumeric(ot) and not (ot is m.TNominal) and not (ot is m.TUnion) and not (ot is m.TTypeVar) then (
-                    this.addErr("E0208", "Not a number: " + df.compactExpr(expr.operand), expr.operand.span)
+                if operand.lacksOperator(ot, "neg", this.hierarchy) then (
+                    this.diags.add(env.typeErr("No such member: neg", expr.span))
+                    return this.recordExprType(expr.span, m.T_UNKNOWN)
                 )
+                if not operand.canNegate(ot, this.hierarchy) and (expr.operand is ast.IdentExpr or not (ot is m.TTypeVar)) then (this.diags.add(operand.notNumber(expr.operand)))
                 this.recordExprType(expr.span, if ot is m.TPrim then (m.TPrim(ot.name)) else (ot))
             )
             case is ast.BitNotExpr then (
@@ -663,12 +700,9 @@ export def Checker = class (
                     return this.recordExprType(expr.span, m.T_UNKNOWN)
                 )
                 def elem = sub.lub(lt, rt, this.hierarchy)
-                def okRange = m.isUnknown(elem) or m.isNumeric(elem) or
-                    (elem is m.TPrim and (elem.name == "char" or elem.name == "string")) or
-                    (elem is m.TNominal) or
-                    (elem is m.TTypeVar)
-                if not okRange then (
-                    this.addErr("E0232", "Range bounds must be numeric, char, string, or comparable types, got '" + m.formatType(elem) + "'", expr.span, "invalid range type")
+                if not operand.comparable(lt, rt, this.hierarchy) then (
+                    this.diags.add(env.typeErr("Not comparable: " + m.formatType(lt) + " and " + m.formatType(rt), expr.span))
+                    return this.recordExprType(expr.span, m.T_UNKNOWN)
                 ) else if elem is m.TPrim and bnd.isDiscreteName(elem.name) then (
                     def loB = se.evalExprBounds(expr.lo, scope, this.hierarchy, elem.name) otherwise bnd.fullIntervals(elem.name)
                     def hiB = se.evalExprBounds(expr.hi, scope, this.hierarchy, elem.name) otherwise bnd.fullIntervals(elem.name)
@@ -682,21 +716,33 @@ export def Checker = class (
                 this.recordExprType(expr.span, m.TGeneric("range", list(elem)))
             )
             case is ast.InExpr then (
-                this.checkExpr(expr.left, scope, null)
+                def left = this.checkExpr(expr.left, scope, null)
                 def rt = this.checkExpr(expr.right, scope, null)
                 hyg.checkInRhs(rt, expr.right.span, this.hierarchy, this.diags)
+                operand.checkMembership(expr.left, left, expr.right, rt, expr.span, this.hierarchy, this.diags)
                 this.recordExprType(expr.span, m.T_BOOL)
             )
             case is ast.IsExpr then (
                 def lt = this.checkExpr(expr.expr, scope, null)
                 def tt = tr.resolveTypeAst(expr.targetType, env.TypeScope(scope, allowsRaw: true), this.hierarchy, this.diags, this.resilient)
-                if this.shouldEmitWarnings() then (hyg.checkIsHygiene(expr, lt, tt, this.hierarchy, this.diags, this.literallyDepth > 0))
+                def bad = operand.isTargetError(expr.targetType, tt)
+                if bad != null then (this.diags.add(bad))
+                if bad == null and this.shouldEmitWarnings() then (hyg.checkIsHygiene(expr, lt, tt, this.hierarchy, this.diags, this.literallyDepth > 0))
                 this.recordExprType(expr.span, m.T_BOOL)
             )
             case is ast.AsExpr then (
                 def lt = this.checkExpr(expr.expr, scope, null)
                 def tgtT = tr.resolveTypeAst(expr.targetType, env.TypeScope(scope, allowsRaw: true), this.hierarchy, this.diags, this.resilient)
                 def hasCap = expr.targetType is ast.QualTypeAst or (expr.targetType is ast.SimpleTypeAst and scope.lookupAliasCap(expr.targetType.name) != null)
+                def bad = operand.castTargetError(expr.targetType, tgtT)
+                if bad != null then (
+                    this.diags.add(bad)
+                    return this.recordExprType(expr.span, m.T_UNKNOWN)
+                )
+                if not operand.canCast(lt, tgtT, this.hierarchy) then (
+                    this.diags.add(env.typeErr("Type error: expected " + m.formatType(tgtT) + ", got " + m.formatType(lt), expr.expr.span))
+                    return this.recordExprType(expr.span, tgtT)
+                )
                 if this.shouldEmitWarnings() then (hyg.checkAsHygiene(expr, lt, tgtT, this.hierarchy, this.diags, this.literallyDepth > 0, hasCap))
                 this.recordExprType(expr.span, tgtT)
             )
@@ -895,7 +941,7 @@ export def Checker = class (
         if m.isNullable(recT) and not e.safe then (
             this.addErr("E0212", "Not a scope: " + df.compactExpr(e.target), e.span)
         ) else if not m.mayBeNull(recT) and e.safe then (
-            this.addWarn("W0004", "Redundant safe navigation '?.' on non-nullable type '" + m.formatType(recT) + "'", e.span, "never null")
+            this.diags.add(env.typeErr("Not nullable: " + df.compactExpr(e.target), e.span))
         )
         def sig = tr.lookupMember(recT, e.member, this.hierarchy)
         if sig == null then (
@@ -1007,6 +1053,10 @@ export def Checker = class (
         )
         this.integralBinDepth = savedBinDepth
         def argList = freeze(argTypes)
+        if e.callee is ast.MemberExpr then (
+            def receiver = this.receiverTypes.get(e.callee.span.end)
+            if receiver != null then (operand.checkLookup(receiver, e.callee.member, e.args, argList, this.hierarchy, this.diags))
+        )
         def callRecvT: shared m.TType? = if e.callee is ast.MemberExpr then (this.receiverTypes.get(e.callee.span.end)) else (null)
         if not nar.isMutationFreeCallForVarFields(e, effCalleeT, callRecvT, argList, scope, this.hierarchy) then (
             scope.evictAllVarFields()
@@ -1317,6 +1367,15 @@ export def Checker = class (
             scope.clearNarrowed(e.lhs.name)
         ) else if e.lhs is ast.MemberExpr and not e.lhs.safe then (
             scope.evictVarField(e.lhs.member)
+        )
+        if e.op != "=" and not lhsErr then (
+            def result = tr.resolveBinaryResult(e.op.substring(0, e.op.length() - 1), lhsT, rhsT, e.lhs, e.value, e.span, this.hierarchy, this.diags)
+            def fits = m.isUnknown(lhsT) or sub.isSubtype(result, lhsT, this.hierarchy)
+            if not fits and lhsBinding != null and not lhsBinding.hasExplicitType then (
+                lhsBinding.ty = sub.lub(lhsBinding.ty, result, this.hierarchy)
+            ) else if not fits then (
+                this.diags.add(env.typeErr("Type error: expected " + m.formatType(lhsT) + ", got " + m.formatType(result), e.span))
+            )
         )
         if e.op == "=" and not m.isUnknown(lhsT) and not m.isUnknown(rhsT) then (
             def effRhsT = se.refineForTarget(e.value, rhsT, lhsT, scope, this.hierarchy)

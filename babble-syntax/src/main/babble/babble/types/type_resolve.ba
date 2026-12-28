@@ -13,6 +13,7 @@ def env = import("babble/types/env.ba")
 def df = import("babble/types/diag_format.ba")
 def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
+def operand = import("babble/types/operand_rules.ba")
 
 def Span = tok.Span
 
@@ -1021,23 +1022,6 @@ export def extractIterableElem = fn (itT: shared m.TType, h: sub.NominalHierarch
     m.T_UNKNOWN
 )
 
-export def isOrdType = fn (t: shared m.TType): bool -> (
-    if m.isUnknown(t) or m.isNothingType(t) or m.isNumeric(t) or (t is m.TNominal) or (t is m.TTypeVar) then (
-        return true
-    )
-    if t is m.TPrim and (t.name == "string" or t.name == "char" or t.name == "bool") then (
-        return true
-    )
-    if t is m.TGeneric and t.base == "tuple" then (return true)
-    if t is m.TUnion then (
-        for mem in t.members do (
-            if not isOrdType(mem) then (return false)
-        )
-        return true
-    )
-    false
-)
-
 export def resolveBinaryResult = fn (
     op: string,
     lt: shared m.TType,
@@ -1050,11 +1034,7 @@ export def resolveBinaryResult = fn (
 ): shared m.TType -> (
     if m.isNothingType(lt) or m.isNothingType(rt) then (return m.T_NOTHING)
     if op == "==" or op == "!=" or op == "<" or op == "<=" or op == ">" or op == ">=" then (
-        if (op == "<" or op == "<=" or op == ">" or op == ">=") and not m.isUnknown(lt) and not m.isUnknown(rt) then (
-            if not (isOrdType(lt) and isOrdType(rt)) then (
-                diags.add(env.TypeDiag("E0208", false, "Operator '" + op + "' cannot be applied to '" + m.formatType(lt) + "' and '" + m.formatType(rt) + "'", span))
-            )
-        )
+        if op != "==" and op != "!=" and not operand.comparable(lt, rt, h) then (diags.add(operand.notComparable(leftExpr, rightExpr, lt, rt, span)))
         return m.T_BOOL
     )
     # Check nominal operator overloading before string concatenation (e.g. Num.plus(string): int)
@@ -1082,11 +1062,14 @@ export def resolveBinaryResult = fn (
             )
         )
     )
-    if op == "+" then (
-        if (lt is m.TPrim and lt.name == "string") or (rt is m.TPrim and rt.name == "string") then (
-            return m.T_STRING
-        )
+    def method = ast.binaryOpMethodName(op)
+    if method != null and not (rt is m.TGeneric and rt.base == "flagset") and operand.lacksOperator(lt, method, h) then (
+        def owner = if lt is m.TNominal and lt.kind == m.NominalKind.ENUM then (" on " + lt.name) else ("")
+        diags.add(env.typeErr("No such member: " + method + owner, span))
+        return m.T_UNKNOWN
     )
+    if method != null and lt is m.TUnion and operand.isInstances(lt) then (return m.T_UNKNOWN)
+    if op == "+" and lt is m.TPrim and lt.name == "string" then (return m.T_STRING)
     if (op == "&" or op == "|" or op == "^") and lt is m.TPrim and lt.name == "bool" and rt is m.TPrim and rt.name == "bool" then (
         return m.T_BOOL
     )
@@ -1094,7 +1077,11 @@ export def resolveBinaryResult = fn (
         if lt is m.TGeneric and lt.base == "flagset" then (return lt)
         if rt is m.TGeneric and rt.base == "flagset" then (return rt)
     )
-    if m.isUnknown(lt) or m.isUnknown(rt) then (return m.T_UNKNOWN)
+    if m.isUnknown(lt) then (return m.T_UNKNOWN)
+    if m.isUnknown(rt) then (
+        if op == "+" or op == "-" or op == "*" or op == "/" then (operand.checkNumbers(op, lt, rt, leftExpr, rightExpr, span, diags))
+        return m.T_UNKNOWN
+    )
     if tens.isHalfFloatMix(lt, rt) then (
         diags.add(env.TypeDiag("E0242", false, "Cannot mix float16 and bfloat16: convert explicitly", span))
         return m.T_UNKNOWN
@@ -1121,8 +1108,8 @@ export def resolveBinaryResult = fn (
         )
         return if wid is m.TPrim then (m.TPrim(wid.name)) else (wid)
     )
-    if lt is m.TGeneric and (lt.base == "range" or lt.base == "list" or lt.base == "set" or lt.base == "map" or lt.base == "array" or lt.base == "tuple") then (
-        diags.add(env.TypeDiag("E0124", false, "Operator " + op + ": " + m.formatType(lt) + " and " + m.formatType(rt), span))
+    if op == "+" or op == "-" or op == "*" or op == "/" then (
+        operand.checkNumbers(op, lt, rt, leftExpr, rightExpr, span, diags)
         return m.T_UNKNOWN
     )
     if lt is m.TNominal or rt is m.TNominal or lt is m.TTypeVar or rt is m.TTypeVar or lt is m.TGeneric or rt is m.TGeneric or lt is m.TUnion or rt is m.TUnion then (
@@ -1132,11 +1119,6 @@ export def resolveBinaryResult = fn (
         def badE: ast.Expr = if not m.isIntegral(lt) then (leftExpr) else (rightExpr)
         diags.add(env.TypeDiag("E0201", false, "Not an integer: " + df.compactExpr(badE), badE.span))
         return m.T_INT
-    )
-    if op == "+" or op == "-" or op == "*" or op == "/" then (
-        def badE: ast.Expr = if not m.isNumeric(lt) then (leftExpr) else (rightExpr)
-        diags.add(env.TypeDiag("E0208", false, "Not a number: " + df.compactExpr(badE), badE.span))
-        return m.T_UNKNOWN
     )
     diags.add(env.TypeDiag("E0208", false, "Operator '" + op + "' cannot be applied to '" + m.formatType(lt) + "' and '" + m.formatType(rt) + "'", span))
     m.T_UNKNOWN

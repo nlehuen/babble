@@ -21,6 +21,11 @@ def isComparable = fn (t: shared m.TType, h: sub.NominalHierarchy, depth: int = 
             true
         )
         case is m.TNullable then (false)
+        case is m.TUnion then (
+            # Numbers compare with each other whatever their types.
+            for mem in t.members do (if not m.isNumeric(mem) then (return false))
+            true
+        )
         case is m.TTypeVar then (t.variadic or (t.bound != null and isComparable(t.bound, h, depth + 1)))
         case is m.TPrim then (not m.isAnyType(t) and sub.isSubtype(t, comparable, h))
         case is m.TIntersection then (sub.isSubtype(t, comparable, h))
@@ -42,7 +47,7 @@ def takesLabel = fn (kind: Kind, label: string): bool -> (
         case "from" then (kind != Kind.TUPLE and kind != Kind.ENTRY)
         case "capacity" then (kind == Kind.LIST or kind == Kind.SET or kind == Kind.MAP)
         case "comparator" then (isSorted(kind))
-        case "init" then (kind == Kind.ARRAY)
+        case "init" then (kind == Kind.ARRAY or kind == Kind.LIST)
         case "key" or "value" then (kind == Kind.ENTRY)
         else (false)
 )
