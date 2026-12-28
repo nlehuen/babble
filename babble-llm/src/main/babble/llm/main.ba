@@ -304,6 +304,197 @@ def runStreamingTurn = fn io (
     pos
 )
 
+def buildExactBenchPromptIds = fn (
+    tokenizer: tok.Tokenizer,
+    baseText: string,
+    targetTokens: int,
+): shared list of int -> (
+    if targetTokens <= 0 then (
+        return tokenizer.encode(baseText, true)
+    )
+    def paragraph =
+        "Babble is a statically typed language compiling ahead-of-time to JDK 25 bytecode and " +
+        "WebAssembly 3.0 WasmGC with zero-repack WGSL compute shaders, 2x3 reference " +
+        "capabilities, structured parallelism, and e-graph tensor fusion for quantized GGUF " +
+        "language model inference. "
+    var buf = if baseText.length() > 0 then (baseText + "\n") else (paragraph)
+    var ids = tokenizer.encode(buf, true)
+    while ids.size() < targetTokens + 16 do (
+        buf = buf + paragraph
+        ids = tokenizer.encode(buf, true)
+    )
+    def out = list of int ()
+    for i in 0..<targetTokens do (
+        out.add(ids.at(i))
+    )
+    freeze(out)
+)
+
+def emitBenchJson = fn io (
+    arch: string,
+    loadSecs: double,
+    warmupSecs: double,
+    prefillCount: int,
+    prefillSecs: double,
+    decodeCount: int,
+    decodeSecs: double,
+    vramBytes: long,
+): void -> (
+    def pfRate = if prefillSecs > 0.0 then (double(prefillCount) / prefillSecs) else (0.0)
+    def dcRate = if decodeSecs > 0.0 then (double(decodeCount) / decodeSecs) else (0.0)
+    io.print(
+        "BENCH_JSON|{\"arch\":\"" + arch +
+            "\",\"load_ms\":" + text.formatFixed(loadSecs * 1000.0, 2) +
+            ",\"warmup_ms\":" + text.formatFixed(warmupSecs * 1000.0, 2) +
+            ",\"prefill_tokens\":" + string(prefillCount) +
+            ",\"prefill_ms\":" + text.formatFixed(prefillSecs * 1000.0, 2) +
+            ",\"prefill_tok_s\":" + text.formatFixed(pfRate, 2) +
+            ",\"decode_tokens\":" + string(decodeCount) +
+            ",\"decode_ms\":" + text.formatFixed(decodeSecs * 1000.0, 2) +
+            ",\"decode_tok_s\":" + text.formatFixed(dcRate, 2) +
+            ",\"vram_bytes\":" + string(vramBytes) + "}\n"
+    )
+)
+
+def runBenchTurnNemoChonk = fn io (
+    model: nc.NemoChonkModel,
+    loadSecs: double,
+    promptIds: list of int,
+    decodeSteps: int,
+    kvLen: int,
+    temperature: float,
+    topK: int,
+    topP: float,
+    seed: int,
+    state: mut nc.NemoChonkState,
+    gpuLayers: int,
+): void -> (
+    def rng = sys.Lcg32(seed)
+    def warmCount = math.min(5, math.min(promptIds.size(), kvLen - 1))
+    def warmChunk = list of int ()
+    for i in 0..<warmCount do (warmChunk.add(promptIds.at(i)))
+
+    def warmSw = time.stopwatch()
+    def warmPf = prefillPromptNemoChonk(model, warmChunk, 0, kvLen, state, gpuLayers)
+    var warmId = warmPf.get(0).withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+        smp.sampleToken(lv, 0.0f, 1, 1.0f, rng)
+    ))
+    def warmStep = nc.runForwardStep(model, warmId, warmCount, state, true, gpuLayers)
+    warmId = warmStep.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+        smp.sampleToken(lv, 0.0f, 1, 1.0f, rng)
+    ))
+    discard(warmId)
+    gpu.sync()
+    def warmupSecs = warmSw.elapsed().inSecondsDouble()
+    io.print("BENCH_READY\n")
+
+    state.reset()
+    rng.reset(seed)
+    gpu.sync()
+
+    def sw = time.stopwatch()
+    def pf = prefillPromptNemoChonk(model, promptIds, 0, kvLen, state, gpuLayers)
+    gpu.sync()
+    def prefillSecs = sw.elapsed().inSecondsDouble()
+    var pos = pf.get(1)
+    var curId = pf.get(0).withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+        smp.sampleToken(lv, temperature, topK, topP, rng)
+    ))
+    gpu.sync()
+
+    sw.reset()
+    var actualSteps = 0
+    for _ in 0..<decodeSteps do (
+        if pos >= kvLen then (break)
+        def lg = nc.runForwardStep(model, curId, pos, state, true, gpuLayers)
+        pos += 1
+        curId = lg.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
+            smp.sampleToken(lv, temperature, topK, topP, rng)
+        ))
+        actualSteps += 1
+    )
+    gpu.sync()
+    def decodeSecs = sw.elapsed().inSecondsDouble()
+    emitBenchJson(
+        model.config.arch,
+        loadSecs,
+        warmupSecs,
+        pos - actualSteps,
+        prefillSecs,
+        actualSteps,
+        decodeSecs,
+        gpu.vramUsedBytes(),
+    )
+)
+
+def runBenchTurn = fn io (
+    model: mdl.TransformerModel,
+    loadSecs: double,
+    promptIds: list of int,
+    decodeSteps: int,
+    kvLen: int,
+    temperature: float,
+    topK: int,
+    topP: float,
+    seed: int,
+    kvCaches: mut list of (mut mdl.LayerKvCache),
+    gpuLayers: int,
+): void -> (
+    def rng = sys.Lcg32(seed)
+    def warmCount = math.min(5, math.min(promptIds.size(), kvLen - 1))
+    def warmChunk = list of int ()
+    for i in 0..<warmCount do (warmChunk.add(promptIds.at(i)))
+
+    def warmSw = time.stopwatch()
+    def warmPf = prefillPrompt(model, warmChunk, 0, kvLen, kvCaches, gpuLayers)
+    def warmLg0 = warmPf.get(0)
+    var warmId = if warmLg0 != null then (smp.sampleToken(warmLg0, 0.0f, 1, 1.0f, rng)) else (0)
+    def warmLg1 = mdl.runForwardStep(model, warmId, warmCount, kvCaches, true, gpuLayers)
+    if warmLg1 != null then (
+        warmId = smp.sampleToken(warmLg1, 0.0f, 1, 1.0f, rng)
+    )
+    discard(warmId)
+    gpu.sync()
+    def warmupSecs = warmSw.elapsed().inSecondsDouble()
+    io.print("BENCH_READY\n")
+
+    for c in kvCaches do (c.reset())
+    rng.reset(seed)
+    gpu.sync()
+
+    def sw = time.stopwatch()
+    def pf = prefillPrompt(model, promptIds, 0, kvLen, kvCaches, gpuLayers)
+    gpu.sync()
+    def prefillSecs = sw.elapsed().inSecondsDouble()
+    var pos = pf.get(1)
+    def pfLg = pf.get(0)
+    var curId = if pfLg != null then (smp.sampleToken(pfLg, temperature, topK, topP, rng)) else (0)
+    gpu.sync()
+
+    sw.reset()
+    var actualSteps = 0
+    for _ in 0..<decodeSteps do (
+        if pos >= kvLen then (break)
+        def lg = mdl.runForwardStep(model, curId, pos, kvCaches, true, gpuLayers)
+        pos += 1
+        if lg == null then (break)
+        curId = smp.sampleToken(lg, temperature, topK, topP, rng)
+        actualSteps += 1
+    )
+    gpu.sync()
+    def decodeSecs = sw.elapsed().inSecondsDouble()
+    emitBenchJson(
+        model.config.arch,
+        loadSecs,
+        warmupSecs,
+        pos - actualSteps,
+        prefillSecs,
+        actualSteps,
+        decodeSecs,
+        gpu.vramUsedBytes(),
+    )
+)
+
 # Expose static-shape GQA + const unique SGD verification helpers for JUnit tests
 export def verifyStaticGqaAndSgd = fn (): float -> (
     def q = (tensor of (float, 4, 4)).ones()
@@ -325,12 +516,14 @@ def buildCliParser = fn (): mut unique cli.ArgParser -> (
     p.flag("download", "", "Download model preset or URL")
     p.flag("force", "", "Force re-download")
     p.flag("interactive", "i", "Run interactive chat REPL")
+    p.flag("bench", "", "Run synchronized startup, prefill, and decode benchmark")
     p.flag("raw", "", "Disable chat prompt template")
     p.flag("chat", "", "Enable chat prompt template")
     p.option("preset", "", dl.DEFAULT_PRESET, "Model preset name")
     p.option("url", "", "", "Custom GGUF download URL")
     p.option("model", "", "", "Path to local GGUF model")
     p.option("prompt", "", "", "Single-turn prompt text")
+    p.option("prompt-tokens", "", "0", "Exact prompt token count for --bench (> 0)")
     p.option("max-tokens", "", "256", "Maximum tokens to generate")
     p.option("max-seq", "", "2048", "Maximum KV cache sequence length")
     p.option("temp", "", "0.6", "Sampling temperature")
@@ -338,6 +531,7 @@ def buildCliParser = fn (): mut unique cli.ArgParser -> (
     p.option("top-p", "", "0.95", "Top-P nucleus sampling cutoff")
     p.option("seed", "", "42", "PRNG seed")
     p.option("gpu-layers", "", "-1", "Transformer layers offloaded to GPU (-1 = all, 0 = CPU)")
+    p.option("vram-budget-mib", "", "0", "Advisory GPU VRAM budget in MiB (> 0)")
     p.option("reasoning-effort", "", "high", "Reasoning effort (low|high|max)")
     p
 )
@@ -355,7 +549,9 @@ def main = fn io (): void -> (
     def doDownload = parsed.has("download") or downloadUrl.length() > 0
     def forceDownload = parsed.has("force")
     def prompt = parsed.getString("prompt")
+    def promptTokens = parsed.getInt("prompt-tokens", 0)
     def interactive = parsed.has("interactive")
+    def benchMode = parsed.has("bench")
     def useChat = not parsed.has("raw") or parsed.has("chat")
     def maxTokens = parsed.getInt("max-tokens", 256)
     def maxSeq = parsed.getInt("max-seq", 2048)
@@ -364,7 +560,12 @@ def main = fn io (): void -> (
     def topP = float(parsed.getDouble("top-p", 0.95))
     def seed = parsed.getInt("seed", 42)
     def gpuLayers = parsed.getInt("gpu-layers", -1)
+    def vramBudgetMib = parsed.getInt("vram-budget-mib", 0)
     def reasoningEffort = parsed.getString("reasoning-effort")
+
+    if vramBudgetMib > 0 then (
+        gpu.setVramBudgetBytes(long(vramBudgetMib) * 1024L * 1024L)
+    )
 
     if doDownload then (
         def preset = dl.resolvePreset(presetName)
@@ -374,7 +575,7 @@ def main = fn io (): void -> (
     )
 
     if modelPath.length() == 0 then (return)
-    if not interactive and prompt.length() == 0 then (return)
+    if not interactive and not benchMode and prompt.length() == 0 then (return)
 
     if gpu.isAvailable() and gpuLayers != 0 then (
         def glDesc = if gpuLayers < 0 then ("all") else (string(gpuLayers))
@@ -392,6 +593,7 @@ def main = fn io (): void -> (
             def cfg = nc.readConfig(meta)
             def model = nc.loadWeights(mf, meta, cfg)
             def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
+            def loadSecs = loadSw.elapsed().inSecondsDouble()
             def loadMs = loadSw.elapsed().inMillis()
             io.eprintln(
                 "[llm] loaded " + cfg.arch + " (" + string(cfg.numLayers) + "L, d=" + string(cfg.hiddenDim) +
@@ -400,6 +602,17 @@ def main = fn io (): void -> (
                     string(loadMs) + " ms"
             )
             def state = nc.allocateState(cfg)
+            if benchMode then (
+                def baseFmt = if prompt.length() > 0 then (
+                    formatChatPrompt(tokenizer, prompt, useChat, reasoningEffort)
+                ) else ("")
+                def benchIds = buildExactBenchPromptIds(tokenizer, baseFmt, promptTokens)
+                runBenchTurnNemoChonk(
+                    model, loadSecs, benchIds, maxTokens, kvLen, temperature, topK, topP, seed,
+                    state, gpuLayers,
+                )
+                return null
+            )
             if interactive then (
                 io.eprintln("[llm] Interactive REPL (type /exit to quit, /reset to clear context)")
                 var pos = 0
@@ -436,6 +649,7 @@ def main = fn io (): void -> (
         def cfg = mdl.readConfig(meta)
         def model = mdl.loadWeights(mf, meta, cfg)
         def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
+        def loadSecs = loadSw.elapsed().inSecondsDouble()
         def loadMs = loadSw.elapsed().inMillis()
         io.eprintln(
             "[llm] loaded " + cfg.arch + " (" + string(cfg.numLayers) + "L, d=" + string(cfg.hiddenDim) +
@@ -444,6 +658,18 @@ def main = fn io (): void -> (
         )
 
         def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim, kvLen)
+
+        if benchMode then (
+            def baseFmt = if prompt.length() > 0 then (
+                formatChatPrompt(tokenizer, prompt, useChat, reasoningEffort)
+            ) else ("")
+            def benchIds = buildExactBenchPromptIds(tokenizer, baseFmt, promptTokens)
+            runBenchTurn(
+                model, loadSecs, benchIds, maxTokens, kvLen, temperature, topK, topP, seed,
+                kvCaches, gpuLayers,
+            )
+            return null
+        )
 
         if interactive then (
             io.eprintln("[llm] Interactive REPL (type /exit to quit, /reset to clear context)")
