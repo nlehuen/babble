@@ -258,6 +258,51 @@ class LspReliabilityTestCase {
         }
     }
 
+    /** BIP079: the dims of a binding follow from its refinements and its `where` constraints. */
+    @Test
+    void dimsFollowRefinementsAndWhereConstraints() throws Exception {
+        write(
+                "lib.ba",
+                """
+                export def Cfg = record (n: dim, k: dim, g: dim) where n == k * g
+                export def Buf = record (n: dim, t: shared tensor of (float, n))
+                """);
+        String use =
+                """
+                def lib = import("lib.ba")
+                def Cache = class (w: dim) (
+                    def n: dim = w
+                    var buf: shared lib.Buf? of (n = this.n) = null
+                    def put = fn mut (t: shared tensor of (float, this.n)): void -> (
+                        def cur = this.buf
+                        if cur == null then (
+                            this.buf = lib.Buf(this.n, t)
+                        ) else (
+                            this.buf = lib.Buf(this.n, cur.t.sliceUpdate(0, 0, t))
+                        )
+                    )
+                )
+                def split = fn (c: lib.Cfg, t: shared tensor of (float, c.n)): void -> (
+                    def cfg = c
+                    def r = t.reshape of (cfg.k, cfg.g) ()
+                )
+                def store = fn (c: lib.Cfg, b: lib.Buf, t: shared tensor of (float, c.n)): void -> (
+                    def same = b as lib.Buf of (n = c.n)
+                    def u: shared tensor of (float, c.n) = same.t
+                )
+                """;
+        write("use.ba", use);
+        try (BabbleLspHost host = host(false)) {
+            assertEquals(List.of(), errors(open(host, "use.ba", use), uri("use.ba")));
+            assertErrorCount(
+                    1, change(host, "use.ba", use.replace("(n = c.n)", "(n = c.k)")), "use.ba");
+            assertErrorCount(
+                    1,
+                    change(host, "use.ba", use.replace("cfg.k, cfg.g", "cfg.k, cfg.k")),
+                    "use.ba");
+        }
+    }
+
     @Test
     void closingADocumentDropsItsUnsavedText() throws Exception {
         write("lib.ba", "export def one = 1\n");

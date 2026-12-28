@@ -19,11 +19,15 @@ def hier = import("babble/types/hierarchy.ba")
 def si = import("babble/types/slot_infer.ba")
 def se = import("babble/types/scalar_eval.ba")
 def tens = import("babble/types/tensors.ba")
+def dims = import("babble/types/dims.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 def capChk = import("babble/capabilities/cap_check.ba")
 def effChk = import("babble/effects/effect_checker.ba")
 
 def Span = tok.Span
+
+# Stands for a member's own `this` while its type is rewritten for a receiver; not a legal name.
+def RECEIVER_ROOT = "$receiver"
 
 export def Checker = class (
     private def sourcePath: string,
@@ -863,10 +867,20 @@ export def Checker = class (
         )
         var resT: shared m.TType = if e.safe then (m.makeNullable(sig.ty)) else (sig.ty)
         def recvKey = nar.exprChainKey(e.target)
-        if recvKey != null and not (e.target is ast.ThisExpr) then (
-            def rmap = map of (string, string) ()
-            rmap.put("this", recvKey)
-            resT = m.substituteDims(resT, map(), map(), freeze(rmap))
+        def recvCore = m.stripNullable(recT)
+        # Only a nominal's members are declared in terms of their own `this`: the signature of a
+        # tensor member quotes the receiver's dims, where `this` is already the caller's.
+        if recvCore is m.TNominal and not (e.target is ast.ThisExpr) then (
+            # Move the member's `this` to a private root first, so that a refinement mentioning the
+            # caller's `this` is not captured by the receiver.
+            def toRecv = map of (string, string) ()
+            toRecv.put("this", RECEIVER_ROOT)
+            resT = m.substituteDims(resT, map(), map(), freeze(toRecv))
+            def refs = map of (string, dims.DimExpr) ()
+            for dr in recvCore.dimRefinements do (refs.put(RECEIVER_ROOT + "." + dr.field, dr.dim))
+            def fromRecv = map of (string, string) ()
+            fromRecv.put(RECEIVER_ROOT, recvKey otherwise "this")
+            resT = m.substituteDims(resT, freeze(refs), map(), freeze(fromRecv))
         )
         def chainK = nar.exprChainKey(e)
         if chainK != null then (

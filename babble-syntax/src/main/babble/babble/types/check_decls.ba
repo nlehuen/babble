@@ -218,6 +218,25 @@ export def checkDefExpr = fn io (
             )
         )
     )
+    # An immutable binding also has the dims its type is refined to (`def c = f() as Cfg of (n = m)`),
+    # and its record's `where` constraints, which held when it was constructed.
+    if not e.isVar and val != null and e.name != "_" and finalT is m.TNominal then (
+        for dr in finalT.dimRefinements do (
+            h.dimConstraints.add(dims.DimConstraint(dims.DimPath(e.name, list(dr.field)), dr.dim))
+        )
+        def nInfo = h.lookup(finalT.id)
+        if nInfo != null and not nInfo.dimConstraints.isEmpty() then (
+            def toBinding = map of (string, string) ()
+            toBinding.put("this", nar.exprChainKey(val) otherwise e.name)
+            def frozenRoots = freeze(toBinding)
+            for c in nInfo.dimConstraints do (
+                h.dimConstraints.add(dims.DimConstraint(
+                    dims.reRootDim(c.left, frozenRoots),
+                    dims.reRootDim(c.right, frozenRoots)
+                ))
+            )
+        )
+    )
     if isTopLevel and e.visibility == ast.Visibility.EXPORT then (
         host.putExport(e.name, finalT)
     )

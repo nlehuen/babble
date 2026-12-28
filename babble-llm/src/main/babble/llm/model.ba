@@ -520,27 +520,26 @@ def gpuTrigFor = fn (
     rows: dim,
 ): GpuTrig of (rows = rows, headDim = model.config.headDim) -> (
     def cfg = model.config
-    def hDim: dim = cfg.headDim
     def endPos = startPos + rows
     if endPos <= model.ropeTableLen then (
         return GpuTrig(
             rows,
-            hDim,
-            model.globalCosGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, hDim),
-            model.globalSinGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, hDim),
-            model.localCosGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, hDim),
-            model.localSinGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, hDim),
+            model.config.headDim,
+            model.globalCosGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, model.config.headDim),
+            model.globalSinGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, model.config.headDim),
+            model.localCosGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, model.config.headDim),
+            model.localSinGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, model.config.headDim),
         )
     )
     def (gCos, gSin) = gattn.buildRopeTrigTables(
-        startPos, rows, hDim, model.globalInvFreq, cfg.interleavedRope,
+        startPos, rows, model.config.headDim, model.globalInvFreq, cfg.interleavedRope,
     )
     def (lCos, lSin) = if cfg.localRopeTheta == cfg.globalRopeTheta then (
         tuple(gCos, gSin)
     ) else (
-        gattn.buildRopeTrigTables(startPos, rows, hDim, model.localInvFreq, cfg.interleavedRope)
+        gattn.buildRopeTrigTables(startPos, rows, model.config.headDim, model.localInvFreq, cfg.interleavedRope)
     )
-    GpuTrig(rows, hDim, gCos, gSin, lCos, lSin)
+    GpuTrig(rows, model.config.headDim, gCos, gSin, lCos, lSin)
 )
 
 # Zero-readback GPU forward layer: keeps Q/K/V, optional per-head QK-norm, RoPE, device-resident
