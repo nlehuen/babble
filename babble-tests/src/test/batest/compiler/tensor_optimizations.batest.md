@@ -143,6 +143,52 @@ fn kvUpdate (cache:obj, row:obj, pos:int) -> obj {pure unique}
   (tensor-op OP_SLICE_UPDATE :reuse var(cache) 0:int var(pos) var(row))
 ```
 
+## A tensor owned by a private unique field is updated in place
+
+```babble
+def Cache = class () (
+    private var k: unique tensor? of (float, 4) = (tensor of (float, 4)).zeros()
+    def step = fn mut (i: int, r: tensor of (float, 1)): void -> (
+        def k = move(this.k) otherwise (return)
+        this.k = move(k).sliceUpdate(0, i, r)
+    )
+)
+def c = Cache()
+c.step(1, (tensor of (float, 1)).ones())
+```
+
+```hir
+;; hir -O0 fn=Cache.step
+fn Cache.step (i:int, r:obj) -> obj {mut unique}
+  (def k
+    (block
+      (def $otherwise
+        (block
+          (def $taken (get-this-field k))
+          (set-this-field k null)
+          var($taken)))
+      (if (!=:bool var($otherwise) null) (narrow.nonnull var($otherwise)) (block (return null)))))
+  (block
+    (set-this-field k (tensor-op OP_SLICE_UPDATE (move var(k)) 0:int var(i) var(r)))
+    null)
+```
+
+```hir
+;; hir -O1,-O2 fn=Cache.step
+fn Cache.step (i:int, r:obj) -> obj {mut unique}
+  (def k
+    (block
+      (def $otherwise
+        (block
+          (def $taken (get-this-field k))
+          (set-this-field k null)
+          var($taken)))
+      (if (!=:bool var($otherwise) null) (narrow.nonnull var($otherwise)) (return null))))
+  (block
+    (set-this-field k (tensor-op OP_SLICE_UPDATE :reuse (move var(k)) 0:int var(i) var(r)))
+    null)
+```
+
 ## Non-unique or multi-read parameter does not trigger in-place reuse
 
 ```babble

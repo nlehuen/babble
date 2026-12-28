@@ -753,7 +753,18 @@ final class TypedCallAndPatternEmitter {
                 && vr.refKind() == TypedExpr.VarRefKind.IMPLICIT
                 && ("move".equals(vr.name()) || "freeze".equals(vr.name()))) {
             ivSpreads = null;
-            ivTarget = new ResolvedTarget.Call.BuiltinOwnership(vr.name());
+            ivTarget =
+                    new ResolvedTarget.Call.BuiltinOwnership(
+                            "move".equals(vr.name())
+                                            && args.get(0).expr() instanceof TypedExpr.FieldRead fr
+                                            && fr.receiver() instanceof TypedExpr.ThisRef
+                                            && UniqueFields.isTakeable(
+                                                    fr.ownerType() != null
+                                                            ? fr.ownerType()
+                                                                    .findMember(fr.fieldName())
+                                                            : null)
+                                    ? ResolvedTarget.Call.BuiltinOwnership.TAKE
+                                    : vr.name());
         } else {
             ResolvedTarget.Call coreOp =
                     !safe && selRecv != null

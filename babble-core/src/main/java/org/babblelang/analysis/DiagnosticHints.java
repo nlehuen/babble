@@ -988,7 +988,10 @@ public final class DiagnosticHints {
         if (message.startsWith("Cannot reassign dim parameter:")) {
             return DiagnosticCode.E0103;
         }
-        if (message.startsWith("Tensor is immutable and cannot be mut:")) {
+        if (startsWithAny(
+                message,
+                "Tensor is immutable and cannot be mut:",
+                "Unique var field must be nullable:")) {
             return DiagnosticCode.E0312;
         }
         if (startsWithAny(

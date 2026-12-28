@@ -343,6 +343,9 @@ final class CallTargetResolver {
     }
 
     private EvalResult evalInvokeValue(TypedExpr.InvokeValue iv) {
+        if (OwnedFieldEffects.isTake(iv)) {
+            return OwnedFieldEffects.evalTake(w, iv);
+        }
         return evalGenericCall(
                 iv,
                 iv.calleeExpr(),

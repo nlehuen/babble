@@ -108,7 +108,8 @@ final class TypeAnnotations {
                     (kind == LoweringTargets.DefKind.MEMBER
                                     || kind == LoweringTargets.DefKind.STATIC
                                     || def.isExport())
-                            ? Capability.Position.STORED
+                            ? ScopeAnalysis.fieldPosition(
+                                    def, kind != LoweringTargets.DefKind.MEMBER)
                             : Capability.Position.ANNOTATED_LOCAL;
             Type declared = qualAnnotation(def.typeAnnotation(), checker.scopeOf(def), pos).type();
             if (!def.typeParams().isEmpty() && declared instanceof FunctionType fn) {
@@ -139,7 +140,9 @@ final class TypeAnnotations {
                                         && cls.isRecord());
             }
             Capability.Position pos =
-                    storedParam ? Capability.Position.STORED : Capability.Position.PARAM;
+                    storedParam
+                            ? ScopeAnalysis.fieldPosition(declaration, false)
+                            : Capability.Position.PARAM;
             return qualAnnotation(
                             ScopeAnalysis.paramType(declaration), checker.scopeOf(declaration), pos)
                     .type();
@@ -573,7 +576,10 @@ final class TypeAnnotations {
             String msg =
                     prefix != null && prefix.isBorrowed()
                             ? "Stored position cannot be borrowed: " + sourceText(at)
-                            : "Stored position cannot be unique: " + sourceText(at);
+                            : (pos == Capability.Position.PRIVATE_FIELD
+                                            ? "Conflicting capability modifiers: "
+                                            : "Stored position cannot be unique: ")
+                                    + sourceText(at);
             checker.warn(msg, at);
             return Capability.CONST_SHARED;
         }
@@ -1370,7 +1376,7 @@ final class TypeAnnotations {
         if (aliasCap == null) {
             return resolveCapOrReport(prefix, pos, at);
         }
-        if (pos != Capability.Position.STORED) {
+        if (pos != Capability.Position.STORED && pos != Capability.Position.PRIVATE_FIELD) {
             return aliasCap;
         }
         return switch (aliasCap) {

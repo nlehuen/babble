@@ -39,7 +39,7 @@ final class SliceTypeAnnotations {
                             + TypeAnnotations.sourceText(at),
                     prefix);
         }
-        if (pos == Capability.Position.STORED) {
+        if (pos == Capability.Position.STORED || pos == Capability.Position.PRIVATE_FIELD) {
             annotations.checker.warn(
                     "slice of T is always borrowed and cannot be stored in a field or collection: "
                             + TypeAnnotations.sourceText(at),

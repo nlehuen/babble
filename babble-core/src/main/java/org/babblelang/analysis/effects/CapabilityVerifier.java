@@ -195,7 +195,8 @@ public final class CapabilityVerifier {
                 continue;
             }
             Capability cap = f.capability();
-            if (cap.isBorrowed() || cap.isUnique()) {
+            boolean ownedField = cap.isUnique() && f.isPrivate() && !f.isStatic();
+            if (cap.isBorrowed() || (cap.isUnique() && !ownedField)) {
                 fail(
                         "Stored field "
                                 + ownerLabel
@@ -944,7 +945,9 @@ public final class CapabilityVerifier {
             if (member == null || member.hasFunction) {
                 return null;
             }
-            if (!inst.typeArgCapabilities().isEmpty() && memberTypeLookup != null) {
+            if ((member.capability == null || !member.capability.isUnique())
+                    && !inst.typeArgCapabilities().isEmpty()
+                    && memberTypeLookup != null) {
                 Type raw = Type.withoutNull(memberTypeLookup.apply(inst.descriptor(), member));
                 if (raw instanceof TypeVar tv) {
                     int idx = inst.descriptor().typeParameters.indexOf(tv.name());

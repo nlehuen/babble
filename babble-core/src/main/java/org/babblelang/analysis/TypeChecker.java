@@ -1548,7 +1548,8 @@ final class TypeChecker {
                         annotator.qualAnnotation(
                                 defCtx.typeAnnotation(),
                                 scopeOf(defCtx),
-                                Capability.Position.STORED);
+                                ScopeAnalysis.fieldPosition(
+                                        defCtx, ownerNode.statics.get(memberDesc.name) == member));
                 member.descriptor.capability = qt.capability();
             }
             return declared;
@@ -1668,7 +1669,9 @@ final class TypeChecker {
                                 || (parent(cp) instanceof AstExpr.ClassDef cls && cls.isRecord());
             }
             Capability.Position pos =
-                    storedParam ? Capability.Position.STORED : Capability.Position.PARAM;
+                    storedParam
+                            ? ScopeAnalysis.fieldPosition(parameter, false)
+                            : Capability.Position.PARAM;
             return annotator.qualAnnotation(paramType, scope, pos).type();
         }
         if (!inFile(parameter) && pass.session != null) {

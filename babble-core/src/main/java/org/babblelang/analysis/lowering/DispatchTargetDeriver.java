@@ -108,8 +108,17 @@ final class DispatchTargetDeriver {
                             jfr.nodeId(), jfr.astOrigin(), jfr.safeNull(), jfr.resolvedTarget());
             case TypedExpr.JavaFieldWrite jfw ->
                     publishFieldWrite(jfw.nodeId(), jfw.astOrigin(), jfw.resolvedTarget());
-            case TypedExpr.FieldWrite fw ->
-                    publishFieldWrite(fw.nodeId(), fw.astOrigin(), fw.resolvedTarget());
+            case TypedExpr.FieldWrite fw -> {
+                publishFieldWrite(fw.nodeId(), fw.astOrigin(), fw.resolvedTarget());
+                if (fw.isThisReceiver()
+                        && fw.receiver().type() instanceof InstanceType inst
+                        && isOwnedField(inst, fw.fieldName())) {
+                    lowering.setBuiltinOwnershipCall(
+                            fw.nodeId(), ResolvedTarget.Call.BuiltinOwnership.PUT);
+                    sink.onBuiltinOwnershipCall(
+                            fw.astOrigin(), ResolvedTarget.Call.BuiltinOwnership.PUT);
+                }
+            }
             case TypedExpr.ArrayNew an -> publishArrayNew(an);
             case TypedExpr.NewBabble nb -> publishNewBabble(nb);
             case TypedExpr.CallBabble cb -> publishCallBabble(cb);
@@ -183,6 +192,11 @@ final class DispatchTargetDeriver {
                             cf,
                             cf.owner().kind == ClassShape.Kind.VALUE_CLASS || !cf.mutable());
         }
+    }
+
+    private static boolean isOwnedField(InstanceType inst, String name) {
+        TypeDescriptor.Member member = inst.descriptor().findMember(name);
+        return member != null && member.capability != null && member.capability.isUnique();
     }
 
     private void publishFieldWrite(

@@ -105,6 +105,8 @@ public enum Capability {
         RETURN,
         ANNOTATED_LOCAL,
         STORED,
+        /** A {@code private} instance field, the only stored position that may own its value. */
+        PRIVATE_FIELD,
         BORROWED_VIEW_ARG
     }
 
@@ -274,8 +276,10 @@ public enum Capability {
      * Viewpoint adaptation for field and collection-element reads ({@code base ▷ member}, §4.4).
      *
      * <p>{@code member} must be a valid field or collection-element capability ({@link
-     * #CONST_SHARED}, {@link #MUT_SHARED}, or {@link #CONST_BORROWED} for an element of a borrowed
-     * collection view).
+     * #CONST_SHARED}, {@link #MUT_SHARED}, {@link #CONST_BORROWED} for an element of a borrowed
+     * collection view, or {@link #CONST_UNIQUE} / {@link #MUT_UNIQUE} for an owned private field).
+     * An owned field is only ever lent: its reads are never storable through a base that is not
+     * itself deeply immutable ({@code BIP109}).
      */
     public static Capability adapt(Capability base, Capability member) {
         return switch (member) {
@@ -285,7 +289,12 @@ public enum Capability {
                     base.isMut()
                             ? MUT_SHARED
                             : (base == CONST_BORROWED ? CONST_BORROWED : CONST_SHARED);
-            case CONST_UNIQUE, MUT_UNIQUE, MUT_BORROWED ->
+            case CONST_UNIQUE -> base.guaranteesDeepImmutability() ? CONST_SHARED : CONST_BORROWED;
+            case MUT_UNIQUE ->
+                    base.isMut()
+                            ? MUT_BORROWED
+                            : (base == CONST_BORROWED ? CONST_BORROWED : CONST_SHARED);
+            case MUT_BORROWED ->
                     throw new IllegalArgumentException(
                             "Invalid member capability for viewpoint adaptation: "
                                     + member.display());
@@ -330,6 +339,14 @@ public enum Capability {
                     yield null;
                 }
                 yield mut ? MUT_SHARED : CONST_SHARED;
+            }
+            case PRIVATE_FIELD -> {
+                if (borrowed) {
+                    yield null;
+                }
+                yield of(
+                        mut ? Mutability.MUT : Mutability.CONST,
+                        unique ? Ownership.UNIQUE : Ownership.SHARED);
             }
             case BORROWED_VIEW_ARG -> {
                 if (unique || (mut && borrowed)) {

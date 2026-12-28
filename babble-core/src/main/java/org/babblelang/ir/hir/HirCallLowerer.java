@@ -12,6 +12,7 @@ import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.model.VariableKind;
+import org.babblelang.analysis.typed.ResolvedTarget;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedLoweringData;
@@ -66,6 +67,9 @@ final class HirCallLowerer {
 
         // 0b. Unshadowed built-in move(x) / freeze(expr) ownership markers (BIP014-I4)
         String ownershipCall = builder.lowering.builtinOwnershipCall(nodeId);
+        if (ResolvedTarget.Call.BuiltinOwnership.TAKE.equals(ownershipCall)) {
+            return lowerOwnedFieldTake(nodeId, (TypedExpr.FieldRead) args.get(0).expr(), meta);
+        }
         if (ownershipCall != null && args.size() == 1) {
             HirExpr arg = builder.lowerExpr(args.get(0).expr());
             if ("move".equals(ownershipCall)) {
@@ -1257,6 +1261,55 @@ final class HirCallLowerer {
                         identity,
                         meta));
         return new HirExpr.Block(stmts, false, new String[0], blockVars, -1, meta);
+    }
+
+    /** {@code move(this.f)} of an owned field: reads the field, then leaves null in it (BIP109). */
+    private HirExpr lowerOwnedFieldTake(int nodeId, TypedExpr.FieldRead read, ExprMeta meta) {
+        int line = meta.line();
+        HirVar tmp =
+                newTempVar(
+                        "$taken",
+                        builder.functionIds.getOrDefault(builder.currentCallableId, 0),
+                        PrimitiveKind.NONE);
+        ExprMeta refMeta = ExprMeta.of(line, PrimitiveKind.NONE);
+        HirExpr clear =
+                builder.lowerFieldWrite(
+                        new TypedExpr.FieldWrite(
+                                nodeId,
+                                read.receiver(),
+                                true,
+                                read.ownerTypeDeclId(),
+                                read.fieldIndex(),
+                                read.fieldName(),
+                                null,
+                                null,
+                                new TypedExpr.Literal(
+                                        nodeId,
+                                        TypedExpr.LiteralKind.NULL,
+                                        null,
+                                        "null",
+                                        false,
+                                        Type.NULL,
+                                        read.span(),
+                                        read.astOrigin()),
+                                read.receiverSpan(),
+                                read.span(),
+                                read.resolvedTarget(),
+                                Type.NULL,
+                                read.span(),
+                                read.astOrigin()));
+        List<HirExpr> stmts =
+                List.of(
+                        new HirExpr.Def(
+                                tmp.name(),
+                                new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
+                                tmp,
+                                builder.lowerExpr(read),
+                                refMeta),
+                        clear,
+                        new HirExpr.VarRead(tmp, meta.withUnique(true)));
+        return new HirExpr.Block(
+                stmts, false, new String[0], List.of(tmp), -1, meta.withUnique(true));
     }
 
     private HirVar newTempVar(String name, int ownerId, PrimitiveKind kind) {

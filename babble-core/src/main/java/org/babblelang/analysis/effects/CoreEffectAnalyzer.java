@@ -1144,6 +1144,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             }
             String fieldName = def.name();
             TypeDescriptor tn = ownerTypeDecl != null ? ownerTypeDecl.typeDescriptor() : null;
+            if (pushMemberTransfer && def.declaredCapability().isUnique()) {
+                OwnedFieldEffects.checkUnnamed(this, init, initCap, fieldName, def);
+            }
             recordPrivateFieldWrite(tn, fieldName, init);
             boolean encapThis = tn != null && ec.isEncapsulatedPrivateField(tn, fieldName);
             if (init != null && !init.isEmpty()) {

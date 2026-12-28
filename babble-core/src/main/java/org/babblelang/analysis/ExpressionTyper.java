@@ -240,7 +240,8 @@ final class ExpressionTyper {
                     (kind == LoweringTargets.DefKind.MEMBER
                                     || kind == LoweringTargets.DefKind.STATIC
                                     || ctx.isExport())
-                            ? Capability.Position.STORED
+                            ? ScopeAnalysis.fieldPosition(
+                                    ctx, kind != LoweringTargets.DefKind.MEMBER)
                             : Capability.Position.ANNOTATED_LOCAL;
             QualType qt =
                     checker.annotator.qualAnnotation(
@@ -248,6 +249,9 @@ final class ExpressionTyper {
             declared = qt.type();
             declaredCap = qt.capability();
             checker.walk.declaredCapabilities.put(ctx, declaredCap);
+            if (kind == LoweringTargets.DefKind.MEMBER) {
+                UniqueFields.checkDeclaration(checker, ctx, ctx.name(), ctx.isVar(), qt);
+            }
             if (kind == LoweringTargets.DefKind.MEMBER || kind == LoweringTargets.DefKind.STATIC) {
                 ScopeNode bodyScope = checker.scopeOf(ctx);
                 if (bodyScope != null && bodyScope.type != null) {
