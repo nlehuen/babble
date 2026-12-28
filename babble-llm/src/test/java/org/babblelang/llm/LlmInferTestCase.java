@@ -199,36 +199,38 @@ final class LlmInferTestCase {
                     ids.add(1); ids.add(3); ids.add(12); ids.add(13); ids.add(14); ids.add(4)
 
                     def stSeq = nc.allocateState(cfg)
-                    var refLogits: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+                    var refLogits: shared tensor? of (float, model.config.vocabSize) = null
                     for i in 0..<ids.size() do (
                         refLogits = nc.runForwardStep(model, ids.get(i), i, stSeq, i == ids.size() - 1)
                     )
 
                     def stBatch = nc.allocateState(cfg)
-                    def batchLogits = nc.runPrefillBatch(model, ids, 0, stBatch, true)
+                    def batchLogits = nc.runPrefillBatch(model, ids, 0, stBatch, true)!
+                    def seqLogits = refLogits!
                     var maxDiff = 0.0f
-                    for i in 0..<refLogits.dim(0) do (
-                        var d = refLogits.get(i) - batchLogits.get(i)
+                    for i in 0..<seqLogits.dim(0) do (
+                        var d = seqLogits.get(i) - batchLogits.get(i)
                         if d < 0.0f then (d = -d)
                         if d > maxDiff then (maxDiff = d)
                     )
 
                     # Reset and re-run to confirm clean recurrent + KV + indexer state reset
                     stSeq.reset()
-                    var refLogits2: tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+                    var refLogits2: shared tensor? of (float, model.config.vocabSize) = null
                     for i in 0..<ids.size() do (
                         refLogits2 = nc.runForwardStep(model, ids.get(i), i, stSeq, i == ids.size() - 1)
                     )
+                    def resetLogits = refLogits2!
                     var resetDiff = 0.0f
-                    for i in 0..<refLogits.dim(0) do (
-                        var d = refLogits.get(i) - refLogits2.get(i)
+                    for i in 0..<seqLogits.dim(0) do (
+                        var d = seqLogits.get(i) - resetLogits.get(i)
                         if d < 0.0f then (d = -d)
                         if d > resetDiff then (resetDiff = d)
                     )
                     var refBits = ""
-                    for i in 0..<refLogits.dim(0) do (
+                    for i in 0..<seqLogits.dim(0) do (
                         if i > 0 then (refBits = refBits + ",")
-                        refBits = refBits + string(java.lang.Float.floatToRawIntBits(refLogits.get(i)))
+                        refBits = refBits + string(java.lang.Float.floatToRawIntBits(seqLogits.get(i)))
                     )
                     string(maxDiff < 1.0e-3f) + "|" + string(resetDiff == 0.0f) + "|" + refBits
                 ))

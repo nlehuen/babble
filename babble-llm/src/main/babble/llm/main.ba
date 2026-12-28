@@ -117,11 +117,11 @@ def prefillPromptNemoChonk = fn (
     kvLen: int,
     state: mut nc.NemoChonkState,
     gpuLayers: int = -1,
-): tuple of (tensor of (float, dyn), int) -> (
+): tuple of (shared tensor? of (float, model.config.vocabSize), int) -> (
     def avail = kvLen - startPos
     def total = math.min(promptIds.size(), avail)
     var pos = startPos
-    var logits: shared tensor of (float, dyn) = (tensor of (float, 1)).zeros()
+    var logits: shared tensor? of (float, model.config.vocabSize) = null
     var idx = 0
     while idx < total do (
         def chunkLen = math.min(total - idx, mdl.PREFILL_BATCH_SIZE)
@@ -161,20 +161,18 @@ export def runInference = fn io (
             def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
             def state = nc.allocateState(cfg)
             def pf = prefillPromptNemoChonk(model, promptIds, 0, kvLen, state, gpuLayers)
-            var logits: tensor of (float, dyn) = pf.get(0)
+            var logits: shared tensor? of (float, model.config.vocabSize) = pf.get(0)
             var pos = pf.get(1)
             def generated = list of int ()
             for _ in 0..<maxTokens do (
-                if pos >= kvLen then (break)
-                def nextId = logits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
-                    smp.sampleToken(lv, temperature, topK, topP, rng)
-                ))
+                if pos >= kvLen or logits == null then (break)
+                def nextId = smp.sampleToken(logits, temperature, topK, topP, rng)
                 generated.add(nextId)
                 if nextId == tokenizer.eosId then (break)
                 logits = nc.runForwardStep(model, nextId, pos, state, true, gpuLayers)
                 pos = pos + 1
             )
-            def outLogits = logits.toList()
+            def outLogits = if logits != null then (logits.toList()) else (list of float ())
             def genFrozen = freeze(generated)
             return InferResult(promptIds, genFrozen, tokenizer.decode(genFrozen), freeze(outLogits))
         )
@@ -223,7 +221,7 @@ def runStreamingTurnNemoChonk = fn io (
     def sw = time.stopwatch()
     def pf = prefillPromptNemoChonk(model, promptIds, startPos, kvLen, state, gpuLayers)
     gpu.sync()
-    var logits: tensor of (float, dyn) = pf.get(0)
+    var logits: shared tensor? of (float, model.config.vocabSize) = pf.get(0)
     var pos = pf.get(1)
     def prefilled = pos - startPos
     def prefillElapsed = sw.elapsed()
@@ -232,10 +230,8 @@ def runStreamingTurnNemoChonk = fn io (
     sw.reset()
     var genCount = 0
     for _ in 0..<maxTokens do (
-        if pos >= kvLen then (break)
-        def nextId = logits.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
-            smp.sampleToken(lv, temperature, topK, topP, rng)
-        ))
+        if pos >= kvLen or logits == null then (break)
+        def nextId = smp.sampleToken(logits, temperature, topK, topP, rng)
         if nextId == tokenizer.eosId then (break)
         io.print(decoder.push(nextId))
         genCount = genCount + 1
@@ -376,13 +372,12 @@ def runBenchTurnNemoChonk = fn io (
 
     def warmSw = time.stopwatch()
     def warmPf = prefillPromptNemoChonk(model, warmChunk, 0, kvLen, state, gpuLayers)
-    var warmId = warmPf.get(0).withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
-        smp.sampleToken(lv, 0.0f, 1, 1.0f, rng)
-    ))
-    def warmStep = nc.runForwardStep(model, warmId, warmCount, state, true, gpuLayers)
-    warmId = warmStep.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
-        smp.sampleToken(lv, 0.0f, 1, 1.0f, rng)
-    ))
+    def warmLg0 = warmPf.get(0)
+    var warmId = if warmLg0 != null then (smp.sampleToken(warmLg0, 0.0f, 1, 1.0f, rng)) else (0)
+    def warmLg1 = nc.runForwardStep(model, warmId, warmCount, state, true, gpuLayers)
+    if warmLg1 != null then (
+        warmId = smp.sampleToken(warmLg1, 0.0f, 1, 1.0f, rng)
+    )
     discard(warmId)
     gpu.sync()
     def warmupSecs = warmSw.elapsed().inSecondsDouble()
@@ -397,9 +392,8 @@ def runBenchTurnNemoChonk = fn io (
     gpu.sync()
     def prefillSecs = sw.elapsed().inSecondsDouble()
     var pos = pf.get(1)
-    var curId = pf.get(0).withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
-        smp.sampleToken(lv, temperature, topK, topP, rng)
-    ))
+    def pfLg = pf.get(0)
+    var curId = if pfLg != null then (smp.sampleToken(pfLg, temperature, topK, topP, rng)) else (0)
     gpu.sync()
 
     sw.reset()
@@ -408,9 +402,8 @@ def runBenchTurnNemoChonk = fn io (
         if pos >= kvLen then (break)
         def lg = nc.runForwardStep(model, curId, pos, state, true, gpuLayers)
         pos += 1
-        curId = lg.withDims(fn of (V: dim) io (lv: tensor of (float, V)): int -> (
-            smp.sampleToken(lv, temperature, topK, topP, rng)
-        ))
+        if lg == null then (break)
+        curId = smp.sampleToken(lg, temperature, topK, topP, rng)
         actualSteps += 1
     )
     gpu.sync()
