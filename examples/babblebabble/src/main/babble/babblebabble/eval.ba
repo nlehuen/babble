@@ -1350,7 +1350,8 @@ def bindDefDestrPat = fn io (rt: mut shared EvalRuntime, pat: shared ast.DefDest
             vals.runtimeErrorAt("Cannot destructure non-tuple value", pat.span, rt.currentPath)
         )
     ) else (
-        def callerClass = env.resolveThisClass()
+        # The checker lets a pattern skip a private field with _, but not read it.
+        def callerClass = if value is vals.InstanceVal then (value.cls) else (env.resolveThisClass())
         var i = 0
         while i < pat.elems.size() do (
             def fnOpt = pat.fieldNames.get(i)
