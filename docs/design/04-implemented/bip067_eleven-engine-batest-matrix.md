@@ -108,7 +108,7 @@ Engines still run declared-skip cases, so that a skip that is no longer needed i
 
 An accepted failure could hide a new bug behind an old skip, so an engine may also report the `cause` for which it does not pass a case (§5), and the declared reason must then be that cause, alone or followed by `: <detail>`. A file-level declaration joins several reasons with `; `: one of them must match each case, and each must match a case. The two `babblebabble` engines derive the cause of a failure from the outcome:
 
-| Cause                             | Meaning                                                                             |
+|               Cause               |                                       Meaning                                       |
 |-----------------------------------|-------------------------------------------------------------------------------------|
 | `accepts an invalid program`      | the case expects a static error, and the program ran                                |
 | `reports a different diagnostic`  | an error or a warning is missing, extra, or worded or placed differently            |
