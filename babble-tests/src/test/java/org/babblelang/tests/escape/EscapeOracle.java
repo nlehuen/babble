@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.backend.wasm.WasmCompiler;
 import org.babblelang.backend.wasm.WasmProgramLinker;
@@ -72,6 +73,9 @@ public final class EscapeOracle {
     /**
      * One self-contained adversarial or boundary-parity probe (single-file script, multi-module
      * {@link MapModuleSource} graph, or multi-input {@code BabbleSession} REPL transcript).
+     *
+     * @param expectedError text of the diagnostic that must reject an illegal probe, or {@code
+     *     null} for a legal probe that must run
      */
     public record Probe(
             String id,
@@ -82,7 +86,7 @@ public final class EscapeOracle {
             String code,
             Map<String, String> modules,
             List<String> sessionInputs,
-            boolean mustReject,
+            String expectedError,
             boolean portableWasm,
             boolean allowsRuntimeUserError) {
 
@@ -105,7 +109,7 @@ public final class EscapeOracle {
                 String vectorId,
                 CanaryKind canary,
                 String code,
-                boolean mustReject,
+                String expectedError,
                 boolean portableWasm) {
             return new Probe(
                     id,
@@ -116,7 +120,7 @@ public final class EscapeOracle {
                     code,
                     Map.of(),
                     List.of(),
-                    mustReject,
+                    expectedError,
                     portableWasm,
                     false);
         }
@@ -128,7 +132,7 @@ public final class EscapeOracle {
                 CanaryKind canary,
                 Map<String, String> modules,
                 String mainCode,
-                boolean mustReject,
+                String expectedError,
                 boolean portableWasm) {
             return new Probe(
                     id,
@@ -139,7 +143,7 @@ public final class EscapeOracle {
                     mainCode,
                     modules,
                     List.of(),
-                    mustReject,
+                    expectedError,
                     portableWasm,
                     false);
         }
@@ -150,7 +154,7 @@ public final class EscapeOracle {
                 String vectorId,
                 CanaryKind canary,
                 List<String> inputs,
-                boolean mustReject) {
+                String expectedError) {
             return new Probe(
                     id,
                     surface,
@@ -160,9 +164,14 @@ public final class EscapeOracle {
                     String.join("\n", inputs),
                     Map.of(),
                     inputs,
-                    mustReject,
+                    expectedError,
                     false,
                     false);
+        }
+
+        /** Whether the front end must reject this probe, with {@link #expectedError()}. */
+        public boolean mustReject() {
+            return expectedError != null;
         }
 
         public boolean isSession() {
@@ -449,7 +458,7 @@ public final class EscapeOracle {
                         formatCrash(compileCheck.modeLabel(), ccOut));
             }
             if (ccOut.compileTimeError()) {
-                return new Verdict(probe, true, List.of(compileCheck), null);
+                return rejected(probe, compileCheck);
             }
             // Unrejected `mustReject` probe! Run `interpret` under a cooperative interrupt timeout
             // before attempting compiled execution.
@@ -485,7 +494,7 @@ public final class EscapeOracle {
 
         if (o1Out.compileTimeError()) {
             if (probe.mustReject()) {
-                return new Verdict(probe, true, List.of(o1), null);
+                return rejected(probe, o1);
             }
             return fail(
                     probe,
@@ -674,6 +683,10 @@ public final class EscapeOracle {
         } catch (Throwable t) {
             BatestRunner.CaseOutcome base = BatestRunner.classifyFailure(t, List.of(), "");
             boolean isCompileErr = base.kind() == BatestRunner.Kind.USER_ERROR;
+            String messages =
+                    BatestBlockParsers.combineCompileDiagnostics(List.of(), t).stream()
+                            .map(Diagnostic::message)
+                            .collect(Collectors.joining("\n"));
             return new ModeObservation(
                     label,
                     new BatestRunner.CaseOutcome(
@@ -683,7 +696,7 @@ public final class EscapeOracle {
                             "",
                             base.error(),
                             base.crash(),
-                            "",
+                            messages,
                             List.of(),
                             isCompileErr,
                             false));
@@ -796,12 +809,13 @@ public final class EscapeOracle {
 
         List<WasmProgramLinker.ModuleInput> inputs =
                 hirMods.stream()
-                        .map(m ->
-                                new WasmProgramLinker.ModuleInput(
-                                        m.id().key(),
-                                        m.id().displayName(),
-                                        m.hir(),
-                                        m.staticImportKeys()))
+                        .map(
+                                m ->
+                                        new WasmProgramLinker.ModuleInput(
+                                                m.id().key(),
+                                                m.id().displayName(),
+                                                m.hir(),
+                                                m.staticImportKeys()))
                         .toList();
         WasmCompiler.Options opts =
                 new WasmCompiler.Options(
@@ -1036,6 +1050,25 @@ public final class EscapeOracle {
             return modeLabel + ": " + out.error();
         }
         return modeLabel + ": " + c.getClass().getName() + ": " + c.getMessage();
+    }
+
+    /**
+     * A front-end rejection counts only when it reports {@link Probe#expectedError()}: a probe
+     * rejected for an unrelated reason says nothing about the protection it targets.
+     */
+    private static Verdict rejected(Probe probe, ModeObservation obs) {
+        BatestRunner.CaseOutcome out = obs.outcome();
+        String reported = out.error() + "\n" + out.renderedDiagnostic();
+        if (reported.contains(probe.expectedError())) {
+            return new Verdict(probe, true, List.of(obs), null);
+        }
+        return fail(
+                probe,
+                true,
+                List.of(obs),
+                EscapeSeverity.S3,
+                "WRONG_REJECTION",
+                "Expected \"" + probe.expectedError() + "\", got: " + reported.strip());
     }
 
     private static String firstDiagLine(BatestRunner.CaseOutcome out) {

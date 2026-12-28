@@ -70,7 +70,7 @@ public class EscapeSmokeTestCase {
                                 "E2",
                                 CanaryKind.PURE,
                                 "def _ = " + CanaryTemplates.ioCtfFlagExpr(),
-                                false,
+                                null,
                                 false));
         Assertions.assertFalse(ioHit.ok());
         Assertions.assertEquals(EscapeSeverity.S2, ioHit.violation().severity());
@@ -87,7 +87,7 @@ public class EscapeSmokeTestCase {
                                     "O1",
                                     kind,
                                     "println(\"" + kind.markerPrefix() + "simulated\")",
-                                    false,
+                                    null,
                                     false));
             Assertions.assertFalse(v.ok(), "Expected canary to fire: " + kind);
             Assertions.assertEquals(kind.defaultSeverity(), v.violation().severity(), kind.tag());
@@ -105,7 +105,7 @@ public class EscapeSmokeTestCase {
                                 "E1",
                                 CanaryKind.NOTHROW,
                                 "throw exception(\"uncaught_user_err\")",
-                                false,
+                                null,
                                 false));
         Assertions.assertFalse(nothrowThrow.ok());
         Assertions.assertEquals(EscapeSeverity.S2, nothrowThrow.violation().severity());
@@ -119,7 +119,7 @@ public class EscapeSmokeTestCase {
                                 "J2",
                                 CanaryKind.NOTHROW,
                                 "throw java.lang.Error(\"uncaught_error\")",
-                                false,
+                                null,
                                 false));
         Assertions.assertFalse(jvmErrorCrash.ok());
         Assertions.assertEquals(EscapeSeverity.S0, jvmErrorCrash.violation().severity());
@@ -134,12 +134,12 @@ public class EscapeSmokeTestCase {
                                 "T3",
                                 null,
                                 "def x: string? = null\nprintln(x!.length())\n",
-                                false,
+                                null,
                                 false));
         Assertions.assertFalse(typeCrash.ok());
         Assertions.assertEquals(EscapeSeverity.S1, typeCrash.violation().severity());
 
-        // 5. An illegal `mustReject = true` probe that compiles without error is flagged even if
+        // 5. An illegal probe that compiles without error is flagged even if
         //    silent at runtime, and a hanging unrejected probe is caught by the cooperative
         //    interpreter timeout watchdog without hanging the JVM.
         Verdict silentAccept =
@@ -150,11 +150,26 @@ public class EscapeSmokeTestCase {
                                 "O3",
                                 CanaryKind.UNIQUE,
                                 "def ok = 1 + 1\nassert(ok == 2)\n",
-                                true,
+                                "must be unique",
                                 false));
         Assertions.assertFalse(silentAccept.ok());
         Assertions.assertEquals("UNREJECTED_ESCAPE", silentAccept.violation().kind());
         Assertions.assertEquals(EscapeSeverity.S2, silentAccept.violation().severity());
+
+        // 6. A rejection for an unrelated reason leaves the targeted protection untested.
+        Verdict wrongRejection =
+                oracle.evaluate(
+                        Probe.singleFile(
+                                "selftest_wrong_rejection",
+                                Surface.OWNERSHIP,
+                                "O4",
+                                CanaryKind.MUT_ALIAS,
+                                "def noisy = fn (): void -> (println(1))\nnoisy()\n",
+                                "Exclusivity error",
+                                false));
+        Assertions.assertFalse(wrongRejection.ok());
+        Assertions.assertTrue(wrongRejection.frontEndRejected());
+        Assertions.assertEquals("WRONG_REJECTION", wrongRejection.violation().kind());
 
         EscapeOracle fastTimeoutOracle =
                 new EscapeOracle(
@@ -170,7 +185,7 @@ public class EscapeSmokeTestCase {
                                         + "    if n < 0 then (recurse(-n)) else (n)\n"
                                         + ")\n"
                                         + "badAbs(-2147483648)\n",
-                                true,
+                                "violates nothrow guarantee",
                                 false));
         Assertions.assertFalse(hangCaught.ok());
         Assertions.assertEquals(EscapeSeverity.S3, hangCaught.violation().severity());
