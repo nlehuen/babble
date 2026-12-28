@@ -49,6 +49,19 @@ axiom org.babblelang.runtime.tensor.Tensor: class notnull send sync (
     def fromMapped: fn fresh (region: org.babblelang.runtime.jvm.mmap.MappedRegion!, byteOffset: long, format: org.babblelang.runtime.tensor.StorageFormat!, dtype: org.babblelang.runtime.tensor.DType!, shape: (array of int)!): tensor!
 )
 
+axiom org.babblelang.runtime.tensor.TensorBackend: class notnull (
+) static (
+    #@ keep-sorted:on
+    def deviceName: fn io (): string!
+    def gpuAvailable: fn io (): bool
+    def maxBufferSize: fn io (): long
+    def setMaxGpuLayers: fn io (layers: int): void
+    def setVramBudgetBytes: fn io (bytes: long): void
+    def sync: fn io (): void
+    def vramUsedBytes: fn io (): long
+    #@ keep-sorted:off
+)
+
 axiom org.babblelang.runtime.tensor.TensorBuilder: class notnull (
     #@ keep-sorted:on
     def build: fn mut fresh (): tensor!

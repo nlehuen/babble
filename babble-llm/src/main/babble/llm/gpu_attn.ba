@@ -1,0 +1,209 @@
+# Device-resident GPU RoPE, per-head RMSNorm, and fused FlashAttention GQA helpers (`BIP092-D9`,
+# `BIP092-D13`, `BIP092-I6`).
+#
+# Keeps single-token decode and batched prompt prefill 100% in VRAM with zero per-layer CPU
+# readbacks, fusing Scaled Dot-Product / Grouped-Query Attention into `OP_FLASH_ATTENTION` at `-O2`.
+
+def math = import("std/math")
+
+def MASK_NEG_INF: float = -1.0e30f
+
+# Builds the `[headDim, headDim]` signed permutation matrix `P` such that
+# `heads * cos + (heads @ P) * sin` applies either GGML interleaved (`2*i`, `2*i+1`) or NEOX
+# split-half (`i`, `i + D/2`) RoPE in VRAM.
+export def buildRopePerm = fn (
+    headDim: dim,
+    interleaved: bool,
+): shared tensor of (float, headDim, headDim) -> (
+    def half = headDim // 2
+    def buf = array of float (headDim * headDim)
+    if interleaved then (
+        for i in 0..<half do (
+            buf.at((2 * i + 1) * headDim + 2 * i) = -1.0f
+            buf.at(2 * i * headDim + 2 * i + 1) = 1.0f
+        )
+    ) else (
+        for i in 0..<half do (
+            buf.at((i + half) * headDim + i) = -1.0f
+            buf.at(i * headDim + i + half) = 1.0f
+        )
+    )
+    (tensor of (float, headDim, headDim)).fromUnique(move(buf), headDim, headDim)
+)
+
+# Precomputes `[rows, headDim]` expanded RoPE `cos` and `sin` tables for
+# `[startPos..<startPos + seqCount)`.
+export def buildRopeTrigTables = fn (
+    startPos: int,
+    seqCount: int,
+    headDim: dim,
+    invFreq: array of double,
+    interleaved: bool,
+): tuple of (
+    shared tensor of (float, dyn, headDim),
+    shared tensor of (float, dyn, headDim),
+) -> (
+    def rows = if seqCount > 0 then (seqCount) else (1)
+    def half = invFreq.size()
+    def cosBuf = array of float (rows * headDim)
+    def sinBuf = array of float (rows * headDim)
+    if seqCount > 0 then (
+        for m in 0..<rows do (
+            def pos = startPos + m
+            def base = m * headDim
+            if interleaved then (
+                for i in 0..<half do (
+                    def angle = double(pos) * invFreq.at(i)
+                    def cs = float(math.cos(angle))
+                    def sn = float(math.sin(angle))
+                    cosBuf.at(base + 2 * i) = cs
+                    cosBuf.at(base + 2 * i + 1) = cs
+                    sinBuf.at(base + 2 * i) = sn
+                    sinBuf.at(base + 2 * i + 1) = sn
+                )
+            ) else (
+                for i in 0..<half do (
+                    def angle = double(pos) * invFreq.at(i)
+                    def cs = float(math.cos(angle))
+                    def sn = float(math.sin(angle))
+                    cosBuf.at(base + i) = cs
+                    cosBuf.at(base + i + half) = cs
+                    sinBuf.at(base + i) = sn
+                    sinBuf.at(base + i + half) = sn
+                )
+            )
+        )
+    )
+    def cosT = (tensor of (float, dyn, headDim)).fromUnique(move(cosBuf), rows, headDim)
+    def sinT = (tensor of (float, dyn, headDim)).fromUnique(move(sinBuf), rows, headDim)
+    tuple(cosT, sinT)
+)
+
+# Per-head last-axis RMSNorm over `[N, D]` head rows (fuses at `-O2` into `RMS_NORM_SUBGROUP_F32`).
+export def applyHeadNorm of (N: dim, D: dim) = fn (
+    heads: tensor of (float, N, D),
+    w: shared tensor of (float, D),
+    eps: float,
+    addsOne: bool,
+): const unique tensor of (float, N, D) -> (
+    def sq = (heads * heads).mean(1, true)
+    def inv = (sq + eps).rsqrt()
+    def wEff = if addsOne then (w + 1.0f) else (w)
+    (heads * inv.broadcast of (N, D) ()) * wEff.unsqueeze(0).broadcast of (N, D) ()
+)
+
+# Last-axis GPU RMSNorm over a `[D, B]` column-major activation matrix.
+export def applyNormBatchGpu of (D: dim, B: dim) = fn (
+    xMat: tensor of (float, D, B),
+    w: shared tensor of (float, D),
+    eps: float,
+    addsOne: bool,
+): const unique tensor of (float, D, B) -> (
+    def xT = xMat.transpose(0, 1).contiguous()
+    def sq = (xT * xT).mean(1, true)
+    def inv = (sq + eps).rsqrt()
+    def wEff = if addsOne then (w + 1.0f) else (w)
+    def normed = (xT * inv.broadcast of (B, D) ()) * wEff.unsqueeze(0).broadcast of (B, D) ()
+    normed.transpose(0, 1).contiguous()
+)
+
+# Applies RoPE in VRAM to `[H, D]` single-token query or key heads.
+export def applyRopeDecode of (H: dim, D: dim) = fn (
+    heads: tensor of (float, H, D),
+    ropePerm: shared tensor of (float, D, D),
+    cosRow: tensor of (float, dyn, D),
+    sinRow: tensor of (float, dyn, D),
+): const unique tensor of (float, H, D) -> (
+    def swapped = heads.matmul(ropePerm)
+    heads * cosRow.broadcast of (H, D) () + swapped * sinRow.broadcast of (H, D) ()
+)
+
+# Applies RoPE in VRAM to `[B, H, D]` batched prefill query or key heads.
+export def applyRopePrefill of (B: dim, H: dim, D: dim) = fn (
+    heads: tensor of (float, B, H, D),
+    ropePerm: shared tensor of (float, D, D),
+    cosRows: tensor of (float, dyn, D),
+    sinRows: tensor of (float, dyn, D),
+): shared tensor of (float, B, H, D) -> (
+    def headsFlat = heads.reshape of (B * H, D) ()
+    def swapped = headsFlat.matmul(ropePerm)
+    def cos3 = cosRows.unsqueeze(1).broadcast of (B, H, D) ().contiguous().reshape of (B * H, D) ()
+    def sin3 = sinRows.unsqueeze(1).broadcast of (B, H, D) ().contiguous().reshape of (B * H, D) ()
+    (headsFlat * cos3 + swapped * sin3).reshape of (B, H, D) ()
+)
+
+# Single-token Grouped-Query Attention over device-resident `[cap, Hkv, D]` KV cache slices.
+# Fuses at `-O2` into `OP_FLASH_ATTENTION` (`FLASH_GQA_SUBGROUP_F32`) with zero-copy strided KV views.
+export def gqaFlashDecode of (Hkv: dim, G: dim, D: dim) = fn (
+    qG: tensor of (float, Hkv, G, D),
+    kCache: tensor of (float, dyn, dyn, dyn),
+    vCache: tensor of (float, dyn, dyn, dyn),
+    startPos: int,
+    endPos: int,
+    scale: float,
+): shared tensor of (float, Hkv * G * D) -> (
+    def kV = kCache.slice(0, startPos, endPos).transpose(0, 1)
+    def vV = vCache.slice(0, startPos, endPos).transpose(0, 1)
+    def scores = qG.matmul(kV.transpose(1, 2)) * scale
+    def mx = scores.max(2, true)
+    def exps = (scores - mx).exp()
+    def probs = exps / exps.sum(2, true)
+    probs.matmul(vV).reshape of (Hkv * G * D) ()
+)
+
+# Builds a `[nKv, B * groupSize, seqLen]` causal (and optional sliding-window) additive mask.
+export def buildPrefillMask = fn (
+    startPos: int,
+    batch: int,
+    kvStart: int,
+    endPos: int,
+    nKv: int,
+    groupSize: int,
+    slidingWindow: int,
+): shared tensor of (float, dyn, dyn, dyn) -> (
+    def seqLen = endPos - kvStart
+    def qRows = batch * groupSize
+    def planeElems = qRows * seqLen
+    def buf = array of float (nKv * planeElems)
+    for m in 0..<batch do (
+        def qPos = startPos + m
+        def minKey = if slidingWindow > 0 and qPos - slidingWindow + 1 > 0 then (
+            qPos - slidingWindow + 1
+        ) else (0)
+        for s in 0..<seqLen do (
+            def kPos = kvStart + s
+            def maskVal = if kPos <= qPos and kPos >= minKey then (0.0f) else (MASK_NEG_INF)
+            for g in 0..<groupSize do (
+                buf.at((m * groupSize + g) * seqLen + s) = maskVal
+            )
+        )
+    )
+    def plane0 = buf.sliceLen(0, planeElems)
+    for kh in 1..<nKv do (
+        plane0.copyTo(buf, kh * planeElems)
+    )
+    (tensor of (float, dyn, dyn, dyn)).fromUnique(move(buf), nKv, qRows, seqLen)
+)
+
+# Batched causal Grouped-Query Attention over device-resident `[cap, Hkv, D]` KV cache slices,
+# returning `[Hkv * G * D, B]` feature-major activations. Fuses at `-O2` into `OP_FLASH_ATTENTION`.
+export def gqaFlashPrefill of (B: dim, Hkv: dim, G: dim, D: dim) = fn (
+    q: tensor of (float, B, Hkv, G, D),
+    kCache: tensor of (float, dyn, dyn, dyn),
+    vCache: tensor of (float, dyn, dyn, dyn),
+    mask: tensor of (float, dyn, dyn, dyn),
+    kvStart: int,
+    endPos: int,
+    scale: float,
+): shared tensor of (float, Hkv * G * D, B) -> (
+    def qG = q.transpose(0, 1).contiguous().reshape of (Hkv, B * G, D) ()
+    def kV = kCache.slice(0, kvStart, endPos).transpose(0, 1)
+    def vV = vCache.slice(0, kvStart, endPos).transpose(0, 1)
+    def scores = qG.matmul(kV.transpose(1, 2)) * scale + mask
+    def mx = scores.max(2, true)
+    def exps = (scores - mx).exp()
+    def probs = exps / exps.sum(2, true)
+    def outG = probs.matmul(vV)
+    outG.reshape of (Hkv, B, G, D) ().transpose(0, 1).contiguous()
+        .reshape of (B, Hkv * G * D) ().transpose(0, 1).contiguous()
+)

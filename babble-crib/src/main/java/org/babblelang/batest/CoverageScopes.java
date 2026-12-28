@@ -136,6 +136,7 @@ public final class CoverageScopes {
                     "org.babblelang.opt.hir.HirPipelineAnalysis",
                     "org.babblelang.opt.hir.HirPipelineLowerer",
                     "org.babblelang.opt.hir.TensorO2Optimizer",
+                    "org.babblelang.opt.hir.HirTensorFlashAttention",
                     "org.babblelang.opt.hir.HirDimBindingTable",
                     "org.babblelang.opt.hir.HirTensorLifter",
                     "org.babblelang.opt.hir.HirTensorInfoInference",

@@ -221,7 +221,12 @@ public class Interpreter {
                     }
                     case AstExpr.Literally e -> {
                         setLast(e);
-                        yield eval(e.body());
+                        org.babblelang.runtime.tensor.TensorBackend.enterForceCpu();
+                        try {
+                            yield eval(e.body());
+                        } finally {
+                            org.babblelang.runtime.tensor.TensorBackend.leaveForceCpu();
+                        }
                     }
                     case AstExpr.Parallel e -> evalParallel(e);
                     case AstExpr.Try e -> evalTry(e);

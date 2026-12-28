@@ -55,7 +55,6 @@ print(int(t3.sum().item()))
 
 ```babble
 # skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-# skip wasm: mxfp4 mmap format is not supported in Wasm fromMmap
 def io = import("std/io")
 def mx = array of byte (17)
 mx.set(0, byte(127))
@@ -70,7 +69,6 @@ assert(w.matmul((tensor of (float, 32)).ones()).get(0) == 0.0f)
 
 ```babble
 # skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-# skip wasm: q2_k mmap format is not supported in Wasm fromMmap
 def io = import("std/io")
 def q2 = array of byte (84)
 for i in 0..<16 do (q2.set(i, byte(1)))

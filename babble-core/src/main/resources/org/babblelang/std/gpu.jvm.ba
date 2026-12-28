@@ -1,0 +1,30 @@
+# JVM overlay for compute GPU telemetry, synchronization, and VRAM budget controls (BIP092-D10).
+#
+# Delegates to the active org.babblelang.runtime.tensor.TensorBackend ServiceLoader provider.
+
+def TensorBackend = import("org").babblelang.runtime.tensor.TensorBackend
+
+# Reports whether an opt-in compute GPU tensor backend is currently active.
+export def isAvailable = fn io (): bool -> (TensorBackend.gpuAvailable())
+
+# Returns the active compute GPU adapter description, or "" when running on CPU.
+export def deviceName = fn io (): string -> (TensorBackend.deviceName())
+
+# Returns the maximum single GPU storage buffer size in bytes, or 0L when running on CPU.
+export def maxBufferSize = fn io (): long -> (TensorBackend.maxBufferSize())
+
+# Returns the total bytes currently allocated or pooled in GPU VRAM, or 0L on CPU.
+export def vramUsedBytes = fn io (): long -> (TensorBackend.vramUsedBytes())
+
+# Flushes all pending GPU compute dispatches and waits for device completion.
+export def sync = fn io (): void -> (
+    TensorBackend.sync()
+)
+
+# Sets the advisory GPU VRAM pool and weight-cache budget in bytes (<= 0L resets to default).
+export def setVramBudgetBytes = fn io (
+    # Advisory VRAM cap in bytes.
+    bytes: long,
+): void -> (
+    TensorBackend.setVramBudgetBytes(bytes)
+)

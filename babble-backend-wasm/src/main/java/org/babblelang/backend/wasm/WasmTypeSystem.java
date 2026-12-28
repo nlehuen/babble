@@ -124,6 +124,10 @@ public final class WasmTypeSystem {
     private record FuncSigKey(List<WasmValType> params, List<WasmValType> results) {}
 
     public WasmTypeSystem(WasmModule module, CompilationTarget target) {
+        this(module, target, false);
+    }
+
+    public WasmTypeSystem(WasmModule module, CompilationTarget target, boolean gpuEnabled) {
         this.module = module;
         this.target = target;
 
@@ -832,7 +836,7 @@ public final class WasmTypeSystem {
                                         field("strides", WasmValType.ref(i64ArrType), false),
                                         field("offset", WasmValType.I64, false),
                                         field("isView", WasmValType.I32, false),
-                                        field("data", refAnyNonNull, false)))));
+                                        field("data", refAnyNonNull, gpuEnabled)))));
         rec.add(
                 new WasmTypeDef.SubType(
                         tensorBuilderType,

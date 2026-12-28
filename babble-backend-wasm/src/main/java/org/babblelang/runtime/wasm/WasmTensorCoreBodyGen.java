@@ -565,24 +565,93 @@ final class WasmTensorCoreBodyGen {
 
     void emitFromBytes(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
-        int t = fn.addLocal("t", g.refTensor, 4);
-        int data = fn.addLocal("data", g.refAnyNonNull, 4);
+        int fnFmtCode = g.quant.ensureFormatCodeFromStr();
+        int fnDeqF32 = g.quant.ensureDequantBytesToF32();
+        int fmtCode = fn.addLocal("fmtCode", WasmValType.I32, 4);
+        int t = fn.addLocal("t", WasmValType.refNull(g.ts.tensorType), 4);
+        int data =
+                fn.addLocal(
+                        "data", new WasmValType.Ref(WasmValType.HeapType.Abstract.ANY, true), 4);
         int sz = fn.addLocal("sz", WasmValType.I32, 4);
         int i = fn.addLocal("i", WasmValType.I32, 4);
         int p = fn.addLocal("p", WasmValType.I32, 4);
         int bits = fn.addLocal("bits", WasmValType.I32, 4);
         int bits64 = fn.addLocal("bits64", WasmValType.I64, 4);
+
+        c.localGet(1).call(fnFmtCode).localSet(fmtCode);
+        c.localGet(3).call(g.fnTotalSize).localSet(sz);
+
+        if (g.gpuRuntime() != null) {
+            WasmGpuRuntimeGen gpu = g.gpuRuntime();
+            int fnUploadQuant = gpu.ensureUploadRawQuantBytes(g);
+            c.localGet(0).i32Const(WasmTensorCoreGen.DT_FLOAT).op(SimpleOp.I32_EQ);
+            WasmGpuQuantGen.emitIsQuantOrHalfFormat(c, fmtCode);
+            c.op(SimpleOp.I32_AND)
+                    .globalGet(gpu.forceCpuDepthGlobal())
+                    .op(SimpleOp.I32_EQZ)
+                    .op(SimpleOp.I32_AND)
+                    .call(gpu.fnGpuAvailable)
+                    .i32Const(0)
+                    .op(SimpleOp.I32_NE)
+                    .op(SimpleOp.I32_AND)
+                    .if_()
+                    .localGet(2)
+                    .localGet(fmtCode)
+                    .localGet(3)
+                    .call(fnUploadQuant)
+                    .return_()
+                    .end();
+        }
+
+        // Fast CPU dequantization for DT_FLOAT + (Q4_0..MXFP4 / F16 / BF16)
+        c.localGet(0).i32Const(WasmTensorCoreGen.DT_FLOAT).op(SimpleOp.I32_EQ);
+        WasmGpuQuantGen.emitIsQuantOrHalfFormat(c, fmtCode);
+        c.op(SimpleOp.I32_AND)
+                .if_()
+                .i32Const(WasmTensorCoreGen.DT_FLOAT)
+                .localGet(3)
+                .call(g.fnCloneI32Arr)
+                .localGet(3)
+                .call(g.fnContigStrides)
+                .i64Const(0L)
+                .i32Const(0)
+                .localGet(fmtCode)
+                .localGet(2)
+                .localGet(sz)
+                .call(fnDeqF32)
+                .structNew(g.ts.tensorType)
+                .return_()
+                .end();
+
         c.localGet(0)
                 .localGet(3)
                 .call(g.fnZeros)
                 .localTee(t)
                 .structGet(g.ts.tensorType, 5)
                 .localSet(data);
-        c.localGet(3).call(g.fnTotalSize).localSet(sz);
-        // Check format string: "f32", "f64", "f16", "bf16", "i8", "i16", "i32", "i64"
+
+        // Quantized block formats into non-DT_FLOAT logical dtype
+        c.localGet(fmtCode).i32Const(WasmTensorCoreGen.FMT_Q4_0).op(SimpleOp.I32_GE_S).if_();
+        int fnDeqElem = g.quant.ensureDequantElem();
+        c.i32Const(0).localSet(i);
+        c.block().loop();
+        c.localGet(i).localGet(sz).op(SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(0)
+                .localGet(data)
+                .refAsNonNull()
+                .localGet(i)
+                .localGet(fmtCode)
+                .localGet(2)
+                .localGet(i)
+                .call(fnDeqElem)
+                .op(SimpleOp.F64_PROMOTE_F32)
+                .call(g.fnWriteF64);
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        c.localGet(t).refAsNonNull().return_().end();
+
         // f32
-        emitFmtMatch(c, 1, "f32", "F32");
-        c.if_();
+        c.localGet(fmtCode).i32Const(WasmTensorCoreGen.FMT_F32).op(SimpleOp.I32_EQ).if_();
         c.i32Const(0).localSet(i);
         c.block().loop();
         c.localGet(i).localGet(sz).op(SimpleOp.I32_GE_S).brIf(1);
@@ -590,6 +659,7 @@ final class WasmTensorCoreBodyGen {
         emitReadLe32(c, 2, p, bits);
         c.localGet(0)
                 .localGet(data)
+                .refAsNonNull()
                 .localGet(i)
                 .localGet(bits)
                 .op(SimpleOp.F32_REINTERPRET_I32)
@@ -597,10 +667,9 @@ final class WasmTensorCoreBodyGen {
                 .call(g.fnWriteF64);
         c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
         c.end().end();
-        c.localGet(t).return_().end();
+        c.localGet(t).refAsNonNull().return_().end();
         // f64
-        emitFmtMatch(c, 1, "f64", "F64");
-        c.if_();
+        c.localGet(fmtCode).i32Const(WasmTensorCoreGen.FMT_F64).op(SimpleOp.I32_EQ).if_();
         c.i32Const(0).localSet(i);
         c.block().loop();
         c.localGet(i).localGet(sz).op(SimpleOp.I32_GE_S).brIf(1);
@@ -608,16 +677,16 @@ final class WasmTensorCoreBodyGen {
         emitReadLe64(c, 2, p, bits64);
         c.localGet(0)
                 .localGet(data)
+                .refAsNonNull()
                 .localGet(i)
                 .localGet(bits64)
                 .op(SimpleOp.F64_REINTERPRET_I64)
                 .call(g.fnWriteF64);
         c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
         c.end().end();
-        c.localGet(t).return_().end();
+        c.localGet(t).refAsNonNull().return_().end();
         // f16
-        emitFmtMatch(c, 1, "f16", "F16");
-        c.if_();
+        c.localGet(fmtCode).i32Const(WasmTensorCoreGen.FMT_F16).op(SimpleOp.I32_EQ).if_();
         c.i32Const(0).localSet(i);
         c.block().loop();
         c.localGet(i).localGet(sz).op(SimpleOp.I32_GE_S).brIf(1);
@@ -625,6 +694,7 @@ final class WasmTensorCoreBodyGen {
         emitReadLe16(c, 2, p, bits);
         c.localGet(0)
                 .localGet(data)
+                .refAsNonNull()
                 .localGet(i)
                 .localGet(bits)
                 .call(g.rt.fnF16ToF32)
@@ -632,10 +702,9 @@ final class WasmTensorCoreBodyGen {
                 .call(g.fnWriteF64);
         c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
         c.end().end();
-        c.localGet(t).return_().end();
+        c.localGet(t).refAsNonNull().return_().end();
         // bf16
-        emitFmtMatch(c, 1, "bf16", "BF16");
-        c.if_();
+        c.localGet(fmtCode).i32Const(WasmTensorCoreGen.FMT_BF16).op(SimpleOp.I32_EQ).if_();
         c.i32Const(0).localSet(i);
         c.block().loop();
         c.localGet(i).localGet(sz).op(SimpleOp.I32_GE_S).brIf(1);
@@ -643,6 +712,7 @@ final class WasmTensorCoreBodyGen {
         emitReadLe16(c, 2, p, bits);
         c.localGet(0)
                 .localGet(data)
+                .refAsNonNull()
                 .localGet(i)
                 .localGet(bits)
                 .call(g.rt.fnBf16ToF32)
@@ -650,10 +720,20 @@ final class WasmTensorCoreBodyGen {
                 .call(g.fnWriteF64);
         c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
         c.end().end();
-        c.localGet(t).return_().end();
+        c.localGet(t).refAsNonNull().return_().end();
+        // i64
+        c.localGet(fmtCode).i32Const(WasmTensorCoreGen.FMT_I64).op(SimpleOp.I32_EQ).if_();
+        c.i32Const(0).localSet(i);
+        c.block().loop();
+        c.localGet(i).localGet(sz).op(SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(i).i32Const(3).op(SimpleOp.I32_SHL).localSet(p);
+        emitReadLe64(c, 2, p, bits64);
+        c.localGet(0).localGet(data).refAsNonNull().localGet(i).localGet(bits64).call(g.fnWriteI64);
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        c.localGet(t).refAsNonNull().return_().end();
         // i32
-        emitFmtMatch(c, 1, "i32", "I32");
-        c.if_();
+        c.localGet(fmtCode).i32Const(WasmTensorCoreGen.FMT_I32).op(SimpleOp.I32_EQ).if_();
         c.i32Const(0).localSet(i);
         c.block().loop();
         c.localGet(i).localGet(sz).op(SimpleOp.I32_GE_S).brIf(1);
@@ -661,19 +741,39 @@ final class WasmTensorCoreBodyGen {
         emitReadLe32(c, 2, p, bits);
         c.localGet(0)
                 .localGet(data)
+                .refAsNonNull()
                 .localGet(i)
                 .localGet(bits)
                 .op(SimpleOp.I64_EXTEND_I32_S)
                 .call(g.fnWriteI64);
         c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
         c.end().end();
-        c.localGet(t).return_().end();
+        c.localGet(t).refAsNonNull().return_().end();
+        // i16
+        c.localGet(fmtCode).i32Const(WasmTensorCoreGen.FMT_I16).op(SimpleOp.I32_EQ).if_();
+        c.i32Const(0).localSet(i);
+        c.block().loop();
+        c.localGet(i).localGet(sz).op(SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_SHL).localSet(p);
+        emitReadLe16(c, 2, p, bits);
+        c.localGet(0)
+                .localGet(data)
+                .refAsNonNull()
+                .localGet(i)
+                .localGet(bits)
+                .op(SimpleOp.I32_EXTEND16_S)
+                .op(SimpleOp.I64_EXTEND_I32_S)
+                .call(g.fnWriteI64);
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        c.localGet(t).refAsNonNull().return_().end();
         // i8 fallback
         c.i32Const(0).localSet(i);
         c.block().loop();
         c.localGet(i).localGet(sz).op(SimpleOp.I32_GE_S).brIf(1);
         c.localGet(0)
                 .localGet(data)
+                .refAsNonNull()
                 .localGet(i)
                 .localGet(2)
                 .localGet(i)
@@ -682,7 +782,7 @@ final class WasmTensorCoreBodyGen {
                 .call(g.fnWriteI64);
         c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
         c.end().end();
-        c.localGet(t);
+        c.localGet(t).refAsNonNull();
     }
 
     void emitFmtMatch(WasmCodeBuilder c, int fmtLocal, String lower, String upper) {

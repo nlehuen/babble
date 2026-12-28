@@ -367,3 +367,89 @@ println(f(null) + f(1))
 ```stdout
 matchedmatched
 ```
+
+## Open-domain in-range subsumption, gapped discrete intervals, and stepped ranges on any
+
+```babble
+def openInt = fn (n: any): int -> (
+    match n
+    case in 0..3 then (1)
+    case 4 then (2)
+    case in 6..9 then (3)
+    case in 1..8 then (4)
+    case in (10..20).step(2) then (5)
+    case in (11..19).step(2) then (6)
+    case in (10..25).step(3) then (7)
+    else (0)
+)
+assert(openInt(5) == 4 and openInt(14) == 5 and openInt(15) == 6 and openInt(25) == 7)
+```
+
+## Open-domain char in-range gapped union
+
+```babble
+def openCh = fn (c: any): int -> (
+    match c
+    case in 'a'..'c' then (1)
+    case 'd' then (2)
+    case in 'f'..'h' then (3)
+    case in 'b'..'g' then (4)
+    else (0)
+)
+assert(openCh('d') == 2 and openCh('e') == 4 and openCh("no") == 0)
+```
+
+## Double mixed integer and open/closed range subsumption
+
+```babble
+# skip babblebabble: mixed int range pattern on double scrutinee
+def dblFn = fn (x: double): int -> (
+    match x
+    case 0.0..<10.0 then (1)
+    case 2..10 then (2)
+    case -5.0..0.0 then (3)
+    else (0)
+)
+assert(dblFn(5.0) == 1 and dblFn(10.0) == 2 and dblFn(-1.0) == 3)
+```
+
+## Unreachable open-domain range arm covered by discrete union of ranges and scalar
+
+```babble
+# skip babblebabble: expects a front-end error
+def badUnion = fn (n: any): int -> (
+    match n
+    case in 0..3 then (1)
+    case 4 then (2)
+    case in 5..9 then (3)
+    case in 1..8 then (4)
+    else (0)
+)
+```
+
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:9:5
+   |
+ 9 |     case in 1..8 then (4)
+   |     ^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Unreachable open-domain stepped range arm subsumed by coarser step
+
+```babble
+def badStep = fn (n: long): int -> (
+    match n
+    case (10L..20L).step(2L) then (1)
+    case (12L..16L).step(4L) then (2)
+    else (0)
+)
+```
+
+```diagnostic
+error[E0411]: Unreachable case: already matched by earlier case
+  --> <input>:7:5
+   |
+ 7 |     case (12L..16L).step(4L) then (2)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```

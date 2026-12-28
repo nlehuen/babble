@@ -554,7 +554,13 @@ final class HirEmitter {
             case HirExpr.Continue c -> controlOps.loops.emitContinue(c, false);
             case HirExpr.Annotation a when !(a.op() instanceof AnnotationOp.TypeApply) ->
                     emitStmt(a.operand());
-            case HirExpr.Literally l -> emitStmt(l.body());
+            case HirExpr.Literally l -> {
+                if (mayUseTensorBackend(l.body())) {
+                    controlOps.tryCatch.emitForceCpuLiterally(l, false);
+                } else {
+                    emitStmt(l.body());
+                }
+            }
             case HirExpr.Coerce c
                     when c.meta().checkedType() == null && c.isDroppableStmtCoerce() ->
                     emitStmt(c.operand());
@@ -643,8 +649,38 @@ final class HirEmitter {
             case HirExpr.EnumConstRef e -> emitEnumConstRef(e);
             case HirExpr.DirectNew r -> calls.emitDirectNew(r);
             case HirExpr.RecordReuse r -> calls.emitRecordReuse(r);
-            case HirExpr.Literally l -> emitAndWiden(l.body());
+            case HirExpr.Literally l -> {
+                if (mayUseTensorBackend(l.body())) {
+                    controlOps.tryCatch.emitForceCpuLiterally(l, true);
+                } else {
+                    emitAndWiden(l.body());
+                }
+            }
         }
+    }
+
+    private static boolean mayUseTensorBackend(HirExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        boolean[] found = {false};
+        scanTensorBackendUse(expr, found);
+        return found[0];
+    }
+
+    private static void scanTensorBackendUse(HirExpr expr, boolean[] found) {
+        if (expr == null || found[0]) {
+            return;
+        }
+        if (expr instanceof HirExpr.TensorFusedKernel
+                || expr instanceof HirExpr.Call
+                || expr instanceof HirExpr.SelfTailCall
+                || (expr instanceof HirExpr.Intrinsic in
+                        && in.op() instanceof HirIntrinsic.TensorOp)) {
+            found[0] = true;
+            return;
+        }
+        expr.forEachChild(child -> scanTensorBackendUse(child, found));
     }
 
     private void emitIntrinsic(HirExpr.Intrinsic in) {

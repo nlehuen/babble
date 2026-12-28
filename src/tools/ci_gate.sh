@@ -159,6 +159,7 @@ RUN_FORMAL=0
 RUN_ENGINE_GATE=0
 RUN_VSCODE=0
 RUN_JDK27_CANARY=0
+RUN_GPU_WGPU=0
 RUN_LLM=0
 RUN_ZSTD=0
 AUTO_DOGFOOD=1
@@ -341,8 +342,14 @@ while [[ $# -gt 0 ]]; do
             RUN_ARGON=1
             RUN_DOOM=1
             RUN_BABBLEBABBLE=1
+            RUN_GPU_WGPU=1
             RUN_LLM=1
             RUN_ZSTD=1
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+        --gpu-wgpu)
+            RUN_GPU_WGPU=1
             FORWARD_ARGS+=("$1")
             shift
             ;;
@@ -484,7 +491,7 @@ if [[ "${DELEGATE_GITHUB}" -eq 1 && "${FORCE_LOCAL}" -eq 1 ]]; then
 fi
 
 IS_NARROWED=0
-if [[ "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || -n "${COVERAGE_SCOPES}" || "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_FORMAL}" -eq 1 || "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 || "${RUN_ENGINE_GATE}" -eq 1 || "${RUN_VSCODE}" -eq 1 || "${RUN_JDK27_CANARY}" -eq 1 || -n "${BUILD_MODULES}" || "${SKIP_BUILD}" -eq 1 || "${SKIP_SPOTLESS}" -eq 1 || "${REPORT_ONLY}" -eq 1 ]]; then
+if [[ "${FAST_MODE}" -eq 1 || "${UNIT_ONLY}" -eq 1 || "${BATEST_ONLY}" -eq 1 || -n "${BATEST_FILTER}" || -n "${UNIT_TEST_FILTER}" || -n "${MODE_FILTER}" || -n "${COVERAGE_SCOPES}" || "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_GPU_WGPU}" -eq 1 || "${RUN_FORMAL}" -eq 1 || "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 || "${RUN_ENGINE_GATE}" -eq 1 || "${RUN_VSCODE}" -eq 1 || "${RUN_JDK27_CANARY}" -eq 1 || -n "${BUILD_MODULES}" || "${SKIP_BUILD}" -eq 1 || "${SKIP_SPOTLESS}" -eq 1 || "${REPORT_ONLY}" -eq 1 ]]; then
     IS_NARROWED=1
 fi
 
@@ -1011,7 +1018,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     RUN_UNIT_JOBS=0
     RUN_BATEST_JOBS=0
     HAS_STANDALONE_EXTRAS=0
-    if [[ "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 || "${RUN_DOOM}" -eq 1 || "${RUN_BABBLEBABBLE}" -eq 1 || "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 || "${RUN_FORMAL}" -eq 1 || "${RUN_VSCODE}" -eq 1 || "${RUN_JDK27_CANARY}" -eq 1 || "${RUN_LLM}" -eq 1 || "${RUN_ZSTD}" -eq 1 ]]; then
+    if [[ "${RUN_PLUGIN_ITS}" -eq 1 || "${RUN_DOGFOOD}" -eq 1 || "${RUN_ARGON}" -eq 1 || "${RUN_DOOM}" -eq 1 || "${RUN_BABBLEBABBLE}" -eq 1 || "${RUN_BABBLEBABBLE_ENGINES}" -eq 1 || "${RUN_FORMAL}" -eq 1 || "${RUN_VSCODE}" -eq 1 || "${RUN_JDK27_CANARY}" -eq 1 || "${RUN_GPU_WGPU}" -eq 1 || "${RUN_LLM}" -eq 1 || "${RUN_ZSTD}" -eq 1 ]]; then
         HAS_STANDALONE_EXTRAS=1
     fi
     if [[ "${AUTO_DOGFOOD}" -eq 1 && "${HAS_STANDALONE_EXTRAS}" -eq 0 && "${RUN_ENGINE_GATE}" -eq 0 && "${UNIT_ONLY}" -eq 0 && "${BATEST_ONLY}" -eq 0 && -z "${COVERAGE_SCOPES}" && -z "${UNIT_TEST_FILTER}" && -z "${BATEST_FILTER}" && -z "${MODE_FILTER}" && -z "${BUILD_MODULES}" ]]; then
@@ -1042,6 +1049,9 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
                 examples/babblebabble/*)
                     RUN_BABBLEBABBLE=1
                     ;;
+                babble-gpu-wgpu/*)
+                    RUN_GPU_WGPU=1
+                    ;;
                 babble-llm/*)
                     RUN_LLM=1
                     ;;
@@ -1059,6 +1069,7 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
         [[ "${RUN_BABBLEBABBLE}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babblebabble)
         [[ "${RUN_VSCODE}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(vscode)
         [[ "${RUN_FORMAL}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(formal)
+        [[ "${RUN_GPU_WGPU}" -eq 1 && "${RUN_LLM}" -eq 0 ]] && AUTO_ENABLED_JOBS+=(babble-gpu-wgpu)
         [[ "${RUN_LLM}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babble-llm)
         [[ "${RUN_ZSTD}" -eq 1 ]] && AUTO_ENABLED_JOBS+=(babble-zstd)
     fi
@@ -1161,7 +1172,11 @@ if [[ "${REPORT_ONLY}" -eq 0 ]]; then
     [[ "${RUN_VSCODE}" -eq 1 ]] && PLANNED_JOBS+=(vscode)
     [[ "${RUN_FORMAL}" -eq 1 ]] && PLANNED_JOBS+=(formal)
     [[ "${RUN_JDK27_CANARY}" -eq 1 ]] && PLANNED_JOBS+=(jdk27-canary)
-    [[ "${RUN_LLM}" -eq 1 ]] && PLANNED_JOBS+=(babble-llm)
+    if [[ "${RUN_LLM}" -eq 1 ]]; then
+        PLANNED_JOBS+=(babble-llm)
+    elif [[ "${RUN_GPU_WGPU}" -eq 1 ]]; then
+        PLANNED_JOBS+=(babble-gpu-wgpu)
+    fi
     [[ "${RUN_ZSTD}" -eq 1 ]] && PLANNED_JOBS+=(babble-zstd)
 fi
 
@@ -1822,13 +1837,32 @@ run_job_cmd() {
                     -Dsurefire.jvmArgs="${jdk27_args}"
             ) >"${log}" 2>&1 || rc=$?
             ;;
+        babble-gpu-wgpu)
+            (
+                local wgpu_mvn=(mvn -B -f babble-gpu-wgpu/pom.xml)
+                if [[ -n "${BABBLE_CI_M2:-}" ]]; then
+                    wgpu_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
+                fi
+                "${wgpu_mvn[@]}" install
+            ) >"${log}" 2>&1 || rc=$?
+            ;;
         babble-llm)
             (
                 local llm_mvn=(mvn -B -f babble-llm/pom.xml)
                 if [[ -n "${BABBLE_CI_M2:-}" ]]; then
                     llm_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
                 fi
+                if [[ "${RUN_GPU_WGPU}" -eq 1 ]]; then
+                    local wgpu_mvn=(mvn -B -f babble-gpu-wgpu/pom.xml)
+                    if [[ -n "${BABBLE_CI_M2:-}" ]]; then
+                        wgpu_mvn+=(-Dmaven.repo.local="${BABBLE_CI_M2}")
+                    fi
+                    "${wgpu_mvn[@]}" install
+                fi
                 "${llm_mvn[@]}" verify
+                if [[ "${RUN_GPU_WGPU}" -eq 1 ]]; then
+                    "${llm_mvn[@]}" surefire:test -Pgpu -Dtest=LlmWgpuTestCase
+                fi
             ) >"${log}" 2>&1 || rc=$?
             ;;
         babble-zstd)

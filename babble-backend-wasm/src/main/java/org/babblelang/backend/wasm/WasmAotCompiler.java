@@ -8,6 +8,7 @@ import javax.script.ScriptContext;
 import javax.script.ScriptException;
 import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.compiler.BabbleCompiler;
+import org.babblelang.compiler.GpuMode;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.engine.BabbleScriptEngineFactory;
 import org.babblelang.engine.ClassPathModuleSource;
@@ -107,6 +108,42 @@ public final class WasmAotCompiler {
             Boolean allowStdOverride,
             ClassLoader targetClassLoader)
             throws ScriptException, IOException {
+        return compile(
+                main,
+                root,
+                outWasm,
+                target,
+                context,
+                optLevel,
+                debug,
+                embedSourcesContent,
+                wasmOpt,
+                GpuMode.NONE,
+                searchPath,
+                allowStdOverride,
+                targetClassLoader);
+    }
+
+    public static int compile(
+            Path main,
+            Path root,
+            Path outWasm,
+            CompilationTarget target,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            boolean wasmOpt,
+            GpuMode gpuMode,
+            List<Path> searchPath,
+            Boolean allowStdOverride,
+            ClassLoader targetClassLoader)
+            throws ScriptException, IOException {
+        if (target == CompilationTarget.WASM_BARE && gpuMode == GpuMode.WEBGPU) {
+            throw new IllegalArgumentException(
+                    "-target wasm-bare does not support --gpu=webgpu (wasm-bare emits zero host"
+                            + " imports)");
+        }
         BabbleScriptEngine engine =
                 (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
         engine.setContext(context);
@@ -175,14 +212,15 @@ public final class WasmAotCompiler {
         int resolvedOpt = BabbleCompiler.resolveOptLevel(engine);
         WasmCompiler.Options opts =
                 new WasmCompiler.Options(
-                        target,
-                        defaults.verify(),
-                        defaults.debugNames() || debug,
-                        defaults.dumpWat(),
-                        wasmOpt,
-                        debug,
-                        embedSourcesContent,
-                        resolvedOpt);
+                                target,
+                                defaults.verify(),
+                                defaults.debugNames() || debug,
+                                defaults.dumpWat(),
+                                wasmOpt,
+                                debug,
+                                embedSourcesContent,
+                                resolvedOpt)
+                        .withGpuMode(gpuMode);
         WasmCompiler.CompileResult result =
                 WasmCompiler.compile(inputs, opts, outWasm.getFileName().toString());
         if (!result.ok()) {

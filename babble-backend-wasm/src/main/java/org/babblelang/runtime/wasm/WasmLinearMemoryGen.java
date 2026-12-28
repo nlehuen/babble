@@ -64,6 +64,10 @@ public final class WasmLinearMemoryGen {
     private int fnF32CopyFromMem = -1;
     private int fnF64CopyToMem = -1;
     private int fnF64CopyFromMem = -1;
+    private int fnI32CopyToMem = -1;
+    private int fnI32CopyFromMem = -1;
+    private int fnI16CopyToMem = -1;
+    private int fnI16CopyFromMem = -1;
 
     public WasmLinearMemoryGen(WasmModule mod, WasmTypeSystem ts, WasmRuntimeGen rt) {
         this.mod = mod;
@@ -909,5 +913,153 @@ public final class WasmLinearMemoryGen {
         c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i);
         c.br(0).end().end();
         return fnF64CopyFromMem;
+    }
+
+    /** Copies {@code count} i32 elements from WasmGC {@code $I32Arr} into {@code $mem_local}. */
+    public int ensureI32CopyToMem() {
+        if (fnI32CopyToMem >= 0) return fnI32CopyToMem;
+        int m = ensureLocalMemory();
+        var fn =
+                mod.addFunction(
+                        "lin_i32_copy_to_mem",
+                        ts.internFuncType(
+                                List.of(
+                                        WasmValType.ref(ts.i32ArrType),
+                                        WasmValType.I32,
+                                        WasmValType.I32,
+                                        WasmValType.I32),
+                                List.of()),
+                        List.of("src", "srcOff", "dstPtr", "count"));
+        fnI32CopyToMem = fn.funcIndex();
+        int i = fn.addLocal("i", WasmValType.I32, 4);
+        WasmCodeBuilder c = fn.code();
+        c.block().loop();
+        c.localGet(i).localGet(3).op(SimpleOp.I32_GE_U).brIf(1);
+        c.localGet(2)
+                .localGet(i)
+                .i32Const(2)
+                .op(SimpleOp.I32_SHL)
+                .op(SimpleOp.I32_ADD)
+                .localGet(0)
+                .localGet(1)
+                .localGet(i)
+                .op(SimpleOp.I32_ADD)
+                .arrayGet(ts.i32ArrType)
+                .i32Store(2, 0, m);
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        return fnI32CopyToMem;
+    }
+
+    /**
+     * Copies {@code count} i32 elements from {@code $mem_local} back into WasmGC {@code $I32Arr}.
+     */
+    public int ensureI32CopyFromMem() {
+        if (fnI32CopyFromMem >= 0) return fnI32CopyFromMem;
+        int m = ensureLocalMemory();
+        var fn =
+                mod.addFunction(
+                        "lin_i32_copy_from_mem",
+                        ts.internFuncType(
+                                List.of(
+                                        WasmValType.ref(ts.i32ArrType),
+                                        WasmValType.I32,
+                                        WasmValType.I32,
+                                        WasmValType.I32),
+                                List.of()),
+                        List.of("dst", "dstOff", "srcPtr", "count"));
+        fnI32CopyFromMem = fn.funcIndex();
+        int i = fn.addLocal("i", WasmValType.I32, 4);
+        WasmCodeBuilder c = fn.code();
+        c.block().loop();
+        c.localGet(i).localGet(3).op(SimpleOp.I32_GE_U).brIf(1);
+        c.localGet(0)
+                .localGet(1)
+                .localGet(i)
+                .op(SimpleOp.I32_ADD)
+                .localGet(2)
+                .localGet(i)
+                .i32Const(2)
+                .op(SimpleOp.I32_SHL)
+                .op(SimpleOp.I32_ADD)
+                .memOp(MemOpKind.I32_LOAD, 2, 0, m)
+                .arraySet(ts.i32ArrType);
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        return fnI32CopyFromMem;
+    }
+
+    /** Copies {@code count} i16 elements from WasmGC {@code $I16Arr} into {@code $mem_local}. */
+    public int ensureI16CopyToMem() {
+        if (fnI16CopyToMem >= 0) return fnI16CopyToMem;
+        int m = ensureLocalMemory();
+        var fn =
+                mod.addFunction(
+                        "lin_i16_copy_to_mem",
+                        ts.internFuncType(
+                                List.of(
+                                        WasmValType.ref(ts.i16ArrType),
+                                        WasmValType.I32,
+                                        WasmValType.I32,
+                                        WasmValType.I32),
+                                List.of()),
+                        List.of("src", "srcOff", "dstPtr", "count"));
+        fnI16CopyToMem = fn.funcIndex();
+        int i = fn.addLocal("i", WasmValType.I32, 4);
+        WasmCodeBuilder c = fn.code();
+        c.block().loop();
+        c.localGet(i).localGet(3).op(SimpleOp.I32_GE_U).brIf(1);
+        c.localGet(2)
+                .localGet(i)
+                .i32Const(1)
+                .op(SimpleOp.I32_SHL)
+                .op(SimpleOp.I32_ADD)
+                .localGet(0)
+                .localGet(1)
+                .localGet(i)
+                .op(SimpleOp.I32_ADD)
+                .arrayGetU(ts.i16ArrType)
+                .memOp(MemOpKind.I32_STORE16, 1, 0, m);
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        return fnI16CopyToMem;
+    }
+
+    /**
+     * Copies {@code count} i16 elements from {@code $mem_local} back into WasmGC {@code $I16Arr}.
+     */
+    public int ensureI16CopyFromMem() {
+        if (fnI16CopyFromMem >= 0) return fnI16CopyFromMem;
+        int m = ensureLocalMemory();
+        var fn =
+                mod.addFunction(
+                        "lin_i16_copy_from_mem",
+                        ts.internFuncType(
+                                List.of(
+                                        WasmValType.ref(ts.i16ArrType),
+                                        WasmValType.I32,
+                                        WasmValType.I32,
+                                        WasmValType.I32),
+                                List.of()),
+                        List.of("dst", "dstOff", "srcPtr", "count"));
+        fnI16CopyFromMem = fn.funcIndex();
+        int i = fn.addLocal("i", WasmValType.I32, 4);
+        WasmCodeBuilder c = fn.code();
+        c.block().loop();
+        c.localGet(i).localGet(3).op(SimpleOp.I32_GE_U).brIf(1);
+        c.localGet(0)
+                .localGet(1)
+                .localGet(i)
+                .op(SimpleOp.I32_ADD)
+                .localGet(2)
+                .localGet(i)
+                .i32Const(1)
+                .op(SimpleOp.I32_SHL)
+                .op(SimpleOp.I32_ADD)
+                .memOp(MemOpKind.I32_LOAD16_S, 1, 0, m)
+                .arraySet(ts.i16ArrType);
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        return fnI16CopyFromMem;
     }
 }

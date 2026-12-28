@@ -41,7 +41,7 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 - `jdk/internal/util/curated.ba` — `DecimalDigits.uncheckedGetChars*` (JDK 25+ `Unsafe` digit writers), `Preconditions.outOfBounds` (unexported, JDK-only exception formatters)
 - `org/babblelang/runtime/jvm/curated.ba` — `Range`, `IntRange`, `LongRange`, `CharRange`, `DoubleRange`, `ComparableRange`, `ParallelSupport`, `Float16`, `BFloat16`
 - `org/babblelang/runtime/jvm/mmap/curated.ba` — `FfmMappedRegion`, `HeapByteMappedRegion`, `MappedFile`, `MappedFiles`, `MappedRegion`, `MappedRegionProvider`
-- `org/babblelang/runtime/tensor/curated.ba` — `DType`, `StorageFormat`, `Tensor`, `TensorBuilder`, `TensorShapeException`
+- `org/babblelang/runtime/tensor/curated.ba` — `DType`, `StorageFormat`, `Tensor`, `TensorBackend`, `TensorBuilder`, `TensorShapeException`
 
 ### Third-Party Nullness Annotation Stubs
 

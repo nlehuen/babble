@@ -106,6 +106,7 @@ public record TensorCallPlan(
         OP_MATMUL_BIAS,
         OP_MATMUL_SCALE,
         OP_LOG_SOFTMAX,
+        OP_FLASH_ATTENTION,
         // Internal LICM contiguous tensor hoist ops (BIP076-I4)
         OP_HOIST_CONTIG_FLOAT,
         OP_GET_HOISTED_FLOAT,

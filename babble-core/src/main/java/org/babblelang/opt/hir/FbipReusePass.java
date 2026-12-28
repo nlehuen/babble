@@ -570,6 +570,7 @@ public final class FbipReusePass implements HirPass {
                     OP_ADD_LAYER_NORM,
                     OP_SOFTMAX,
                     OP_LOG_SOFTMAX,
+                    OP_FLASH_ATTENTION,
                     BUILDER_BUILD ->
                     true;
             default -> false;

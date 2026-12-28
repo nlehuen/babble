@@ -97,7 +97,34 @@ public final class Tensor implements Iterable<Object> {
     }
 
     public boolean canReuseInPlace() {
-        return !isView && contiguous && offset == 0L && storage.isMutableDenseArray();
+        return !isView
+                && contiguous
+                && offset == 0L
+                && storage.isMutableDenseArray()
+                && !storage.hasGpuHandle();
+    }
+
+    /**
+     * Returns {@code true} when this tensor owns a contiguous offset-0 GPU storage buffer that may
+     * be mutated or donated in place by a {@code const unique} GPU kernel ({@code BIP092-D6}).
+     */
+    public boolean canReuseGpuInPlace() {
+        return !isView && contiguous && offset == 0L && storage.hasGpuHandle();
+    }
+
+    /** Wraps a contiguous offset-0 {@link TensorStorage} with validated dimensions. */
+    public static Tensor wrapStorage(TensorStorage storage, int... dims) {
+        Objects.requireNonNull(storage, "storage");
+        validateDims(dims);
+        long expected = elementCount(dims);
+        if (expected != storage.elementCount()) {
+            throw new TensorShapeException(
+                    "Storage element count "
+                            + storage.elementCount()
+                            + " does not match shape "
+                            + Arrays.toString(dims));
+        }
+        return new Tensor(storage, 0L, dims.clone(), contiguousStrides(dims), true, false);
     }
 
     // ---------------------------------------------------------------- factories
@@ -452,9 +479,17 @@ public final class Tensor implements Iterable<Object> {
     // ---------------------------------------------------------------- structural views & indexing
 
     public Tensor contiguous() {
+        if (TensorBackend.current().isGpuBackend()
+                && (storage.hasGpuHandle() || storage.format().isMmap())) {
+            return TensorBackend.current().contiguous(this);
+        }
         if (contiguous && offset == 0L && storage.isMutableDenseArray()) {
             return this;
         }
+        return copyContiguous();
+    }
+
+    public Tensor copyContiguousCpu() {
         return copyContiguous();
     }
 

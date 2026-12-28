@@ -557,3 +557,270 @@ error[E0201]: Type error: expected float, got string
  2 | a + "bad"
    |     ^^^^^
 ```
+
+## Reassignable var widening across dyn-rank, rank-differing, and dim-differing tensors
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def f2 = (tensor of (float, 2)).of(1f, 9f)
+def f4 = (tensor of (float, 4)).ones()
+def f22 = (tensor of (float, 2, 2)).full(7f)
+def fd: tensor of (float, dyn...) = f2
+var a = f2
+a = fd
+var b = f2
+b = f22
+var c = f2
+c = f4
+assert(a.rank() == 1 and b.rank() == 2 and c.dim(0) == 4)
+```
+
+## Forwarding dim and shape type parameters explicitly
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def dIn of (M: dim) = fn (x: tensor of (float, M)): int -> (M)
+def dOut of (N: dim) = fn (x: tensor of (float, N)): int -> (dIn of N (x))
+def sIn of (B: shape) = fn (x: tensor of (float, B...)): int -> (x.rank())
+def sOut of (A: shape) = fn (x: tensor of (float, A...)): int -> (sIn of A (x))
+def ex: shared tensor of (float, 2) = tensor.of(2f, 3f)
+assert(dOut(ex) == 2 and sOut(ex) == 1)
+```
+
+## Rank-0 scalar tensor, stepped arange, and 1-D or dyn-rank matmul
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def s0 = (tensor of float).of(3.5f)
+def ex: shared tensor of (float, 2) = tensor.of(2f, 3f)
+def ed: shared tensor of (float, dyn...) = ex
+def ar = tensor.arange(0, 10, 2)
+assert(s0.item() == 3.5f and ar.dim(0) == 5 and ex.matmul((tensor of (float, 2, 3)).ones()).dim(0) == 3)
+assert(ed.matmul((tensor of (float, 2, 3)).ones()).rank() == 1 and ex.matmul(ed).rank() == 0)
+```
+
+## Error: Disjoint tensor equality across dtype, rank, and static dims
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def a = (tensor of (float, 2)).ones() == (tensor of (int, 2)).ones()
+def b = (tensor of (float, 2)).ones() == (tensor of (float, 2, 2)).ones()
+def c = (tensor of (float, 2)).ones() == (tensor of (float, 4)).ones()
+```
+
+```diagnostic
+error[E0234]: Incompatible equality comparison: tensor of (float, 2) and tensor of (int, 2) can never be equal
+  --> <input>:1:9
+   |
+ 1 | def a = (tensor of (float, 2)).ones() == (tensor of (int, 2)).ones()
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ disjoint types 'tensor of (float, 2)' and 'tensor of (int, 2)'
+
+error[E0234]: Incompatible equality comparison: tensor of (float, 2) and tensor of (float, 2, 2) can never be equal
+  --> <input>:2:9
+   |
+ 2 | def b = (tensor of (float, 2)).ones() == (tensor of (float, 2, 2)).ones()
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ disjoint types 'tensor of (float, 2)' and 'tensor of (float, 2, 2)'
+
+error[E0234]: Incompatible equality comparison: tensor of (float, 2) and tensor of (float, 4) can never be equal
+  --> <input>:3:9
+   |
+ 3 | def c = (tensor of (float, 2)).ones() == (tensor of (float, 4)).ones()
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ disjoint types 'tensor of (float, 2)' and 'tensor of (float, 4)'
+```
+
+## Error: Malformed tensor type annotations and non-dim shape parameters
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def a: dim of int = 1
+def b = fn (x: tensor of ()): int -> (0)
+def c of T = fn (x: tensor of (float, T)): int -> (0)
+def d = fn (x: tensor of (float, n: UnknownDim)): int -> (0)
+```
+
+```diagnostic
+error[E0220]: dim does not accept type arguments
+  --> <input>:1:8
+   |
+ 1 | def a: dim of int = 1
+   |        ^^^^^^^^^^
+
+error[E0240]: tensor requires at least a dtype argument: tensor of (T, ...)
+  --> <input>:2:16
+   |
+ 2 | def b = fn (x: tensor of ()): int -> (0)
+   |                ^^^^^^^^^^^^
+
+error[E0243]: Expected dim parameter or integer constant in tensor shape, got type parameter T
+  --> <input>:3:39
+   |
+ 3 | def c of T = fn (x: tensor of (float, T)): int -> (0)
+   |                                       ^
+
+error[E0243]: Unknown dimension parameter: UnknownDim
+  --> <input>:4:37
+   |
+ 4 | def d = fn (x: tensor of (float, n: UnknownDim)): int -> (0)
+   |                                     ^^^^^^^^^^
+```
+
+## Error: Unknown static and factory methods, full arity, and unsupported tensor operator
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def x = (tensor of (int, 2)).ones() << (tensor of (int, 2)).ones()
+def y = tensor.bogus(1)
+def z = (tensor of (float, 2)).bogus(1)
+def w = (tensor of (float, 2, 2)).full(1.0f, 2)
+```
+
+```diagnostic
+error[E0201]: Not an integer: (tensorof(int,2)).ones()
+  --> <input>:1:9
+   |
+ 1 | def x = (tensor of (int, 2)).ones() << (tensor of (int, 2)).ones()
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0201]: Not an integer: (tensorof(int,2)).ones()
+  --> <input>:1:40
+   |
+ 1 | def x = (tensor of (int, 2)).ones() << (tensor of (int, 2)).ones()
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0201]: No such member in tensor: bogus
+  --> <input>:2:9
+   |
+ 2 | def y = tensor.bogus(1)
+   |         ^^^^^^^^^^^^
+
+error[E0201]: No such member in tensor of (float, 2): bogus
+  --> <input>:3:9
+   |
+ 3 | def z = (tensor of (float, 2)).bogus(1)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0220]: Wrong number of arguments for tensor.full: expected 1, got 2
+  --> <input>:4:9
+   |
+ 4 | def w = (tensor of (float, 2, 2)).full(1.0f, 2)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Error: Tensor factory and builder argument mismatches and float16/bfloat16 mismatch
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def a = tensor.fromArray()
+def b = tensor.where(1, 2)
+def c = tensor.where((tensor of (bool, 2)).of(true, false), (tensor of (float, 2)).ones(), (tensor of (float, 3)).ones())
+def d = (tensor of (float, dyn)).builder().set()
+def e = (tensor of (bfloat16, 2)).full(1.0f16)
+def f = (tensor of (float, dyn, dyn)).full(1.0f, 2)
+```
+
+```diagnostic
+error[E0220]: Wrong number of arguments for tensor.fromArray: expected 1, got 0
+  --> <input>:1:9
+   |
+ 1 | def a = tensor.fromArray()
+   |         ^^^^^^^^^^^^^^^^^^
+
+error[E0220]: Wrong number of arguments for tensor.where: expected 3, got 2
+  --> <input>:2:9
+   |
+ 2 | def b = tensor.where(1, 2)
+   |         ^^^^^^^^^^^^^^^^^^
+
+error[E0240]: Tensor shape mismatch: cannot broadcast (2) and (3) (use .broadcast of (...) () explicitly)
+  --> <input>:3:9
+   |
+ 3 | def c = tensor.where((tensor of (bool, 2)).of(true, false), (tensor of (float, 2)).ones(), (tensor of (float, 3)).ones())
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0201]: TensorBuilder.set expects 1 indices + 1 value, got 0
+  --> <input>:4:9
+   |
+ 4 | def d = (tensor of (float, dyn)).builder().set()
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0242]: Cannot mix float16 and bfloat16: convert explicitly
+  --> <input>:5:40
+   |
+ 5 | def e = (tensor of (bfloat16, 2)).full(1.0f16)
+   |                                        ^^^^^^
+
+error[E0220]: Wrong number of arguments for tensor.full: expected 1, got 2
+  --> <input>:6:9
+   |
+ 6 | def f = (tensor of (float, dyn, dyn)).full(1.0f, 2)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Error: Non-const axis label, dyn-rank string axis, and contracted label mismatch
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+var ax = "n"
+def t = (tensor of (float, n: 2)).ones()
+def td: tensor of (float, dyn...) = t
+def a = t.sum(ax)
+def b = td.sum("n")
+def g = (tensor of (float, m: 2, k: 3)).ones().matmul((tensor of (float, q: 3, n: 4)).ones())
+```
+
+```diagnostic
+error[E0201]: Axis label must be a compile-time constant string
+  --> <input>:4:15
+   |
+ 4 | def a = t.sum(ax)
+   |               ^^
+
+error[E0222]: Cannot resolve axis label 'n' on dynamic-rank shape (dyn...)
+  --> <input>:5:16
+   |
+ 5 | def b = td.sum("n")
+   |                ^^^
+
+error[E0201]: matmul inner axis label mismatch: 'k' vs 'q'
+  --> <input>:6:9
+   |
+ 6 | def g = (tensor of (float, m: 2, k: 3)).ones().matmul((tensor of (float, q: 3, n: 4)).ones())
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Error: Missing method type arguments and unknown tensor instance method
+
+```babble
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def t = (tensor of (float, 2)).ones()
+def c = t.cast()
+def d = t.reshape()
+def e = t.broadcast()
+def f = t.noSuchTensorMethod()
+```
+
+```diagnostic
+error[E0201]: No such member in tensor of (float, 2): cast
+  --> <input>:2:9
+   |
+ 2 | def c = t.cast()
+   |         ^^^^^^
+
+error[E0201]: No such member in tensor of (float, 2): reshape
+  --> <input>:3:9
+   |
+ 3 | def d = t.reshape()
+   |         ^^^^^^^^^
+
+error[E0201]: No such member in tensor of (float, 2): broadcast
+  --> <input>:4:9
+   |
+ 4 | def e = t.broadcast()
+   |         ^^^^^^^^^^^
+
+error[E0201]: No such member in tensor of (float, 2): noSuchTensorMethod
+  --> <input>:5:9
+   |
+ 5 | def f = t.noSuchTensorMethod()
+   |         ^^^^^^^^^^^^^^^^^^^^
+```

@@ -6,6 +6,7 @@
 #        [--reasoning-effort low|high|max] [--raw]
 
 def cli = import("std/cli")
+def gpu = import("std/gpu")
 def io = import("std/io")
 def math = import("std/math")
 def sys = import("std/sys")
@@ -87,7 +88,8 @@ def prefillPrompt = fn (
     promptIds: list of int,
     startPos: int,
     kvLen: int,
-    kvCaches: mut list of (mut mdl.LayerKvCache)
+    kvCaches: mut list of (mut mdl.LayerKvCache),
+    gpuLayers: int = -1,
 ): tuple of (shared tensor? of (float, model.config.vocabSize), int) -> (
     def avail = kvLen - startPos
     def total = math.min(promptIds.size(), avail)
@@ -101,7 +103,7 @@ def prefillPrompt = fn (
             chunk.add(promptIds.get(idx + j))
         )
         def isLast = idx + chunkLen >= total
-        logits = mdl.runPrefillBatch(model, chunk, pos, kvCaches, isLast)
+        logits = mdl.runPrefillBatch(model, chunk, pos, kvCaches, isLast, gpuLayers)
         pos = pos + chunkLen
         idx = idx + chunkLen
     )
@@ -113,7 +115,8 @@ def prefillPromptNemoChonk = fn (
     promptIds: list of int,
     startPos: int,
     kvLen: int,
-    state: mut nc.NemoChonkState
+    state: mut nc.NemoChonkState,
+    gpuLayers: int = -1,
 ): tuple of (tensor of (float, dyn), int) -> (
     def avail = kvLen - startPos
     def total = math.min(promptIds.size(), avail)
@@ -127,7 +130,7 @@ def prefillPromptNemoChonk = fn (
             chunk.add(promptIds.get(idx + j))
         )
         def isLast = idx + chunkLen >= total
-        logits = nc.runPrefillBatch(model, chunk, pos, state, isLast)
+        logits = nc.runPrefillBatch(model, chunk, pos, state, isLast, gpuLayers)
         pos = pos + chunkLen
         idx = idx + chunkLen
     )
@@ -142,7 +145,8 @@ export def runInference = fn io (
     topK: int = 1,
     topP: float = 1.0f,
     seed: int = 42,
-    maxSeq: int = 2048
+    maxSeq: int = 2048,
+    gpuLayers: int = -1,
 ): InferResult -> (
     io.using(io.fs.mmapRead(modelPath), fn io (mf: mut io.MappedFile): InferResult -> (
         def meta = gguf.parseHeader(mf)
@@ -156,7 +160,7 @@ export def runInference = fn io (
             def model = nc.loadWeights(mf, meta, cfg)
             def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
             def state = nc.allocateState(cfg)
-            def pf = prefillPromptNemoChonk(model, promptIds, 0, kvLen, state)
+            def pf = prefillPromptNemoChonk(model, promptIds, 0, kvLen, state, gpuLayers)
             var logits: tensor of (float, dyn) = pf.get(0)
             var pos = pf.get(1)
             def generated = list of int ()
@@ -167,7 +171,7 @@ export def runInference = fn io (
                 ))
                 generated.add(nextId)
                 if nextId == tokenizer.eosId then (break)
-                logits = nc.runForwardStep(model, nextId, pos, state, true)
+                logits = nc.runForwardStep(model, nextId, pos, state, true, gpuLayers)
                 pos = pos + 1
             )
             def outLogits = logits.toList()
@@ -178,9 +182,9 @@ export def runInference = fn io (
         def cfg = mdl.readConfig(meta)
         def model = mdl.loadWeights(mf, meta, cfg)
         def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
-        def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
+        def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim, kvLen)
 
-        def pf = prefillPrompt(model, promptIds, 0, kvLen, kvCaches)
+        def pf = prefillPrompt(model, promptIds, 0, kvLen, kvCaches, gpuLayers)
         var logits: shared tensor? of (float, model.config.vocabSize) = pf.get(0)
         var pos = pf.get(1)
 
@@ -190,7 +194,7 @@ export def runInference = fn io (
             def nextId = smp.sampleToken(logits, temperature, topK, topP, rng)
             generated.add(nextId)
             if nextId == tokenizer.eosId then (break)
-            logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true)
+            logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true, gpuLayers)
             pos = pos + 1
         )
 
@@ -212,11 +216,12 @@ def runStreamingTurnNemoChonk = fn io (
     rng: mut sys.Lcg32,
     state: mut nc.NemoChonkState,
     startPos: int,
-    includeBos: bool
+    includeBos: bool,
+    gpuLayers: int = -1,
 ): int -> (
     def promptIds = tokenizer.encode(promptText, includeBos)
     def sw = time.stopwatch()
-    def pf = prefillPromptNemoChonk(model, promptIds, startPos, kvLen, state)
+    def pf = prefillPromptNemoChonk(model, promptIds, startPos, kvLen, state, gpuLayers)
     var logits: tensor of (float, dyn) = pf.get(0)
     var pos = pf.get(1)
     def prefilled = pos - startPos
@@ -234,7 +239,7 @@ def runStreamingTurnNemoChonk = fn io (
         io.print(decoder.push(nextId))
         genCount = genCount + 1
         if genCount < maxTokens and pos < kvLen then (
-            logits = nc.runForwardStep(model, nextId, pos, state, true)
+            logits = nc.runForwardStep(model, nextId, pos, state, true, gpuLayers)
             pos = pos + 1
         )
     )
@@ -260,11 +265,12 @@ def runStreamingTurn = fn io (
     rng: mut sys.Lcg32,
     kvCaches: mut list of (mut mdl.LayerKvCache),
     startPos: int,
-    includeBos: bool
+    includeBos: bool,
+    gpuLayers: int = -1,
 ): int -> (
     def promptIds = tokenizer.encode(promptText, includeBos)
     def sw = time.stopwatch()
-    def pf = prefillPrompt(model, promptIds, startPos, kvLen, kvCaches)
+    def pf = prefillPrompt(model, promptIds, startPos, kvLen, kvCaches, gpuLayers)
     var logits: shared tensor? of (float, model.config.vocabSize) = pf.get(0)
     var pos = pf.get(1)
     def prefilled = pos - startPos
@@ -280,7 +286,7 @@ def runStreamingTurn = fn io (
         io.print(decoder.push(nextId))
         genCount = genCount + 1
         if genCount < maxTokens and pos < kvLen then (
-            logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true)
+            logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true, gpuLayers)
             pos = pos + 1
         )
     )
@@ -327,6 +333,7 @@ def buildCliParser = fn (): mut unique cli.ArgParser -> (
     p.option("top-k", "", "40", "Top-K sampling cutoff")
     p.option("top-p", "", "0.95", "Top-P nucleus sampling cutoff")
     p.option("seed", "", "42", "PRNG seed")
+    p.option("gpu-layers", "", "-1", "Transformer layers offloaded to GPU (-1 = all, 0 = CPU)")
     p.option("reasoning-effort", "", "high", "Reasoning effort (low|high|max)")
     p
 )
@@ -352,6 +359,7 @@ def main = fn io (): void -> (
     def topK = parsed.getInt("top-k", 40)
     def topP = float(parsed.getDouble("top-p", 0.95))
     def seed = parsed.getInt("seed", 42)
+    def gpuLayers = parsed.getInt("gpu-layers", -1)
     def reasoningEffort = parsed.getString("reasoning-effort")
 
     if doDownload then (
@@ -363,6 +371,11 @@ def main = fn io (): void -> (
 
     if modelPath.length() == 0 then (return)
     if not interactive and prompt.length() == 0 then (return)
+
+    if gpu.isAvailable() and gpuLayers != 0 then (
+        def glDesc = if gpuLayers < 0 then ("all") else (string(gpuLayers))
+        io.eprintln("[llm] GPU backend: " + gpu.deviceName() + " (gpu-layers=" + glDesc + ")")
+    )
 
     io.using(io.fs.mmapRead(modelPath), fn io (mf: mut io.MappedFile): void -> (
         def loadSw = time.stopwatch()
@@ -402,7 +415,7 @@ def main = fn io (): void -> (
                         )
                         pos = runStreamingTurnNemoChonk(
                             model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
-                            state, pos, pos == 0
+                            state, pos, pos == 0, gpuLayers,
                         )
                     )
                 )
@@ -410,7 +423,7 @@ def main = fn io (): void -> (
                 def formatted = formatChatPrompt(tokenizer, prompt, useChat, reasoningEffort)
                 runStreamingTurnNemoChonk(
                     model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
-                    state, 0, true
+                    state, 0, true, gpuLayers,
                 )
             )
             return null
@@ -426,7 +439,7 @@ def main = fn io (): void -> (
                 string(loadMs) + " ms"
         )
 
-        def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim)
+        def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim, kvLen)
 
         if interactive then (
             io.eprintln("[llm] Interactive REPL (type /exit to quit, /reset to clear context)")
@@ -447,7 +460,7 @@ def main = fn io (): void -> (
                     )
                     pos = runStreamingTurn(
                         model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
-                        kvCaches, pos, pos == 0
+                        kvCaches, pos, pos == 0, gpuLayers,
                     )
                 )
             )
@@ -455,7 +468,7 @@ def main = fn io (): void -> (
             def formatted = formatChatPrompt(tokenizer, prompt, useChat, reasoningEffort)
             runStreamingTurn(
                 model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
-                kvCaches, 0, true
+                kvCaches, 0, true, gpuLayers,
             )
         )
     ))

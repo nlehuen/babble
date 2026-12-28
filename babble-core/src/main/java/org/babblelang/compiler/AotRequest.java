@@ -8,7 +8,7 @@ import org.babblelang.analysis.model.CompilationTarget;
 
 /**
  * Immutable ahead-of-time compilation request dispatched through {@link AotBackend} ({@code
- * BIP055-D2}).
+ * BIP055-D2}, {@code BIP092-D1}).
  */
 public record AotRequest(
         CompilationTarget target,
@@ -22,6 +22,7 @@ public record AotRequest(
         boolean embedSourcesContent,
         Boolean verify,
         boolean wasmOpt,
+        GpuMode gpuMode,
         List<Path> searchPaths,
         Boolean allowStdOverride,
         ClassLoader targetClassLoader,
@@ -42,9 +43,50 @@ public record AotRequest(
     }
 
     public AotRequest {
+        gpuMode = gpuMode != null ? gpuMode : GpuMode.NONE;
         searchPaths = searchPaths != null ? List.copyOf(searchPaths) : List.of();
         sourceFiles = sourceFiles != null ? List.copyOf(sourceFiles) : List.of();
         modulesToEmit = modulesToEmit != null ? Set.copyOf(modulesToEmit) : null;
+    }
+
+    /** Backwards-compatible constructor defaulting {@code gpuMode} to {@link GpuMode#NONE}. */
+    public AotRequest(
+            CompilationTarget target,
+            Mode mode,
+            Path mainScript,
+            Path sourceRoot,
+            Path outputPath,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            Boolean verify,
+            boolean wasmOpt,
+            List<Path> searchPaths,
+            Boolean allowStdOverride,
+            ClassLoader targetClassLoader,
+            List<String> sourceFiles,
+            String mainModuleKey,
+            Set<String> modulesToEmit) {
+        this(
+                target,
+                mode,
+                mainScript,
+                sourceRoot,
+                outputPath,
+                context,
+                optLevel,
+                debug,
+                embedSourcesContent,
+                verify,
+                wasmOpt,
+                GpuMode.NONE,
+                searchPaths,
+                allowStdOverride,
+                targetClassLoader,
+                sourceFiles,
+                mainModuleKey,
+                modulesToEmit);
     }
 
     /** Backwards-compatible constructor defaulting {@code embedSourcesContent} to {@code true}. */
@@ -220,6 +262,40 @@ public record AotRequest(
             List<Path> searchPaths,
             Boolean allowStdOverride,
             ClassLoader targetClassLoader) {
+        return wasmModule(
+                target,
+                mainScript,
+                sourceRoot,
+                outputWasm,
+                context,
+                optLevel,
+                debug,
+                embedSourcesContent,
+                wasmOpt,
+                GpuMode.NONE,
+                searchPaths,
+                allowStdOverride,
+                targetClassLoader);
+    }
+
+    /**
+     * Creates a WebAssembly 3.0 AOT compilation request with explicit debug, source-map, and
+     * compute GPU offload options ({@code BIP092-D1}).
+     */
+    public static AotRequest wasmModule(
+            CompilationTarget target,
+            Path mainScript,
+            Path sourceRoot,
+            Path outputWasm,
+            ScriptContext context,
+            Integer optLevel,
+            boolean debug,
+            boolean embedSourcesContent,
+            boolean wasmOpt,
+            GpuMode gpuMode,
+            List<Path> searchPaths,
+            Boolean allowStdOverride,
+            ClassLoader targetClassLoader) {
         return new AotRequest(
                 target,
                 Mode.WASM_MODULE,
@@ -232,6 +308,7 @@ public record AotRequest(
                 embedSourcesContent,
                 null,
                 wasmOpt,
+                gpuMode,
                 searchPaths,
                 allowStdOverride,
                 targetClassLoader,

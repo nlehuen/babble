@@ -28,6 +28,7 @@ public final class WasmTensorFusedGen {
     public final int fnMatmulBias;
     public final int fnMatmulScale;
     public final int fnLogSoftmax;
+    public final int fnFlashAttention;
     private final WasmModule.FuncDef dMmNtDef;
 
     public WasmTensorFusedGen(
@@ -152,6 +153,12 @@ public final class WasmTensorFusedGen {
                         "tensor_log_softmax",
                         ts.internFuncType(List.of(refT, refI32, i32, i32), List.of(refT)),
                         List.of("x", "axes", "keepDims", "logOfSm"));
+        var dFlash =
+                mod.addFunction(
+                        "tensor_flash_attention",
+                        ts.internFuncType(
+                                List.of(refT, refT, refT, refTNull, refAny, i32), List.of(refT)),
+                        List.of("q", "k", "v", "mask", "scale", "scaleMode"));
 
         this.fnAddRmsNorm = dAddRms.funcIndex();
         this.fnAddRmsNormPair = dAddRmsPair.funcIndex();
@@ -163,6 +170,7 @@ public final class WasmTensorFusedGen {
         this.fnMatmulBias = dMmBias.funcIndex();
         this.fnMatmulScale = dMmScale.funcIndex();
         this.fnLogSoftmax = dLogSm.funcIndex();
+        this.fnFlashAttention = dFlash.funcIndex();
 
         emitAddRmsNorm(dAddRms);
         emitAddRmsNormPair(dAddRmsPair);
@@ -172,6 +180,7 @@ public final class WasmTensorFusedGen {
         emitMatmulBias(dMmBias);
         emitMatmulScale(dMmScale);
         emitLogSoftmax(dLogSm);
+        emitFlashAttention(dFlash);
     }
 
     void finalizeMatmulNT() {
@@ -352,16 +361,33 @@ public final class WasmTensorFusedGen {
                     .if_();
             c.localGet(m).localGet(n).arrayNewFixed(ts.i32ArrType, 2).localSet(outSh);
             c.i32Const(WasmTensorCoreGen.DT_FLOAT).localGet(outSh).call(core.fnZeros).localSet(out);
-            c.localGet(0)
-                    .structGet(ts.tensorType, 5)
-                    .refCast(ts.f32ArrType)
-                    .localGet(0)
-                    .structGet(ts.tensorType, 3)
-                    .op(org.babblelang.backend.wasm.WasmInstr.SimpleOp.I32_WRAP_I64)
-                    .localGet(1)
-                    .structGet(ts.tensorType, 5)
-                    .refCast(ts.f32ArrType)
-                    .localGet(1)
+            if (core.gpuRuntime() != null) {
+                int fnHost = core.gpuRuntime().ensureHostDataHelper();
+                c.i32Const(WasmTensorCoreGen.DT_FLOAT)
+                        .localGet(0)
+                        .structGet(ts.tensorType, 5)
+                        .call(fnHost)
+                        .refCast(ts.f32ArrType)
+                        .localGet(0)
+                        .structGet(ts.tensorType, 3)
+                        .op(org.babblelang.backend.wasm.WasmInstr.SimpleOp.I32_WRAP_I64)
+                        .i32Const(WasmTensorCoreGen.DT_FLOAT)
+                        .localGet(1)
+                        .structGet(ts.tensorType, 5)
+                        .call(fnHost)
+                        .refCast(ts.f32ArrType);
+            } else {
+                c.localGet(0)
+                        .structGet(ts.tensorType, 5)
+                        .refCast(ts.f32ArrType)
+                        .localGet(0)
+                        .structGet(ts.tensorType, 3)
+                        .op(org.babblelang.backend.wasm.WasmInstr.SimpleOp.I32_WRAP_I64)
+                        .localGet(1)
+                        .structGet(ts.tensorType, 5)
+                        .refCast(ts.f32ArrType);
+            }
+            c.localGet(1)
                     .structGet(ts.tensorType, 3)
                     .op(org.babblelang.backend.wasm.WasmInstr.SimpleOp.I32_WRAP_I64)
                     .localGet(out)
@@ -480,5 +506,81 @@ public final class WasmTensorFusedGen {
                 .i32Const(1)
                 .i32Const(0)
                 .call(ops.fnBinary);
+    }
+
+    private void emitFlashAttention(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        int scores = fn.addLocal("scores", WasmValType.refNull(ts.tensorType), 6);
+        int lastAx = fn.addLocal("lastAx", WasmValType.I32, 6);
+        // scaleMode: 1 = (q * scale) @ k^T, 2 = q @ k^T, 0 = (q @ k^T) * scale
+        c.localGet(5)
+                .i32Const(1)
+                .op(org.babblelang.backend.wasm.WasmInstr.SimpleOp.I32_EQ)
+                .if_(core.refTensor)
+                .localGet(0)
+                .localGet(4)
+                .i32Const(WasmTensorOpsGen.B_MUL)
+                .i32Const(0)
+                .i32Const(0)
+                .call(ops.fnBinaryScalar)
+                .localGet(1)
+                .i32Const(-1)
+                .call(fnMatmulNT)
+                .else_()
+                .localGet(5)
+                .i32Const(2)
+                .op(org.babblelang.backend.wasm.WasmInstr.SimpleOp.I32_EQ)
+                .if_(core.refTensor)
+                .localGet(0)
+                .localGet(1)
+                .i32Const(-1)
+                .call(fnMatmulNT)
+                .else_()
+                .localGet(0)
+                .localGet(1)
+                .i32Const(-1)
+                .call(fnMatmulNT)
+                .localGet(4)
+                .i32Const(WasmTensorOpsGen.B_MUL)
+                .i32Const(0)
+                .i32Const(1)
+                .call(ops.fnBinaryScalar)
+                .end()
+                .end()
+                .localSet(scores);
+
+        c.localGet(3)
+                .refIsNull()
+                .op(org.babblelang.backend.wasm.WasmInstr.SimpleOp.I32_EQZ)
+                .if_()
+                .localGet(scores)
+                .refAsNonNull()
+                .localGet(3)
+                .refAsNonNull()
+                .i32Const(WasmTensorOpsGen.B_ADD)
+                .refNull(ts.i32ArrType)
+                .refNull(ts.i32ArrType)
+                .i32Const(1)
+                .i32Const(0)
+                .call(ops.fnBinary)
+                .localSet(scores)
+                .end();
+
+        c.localGet(scores)
+                .refAsNonNull()
+                .structGet(ts.tensorType, 1)
+                .arrayLen()
+                .i32Const(1)
+                .op(org.babblelang.backend.wasm.WasmInstr.SimpleOp.I32_SUB)
+                .localSet(lastAx);
+        c.localGet(scores)
+                .refAsNonNull()
+                .localGet(lastAx)
+                .arrayNewFixed(ts.i32ArrType, 1)
+                .i32Const(1)
+                .call(norm.fnSoftmax)
+                .localGet(2)
+                .i32Const(-1)
+                .call(ops.fnMatmul);
     }
 }

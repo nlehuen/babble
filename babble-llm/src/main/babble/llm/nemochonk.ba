@@ -1596,12 +1596,46 @@ def runMoeBatch of (B: dim) = fn (
 
 # ---- Top-level Forward Entry Points ----
 
-export def runForwardStep = fn (
+def runForwardLayerNemo = fn (
+    model: NemoChonkModel,
+    l: int,
+    streamsIn: shared tensor of (float, model.config.numStreams, model.config.hiddenDim),
+    pos: int,
+    state: mut NemoChonkState,
+): shared tensor of (float, model.config.numStreams, model.config.hiddenDim) -> (
+    def cfg = model.config
+    def lw = model.layers.get(l)
+    def cur = hcRead1D(streamsIn, lw.hcAttnRead, lw.attnNorm, cfg.rmsEps)
+    def shortcut = if lw.hasMoe then (
+        hcRead1D(streamsIn, lw.hcMoeRead!, lw.ffnPreExpNorm!, cfg.rmsEps)
+    ) else (null)
+
+    def mixerOut = if lw.isRecr then (
+        runGdpStep(lw, cur, state.gdpLayers.get(l)!, cfg)
+    ) else (
+        runMqaStep(lw, cur, state.mqaLayers.get(l)!, pos, cfg)
+    )
+    var streams = hcWrite1D(streamsIn, lw.hcAttnMix, lw.hcAttnWrite, mixerOut)
+
+    if lw.hasDenseFfn then (
+        def ffnIn = hcRead1D(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
+        def ffnOut = lw.ffnDown!.matmul(clampedReluSqr1D(lw.ffnUp!.matmul(ffnIn), cfg.reluClamp))
+        streams = hcWrite1D(streams, lw.hcFfnMix!, lw.hcFfnWrite!, ffnOut)
+    ) else if lw.hasMoe then (
+        def ffnIn = hcRead1D(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
+        def moeOut = runMoeStep(lw, ffnIn, shortcut!, cfg)
+        streams = hcWrite1D(streams, lw.hcFfnMix!, lw.hcFfnWrite!, moeOut)
+    )
+    streams
+)
+
+def runForwardStepNemoCore = fn (
     model: NemoChonkModel,
     tokenId: int,
     pos: int,
     state: mut NemoChonkState,
-    computeLogits: bool = true
+    computeLogits: bool,
+    gpuLayers: int,
 ): shared tensor of (float, dyn) -> (
     def cfg = model.config
     def dModel: dim = cfg.hiddenDim
@@ -1611,47 +1645,85 @@ export def runForwardStep = fn (
         x0.unsqueeze(0).broadcast of (nS, dModel) ().contiguous()
 
     for l in 0..<cfg.numLayers do (
-        def lw = model.layers.get(l)
-        def cur = hcRead1D(streams, lw.hcAttnRead, lw.attnNorm, cfg.rmsEps)
-        def shortcut = if lw.hasMoe then (
-            hcRead1D(streams, lw.hcMoeRead!, lw.ffnPreExpNorm!, cfg.rmsEps)
-        ) else (null)
-
-        def mixerOut = if lw.isRecr then (
-            runGdpStep(lw, cur, state.gdpLayers.get(l)!, cfg)
+        streams = if gpuLayers >= 0 and l >= gpuLayers then (
+            literally (runForwardLayerNemo(model, l, streams, pos, state))
         ) else (
-            runMqaStep(lw, cur, state.mqaLayers.get(l)!, pos, cfg)
-        )
-        streams = hcWrite1D(streams, lw.hcAttnMix, lw.hcAttnWrite, mixerOut)
-
-        if lw.hasDenseFfn then (
-            def ffnIn = hcRead1D(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
-            def ffnOut = lw.ffnDown!.matmul(clampedReluSqr1D(lw.ffnUp!.matmul(ffnIn), cfg.reluClamp))
-            streams = hcWrite1D(streams, lw.hcFfnMix!, lw.hcFfnWrite!, ffnOut)
-        ) else if lw.hasMoe then (
-            def ffnIn = hcRead1D(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
-            def moeOut = runMoeStep(lw, ffnIn, shortcut!, cfg)
-            streams = hcWrite1D(streams, lw.hcFfnMix!, lw.hcFfnWrite!, moeOut)
+            runForwardLayerNemo(model, l, streams, pos, state)
         )
     )
 
     if not computeLogits then (
         return (tensor of (float, 1)).zeros()
     )
-    def finalX = hcRead1D(streams, model.hcHeadRead, model.outputNorm, cfg.rmsEps)
-    model.outputWeight.matmul(finalX)
+    if gpuLayers >= 0 and gpuLayers < cfg.numLayers then (
+        literally (
+            def finalX = hcRead1D(streams, model.hcHeadRead, model.outputNorm, cfg.rmsEps)
+            model.outputWeight.matmul(finalX)
+        )
+    ) else (
+        def finalX = hcRead1D(streams, model.hcHeadRead, model.outputNorm, cfg.rmsEps)
+        model.outputWeight.matmul(finalX)
+    )
 )
 
-export def runPrefillBatch = fn (
+export def runForwardStep = fn (
+    model: NemoChonkModel,
+    tokenId: int,
+    pos: int,
+    state: mut NemoChonkState,
+    computeLogits: bool = true,
+    gpuLayers: int = -1,
+): shared tensor of (float, dyn) -> (
+    if gpuLayers == 0 then (
+        return literally (runForwardStepNemoCore(model, tokenId, pos, state, computeLogits, -1))
+    )
+    runForwardStepNemoCore(model, tokenId, pos, state, computeLogits, gpuLayers)
+)
+
+def runPrefillLayerNemo of (B: dim) = fn (
+    model: NemoChonkModel,
+    l: int,
+    streamsIn: shared tensor of (float, model.config.numStreams, model.config.hiddenDim * B),
+    startPos: int,
+    state: mut NemoChonkState,
+): shared tensor of (float, model.config.numStreams, model.config.hiddenDim * B) -> (
+    def cfg = model.config
+    def lw = model.layers.get(l)
+    def cur = hcReadBatch(streamsIn, lw.hcAttnRead, lw.attnNorm, cfg.rmsEps)
+    def shortcut = if lw.hasMoe then (
+        hcReadBatch(streamsIn, lw.hcMoeRead!, lw.ffnPreExpNorm!, cfg.rmsEps)
+    ) else (null)
+
+    def mixerOut = if lw.isRecr then (
+        runGdpBatch(lw, cur, state.gdpLayers.get(l)!, cfg)
+    ) else (
+        runMqaBatch(lw, cur, state.mqaLayers.get(l)!, startPos, cfg)
+    )
+    var streams = hcWriteBatch(streamsIn, lw.hcAttnMix, lw.hcAttnWrite, mixerOut)
+
+    if lw.hasDenseFfn then (
+        def ffnIn = hcReadBatch(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
+        def ffnOut = lw.ffnDown!.matmul(clampedReluSqrBatch(lw.ffnUp!.matmul(ffnIn), cfg.reluClamp))
+        streams = hcWriteBatch(streams, lw.hcFfnMix!, lw.hcFfnWrite!, ffnOut)
+    ) else if lw.hasMoe then (
+        def ffnIn = hcReadBatch(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
+        def moeOut = runMoeBatch(lw, ffnIn, shortcut!, cfg)
+        streams = hcWriteBatch(streams, lw.hcFfnMix!, lw.hcFfnWrite!, moeOut)
+    )
+    streams
+)
+
+def runPrefillBatchNemoCore = fn (
     model: NemoChonkModel,
     tokenIds: list of int,
     startPos: int,
     state: mut NemoChonkState,
-    computeLastLogits: bool
+    computeLastLogits: bool,
+    gpuLayers: int,
 ): shared tensor of (float, dyn) -> (
     def batch: dim = tokenIds.size() as dim
     if batch == 1 then (
-        return runForwardStep(model, tokenIds.get(0), startPos, state, computeLastLogits)
+        return runForwardStep(model, tokenIds.get(0), startPos, state, computeLastLogits, gpuLayers)
     )
     def cfg = model.config
     def dModel: dim = cfg.hiddenDim
@@ -1669,27 +1741,10 @@ export def runPrefillBatch = fn (
         xMat0.reshape of (1, dModel * batch) ().broadcast of (nS, dModel * batch) ().contiguous()
 
     for l in 0..<cfg.numLayers do (
-        def lw = model.layers.get(l)
-        def cur = hcReadBatch(streams, lw.hcAttnRead, lw.attnNorm, cfg.rmsEps)
-        def shortcut = if lw.hasMoe then (
-            hcReadBatch(streams, lw.hcMoeRead!, lw.ffnPreExpNorm!, cfg.rmsEps)
-        ) else (null)
-
-        def mixerOut = if lw.isRecr then (
-            runGdpBatch(lw, cur, state.gdpLayers.get(l)!, cfg)
+        streams = if gpuLayers >= 0 and l >= gpuLayers then (
+            literally (runPrefillLayerNemo(model, l, streams, startPos, state))
         ) else (
-            runMqaBatch(lw, cur, state.mqaLayers.get(l)!, startPos, cfg)
-        )
-        streams = hcWriteBatch(streams, lw.hcAttnMix, lw.hcAttnWrite, mixerOut)
-
-        if lw.hasDenseFfn then (
-            def ffnIn = hcReadBatch(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
-            def ffnOut = lw.ffnDown!.matmul(clampedReluSqrBatch(lw.ffnUp!.matmul(ffnIn), cfg.reluClamp))
-            streams = hcWriteBatch(streams, lw.hcFfnMix!, lw.hcFfnWrite!, ffnOut)
-        ) else if lw.hasMoe then (
-            def ffnIn = hcReadBatch(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
-            def moeOut = runMoeBatch(lw, ffnIn, shortcut!, cfg)
-            streams = hcWriteBatch(streams, lw.hcFfnMix!, lw.hcFfnWrite!, moeOut)
+            runPrefillLayerNemo(model, l, streams, startPos, state)
         )
     )
 
@@ -1698,6 +1753,29 @@ export def runPrefillBatch = fn (
     )
     def lastStreams: shared tensor of (float, nS, dModel) =
         streams.reshape of (nS, dModel, batch) ().index(2, batch - 1).contiguous()
-    def finalX = hcRead1D(lastStreams, model.hcHeadRead, model.outputNorm, cfg.rmsEps)
-    model.outputWeight.matmul(finalX)
+    if gpuLayers >= 0 and gpuLayers < cfg.numLayers then (
+        literally (
+            def finalX = hcRead1D(lastStreams, model.hcHeadRead, model.outputNorm, cfg.rmsEps)
+            model.outputWeight.matmul(finalX)
+        )
+    ) else (
+        def finalX = hcRead1D(lastStreams, model.hcHeadRead, model.outputNorm, cfg.rmsEps)
+        model.outputWeight.matmul(finalX)
+    )
+)
+
+export def runPrefillBatch = fn (
+    model: NemoChonkModel,
+    tokenIds: list of int,
+    startPos: int,
+    state: mut NemoChonkState,
+    computeLastLogits: bool,
+    gpuLayers: int = -1,
+): shared tensor of (float, dyn) -> (
+    if gpuLayers == 0 then (
+        return literally (
+            runPrefillBatchNemoCore(model, tokenIds, startPos, state, computeLastLogits, -1)
+        )
+    )
+    runPrefillBatchNemoCore(model, tokenIds, startPos, state, computeLastLogits, gpuLayers)
 )

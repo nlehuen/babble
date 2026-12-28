@@ -132,7 +132,7 @@ public final class TensorRuntimeBridge {
             boolean keepDims,
             boolean addsOne,
             boolean divMode) {
-        return CpuFloatKernels.rmsNorm(x, weight, eps, axes, keepDims, addsOne, divMode);
+        return TensorBackend.current().rmsNorm(x, weight, eps, axes, keepDims, addsOne, divMode);
     }
 
     public static Tensor layerNorm(
@@ -143,11 +143,11 @@ public final class TensorRuntimeBridge {
             int[] axes,
             boolean keepDims,
             boolean divMode) {
-        return CpuFloatKernels.layerNorm(x, weight, bias, eps, axes, keepDims, divMode);
+        return TensorBackend.current().layerNorm(x, weight, bias, eps, axes, keepDims, divMode);
     }
 
     public static Tensor softmax(Tensor x, int[] axes, boolean keepDims) {
-        return CpuFloatKernels.softmax(x, axes, keepDims);
+        return TensorBackend.current().softmax(x, axes, keepDims);
     }
 
     public static Tensor addRmsNorm(
@@ -160,8 +160,8 @@ public final class TensorRuntimeBridge {
             boolean addsOne,
             boolean divMode,
             boolean reuseX) {
-        return CpuFusedTensorKernels.addRmsNorm(
-                x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX);
+        return TensorBackend.current()
+                .addRmsNorm(x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX);
     }
 
     public static Tensor[] addRmsNormPair(
@@ -174,8 +174,8 @@ public final class TensorRuntimeBridge {
             boolean addsOne,
             boolean divMode,
             boolean reuseX) {
-        return CpuFusedTensorKernels.addRmsNormPair(
-                x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX, false);
+        return TensorBackend.current()
+                .addRmsNormPair(x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX, false);
     }
 
     public static Tensor[] addRmsNormPair(
@@ -189,8 +189,9 @@ public final class TensorRuntimeBridge {
             boolean divMode,
             boolean reuseX,
             boolean reuseR) {
-        return CpuFusedTensorKernels.addRmsNormPair(
-                x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX, reuseR);
+        return TensorBackend.current()
+                .addRmsNormPair(
+                        x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX, reuseR);
     }
 
     public static Tensor addLayerNorm(
@@ -203,8 +204,8 @@ public final class TensorRuntimeBridge {
             boolean keepDims,
             boolean divMode,
             boolean reuseX) {
-        return CpuFusedTensorKernels.addLayerNorm(
-                x, r, weight, bias, eps, axes, keepDims, divMode, reuseX);
+        return TensorBackend.current()
+                .addLayerNorm(x, r, weight, bias, eps, axes, keepDims, divMode, reuseX);
     }
 
     public static Tensor[] addLayerNormPair(
@@ -217,33 +218,40 @@ public final class TensorRuntimeBridge {
             boolean keepDims,
             boolean divMode,
             boolean reuseX) {
-        return CpuFusedTensorKernels.addLayerNormPair(
-                x, r, weight, bias, eps, axes, keepDims, divMode, reuseX);
+        return TensorBackend.current()
+                .addLayerNormPair(x, r, weight, bias, eps, axes, keepDims, divMode, reuseX);
     }
 
     public static Tensor matmulNT(Tensor a, Tensor b, String accumDtype) {
-        return CpuFusedTensorKernels.matmulNT(a, b, accumDtype);
+        return TensorBackend.current().matmulNT(a, b, accumDtype);
     }
 
     public static Tensor matmulTN(Tensor a, Tensor b, String accumDtype) {
-        return CpuFusedTensorKernels.matmulTN(a, b, accumDtype);
+        return TensorBackend.current().matmulTN(a, b, accumDtype);
     }
 
     public static Tensor matmulBias(Tensor a, Tensor b, Tensor bias, String accumDtype) {
-        return CpuFusedTensorKernels.matmulBias(a, b, bias, accumDtype);
+        return TensorBackend.current().matmulBias(a, b, bias, accumDtype);
     }
 
     public static Tensor matmulScale(Tensor a, Tensor b, Object scalar, String accumDtype) {
-        return CpuFusedTensorKernels.matmulScale(a, b, scalar, accumDtype);
+        return TensorBackend.current().matmulScale(a, b, scalar, accumDtype);
     }
 
     public static Tensor logSoftmax(
             Tensor x, int[] axes, boolean keepDims, boolean logOfSoftmaxMode) {
-        return CpuFusedTensorKernels.logSoftmax(x, axes, keepDims, logOfSoftmaxMode);
+        return TensorBackend.current().logSoftmax(x, axes, keepDims, logOfSoftmaxMode);
+    }
+
+    public static Tensor flashAttention(
+            Tensor q, Tensor k, Tensor v, Tensor mask, Object scale, int scaleMode) {
+        return TensorBackend.current().flashAttention(q, k, v, mask, scale, scaleMode);
     }
 
     public static float[] hoistContigFloat(Tensor t, int expectedRank) {
         if (t != null
+                && !TensorBackend.current().isGpuBackend()
+                && !t.storage().hasGpuHandle()
                 && t.isContiguous()
                 && t.offset() == 0L
                 && t.rank() == expectedRank
@@ -290,6 +298,12 @@ public final class TensorRuntimeBridge {
                 || !t.isContiguous()
                 || t.offset() != 0L
                 || !t.storage().isMutableDenseArray()) {
+            return null;
+        }
+        if (TensorBackend.current().isGpuBackend()
+                && (t.storage().hasGpuHandle()
+                        || (first != null && first.storage().hasGpuHandle())
+                        || t.size() >= 64L)) {
             return null;
         }
         if (first != null && !Arrays.equals(t.shapeInternal(), first.shapeInternal())) {
@@ -407,6 +421,25 @@ public final class TensorRuntimeBridge {
             throw new TensorShapeException("Fused kernel size exceeds dense array capacity");
         }
         int len = (int) total;
+
+        TensorBackend activeBackend = TensorBackend.current();
+        if (activeBackend.isGpuBackend()) {
+            Tensor gpuOut =
+                    activeBackend.evalFusedKernel(
+                            dtype,
+                            ops,
+                            leftRefs,
+                            rightRefs,
+                            thirdRefs,
+                            isUnary,
+                            inputs,
+                            shape,
+                            len,
+                            reuseFirstUnique);
+            if (gpuOut != null) {
+                return gpuOut;
+            }
+        }
 
         // Check fast contiguous float/double/f16/bf16 path and broadcast mismatched shapes
         boolean allContigSameShape = true;

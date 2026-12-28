@@ -20,6 +20,7 @@ import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.compiler.AotRequest;
 import org.babblelang.compiler.AotResult;
 import org.babblelang.compiler.Babblec;
+import org.babblelang.compiler.GpuMode;
 
 /**
  * Compiles {@code mainScript} into a WebAssembly 3.0 {@code .wasm} module (plus sibling {@code
@@ -60,6 +61,10 @@ public final class CompileWasmMojo extends AbstractBabbleMojo {
     @Parameter(property = "babble.embedSourcesContent", defaultValue = "true")
     private boolean embedSourcesContent = true;
 
+    /** Opt-in compute GPU offload mode ({@code none}, {@code auto}, or {@code webgpu}). */
+    @Parameter(property = "babble.gpu", defaultValue = "none")
+    private String gpu = "none";
+
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         if (skip) {
@@ -68,6 +73,16 @@ public final class CompileWasmMojo extends AbstractBabbleMojo {
         }
         validateOptLevel();
         CompilationTarget target = parseWasmTarget(wasmTarget);
+        GpuMode gpuMode;
+        try {
+            gpuMode = GpuMode.parse(gpu);
+            if (target == CompilationTarget.WASM_BARE && gpuMode == GpuMode.WEBGPU) {
+                throw new MojoExecutionException(
+                        "wasmTarget 'wasm-bare' does not support gpu='webgpu'");
+            }
+        } catch (IllegalArgumentException e) {
+            throw new MojoExecutionException(e.getMessage(), e);
+        }
         Path sourceRoot =
                 sourceDirectory != null
                         ? sourceDirectory.toPath().toAbsolutePath().normalize()
@@ -107,6 +122,7 @@ public final class CompileWasmMojo extends AbstractBabbleMojo {
                                 debug,
                                 embedSourcesContent,
                                 wasmOpt,
+                                gpuMode,
                                 resolvedSearchPaths(List.of()),
                                 allowStdOverride,
                                 projectLoader);

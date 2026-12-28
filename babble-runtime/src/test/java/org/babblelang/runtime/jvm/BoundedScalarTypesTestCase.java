@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.babblelang.runtime.tensor.Tensor;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -60,5 +61,33 @@ class BoundedScalarTypesTestCase {
         assertThrows(IllegalArgumentException.class, () -> Types.parse("bounded|int(> 0)|1..2"));
         assertThrows(
                 IllegalArgumentException.class, () -> Types.parse("bounded|float(> 0)|float:1..2"));
+    }
+
+    @Test
+    void descriptorParsingDescribeAndJavaParamAcceptance() {
+        assertTrue(Types.canAcceptJavaParamClass("nullable_any|any?|", String.class));
+        assertTrue(Types.canAcceptJavaParamClass("tuple|()|", Tuple.class));
+        assertFalse(Types.canAcceptJavaParamClass("tuple|()|", String.class));
+        assertTrue(Types.canAcceptJavaParamClass("slice|slice|", Slice.class));
+        assertFalse(Types.canAcceptJavaParamClass("slice|slice|", String.class));
+        assertTrue(Types.canAcceptJavaParamClass("tensor|tensor|*", Tensor.class));
+        assertFalse(Types.canAcceptJavaParamClass("tensor|tensor|*", String.class));
+        assertTrue(Types.canAcceptJavaParamClass("tensor|tensor|", Tensor.class));
+        assertTrue(Types.canAcceptJavaParamClass("flagset|flagset of P|P", BabbleFlagSet.class));
+        assertFalse(Types.canAcceptJavaParamClass("flagset|flagset of P|P", String.class));
+
+        assertEquals("float16", Types.describe(Float16.fromFloat(1.5f)));
+        assertEquals("bfloat16", Types.describe(BFloat16.fromFloat(2.0f)));
+        assertEquals("slice of int", Types.describe(Slice.ofArray(new int[] {1, 2})));
+
+        assertThrows(IllegalArgumentException.class, () -> Types.parse("malformed"));
+        assertThrows(IllegalArgumentException.class, () -> Types.parse("onlyone|pipe"));
+        assertThrows(IllegalArgumentException.class, () -> Types.parse("bogus|x|y"));
+        assertThrows(IllegalArgumentException.class, () -> Types.parse("tensor|t|float"));
+        assertThrows(IllegalArgumentException.class, () -> Types.parse("tensor|t|:2:1,2"));
+        assertThrows(IllegalArgumentException.class, () -> Types.parse("tensor|t|float:2:1"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> Types.parse("java|Missing|no.such.MissingClass"));
     }
 }

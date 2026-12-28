@@ -35,6 +35,7 @@ public final class WasmAotBackend implements AotBackend {
                         request.debug(),
                         request.embedSourcesContent(),
                         request.wasmOpt(),
+                        request.gpuMode(),
                         request.searchPaths(),
                         request.allowStdOverride(),
                         request.targetClassLoader());

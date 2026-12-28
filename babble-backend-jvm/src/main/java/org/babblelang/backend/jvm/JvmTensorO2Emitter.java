@@ -299,6 +299,36 @@ final class JvmTensorO2Emitter {
                 "(" + JvmTensorEmitter.TENSOR_DESC + "[IZZ)" + JvmTensorEmitter.TENSOR_DESC);
     }
 
+    static void emitFlashAttention(
+            JvmTensorEmitter base,
+            HirExpr.Intrinsic in,
+            HirIntrinsic.TensorOp op,
+            TensorCallPlan plan) {
+        HirEmitter emitter = base.emitter();
+        JvmCodeWriter mv = emitter.ctx.mv;
+        List<HirExpr> args = op.callArgs(in.args());
+        base.emitTensor(in.receiver());
+        base.emitTensor(args.get(0));
+        base.emitTensor(args.get(1));
+        emitNullableTensor(base, args.get(2));
+        emitter.emitBoxed(args.get(3));
+        int scaleMode =
+                "preScaleQ".equals(plan.opDetail())
+                        ? 1
+                        : ("unscaled".equals(plan.opDetail()) ? 2 : 0);
+        ConstantPool.pushInt(mv, scaleMode);
+        mv.invokestatic(
+                JvmTensorEmitter.BRIDGE,
+                "flashAttention",
+                "("
+                        + JvmTensorEmitter.TENSOR_DESC
+                        + JvmTensorEmitter.TENSOR_DESC
+                        + JvmTensorEmitter.TENSOR_DESC
+                        + JvmTensorEmitter.TENSOR_DESC
+                        + "Ljava/lang/Object;I)"
+                        + JvmTensorEmitter.TENSOR_DESC);
+    }
+
     private static void emitBool(JvmCodeWriter mv, boolean v) {
         mv.loadConstant(v ? 1 : 0);
     }

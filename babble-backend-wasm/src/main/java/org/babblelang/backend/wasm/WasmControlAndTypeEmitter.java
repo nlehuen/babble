@@ -1525,4 +1525,231 @@ final class WasmControlAndTypeEmitter {
         }
         ctx.nsScopes.add(scope);
     }
+
+    /**
+     * Emits {@code literally (...)} ({@code BIP048}, {@code BIP092-D8}): when WebGPU is enabled and
+     * the body can invoke tensor operations, dynamically increments {@code $g_gpu_force_cpu_depth}
+     * around the body and restores it across normal completion, early control transfers, and
+     * exception unwinds.
+     */
+    void emitLiterally(HirExpr.Literally l) {
+        org.babblelang.runtime.wasm.WasmGpuRuntimeGen gpu = fn.linker().gpuRuntime();
+        if (gpu == null || !needsLiterallyGpuBarrier(l.body())) {
+            fn.emitAndWiden(l.body());
+            return;
+        }
+        WasmFuncEmitter.EmitCtx ctx = fn.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int gForce = gpu.forceCpuDepthGlobal();
+        int savedDepth = ctx.newLocal("$litGpuDepth", WasmValType.I32);
+
+        PrimitiveKind resKind = l.body().meta().kind();
+        int wRank = l.body().meta().wideningRank();
+        if (wRank >= 0) {
+            resKind =
+                    switch (wRank) {
+                        case 1 -> PrimitiveKind.SHORT;
+                        case 2 -> PrimitiveKind.INT;
+                        case 3 -> PrimitiveKind.LONG;
+                        case 4 -> PrimitiveKind.FLOAT;
+                        case 5 -> PrimitiveKind.DOUBLE;
+                        default -> PrimitiveKind.NONE;
+                    };
+        }
+        int resLocal = ctx.newLocal("$litRes", ts.valTypeFor(resKind));
+        int exitKindLocal = ctx.newLocal("$litExit", WasmValType.I32);
+        int retValLocal = ctx.newLocal("$litRet", ts.valTypeFor(ctx.fnReturnKind));
+        WasmFuncEmitter.LoopFrame enclosingLoop = ctx.loops.peek();
+        PrimitiveKind brkKind =
+                enclosingLoop != null ? enclosingLoop.resultKind() : PrimitiveKind.NONE;
+        int brkValLocal = ctx.newLocal("$litBrk", ts.valTypeFor(brkKind));
+        int exnRefLocal = ctx.newLocal("$litExn", WasmValType.EXNREF);
+
+        c.i32Const(0).localSet(exitKindLocal);
+        c.globalGet(gForce)
+                .localTee(savedDepth)
+                .i32Const(1)
+                .op(WasmInstr.SimpleOp.I32_ADD)
+                .globalSet(gForce);
+
+        int doneDepth = ctx.pushBlock("lit_done");
+        c.block(ts.valTypeFor(resKind));
+        int unwindDepth = ctx.pushBlock("lit_unwind");
+        c.block(WasmValType.EXNREF);
+        int normalDepth = ctx.pushBlock("lit_normal");
+        c.block();
+
+        WasmFuncEmitter.FinallyFrame finFrame =
+                new WasmFuncEmitter.FinallyFrame(
+                        normalDepth,
+                        exitKindLocal,
+                        retValLocal,
+                        brkValLocal,
+                        brkKind,
+                        enclosingLoop);
+        ctx.finallies.push(finFrame);
+        try {
+            int unwindRel = ctx.relDepth(unwindDepth);
+            ctx.pushBlock("lit_tbl");
+            c.tryTable(List.of(WasmInstr.CatchClause.catchAllRef(unwindRel)));
+            fn.emitAs(l.body(), resKind);
+            c.localSet(resLocal);
+            ctx.popBlock();
+            c.end();
+        } finally {
+            ctx.finallies.pop();
+        }
+        ctx.popBlock();
+        c.end(); // end $lit_normal
+
+        c.localGet(savedDepth).globalSet(gForce);
+
+        c.localGet(exitKindLocal).i32Const(1).op(WasmInstr.SimpleOp.I32_EQ).if_();
+        ctx.pushBlock("lit_ret");
+        WasmFuncEmitter.FinallyFrame outerFin = ctx.finallies.peek();
+        if (outerFin != null) {
+            c.localGet(retValLocal)
+                    .localSet(outerFin.retValLocal())
+                    .i32Const(1)
+                    .localSet(outerFin.exitKindLocal())
+                    .br(ctx.relDepth(outerFin.normalDepth()));
+        } else if (ctx.ownerClass != null && ctx.funcInfo == null) {
+            c.unreachable();
+        } else {
+            if (org.babblelang.runtime.wasm.WasmLinearArrayEmitter.hasLinearCleanup(ctx)) {
+                org.babblelang.runtime.wasm.WasmLinearArrayEmitter.emitCleanup(
+                        ctx, fn.linker().linearMem());
+            }
+            c.localGet(retValLocal).return_();
+        }
+        ctx.popBlock();
+        c.end();
+
+        if (enclosingLoop != null) {
+            c.localGet(exitKindLocal).i32Const(2).op(WasmInstr.SimpleOp.I32_EQ).if_();
+            ctx.pushBlock("lit_brk");
+            WasmFuncEmitter.FinallyFrame outerLoopFin = innermostFinallyInside(enclosingLoop);
+            if (outerLoopFin != null) {
+                c.localGet(brkValLocal)
+                        .localSet(outerLoopFin.brkValLocal())
+                        .i32Const(2)
+                        .localSet(outerLoopFin.exitKindLocal())
+                        .br(ctx.relDepth(outerLoopFin.normalDepth()));
+            } else if (enclosingLoop.discard()) {
+                c.br(ctx.relDepth(enclosingLoop.breakDepth()));
+            } else {
+                c.localGet(brkValLocal).br(ctx.relDepth(enclosingLoop.breakDepth()));
+            }
+            ctx.popBlock();
+            c.end();
+
+            c.localGet(exitKindLocal).i32Const(3).op(WasmInstr.SimpleOp.I32_EQ).if_();
+            ctx.pushBlock("lit_cont");
+            if (outerLoopFin != null) {
+                c.i32Const(3)
+                        .localSet(outerLoopFin.exitKindLocal())
+                        .br(ctx.relDepth(outerLoopFin.normalDepth()));
+            } else {
+                c.br(ctx.relDepth(enclosingLoop.continueDepth()));
+            }
+            ctx.popBlock();
+            c.end();
+        }
+
+        c.localGet(resLocal).br(ctx.relDepth(doneDepth));
+        ctx.popBlock();
+        c.end(); // end $lit_unwind -> exnref
+
+        c.localSet(exnRefLocal);
+        c.localGet(savedDepth).globalSet(gForce);
+        c.localGet(exnRefLocal).refAsNonNull().throwRef();
+
+        ctx.popBlock();
+        c.end(); // end $lit_done
+        ctx.stackKind = resKind;
+    }
+
+    private static boolean needsLiterallyGpuBarrier(HirExpr root) {
+        if (root == null) {
+            return false;
+        }
+        boolean[] flags = new boolean[2]; // [0] = mayRunTensorOrCall, [1] = hasSelfTailCall
+        scanLiterallyBody(root, flags);
+        return flags[0] && !flags[1];
+    }
+
+    private static void scanLiterallyBody(HirExpr e, boolean[] flags) {
+        if (e == null || flags[1]) {
+            return;
+        }
+        switch (e) {
+            case HirExpr.SelfTailCall ignored -> flags[1] = true;
+            case HirExpr.TensorFusedKernel ignored -> flags[0] = true;
+            case HirExpr.Intrinsic in -> {
+                if (in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.TensorOp) {
+                    flags[0] = true;
+                }
+                scanLiterallyBody(in.receiver(), flags);
+                for (HirExpr a : in.args()) {
+                    scanLiterallyBody(a, flags);
+                }
+            }
+            case HirExpr.Call c -> {
+                flags[0] = true;
+                scanLiterallyBody(c.receiver(), flags);
+                for (var a : c.args()) {
+                    scanLiterallyBody(a.value(), flags);
+                }
+            }
+            case HirExpr.Block b -> {
+                for (HirExpr s : b.statements()) {
+                    scanLiterallyBody(s, flags);
+                }
+            }
+            case HirExpr.If i -> {
+                scanLiterallyBody(i.cond(), flags);
+                scanLiterallyBody(i.thenBranch(), flags);
+                scanLiterallyBody(i.elseBranch(), flags);
+            }
+            case HirExpr.While w -> {
+                scanLiterallyBody(w.cond(), flags);
+                scanLiterallyBody(w.body(), flags);
+            }
+            case HirExpr.For f -> {
+                scanLiterallyBody(f.iterable(), flags);
+                for (HirExpr s : f.body()) {
+                    scanLiterallyBody(s, flags);
+                }
+            }
+            case HirExpr.Def d -> scanLiterallyBody(d.value(), flags);
+            case HirExpr.VarAssign a -> scanLiterallyBody(a.value(), flags);
+            case HirExpr.NameAssign a -> scanLiterallyBody(a.value(), flags);
+            case HirExpr.Unary u -> scanLiterallyBody(u.operand(), flags);
+            case HirExpr.Binary b -> {
+                scanLiterallyBody(b.left(), flags);
+                scanLiterallyBody(b.right(), flags);
+            }
+            case HirExpr.Logic l -> {
+                scanLiterallyBody(l.left(), flags);
+                scanLiterallyBody(l.right(), flags);
+            }
+            case HirExpr.Coerce c -> scanLiterallyBody(c.operand(), flags);
+            case HirExpr.Annotation a -> scanLiterallyBody(a.operand(), flags);
+            case HirExpr.Literally l -> scanLiterallyBody(l.body(), flags);
+            case HirExpr.Try t -> {
+                for (HirExpr s : t.tryBody()) {
+                    scanLiterallyBody(s, flags);
+                }
+                for (var hc : t.catches()) {
+                    for (HirExpr s : hc.body()) {
+                        scanLiterallyBody(s, flags);
+                    }
+                }
+                for (HirExpr s : t.finallyBody()) {
+                    scanLiterallyBody(s, flags);
+                }
+            }
+            default -> {}
+        }
+    }
 }
