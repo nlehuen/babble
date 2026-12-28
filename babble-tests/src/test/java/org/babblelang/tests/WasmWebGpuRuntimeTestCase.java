@@ -27,6 +27,9 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.api.parallel.ResourceLock;
 
 /**
  * End-to-end verification of the WebAssembly 3.0 WebGPU tensor runtime, passive WGSL data segments,
@@ -34,6 +37,8 @@ import org.junit.jupiter.api.io.TempDir;
  * headless Chrome/Chromium + SwiftShader GPU compute execution ({@code BIP092-I2}, {@code
  * BIP092-I3}).
  */
+@Execution(ExecutionMode.SAME_THREAD)
+@ResourceLock("headless-chrome")
 public class WasmWebGpuRuntimeTestCase {
 
     @Test
