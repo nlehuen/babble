@@ -251,6 +251,7 @@ Given current remaining scrutinee type `S` (starting from the scrutinee's static
 - **Positional, named, and partial matching:**
   - Positional arguments match components `0, 1, ...`; named arguments (`fieldName: subPattern`) match by name (error on unknown or duplicate field). Positional must precede named (`BIP021` rule).
   - Purely positional `is Point(p0, p1)` requires **full arity** (using `_` to ignore a slot) **unless** trailing `...` (`is Point(0, ...)`) explicitly ignores remaining fields.
+  - A `private` component can only be skipped, with `_` or `...`: binding or testing it is the compile error `<field> is private` (`BIP002` §4.9).
   - Named `is Point(x: 0)` allows **partial matching** (omitted fields default to `_`).
 - **Generic records:** Automatically instantiate type parameters from remaining `S` (`Box of int` → `v: int`; `Box of int | Box of string` → `v: int | string`; `any` → `v: any?`).
 - **`frozen` propagation (`BIP007-D7`):** Destructuring a `frozen` record wraps non-scalar component bindings in `frozen`.

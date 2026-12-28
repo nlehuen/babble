@@ -201,6 +201,7 @@ final class DefDestructureTyper {
                 TypeDescriptor.Member m = headerFields.get(i);
                 Type ft = checker.algebra.substitute(checker.memberType(targetDesc, m), subst);
                 AstPattern.DefRecordElem elem = args.get(i).elem();
+                checkNotPrivate(checker, m, elem, args.get(i).span());
                 fieldNames.add(m.name);
                 memberIndices.add(m.index);
                 fieldTypes.add(ft);
@@ -231,6 +232,7 @@ final class DefDestructureTyper {
                     bindAllError(checker, na.elem(), Type.ERROR);
                     continue;
                 }
+                checkNotPrivate(checker, m, na.elem(), na.span());
                 Type ft = checker.algebra.substitute(checker.memberType(targetDesc, m), subst);
                 fieldNames.add(m.name);
                 memberIndices.add(m.index);
@@ -278,6 +280,19 @@ final class DefDestructureTyper {
                                 kindArr,
                                 null,
                                 null));
+    }
+
+    /** A private member is reachable only as {@code this.x}, but {@code _} may skip it. */
+    private static void checkNotPrivate(
+            TypeChecker checker,
+            TypeDescriptor.Member member,
+            AstPattern.DefRecordElem elem,
+            SourceSpan span) {
+        boolean skipped =
+                elem instanceof AstPattern.DefRecordElem.Bind bind && "_".equals(bind.name());
+        if (member.isPrivate() && !skipped) {
+            checker.diag.warn(member.name + " is private", span);
+        }
     }
 
     private static void checkRecordElem(

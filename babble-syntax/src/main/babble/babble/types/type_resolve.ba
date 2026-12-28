@@ -366,6 +366,28 @@ export def ownedFieldOf = fn (e: ast.Expr, recT: shared m.TType, h: sub.NominalH
     if sig != null and sig.isPrivate and not sig.isMethod and cm.isOwnedDisplay(sig.cap) then (sig) else (null)
 )
 
+# The name of the private field a record pattern reaches by label or by position, or null when the
+# field is public: a private member is reachable only as `this.x` (BIP002 §4.9).
+export def privatePatternField = fn (
+    owner: shared m.TType,
+    label: string?,
+    index: int,
+    h: sub.NominalHierarchy
+): string? -> (
+    def core = m.stripNullable(owner)
+    if not (core is m.TNominal) then (return null)
+    var name = label
+    if name == null then (
+        def info = h.lookup(core.id)
+        if info != null and info.ctor is m.TFn and index < info.ctor.params.size() then (
+            name = info.ctor.params.get(index).name
+        )
+    )
+    if name == null then (return null)
+    def sig = lookupMember(owner, name, h)
+    if sig != null and sig.isPrivate then (name) else (null)
+)
+
 # Resolves member lookup across built-ins, modules, and user-defined nominals
 export def lookupMember = fn (
     receiver: shared m.TType,
