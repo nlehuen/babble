@@ -50,7 +50,6 @@ assert(readFrozen(freeze(Cell(5))) == 5 and readGlobal() == 6)
 ## Symbolic thisFlow readsThis rejects pure function reading global Cell via method HOF
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def g = Cell(5)
 def bad = fn (): int -> ( g.inspectSelf(readCell) )
@@ -75,7 +74,7 @@ assert(applyGlobal(incCell) == 2 and g.v == 2)
 ## Symbolic extFlow with mut callback rejects pure HOF declaration
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def g = Cell(1)
 def bad = fn (f: fn (mut Cell): int): int -> ( f(g) )
@@ -107,7 +106,6 @@ assert(v() == 9)
 ## Symbolic extFlow with reading callback rejects pure HOF declaration
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def g = Cell(9)
 def bad = fn (f: fn (Cell): int): int -> ( f(g) )

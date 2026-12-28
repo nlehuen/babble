@@ -38,7 +38,6 @@ println(classify(A(true)) + classify(A(false)) + classify(B(99)))
 ## Nested object method calling enclosing `calling` param must not satisfy pure interface
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Runner = interface (
     def run: fn (): int
@@ -262,7 +261,6 @@ error[E0306]: Cannot call mut method plus on const borrowed value
 ## Operator method `mut` receiver and `mut` parameter reject same-alias argument
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Acc = class () (
     var n: int = 1

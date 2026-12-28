@@ -233,7 +233,7 @@ error[E0201]: Cannot assign to def member: s
 ## Error: Cannot assign to def member on object literal
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def o = (class () ( def v = 1 ))()
 o.v = 2

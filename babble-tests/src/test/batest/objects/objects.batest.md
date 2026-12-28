@@ -27,7 +27,7 @@ assert(a.foo == 42 and b.bar == 7)
 ## Error: hidden is private
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def o = (class () (
     private def hidden = 1

@@ -294,7 +294,6 @@ assert(with + d.getDayOfMonth() == 42)
 ## Error: Unknown parameter in calling clause: g
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn calling g (f: fn (x: int): int): int -> (f(1))
 ```
 
@@ -309,7 +308,6 @@ error[E0220]: Unknown parameter in calling clause: g
 ## Error: Duplicate parameter in calling clause: f
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn calling (f, f) (f: fn (x: int): int): int -> (f(1))
 ```
 
@@ -324,7 +322,6 @@ error[E0102]: Duplicate parameter in calling clause: f
 ## Error: Parameter in calling clause must be a function: n
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn calling n (n: int): int -> (n)
 ```
 
@@ -339,7 +336,6 @@ error[E0201]: Parameter in calling clause must be a function: n
 ## Error: Parameter in calling clause must be borrowed: f
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn calling f (f: shared fn (x: int): int): int -> (f(1))
 ```
 
@@ -354,7 +350,6 @@ error[E0306]: Parameter in calling clause must be borrowed: f
 ## Error: Parameter in calling clause must be borrowed: f (2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn calling f (f: unique fn (x: int): int): int -> (f(1))
 ```
 
@@ -369,7 +364,6 @@ error[E0306]: Parameter in calling clause must be borrowed: f
 ## A callback in calling captured by a returned plain closure escapes by return
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def compose of (A, B, C) = fn calling (f, g) (f: fn (A): B, g: fn (B): C): fn (A): C -> (fn (a: A) -> (g(f(a))))
 ```
 
@@ -402,7 +396,6 @@ error[E0311]: Type error: expected (p0: A): C, got io (a: A): C
 ## Returning a calling callback directly would let it run unaccounted
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def leak = fn calling f (f: fn (x: int): int): fn (x: int): int -> (f)
 ```
 

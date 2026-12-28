@@ -254,7 +254,7 @@ error[E0122]: implements needs a statically known interface
 ## implements rejects parameter name
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def mk = fn (x: any) -> ( class () implements x )
 ```
 
@@ -488,7 +488,7 @@ error[E0201]: An interface default must be a function literal: f
 ## Private member on immediately-invoked class literal is rejected statically
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 (class () ( private def secret = 1 ))().secret
 ```
 

@@ -93,7 +93,6 @@ assert(check("a") and check("x") and check("k") and not check("z"))
 ## Soundness: reading an unannotated mutable module export still requires volatile
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def d = import("defs.ba")
 def bad = fn (): int -> (d.M.size())
 ```

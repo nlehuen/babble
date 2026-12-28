@@ -364,7 +364,6 @@ fn f1 (x:int) -> int {nothrow unique}
 ## ENodeConstFolder: rewrite-produced int equality and inequality outcomes
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def foldNeq = fn (x: int): int -> ((if (x & 0) != 0 then (1) else (0)) + (if (x & 0) != 1 then (2) else (0)) + (if (x & 0) == 0 then (4) else (0)) + (if (x & 0) == 1 then (8) else (0)))
 assert(foldNeq(9) == 6)
 ```

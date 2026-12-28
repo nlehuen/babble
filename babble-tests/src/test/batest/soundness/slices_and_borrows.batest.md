@@ -194,7 +194,6 @@ error[E0306]: Exclusivity error: mut target s aliases argument s
 ## Exclusivity rejects forEachChunkMut reading the array being chunked mutably
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error; unsupported: 'import'
 def par = import("std/parallel")
 def a = array of int (4, init: 1)

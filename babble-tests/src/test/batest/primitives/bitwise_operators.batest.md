@@ -192,7 +192,6 @@ assert((true & true) == true and (false | false) == false and (true ^ false) == 
 ## Java and C operator precedence
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 assert((1 + 2 << 3) == 24)
 assert((16 >> 1 + 1) == 4)
 assert((1 | 2 ^ 3 & 6) == 1)

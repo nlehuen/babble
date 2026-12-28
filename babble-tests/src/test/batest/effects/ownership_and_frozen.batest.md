@@ -257,7 +257,6 @@ assert(useIface(n) == 15 and (n + "abc") == 13)
 ## Operator method exclusivity with mut param aliasing receiver
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut B): int -> (o.v += this.v; o.v)

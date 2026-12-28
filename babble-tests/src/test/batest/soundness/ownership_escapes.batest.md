@@ -650,7 +650,6 @@ error[E0306]: Cannot pass const shared value to mut borrowed parameter
 ## Multi-hop field store must preserve alias paths for mut exclusivity (BIP032 round 22)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def Inner = class (var b: mut Box)
 def Outer = class (def inner: mut Inner)
@@ -763,7 +762,6 @@ error[E0306]: Exclusivity error: mut target xs.get(0) aliases argument xs.get(1)
 ## Non-unique mut list parameter must not treat distinct constant indices as disjoint (BIP032 round 22)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def swap = fn (a: mut Box, b: mut Box): bool -> (a.v = 10; b.v = 20; same(a, b))
 def evil = fn (xs: mut list of mut Box): bool -> (swap(xs.get(0), xs.get(1)))

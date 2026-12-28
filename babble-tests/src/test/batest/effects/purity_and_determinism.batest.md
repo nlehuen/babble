@@ -229,7 +229,6 @@ error[E0306]: Type error: expected java.util.function.Consumer(borrowed any), go
 ## Error: Exclusivity error: mut target b aliases argument b
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def SwapBox = class (var v: int) (
     def swapWith = fn mut (other: mut SwapBox) -> (

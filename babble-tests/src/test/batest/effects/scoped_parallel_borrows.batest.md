@@ -152,7 +152,6 @@ error[E0306]: Cannot assign to .at() through const borrowed reference
 ## Scoped const borrowed capture conflicts with mutable argument to par.fill
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def bad = fn (): void -> (
     def q: mut array of int = array of int (4)
@@ -171,7 +170,6 @@ error[E0306]: Exclusivity error: mut target q aliases argument fnthreadsafe(i:in
 ## Transitive alias of scoped const borrowed capture conflicts with mutable argument
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def bad = fn (): void -> (
     def q: mut array of int = array of int (4)
@@ -244,7 +242,6 @@ error[E0306]: Exclusivity error: mut target dst aliases argument q
 ## User-defined threadsafe opaque HOF rejects aliased mutable argument against scoped capture
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def myPar = fn threadsafe (dst: mut array of int, f: borrowed fn threadsafe (int): int): void -> (
     for i in 0..<dst.size() do (dst.at(i) = f(i))
 )
@@ -441,7 +438,7 @@ error[E0201]: Function declared threadsafe violates threadsafe guarantee
 ## Module-level mut global cannot be scoped-borrowed inside a function
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def par = import("std/parallel")
 def g: mut array of int = array of int (4)
 def bad = fn (): list of int -> (

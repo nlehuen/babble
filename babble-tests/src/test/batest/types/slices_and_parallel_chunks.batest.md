@@ -294,7 +294,6 @@ error[E0306]: Cannot call mut method set on const borrowed value
 ## Reject `par.forEachChunkMut` aliasing `dst` via captured outer alias
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def par = import("std/parallel")
 def race = fn (dst: mut array of float): void -> (
