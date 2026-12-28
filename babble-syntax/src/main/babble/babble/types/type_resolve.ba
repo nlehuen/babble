@@ -239,7 +239,11 @@ def resolveSimpleType = fn (
                 def exp = bty.exports.get(rest)
                 if exp != null then (
                     if exp is m.TTypeValue then (
-                        return applyNullMod(instantiateNominal(exp.target, ta.typeArgs, scope, h, diags, resilient), ta.nullMod)
+                        var resolved = instantiateNominal(exp.target, ta.typeArgs, scope, h, diags, resilient)
+                        if resolved is m.TNominal and (not ta.dimRefinements.isEmpty() or ta.hasPosAfterRefinement) then (
+                            resolved = tens.validateDimRefinements(resolved, ta, scope, h, diags)
+                        )
+                        return applyNullMod(resolved, ta.nullMod)
                     )
                     return applyNullMod(exp, ta.nullMod)
                 )
