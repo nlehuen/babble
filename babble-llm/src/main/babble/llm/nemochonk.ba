@@ -312,47 +312,13 @@ export def readConfig = fn (meta: gguf.GgufMeta): NemoChonkConfig -> (
     )
 )
 
-# Loads a dense 1-D weight, checking its length against `n`.
-def load1DDense = fn io (
-    region: io.MappedRegion, meta: gguf.GgufMeta, name: string, n: dim
-): shared tensor of (float, n) -> (
-    gguf.load1D(region, meta, name).contiguous() as unique tensor of (float, n)
-)
-
-# Memory-maps a (possibly quantized) 2-D weight, checking its shape against `(rows, cols)`.
-def load2D = fn io (
-    region: io.MappedRegion, meta: gguf.GgufMeta, name: string, rows: dim, cols: dim
-): shared tensor of (float, rows, cols) -> (
-    gguf.load2D(region, meta, name) as shared tensor of (float, rows, cols)
-)
-
-# Memory-maps a (possibly quantized) 3-D weight, checking its shape against `(d0, d1, d2)`.
-def load3D = fn io (
-    region: io.MappedRegion, meta: gguf.GgufMeta, name: string, d0: dim, d1: dim, d2: dim
-): shared tensor of (float, d0, d1, d2) -> (
-    gguf.load3D(region, meta, name) as shared tensor of (float, d0, d1, d2)
-)
-
-def load1DArray = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared array of float -> (
-    def t = gguf.load1D(region, meta, name).contiguous()
-    def n = t.dim(0)
-    def arr = array of float (n)
-    for i in 0..<n do (arr.set(i, t.get(i)))
-    freeze(arr)
-)
-
-def load2DFlatArray = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared array of float -> (
-    def t = gguf.load2D(region, meta, name).contiguous()
-    def rows = t.dim(0)
-    def cols = t.dim(1)
-    def arr = array of float (rows * cols)
-    for r in 0..<rows do (
-        def rOff = r * cols
-        for c in 0..<cols do (
-            arr.set(rOff + c, t.get(r, c))
-        )
-    )
-    freeze(arr)
+def load1DArray = fn io (
+    region: io.MappedRegion,
+    meta: gguf.GgufMeta,
+    name: string,
+    n: dim,
+): shared array of float -> (
+    freeze(gguf.load1D(region, meta, name, n).toArray())
 )
 
 export def loadWeights = fn io (
@@ -360,12 +326,12 @@ export def loadWeights = fn io (
     meta: gguf.GgufMeta,
     cfg: NemoChonkConfig
 ): NemoChonkModel -> (
-    def tokenEmbd = load2D(region, meta, "token_embd.weight", cfg.vocabSize, cfg.hiddenDim)
-    def outputNorm = load1DDense(region, meta, "output_norm.weight", cfg.hiddenDim)
+    def tokenEmbd = gguf.load2D(region, meta, "token_embd.weight", cfg.vocabSize, cfg.hiddenDim)
+    def outputNorm = gguf.load1D(region, meta, "output_norm.weight", cfg.hiddenDim).contiguous()
     def outputWeight = if meta.tensors.containsKey("output.weight") then (
-        load2D(region, meta, "output.weight", cfg.vocabSize, cfg.hiddenDim)
+        gguf.load2D(region, meta, "output.weight", cfg.vocabSize, cfg.hiddenDim)
     ) else (tokenEmbd)
-    def hcHeadRead = load1DDense(region, meta, "hc_head_read.weight", cfg.numStreams)
+    def hcHeadRead = gguf.load1D(region, meta, "hc_head_read.weight", cfg.numStreams).contiguous()
 
     def layers = list of (NemoChonkLayer of (
         hiddenDim = cfg.hiddenDim,
@@ -389,21 +355,24 @@ export def loadWeights = fn io (
         def kDim: dim = (if isRecr then (ssmBetaDim * cfg.ssmStateSize) else (nKv * cfg.headDim)) as dim
         def vDim: dim = (if isRecr then (cfg.ssmHouseholderCount * cfg.ssmInnerSize) else (nKv * cfg.headDim)) as dim
         def mixDim: dim = (if isRecr then (cfg.ssmInnerSize) else (cfg.numHeads * cfg.headDim)) as dim
+        def indexerQDim: dim = (cfg.indexerHeads * cfg.indexerHeadDim) as dim
+        def convKernel: dim = cfg.ssmConvKernel as dim
+        def convChannels: dim = (qDim + kDim + vDim) as dim
         def ffnDim: dim = cfg.ffnLengths.get(i) as dim
         def expFfnDim: dim = cfg.expFfnLengths.get(i) as dim
         def shexpFfnDim: dim = if hasMoe then (
-            gguf.load2D(region, meta, p + "ffn_up_shexp.weight").dim(0)
+            gguf.trailingDim(meta, p + "ffn_up_shexp.weight", 1)
         ) else (0)
 
-        def attnNorm = load1DDense(region, meta, p + "attn_norm.weight", cfg.hiddenDim)
-        def hcAttnRead = load1DDense(region, meta, p + "hc_attn_read.weight", cfg.numStreams)
-        def hcAttnWrite = load1DDense(region, meta, p + "hc_attn_write.weight", cfg.numStreams)
-        def hcAttnMix = load2D(region, meta, p + "hc_attn_mix.weight", cfg.numStreams, cfg.numStreams).contiguous()
+        def attnNorm = gguf.load1D(region, meta, p + "attn_norm.weight", cfg.hiddenDim).contiguous()
+        def hcAttnRead = gguf.load1D(region, meta, p + "hc_attn_read.weight", cfg.numStreams).contiguous()
+        def hcAttnWrite = gguf.load1D(region, meta, p + "hc_attn_write.weight", cfg.numStreams).contiguous()
+        def hcAttnMix = gguf.load2D(region, meta, p + "hc_attn_mix.weight", cfg.numStreams, cfg.numStreams).contiguous()
 
-        def wq = load2D(region, meta, p + "attn_q.weight", qDim, cfg.hiddenDim)
-        def wk = load2D(region, meta, p + "attn_k.weight", kDim, cfg.hiddenDim)
-        def wv = load2D(region, meta, p + "attn_v.weight", vDim, cfg.hiddenDim)
-        def wo = load2D(region, meta, p + "attn_output.weight", cfg.hiddenDim, mixDim)
+        def wq = gguf.load2D(region, meta, p + "attn_q.weight", qDim, cfg.hiddenDim)
+        def wk = gguf.load2D(region, meta, p + "attn_k.weight", kDim, cfg.hiddenDim)
+        def wv = gguf.load2D(region, meta, p + "attn_v.weight", vDim, cfg.hiddenDim)
+        def wo = gguf.load2D(region, meta, p + "attn_output.weight", cfg.hiddenDim, mixDim)
 
         var wg: shared tensor? of (float, mixDim, cfg.hiddenDim) = null
         var ssmConv1d: shared array? of float = null
@@ -422,21 +391,21 @@ export def loadWeights = fn io (
         var indexerProj: shared tensor? of (float, cfg.indexerHeads, cfg.hiddenDim) = null
 
         if isRecr then (
-            wg = load2D(region, meta, p + "attn_gate.weight", mixDim, cfg.hiddenDim)
-            ssmConv1d = load2DFlatArray(region, meta, p + "ssm_conv1d.weight")
-            ssmAlpha = load2D(region, meta, p + "ssm_alpha.weight", ssmHeads, cfg.hiddenDim)
-            ssmBeta = load2D(region, meta, p + "ssm_beta.weight", ssmBetaDim, cfg.hiddenDim)
-            ssmA = load1DArray(region, meta, p + "ssm_a.weight")
-            ssmDtBias = load1DArray(region, meta, p + "ssm_dt.bias")
-            ssmNorm = load1DArray(region, meta, p + "ssm_norm.weight")
+            wg = gguf.load2D(region, meta, p + "attn_gate.weight", mixDim, cfg.hiddenDim)
+            ssmConv1d = freeze(gguf.load2D(region, meta, p + "ssm_conv1d.weight", convChannels, convKernel).toArray())
+            ssmAlpha = gguf.load2D(region, meta, p + "ssm_alpha.weight", ssmHeads, cfg.hiddenDim)
+            ssmBeta = gguf.load2D(region, meta, p + "ssm_beta.weight", ssmBetaDim, cfg.hiddenDim)
+            ssmA = load1DArray(region, meta, p + "ssm_a.weight", ssmHeads)
+            ssmDtBias = load1DArray(region, meta, p + "ssm_dt.bias", ssmHeads)
+            ssmNorm = load1DArray(region, meta, p + "ssm_norm.weight", mixDim)
         ) else (
-            indexerQNorm = load1DDense(region, meta, p + "indexer.q_norm.weight", cfg.hiddenDim)
-            indexerQNormB = load1DDense(region, meta, p + "indexer.q_norm.bias", cfg.hiddenDim)
-            indexerKNorm = load1DDense(region, meta, p + "indexer.k_norm.weight", cfg.indexerHeadDim)
-            indexerKNormB = load1DDense(region, meta, p + "indexer.k_norm.bias", cfg.indexerHeadDim)
-            indexerAttnQB = gguf.load2D(region, meta, p + "indexer.attn_q_b.weight") as shared tensor of (float, cfg.indexerHeads * cfg.indexerHeadDim, cfg.hiddenDim)
-            indexerAttnK = load2D(region, meta, p + "indexer.attn_k.weight", cfg.indexerHeadDim, cfg.hiddenDim)
-            indexerProj = load2D(region, meta, p + "indexer.proj.weight", cfg.indexerHeads, cfg.hiddenDim)
+            indexerQNorm = gguf.load1D(region, meta, p + "indexer.q_norm.weight", cfg.hiddenDim).contiguous()
+            indexerQNormB = gguf.load1D(region, meta, p + "indexer.q_norm.bias", cfg.hiddenDim).contiguous()
+            indexerKNorm = gguf.load1D(region, meta, p + "indexer.k_norm.weight", cfg.indexerHeadDim).contiguous()
+            indexerKNormB = gguf.load1D(region, meta, p + "indexer.k_norm.bias", cfg.indexerHeadDim).contiguous()
+            indexerAttnQB = gguf.load2D(region, meta, p + "indexer.attn_q_b.weight", indexerQDim, cfg.hiddenDim) as shared tensor of (float, cfg.indexerHeads * cfg.indexerHeadDim, cfg.hiddenDim)
+            indexerAttnK = gguf.load2D(region, meta, p + "indexer.attn_k.weight", cfg.indexerHeadDim, cfg.hiddenDim)
+            indexerProj = gguf.load2D(region, meta, p + "indexer.proj.weight", cfg.indexerHeads, cfg.hiddenDim)
         )
 
         var ffnNorm: shared tensor? of (float, cfg.hiddenDim) = null
@@ -459,26 +428,26 @@ export def loadWeights = fn io (
         var ffnDownShexp: shared tensor? of (float, cfg.hiddenDim, shexpFfnDim) = null
 
         if hasDenseFfn or hasMoe then (
-            ffnNorm = load1DDense(region, meta, p + "ffn_norm.weight", cfg.hiddenDim)
-            hcFfnRead = load1DDense(region, meta, p + "hc_ffn_read.weight", cfg.numStreams)
-            hcFfnWrite = load1DDense(region, meta, p + "hc_ffn_write.weight", cfg.numStreams)
-            hcFfnMix = load2D(region, meta, p + "hc_ffn_mix.weight", cfg.numStreams, cfg.numStreams).contiguous()
+            ffnNorm = gguf.load1D(region, meta, p + "ffn_norm.weight", cfg.hiddenDim).contiguous()
+            hcFfnRead = gguf.load1D(region, meta, p + "hc_ffn_read.weight", cfg.numStreams).contiguous()
+            hcFfnWrite = gguf.load1D(region, meta, p + "hc_ffn_write.weight", cfg.numStreams).contiguous()
+            hcFfnMix = gguf.load2D(region, meta, p + "hc_ffn_mix.weight", cfg.numStreams, cfg.numStreams).contiguous()
         )
         if hasDenseFfn then (
-            ffnUp = load2D(region, meta, p + "ffn_up.weight", ffnDim, cfg.hiddenDim)
-            ffnDown = load2D(region, meta, p + "ffn_down.weight", cfg.hiddenDim, ffnDim)
+            ffnUp = gguf.load2D(region, meta, p + "ffn_up.weight", ffnDim, cfg.hiddenDim)
+            ffnDown = gguf.load2D(region, meta, p + "ffn_down.weight", cfg.hiddenDim, ffnDim)
         ) else if hasMoe then (
-            hcMoeRead = load1DDense(region, meta, p + "hc_moe_read.weight", cfg.numStreams)
-            ffnPreExpNorm = load1DDense(region, meta, p + "ffn_pre_exp_norm.weight", cfg.hiddenDim)
-            ffnGateInp = load2D(region, meta, p + "ffn_gate_inp.weight", cfg.numExperts, cfg.hiddenDim)
-            ffnExpProbsB = load1DDense(region, meta, p + "exp_probs_b.bias", cfg.numExperts)
-            ffnLatentDown = load2D(region, meta, p + "ffn_latent_down.weight", cfg.moeLatentSize, cfg.hiddenDim)
-            ffnLatentUp = load2D(region, meta, p + "ffn_latent_up.weight", cfg.hiddenDim, cfg.moeLatentSize)
-            ffnRoutedNorm = load1DDense(region, meta, p + "ffn_routed_norm.weight", cfg.moeLatentSize)
-            ffnUpExps = load3D(region, meta, p + "ffn_up_exps.weight", cfg.numExperts, expFfnDim, cfg.moeLatentSize)
-            ffnDownExps = load3D(region, meta, p + "ffn_down_exps.weight", cfg.numExperts, cfg.moeLatentSize, expFfnDim)
-            ffnUpShexp = load2D(region, meta, p + "ffn_up_shexp.weight", shexpFfnDim, cfg.hiddenDim)
-            ffnDownShexp = load2D(region, meta, p + "ffn_down_shexp.weight", cfg.hiddenDim, shexpFfnDim)
+            hcMoeRead = gguf.load1D(region, meta, p + "hc_moe_read.weight", cfg.numStreams).contiguous()
+            ffnPreExpNorm = gguf.load1D(region, meta, p + "ffn_pre_exp_norm.weight", cfg.hiddenDim).contiguous()
+            ffnGateInp = gguf.load2D(region, meta, p + "ffn_gate_inp.weight", cfg.numExperts, cfg.hiddenDim)
+            ffnExpProbsB = gguf.load1D(region, meta, p + "exp_probs_b.bias", cfg.numExperts).contiguous()
+            ffnLatentDown = gguf.load2D(region, meta, p + "ffn_latent_down.weight", cfg.moeLatentSize, cfg.hiddenDim)
+            ffnLatentUp = gguf.load2D(region, meta, p + "ffn_latent_up.weight", cfg.hiddenDim, cfg.moeLatentSize)
+            ffnRoutedNorm = gguf.load1D(region, meta, p + "ffn_routed_norm.weight", cfg.moeLatentSize).contiguous()
+            ffnUpExps = gguf.load3D(region, meta, p + "ffn_up_exps.weight", cfg.numExperts, expFfnDim, cfg.moeLatentSize)
+            ffnDownExps = gguf.load3D(region, meta, p + "ffn_down_exps.weight", cfg.numExperts, cfg.moeLatentSize, expFfnDim)
+            ffnUpShexp = gguf.load2D(region, meta, p + "ffn_up_shexp.weight", shexpFfnDim, cfg.hiddenDim)
+            ffnDownShexp = gguf.load2D(region, meta, p + "ffn_down_shexp.weight", cfg.hiddenDim, shexpFfnDim)
         )
 
         layers.add(

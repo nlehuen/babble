@@ -38,8 +38,9 @@ export def ModelConfig = record (
     scaleEmbeddings: bool,
     rmsAddsOne: bool,
     useSilu: bool,
-    interleavedRope: bool
-)
+    interleavedRope: bool,
+    groupSize: dim
+) where numHeads == numKvHeads * groupSize
 
 export def LayerWeights = record (
     hiddenDim: dim,
@@ -74,12 +75,12 @@ export def TransformerModel = record (
     localInvFreq: shared array of double,
     globalInvFreq: shared array of double,
     gpuActive: bool,
-    ropeTableLen: int,
+    ropeTableLen: dim,
     ropePerm: shared tensor of (float, config.headDim, config.headDim),
-    globalCosGpu: shared tensor of (float, dyn, config.headDim),
-    globalSinGpu: shared tensor of (float, dyn, config.headDim),
-    localCosGpu: shared tensor of (float, dyn, config.headDim),
-    localSinGpu: shared tensor of (float, dyn, config.headDim),
+    globalCosGpu: shared tensor of (float, ropeTableLen, config.headDim),
+    globalSinGpu: shared tensor of (float, ropeTableLen, config.headDim),
+    localCosGpu: shared tensor of (float, ropeTableLen, config.headDim),
+    localSinGpu: shared tensor of (float, ropeTableLen, config.headDim),
     layers: shared list of (LayerWeights of (
         hiddenDim = config.hiddenDim,
         ffnDim = config.ffnDim,
@@ -130,14 +131,15 @@ export def readConfig = fn (meta: gguf.GgufMeta): ModelConfig -> (
         isGemma,
         isGemma,
         not isGemma,
-        isLlama
+        isLlama,
+        (numHeads // numKvHeads) as dim
     )
 )
 
-def buildInvFreq = fn (
+def buildInvFreq of (N: dim) = fn (
     headDim: int,
     theta: double,
-    ropeFreqFactors: shared tensor? of (float, dyn)
+    ropeFreqFactors: shared tensor? of (float, N)
 ): shared array of double -> (
     def half = headDim // 2
     def out = array of double (half)
@@ -154,12 +156,22 @@ def buildInvFreq = fn (
     freeze(out)
 )
 
-def load1DDense = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared tensor of (float, dyn) -> (
-    gguf.load1D(region, meta, name).contiguous()
+def load1DDense = fn io (
+    region: io.MappedRegion,
+    meta: gguf.GgufMeta,
+    name: string,
+    n: dim,
+): shared tensor of (float, n) -> (
+    gguf.load1D(region, meta, name, n).contiguous()
 )
 
-def load1DDenseOpt = fn io (region: io.MappedRegion, meta: gguf.GgufMeta, name: string): shared tensor? of (float, dyn) -> (
-    def t = gguf.load1DOpt(region, meta, name)
+def load1DDenseOpt = fn io (
+    region: io.MappedRegion,
+    meta: gguf.GgufMeta,
+    name: string,
+    n: dim,
+): shared tensor? of (float, n) -> (
+    def t = gguf.load1DOpt(region, meta, name, n)
     if t != null then (t.contiguous()) else (null)
 )
 
@@ -168,12 +180,17 @@ export def loadWeights = fn io (
     meta: gguf.GgufMeta,
     cfg: ModelConfig
 ): TransformerModel -> (
-    def tokenEmbd = gguf.load2D(region, meta, "token_embd.weight") as tensor of (float, cfg.vocabSize, cfg.hiddenDim)
-    def outputNorm = load1DDense(region, meta, "output_norm.weight") as tensor of (float, cfg.hiddenDim)
+    def tokenEmbd = gguf.load2D(region, meta, "token_embd.weight", cfg.vocabSize, cfg.hiddenDim)
+    def outputNorm = load1DDense(region, meta, "output_norm.weight", cfg.hiddenDim)
     def outputWeight = if meta.tensors.containsKey("output.weight") then (
-        gguf.load2D(region, meta, "output.weight") as tensor of (float, cfg.vocabSize, cfg.hiddenDim)
+        gguf.load2D(region, meta, "output.weight", cfg.vocabSize, cfg.hiddenDim)
     ) else (tokenEmbd)
-    def ropeFreqs = load1DDenseOpt(region, meta, "rope_freqs.weight")
+    def ropeFreqsLen: dim = if meta.tensors.containsKey("rope_freqs.weight") then (
+        gguf.trailingDim(meta, "rope_freqs.weight", 0)
+    ) else (0)
+    def ropeFreqs = load1DDenseOpt(region, meta, "rope_freqs.weight", ropeFreqsLen)
+    def qDim: dim = (cfg.numHeads * cfg.headDim) as dim
+    def kvDim: dim = (cfg.numKvHeads * cfg.headDim) as dim
     def globalInvFreq = buildInvFreq(cfg.headDim, cfg.globalRopeTheta, ropeFreqs)
     def localInvFreq = if cfg.localRopeTheta == cfg.globalRopeTheta then (
         globalInvFreq
@@ -196,28 +213,28 @@ export def loadWeights = fn io (
                 cfg.numHeads,
                 cfg.numKvHeads,
                 cfg.headDim,
-                load1DDense(region, meta, p + "attn_norm.weight") as tensor of (float, cfg.hiddenDim),
-                load1DDenseOpt(region, meta, p + "post_attention_norm.weight") as tensor? of (float, cfg.hiddenDim),
-                gguf.load2D(region, meta, p + "attn_q.weight") as tensor of (float, cfg.numHeads * cfg.headDim, cfg.hiddenDim),
-                gguf.load2D(region, meta, p + "attn_k.weight") as tensor of (float, cfg.numKvHeads * cfg.headDim, cfg.hiddenDim),
-                gguf.load2D(region, meta, p + "attn_v.weight") as tensor of (float, cfg.numKvHeads * cfg.headDim, cfg.hiddenDim),
-                gguf.load2D(region, meta, p + "attn_output.weight") as tensor of (float, cfg.hiddenDim, cfg.numHeads * cfg.headDim),
-                load1DDenseOpt(region, meta, p + "attn_q.bias") as tensor? of (float, cfg.numHeads * cfg.headDim),
-                load1DDenseOpt(region, meta, p + "attn_k.bias") as tensor? of (float, cfg.numKvHeads * cfg.headDim),
-                load1DDenseOpt(region, meta, p + "attn_v.bias") as tensor? of (float, cfg.numKvHeads * cfg.headDim),
-                load1DDenseOpt(region, meta, p + "attn_q_norm.weight") as tensor? of (float, cfg.headDim),
-                load1DDenseOpt(region, meta, p + "attn_k_norm.weight") as tensor? of (float, cfg.headDim),
-                load1DDense(region, meta, p + "ffn_norm.weight") as tensor of (float, cfg.hiddenDim),
-                load1DDenseOpt(region, meta, p + "post_ffw_norm.weight") as tensor? of (float, cfg.hiddenDim),
-                gguf.load2D(region, meta, p + "ffn_gate.weight") as tensor of (float, cfg.ffnDim, cfg.hiddenDim),
-                gguf.load2D(region, meta, p + "ffn_up.weight") as tensor of (float, cfg.ffnDim, cfg.hiddenDim),
-                gguf.load2D(region, meta, p + "ffn_down.weight") as tensor of (float, cfg.hiddenDim, cfg.ffnDim),
+                load1DDense(region, meta, p + "attn_norm.weight", cfg.hiddenDim),
+                load1DDenseOpt(region, meta, p + "post_attention_norm.weight", cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "attn_q.weight", qDim, cfg.hiddenDim) as shared tensor of (float, cfg.numHeads * cfg.headDim, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "attn_k.weight", kvDim, cfg.hiddenDim) as shared tensor of (float, cfg.numKvHeads * cfg.headDim, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "attn_v.weight", kvDim, cfg.hiddenDim) as shared tensor of (float, cfg.numKvHeads * cfg.headDim, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "attn_output.weight", cfg.hiddenDim, qDim) as shared tensor of (float, cfg.hiddenDim, cfg.numHeads * cfg.headDim),
+                load1DDenseOpt(region, meta, p + "attn_q.bias", qDim) as shared tensor? of (float, cfg.numHeads * cfg.headDim),
+                load1DDenseOpt(region, meta, p + "attn_k.bias", kvDim) as shared tensor? of (float, cfg.numKvHeads * cfg.headDim),
+                load1DDenseOpt(region, meta, p + "attn_v.bias", kvDim) as shared tensor? of (float, cfg.numKvHeads * cfg.headDim),
+                load1DDenseOpt(region, meta, p + "attn_q_norm.weight", cfg.headDim),
+                load1DDenseOpt(region, meta, p + "attn_k_norm.weight", cfg.headDim),
+                load1DDense(region, meta, p + "ffn_norm.weight", cfg.hiddenDim),
+                load1DDenseOpt(region, meta, p + "post_ffw_norm.weight", cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "ffn_gate.weight", cfg.ffnDim, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "ffn_up.weight", cfg.ffnDim, cfg.hiddenDim),
+                gguf.load2D(region, meta, p + "ffn_down.weight", cfg.hiddenDim, cfg.ffnDim),
                 isGlobal
             )
         )
     )
     def hasGpu = gpu.isAvailable()
-    def ropeLen = if hasGpu then (math.min(int(cfg.maxSeqLen), GPU_ROPE_CACHE_CAP)) else (0)
+    def ropeLen: dim = (if hasGpu then (math.min(int(cfg.maxSeqLen), GPU_ROPE_CACHE_CAP)) else (0)) as dim
     def ropePerm = gattn.buildRopePerm(cfg.headDim, cfg.interleavedRope)
     def (gCosGpu, gSinGpu) = gattn.buildRopeTrigTables(
         0, ropeLen, cfg.headDim, globalInvFreq, cfg.interleavedRope,
@@ -485,6 +502,47 @@ def runForwardLayer = fn (
     )
 )
 
+# GPU RoPE `cos`/`sin` rows for `rows` consecutive positions (global and sliding-window layers).
+def GpuTrig = record (
+    rows: dim,
+    headDim: dim,
+    globalCos: shared tensor of (float, rows, headDim),
+    globalSin: shared tensor of (float, rows, headDim),
+    localCos: shared tensor of (float, rows, headDim),
+    localSin: shared tensor of (float, rows, headDim),
+)
+
+# Builds the RoPE rows for `[startPos..<startPos + rows)`: zero-copy VRAM slices when the model's
+# precomputed tables cover them, freshly computed rows otherwise.
+def gpuTrigFor = fn (
+    model: TransformerModel,
+    startPos: int,
+    rows: dim,
+): GpuTrig of (rows = rows, headDim = model.config.headDim) -> (
+    def cfg = model.config
+    def hDim: dim = cfg.headDim
+    def endPos = startPos + rows
+    if endPos <= model.ropeTableLen then (
+        return GpuTrig(
+            rows,
+            hDim,
+            model.globalCosGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, hDim),
+            model.globalSinGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, hDim),
+            model.localCosGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, hDim),
+            model.localSinGpu.slice(0, startPos, endPos) as shared tensor of (float, rows, hDim),
+        )
+    )
+    def (gCos, gSin) = gattn.buildRopeTrigTables(
+        startPos, rows, hDim, model.globalInvFreq, cfg.interleavedRope,
+    )
+    def (lCos, lSin) = if cfg.localRopeTheta == cfg.globalRopeTheta then (
+        tuple(gCos, gSin)
+    ) else (
+        gattn.buildRopeTrigTables(startPos, rows, hDim, model.localInvFreq, cfg.interleavedRope)
+    )
+    GpuTrig(rows, hDim, gCos, gSin, lCos, lSin)
+)
+
 # Zero-readback GPU forward layer: keeps Q/K/V, optional per-head QK-norm, RoPE, device-resident
 # KV cache `sliceUpdate`, `OP_FLASH_ATTENTION` GQA, and SwiGLU/GeGLU FFN 100% in VRAM.
 def runForwardLayerGpu = fn (
@@ -493,10 +551,7 @@ def runForwardLayerGpu = fn (
     xIn: shared tensor of (float, model.config.hiddenDim),
     xNormIn: shared tensor of (float, model.config.hiddenDim),
     pos: int,
-    globalCosRow: shared tensor of (float, dyn, model.config.headDim),
-    globalSinRow: shared tensor of (float, dyn, model.config.headDim),
-    localCosRow: shared tensor of (float, dyn, model.config.headDim),
-    localSinRow: shared tensor of (float, dyn, model.config.headDim),
+    trig: GpuTrig of (rows = 1, headDim = model.config.headDim),
     kvCaches: mut list of (mut kv.LayerKvCache),
 ): tuple of (
     shared tensor of (float, model.config.hiddenDim),
@@ -506,7 +561,7 @@ def runForwardLayerGpu = fn (
     def nHeads: dim = cfg.numHeads
     def nKv: dim = cfg.numKvHeads
     def hDim: dim = cfg.headDim
-    def gDim: dim = (nHeads // nKv) as dim
+    def gDim: dim = cfg.groupSize
     def scale = float(math.rsqrt(double(hDim)))
     def rmsEps = cfg.rmsEps
     def rmsAddsOne = cfg.rmsAddsOne
@@ -540,22 +595,19 @@ def runForwardLayerGpu = fn (
         kHeads = gattn.applyHeadNorm(kHeads, lw.kNorm, rmsEps, rmsAddsOne)
     )
 
-    def cosRow = if lw.isGlobal then (globalCosRow) else (localCosRow)
-    def sinRow = if lw.isGlobal then (globalSinRow) else (localSinRow)
+    def cosRow = if lw.isGlobal then (trig.globalCos) else (trig.localCos)
+    def sinRow = if lw.isGlobal then (trig.globalSin) else (trig.localSin)
     def qRot = gattn.applyRopeDecode(qHeads, model.ropePerm, cosRow, sinRow)
     def kRot = gattn.applyRopeDecode(kHeads, model.ropePerm, cosRow, sinRow)
 
-    def cache = kvCaches.at(l)
+    def cache = kvCaches.at(l) as mut kv.LayerKvCache of (numKvHeads = model.config.numKvHeads, headDim = model.config.headDim)
     cache.appendGpu(pos, kRot.unsqueeze(0), vHeads.unsqueeze(0))
 
     def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
     def startPos = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
-    def kCache = cache.kGpu otherwise (throw exception("Missing GPU K cache"))
-    def vCache = cache.vGpu otherwise (throw exception("Missing GPU V cache"))
-    def qGrouped = (qRot as tensor of (float, nKv * gDim, hDim)).reshape of (nKv, gDim, hDim) ()
-    def attnVec = gattn.gqaFlashDecode(
-        qGrouped, kCache, vCache, startPos, pos + 1, scale,
-    ) as tensor of (float, nHeads * hDim)
+    def gpuKv = cache.gpu otherwise (throw exception("Missing GPU KV cache"))
+    def qGrouped = qRot.reshape of (nKv, gDim, hDim) ()
+    def attnVec = gattn.gqaFlashDecode(qGrouped, gpuKv.k, gpuKv.v, startPos, pos + 1, scale)
     var attnProj = lw.wo.matmul(attnVec)
     if lw.postAttnNorm != null then (
         attnProj = applyNorm(attnProj, lw.postAttnNorm, rmsEps, rmsAddsOne)
@@ -614,26 +666,9 @@ def runForwardStepCore = fn (
     )
 
     # Precompute GPU RoPE slices (zero-copy VRAM slice when within precomputed table)
-    def (gCosGpu, gSinGpu) = if anyGpu then (
-        if pos < model.ropeTableLen then (
-            tuple(model.globalCosGpu.slice(0, pos, pos + 1), model.globalSinGpu.slice(0, pos, pos + 1))
-        ) else (
-            gattn.buildRopeTrigTables(pos, 1, hDim, model.globalInvFreq, cfg.interleavedRope)
-        )
-    ) else (
-        tuple(model.globalCosGpu, model.globalSinGpu)
-    )
-    def (lCosGpu, lSinGpu) = if anyGpu then (
-        if cfg.localRopeTheta == cfg.globalRopeTheta then (
-            tuple(gCosGpu, gSinGpu)
-        ) else if pos < model.ropeTableLen then (
-            tuple(model.localCosGpu.slice(0, pos, pos + 1), model.localSinGpu.slice(0, pos, pos + 1))
-        ) else (
-            gattn.buildRopeTrigTables(pos, 1, hDim, model.localInvFreq, cfg.interleavedRope)
-        )
-    ) else (
-        tuple(model.localCosGpu, model.localSinGpu)
-    )
+    def gpuTrig: GpuTrig? of (rows = 1, headDim = model.config.headDim) = if anyGpu then (
+        gpuTrigFor(model, pos, 1)
+    ) else (null)
 
     # Precompute CPU cos/sin tables only when at least one layer executes on CPU
     def dummyTrig = freeze(array of float (0))
@@ -666,7 +701,7 @@ def runForwardStepCore = fn (
                 )
             ) else (
                 runForwardLayerGpu(
-                    model, l, x, xNorm, pos, gCosGpu, gSinGpu, lCosGpu, lSinGpu, kvCaches,
+                    model, l, x, xNorm, pos, gpuTrig!, kvCaches,
                 )
             )
             x = xNext
@@ -876,23 +911,21 @@ def runPrefillLayerGpu of (B: dim) = fn (
     xMatIn: shared tensor of (float, model.config.hiddenDim, B),
     xNormIn: shared tensor of (float, model.config.hiddenDim, B),
     startPos: int,
-    globalCosRows: shared tensor of (float, dyn, model.config.headDim),
-    globalSinRows: shared tensor of (float, dyn, model.config.headDim),
-    localCosRows: shared tensor of (float, dyn, model.config.headDim),
-    localSinRows: shared tensor of (float, dyn, model.config.headDim),
-    globalMask: shared tensor of (float, dyn, dyn, dyn),
-    localMask: shared tensor of (float, dyn, dyn, dyn),
+    endPos: dim,
+    localKvStart: dim,
+    trig: GpuTrig of (rows = B, headDim = model.config.headDim),
+    globalMask: shared tensor of (float, model.config.numKvHeads, B * model.config.groupSize, endPos),
+    localMask: shared tensor? of (float, model.config.numKvHeads, B * model.config.groupSize, endPos - localKvStart),
     kvCaches: mut list of (mut kv.LayerKvCache),
 ): tuple of (
     shared tensor of (float, model.config.hiddenDim, B),
     shared tensor of (float, model.config.hiddenDim, B),
 ) -> (
-    def batch = B
     def cfg = model.config
     def nHeads: dim = cfg.numHeads
     def nKv: dim = cfg.numKvHeads
     def hDim: dim = cfg.headDim
-    def gDim: dim = (nHeads // nKv) as dim
+    def gDim: dim = cfg.groupSize
     def scale = float(math.rsqrt(double(hDim)))
     def eps = cfg.rmsEps
     def addsOne = cfg.rmsAddsOne
@@ -928,8 +961,8 @@ def runPrefillLayerGpu of (B: dim) = fn (
         kFlat = gattn.applyHeadNorm(kFlat, lw.kNorm, eps, addsOne)
     )
 
-    def cosRows = if lw.isGlobal then (globalCosRows) else (localCosRows)
-    def sinRows = if lw.isGlobal then (globalSinRows) else (localSinRows)
+    def cosRows = if lw.isGlobal then (trig.globalCos) else (trig.localCos)
+    def sinRows = if lw.isGlobal then (trig.globalSin) else (trig.localSin)
     def qRot = gattn.applyRopePrefill(
         qFlat.reshape of (B, nHeads, hDim) (), model.ropePerm, cosRows, sinRows,
     )
@@ -937,19 +970,16 @@ def runPrefillLayerGpu of (B: dim) = fn (
         kFlat.reshape of (B, nKv, hDim) (), model.ropePerm, cosRows, sinRows,
     )
 
-    def cache = kvCaches.at(l)
+    def cache = kvCaches.at(l) as mut kv.LayerKvCache of (numKvHeads = model.config.numKvHeads, headDim = model.config.headDim)
     cache.appendGpu(startPos, kRot, vTok)
 
-    def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
-    def kvStart = if win > 0 and startPos - win + 1 > 0 then (startPos - win + 1) else (0)
-    def endPos = startPos + batch
-    def mask = if lw.isGlobal then (globalMask) else (localMask)
-    def kCache = cache.kGpu otherwise (throw exception("Missing GPU K cache"))
-    def vCache = cache.vGpu otherwise (throw exception("Missing GPU V cache"))
-    def qGrouped = (qRot as tensor of (float, B, nKv * gDim, hDim)).reshape of (B, nKv, gDim, hDim) ()
-    def attnMat = gattn.gqaFlashPrefill(
-        qGrouped, kCache, vCache, mask, kvStart, endPos, scale,
-    ) as tensor of (float, nHeads * hDim, B)
+    def gpuKv = cache.gpu otherwise (throw exception("Missing GPU KV cache"))
+    def qGrouped = qRot.reshape of (B, nKv, gDim, hDim) ()
+    def attnMat = if lw.isGlobal then (
+        gattn.gqaFlashPrefill(qGrouped, gpuKv.k, gpuKv.v, 0, endPos, globalMask, scale)
+    ) else (
+        gattn.gqaFlashPrefill(qGrouped, gpuKv.k, gpuKv.v, localKvStart, endPos, localMask!, scale)
+    )
     var attnProj = lw.wo.matmul(attnMat)
     if lw.postAttnNorm != null then (
         attnProj = gattn.applyNormBatchGpu(attnProj, lw.postAttnNorm, eps, addsOne)
@@ -990,10 +1020,8 @@ def runPrefillBatchCore = fn (
     )
     def cfg = model.config
     def dModel: dim = cfg.hiddenDim
-    def nHeads: dim = cfg.numHeads
     def nKv: dim = cfg.numKvHeads
-    def hDim: dim = cfg.headDim
-    def groupSize = nHeads // nKv
+    def gDim: dim = cfg.groupSize
     def embScale = float(math.sqrt(double(dModel)))
     def anyGpu = gpuLayers < 0 or gpuLayers > 0
     def anyCpu = gpuLayers >= 0 and gpuLayers < cfg.numLayers
@@ -1047,43 +1075,19 @@ def runPrefillBatchCore = fn (
         (tensor of (float, dModel, batch)).fromUnique(move(xBuf), dModel, batch)
     )
 
-    def endPos = startPos + batch
-    def (gCosGpu, gSinGpu) = if anyGpu then (
-        if endPos <= model.ropeTableLen then (
-            tuple(
-                model.globalCosGpu.slice(0, startPos, endPos),
-                model.globalSinGpu.slice(0, startPos, endPos),
-            )
-        ) else (
-            gattn.buildRopeTrigTables(startPos, batch, hDim, model.globalInvFreq, cfg.interleavedRope)
-        )
-    ) else (
-        tuple(model.globalCosGpu, model.globalSinGpu)
-    )
-    def (lCosGpu, lSinGpu) = if anyGpu then (
-        if cfg.localRopeTheta == cfg.globalRopeTheta then (
-            tuple(gCosGpu, gSinGpu)
-        ) else if endPos <= model.ropeTableLen then (
-            tuple(
-                model.localCosGpu.slice(0, startPos, endPos),
-                model.localSinGpu.slice(0, startPos, endPos),
-            )
-        ) else (
-            gattn.buildRopeTrigTables(startPos, batch, hDim, model.localInvFreq, cfg.interleavedRope)
-        )
-    ) else (
-        tuple(model.localCosGpu, model.localSinGpu)
-    )
-    def dummyMask: shared tensor of (float, dyn, dyn, dyn) = (tensor of (float, 1, 1, 1)).zeros()
-    def globalMask = if anyGpu then (
-        gattn.buildPrefillMask(startPos, batch, 0, endPos, nKv, groupSize, 0)
-    ) else (dummyMask)
-    def localMask = if anyGpu and cfg.slidingWindow > 0 then (
-        def localKvStart = if startPos - cfg.slidingWindow + 1 > 0 then (
-            startPos - cfg.slidingWindow + 1
-        ) else (0)
-        gattn.buildPrefillMask(startPos, batch, localKvStart, endPos, nKv, groupSize, cfg.slidingWindow)
-    ) else (globalMask)
+    def endPos: dim = (startPos + batch) as dim
+    def gpuTrig: GpuTrig? of (rows = batch, headDim = model.config.headDim) = if anyGpu then (
+        gpuTrigFor(model, startPos, batch)
+    ) else (null)
+    def globalMask: shared tensor? of (float, nKv, batch * gDim, endPos) = if anyGpu then (
+        gattn.buildPrefillMask(startPos, batch, 0, endPos, nKv, gDim, 0)
+    ) else (null)
+    # Only sliding-window layers read `localMask`, which starts at the first key still in the window
+    def localKvStart: dim = math.max(0, startPos - cfg.slidingWindow + 1) as dim
+    def localMask: shared tensor? of (float, nKv, batch * gDim, endPos - localKvStart) =
+        if anyGpu and cfg.slidingWindow > 0 then (
+            gattn.buildPrefillMask(startPos, batch, localKvStart, endPos, nKv, gDim, cfg.slidingWindow)
+        ) else (null)
 
     def dummyTrig = freeze(array of float (0))
     def (globalCos, globalSin) = if anyCpu then (
@@ -1118,8 +1122,8 @@ def runPrefillBatchCore = fn (
                 )
             ) else (
                 runPrefillLayerGpu(
-                    model, l, xMat, xNorm, startPos, gCosGpu, gSinGpu, lCosGpu, lSinGpu,
-                    globalMask, localMask, kvCaches,
+                    model, l, xMat, xNorm, startPos, endPos, localKvStart, gpuTrig!,
+                    globalMask!, localMask, kvCaches,
                 )
             )
             xMat = xNext
