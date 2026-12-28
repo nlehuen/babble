@@ -1309,7 +1309,13 @@ final class TypeChecker {
 
     FunctionType recursiveSignature(AstExpr.Fn literal) {
         List<TypeVar> tparams = effectiveTypeParams(literal);
-        List<CallableParam> params = callableTyper.functionParameters(literal);
+        List<CallableParam> params;
+        pathDims.pushDepFnParams();
+        try {
+            params = callableTyper.functionParameters(literal);
+        } finally {
+            pathDims.popDepFnParams();
+        }
         EffectSet effs = literalEffectSet(literal);
         Set<Integer> forwarded = TypeAnnotations.resolveForwardedParams(literal.effects(), params);
         Set<String> captured =

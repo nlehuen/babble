@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
@@ -52,7 +53,7 @@ final class PathDimResolver {
      */
     record DepParamEntry(int index, String name, Type type, AstNode decl) {}
 
-    private final Deque<Map<String, DepParamEntry>> depFnParamStack = new ArrayDeque<>();
+    private Deque<Map<String, DepParamEntry>> depFnParamStack = new ArrayDeque<>();
 
     /**
      * Stack of in-progress dependent record/class/interface headers mapping earlier immutable
@@ -100,6 +101,21 @@ final class PathDimResolver {
 
     void popDepFnParams() {
         depFnParamStack.pop();
+    }
+
+    /**
+     * Runs {@code typing} on a function body reached while its own signature is still in progress
+     * (its result is inferred). A body names parameters as {@link DimRoot.Local}, never as {@link
+     * DimRoot.Param}, so the signatures in progress are hidden from it.
+     */
+    <T> T outsideSignatures(Supplier<T> typing) {
+        Deque<Map<String, DepParamEntry>> saved = depFnParamStack;
+        depFnParamStack = new ArrayDeque<>();
+        try {
+            return typing.get();
+        } finally {
+            depFnParamStack = saved;
+        }
     }
 
     void pushDepHeader(TypeDescriptor desc) {
@@ -173,6 +189,27 @@ final class PathDimResolver {
             }
         }
         return PathDimTransforms.substituteParamPaths(type, paramToLocal, Map.of(), false);
+    }
+
+    /**
+     * The inverse of {@link #instantiateBodyParams}: turns the paths rooted at {@code fn}'s
+     * parameters in a type found inside its body into {@link DimRoot.Param} paths, so each call
+     * substitutes its own arguments. {@code Param} indices count from the nearest function type, so
+     * inside a nested one these paths widen to {@code dyn} where that is sound.
+     */
+    Type abstractBodyParams(AstExpr.Fn fn, Type type) {
+        if (!PathDimTransforms.hasAnyPath(type)) {
+            return type;
+        }
+        Map<SymbolId, DimRoot.Param> roots = new HashMap<>();
+        List<AstExpr.Param> params = fn.params();
+        for (int i = 0; i < params.size(); i++) {
+            SymbolId symbol = declSymbols.get(params.get(i));
+            if (symbol != null) {
+                roots.put(symbol, new DimRoot.Param(i, params.get(i).name()));
+            }
+        }
+        return roots.isEmpty() ? type : PathDimTransforms.abstractLocalPaths(checker, type, roots);
     }
 
     /**

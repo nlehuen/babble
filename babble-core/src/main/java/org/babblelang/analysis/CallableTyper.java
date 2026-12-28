@@ -157,7 +157,8 @@ final class CallableTyper {
                 type =
                         hasRest
                                 ? restElementType(parameter, scope)
-                                : checker.parameterType(parameter, scope);
+                                : checker.pathDims.abstractBodyParams(
+                                        literal, checker.parameterType(parameter, scope));
                 if (hasRest && type instanceof TypeVar tv && tv.isVariadic()) {
                     packRest =
                             TupleTypeAnnotations.isPackRestParam(
@@ -317,7 +318,8 @@ final class CallableTyper {
                     if (paramType != null
                             && paramType != Type.ERROR
                             && !Type.hasSyntheticTypeVar(paramType)) {
-                        checker.walk.declarationTypes.put(param, paramType);
+                        checker.walk.declarationTypes.put(
+                                param, checker.pathDims.instantiateBodyParams(literal, paramType));
                         appliedAny = true;
                     }
                 }
@@ -387,7 +389,10 @@ final class CallableTyper {
                             .type();
             return checker.pathDims.instantiateBodyParams(function, raw);
         }
-        return checker.walk.contextualReturnTypes.get(function);
+        Type contextual = checker.walk.contextualReturnTypes.get(function);
+        return contextual != null
+                ? checker.pathDims.instantiateBodyParams(function, contextual)
+                : null;
     }
 
     /**
@@ -413,11 +418,14 @@ final class CallableTyper {
         checker.walk.env = savedEnv.enterCallable();
         Type result;
         try {
-            result = computeBodyResult(literal, checker.walk.contextualReturnTypes.get(literal));
+            result =
+                    checker.pathDims.outsideSignatures(
+                            () -> computeBodyResult(literal, expectedReturnType(literal)));
         } finally {
             checker.walk.env = savedEnv;
             checker.results.exit(literal);
         }
+        result = checker.pathDims.abstractBodyParams(literal, result);
         boolean recursive = frame.recursive;
         Type candidate =
                 result == Type.NOTHING && !recursive ? Type.NOTHING : checker.inferred(result);
