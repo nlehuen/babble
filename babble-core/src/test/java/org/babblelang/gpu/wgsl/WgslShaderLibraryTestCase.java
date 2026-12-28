@@ -272,20 +272,23 @@ public class WgslShaderLibraryTestCase {
                     """
                     import fs from 'node:fs';
                     import http from 'node:http';
+                    import path from 'node:path';
                     import { spawn } from 'node:child_process';
 
-                    const shaders = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+                    const jsonFile = process.argv[2];
                     const chromeBin = process.argv[3];
-                    let resolveReport;
-                    const reportPromise = new Promise((r) => { resolveReport = r; });
+                    const workDir = path.dirname(jsonFile);
 
                     const html = `<!doctype html><script type="module">
                       const shaders = await (await fetch('/shaders.json')).json();
                       const out = { ok: true, tested: 0, skippedExt: 0, errors: [] };
                       try {
-                        const adapter = await navigator.gpu?.requestAdapter();
+                        let adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+                        if (!adapter) adapter = await navigator.gpu?.requestAdapter();
+                        if (!adapter) adapter = await navigator.gpu?.requestAdapter({ forceFallbackAdapter: true });
                         if (!adapter) {
-                          out.skippedNoAdapter = true;
+                          out.ok = false;
+                          out.errors.push('requestAdapter returned null');
                         } else {
                           const reqFeatures = [];
                           if (adapter.features.has('shader-f16')) reqFeatures.push('shader-f16');
@@ -295,14 +298,14 @@ public class WgslShaderLibraryTestCase {
                             requiredFeatures: reqFeatures,
                             requiredLimits: { maxStorageBuffersPerShaderStage: maxStorage }
                           });
-                          for (const s of shaders) {
+                          await Promise.all(shaders.map(async (s) => {
                             if (s.f16 && !device.features.has('shader-f16')) {
                               out.skippedExt++;
-                              continue;
+                              return;
                             }
                             if (s.subgroups && !device.features.has('subgroups')) {
                               out.skippedExt++;
-                              continue;
+                              return;
                             }
                             const mod = device.createShaderModule({ label: s.key, code: s.wgsl });
                             const info = await mod.getCompilationInfo();
@@ -310,7 +313,7 @@ public class WgslShaderLibraryTestCase {
                             if (errs.length > 0) {
                               out.ok = false;
                               out.errors.push(s.key + ': ' + errs.map((e) => e.lineNum + ':' + e.linePos + ' ' + e.message).join('; '));
-                              continue;
+                              return;
                             }
                             try {
                               await device.createComputePipelineAsync({
@@ -323,7 +326,7 @@ public class WgslShaderLibraryTestCase {
                               out.ok = false;
                               out.errors.push(s.key + ' pipeline: ' + String(e?.message ?? e));
                             }
-                          }
+                          }));
                         }
                       } catch (e) {
                         out.ok = false;
@@ -332,16 +335,20 @@ public class WgslShaderLibraryTestCase {
                       await fetch('/report', { method: 'POST', body: JSON.stringify(out) });
                     </script>`;
 
+                    let resolveReport = null;
                     const server = http.createServer((req, res) => {
                       if (req.url === '/shaders.json') {
                         res.writeHead(200, { 'Content-Type': 'application/json' });
-                        res.end(fs.readFileSync(process.argv[2]));
+                        res.end(fs.readFileSync(jsonFile));
                         return;
                       }
                       if (req.url === '/report') {
                         let body = '';
                         req.on('data', (c) => { body += c; });
-                        req.on('end', () => { res.end('ok'); resolveReport(JSON.parse(body)); });
+                        req.on('end', () => {
+                          res.end('ok');
+                          if (resolveReport) resolveReport(JSON.parse(body));
+                        });
                         return;
                       }
                       res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -349,20 +356,47 @@ public class WgslShaderLibraryTestCase {
                     });
                     await new Promise((r) => server.listen(0, '127.0.0.1', r));
                     const port = server.address().port;
-                    const proc = spawn(chromeBin, [
-                      '--headless=new', '--no-sandbox', '--no-first-run', '--no-default-browser-check',
-                      '--use-angle=vulkan', '--use-vulkan=swiftshader', '--enable-unsafe-webgpu',
-                      '--disable-vulkan-surface', `http://127.0.0.1:${port}/`
-                    ], { stdio: 'ignore' });
+
+                    async function runAttempt(attempt) {
+                      const profileDir = path.join(workDir, 'chrome-profile-' + attempt);
+                      fs.mkdirSync(profileDir, { recursive: true });
+                      const reportPromise = new Promise((r) => { resolveReport = r; });
+                      let stderr = '';
+                      const proc = spawn(chromeBin, [
+                        '--headless=new', '--no-sandbox', '--disable-setuid-sandbox',
+                        '--disable-dev-shm-usage', '--no-first-run', '--no-default-browser-check',
+                        '--disable-background-networking', '--disable-extensions', '--mute-audio',
+                        '--use-angle=vulkan', '--use-vulkan=swiftshader', '--enable-unsafe-webgpu',
+                        '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader',
+                        '--disable-vulkan-surface', '--user-data-dir=' + profileDir,
+                        `http://127.0.0.1:${port}/`
+                      ], { stdio: ['ignore', 'ignore', 'pipe'] });
+                      proc.stderr.on('data', (d) => { if (stderr.length < 4096) stderr += d.toString(); });
+                      let timer;
+                      try {
+                        return await Promise.race([
+                          reportPromise,
+                          new Promise((_, rej) => {
+                            timer = setTimeout(() => rej(new Error('Chrome Tint validation timed out: ' + stderr)), 60000);
+                          })
+                        ]);
+                      } finally {
+                        clearTimeout(timer);
+                        try { proc.kill('SIGKILL'); } catch {}
+                      }
+                    }
+
                     try {
-                      const res = await Promise.race([
-                        reportPromise,
-                        new Promise((_, rej) => setTimeout(() => rej(new Error('Chrome Tint validation timed out')), 15000))
-                      ]);
+                      let res;
+                      try {
+                        res = await runAttempt(1);
+                      } catch (e1) {
+                        res = await runAttempt(2);
+                      }
                       console.log(JSON.stringify(res));
-                      process.exitCode = res.ok ? 0 : 1;
+                      process.exitCode = res.ok && res.tested > 0 ? 0 : 1;
                     } finally {
-                      proc.kill();
+                      server.closeAllConnections?.();
                       server.close();
                     }
                     """,
@@ -376,7 +410,7 @@ public class WgslShaderLibraryTestCase {
                                     chrome.toString())
                             .redirectErrorStream(true)
                             .start();
-            boolean finished = p.waitFor(20, TimeUnit.SECONDS);
+            boolean finished = p.waitFor(130, TimeUnit.SECONDS);
             if (!finished) {
                 p.destroyForcibly();
                 throw new AssertionError("Chrome Tint WGSL validation process timed out");
