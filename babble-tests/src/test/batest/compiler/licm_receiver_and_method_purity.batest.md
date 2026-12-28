@@ -152,13 +152,13 @@ fn run (p:byte) -> bool {pure unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (p:byte) -> bool {pure unique}
+fn run (p:byte) -> bool {nothrow unique}
   true:bool
 ```
 
 ```hir
 ;; hir -O2 fn=run
-fn run (p:byte) -> bool {pure unique}
+fn run (p:byte) -> bool {nothrow unique}
   true:bool
 ```
 

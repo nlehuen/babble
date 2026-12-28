@@ -181,10 +181,12 @@ fn run () -> double {io}
 ;; hir -O2 fn=run
 fn run () -> double {io}
   (block
-    (call-fn emit "A" 1.0:double)
-    (def $sr_p0 (call-fn emit "B" 2.0:double))
-    (call-fn emit "C" 3.0:double)
-    var($sr_p0))
+    (def $cse0 name(emit))
+    (block
+      (call-fn emit "A" 1.0:double)
+      (def $sr_p0 (call-fn emit "B" 2.0:double))
+      (call-fn emit "C" 3.0:double)
+      var($sr_p0)))
 ```
 
 ## Conditional if/else record SROA, copy propagation, and self-assignment
@@ -620,6 +622,7 @@ fn run () -> double {io}
 ;; hir -O2 fn=run
 fn run () -> double {io}
   (block
+    (def $cse0 name(emit))
     (call-fn emit "A" 1.0:double)
     (block
       (def b (call-fn emit "B" 2.0:double))

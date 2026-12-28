@@ -452,7 +452,7 @@ assert(b.apply(3) == byte(3) and s.apply(4) == short(4))
 ```
 
 ```hir
-;; hir -O0,-O1 interface=IB
+;; hir -O0 interface=IB
 interface IB
   (def apply (fn-ref apply))
   fn apply (x:byte) -> byte {pure}
@@ -460,7 +460,15 @@ interface IB
 ```
 
 ```hir
-;; hir -O0,-O1 interface=IS
+;; hir -O1 interface=IB
+interface IB
+  (def apply (fn-ref apply))
+  fn apply (x:byte) -> byte {nothrow}
+    var(x)
+```
+
+```hir
+;; hir -O0 interface=IS
 interface IS
   (def apply (fn-ref apply))
   fn apply (x:short) -> short {pure}
@@ -468,10 +476,18 @@ interface IS
 ```
 
 ```hir
+;; hir -O1 interface=IS
+interface IS
+  (def apply (fn-ref apply))
+  fn apply (x:short) -> short {nothrow}
+    var(x)
+```
+
+```hir
 ;; hir -O2 interface=IS
 interface IS
   (def apply (fn-ref apply))
-  fn apply (x:short) -> short {pure}
+  fn apply (x:short) -> short {nothrow}
     var(x)
 ```
 
@@ -486,7 +502,7 @@ assert(cf.apply(1.5f) == 1.5f and cl.getAsLong() == 42L)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=IF
+;; hir -O0 interface=IF
 interface IF
   (def apply (fn-ref apply))
   fn apply (x:float) -> float {pure}
@@ -494,7 +510,15 @@ interface IF
 ```
 
 ```hir
-;; hir -O0,-O1 interface=IL
+;; hir -O1 interface=IF
+interface IF
+  (def apply (fn-ref apply))
+  fn apply (x:float) -> float {nothrow}
+    var(x)
+```
+
+```hir
+;; hir -O0 interface=IL
 interface IL
   (def getAsLong (fn-ref getAsLong))
   fn getAsLong () -> long {pure}
@@ -502,10 +526,18 @@ interface IL
 ```
 
 ```hir
+;; hir -O1 interface=IL
+interface IL
+  (def getAsLong (fn-ref getAsLong))
+  fn getAsLong () -> long {nothrow}
+    42:long
+```
+
+```hir
 ;; hir -O2 interface=IL
 interface IL
   (def getAsLong (fn-ref getAsLong))
-  fn getAsLong () -> long {pure}
+  fn getAsLong () -> long {nothrow}
     42:long
 ```
 
@@ -668,7 +700,7 @@ assert(C1().remove(3) == 3 and C1().remove("x") == "x")
 ```
 
 ```hir
-;; hir -O0,-O1 interface=MixIter
+;; hir -O0 interface=MixIter
 interface MixIter
   (def remove (overload (fn-ref remove#1) (fn-ref remove#2)))
   fn remove (n:int) -> int {pure}
@@ -678,12 +710,22 @@ interface MixIter
 ```
 
 ```hir
+;; hir -O1 interface=MixIter
+interface MixIter
+  (def remove (overload (fn-ref remove#1) (fn-ref remove#2)))
+  fn remove (n:int) -> int {nothrow}
+    var(n)
+  fn remove (s:obj) -> obj {nothrow}
+    var(s)
+```
+
+```hir
 ;; hir -O2 interface=MixIter
 interface MixIter
   (def remove (overload (fn-ref remove#1) (fn-ref remove#2)))
-  fn remove (n:int) -> int {pure}
+  fn remove (n:int) -> int {nothrow}
     var(n)
-  fn remove (s:obj) -> obj {pure}
+  fn remove (s:obj) -> obj {nothrow}
     var(s)
 ```
 
@@ -702,7 +744,7 @@ assert(a.append('x') != null and a.append("ab", 0, 1) != null)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=OvApp
+;; hir -O0 interface=OvApp
 interface OvApp
   (def append (overload (fn-ref append#1) (fn-ref append#2) (fn-ref append#3)))
   fn append (c:char) -> obj {pure}
@@ -714,13 +756,25 @@ interface OvApp
 ```
 
 ```hir
+;; hir -O1 interface=OvApp
+interface OvApp
+  (def append (overload (fn-ref append#1) (fn-ref append#2) (fn-ref append#3)))
+  fn append (c:char) -> obj {nothrow}
+    this
+  fn append (s:obj) -> obj {nothrow}
+    this
+  fn append (s:obj, i:int, j:int) -> obj {nothrow}
+    this
+```
+
+```hir
 ;; hir -O2 interface=OvApp
 interface OvApp
   (def append (overload (fn-ref append#1) (fn-ref append#2) (fn-ref append#3)))
-  fn append (c:char) -> obj {pure}
+  fn append (c:char) -> obj {nothrow}
     this
-  fn append (s:obj) -> obj {pure}
+  fn append (s:obj) -> obj {nothrow}
     this
-  fn append (s:obj, i:int, j:int) -> obj {pure}
+  fn append (s:obj, i:int, j:int) -> obj {nothrow}
     this
 ```

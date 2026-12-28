@@ -27,13 +27,13 @@ fn idGen (x:obj) -> obj {pure}
 
 ```hir
 ;; hir -O1 fn=idGen
-fn idGen (x:obj) -> obj {pure}
+fn idGen (x:obj) -> obj {nothrow}
   var(x)
 ```
 
 ```hir
 ;; hir -O2 fn=idGen
-fn idGen (x:obj) -> obj {pure}
+fn idGen (x:obj) -> obj {nothrow}
   var(x)
 ```
 
@@ -57,13 +57,13 @@ fn idRec (c:obj, x:obj) -> obj {pure}
 
 ```hir
 ;; hir -O1 fn=idRec
-fn idRec (c:obj, x:obj) -> obj {pure}
+fn idRec (c:obj, x:obj) -> obj {nothrow}
   var(x)
 ```
 
 ```hir
 ;; hir -O2 fn=idRec
-fn idRec (c:obj, x:obj) -> obj {pure}
+fn idRec (c:obj, x:obj) -> obj {nothrow}
   var(x)
 ```
 
@@ -87,13 +87,13 @@ fn rt (c:obj, x:obj) -> obj {pure}
 
 ```hir
 ;; hir -O1 fn=rt
-fn rt (c:obj, x:obj) -> obj {pure}
+fn rt (c:obj, x:obj) -> obj {nothrow}
   var(x)
 ```
 
 ```hir
 ;; hir -O2 fn=rt
-fn rt (c:obj, x:obj) -> obj {pure}
+fn rt (c:obj, x:obj) -> obj {nothrow}
   var(x)
 ```
 
@@ -186,7 +186,7 @@ fn fSl (c:obj, x:obj) -> obj {pure}
 
 ```hir
 ;; hir -O2 fn=fSl
-fn fSl (c:obj, x:obj) -> obj {pure}
+fn fSl (c:obj, x:obj) -> obj {nothrow}
   var(x)
 ```
 
@@ -379,7 +379,7 @@ fn eyeId (c:obj, x:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=eyeId
-fn eyeId (c:obj, x:obj) -> obj {pure unique}
+fn eyeId (c:obj, x:obj) -> obj {nothrow unique}
   var(x)
 ```
 
@@ -475,7 +475,7 @@ fn wSame (c:obj, m:obj, x:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=wSame
-fn wSame (c:obj, m:obj, x:obj) -> obj {pure unique}
+fn wSame (c:obj, m:obj, x:obj) -> obj {nothrow unique}
   var(x)
 ```
 
@@ -688,7 +688,7 @@ fn flRs (c:obj, x:obj) -> obj {pure}
 
 ```hir
 ;; hir -O2 fn=flRs
-fn flRs (c:obj, x:obj) -> obj {pure}
+fn flRs (c:obj, x:obj) -> obj {nothrow}
   var(x)
 ```
 
@@ -706,7 +706,7 @@ fn sqUn (c:obj, x:obj) -> obj {pure}
 
 ```hir
 ;; hir -O2 fn=sqUn
-fn sqUn (c:obj, x:obj) -> obj {pure}
+fn sqUn (c:obj, x:obj) -> obj {nothrow}
   var(x)
 ```
 

@@ -11,16 +11,19 @@ import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
+import org.babblelang.common.CallSite;
 import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirClass;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirInterface;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
 import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
+import org.babblelang.opt.PassContext;
 
 /**
  * Automatic {@code $u0} unboxed-record interface call rewriting and compiled implementor method
@@ -42,7 +45,8 @@ final class InterfaceUnboxSpecializer {
         // combinators immediately qualify for `m$<name>$u0` synthesis in Phase B.
         HirModule cur =
                 rewriteInterfaceCalls(module, localLayouts, initBindings, nextVarId, rewrites);
-        return synthesizeClassUnboxedMethods(cur, localLayouts, nextVarId, nextOwnerId, rewrites);
+        cur = synthesizeClassUnboxedMethods(cur, localLayouts, nextVarId, nextOwnerId, rewrites);
+        return cur;
     }
 
     // ---------------------------------------------------------------- Phase A: call rewriting
@@ -758,5 +762,301 @@ final class InterfaceUnboxSpecializer {
             return null;
         }
         return methodPlan;
+    }
+
+    // ---------------------------------------------------------------- Phase C: single-impl
+    // devirtualization (BIP096-I3)
+
+    static HirModule devirtualizeSingleImplInterfaces(
+            HirModule module, PassContext context, int[] rewrites) {
+        Map<String, HirClass> singleImpls = collectSingleImplInterfaces(module, context);
+        if (singleImpls.isEmpty()) {
+            return module;
+        }
+        return HirRewriter.rewriteModule(
+                module,
+                (ownerId, fnId, stmts) ->
+                        HirRewriter.rewriteList(
+                                stmts,
+                                s ->
+                                        devirtualizeSingleImplExpr(
+                                                s, ownerId, fnId, module, singleImpls, rewrites)),
+                ex -> {
+                    List<HirExpr> rw =
+                            HirRewriter.rewriteList(
+                                    List.of(ex),
+                                    s ->
+                                            devirtualizeSingleImplExpr(
+                                                    s, -1, -1, module, singleImpls, rewrites));
+                    return rw.size() == 1 ? rw.get(0) : ex;
+                },
+                module::nextVarId);
+    }
+
+    private static Map<String, HirClass> collectSingleImplInterfaces(
+            HirModule module, PassContext context) {
+        if (module.interfaces().isEmpty() || module.classes().isEmpty()) {
+            return Map.of();
+        }
+        boolean sessionInput = context != null && context.sessionInput();
+        Set<String> exportedNames = Set.of(module.exports());
+        Set<Integer> exportedIfaceIds = collectExportedInterfaceIds(module, exportedNames);
+        Set<String> subInterfacedIds = collectSubInterfacedIds(module);
+        Map<String, HirClass> out = new LinkedHashMap<>();
+        for (HirInterface iface : module.interfaces().values()) {
+            String ifaceTypeId = iface.typeId();
+            if (ifaceTypeId == null
+                    || !module.ownInterfaceJvmNames().containsKey(ifaceTypeId)
+                    || subInterfacedIds.contains(ifaceTypeId)) {
+                continue;
+            }
+            boolean sealedSingle = iface.isSealed() && iface.permittedSubtypeJvmNames().size() == 1;
+            boolean unexported =
+                    !sessionInput
+                            && iface.shape() != null
+                            && iface.shape().name() != null
+                            && !exportedNames.contains(iface.shape().name())
+                            && !exportedIfaceIds.contains(iface.id());
+            if (!unexported && !sealedSingle) {
+                continue;
+            }
+            HirClass onlyImpl = findUniqueImplementer(module, iface);
+            if (onlyImpl == null || !onlyImpl.hasCompiledClass() || onlyImpl.isEnum()) {
+                continue;
+            }
+            if (sealedSingle
+                    && (onlyImpl.jvmName() == null
+                            || !onlyImpl.jvmName()
+                                    .equals(iface.permittedSubtypeJvmNames().get(0)))) {
+                continue;
+            }
+            out.put(ifaceTypeId, onlyImpl);
+        }
+        return out;
+    }
+
+    private static Set<Integer> collectExportedInterfaceIds(
+            HirModule module, Set<String> exportedNames) {
+        if (exportedNames.isEmpty()) {
+            return Set.of();
+        }
+        Set<Integer> ids = new HashSet<>();
+        for (HirExpr stmt : module.topLevelStatements()) {
+            if (stmt instanceof HirExpr.Def d
+                    && exportedNames.contains(d.name())
+                    && HirRewriter.unwrapTransparent(d.value())
+                            instanceof HirExpr.InterfaceExpr ie) {
+                ids.add(ie.interfaceId());
+            }
+        }
+        return ids;
+    }
+
+    private static Set<String> collectSubInterfacedIds(HirModule module) {
+        Set<String> extended = new HashSet<>();
+        for (HirInterface other : module.interfaces().values()) {
+            String otherTypeId = other.typeId();
+            if (otherTypeId != null) {
+                LoweringTargets.TypeHierarchyInfo thi = module.typeHierarchy(otherTypeId);
+                if (thi != null && thi.allBabbleInterfaceIds() != null) {
+                    for (String ancId : thi.allBabbleInterfaceIds()) {
+                        if (!ancId.equals(otherTypeId)) {
+                            extended.add(ancId);
+                        }
+                    }
+                }
+            }
+            if (!other.extendedJvmInterfaces().isEmpty()) {
+                for (HirInterface candidate : module.interfaces().values()) {
+                    if (candidate.id() != other.id()
+                            && candidate.typeId() != null
+                            && candidate.jvmName() != null
+                            && other.extendedJvmInterfaces().contains(candidate.jvmName())) {
+                        extended.add(candidate.typeId());
+                    }
+                }
+            }
+        }
+        return extended;
+    }
+
+    private static HirClass findUniqueImplementer(HirModule module, HirInterface iface) {
+        String ifaceTypeId = iface.typeId();
+        String ifaceJvm = iface.jvmName();
+        HirClass found = null;
+        for (HirClass cls : module.classes().values()) {
+            boolean implementsIface = false;
+            if (cls.typeId() != null) {
+                LoweringTargets.TypeHierarchyInfo thi = module.typeHierarchy(cls.typeId());
+                if (thi != null
+                        && thi.allBabbleInterfaceIds() != null
+                        && thi.allBabbleInterfaceIds().contains(ifaceTypeId)) {
+                    implementsIface = true;
+                }
+            }
+            if (!implementsIface
+                    && ifaceJvm != null
+                    && cls.implementedJvmInterfaces().contains(ifaceJvm)) {
+                implementsIface = true;
+            }
+            if (implementsIface) {
+                if (found != null) {
+                    return null;
+                }
+                found = cls;
+            }
+        }
+        return found;
+    }
+
+    private static HirExpr devirtualizeSingleImplExpr(
+            HirExpr expr,
+            int enclosingOwnerId,
+            int enclosingFnId,
+            HirModule module,
+            Map<String, HirClass> singleImpls,
+            int[] rewrites) {
+        if (expr == null || expr instanceof HirExpr.Literally) {
+            return expr;
+        }
+        HirExpr cur =
+                HirRewriter.rewriteChildren(
+                        expr,
+                        child ->
+                                devirtualizeSingleImplExpr(
+                                        child,
+                                        enclosingOwnerId,
+                                        enclosingFnId,
+                                        module,
+                                        singleImpls,
+                                        rewrites));
+        if (!(cur instanceof HirExpr.Call c && c.target() instanceof HirCallTarget.Interface ic)) {
+            return cur;
+        }
+        HirClass impl = singleImpls.get(ic.interfaceTypeId());
+        if (impl == null) {
+            return cur;
+        }
+        // (a) No runtime checkedType cast on the call result.
+        if (c.meta().checkedType() != null) {
+            return cur;
+        }
+        // (b) Receiver must be proven non-null and non-TDZ.
+        if (!isProvenNonNullAndNonTdz(c.receiver(), enclosingOwnerId, enclosingFnId, impl)) {
+            return cur;
+        }
+        // (c) Concrete class must materialize a single non-overloaded DirectThisMethod (never an
+        // un-overridden interface default method).
+        String memberName = ic.memberName();
+        boolean isUnboxed = memberName.endsWith(LoweringTargets.UnboxedCompanionSpec.SUFFIX);
+        String baseName =
+                isUnboxed
+                        ? memberName.substring(
+                                0,
+                                memberName.length()
+                                        - LoweringTargets.UnboxedCompanionSpec.SUFFIX.length())
+                        : memberName;
+        if (impl.overloadMethodFunctionIds().containsKey(baseName)
+                || impl.overloadMethodFunctionIds().containsKey(memberName)) {
+            return cur;
+        }
+        Integer fnId =
+                isUnboxed
+                        ? impl.unboxedMethodFunctionIds().get(baseName)
+                        : impl.methodFunctionIds().get(memberName);
+        if (fnId == null || fnId < 0) {
+            return cur;
+        }
+        HirFunction implMethod = module.function(fnId);
+        if (implMethod == null
+                || implMethod.isInterfaceDefault()
+                || !implMethod.isCompiledClassMethod()
+                || implMethod.ownerClassId() != impl.id()) {
+            return cur;
+        }
+        // (d) Signature and identity-positional binding must match.
+        if (ic.binding() != null && !ic.binding().isIdentityPositional()) {
+            return cur;
+        }
+        LoweringTargets.FunctionSignature sig = ic.signature();
+        if (sig == null
+                || !implMethod.hasSpec()
+                || implMethod.hasOptionalMask()
+                || sig.hasOptionalMask()
+                || implMethod.optionalCount() > 0
+                || sig.optionalCount() > 0
+                || implMethod.effectiveRestIndex() >= 0
+                || sig.restIndex() >= 0
+                || c.args().size() != implMethod.params().size()
+                || sig.parameterKinds().length != implMethod.params().size()
+                || implMethod.returnKind() != sig.returnKind()) {
+            return cur;
+        }
+        for (int i = 0; i < implMethod.params().size(); i++) {
+            if (implMethod.params().get(i).kind() != sig.parameterKinds()[i]) {
+                return cur;
+            }
+        }
+
+        String recvText =
+                c.receiver() instanceof HirExpr.ThisRef
+                        ? null
+                        : (ic.receiverText() != null && !ic.receiverText().isEmpty()
+                                ? ic.receiverText()
+                                : "receiver");
+        String targetLabel = (recvText != null ? recvText : "this") + "." + memberName;
+        CallSite callSite =
+                new CallSite(
+                        module.sourceName(),
+                        c.meta().line(),
+                        targetLabel,
+                        new String[c.args().size()]);
+        rewrites[0]++;
+        return HirExpr.Call.directThisMethod(
+                c.receiver(),
+                recvText,
+                impl.id(),
+                null,
+                impl.typeId(),
+                memberName,
+                -1,
+                implMethod.id(),
+                null,
+                c.args(),
+                ic.binding(),
+                callSite,
+                c.meta().withEffects(implMethod.effects()));
+    }
+
+    private static boolean isProvenNonNullAndNonTdz(
+            HirExpr receiver, int enclosingOwnerId, int enclosingFnId, HirClass impl) {
+        if (receiver == null) {
+            return false;
+        }
+        if (enclosingFnId < 0 && enclosingOwnerId == impl.id() && !impl.fastRecord()) {
+            return false;
+        }
+        HirExpr u = HirRewriter.unwrapTransparent(receiver);
+        boolean nonNull =
+                receiver.meta().nonNull()
+                        || u instanceof HirExpr.ThisRef
+                        || u instanceof HirExpr.DirectNew
+                        || HirEffectAnalysis.isNonNull(u);
+        if (!nonNull) {
+            return false;
+        }
+        if (u instanceof HirExpr.VarRead vr) {
+            return !vr.var().mayBeUndefined() || vr.var().definitelyDefined();
+        }
+        if (u instanceof HirExpr.NameRead nr) {
+            return nr.finalBinding() && nr.definitelyDefined();
+        }
+        if (u instanceof HirExpr.ThisRef tr) {
+            if (tr.var() != null && tr.var().mayBeUndefined() && !tr.var().definitelyDefined()) {
+                return false;
+            }
+            return (enclosingFnId >= 0 && enclosingOwnerId != impl.id()) || impl.fastRecord();
+        }
+        return true;
     }
 }

@@ -207,4 +207,7 @@ error[E0307]: Function check declared nothrow violates nothrow guarantee
    |
  1 | def check = fn nothrow (x: any, a: array of any): bool -> (x in a)
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                            ------ in may throw
+   |
+   = note: in is not proven nothrow
 ```

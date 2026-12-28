@@ -652,6 +652,11 @@ error[E0307]: Function pureFn declared nothrow violates nothrow guarantee
  3 | |     1
  4 | | )
    | |^
+ 2 |     throw exception("boom")
+   |     ----------------------- explicit throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: explicit 'throw' is not caught locally
 ```
 
 ## Unclosed parenthesis before top-level var declaration

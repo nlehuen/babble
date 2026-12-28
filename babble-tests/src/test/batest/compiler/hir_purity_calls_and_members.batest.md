@@ -73,7 +73,7 @@ fn run (n:int) -> int {io}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (n:int) -> int {io}
+fn run (n:int) -> int {io nothrow}
   (def pt (jnew Point 1:int 2:int))
   (def a 0:int)
   (def i 0:int)
@@ -88,7 +88,7 @@ fn run (n:int) -> int {io}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (n:int) -> int {io}
+fn run (n:int) -> int {io nothrow}
   (def pt (jnew Point 1:int 2:int))
   (def a 0:int)
   (def i 0:int)

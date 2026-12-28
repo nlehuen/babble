@@ -17,7 +17,8 @@ public record HirParam(
         boolean mutable,
         int line,
         String nominalDescriptor,
-        HirFlagSetMeta flagSet) {
+        HirFlagSetMeta flagSet,
+        boolean callable) {
     public HirParam {
         flagSet = flagSet == null && var != null ? var.flagSet() : flagSet;
         kind = kind != null ? kind : PrimitiveKind.NONE;
@@ -54,7 +55,8 @@ public record HirParam(
                 mutable,
                 line,
                 nominalDescriptor,
-                null);
+                null,
+                false);
     }
 
     public HirParam(
@@ -163,6 +165,7 @@ public record HirParam(
                 mutable,
                 line,
                 nominalDescriptor,
-                flagSet);
+                flagSet,
+                callable);
     }
 }

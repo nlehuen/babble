@@ -78,13 +78,13 @@ fn f () -> bool {pure unique}
 
 ```hir
 ;; hir -O1 fn=f
-fn f () -> bool {pure unique}
+fn f () -> bool {nothrow unique}
   true:bool
 ```
 
 ```hir
 ;; hir -O2 fn=f
-fn f () -> bool {pure unique}
+fn f () -> bool {nothrow unique}
   true:bool
 ```
 
@@ -176,13 +176,13 @@ fn f () -> bool {pure unique}
 
 ```hir
 ;; hir -O1 fn=f
-fn f () -> bool {pure unique}
+fn f () -> bool {nothrow unique}
   true:bool
 ```
 
 ```hir
 ;; hir -O2 fn=f
-fn f () -> bool {pure unique}
+fn f () -> bool {nothrow unique}
   true:bool
 ```
 

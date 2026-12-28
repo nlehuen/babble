@@ -20,15 +20,24 @@ println(measure(Vec2(3.0, 4.0)))
 ```
 
 ```hir
-;; hir -O0,-O1 fn=measure
+;; hir -O0 fn=measure
 fn measure (m:obj) -> double {pure unique}
   (call-iface var(m).normSq)
 ```
 
 ```hir
+;; hir -O1 fn=measure
+fn measure (m:obj) -> double {nothrow unique}
+  (+:double (*:double (get-field var(m).x) (get-field var(m).x)) (*:double (get-field var(m).y) (get-field var(m).y)))
+```
+
+```hir
 ;; hir -O2 fn=measure
-fn measure (m:obj) -> double {pure unique}
-  (call-iface var(m).normSq)
+fn measure (m:obj) -> double {nothrow unique}
+  (block
+    (def $cse0 (get-field var(m).x))
+    (def $cse1 (get-field var(m).y))
+    (+:double (*:double var($cse0) var($cse0)) (*:double var($cse1) var($cse1))))
 ```
 
 ## 2x3 capability transitions: mut unique to frozen unique (BIP053)

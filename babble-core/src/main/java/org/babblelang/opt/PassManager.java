@@ -12,6 +12,7 @@ import org.babblelang.opt.hir.HirAeGraphPass;
 import org.babblelang.opt.hir.HirConstClonePass;
 import org.babblelang.opt.hir.HirDcePass;
 import org.babblelang.opt.hir.HirEGraphSimplifyPass;
+import org.babblelang.opt.hir.HirEffectRefinePass;
 import org.babblelang.opt.hir.HirLicmPass;
 import org.babblelang.opt.hir.HirLinearEscapePass;
 import org.babblelang.opt.hir.HirPredicateReorderPass;
@@ -45,6 +46,7 @@ public final class PassManager {
                     new TensorOptPass(),
                     new FbipReusePass(),
                     new HirDcePass(),
+                    new HirEffectRefinePass(),
                     new HirLicmPass(),
                     new HirPredicateReorderPass());
 
@@ -60,6 +62,7 @@ public final class PassManager {
                     new TensorOptPass(),
                     new FbipReusePass(),
                     new HirDcePass(),
+                    new HirEffectRefinePass(),
                     new HirLicmPass(),
                     new HirPredicateReorderPass(),
                     new HirLinearEscapePass());

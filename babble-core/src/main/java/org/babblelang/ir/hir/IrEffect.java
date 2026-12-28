@@ -140,6 +140,16 @@ public record IrEffect(
                 && deterministic;
     }
 
+    /**
+     * True if this expression is deterministic and depends only on immutable state ({@code PURE} or
+     * {@code READ} on {@code FROZEN}), regardless of {@code nothrow} or {@code terminates} ({@code
+     * BIP096-I1}).
+     */
+    public boolean isValueNumberable() {
+        return (kind == Kind.PURE || (kind == Kind.READ && alias instanceof AliasClass.Frozen))
+                && deterministic;
+    }
+
     /** True if this expression is a deterministic, terminating, nothrow heap read. */
     public boolean isReadFloatable() {
         return kind == Kind.READ && nothrow && terminates && deterministic;

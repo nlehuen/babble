@@ -1,6 +1,13 @@
 package org.babblelang.tests;
 
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.VariableKind;
+import org.babblelang.effects.Effect;
 import org.babblelang.ir.egraph.AeGraph;
 import org.babblelang.ir.egraph.AlgebraicRules;
 import org.babblelang.ir.egraph.BitwiseRules;
@@ -8,6 +15,13 @@ import org.babblelang.ir.egraph.ConversionRules;
 import org.babblelang.ir.egraph.EGraph;
 import org.babblelang.ir.egraph.ENode;
 import org.babblelang.ir.egraph.ENodeConstFolder;
+import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirModule;
+import org.babblelang.ir.hir.HirVar;
+import org.babblelang.opt.PassContext;
+import org.babblelang.opt.hir.HirAeGraphPass;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -470,9 +484,7 @@ public class AeGraphRulesTestCase {
         int one = g.addConst(1, PrimitiveKind.INT);
         int minusOne = g.addConst(-1, PrimitiveKind.INT);
 
-        // Regression for Blocker #1: (-effA) + effB and (-pureX) + effB and (-effA) + pureY must
-        // NEVER emit SUB(rhs, lhs), whereas (-pureX) + pureY DOES emit SUB(pureY, pureX) and
-        // effA + (-effB) DOES emit SUB(effA, effB).
+        // Both sides non-droppable: (-effA) + effB MUST NEVER swap to effB - effA.
         int negEffA = g.addAndElaborate(ENode.unary(ENode.Op.NEG, PrimitiveKind.INT, effA), false);
         int negPureX = g.addAndElaborate(ENode.unary(ENode.Op.NEG, PrimitiveKind.INT, pureX), true);
         int negEffB = g.addAndElaborate(ENode.unary(ENode.Op.NEG, PrimitiveKind.INT, effB), false);
@@ -484,20 +496,46 @@ public class AeGraphRulesTestCase {
             Assertions.assertNotEquals(
                     ENode.Op.SUB, n.op(), "(-effA) + effB must not swap to effB - effA");
         }
-        int swapImpureRight =
+
+        // Memory-read droppable + mutating non-droppable MUST NOT swap (would reorder READ past
+        // WRITE/IMPURE):
+        int arr = g.addOpaque("arr", PrimitiveKind.NONE, true, true, false, null);
+        int zeroIdx = g.addConst(0, PrimitiveKind.INT);
+        int memRead =
+                g.addAndElaborate(
+                        ENode.read(ENode.Op.ARRAY_GET, null, 0, PrimitiveKind.INT, arr, zeroIdx),
+                        true,
+                        true);
+        int mutReadOrder =
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, negEffA, memRead), false);
+        for (ENode n : g.nodesIn(mutReadOrder)) {
+            Assertions.assertNotEquals(
+                    ENode.Op.SUB,
+                    n.op(),
+                    "(-mutatingOpaque) + memRead must not swap to memRead - mutatingOpaque");
+        }
+
+        // Tier 2a: (-pureX) + effB -> effB - pureX and (-effA) + pureY -> pureY - effA ARE
+        // allowed because pureX / pureY are pure droppable:
+        int swapPureLeft =
                 g.addAndElaborate(
                         ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, negPureX, effB), false);
-        for (ENode n : g.nodesIn(swapImpureRight)) {
-            Assertions.assertNotEquals(
-                    ENode.Op.SUB, n.op(), "(-pureX) + effB must not swap to effB - pureX");
-        }
-        int swapImpureLeft =
+        Assertions.assertTrue(
+                g.nodesIn(swapPureLeft).stream()
+                        .anyMatch(n ->
+                                n.op() == ENode.Op.SUB
+                                        && g.find(n.child(0)) == effB
+                                        && g.find(n.child(1)) == pureX));
+        int swapPureRight =
                 g.addAndElaborate(
                         ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, negEffA, pureY), false);
-        for (ENode n : g.nodesIn(swapImpureLeft)) {
-            Assertions.assertNotEquals(
-                    ENode.Op.SUB, n.op(), "(-effA) + pureY must not swap to pureY - effA");
-        }
+        Assertions.assertTrue(
+                g.nodesIn(swapPureRight).stream()
+                        .anyMatch(n ->
+                                n.op() == ENode.Op.SUB
+                                        && g.find(n.child(0)) == pureY
+                                        && g.find(n.child(1)) == effA));
 
         int swapPureBoth =
                 g.addAndElaborate(
@@ -520,67 +558,981 @@ public class AeGraphRulesTestCase {
         }
         Assertions.assertTrue(foundOrderPreservingSub);
 
-        // Inverse cancellations must NOT drop non-droppable operands:
+        // Effect-retaining cancelling/absorbing rules fire on AeGraph (allowsEffectRetainingRewrite
+        // == true) while cyclic EGraph keeps allowsEffectRetainingRewrite == false:
         int xPlusEffA =
                 g.addAndElaborate(
                         ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, pureX, effA), false);
-        Assertions.assertNotEquals(
+        Assertions.assertEquals(
                 pureX,
                 g.addAndElaborate(
                         ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, xPlusEffA, effA), false));
         int xSubEffA =
                 g.addAndElaborate(
                         ENode.binary(ENode.Op.SUB, PrimitiveKind.INT, pureX, effA), false);
-        Assertions.assertNotEquals(
+        Assertions.assertEquals(
                 pureX,
                 g.addAndElaborate(
                         ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, xSubEffA, effA), false));
         int xXorEffA =
                 g.addAndElaborate(
                         ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.INT, pureX, effA), false);
-        Assertions.assertNotEquals(
+        Assertions.assertEquals(
                 pureX,
                 g.addAndElaborate(
                         ENode.binary(ENode.Op.BIT_XOR, PrimitiveKind.INT, xXorEffA, effA), false));
 
-        // Absorbers, shifts, mod, bool, and conversions must NOT drop non-droppable operands:
-        Assertions.assertNull(
-                g.constantOf(
-                        g.addAndElaborate(
-                                ENode.binary(ENode.Op.SHL, PrimitiveKind.INT, zero, effA), false)));
-        Assertions.assertNull(
-                g.constantOf(
-                        g.addAndElaborate(
-                                ENode.binary(ENode.Op.SHR, PrimitiveKind.INT, minusOne, effA),
-                                false)));
-        Assertions.assertNull(
-                g.constantOf(
-                        g.addAndElaborate(
-                                ENode.binary(ENode.Op.MOD, PrimitiveKind.INT, effA, one), false)));
+        Assertions.assertEquals(
+                zero,
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.SHL, PrimitiveKind.INT, zero, effA), false));
+        Assertions.assertEquals(
+                minusOne,
+                g.addAndElaborate(
+                        ENode.binary(ENode.Op.SHR, PrimitiveKind.INT, minusOne, effA), false));
+        Assertions.assertEquals(
+                zero,
+                g.addAndElaborate(ENode.binary(ENode.Op.MOD, PrimitiveKind.INT, effA, one), false));
         int effBool = g.addOpaque("effP", PrimitiveKind.BOOL, false, false, true, null);
         int bFalse = g.addConst(false, PrimitiveKind.BOOL);
         int bTrue = g.addConst(true, PrimitiveKind.BOOL);
-        Assertions.assertNull(
+        Assertions.assertEquals(
+                Boolean.FALSE,
                 g.constantOf(
-                        g.addAndElaborate(
-                                ENode.binary(ENode.Op.BIT_AND, PrimitiveKind.BOOL, bFalse, effBool),
-                                false)));
-        Assertions.assertNull(
+                                g.addAndElaborate(
+                                        ENode.binary(
+                                                ENode.Op.BIT_AND,
+                                                PrimitiveKind.BOOL,
+                                                bFalse,
+                                                effBool),
+                                        false))
+                        .literal());
+        Assertions.assertEquals(
+                Boolean.TRUE,
                 g.constantOf(
-                        g.addAndElaborate(
-                                ENode.binary(ENode.Op.BIT_OR, PrimitiveKind.BOOL, bTrue, effBool),
-                                false)));
-        Assertions.assertNull(
+                                g.addAndElaborate(
+                                        ENode.binary(
+                                                ENode.Op.BIT_OR,
+                                                PrimitiveKind.BOOL,
+                                                bTrue,
+                                                effBool),
+                                        false))
+                        .literal());
+        Assertions.assertEquals(
+                Boolean.FALSE,
                 g.constantOf(
-                        g.addAndElaborate(
-                                ENode.binary(
-                                        ENode.Op.BIT_XOR, PrimitiveKind.BOOL, effBool, effBool),
-                                false)));
+                                g.addAndElaborate(
+                                        ENode.binary(
+                                                ENode.Op.BIT_XOR,
+                                                PrimitiveKind.BOOL,
+                                                effBool,
+                                                effBool),
+                                        false))
+                        .literal());
 
         int obj = g.addOpaque("obj", PrimitiveKind.NONE, true, false, false, null);
         int throwingNnInt = g.addAndElaborate(ENode.nonNull(PrimitiveKind.INT, obj), false, true);
         Assertions.assertNotEquals(
                 obj, g.addAndElaborate(ENode.convert(PrimitiveKind.NONE, throwingNnInt), false));
         g.verifyAcyclicityInvariants();
+    }
+
+    @Test
+    public void testBip096P1PrefixSeqAndTier2aHirPass() {
+        EffectSet pureThrowNonTerm =
+                new EffectSet(
+                        EnumSet.of(Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC),
+                        EnumSet.noneOf(Effect.class),
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false);
+        EffectSet pureNothrowTerm =
+                new EffectSet(
+                        EnumSet.of(
+                                Effect.PURE, Effect.HERMETIC, Effect.DETERMINISTIC, Effect.NOTHROW),
+                        EnumSet.noneOf(Effect.class),
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        true,
+                        false,
+                        false,
+                        false);
+
+        ExprMeta intThrowMeta =
+                new ExprMeta(10, PrimitiveKind.INT, -1, null, pureThrowNonTerm, true, false);
+        ExprMeta boolThrowMeta =
+                new ExprMeta(30, PrimitiveKind.BOOL, -1, null, pureThrowNonTerm, true, false);
+        ExprMeta dblThrowMeta =
+                new ExprMeta(40, PrimitiveKind.DOUBLE, -1, null, pureThrowNonTerm, true, false);
+        ExprMeta intPureMeta =
+                new ExprMeta(5, PrimitiveKind.INT, -1, null, pureNothrowTerm, true, false);
+
+        HirVar xVar =
+                new HirVar(
+                        1,
+                        "x",
+                        VariableKind.PARAMETER,
+                        100,
+                        PrimitiveKind.INT,
+                        false,
+                        true,
+                        false,
+                        true);
+        HirVar nzVar =
+                new HirVar(
+                        2,
+                        "nz",
+                        VariableKind.PARAMETER,
+                        100,
+                        PrimitiveKind.INT,
+                        false,
+                        true,
+                        false,
+                        true);
+        HirVar rVar =
+                new HirVar(
+                        3,
+                        "r",
+                        VariableKind.DEFINITION,
+                        100,
+                        PrimitiveKind.INT,
+                        false,
+                        true,
+                        false,
+                        true);
+
+        HirExpr fnAName = new HirExpr.NameRead("a", true, true, ExprMeta.of(1, PrimitiveKind.NONE));
+        HirExpr fnBName = new HirExpr.NameRead("b", true, true, ExprMeta.of(2, PrimitiveKind.NONE));
+        HirExpr fnCName = new HirExpr.NameRead("c", true, true, ExprMeta.of(3, PrimitiveKind.NONE));
+        HirExpr fnDName = new HirExpr.NameRead("d", true, true, ExprMeta.of(4, PrimitiveKind.NONE));
+
+        HirExpr mayThrowBody =
+                new HirExpr.Throw(
+                        new HirExpr.Const("boom", ExprMeta.of(1, PrimitiveKind.NONE, true, true)),
+                        false,
+                        ExprMeta.of(1, PrimitiveKind.NONE));
+
+        HirFunction fnA =
+                new HirFunction(
+                        1,
+                        "a",
+                        "a",
+                        -1,
+                        null,
+                        false,
+                        new String[0],
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        0,
+                        0,
+                        -1,
+                        -1,
+                        PrimitiveKind.INT,
+                        -1,
+                        pureThrowNonTerm,
+                        List.of(mayThrowBody),
+                        1,
+                        "test",
+                        "I",
+                        false);
+        HirFunction fnB =
+                new HirFunction(
+                        2,
+                        "b",
+                        "b",
+                        -1,
+                        null,
+                        false,
+                        new String[0],
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        0,
+                        0,
+                        -1,
+                        -1,
+                        PrimitiveKind.INT,
+                        -1,
+                        pureThrowNonTerm,
+                        List.of(mayThrowBody),
+                        2,
+                        "test",
+                        "I",
+                        false);
+        HirFunction fnC =
+                new HirFunction(
+                        3,
+                        "c",
+                        "c",
+                        -1,
+                        null,
+                        false,
+                        new String[0],
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        0,
+                        0,
+                        -1,
+                        -1,
+                        PrimitiveKind.BOOL,
+                        -1,
+                        pureThrowNonTerm,
+                        List.of(mayThrowBody),
+                        3,
+                        "test",
+                        "Z",
+                        false);
+        HirFunction fnD =
+                new HirFunction(
+                        4,
+                        "d",
+                        "d",
+                        -1,
+                        null,
+                        false,
+                        new String[0],
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        0,
+                        0,
+                        -1,
+                        -1,
+                        PrimitiveKind.DOUBLE,
+                        -1,
+                        pureThrowNonTerm,
+                        List.of(mayThrowBody),
+                        4,
+                        "test",
+                        "D",
+                        false);
+
+        java.util.function.IntFunction<HirExpr> callA =
+                line ->
+                        HirExpr.Call.directBabble(
+                                fnAName, 1, List.of(), null, intThrowMeta.withLine(line));
+        java.util.function.IntFunction<HirExpr> callB =
+                line ->
+                        HirExpr.Call.directBabble(
+                                fnBName, 2, List.of(), null, intThrowMeta.withLine(line));
+        HirExpr callC = HirExpr.Call.directBabble(fnCName, 3, List.of(), null, boolThrowMeta);
+        java.util.function.IntFunction<HirExpr> callD =
+                line ->
+                        HirExpr.Call.directBabble(
+                                fnDName, 4, List.of(), null, dblThrowMeta.withLine(line));
+
+        HirExpr xRead = new HirExpr.VarRead(xVar, intPureMeta);
+        HirExpr nzRead = new HirExpr.VarRead(nzVar, intPureMeta.withBounds(IntBounds.of(1, 100)));
+
+        // Statements exercising Pillar 1 + Tier 2a:
+        // 0: a()@10 - a()@11 => (def _ = a()@10; 0)
+        HirExpr sSubSelf =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.SUB,
+                        callA.apply(10),
+                        callA.apply(11),
+                        "",
+                        "",
+                        intThrowMeta.withLine(10));
+        // 1: (a()@12 + b()@13) - b()@14 => (def $t = a()@12; def _ = b()@13; $t)
+        HirExpr sAddSubB =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.SUB,
+                        new HirExpr.Binary(
+                                HirExpr.BinaryOp.ADD,
+                                callA.apply(12),
+                                callB.apply(13),
+                                "",
+                                "",
+                                intThrowMeta.withLine(12)),
+                        callB.apply(14),
+                        "",
+                        "",
+                        intThrowMeta.withLine(12));
+        // 2: (a()@15 - b()@16) - a()@17 => (def _ = a()@15; -b()@16)
+        HirExpr sSubSubA =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.SUB,
+                        new HirExpr.Binary(
+                                HirExpr.BinaryOp.SUB,
+                                callA.apply(15),
+                                callB.apply(16),
+                                "",
+                                "",
+                                intThrowMeta.withLine(15)),
+                        callA.apply(17),
+                        "",
+                        "",
+                        intThrowMeta.withLine(15));
+        // 3: 1 + (a()@18 - a()@19) => (def _ = a()@18; 1)
+        HirExpr sNestedAdd =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.ADD,
+                        new HirExpr.Const(1, intPureMeta),
+                        new HirExpr.Binary(
+                                HirExpr.BinaryOp.SUB,
+                                callA.apply(18),
+                                callA.apply(19),
+                                "",
+                                "",
+                                intThrowMeta.withLine(18)),
+                        "",
+                        "",
+                        intThrowMeta.withLine(18));
+        // 4: 0 * (a()@20 - a()@21) => (def _ = a()@20; 0)
+        HirExpr sNestedMul0 =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.MUL,
+                        new HirExpr.Const(0, intPureMeta),
+                        new HirExpr.Binary(
+                                HirExpr.BinaryOp.SUB,
+                                callA.apply(20),
+                                callA.apply(21),
+                                "",
+                                "",
+                                intThrowMeta.withLine(20)),
+                        "",
+                        "",
+                        intThrowMeta.withLine(20));
+        // 5: if c()@30 then x else x => (def _ = c()@30; x)
+        HirExpr sSameBranchIf = new HirExpr.If(callC, xRead, xRead, intThrowMeta.withLine(30));
+        // 6: 0.0 * d()@40 => MUST NOT fold to 0.0
+        HirExpr sDoubleMul0 =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.MUL,
+                        new HirExpr.Const(0.0, ExprMeta.of(40, PrimitiveKind.DOUBLE)),
+                        callD.apply(40),
+                        "",
+                        "",
+                        dblThrowMeta);
+        // 7: 0 * (a()@22 // b()@23) (unguarded divisor!) => MUST preserve a() // b()
+        HirExpr sUnguardedDiv =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.MUL,
+                        new HirExpr.Const(0, intPureMeta),
+                        new HirExpr.Binary(
+                                HirExpr.BinaryOp.FLOOR_DIV,
+                                callA.apply(22),
+                                callB.apply(23),
+                                "",
+                                "",
+                                intThrowMeta.withLine(22)),
+                        "",
+                        "",
+                        intThrowMeta.withLine(22));
+        // 8: 0 // nz (non-zero non-droppable not needed, test a()@24 + 1 + 2 => a()@24 + 3)
+        HirExpr sTier2aAssoc =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.ADD,
+                        new HirExpr.Binary(
+                                HirExpr.BinaryOp.ADD,
+                                callA.apply(24),
+                                new HirExpr.Const(1, intPureMeta),
+                                "",
+                                "",
+                                intThrowMeta.withLine(24)),
+                        new HirExpr.Const(2, intPureMeta),
+                        "",
+                        "",
+                        intThrowMeta.withLine(24));
+        // 9: 0 * nz (pure droppable non-zero var) => 0, and nz // nz => 1
+        HirExpr sNzDivSelf =
+                new HirExpr.Binary(HirExpr.BinaryOp.FLOOR_DIV, nzRead, nzRead, "", "", intPureMeta);
+        // 10 & 11: def r = a()@50; r + a()@51 => reuses r
+        HirExpr sDefR =
+                new HirExpr.Def(
+                        "r",
+                        new org.babblelang.analysis.model.LoweringTargets.DefTarget(
+                                org.babblelang.analysis.model.LoweringTargets.DefKind.LEXICAL, -1),
+                        rVar,
+                        callA.apply(50),
+                        intThrowMeta.withLine(50));
+        HirExpr sReuseR =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.ADD,
+                        new HirExpr.VarRead(rVar, intPureMeta),
+                        callA.apply(51),
+                        "",
+                        "",
+                        intThrowMeta.withLine(51));
+
+        // Helper to optimize an isolated body so statement 0's $cse doesn't hoist across unrelated
+        // test cases:
+        java.util.function.Function<List<HirExpr>, List<HirExpr>> optBody =
+                stmts -> {
+                    HirFunction drv =
+                            new HirFunction(
+                                    100,
+                                    "driver",
+                                    "driver",
+                                    -1,
+                                    null,
+                                    false,
+                                    new String[0],
+                                    List.of(rVar),
+                                    List.of(),
+                                    List.of(
+                                            new org.babblelang.ir.hir.HirParam(
+                                                    "x",
+                                                    xVar,
+                                                    PrimitiveKind.INT,
+                                                    -1,
+                                                    null,
+                                                    -1,
+                                                    null,
+                                                    null,
+                                                    null,
+                                                    false,
+                                                    1),
+                                            new org.babblelang.ir.hir.HirParam(
+                                                    "nz",
+                                                    nzVar,
+                                                    PrimitiveKind.INT,
+                                                    -1,
+                                                    null,
+                                                    -1,
+                                                    null,
+                                                    null,
+                                                    null,
+                                                    false,
+                                                    1)),
+                                    2,
+                                    2,
+                                    -1,
+                                    -1,
+                                    PrimitiveKind.INT,
+                                    -1,
+                                    pureThrowNonTerm,
+                                    stmts,
+                                    1,
+                                    "test",
+                                    "I",
+                                    false);
+                    HirModule mod =
+                            new HirModule(
+                                    "TestMod",
+                                    "test.ba",
+                                    1,
+                                    new String[0],
+                                    new String[0],
+                                    new boolean[0],
+                                    List.of(),
+                                    Map.of(1, fnA, 2, fnB, 3, fnC, 4, fnD, 100, drv),
+                                    Map.of(),
+                                    Map.of(),
+                                    Map.of(),
+                                    Map.of(),
+                                    Map.of(),
+                                    Map.of(),
+                                    Map.of(),
+                                    Map.of(),
+                                    200,
+                                    200,
+                                    List.of());
+                    return new HirAeGraphPass()
+                            .run(mod, PassContext.of(2, true, null))
+                            .module()
+                            .function(100)
+                            .body();
+                };
+
+        // 0: (def _ = a()@10; 0)
+        List<HirExpr> out0 = optBody.apply(List.of(sSubSelf));
+        HirExpr.Block b0 = Assertions.assertInstanceOf(HirExpr.Block.class, out0.get(0));
+        Assertions.assertEquals(2, b0.statements().size());
+        HirExpr.Def d0 = Assertions.assertInstanceOf(HirExpr.Def.class, b0.statements().get(0));
+        Assertions.assertEquals(10, d0.value().meta().line());
+        Assertions.assertEquals(
+                0,
+                Assertions.assertInstanceOf(HirExpr.Const.class, b0.statements().get(1)).value());
+
+        // 1: (def $t = a()@12; def _ = b()@13; $t)
+        List<HirExpr> out1 = optBody.apply(List.of(sAddSubB));
+        HirExpr.Block b1 = Assertions.assertInstanceOf(HirExpr.Block.class, out1.get(0));
+        Assertions.assertEquals(3, b1.statements().size());
+        HirExpr.Def b1d0 = Assertions.assertInstanceOf(HirExpr.Def.class, b1.statements().get(0));
+        HirExpr.Def b1d1 = Assertions.assertInstanceOf(HirExpr.Def.class, b1.statements().get(1));
+        Assertions.assertEquals(12, b1d0.value().meta().line());
+        Assertions.assertEquals(13, b1d1.value().meta().line());
+        HirExpr.VarRead b1Tail =
+                Assertions.assertInstanceOf(HirExpr.VarRead.class, b1.statements().get(2));
+        Assertions.assertEquals(b1d0.var().id(), b1Tail.var().id());
+
+        // 2: (def _ = a()@15; -b()@16)
+        List<HirExpr> out2 = optBody.apply(List.of(sSubSubA));
+        HirExpr.Block b2 = Assertions.assertInstanceOf(HirExpr.Block.class, out2.get(0));
+        Assertions.assertEquals(2, b2.statements().size());
+        Assertions.assertEquals(
+                15,
+                Assertions.assertInstanceOf(HirExpr.Def.class, b2.statements().get(0))
+                        .value()
+                        .meta()
+                        .line());
+        Assertions.assertEquals(
+                HirExpr.UnaryOp.NEGATE,
+                Assertions.assertInstanceOf(HirExpr.Unary.class, b2.statements().get(1)).op());
+
+        // 3: (def _ = a()@18; 1)
+        List<HirExpr> out3 = optBody.apply(List.of(sNestedAdd));
+        HirExpr.Block b3 = Assertions.assertInstanceOf(HirExpr.Block.class, out3.get(0));
+        Assertions.assertEquals(2, b3.statements().size());
+        Assertions.assertEquals(
+                18,
+                Assertions.assertInstanceOf(HirExpr.Def.class, b3.statements().get(0))
+                        .value()
+                        .meta()
+                        .line());
+        Assertions.assertEquals(
+                1,
+                Assertions.assertInstanceOf(HirExpr.Const.class, b3.statements().get(1)).value());
+
+        // 4: (def _ = a()@20; 0)
+        List<HirExpr> out4 = optBody.apply(List.of(sNestedMul0));
+        HirExpr.Block b4 = Assertions.assertInstanceOf(HirExpr.Block.class, out4.get(0));
+        Assertions.assertEquals(2, b4.statements().size());
+        Assertions.assertEquals(
+                0,
+                Assertions.assertInstanceOf(HirExpr.Const.class, b4.statements().get(1)).value());
+
+        // 5: (def _ = c()@30; x)
+        List<HirExpr> out5 = optBody.apply(List.of(sSameBranchIf));
+        HirExpr.Block b5 = Assertions.assertInstanceOf(HirExpr.Block.class, out5.get(0));
+        Assertions.assertEquals(2, b5.statements().size());
+        Assertions.assertEquals(
+                30,
+                Assertions.assertInstanceOf(HirExpr.Def.class, b5.statements().get(0))
+                        .value()
+                        .meta()
+                        .line());
+        Assertions.assertEquals(
+                xVar.id(),
+                Assertions.assertInstanceOf(HirExpr.VarRead.class, b5.statements().get(1))
+                        .var()
+                        .id());
+
+        // 6: 0.0 * d() NOT folded
+        List<HirExpr> out6 = optBody.apply(List.of(sDoubleMul0));
+        HirExpr.Binary b6 = Assertions.assertInstanceOf(HirExpr.Binary.class, out6.get(0));
+        Assertions.assertEquals(HirExpr.BinaryOp.MUL, b6.op());
+
+        // 7: 0 * (a() // b()) preserves a() // b()
+        List<HirExpr> out7 = optBody.apply(List.of(sUnguardedDiv));
+        HirExpr.Block b7 = Assertions.assertInstanceOf(HirExpr.Block.class, out7.get(0));
+        HirExpr.Def b7d = Assertions.assertInstanceOf(HirExpr.Def.class, b7.statements().get(0));
+        Assertions.assertEquals(
+                HirExpr.BinaryOp.FLOOR_DIV,
+                Assertions.assertInstanceOf(HirExpr.Binary.class, b7d.value()).op());
+        Assertions.assertEquals(
+                0,
+                Assertions.assertInstanceOf(HirExpr.Const.class, b7.statements().get(1)).value());
+
+        // 8: (a() + 1) + 2 => a() + 3
+        List<HirExpr> out8 = optBody.apply(List.of(sTier2aAssoc));
+        HirExpr.Binary b8 = Assertions.assertInstanceOf(HirExpr.Binary.class, out8.get(0));
+        Assertions.assertEquals(HirExpr.BinaryOp.ADD, b8.op());
+        Assertions.assertEquals(
+                3, Assertions.assertInstanceOf(HirExpr.Const.class, b8.right()).value());
+
+        // 9: nz // nz => 1
+        List<HirExpr> out9 = optBody.apply(List.of(sNzDivSelf));
+        Assertions.assertEquals(
+                1, Assertions.assertInstanceOf(HirExpr.Const.class, out9.get(0)).value());
+
+        // 10 & 11: def r = a()@50; r + a()@51 => def r = a()@50; r + r
+        List<HirExpr> out10 = optBody.apply(List.of(sDefR, sReuseR));
+        HirExpr.Binary b11 = Assertions.assertInstanceOf(HirExpr.Binary.class, out10.get(1));
+        Assertions.assertEquals(
+                rVar.id(),
+                Assertions.assertInstanceOf(HirExpr.VarRead.class, b11.right()).var().id());
+
+        // 12 (Finding 1): (10 // x) - (0 + (10 // x)) => (def _ = 10 // x; 0), single eval
+        HirExpr div10xLeft =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.FLOOR_DIV,
+                        new HirExpr.Const(10, intPureMeta),
+                        xRead,
+                        "",
+                        "",
+                        intThrowMeta.withLine(55));
+        HirExpr div10xRight =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.FLOOR_DIV,
+                        new HirExpr.Const(10, intPureMeta),
+                        xRead,
+                        "",
+                        "",
+                        intThrowMeta.withLine(56));
+        HirExpr sFinding1 =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.SUB,
+                        div10xLeft,
+                        new HirExpr.Binary(
+                                HirExpr.BinaryOp.ADD,
+                                new HirExpr.Const(0, intPureMeta),
+                                div10xRight,
+                                "",
+                                "",
+                                intThrowMeta.withLine(56)),
+                        "",
+                        "",
+                        intThrowMeta.withLine(55));
+        List<HirExpr> out12 = optBody.apply(List.of(sFinding1));
+        HirExpr.Block b12 = Assertions.assertInstanceOf(HirExpr.Block.class, out12.get(0));
+        Assertions.assertEquals(2, b12.statements().size());
+        Assertions.assertEquals(
+                HirExpr.BinaryOp.FLOOR_DIV,
+                Assertions.assertInstanceOf(
+                                HirExpr.Binary.class,
+                                Assertions.assertInstanceOf(
+                                                HirExpr.Def.class, b12.statements().get(0))
+                                        .value())
+                        .op());
+        Assertions.assertEquals(
+                0,
+                Assertions.assertInstanceOf(HirExpr.Const.class, b12.statements().get(1)).value());
+
+        // 13 (Finding 2a): ((def t = a()@60; t) + b()@61) - b()@62 => (def $t = a()@60; def _ =
+        // b()@61; $t)
+        HirVar tVar1 =
+                new HirVar(
+                        11,
+                        "t",
+                        VariableKind.DEFINITION,
+                        100,
+                        PrimitiveKind.INT,
+                        false,
+                        true,
+                        false,
+                        true);
+        HirExpr blkT1 =
+                new HirExpr.Block(
+                        List.of(
+                                new HirExpr.Def(
+                                        "t",
+                                        new org.babblelang.analysis.model.LoweringTargets.DefTarget(
+                                                org.babblelang.analysis.model.LoweringTargets
+                                                        .DefKind.LEXICAL,
+                                                -1),
+                                        tVar1,
+                                        callA.apply(60),
+                                        intThrowMeta.withLine(60)),
+                                new HirExpr.VarRead(tVar1, intPureMeta)),
+                        false,
+                        new String[0],
+                        List.of(tVar1),
+                        -1,
+                        intThrowMeta.withLine(60));
+        HirExpr sFinding2a =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.SUB,
+                        new HirExpr.Binary(
+                                HirExpr.BinaryOp.ADD,
+                                blkT1,
+                                callB.apply(61),
+                                "",
+                                "",
+                                intThrowMeta.withLine(60)),
+                        callB.apply(62),
+                        "",
+                        "",
+                        intThrowMeta.withLine(60));
+        List<HirExpr> out13 = optBody.apply(List.of(sFinding2a));
+        HirExpr.Block b13 = Assertions.assertInstanceOf(HirExpr.Block.class, out13.get(0));
+        Assertions.assertEquals(3, b13.statements().size());
+        HirExpr.Def b13d0 = Assertions.assertInstanceOf(HirExpr.Def.class, b13.statements().get(0));
+        HirExpr.Def b13d1 = Assertions.assertInstanceOf(HirExpr.Def.class, b13.statements().get(1));
+        Assertions.assertEquals(60, b13d0.value().meta().line());
+        Assertions.assertEquals(61, b13d1.value().meta().line());
+        Assertions.assertEquals(
+                b13d0.var().id(),
+                Assertions.assertInstanceOf(HirExpr.VarRead.class, b13.statements().get(2))
+                        .var()
+                        .id());
+
+        // 14 (Finding 2b): (def t = a()@70 + 1; t) - 1 => a()@70 (single Call, no duplication)
+        HirVar tVar2 =
+                new HirVar(
+                        12,
+                        "t2",
+                        VariableKind.DEFINITION,
+                        100,
+                        PrimitiveKind.INT,
+                        false,
+                        true,
+                        false,
+                        true);
+        HirExpr blkT2 =
+                new HirExpr.Block(
+                        List.of(
+                                new HirExpr.Def(
+                                        "t2",
+                                        new org.babblelang.analysis.model.LoweringTargets.DefTarget(
+                                                org.babblelang.analysis.model.LoweringTargets
+                                                        .DefKind.LEXICAL,
+                                                -1),
+                                        tVar2,
+                                        new HirExpr.Binary(
+                                                HirExpr.BinaryOp.ADD,
+                                                callA.apply(70),
+                                                new HirExpr.Const(1, intPureMeta),
+                                                "",
+                                                "",
+                                                intThrowMeta.withLine(70)),
+                                        intThrowMeta.withLine(70)),
+                                new HirExpr.VarRead(tVar2, intPureMeta)),
+                        false,
+                        new String[0],
+                        List.of(tVar2),
+                        -1,
+                        intThrowMeta.withLine(70));
+        HirExpr sFinding2b =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.SUB,
+                        blkT2,
+                        new HirExpr.Const(1, intPureMeta),
+                        "",
+                        "",
+                        intThrowMeta.withLine(70));
+        List<HirExpr> out14 = optBody.apply(List.of(sFinding2b));
+        HirExpr.Call c14 = Assertions.assertInstanceOf(HirExpr.Call.class, out14.get(0));
+        Assertions.assertEquals(70, c14.meta().line());
+
+        // 15: Canonicalized Tier 2a constant-gathering when constants precede a() in e-class IDs
+        HirExpr seedConsts =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.ADD,
+                        new HirExpr.Binary(
+                                HirExpr.BinaryOp.ADD,
+                                xRead,
+                                new HirExpr.Const(1, intPureMeta),
+                                "",
+                                "",
+                                intPureMeta),
+                        new HirExpr.Const(2, intPureMeta),
+                        "",
+                        "",
+                        intPureMeta);
+        HirExpr sTier2aAfterConsts =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.ADD,
+                        new HirExpr.Binary(
+                                HirExpr.BinaryOp.ADD,
+                                callA.apply(80),
+                                new HirExpr.Const(1, intPureMeta),
+                                "",
+                                "",
+                                intThrowMeta.withLine(80)),
+                        new HirExpr.Const(2, intPureMeta),
+                        "",
+                        "",
+                        intThrowMeta.withLine(80));
+        List<HirExpr> out15 = optBody.apply(List.of(seedConsts, sTier2aAfterConsts));
+        HirExpr.Binary b15 = Assertions.assertInstanceOf(HirExpr.Binary.class, out15.get(1));
+        Assertions.assertEquals(HirExpr.BinaryOp.ADD, b15.op());
+        Assertions.assertEquals(
+                3, Assertions.assertInstanceOf(HirExpr.Const.class, b15.right()).value());
+    }
+
+    @Test
+    public void testAeGraphDefensiveRedirectDepthAndSafeHelperOps() {
+        // Non-effect-retaining graph rejects replacing non-droppable class with const
+        AeGraph gNoRetain = new AeGraph(AlgebraicRules.aeGraphRules(), 64, 16, 2, false);
+        int x = gNoRetain.addOpaque("x", PrimitiveKind.INT, false, false, true, null);
+        int zero = gNoRetain.addConst(0, PrimitiveKind.INT);
+        int mulZero =
+                gNoRetain.addAndElaborate(
+                        ENode.binary(ENode.Op.MUL, PrimitiveKind.INT, x, zero), true);
+        Assertions.assertNotEquals(zero, gNoRetain.find(mulZero));
+        // Second identical node hits GVN even when non-droppable
+        int mulZero2 =
+                gNoRetain.addAndElaborate(
+                        ENode.binary(ENode.Op.MUL, PrimitiveKind.INT, x, zero), true);
+        Assertions.assertEquals(gNoRetain.find(mulZero), gNoRetain.find(mulZero2));
+
+        // Safe helper ops: SYM_MIN / SYM_MAX / SYM_ABS vs opaque call + maxRewriteDepth=0
+        AeGraph gShallow = new AeGraph(AlgebraicRules.aeGraphRules(), 64, 16, 0, true);
+        int a = gShallow.addOpaque("a", PrimitiveKind.INT, true, false, true, null);
+        int minSelf =
+                gShallow.addAndElaborate(
+                        ENode.call(AlgebraicRules.SYM_MIN, PrimitiveKind.INT, a, a), false);
+        int maxSelf =
+                gShallow.addAndElaborate(
+                        ENode.call(AlgebraicRules.SYM_MAX, PrimitiveKind.INT, a, a), true);
+        int negA = gShallow.addAndElaborate(ENode.unary(ENode.Op.NEG, PrimitiveKind.INT, a), true);
+        int absNeg =
+                gShallow.addAndElaborate(
+                        ENode.call(AlgebraicRules.SYM_ABS, PrimitiveKind.INT, negA), true);
+        int opaqueCall =
+                gShallow.addAndElaborate(ENode.call("custom", PrimitiveKind.INT, a, a), true);
+        Assertions.assertNotEquals(minSelf, opaqueCall);
+        Assertions.assertTrue(gShallow.find(maxSelf) >= 0);
+        Assertions.assertTrue(gShallow.find(absNeg) >= 0);
+    }
+
+    @Test
+    public void testAeGraphBuilderDefensiveVisitNarrowNonNullConstAndRedirect() {
+        // Direct AeGraph: maxEClassNodes=2 cap and allowEffectRetainingRewrite=true vs false
+        // redirect
+        AeGraph gTiny = new AeGraph(AlgebraicRules.aeGraphRules(), 64, 2, 2, true);
+        int a = gTiny.addOpaque("a", PrimitiveKind.INT, true, false, true, null);
+        int b = gTiny.addOpaque("b", PrimitiveKind.INT, true, false, true, null);
+        int addAb =
+                gTiny.addAndElaborate(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, a, b), true);
+        Assertions.assertTrue(gTiny.find(addAb) >= 0);
+        gTiny.verifyAcyclicityInvariants();
+
+        // HirAeGraphPass on hand-built HIR exercising visitConst, visitNarrow, and visitNonNull
+        ExprMeta intPure = ExprMeta.of(1, PrimitiveKind.INT);
+        ExprMeta objPure = ExprMeta.of(1, PrimitiveKind.NONE);
+        HirVar boxedParam =
+                new HirVar(
+                        1,
+                        "bp",
+                        VariableKind.PARAMETER,
+                        0,
+                        PrimitiveKind.NONE,
+                        false,
+                        true,
+                        false,
+                        true,
+                        true);
+        HirVar capVar =
+                new HirVar(
+                        2,
+                        "cv",
+                        VariableKind.DEFINITION,
+                        0,
+                        PrimitiveKind.NONE,
+                        false,
+                        true,
+                        false,
+                        true,
+                        true,
+                        true);
+        HirVar strVar =
+                new HirVar(
+                        3,
+                        "sv",
+                        VariableKind.PARAMETER,
+                        0,
+                        PrimitiveKind.NONE,
+                        false,
+                        true,
+                        false,
+                        true,
+                        true);
+
+        HirExpr wideConst = new HirExpr.Const(5, intPure.withWideningRank(0));
+        HirExpr checkedConst = new HirExpr.Const(7, intPure.withCheckedType("int"));
+        HirExpr boundsNarrow =
+                HirExpr.Annotation.narrow(
+                        new HirExpr.VarRead(strVar, objPure),
+                        HirExpr.NarrowKind.BOUNDS,
+                        10,
+                        "int",
+                        intPure.withBounds(IntBounds.of(0, 4)));
+        HirExpr safeBoxedNarrow =
+                HirExpr.Annotation.narrow(
+                        new HirExpr.VarRead(boxedParam, objPure),
+                        HirExpr.NarrowKind.NON_NULL,
+                        11,
+                        "int",
+                        intPure);
+        HirExpr capturedNarrow =
+                HirExpr.Annotation.narrow(
+                        new HirExpr.VarRead(capVar, objPure),
+                        HirExpr.NarrowKind.NON_NULL,
+                        12,
+                        "int",
+                        intPure);
+        HirExpr widenedNarrow =
+                HirExpr.Annotation.narrow(
+                        new HirExpr.VarRead(boxedParam, objPure),
+                        HirExpr.NarrowKind.NON_NULL,
+                        13,
+                        "int",
+                        intPure.withWideningRank(0));
+        HirExpr checkedNonNull =
+                HirExpr.Coerce.nonNull(
+                        new HirExpr.VarRead(strVar, objPure),
+                        "string",
+                        objPure.withCheckedType("string"));
+        HirExpr widenedNonNull =
+                HirExpr.Coerce.nonNull(
+                        new HirExpr.VarRead(strVar, objPure),
+                        "string",
+                        objPure.withWideningRank(0));
+        HirExpr pureLitNonNull =
+                HirExpr.Coerce.nonNull(new HirExpr.Const("ok", objPure), "string", objPure);
+
+        HirFunction fn =
+                new HirFunction(
+                        1,
+                        "aeEdges",
+                        "aeEdges",
+                        -1,
+                        null,
+                        false,
+                        new String[0],
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        1,
+                        1,
+                        -1,
+                        -1,
+                        PrimitiveKind.NONE,
+                        -1,
+                        EffectSet.EMPTY,
+                        List.of(
+                                wideConst,
+                                checkedConst,
+                                boundsNarrow,
+                                safeBoxedNarrow,
+                                capturedNarrow,
+                                widenedNarrow,
+                                checkedNonNull,
+                                widenedNonNull,
+                                pureLitNonNull),
+                        1,
+                        "TestMod",
+                        "()V",
+                        false);
+        HirModule mod =
+                new HirModule(
+                        "TestMod",
+                        "test.ba",
+                        1,
+                        new String[0],
+                        new String[0],
+                        new boolean[0],
+                        List.of(),
+                        Map.of(1, fn),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        10,
+                        1,
+                        List.of(),
+                        org.babblelang.ir.hir.HirTensorSymMeta.EMPTY);
+
+        var out = new HirAeGraphPass().run(mod, PassContext.of(2, false, null));
+        Assertions.assertTrue(out.module().function(1).body().size() >= 9);
     }
 }

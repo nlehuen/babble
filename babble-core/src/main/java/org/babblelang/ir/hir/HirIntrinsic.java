@@ -199,7 +199,7 @@ public sealed interface HirIntrinsic
                 case SIZE ->
                         IrEffect.read(
                                 IrEffect.AliasClass.FROZEN,
-                                isNonNull.test(receiver) && !hasCheck,
+                                isNonNullReceiver.test(receiver) && !hasCheck,
                                 true,
                                 true);
                 case GET,
@@ -222,10 +222,7 @@ public sealed interface HirIntrinsic
                                 true,
                                 true);
                 case SET,
-                        COPY,
                         FILL,
-                        FILL_ALL,
-                        FILL_RANGE,
                         SET_I16_LE,
                         SET_I16_BE,
                         SET_I32_LE,
@@ -236,7 +233,19 @@ public sealed interface HirIntrinsic
                         SET_F32_BE,
                         SET_F64_LE,
                         SET_F64_BE ->
-                        IrEffect.write(aliasOf.apply(receiver), false);
+                        IrEffect.write(
+                                aliasOf.apply(receiver),
+                                elemKind.isPrimitive()
+                                        && inBounds
+                                        && isNonNullReceiver.test(receiver)
+                                        && !hasCheck);
+                case FILL_ALL ->
+                        IrEffect.write(
+                                aliasOf.apply(receiver),
+                                elemKind.isPrimitive()
+                                        && isNonNullReceiver.test(receiver)
+                                        && !hasCheck);
+                case COPY, FILL_RANGE -> IrEffect.write(aliasOf.apply(receiver), false);
                 case COPY_TO ->
                         IrEffect.write(
                                 args.isEmpty()
@@ -256,13 +265,38 @@ public sealed interface HirIntrinsic
             PrimitiveKind elemKind,
             HirArrayElementType elementType,
             Class<?> arrayClass,
-            Class<?> componentClass)
+            Class<?> componentClass,
+            boolean inBounds)
             implements HirIntrinsic {
         public SliceOp {
             elementType =
                     elementType != null
                             ? elementType
                             : HirArrayElementType.from(elemKind, null, false, 0, componentClass);
+        }
+
+        public SliceOp(
+                LoweringTargets.SliceOpKind kind,
+                String receiverText,
+                PrimitiveKind elemKind,
+                HirArrayElementType elementType,
+                Class<?> arrayClass,
+                Class<?> componentClass) {
+            this(kind, receiverText, elemKind, elementType, arrayClass, componentClass, false);
+        }
+
+        public SliceOp withInBounds(boolean provenInBounds) {
+            if (inBounds == provenInBounds) {
+                return this;
+            }
+            return new SliceOp(
+                    kind,
+                    receiverText,
+                    elemKind,
+                    elementType,
+                    arrayClass,
+                    componentClass,
+                    provenInBounds);
         }
 
         @Override
@@ -278,7 +312,7 @@ public sealed interface HirIntrinsic
                 case SIZE ->
                         IrEffect.read(
                                 IrEffect.AliasClass.FROZEN,
-                                isNonNull.test(receiver) && !hasCheck,
+                                isNonNullReceiver.test(receiver) && !hasCheck,
                                 true,
                                 true);
                 case GET,
@@ -294,15 +328,33 @@ public sealed interface HirIntrinsic
                         GET_F32_LE,
                         GET_F32_BE,
                         GET_F64_LE,
-                        GET_F64_BE,
-                        DOT,
-                        DOT_RAW ->
-                        IrEffect.read(IrEffect.AliasClass.SHARED, false, true, true);
+                        GET_F64_BE ->
+                        IrEffect.read(
+                                aliasOf.apply(receiver),
+                                inBounds && isNonNullReceiver.test(receiver) && !hasCheck,
+                                true,
+                                true);
+                case DOT ->
+                        IrEffect.read(
+                                IrEffect.mergeAlias(
+                                        aliasOf.apply(receiver),
+                                        args.isEmpty()
+                                                ? IrEffect.AliasClass.SHARED
+                                                : aliasOf.apply(args.get(0))),
+                                false,
+                                true,
+                                true);
+                case DOT_RAW ->
+                        IrEffect.read(
+                                IrEffect.mergeAlias(
+                                        aliasOf.apply(receiver),
+                                        args.size() > 2
+                                                ? aliasOf.apply(args.get(2))
+                                                : IrEffect.AliasClass.SHARED),
+                                false,
+                                true,
+                                true);
                 case SET,
-                        FILL_ALL,
-                        FILL_RANGE,
-                        COPY_TO,
-                        COPY_FROM_ARRAY,
                         SET_I16_LE,
                         SET_I16_BE,
                         SET_I32_LE,
@@ -312,12 +364,21 @@ public sealed interface HirIntrinsic
                         SET_F32_LE,
                         SET_F32_BE,
                         SET_F64_LE,
-                        SET_F64_BE,
-                        SCALE,
-                        AXPY,
-                        SCALE_RAW,
-                        AXPY_RAW ->
-                        IrEffect.write(IrEffect.AliasClass.SHARED, false);
+                        SET_F64_BE ->
+                        IrEffect.write(
+                                aliasOf.apply(receiver),
+                                elemKind.isPrimitive()
+                                        && inBounds
+                                        && isNonNullReceiver.test(receiver)
+                                        && !hasCheck);
+                case FILL_ALL ->
+                        IrEffect.write(
+                                aliasOf.apply(receiver),
+                                elemKind.isPrimitive()
+                                        && isNonNullReceiver.test(receiver)
+                                        && !hasCheck);
+                case FILL_RANGE, COPY_TO, COPY_FROM_ARRAY, SCALE, AXPY, SCALE_RAW, AXPY_RAW ->
+                        IrEffect.write(aliasOf.apply(receiver), false);
                 case OF_ARRAY,
                         OF_RANGE,
                         OF_LEN,

@@ -313,8 +313,8 @@ fn callBig (i:obj, b:obj) -> int {pure unique}
 
 ```hir
 ;; hir -O1,-O2 fn=callBig
-fn callBig (i:obj, b:obj) -> int {pure unique}
-  (call-iface var(i).sum7 var(b))
+fn callBig (i:obj, b:obj) -> int {nothrow unique}
+  (+:int (+:int (+:int (+:int (+:int (+:int (get-field var(b).a) (get-field var(b).b)) (get-field var(b).c)) (get-field var(b).d)) (get-field var(b).e)) (get-field var(b).f)) (get-field var(b).g))
 ```
 
 ## Record with default field fallback

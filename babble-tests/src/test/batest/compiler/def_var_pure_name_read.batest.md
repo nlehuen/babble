@@ -118,7 +118,9 @@ fn sumLate () -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=sumLate
 fn sumLate () -> int {nothrow unique}
-  (+:int name(lv) name(lv))
+  (block
+    (def $cse0 name(lv))
+    (+:int var($cse0) var($cse0)))
 ```
 
 ```hir

@@ -44,8 +44,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Forward abstract bytecode dataflow analyzer over JDK 25 {@link CodeModel} ({@code BIP018}).
@@ -80,6 +83,14 @@ public final class BytecodeDataflowAnalyzer<V> {
         V naryOperation(Instruction insn, List<V> values);
 
         V merge(V value1, V value2);
+
+        default void refineBranch(
+                BranchInstruction insn, V condValue, Frame<V> takenFrame, Frame<V> fallthroughFrame)
+                throws AnalysisException {}
+
+        default V onSlotOverwritten(int clearedSlot, V value) {
+            return value;
+        }
     }
 
     /** Thrown when bytecode is malformed, uses unsupported JSR/RET, or exceeds stack bounds. */
@@ -94,6 +105,7 @@ public final class BytecodeDataflowAnalyzer<V> {
         private final Object[] locals;
         private final Object[] stack;
         private int top;
+        private Map<Integer, Set<ClassDesc>> typeFacts;
 
         public Frame(int maxLocals, int maxStack) {
             this.locals = new Object[Math.max(0, maxLocals)];
@@ -105,6 +117,12 @@ public final class BytecodeDataflowAnalyzer<V> {
             this.locals = Arrays.copyOf(other.locals, other.locals.length);
             this.stack = Arrays.copyOf(other.stack, other.stack.length);
             this.top = other.top;
+            if (other.typeFacts != null && !other.typeFacts.isEmpty()) {
+                this.typeFacts = new HashMap<>(other.typeFacts.size());
+                for (Map.Entry<Integer, Set<ClassDesc>> e : other.typeFacts.entrySet()) {
+                    this.typeFacts.put(e.getKey(), new HashSet<>(e.getValue()));
+                }
+            }
         }
 
         public Frame<V> copy() {
@@ -160,6 +178,33 @@ public final class BytecodeDataflowAnalyzer<V> {
             top = 0;
         }
 
+        public boolean hasTypeFact(int slot, ClassDesc target) {
+            if (typeFacts == null || target == null || slot < 0) {
+                return false;
+            }
+            Set<ClassDesc> known = typeFacts.get(slot);
+            return known != null && known.contains(target);
+        }
+
+        public void addTypeFact(int slot, ClassDesc target) {
+            if (slot < 0 || target == null) {
+                return;
+            }
+            if (typeFacts == null) {
+                typeFacts = new HashMap<>(4);
+            }
+            typeFacts.computeIfAbsent(slot, k -> new HashSet<>(4)).add(target);
+        }
+
+        public void clearTypeFacts(int slot) {
+            if (typeFacts != null) {
+                typeFacts.remove(slot);
+                if (typeFacts.isEmpty()) {
+                    typeFacts = null;
+                }
+            }
+        }
+
         @SuppressWarnings("unchecked")
         public boolean merge(Frame<V> other, ValueLattice<V> lattice) throws AnalysisException {
             if (this.top != other.top) {
@@ -179,6 +224,31 @@ public final class BytecodeDataflowAnalyzer<V> {
                 if (!merged.equals(stack[i])) {
                     stack[i] = merged;
                     changed = true;
+                }
+            }
+            if (this.typeFacts != null) {
+                if (other.typeFacts == null) {
+                    this.typeFacts = null;
+                    changed = true;
+                } else {
+                    Iterator<Map.Entry<Integer, Set<ClassDesc>>> it =
+                            this.typeFacts.entrySet().iterator();
+                    while (it.hasNext()) {
+                        Map.Entry<Integer, Set<ClassDesc>> e = it.next();
+                        Set<ClassDesc> otherSet = other.typeFacts.get(e.getKey());
+                        if (otherSet == null) {
+                            it.remove();
+                            changed = true;
+                        } else if (e.getValue().retainAll(otherSet)) {
+                            changed = true;
+                            if (e.getValue().isEmpty()) {
+                                it.remove();
+                            }
+                        }
+                    }
+                    if (this.typeFacts.isEmpty()) {
+                        this.typeFacts = null;
+                    }
                 }
             }
             return changed;
@@ -253,11 +323,23 @@ public final class BytecodeDataflowAnalyzer<V> {
             }
 
             Frame<V> next = current.copy();
+            V branchCond = null;
+            if (insn instanceof BranchInstruction bi
+                    && (bi.opcode() == Opcode.IFNE || bi.opcode() == Opcode.IFEQ)
+                    && current.getStackSize() > 0) {
+                branchCond = current.getStack(current.getStackSize() - 1);
+            }
             boolean fallsThrough = execute(insn, next);
 
             if (insn instanceof BranchInstruction bi) {
                 int target = resolveLabel(labelIndex, bi.target());
-                mergeInto(target, next, frames, worklist, inQueue);
+                if (branchCond != null) {
+                    Frame<V> taken = next.copy();
+                    lattice.refineBranch(bi, branchCond, taken, next);
+                    mergeInto(target, taken, frames, worklist, inQueue);
+                } else {
+                    mergeInto(target, next, frames, worklist, inQueue);
+                }
             } else if (insn instanceof TableSwitchInstruction tsi) {
                 mergeInto(
                         resolveLabel(labelIndex, tsi.defaultTarget()),
@@ -386,13 +468,19 @@ public final class BytecodeDataflowAnalyzer<V> {
                 V value = lattice.copyOperation(si, frame.pop());
                 int slot = si.slot();
                 frame.setLocal(slot, value);
+                frame.clearTypeFacts(slot);
+                invalidateSlotRefs(frame, slot);
                 if (lattice.sizeOf(value) == 2 && slot + 1 < frame.locals.length) {
                     frame.setLocal(slot + 1, lattice.newEmptyValue(slot + 1));
+                    frame.clearTypeFacts(slot + 1);
+                    invalidateSlotRefs(frame, slot + 1);
                 }
                 if (slot > 0) {
                     V prev = frame.getLocal(slot - 1);
                     if (prev != null && lattice.sizeOf(prev) == 2) {
                         frame.setLocal(slot - 1, lattice.newEmptyValue(slot - 1));
+                        frame.clearTypeFacts(slot - 1);
+                        invalidateSlotRefs(frame, slot - 1);
                     }
                 }
                 yield true;
@@ -400,6 +488,8 @@ public final class BytecodeDataflowAnalyzer<V> {
             case IncrementInstruction ii -> {
                 V updated = lattice.unaryOperation(ii, frame.getLocal(ii.slot()));
                 frame.setLocal(ii.slot(), updated);
+                frame.clearTypeFacts(ii.slot());
+                invalidateSlotRefs(frame, ii.slot());
                 yield true;
             }
             case StackInstruction si -> {
@@ -684,6 +774,28 @@ public final class BytecodeDataflowAnalyzer<V> {
                 frame.push(v2);
             }
             default -> throw new AnalysisException("Unexpected stack opcode: " + si.opcode());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void invalidateSlotRefs(Frame<V> frame, int clearedSlot) {
+        for (int i = 0; i < frame.locals.length; i++) {
+            V v = (V) frame.locals[i];
+            if (v != null) {
+                V next = lattice.onSlotOverwritten(clearedSlot, v);
+                if (next != v) {
+                    frame.locals[i] = next;
+                }
+            }
+        }
+        for (int i = 0; i < frame.top; i++) {
+            V v = (V) frame.stack[i];
+            if (v != null) {
+                V next = lattice.onSlotOverwritten(clearedSlot, v);
+                if (next != v) {
+                    frame.stack[i] = next;
+                }
+            }
         }
     }
 

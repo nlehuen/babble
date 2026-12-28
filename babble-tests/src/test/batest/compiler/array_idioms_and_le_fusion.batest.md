@@ -48,10 +48,12 @@ fn copyAndFill (s:obj, p:byte) -> obj {pure unique}
 fn copyAndFill (s:obj, p:byte) -> obj {pure unique}
   (def o (array-new SIZE (+:int (array-op SIZE var(s)) 3:int)))
   (def i 0:int)
-  (while (<:bool var(i) (array-op SIZE var(s)))
-    (block
-      (array-op SET var(o) (+:int var(i) 1:int) (array-op GET var(s) var(i)))
-      (set i (+:int var(i) 1:int))))
+  (block
+    (def $licm0 (array-op SIZE var(s)))
+    (while (<:bool var(i) var($licm0))
+      (block
+        (array-op SET var(o) (+:int var(i) 1:int) (array-op GET var(s) var(i)))
+        (set i (+:int var(i) 1:int)))))
   (for-range k ..< 0:int 2:int
     (block
       (array-op SET var(o) var(k) var(p))))

@@ -11,6 +11,8 @@ import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 /**
  * The command line (BIP004): a script given as an argument runs, without the interactive mode
@@ -403,5 +405,95 @@ public class MainTestCase {
         Run compileDenied = run("", "-compile", "--Werror", warnScript, "-o", outJar.toString());
         Assertions.assertEquals(Main.FAILED, compileDenied.status());
         Assertions.assertFalse(Files.exists(outJar));
+    }
+
+    @Test
+    public void testEffectsCommand() throws Exception {
+        String fxScript =
+                script(
+                        "effects_demo.ba",
+                        """
+                        def safe = fn (n: int): int -> (if n != 0 then (100 // n) else (0))
+                        def risky = fn (n: int): int -> (100 // n)
+                        def refined = fn (x: int): int -> (try (100 // x) catch (0))
+                        println("RAN")
+                        """);
+        Run o0 = run("", "-effects", "-O0", fxScript);
+        Assertions.assertEquals(0, o0.status(), o0.err().toString());
+        String o0Out = String.join("\n", o0.out());
+        Assertions.assertFalse(o0Out.contains("RAN"), o0Out);
+        Assertions.assertTrue(o0Out.contains("safe ("), o0Out);
+        Assertions.assertTrue(o0Out.contains("fe=["), o0Out);
+        Assertions.assertTrue(o0Out.contains("opt=["), o0Out);
+        Assertions.assertTrue(o0Out.contains("throws:"), o0Out);
+
+        Run o2 = run("", "-effects", "-O2", fxScript);
+        Assertions.assertEquals(0, o2.status(), o2.err().toString());
+        String o2Out = String.join("\n", o2.out());
+        Assertions.assertFalse(o2Out.contains("RAN"), o2Out);
+        Assertions.assertTrue(o2Out.contains("safe ("), o2Out);
+        Assertions.assertTrue(o2Out.contains("risky ("), o2Out);
+        Assertions.assertTrue(o2Out.contains("throws:"), o2Out);
+        Assertions.assertTrue(o2Out.contains("DIV_BY_ZERO"), o2Out);
+        Assertions.assertTrue(o2Out.contains("refined ("), o2Out);
+        Assertions.assertTrue(o2Out.contains("nothrow"), o2Out);
+
+        // Non-executing and disk-free: no .jar or .wasm artifacts emitted.
+        try (var stream = Files.list(directory)) {
+            List<Path> artifacts =
+                    stream.filter(p ->
+                                    p.getFileName().toString().endsWith(".jar")
+                                            || p.getFileName().toString().endsWith(".wasm"))
+                            .toList();
+            Assertions.assertEquals(List.of(), artifacts);
+        }
+
+        Assertions.assertEquals(Main.USAGE_ERROR, run("", "-effects").status());
+        Assertions.assertEquals(
+                Main.USAGE_ERROR,
+                run("", "-effects", directory.resolve("missing.ba").toString()).status());
+    }
+
+    @Test
+    @ResourceLock(Resources.GLOBAL)
+    public void testEffectsReportSystemProperty() throws Exception {
+        String fxScript =
+                script(
+                        "effects_prop.ba",
+                        """
+                        export def mayDiv = fn (x: int): int -> (10 // x)
+                        println(mayDiv(2))
+                        """);
+        String prev = System.getProperty(org.babblelang.compiler.BabbleCompiler.EFFECTS_REPORT);
+        java.io.PrintStream prevErr = System.err;
+        java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+        try {
+            System.setProperty(org.babblelang.compiler.BabbleCompiler.EFFECTS_REPORT, "true");
+            System.setErr(
+                    new java.io.PrintStream(
+                            captured, true, java.nio.charset.StandardCharsets.UTF_8));
+            Run r =
+                    run(
+                            "",
+                            "-compile",
+                            "-O2",
+                            fxScript,
+                            "-o",
+                            directory.resolve("effects_prop.jar").toString());
+            Assertions.assertEquals(0, r.status(), r.err().toString());
+            Assertions.assertTrue(Files.isRegularFile(directory.resolve("effects_prop.jar")));
+            String report = captured.toString(java.nio.charset.StandardCharsets.UTF_8);
+            Assertions.assertTrue(report.contains("mayDiv ("), report);
+            Assertions.assertTrue(report.contains("fe=["), report);
+            Assertions.assertTrue(report.contains("opt=["), report);
+            Assertions.assertTrue(report.contains("throws:"), report);
+        } finally {
+            System.setErr(prevErr);
+            if (prev == null) {
+                System.clearProperty(org.babblelang.compiler.BabbleCompiler.EFFECTS_REPORT);
+            } else {
+                System.setProperty(org.babblelang.compiler.BabbleCompiler.EFFECTS_REPORT, prev);
+            }
+        }
     }
 }

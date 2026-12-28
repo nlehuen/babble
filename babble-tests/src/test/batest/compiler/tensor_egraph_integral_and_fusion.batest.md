@@ -105,7 +105,7 @@ fn fEye (a:obj) -> obj {pure unique}
 
 ```hir
 ;; hir -O2 fn=fEye
-fn fEye (a:obj) -> obj {pure unique}
+fn fEye (a:obj) -> obj {nothrow unique}
   var(a)
 ```
 

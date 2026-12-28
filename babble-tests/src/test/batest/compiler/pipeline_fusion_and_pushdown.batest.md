@@ -77,7 +77,7 @@ fn sumPipeline (n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=sumPipeline
-fn sumPipeline (n:int) -> int {pure unique}
+fn sumPipeline (n:int) -> int {nothrow unique}
   (def total 0:int)
   (for-range x ..< 0:int var(n)
     (block
@@ -568,19 +568,21 @@ fn revPushAndLogic (n:int) -> double {pure unique}
     (block
       (jcall List.add var(shifted) (-:int var(x) 1:int))))
   (def total 0.0:double)
-  (for y in var(shifted)
-    (block
-      (def s
-        (block
-          (def r (+:double (*:double (convert[double] var(y)) 10.0:double) 5.0:double))
-          var(r)))
-      (if (and (>=:bool 45.0:double var(s)) (or (>=:bool var(y) 0:int) (==:bool var(y) -1:int))) (box (set total += (neg var(s)))))))
+  (block
+    (def $licm0 45.0:double)
+    (for y in var(shifted)
+      (block
+        (def s
+          (block
+            (def r (+:double (*:double (convert[double] var(y)) 10.0:double) 5.0:double))
+            var(r)))
+        (if (and (>=:bool var($licm0) var(s)) (or (>=:bool var(y) 0:int) (==:bool var(y) -1:int))) (box (set total += (neg var(s))))))))
   var(total)
 ```
 
 ```hir
 ;; hir -O2 fn=revPushAndLogic
-fn revPushAndLogic (n:int) -> double {pure unique}
+fn revPushAndLogic (n:int) -> double {nothrow unique}
   (def total 0.0:double)
   (for-range x .. 0:int var(n)
     (block
@@ -645,7 +647,7 @@ fn seqFold (n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=seqFold
-fn seqFold (n:int) -> int {pure unique}
+fn seqFold (n:int) -> int {nothrow unique}
   (def best -1:int)
   (for-range x .. 0:int var(n)
     (block
@@ -881,7 +883,7 @@ fn negNotPipe (n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=negNotPipe
-fn negNotPipe (n:int) -> int {pure unique}
+fn negNotPipe (n:int) -> int {nothrow unique}
   (def s 0:int)
   (for-range x .. 0:int var(n)
     (block

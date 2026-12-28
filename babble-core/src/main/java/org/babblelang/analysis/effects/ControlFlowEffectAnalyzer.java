@@ -6,7 +6,9 @@ import org.babblelang.analysis.effects.AliasHeapModel.Ownership;
 import org.babblelang.analysis.effects.AliasHeapModel.ValueRef;
 import org.babblelang.analysis.model.CallContract;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.ThrowSite;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.typed.StructuredFlow;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.analysis.types.JavaTypeBridge;
@@ -38,6 +40,7 @@ final class ControlFlowEffectAnalyzer {
         }
         int prevNodeId = w.currentExprNodeId;
         w.currentExprNodeId = expr.nodeId();
+        NothrowGuardAnalysis.applyPendingMatchArmGuard(w, expr);
         try {
             return switch (expr) {
                 case TypedExpr.Block b -> w.recordCap(expr, evalBlockForTransfer(w, b, target));
@@ -46,7 +49,7 @@ final class ControlFlowEffectAnalyzer {
                 case TypedExpr.If ifExpr -> w.recordCap(expr, w.evalIf(ifExpr, target));
                 case TypedExpr.NullCoalesce nc -> w.recordCap(expr, w.evalNullCoalesce(nc, target));
                 case TypedExpr.Match matchExpr ->
-                        w.recordCap(expr, MatchEffectAnalyzer.evalMatch(w, matchExpr, target));
+                        w.recordCap(expr, w.evalMatchWithGuards(matchExpr, target));
                 default -> {
                     EvalResult res = w.eval(expr);
                     Capability srcCap =
@@ -321,7 +324,7 @@ final class ControlFlowEffectAnalyzer {
                             : Capability.MUT_UNIQUE;
         }
         if (!w.isRedundantCast(src, dst)) {
-            w.accum.nothrow = false;
+            w.accum.markMayThrow(new ThrowSite(cast.span(), ThrowSite.ThrowReason.CAST, ""));
             w.flow.recordActiveTryUnwinds();
         }
         if (cast.samTarget() != null) {
@@ -379,7 +382,9 @@ final class ControlFlowEffectAnalyzer {
         w.evalIgnored(ctx.condition());
         EffectFlowState.FlowSnapshot snapshot = w.flow.snapshot();
         InitEffectAnalyzer.applyErasedNarrowCaps(w, ctx.condition());
+        NothrowGuardAnalysis.applyConditionGuards(w, ctx.condition(), false);
         boolean thenDead = InitEffectAnalyzer.endsWithReturn(ctx.thenBranch());
+        boolean thenExits = StructuredFlow.alwaysExits(ctx.thenBranch());
         EvalResult thenRes =
                 target != null && !thenDead
                         ? w.evalForTransfer(ctx.thenBranch(), target.at(ctx.thenBranch()))
@@ -394,8 +399,11 @@ final class ControlFlowEffectAnalyzer {
 
         w.flow.restore(snapshot);
         InitEffectAnalyzer.applyErasedNarrowCapsNegated(w, ctx.condition());
+        NothrowGuardAnalysis.applyConditionGuards(w, ctx.condition(), true);
         boolean elseDead =
                 ctx.elseBranch() != null && InitEffectAnalyzer.endsWithReturn(ctx.elseBranch());
+        boolean elseExits =
+                ctx.elseBranch() != null && StructuredFlow.alwaysExits(ctx.elseBranch());
         EvalResult elseRes =
                 ctx.elseBranch() == null
                         ? EvalResult.EMPTY_CONST_SHARED
@@ -422,7 +430,14 @@ final class ControlFlowEffectAnalyzer {
             w.flow.restore(afterThen);
             return EvalResult.of(thenRef, target != null ? target.cap() : thenCap);
         }
-        w.flow.restore(EffectFlowState.FlowSnapshot.join(afterThen, afterElse, false));
+        EffectFlowState.FlowSnapshot joinedSnap =
+                EffectFlowState.FlowSnapshot.join(afterThen, afterElse, false);
+        if (thenExits && !elseExits) {
+            joinedSnap = joinedSnap.withNothrowGuardsFrom(afterElse);
+        } else if (elseExits && !thenExits) {
+            joinedSnap = joinedSnap.withNothrowGuardsFrom(afterThen);
+        }
+        w.flow.restore(joinedSnap);
         if (target != null) {
             return EvalResult.of(
                     EffectEscapeRules.joinBranchValues(w.state, thenRef, elseRef), target.cap());
@@ -512,8 +527,10 @@ final class ControlFlowEffectAnalyzer {
         EffectFlowState.FlowSnapshot before = w.flow.snapshot();
         if (ctx.isAnd()) {
             InitEffectAnalyzer.applyErasedNarrowCaps(w, ctx.left());
+            NothrowGuardAnalysis.applyConditionGuards(w, ctx.left(), false);
         } else {
             InitEffectAnalyzer.applyErasedNarrowCapsNegated(w, ctx.left());
+            NothrowGuardAnalysis.applyConditionGuards(w, ctx.left(), true);
         }
         w.evalIgnored(ctx.right());
         w.flow.restore(EffectFlowState.FlowSnapshot.join(before, w.flow.snapshot(), false));

@@ -722,7 +722,7 @@ fn boxRound (b:byte, s:short, l:long, f:float, c:char) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=boxRound
-fn boxRound (b:byte, s:short, l:long, f:float, c:char) -> int {pure unique}
+fn boxRound (b:byte, s:short, l:long, f:float, c:char) -> int {nothrow unique}
   (+:int (+:int (+:int (convert[int] var(b)) (convert[int] var(s))) (if (==:bool var(f) var(f)) 1:int 0:int)) 2:int)
 ```
 
@@ -911,7 +911,7 @@ fn bitMix (x:int, y:int, z:int, d:int) -> int {pure unique}
   (block
     (def $cse0 (&:int var(x) 7:int))
     (def $cse1 (//:int 10:int var(d)))
-    (+:int (+:int var($cse1) (+:int var($cse1) (+:int (&:int var(z) (&:int var($cse0) var(y))) (&:int var($cse0) (+:int var(y) 1:int))))) -2:int))
+    (+:int (+:int var($cse1) (+:int var($cse1) (+:int (&:int var($cse0) (&:int var(y) var(z))) (&:int var($cse0) (+:int var(y) 1:int))))) -2:int))
 ```
 
 ## Non-droppable bool bitwise ops and constant div/mod-by-zero folding guards
@@ -1017,11 +1017,10 @@ fn bitBoolSafe (d:int) -> int {pure unique}
 fn bitBoolSafe (d:int) -> int {pure unique}
   (block
     (def $cse0 (//:int 10:int var(d)))
-    (def $cse1 (==:bool var($cse0) 5:int))
     (block
       (def $try0
         (block
-          (def $try2 (if var($cse1) 1:int 0:int))
+          (def $try2 (if (==:bool var($cse0) 5:int) 1:int 0:int))
           (def $try3
             (try
               (block
@@ -1079,7 +1078,7 @@ fn matchFold () -> double {pure unique}
 
 ```hir
 ;; hir -O1 fn=matchFold
-fn matchFold () -> double {pure unique}
+fn matchFold () -> double {nothrow unique}
   (def d
     (block
       (def x 9:long)
@@ -1089,7 +1088,7 @@ fn matchFold () -> double {pure unique}
 
 ```hir
 ;; hir -O2 fn=matchFold
-fn matchFold () -> double {pure unique}
+fn matchFold () -> double {nothrow unique}
   34.0:double
 ```
 

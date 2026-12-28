@@ -223,9 +223,9 @@ fn checkThrow (a:int) -> bool {pure unique}
 ```hir
 ;; hir -O2 fn=checkThrow
 fn checkThrow (a:int) -> bool {pure unique}
-  (==:bool (block
+  (block
+    (block
       (if (<:bool var(a) 0:int) (box (call name(assert) false:bool)))
-      var(a)) (block
-      (if (<:bool var(a) 0:int) (box (call name(assert) false:bool)))
-      var(a)))
+      var(a))
+    true:bool)
 ```

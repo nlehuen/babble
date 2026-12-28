@@ -592,6 +592,10 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
    |
 13 | def bad = fn nothrow (x: any): int -> ( x as int )
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                         -------- cast 'as' may throw
+   |
+   = help: guard with 'is' before casting or wrap in 'try ... catch'
+   = note: runtime cast 'as' throws if value does not match target type
 ```
 
 ## Three-level nested frame-local closures propagate read and write owners
@@ -791,7 +795,7 @@ fn mutThrowInt (b:obj, s:obj) -> int {unique}
 
 ```hir
 ;; hir -O1 fn=SharedCls.leak
-fn SharedCls.leak () -> obj {shared io}
+fn SharedCls.leak () -> obj {shared io nothrow}
   this
 ```
 

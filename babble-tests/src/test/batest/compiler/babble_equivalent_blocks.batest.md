@@ -92,7 +92,7 @@ fn guard (b:bool, expensive:obj) -> bool {pure unique}
 
 ```hir
 ;; hir -O1 fn=guard
-fn guard (b:bool, expensive:obj) -> bool {pure unique}
+fn guard (b:bool, expensive:obj) -> bool {nothrow unique}
   (def d var(b))
   var(d)
 ```

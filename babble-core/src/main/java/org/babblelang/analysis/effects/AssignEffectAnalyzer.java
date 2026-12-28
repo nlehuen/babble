@@ -7,6 +7,8 @@ import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.ThrowSite;
+import org.babblelang.analysis.model.ThrowSite.ThrowReason;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
@@ -83,6 +85,7 @@ final class AssignEffectAnalyzer {
         if (rhsThrew) {
             w.flow.recordActiveTryUnwinds();
         }
+        NothrowGuardAnalysis.onVarAssigned(w, decl, info, compoundOp == null ? assign.rhs() : null);
         Type rhsType = compoundOp != null ? assign.type() : w.effectiveType(assign.rhs());
         if (decl != null) {
             if (compoundOp != null) {
@@ -362,7 +365,6 @@ final class AssignEffectAnalyzer {
     /** Effect and {@code BIP053} capability analysis for {@code recv.at(idx) =/op= rhs}. */
     static EvalResult evalIndexWrite(CoreEffectAnalyzer w, TypedExpr.IndexWrite iw) {
         w.accum.stmtHasSideEffect = true;
-        w.accum.nothrow = false;
         EvalResult recvEval = w.eval(iw.receiver());
         ValueRef recvRef = recvEval.ref();
         Capability recvCap = recvEval.cap();
@@ -370,6 +372,8 @@ final class AssignEffectAnalyzer {
         w.flow.pushOperand(recvRef);
         EvalResult idxEval = w.eval(iw.index());
         ValueRef idxRef = idxEval.ref();
+        boolean inBoundsBeforeRhs =
+                NothrowGuardAnalysis.isProvenInBounds(w, iw.receiver(), iw.index());
         w.flow.pushOperand(idxRef);
         EvalResult rhsEval;
         EvalResult assignedEval;
@@ -393,6 +397,26 @@ final class AssignEffectAnalyzer {
         } finally {
             w.flow.popOperand();
             w.flow.popOperand();
+        }
+        boolean inBoundsAfterRhs =
+                NothrowGuardAnalysis.isProvenInBounds(w, iw.receiver(), iw.index());
+        Type unwrappedRecv = Type.withoutNull(recvType);
+        boolean isArrayOrSlice =
+                unwrappedRecv instanceof Type.Array || unwrappedRecv instanceof Type.Slice;
+        boolean isPrimitiveElem = Type.isPrimitiveScalar(iw.elemType());
+        if (!(isArrayOrSlice && isPrimitiveElem && inBoundsBeforeRhs && inBoundsAfterRhs)) {
+            ThrowReason reason =
+                    (isArrayOrSlice && inBoundsBeforeRhs && inBoundsAfterRhs && !isPrimitiveElem)
+                            ? ThrowReason.CAST
+                            : ThrowReason.BOUNDS_CHECK;
+            w.accum.markMayThrow(
+                    new ThrowSite(
+                            iw.span(),
+                            reason,
+                            reason == ThrowReason.BOUNDS_CHECK
+                                    ? NothrowGuardAnalysis.memberDetail(w, iw.receiver(), "at")
+                                    : ""));
+            w.flow.recordActiveTryUnwinds();
         }
         ValueRef rhs = assignedEval.ref();
         Capability rhsCap = assignedEval.cap();

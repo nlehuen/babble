@@ -333,9 +333,15 @@ assert(g.twice() == 8)
 ```
 
 ```hir
-;; hir -O0,-O1,-O2 fn=G.twice
+;; hir -O0 fn=G.twice
 fn twice () -> int {pure}
   (*:int (call-iface this.n) 2:int)
+```
+
+```hir
+;; hir -O1,-O2 fn=G.twice
+fn twice () -> int {nothrow}
+  (*:int (get-this-field v) 2:int)
 ```
 
 ```wat

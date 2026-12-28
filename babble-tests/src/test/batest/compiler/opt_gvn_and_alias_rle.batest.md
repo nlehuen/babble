@@ -76,9 +76,8 @@ fn absTwice (x:double, xs:obj) -> double {nothrow unique}
 fn absTwice (x:double, xs:obj) -> double {nothrow unique}
   (def a (jcall Math.abs var(x)))
   (block
-    (def $cse0 (array-op SIZE var(xs)))
-    (def $cse1 (convert[double] var($cse0)))
-    (+:double var($cse1) (+:double var(a) var($cse1))))
+    (def $cse0 (convert[double] (array-op SIZE var(xs))))
+    (+:double var($cse0) (+:double var(a) var($cse0))))
 ```
 
 ## AliasRLE forwards StoreField to LoadField and preserves frozen reads across writes
@@ -493,19 +492,25 @@ fn run (m:obj, x:int, b:obj) -> int {unique}
 ```hir
 ;; hir -O1 fn=run
 fn run (m:obj, x:int, b:obj) -> int {unique}
-  (def a (call-iface var(m).f (+:int var(x) 1:int)))
+  (def a
+    (block
+      (def x#2 (+:int var(x#1) 1:int))
+      (*:int (get-field var(m).k) var(x#2))))
   (set-this-field var(b).v 9:int)
-  (+:int (+:int (+:int var(a) (call-iface var(m).f (+:int var(x) 1:int))) (jcall String.length (+:obj (call-iface var(m).s) (call-iface var(m).s)))) (get-field var(b).v))
+  (+:int (+:int (+:int var(a) (block
+          (def x#3 (+:int var(x#1) 1:int))
+          (*:int (get-field var(m).k) var(x#3)))) 4:int) (get-field var(b).v))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (m:obj, x:int, b:obj) -> int {unique}
-  (def a (call-iface var(m).f (+:int var(x) 1:int)))
+  (def a
+    (block
+      (def x#2 (+:int var(x#1) 1:int))
+      (*:int (get-field var(m).k) var(x#2))))
   (set-this-field var(b).v 9:int)
-  (block
-    (def $cse0 (call-iface var(m).s))
-    (+:int (+:int (+:int var(a) var(a)) (jcall String.length (+:obj var($cse0) var($cse0)))) 9:int))
+  (+:int (+:int var(a) var(a)) 13:int)
 ```
 
 ## InterfaceCall GVN: exception order preserved when two throwing calls share a statement
@@ -537,8 +542,8 @@ fn run (b:obj) -> int {pure unique}
 fn run (b:obj) -> int {pure unique}
   (try
     (block
-      (def x (+:int (call-iface var(b).f 1:int) (call-iface var(b).f 2:int)))
-      (+:int var(x) (call-iface var(b).f 2:int)))
+      (def x (+:int (call-method var(b).f 1:int) (call-method var(b).f 2:int)))
+      (+:int var(x) (call-method var(b).f 2:int)))
     (catch e:babble|E
       (get-field var(e).t)))
 ```
@@ -548,8 +553,8 @@ fn run (b:obj) -> int {pure unique}
 fn run (b:obj) -> int {pure unique}
   (try
     (block
-      (def x (+:int (call-iface var(b).f 1:int) (call-iface var(b).f 2:int)))
-      (+:int var(x) (call-iface var(b).f 2:int)))
+      (def x (+:int (call-method var(b).f 1:int) (call-method var(b).f 2:int)))
+      (+:int var(x) (call-method var(b).f 2:int)))
     (catch e:babble|E
       (get-field var(e).t)))
 ```
@@ -581,21 +586,21 @@ fn run (b:obj, c:obj) -> int {unique}
 ;; hir -O1 fn=run
 fn run (b:obj, c:obj) -> int {unique}
   (def g var(b))
-  (def a (call-iface var(g).get))
+  (def a (get-field var(g).x))
   (set-this-field var(b).x 20:int)
-  (def p (call-iface var(g).peek var(c)))
+  (def p (get-field var(c).v))
   (set-this-field var(c).v 40:int)
-  (+:int (+:int (+:int var(a) (call-iface var(g).get)) var(p)) (call-iface var(g).peek var(c)))
+  (+:int (+:int (+:int var(a) (get-field var(g).x)) var(p)) (get-field var(c).v))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (b:obj, c:obj) -> int {unique}
-  (def a (call-iface var(b).get))
+  (def a (get-field var(b).x))
   (set-this-field var(b).x 20:int)
-  (def p (call-iface var(b).peek var(c)))
+  (def p (get-field var(c).v))
   (set-this-field var(c).v 40:int)
-  (+:int (+:int (+:int var(a) (call-iface var(b).get)) var(p)) (call-iface var(b).peek var(c)))
+  (+:int (+:int (+:int var(a) (get-field var(b).x)) var(p)) 40:int)
 ```
 
 ## InterfaceCall GVN: reference-identity class-returning and mut interface calls are not CSE'd
@@ -620,13 +625,21 @@ fn run (m:obj, c:obj) -> int {unique}
 ```hir
 ;; hir -O1 fn=run
 fn run (m:obj, c:obj) -> int {unique}
-  (+:int (+:int (if (not (call name(same) (call-iface var(m).mk) (call-iface var(m).mk))) 10:int 0:int) (call-iface var(c).inc)) (call-iface var(c).inc))
+  (+:int (+:int (if (not (call name(same) (direct-new P 1:int) (direct-new P 1:int))) 10:int 0:int) (block
+        (set-this-field var(c).n += 1:int)
+        (get-field var(c).n))) (block
+      (set-this-field var(c).n += 1:int)
+      (get-field var(c).n)))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (m:obj, c:obj) -> int {unique}
-  (+:int (+:int (if (not (call name(same) (call-iface var(m).mk) (call-iface var(m).mk))) 10:int 0:int) (call-iface var(c).inc)) (call-iface var(c).inc))
+  (+:int (+:int (if (not (call name(same) (direct-new P 1:int) (direct-new P 1:int))) 10:int 0:int) (block
+        (set-this-field var(c).n += 1:int)
+        (get-field var(c).n))) (block
+      (set-this-field var(c).n += 1:int)
+      (get-field var(c).n)))
 ```
 
 ## InterfaceCall GVN: deeply immutable record-returning interface call on frozen receiver is CSE'd at -O2
@@ -650,16 +663,20 @@ fn run (m:obj, a:int) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (m:obj, a:int) -> int {pure unique}
-  (+:int (get-field (call-iface var(m).mk var(a)).x) (get-field (call-iface var(m).mk var(a)).y))
+fn run (m:obj, a:int) -> int {nothrow unique}
+  (+:int (+:int var(a) (get-field var(m).k)) (-:int var(a) (get-field var(m).k)))
 ```
 
 ```hir
 ;; hir -O2 fn=run
-fn run (m:obj, a:int) -> int {pure unique}
+fn run (m:obj, a:int) -> int {nothrow unique}
   (block
-    (def $cse0 (call-iface var(m).mk var(a)))
-    (+:int (get-field var($cse0).x) (get-field var($cse0).y)))
+    (block
+      (def $cse0 (get-field var(m).k))
+      (block
+        (def $sr_$cse0_0 (+:int var(a) var($cse0)))
+        (def $sr_$cse0_1 (-:int var(a) var($cse0)))))
+    (+:int var($sr_$cse0_0) var($sr_$cse0_1)))
 ```
 
 ## Value-identity record and range calls are CSE'd at -O2 and hoisted by LICM
@@ -736,9 +753,15 @@ assert(noCse(freeze(Sub())) == -693)
 ```
 
 ```hir
-;; hir -O0,-O1,-O2 fn=noCse
+;; hir -O0 fn=noCse
 fn noCse (o:obj) -> int {pure unique}
   (+:int (*:int (call-iface var(o).combine 3:int 10:int) 100:int) (call-iface var(o).combine 10:int 3:int))
+```
+
+```hir
+;; hir -O1,-O2 fn=noCse
+fn noCse (o:obj) -> int {nothrow unique}
+  -693:int
 ```
 
 ## InterfaceCall GVN: abstract interface declared commutative CSEs swapped args at -O2
@@ -752,17 +775,21 @@ assert(doCse(freeze(Add())) == 1313)
 ```
 
 ```hir
-;; hir -O0,-O1 fn=doCse
+;; hir -O0 fn=doCse
 fn doCse (o:obj) -> int {pure unique}
   (+:int (*:int (call-iface var(o).combine 3:int 10:int) 100:int) (call-iface var(o).combine 10:int 3:int))
 ```
 
 ```hir
+;; hir -O1 fn=doCse
+fn doCse (o:obj) -> int {nothrow unique}
+  1313:int
+```
+
+```hir
 ;; hir -O2 fn=doCse
-fn doCse (o:obj) -> int {pure unique}
-  (block
-    (def $cse0 (call-iface var(o).combine 3:int 10:int))
-    (+:int (*:int var($cse0) 100:int) var($cse0)))
+fn doCse (o:obj) -> int {nothrow unique}
+  1313:int
 ```
 
 ## AEGraph convert simplification: preserves local VarAssign inside box(set local (narrow ...)) at -O2

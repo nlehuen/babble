@@ -270,6 +270,7 @@ fn run (n:int, vr:obj, vi:obj) -> int {volatile nothrow unique}
   (def i 0:int)
   (block
     (def $licm0 (get-field var(vr).k))
+    (def $licm1 (get-field var(vi).k))
     (while (<:bool var(i) var(n#1))
       (block
         (set a += (+:int (block
@@ -277,7 +278,12 @@ fn run (n:int, vr:obj, vi:obj) -> int {volatile nothrow unique}
                 (block
                   (def n#3 (jcall String.length (jcall System.lineSeparator)))
                   var(n#3)))
-              (+:int var($licm0) var(n#2))) (call-iface var(vi).vt)))
+              (+:int var($licm0) var(n#2))) (block
+              (def n#4
+                (block
+                  (def n#5 (jcall String.length (jcall System.lineSeparator)))
+                  var(n#5)))
+              (+:int var($licm1) var(n#4)))))
         (set i += 1:int))))
   var(a)
 ```
@@ -289,6 +295,7 @@ fn run (n:int, vr:obj, vi:obj) -> int {volatile nothrow unique}
   (def i 0:int)
   (block
     (def $licm0 (get-field var(vr).k))
+    (def $licm1 (get-field var(vi).k))
     (while (<:bool var(i) var(n#1))
       (block
         (set a += (+:int (block
@@ -296,7 +303,12 @@ fn run (n:int, vr:obj, vi:obj) -> int {volatile nothrow unique}
                 (block
                   (def n#3 (jcall String.length (jcall System.lineSeparator)))
                   var(n#3)))
-              (+:int var($licm0) var(n#2))) (call-iface var(vi).vt)))
+              (+:int var($licm0) var(n#2))) (block
+              (def n#4
+                (block
+                  (def n#5 (jcall String.length (jcall System.lineSeparator)))
+                  var(n#5)))
+              (+:int var($licm1) var(n#4)))))
         (set i += 1:int))))
   var(a)
 ```

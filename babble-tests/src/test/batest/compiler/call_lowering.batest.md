@@ -173,19 +173,16 @@ top-level:
   (def revInt (fn-ref revInt))
   (def revStr (fn-ref revStr))
   (def m (call name(import) "ext_ops.ba"))
+  (def v (record-new Vec 10:int))
   (block
-    (def $cse0 (export name(m).Vec))
-    (def v (record-new Vec 10:int))
-    (def $cse1 (get-field name(v).x))
-    (call name(assert) (==:bool (+:int var($cse1) 5:int) 15:int))
+    (def $cse0 (get-field name(v).x))
+    (call name(assert) (==:bool (+:int var($cse0) 5:int) 15:int))
     (call name(assert) (==:bool (block
           (def o (record-new Vec 3:int))
-          (+:int var($cse1) (get-field var(o).x))) 13:int)))
-  (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int (get-field name(v).x) 3:int) 13:int)))
-  (block
-    (def $cse2 (get-field name(v).x))
-    (call name(assert) (==:bool (+:obj "v:" var($cse2)) "v:10"))
-    (call name(assert) (==:bool (+:int var($cse2) 45:int) 55:int)))
+          (+:int var($cse0) (get-field var(o).x))) 13:int))
+    (call name(assert) (and (==:bool (call-method name(v).inc 2:int) 17:int) (==:bool (+:int var($cse0) 3:int) 13:int)))
+    (call name(assert) (==:bool (+:obj "v:" var($cse0)) "v:10"))
+    (call name(assert) (==:bool (+:int var($cse0) 45:int) 55:int)))
 ```
 
 ## Cross-module definite and non-definite field reads plus transitive interface hierarchy
@@ -304,9 +301,9 @@ top-level:
   (def revStr (fn-ref revStr))
   (def big (overload (fn-ref big#1) (fn-ref big#2)))
   (call name(assert) true:bool)
-  (call name(assert) (==:bool (block
-        (overload-select #0 (overload (fn-ref <anon#0>) (fn-ref <anon#1>)))
-        6:int) 6:int))
+  (call name(assert) (block
+      (def _ (overload-select #0 (overload (fn-ref <anon#0>) (fn-ref <anon#1>))))
+      true:bool))
 ```
 
 ## Union-split overload dispatch with optional primitive and reference defaults
@@ -420,7 +417,7 @@ assert(iv.calc(x: 5) == 15 and iv.calc(5) == 15 and opt?.calc(x: 2) == 12)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=IOv
+;; hir -O0 interface=IOv
 interface IOv
   (def calc (overload (fn-ref calc#1) (fn-ref calc#2)))
   fn calc (x:int, step:int=10:int) -> int {pure}
@@ -430,10 +427,20 @@ interface IOv
 ```
 
 ```hir
+;; hir -O1 interface=IOv
+interface IOv
+  (def calc (overload (fn-ref calc#1) (fn-ref calc#2)))
+  fn calc (x:int, step:int=10:int) -> int {nothrow}
+    (+:int var(x) var(step))
+  fn calc (s:obj) -> int {pure}
+    (jcall String.length var(s))
+```
+
+```hir
 ;; hir -O2 interface=IOv
 interface IOv
   (def calc (overload (fn-ref calc#1) (fn-ref calc#2)))
-  fn calc (x:int, step:int=10:int) -> int {pure}
+  fn calc (x:int, step:int=10:int) -> int {nothrow}
     (+:int var(x) var(step))
   fn calc (s:obj) -> int {pure}
     (jcall String.length var(s))
@@ -451,7 +458,7 @@ assert((iv + 4) == 5 and (iv + "hi") == 2)
 ```
 
 ```hir
-;; hir -O0,-O1 interface=IOv
+;; hir -O0 interface=IOv
 interface IOv
   (def plus (overload (fn-ref plus#1) (fn-ref plus#2)))
   fn plus (n:int) -> int {pure}
@@ -461,10 +468,20 @@ interface IOv
 ```
 
 ```hir
+;; hir -O1 interface=IOv
+interface IOv
+  (def plus (overload (fn-ref plus#1) (fn-ref plus#2)))
+  fn plus (n:int) -> int {nothrow}
+    (+:int var(n) 1:int)
+  fn plus (s:obj) -> int {pure}
+    (jcall String.length var(s))
+```
+
+```hir
 ;; hir -O2 interface=IOv
 interface IOv
   (def plus (overload (fn-ref plus#1) (fn-ref plus#2)))
-  fn plus (n:int) -> int {pure}
+  fn plus (n:int) -> int {nothrow}
     (+:int var(n) 1:int)
   fn plus (s:obj) -> int {pure}
     (jcall String.length var(s))

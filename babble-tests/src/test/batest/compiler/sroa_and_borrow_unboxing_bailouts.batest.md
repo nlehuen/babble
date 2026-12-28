@@ -58,7 +58,7 @@ fn run (n:int, k:int) -> double {pure unique}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (n:int, k:int) -> double {pure unique}
+fn run (n:int, k:int) -> double {nothrow unique}
   (block
     (def $cse0 (widen[double] var(k)))
     (def w1 var($cse0))
@@ -513,7 +513,7 @@ assert(work(Vec3(1.0, 2.0, 3.0), Vec3(4.0, 5.0, 6.0)) == 9.0)
 
 ```hir
 ;; hir -O0 fn=work
-fn work (a:obj, b:obj) -> double {pure unique}
+fn work (a:obj, b:obj) -> double {nothrow unique}
   (if (<:bool (get-field var(a).x) -999.0:double) (block (return 0.0:double)))
   (def tmp null)
   (def xs (core-new list var(a)))
@@ -530,7 +530,7 @@ fn work (a:obj, b:obj) -> double {pure unique}
 
 ```hir
 ;; hir -O1 fn=work
-fn work (a:obj, b:obj) -> double {pure unique}
+fn work (a:obj, b:obj) -> double {nothrow unique}
   (if (<:bool (get-field var(a).x) -999.0:double) (return 0.0:double))
   (def xs (core-new list var(a)))
   (block
@@ -548,7 +548,7 @@ fn work (a:obj, b:obj) -> double {pure unique}
 
 ```hir
 ;; hir -O2 fn=work
-fn work (a:obj, b:obj) -> double {pure unique}
+fn work (a:obj, b:obj) -> double {nothrow unique}
   (block
     (def $cse0 (get-field var(a).x))
     (if (<:bool var($cse0) -999.0:double) (return 0.0:double))
@@ -556,7 +556,7 @@ fn work (a:obj, b:obj) -> double {pure unique}
     (block
       (core-new list 1:int)
       (def $sr_h_1 2:int))
-    (set tmp (box (+:double (+:double var($cse0) (get-field var(b).y)) (proven-convert[double] (+:int 2:int (jcall List.size var(xs))))))))
+    (set tmp (box (+:double (+:double var($cse0) (get-field var(b).y)) (proven-convert[double] (+:int (jcall List.size var(xs)) 2:int))))))
   (try
     (block
       (if (<:bool (nonnull var(tmp)) 0.0:double) (box (call name(assert) false:bool)))

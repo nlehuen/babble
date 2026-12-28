@@ -8,6 +8,8 @@ import org.babblelang.analysis.effects.AliasHeapModel.ValueRef;
 import org.babblelang.analysis.effects.EffectFlowState.FlowSnapshot;
 import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.JavaInstanceType;
+import org.babblelang.analysis.model.ThrowSite;
+import org.babblelang.analysis.model.ThrowSite.ThrowReason;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
@@ -95,7 +97,7 @@ final class TryEffectAnalyzer {
         }
         w.flow.recordActiveTryUnwinds();
         if (!locallyCaught) {
-            w.accum.nothrow = false;
+            w.accum.markMayThrow(new ThrowSite(ctx.span(), ThrowReason.EXPLICIT_THROW, ""));
             if (exprType != null
                     && exprType != Type.ERROR
                     && exprType != Type.NOTHING
@@ -126,6 +128,8 @@ final class TryEffectAnalyzer {
         boolean outerHermetic = w.accum.hermetic;
         boolean outerDeterministic = w.accum.deterministic;
         int outerEscape = w.flow.deepestThrowEscapeLevel;
+        List<ThrowSite> savedThrowSites = new ArrayList<>(w.accum.throwSites);
+        w.accum.throwSites.clear();
         w.accum.nothrow = true;
         w.accum.throwsJavaError = false;
         w.accum.hermetic = true;
@@ -141,6 +145,7 @@ final class TryEffectAnalyzer {
             w.flow.activeTryStack.pop();
             catchEntrySnap = w.flow.structured.exitTry(tryScope);
         }
+        List<ThrowSite> tryThrowSites = new ArrayList<>(w.accum.throwSites);
         int tryEscape = w.flow.deepestThrowEscapeLevel;
         boolean tryThrowsJavaError = w.accum.throwsJavaError;
         boolean tryHermetic = w.accum.hermetic;
@@ -186,6 +191,7 @@ final class TryEffectAnalyzer {
         boolean allCatchesNothrow = true;
         boolean anyCatchThrowsJavaError = false;
         int propagatedEscape = (tryEscape < outerFloor) ? tryEscape : Integer.MAX_VALUE;
+        List<ThrowSite> escapingCatchSites = new ArrayList<>();
 
         for (int i = 0; i < catches.size(); i++) {
             TypedExpr.TypedCatch cc = catches.get(i);
@@ -244,10 +250,14 @@ final class TryEffectAnalyzer {
             w.flow.setBindingCap(envKey, catchCapBound);
             w.accum.nothrow = true;
             w.accum.throwsJavaError = false;
+            w.accum.throwSites.clear();
             w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
             EvalResult catchRes = w.evalBlockExpr(cc.body(), false);
             ValueRef catchRef = catchRes.ref();
             int catchEscape = w.flow.deepestThrowEscapeLevel;
+            if (!w.accum.nothrow || catchEscape < outerFloor) {
+                escapingCatchSites.addAll(w.accum.throwSites);
+            }
             allCatchesNothrow &= w.accum.nothrow && catchEscape >= outerFloor;
             anyCatchThrowsJavaError |= w.accum.throwsJavaError;
             if (catchEscape < outerFloor) {
@@ -273,15 +283,20 @@ final class TryEffectAnalyzer {
 
         boolean finallyNothrow = true;
         boolean finallyThrowsJavaError = false;
+        List<ThrowSite> finallyThrowSites = List.of();
         if (ctx.finallyBody() != null) {
             w.flow.restore(finallyEntrySnap);
             w.accum.nothrow = true;
             w.accum.throwsJavaError = false;
+            w.accum.throwSites.clear();
             w.flow.deepestThrowEscapeLevel = Integer.MAX_VALUE;
             var unusedFinally = w.evalBlockExpr(ctx.finallyBody(), true);
             int finEscape = w.flow.deepestThrowEscapeLevel;
             finallyNothrow = w.accum.nothrow && finEscape >= outerFloor;
             finallyThrowsJavaError = w.accum.throwsJavaError;
+            if (!finallyNothrow) {
+                finallyThrowSites = new ArrayList<>(w.accum.throwSites);
+            }
             if (finEscape < outerFloor) {
                 propagatedEscape = Math.min(propagatedEscape, finEscape);
             }
@@ -313,6 +328,24 @@ final class TryEffectAnalyzer {
                                 && allCatchesNothrow
                                 && finallyNothrow);
         w.accum.nothrow = outerNothrow && tryExprNothrow;
+        w.accum.throwSites.clear();
+        w.accum.throwSites.addAll(savedThrowSites);
+        if (!tryExprNothrow) {
+            if (!tryNothrow
+                    && (frame.hadEscapingThrow
+                            || !catchesAllNonError
+                            || (tryThrowsJavaError && !catchesAllErrors))) {
+                for (ThrowSite site : tryThrowSites) {
+                    w.accum.recordThrowSite(site);
+                }
+            }
+            for (ThrowSite site : escapingCatchSites) {
+                w.accum.recordThrowSite(site);
+            }
+            for (ThrowSite site : finallyThrowSites) {
+                w.accum.recordThrowSite(site);
+            }
+        }
         w.accum.throwsJavaError =
                 outerThrowsJavaError
                         || tryPropagatesError

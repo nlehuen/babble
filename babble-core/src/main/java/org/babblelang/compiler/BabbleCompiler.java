@@ -1,11 +1,20 @@
 package org.babblelang.compiler;
 
 import java.io.PrintWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 import org.babblelang.analysis.BuiltinAxioms;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.interop.AxiomDumper;
 import org.babblelang.analysis.model.CompilationTarget;
+import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.ThrowSite;
+import org.babblelang.analysis.typed.TypedLoweringData;
+import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.ast.AstFile;
 import org.babblelang.engine.BabbleScriptEngine;
 import org.babblelang.ir.CliIrDumper;
@@ -57,6 +66,18 @@ public final class BabbleCompiler {
      * Per-engine {@link IrObserver} binding key for parallel-safe IR capture ({@code BIP029-I1}).
      */
     public static final String IR_OBSERVER = "babble.irObserver";
+
+    /**
+     * Engine attribute / system property enabling per-function front-end vs. post-optimization
+     * effect summary reporting ({@code BIP096-D11}).
+     */
+    public static final String EFFECTS_REPORT = "babble.effects.report";
+
+    /**
+     * Per-engine {@link PrintWriter} / {@link Writer} target for {@link #EFFECTS_REPORT} ({@code
+     * BIP096-D11}).
+     */
+    public static final String EFFECTS_REPORT_WRITER = "babble.effects.reportWriter";
 
     /** Default optimization level in compile mode ({@code BIP014-D1}). */
     public static final int DEFAULT_OPT_LEVEL = 1;
@@ -131,6 +152,34 @@ public final class BabbleCompiler {
         return text.isEmpty() || "false".equalsIgnoreCase(text) ? null : text;
     }
 
+    /**
+     * Resolves whether effect-summary reporting is enabled ({@code "true"} or a substring filter),
+     * checking the per-engine {@link #EFFECTS_REPORT} attribute before {@code System.getProperty}.
+     */
+    public static String resolveEffectsReport(BabbleScriptEngine engine) {
+        Object value = engine != null ? engine.get(EFFECTS_REPORT) : null;
+        if (value == null) {
+            value = System.getProperty(EFFECTS_REPORT);
+        }
+        if (value == null) {
+            return null;
+        }
+        String text = value.toString().trim();
+        return text.isEmpty() || "false".equalsIgnoreCase(text) ? null : text;
+    }
+
+    /** Resolves the writer destination for {@link #EFFECTS_REPORT}, defaulting to {@code err}. */
+    public static PrintWriter resolveEffectsReportWriter(BabbleScriptEngine engine) {
+        Object attr = engine != null ? engine.get(EFFECTS_REPORT_WRITER) : null;
+        if (attr instanceof PrintWriter pw) {
+            return pw;
+        }
+        if (attr instanceof Writer w) {
+            return new PrintWriter(w, true);
+        }
+        return new PrintWriter(System.err, true, StandardCharsets.UTF_8);
+    }
+
     /** Lowers {@code file} to HIR and runs {@link PassManager} for {@code target}. */
     public static HirModule buildAndOptimizeHir(
             BabbleScriptEngine engine,
@@ -197,7 +246,14 @@ public final class BabbleCompiler {
                         ? crossModuleInlineExports
                         : Map.of();
         PassContext passCtx =
-                new PassContext(optLevel, verify, dumpIr, !inlineMap.isEmpty(), inlineMap, target);
+                new PassContext(
+                        optLevel,
+                        verify,
+                        dumpIr,
+                        !inlineMap.isEmpty(),
+                        inlineMap,
+                        target,
+                        scopes.typedTree().isSessionInput());
         HirModule unoptimized = hir;
         hir =
                 BuiltinAxioms.withCurrent(
@@ -205,6 +261,16 @@ public final class BabbleCompiler {
                         () ->
                                 PassManager.defaultFor(optLevel)
                                         .optimize(unoptimized, passCtx, observer, moduleKey));
+        String effectsReport = resolveEffectsReport(engine);
+        if (effectsReport != null) {
+            emitEffectsReport(
+                    effectsReport,
+                    resolveEffectsReportWriter(engine),
+                    sourceName,
+                    moduleKey,
+                    scopes.typedTree(),
+                    hir);
+        }
         return new HirPipelineResult(hir, passCtx, observer, activeAxioms);
     }
 
@@ -302,5 +368,109 @@ public final class BabbleCompiler {
         }
         IrObserver cliObserver = CliIrDumper.forSpec(dumpIr, internalName, optLevel);
         return IrObserver.combine(engineObserver, cliObserver);
+    }
+
+    private static void emitEffectsReport(
+            String filter,
+            PrintWriter out,
+            String sourceName,
+            String moduleKey,
+            TypedProgramTree tree,
+            HirModule hir) {
+        TypedLoweringData lowering = tree.lowering();
+        boolean includeAll = "true".equalsIgnoreCase(filter);
+        String moduleLabel =
+                moduleKey != null ? moduleKey : (sourceName != null ? sourceName : "<script>");
+        boolean moduleMatches = !includeAll && moduleLabel.contains(filter);
+        List<HirFunction> functions = new java.util.ArrayList<>(hir.functions().values());
+        functions.sort(
+                Comparator.comparingInt(HirFunction::line).thenComparingInt(HirFunction::id));
+        for (HirFunction fn : functions) {
+            if (fn.namespaceScope()) {
+                continue;
+            }
+            int cid = lowering.callableIdForHirFunction(fn.id());
+            EffectSet frontEnd = cid > 0 ? lowering.frontEndCallableEffects(cid) : fn.effects();
+            if (frontEnd == EffectSet.EMPTY) {
+                frontEnd = fn.effects();
+            }
+            EffectSet postOpt = fn.effects();
+            if (!frontEnd.isHermetic() && !postOpt.isHermetic()) {
+                continue;
+            }
+            String fnName = fn.name() != null && !fn.name().isEmpty() ? fn.name() : "<lambda>";
+            if (!includeAll && !moduleMatches && !fnName.contains(filter)) {
+                continue;
+            }
+            String file = fn.sourceModule() != null ? fn.sourceModule() : moduleLabel;
+            StringBuilder line = new StringBuilder();
+            line.append(fnName)
+                    .append(" (")
+                    .append(file)
+                    .append(':')
+                    .append(fn.line())
+                    .append("): fe=[")
+                    .append(formatEffectSummary(frontEnd))
+                    .append("] opt=[")
+                    .append(formatEffectSummary(postOpt))
+                    .append(']');
+            if (!postOpt.isNothrow()) {
+                List<ThrowSite> sites = cid > 0 ? lowering.callableThrowSites(cid) : List.of();
+                if (!sites.isEmpty()) {
+                    StringJoiner siteJoiner = new StringJoiner(", ");
+                    for (ThrowSite site : sites) {
+                        String siteFile =
+                                site.span() != null && site.span().sourceName() != null
+                                        ? site.span().sourceName()
+                                        : file;
+                        int siteLine = site.span() != null ? site.span().line() : fn.line();
+                        StringBuilder sb = new StringBuilder();
+                        sb.append(siteFile)
+                                .append(':')
+                                .append(siteLine)
+                                .append(' ')
+                                .append(site.reason());
+                        if (site.detail() != null && !site.detail().isEmpty()) {
+                            sb.append('(').append(site.detail()).append(')');
+                        }
+                        siteJoiner.add(sb);
+                    }
+                    line.append(" | throws: ").append(siteJoiner);
+                }
+            }
+            out.println(line);
+        }
+        out.flush();
+    }
+
+    private static String formatEffectSummary(EffectSet s) {
+        StringJoiner j = new StringJoiner(" ");
+        if (s.isIO()) {
+            j.add("io");
+        } else if (s.isPure()) {
+            j.add("pure");
+        } else if (s.isHermetic()) {
+            j.add("hermetic");
+        } else {
+            j.add("non-hermetic");
+        }
+        if (s.mutThis()) {
+            j.add("mut");
+        }
+        if (!s.isDeterministic() && !s.isIO()) {
+            j.add("volatile");
+        }
+        if (s.isNothrow()) {
+            j.add("nothrow");
+        } else {
+            j.add("may-throw");
+        }
+        if (s.terminating()) {
+            j.add("terminating");
+        }
+        if (s.isThreadsafe()) {
+            j.add("threadsafe");
+        }
+        return j.toString();
     }
 }

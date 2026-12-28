@@ -349,7 +349,7 @@ fn run (n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (n:int) -> int {pure unique}
+fn run (n:int) -> int {nothrow unique}
   (def s 0:int)
   (def i 0:int)
   (while (<:bool var(i) var(n))

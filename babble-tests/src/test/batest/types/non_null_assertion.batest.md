@@ -58,6 +58,11 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
  2 | |     s!
  3 | | )
    | |^
+ 2 |     s!
+   |     -- non-null assertion '!' may throw
+   |
+   = help: check for null with 'if x != null' or use 'otherwise' instead of '!'
+   = note: non-null assertion '!' throws if value is null
 ```
 
 ## Redundant non-null assertion on a non-nullable value warns and evaluates to the value

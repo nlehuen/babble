@@ -45,11 +45,15 @@ public final class AeGraph implements EGraphView {
         boolean nonNull;
         boolean reflexiveEq;
         boolean droppable;
+        boolean pureDroppable;
+        boolean nonMutating;
         boolean frozen;
 
-        EClassEntry(int id, boolean droppable) {
+        EClassEntry(int id, boolean droppable, boolean pureDroppable, boolean nonMutating) {
             this.id = id;
             this.droppable = droppable;
+            this.pureDroppable = pureDroppable;
+            this.nonMutating = nonMutating;
         }
     }
 
@@ -58,25 +62,42 @@ public final class AeGraph implements EGraphView {
     private final ScopedHashMap<Integer, IntBounds> scopedBounds = new ScopedHashMap<>();
     private final ScopedHashMap<Integer, Boolean> scopedNonNull = new ScopedHashMap<>();
     private final ScopedHashMap<Integer, Boolean> scopedDroppable = new ScopedHashMap<>();
+    private final ScopedHashMap<Integer, Boolean> scopedPureDroppable = new ScopedHashMap<>();
     private final Map<String, EGraph.CallProps> callProps = new HashMap<>();
     private final List<RewriteRule> rules;
     private final int maxNodes;
     private final int maxEClassNodes;
     private final int maxRewriteDepth;
+    private final boolean allowEffectRetainingRewrite;
 
     private int rewriteDepth = 0;
     private int activeElaboratingId = -1;
     private int freshOpaqueCounter = 0;
 
     public AeGraph(List<RewriteRule> rules) {
-        this(rules, configuredMaxNodes(), DEFAULT_MAX_ECLASS_ENODES, DEFAULT_MAX_REWRITE_DEPTH);
+        this(
+                rules,
+                configuredMaxNodes(),
+                DEFAULT_MAX_ECLASS_ENODES,
+                DEFAULT_MAX_REWRITE_DEPTH,
+                true);
     }
 
     public AeGraph(List<RewriteRule> rules, int maxNodes, int maxEClassNodes, int maxRewriteDepth) {
+        this(rules, maxNodes, maxEClassNodes, maxRewriteDepth, true);
+    }
+
+    public AeGraph(
+            List<RewriteRule> rules,
+            int maxNodes,
+            int maxEClassNodes,
+            int maxRewriteDepth,
+            boolean allowEffectRetainingRewrite) {
         this.rules = List.copyOf(rules);
         this.maxNodes = Math.max(1, maxNodes);
         this.maxEClassNodes = Math.max(1, maxEClassNodes);
         this.maxRewriteDepth = Math.max(0, maxRewriteDepth);
+        this.allowEffectRetainingRewrite = allowEffectRetainingRewrite;
     }
 
     public static int configuredMaxNodes() {
@@ -99,9 +120,11 @@ public final class AeGraph implements EGraphView {
         scopedBounds.enterScope();
         scopedNonNull.enterScope();
         scopedDroppable.enterScope();
+        scopedPureDroppable.enterScope();
     }
 
     public void exitScope() {
+        scopedPureDroppable.exitScope();
         scopedDroppable.exitScope();
         scopedNonNull.exitScope();
         scopedBounds.exitScope();
@@ -229,6 +252,42 @@ public final class AeGraph implements EGraphView {
         if (!arena.get(root).droppable) {
             scopedDroppable.put(root, Boolean.TRUE);
         }
+        if (!arena.get(root).pureDroppable) {
+            scopedPureDroppable.put(root, Boolean.TRUE);
+        }
+    }
+
+    @Override
+    public boolean allowsEffectRetainingRewrite() {
+        return allowEffectRetainingRewrite;
+    }
+
+    @Override
+    public boolean canSwapOperands(int a, int b) {
+        int fa = find(a);
+        int fb = find(b);
+        if (isDroppable(fa) && isDroppable(fb)) {
+            return true;
+        }
+        // Tier 2a (BIP096-I1): allow swapping when at most one side is non-droppable and the
+        // droppable side either reads no mutable memory or the non-droppable side cannot mutate
+        // memory. Never swap two non-droppable operands.
+        if (!isDroppable(fa) && !isDroppable(fb)) {
+            return false;
+        }
+        if (isDroppable(fa)) {
+            return isPureDroppable(fa) || isNonMutating(fb);
+        }
+        return isPureDroppable(fb) || isNonMutating(fa);
+    }
+
+    private boolean isPureDroppable(int classId) {
+        int root = find(classId);
+        return arena.get(root).pureDroppable || Boolean.TRUE.equals(scopedPureDroppable.get(root));
+    }
+
+    private boolean isNonMutating(int classId) {
+        return arena.get(find(classId)).nonMutating;
     }
 
     @Override
@@ -258,9 +317,28 @@ public final class AeGraph implements EGraphView {
             boolean nonNull,
             boolean reflexiveEq,
             IntBounds bounds) {
+        return addOpaque(
+                symbol, kind, droppable, droppable, droppable, nonNull, reflexiveEq, bounds);
+    }
+
+    /**
+     * Allocates a fresh frozen opaque leaf e-class with separate drop, pure-droppable, and
+     * non-mutating flags ({@code BIP096-I1}).
+     */
+    public int addOpaque(
+            String symbol,
+            PrimitiveKind kind,
+            boolean droppable,
+            boolean pureDroppable,
+            boolean nonMutating,
+            boolean nonNull,
+            boolean reflexiveEq,
+            IntBounds bounds) {
         String sym = symbol != null ? symbol : ("$op" + (freshOpaqueCounter++));
         ENode node = ENode.opaque(sym, kind);
-        EClassEntry entry = allocateEntry(node, droppable);
+        EClassEntry entry =
+                allocateEntry(
+                        node, droppable, pureDroppable && droppable, nonMutating || droppable);
         entry.nonNull = nonNull;
         entry.reflexiveEq =
                 (reflexiveEq && kind != PrimitiveKind.FLOAT && kind != PrimitiveKind.DOUBLE)
@@ -310,12 +388,18 @@ public final class AeGraph implements EGraphView {
                 return find(existing);
             }
         }
+        boolean pureDrop = droppable && !isMemoryReadOp(canon) && allChildrenPureDroppable(canon);
+        boolean nonMut =
+                droppable
+                        || (allowGvn
+                                && canon.op() != ENode.Op.OPAQUE
+                                && allChildrenNonMutating(canon));
         if (arena.size() >= maxNodes) {
-            EClassEntry fallback = allocateEntry(canon, droppable);
+            EClassEntry fallback = allocateEntry(canon, droppable, pureDrop, nonMut);
             fallback.frozen = true;
             return fallback.id;
         }
-        EClassEntry entry = allocateEntry(canon, droppable);
+        EClassEntry entry = allocateEntry(canon, droppable, pureDrop, nonMut);
         int id = entry.id;
         if (allowGvn) {
             gvn.put(canon, id);
@@ -353,7 +437,10 @@ public final class AeGraph implements EGraphView {
             }
         }
         boolean helperDroppable = isSafeHelperOp(canon) && allChildrenDroppable(canon);
-        EClassEntry helper = allocateEntry(canon, helperDroppable);
+        boolean helperPureDrop =
+                helperDroppable && !isMemoryReadOp(canon) && allChildrenPureDroppable(canon);
+        boolean helperNonMut = isSafeHelperOp(canon) && allChildrenNonMutating(canon);
+        EClassEntry helper = allocateEntry(canon, helperDroppable, helperPureDrop, helperNonMut);
         if (helperDroppable) {
             gvn.put(canon, helper.id);
         }
@@ -406,7 +493,7 @@ public final class AeGraph implements EGraphView {
                 return root;
             }
         }
-        EClassEntry entry = allocateEntry(constNode, true);
+        EClassEntry entry = allocateEntry(constNode, true, true, true);
         entry.constNode = constNode;
         entry.nonNull = constNode.literal() != null;
         entry.reflexiveEq = constNode.isReflexiveEq();
@@ -415,9 +502,10 @@ public final class AeGraph implements EGraphView {
         return entry.id;
     }
 
-    private EClassEntry allocateEntry(ENode node, boolean droppable) {
+    private EClassEntry allocateEntry(
+            ENode node, boolean droppable, boolean pureDroppable, boolean nonMutating) {
         int id = arena.size();
-        EClassEntry entry = new EClassEntry(id, droppable);
+        EClassEntry entry = new EClassEntry(id, droppable, pureDroppable, nonMutating);
         entry.enodes.add(node);
         updateEntryMetadata(entry, node);
         arena.add(entry);
@@ -459,6 +547,32 @@ public final class AeGraph implements EGraphView {
         return true;
     }
 
+    private boolean allChildrenPureDroppable(ENode node) {
+        for (int i = 0; i < node.arity(); i++) {
+            if (!isPureDroppable(node.child(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean allChildrenNonMutating(ENode node) {
+        for (int i = 0; i < node.arity(); i++) {
+            if (!isNonMutating(node.child(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isMemoryReadOp(ENode node) {
+        return switch (node.op()) {
+            case FIELD_GET, JAVA_FIELD_GET, ARRAY_GET -> true;
+            case NAME_READ -> !(node.literal() instanceof Integer ep && ep < 0);
+            default -> false;
+        };
+    }
+
     private ENode canonicalize(ENode node) {
         int n = node.arity();
         if (n == 0) {
@@ -474,7 +588,7 @@ public final class AeGraph implements EGraphView {
                 changed = true;
             }
         }
-        if (n == 2 && isCommutative(node) && isDroppable(kids[0]) && isDroppable(kids[1])) {
+        if (n == 2 && isCommutative(node) && canSwapOperands(kids[0], kids[1])) {
             int a = kids[0];
             int b = kids[1];
             boolean aConst = constantOf(a) != null;
@@ -555,7 +669,9 @@ public final class AeGraph implements EGraphView {
                                     ? ENodeConstFolder.tryFold(this, altCanon)
                                     : null);
             if (folded != null) {
-                entry.droppable = true;
+                if (!entry.droppable && !allowEffectRetainingRewrite) {
+                    continue;
+                }
                 Integer existingConst = gvn.get(folded);
                 if (existingConst != null && find(existingConst) < entry.id) {
                     int rootConst = find(existingConst);
@@ -567,14 +683,20 @@ public final class AeGraph implements EGraphView {
                     }
                 }
                 if (entry.constNode == null) {
-                    entry.constNode = folded;
-                    entry.nonNull |= folded.literal() != null;
-                    entry.reflexiveEq |= folded.isReflexiveEq();
-                    if (!entry.enodes.contains(folded) && entry.enodes.size() < maxEClassNodes) {
-                        entry.enodes.add(folded);
-                    }
-                    if (allowGvn) {
-                        gvn.put(folded, entry.id);
+                    if (allChildrenDroppable(altCanon) || allowEffectRetainingRewrite) {
+                        entry.droppable = true;
+                        entry.pureDroppable = true;
+                        entry.nonMutating = true;
+                        entry.constNode = folded;
+                        entry.nonNull |= folded.literal() != null;
+                        entry.reflexiveEq |= folded.isReflexiveEq();
+                        if (!entry.enodes.contains(folded)
+                                && entry.enodes.size() < maxEClassNodes) {
+                            entry.enodes.add(folded);
+                        }
+                        if (allowGvn) {
+                            gvn.put(folded, entry.id);
+                        }
                     }
                 }
                 continue;
@@ -612,8 +734,13 @@ public final class AeGraph implements EGraphView {
         if (t < entry.id) {
             EClassEntry targetEntry = arena.get(t);
             if (entry.constNode != null && targetEntry.constNode == null) {
+                if (!targetEntry.droppable && !allowEffectRetainingRewrite) {
+                    return false;
+                }
                 targetEntry.constNode = entry.constNode;
                 targetEntry.droppable = true;
+                targetEntry.pureDroppable = true;
+                targetEntry.nonMutating = true;
             }
             targetEntry.nonNull |= entry.nonNull;
             targetEntry.reflexiveEq |= entry.reflexiveEq;
@@ -630,6 +757,9 @@ public final class AeGraph implements EGraphView {
             if (!referencesSelf(hn, entry.id)
                     && entry.enodes.size() < maxEClassNodes
                     && !entry.enodes.contains(hn)) {
+                if (hn.isConst() && !entry.droppable && !allowEffectRetainingRewrite) {
+                    continue;
+                }
                 entry.enodes.add(hn);
                 if (!hn.isConst() || entry.droppable) {
                     updateEntryMetadata(entry, hn);

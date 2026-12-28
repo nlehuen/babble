@@ -164,7 +164,7 @@ warning[W0004]: Redundant type test: I is always R
 ```
 
 ```hir
-;; hir -O0,-O1 interface=R
+;; hir -O0 interface=R
 interface R
   (def rk)
   (def compareTo (fn-ref compareTo))
@@ -173,12 +173,21 @@ interface R
 ```
 
 ```hir
+;; hir -O1 interface=R
+interface R
+  (def rk)
+  (def compareTo (fn-ref compareTo))
+  fn compareTo (o:obj) -> int {nothrow}
+    (-:int (get-this-field r) (get-field var(o).r))
+```
+
+```hir
 ;; hir -O2 interface=R
 interface R
   (def rk)
   (def compareTo (fn-ref compareTo))
-  fn compareTo (o:obj) -> int {pure}
-    (-:int (call-iface this.rk) (call-iface var(o).rk))
+  fn compareTo (o:obj) -> int {nothrow}
+    (-:int (get-this-field r) (get-field var(o).r))
 ```
 
 ## Overloaded Appendable/CharSequence methods served by optional params on Buf

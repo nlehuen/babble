@@ -234,8 +234,8 @@ fn run (s:obj, f:bool) -> int {io}
             (call-fn parse var(s)))
           (catch _:java|org.babblelang.runtime.jvm.BabbleException
             2:int)))
-      (call-iface var($try0).calc var($try1) var($try2))))
-  (def b (call-iface (try
+      (call-method var($try0).calc var($try1) var($try2))))
+  (def b (call-method (try
         (block
           (call name(fail) var(f) var(c)))
         (catch _:java|org.babblelang.runtime.jvm.BabbleException
@@ -257,8 +257,8 @@ fn run (s:obj, f:bool) -> int {io}
             (call-fn parse var(s)))
           (catch _:java|org.babblelang.runtime.jvm.BabbleException
             2:int)))
-      (call-iface var($try0).calc var($try1) var($try2))))
-  (def b (call-iface (try
+      (call-method var($try0).calc var($try1) var($try2))))
+  (def b (call-method (try
         (block
           (call name(fail) var(f) var(c)))
         (catch _:java|org.babblelang.runtime.jvm.BabbleException
@@ -304,21 +304,15 @@ fn nonT (n:int, s:obj) -> int {io}
 ```hir
 ;; hir -O1 fn=nonT
 fn nonT (n:int, s:obj) -> int {io}
-  (if (<=:bool var(n) 0:int)
-    0:int
-    (block
-      (def $try0 1:int)
-      (def $try1
-        (block
-          (def $try2 (-:int var(n) 1:int))
-          (def $try3
-            (try
-              (block
-                (call name(fail) (==:bool var(s) "x") var(s)))
-              (catch _:java|org.babblelang.runtime.jvm.BabbleException
-                "1")))
-          (self-recurse nonT var($try2) var($try3))))
-      (+:int var($try0) var($try1))))
+  (if (<=:bool var(n) 0:int) 0:int (+:int (block
+        (def $try0 (-:int var(n) 1:int))
+        (def $try1
+          (try
+            (block
+              (call name(fail) (==:bool var(s) "x") var(s)))
+            (catch _:java|org.babblelang.runtime.jvm.BabbleException
+              "1")))
+        (self-recurse nonT var($try0) var($try1))) 1:int))
 ```
 
 ```hir

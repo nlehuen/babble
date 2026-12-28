@@ -507,7 +507,7 @@ fn convChain (b:byte, x:int) -> double {pure unique}
 
 ```hir
 ;; hir -O2 fn=convChain
-fn convChain (b:byte, x:int) -> double {pure unique}
+fn convChain (b:byte, x:int) -> double {nothrow unique}
   (def l (widen[long] var(b)))
   (def d (widen[double] var(l)))
   (+:double var(d) (proven-convert[double] var(x)))

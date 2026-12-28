@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -19,6 +20,8 @@ import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.SymbolicEffectSummary;
+import org.babblelang.analysis.model.ThrowSite;
+import org.babblelang.analysis.model.ThrowSite.ThrowReason;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
@@ -85,6 +88,8 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
 
     final Set<String> reportedMessages = new HashSet<>();
     final Deque<MatchEffectAnalyzer.CasePureFrame> casePureStack = new ArrayDeque<>();
+    final Map<TypedExpr, NothrowGuardAnalysis.MatchArmGuardInfo> matchArmGuards =
+            new IdentityHashMap<>();
 
     CoreEffectAnalyzer(
             EffectChecker ec,
@@ -909,10 +914,193 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         int prevNodeId = currentExprNodeId;
         currentExprNodeId = expr.nodeId();
+        NothrowGuardAnalysis.applyPendingMatchArmGuard(this, expr);
         try {
             return recordCap(expr, evalImpl(expr));
         } finally {
             currentExprNodeId = prevNodeId;
+        }
+    }
+
+    EvalResult evalMatchWithGuards(TypedExpr.Match m, TransferTarget target) {
+        NothrowGuardAnalysis.prepareMatchArmGuards(this, m);
+        boolean prevNothrow = accum.nothrow;
+        int serialBefore = accum.throwEventSerial;
+        accum.nothrow = true;
+        try {
+            return MatchEffectAnalyzer.evalMatch(this, m, target);
+        } finally {
+            boolean matchNothrow = accum.nothrow;
+            accum.nothrow = prevNothrow && matchNothrow;
+            if (!matchNothrow && accum.throwEventSerial == serialBefore) {
+                accum.recordThrowSite(new ThrowSite(m.span(), ThrowReason.OTHER, "match"));
+            }
+            NothrowGuardAnalysis.cleanupMatchArmGuards(this, m);
+        }
+    }
+
+    private EvalResult evalTrackedCallOrMember(TypedExpr expr) {
+        boolean prevNothrow = accum.nothrow;
+        boolean prevHermetic = accum.hermetic;
+        int serialBefore = accum.throwEventSerial;
+        accum.nothrow = true;
+        accum.hermetic = true;
+        EvalResult res =
+                switch (expr) {
+                    case TypedExpr.FieldRead fr ->
+                            evalMemberRead(
+                                    fr,
+                                    fr.receiver(),
+                                    fr.fieldName(),
+                                    tree.textOf(fr.receiverSpan()));
+                    case TypedExpr.JavaFieldRead jfr ->
+                            evalMemberRead(
+                                    jfr,
+                                    jfr.receiver(),
+                                    jfr.fieldName(),
+                                    tree.textOf(jfr.receiverSpan()));
+                    case TypedExpr.BoundMethod bm ->
+                            evalMemberRead(
+                                    bm,
+                                    bm.receiver(),
+                                    bm.methodName(),
+                                    tree.textOf(bm.receiverSpan()));
+                    case TypedExpr.In inExpr -> MatchEffectAnalyzer.evalIn(this, inExpr);
+                    default -> calls.evalCall(expr);
+                };
+        boolean thisNothrow = accum.nothrow;
+        boolean thisHermetic = accum.hermetic;
+        accum.nothrow = prevNothrow && thisNothrow;
+        accum.hermetic = prevHermetic && thisHermetic;
+        if (!thisNothrow && accum.throwEventSerial == serialBefore) {
+            if (expr instanceof TypedExpr.In) {
+                accum.recordThrowSite(new ThrowSite(expr.span(), ThrowReason.OTHER, "in"));
+            } else {
+                boolean opaqueCb =
+                        expr instanceof TypedExpr.InvokeValue iv
+                                && effectiveType(iv.calleeExpr()) instanceof FunctionType;
+                accum.recordThrowSite(
+                        NothrowGuardAnalysis.fallbackCallThrowSite(this, expr, opaqueCb));
+            }
+        }
+        if (expr instanceof TypedExpr.CallBabble cb) {
+            invalidateContainersAfterCall(null, cb.args(), thisHermetic);
+        } else if (expr instanceof TypedExpr.CallMethod cm) {
+            invalidateContainersAfterCall(cm.receiver(), cm.args(), thisHermetic);
+        } else if (expr instanceof TypedExpr.CallSuper cs) {
+            invalidateContainersAfterCall(null, cs.args(), thisHermetic);
+        } else if (expr instanceof TypedExpr.InvokeValue iv) {
+            TypedExpr recv =
+                    iv.calleeExpr() instanceof TypedExpr.BoundMethod bm
+                            ? bm.receiver()
+                            : (iv.calleeExpr() instanceof TypedExpr.FieldRead fr
+                                    ? fr.receiver()
+                                    : null);
+            invalidateContainersAfterCall(recv, iv.args(), thisHermetic);
+        } else if (expr instanceof TypedExpr.NewBabble nb) {
+            invalidateContainersAfterCall(null, nb.args(), thisHermetic);
+        }
+        return res;
+    }
+
+    private EvalResult evalCallJavaExpr(TypedExpr.CallJava cj) {
+        boolean stringCharAt =
+                cj.receiver() != null
+                        && cj.member() != null
+                        && "charAt".equals(cj.member().name())
+                        && !cj.safeNull()
+                        && cj.checkedType() == null
+                        && cj.args().size() == 1
+                        && !cj.args().get(0).isSpread()
+                        && cj.args().get(0).checkedType() == null
+                        && Type.withoutNull(effectiveType(cj.receiver())) == Type.STRING;
+        boolean prevNothrow = accum.nothrow;
+        boolean prevJavaErr = accum.throwsJavaError;
+        boolean prevHermetic = accum.hermetic;
+        int serialBefore = accum.throwEventSerial;
+        accum.nothrow = true;
+        accum.throwsJavaError = false;
+        accum.hermetic = true;
+        EvalResult res = calls.evalCall(cj);
+        boolean callNothrow = accum.nothrow;
+        boolean callJavaErr = accum.throwsJavaError;
+        boolean callHermetic = accum.hermetic;
+        accum.hermetic = prevHermetic && callHermetic;
+        boolean indexSafeCall =
+                stringCharAt
+                        && NothrowGuardAnalysis.isProvenInBounds(
+                                this, cj.receiver(), cj.args().get(0).expr());
+        if (indexSafeCall && accum.throwEventSerial == serialBefore) {
+            accum.nothrow = prevNothrow;
+            accum.throwsJavaError = prevJavaErr;
+        } else {
+            accum.nothrow = prevNothrow && callNothrow;
+            accum.throwsJavaError = prevJavaErr || callJavaErr;
+            if (!callNothrow && accum.throwEventSerial == serialBefore) {
+                if (stringCharAt) {
+                    accum.recordThrowSite(
+                            new ThrowSite(
+                                    cj.span(),
+                                    ThrowReason.BOUNDS_CHECK,
+                                    NothrowGuardAnalysis.memberDetail(
+                                            this, cj.receiver(), "charAt")));
+                } else {
+                    accum.recordThrowSite(
+                            NothrowGuardAnalysis.fallbackCallThrowSite(this, cj, false));
+                }
+            }
+        }
+        if (!stringCharAt) {
+            invalidateContainersAfterCall(cj.receiver(), cj.args(), callHermetic);
+        }
+        return res;
+    }
+
+    private void invalidateContainersAfterCall(
+            TypedExpr recvExpr, List<TypedExpr.CallArg> args, boolean callHermetic) {
+        if (flow.nonEmptyContainers.isEmpty()
+                && flow.inBoundsOf.isEmpty()
+                && flow.upperBoundOf.isEmpty()) {
+            return;
+        }
+        if (!callHermetic) {
+            NothrowGuardAnalysis.onExternalOrUnknownMutation(this);
+            return;
+        }
+        if (recvExpr != null) {
+            Type rt = Type.withoutNull(effectiveType(recvExpr));
+            Capability rc = capOf(recvExpr);
+            if (rc != null
+                    && rc.isMut()
+                    && !ec.javaResolver.isDeeplyImmutable(rt)
+                    && !(rt instanceof Type.Array || rt instanceof Type.Slice)) {
+                ValueRef rRef =
+                        recvExpr instanceof TypedExpr.VarRef vr && vr.binding() != null
+                                ? flow.env.getOrDefault(vr.binding(), ValueRef.EMPTY)
+                                : ValueRef.EMPTY;
+                NothrowGuardAnalysis.onListMutated(this, rRef, recvExpr);
+            }
+        }
+        if (args != null) {
+            for (TypedExpr.CallArg arg : args) {
+                TypedExpr ae = arg.expr();
+                if (ae == null) {
+                    continue;
+                }
+                Type at = effectiveType(ae);
+                Capability ac = capOf(ae);
+                if (ac != null
+                        && ac.isMut()
+                        && !ec.javaResolver.isDeeplyImmutable(at)
+                        && !(Type.withoutNull(at) instanceof Type.Array
+                                || Type.withoutNull(at) instanceof Type.Slice)) {
+                    ValueRef ref =
+                            ae instanceof TypedExpr.VarRef vr && vr.binding() != null
+                                    ? flow.env.getOrDefault(vr.binding(), ValueRef.EMPTY)
+                                    : ValueRef.EMPTY;
+                    NothrowGuardAnalysis.onListMutated(this, ref, ae);
+                }
+            }
         }
     }
 
@@ -964,30 +1152,24 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                             jfw.compoundOp(),
                             jfw.rhs());
             case TypedExpr.VarRef ref -> evalVarRef(ref);
-            case TypedExpr.FieldRead fr ->
-                    evalMemberRead(
-                            fr, fr.receiver(), fr.fieldName(), tree.textOf(fr.receiverSpan()));
-            case TypedExpr.JavaFieldRead jfr ->
-                    evalMemberRead(
-                            jfr, jfr.receiver(), jfr.fieldName(), tree.textOf(jfr.receiverSpan()));
+            case TypedExpr.FieldRead fr -> evalTrackedCallOrMember(fr);
+            case TypedExpr.JavaFieldRead jfr -> evalTrackedCallOrMember(jfr);
             case TypedExpr.BabbleEnumConstRef er -> {
                 if (er.receiver() != null) {
                     evalIgnored(er.receiver());
                 }
                 yield EvalResult.EMPTY_CONST_SHARED;
             }
-            case TypedExpr.BoundMethod bm ->
-                    evalMemberRead(
-                            bm, bm.receiver(), bm.methodName(), tree.textOf(bm.receiverSpan()));
-            case TypedExpr.CallBabble cb -> calls.evalCall(cb);
-            case TypedExpr.CallMethod cm -> calls.evalCall(cm);
-            case TypedExpr.CallJava cj -> calls.evalCall(cj);
-            case TypedExpr.CallCollection cc -> calls.evalCall(cc);
-            case TypedExpr.CallSuper cs -> calls.evalCall(cs);
-            case TypedExpr.InvokeValue iv -> calls.evalCall(iv);
-            case TypedExpr.NewBabble nb -> calls.evalCall(nb);
-            case TypedExpr.ArrayNew an -> calls.evalCall(an);
-            case TypedExpr.CollectionNew cn -> calls.evalCall(cn);
+            case TypedExpr.BoundMethod bm -> evalTrackedCallOrMember(bm);
+            case TypedExpr.CallBabble cb -> evalTrackedCallOrMember(cb);
+            case TypedExpr.CallMethod cm -> evalTrackedCallOrMember(cm);
+            case TypedExpr.CallJava cj -> evalCallJavaExpr(cj);
+            case TypedExpr.CallCollection cc -> evalTrackedCallOrMember(cc);
+            case TypedExpr.CallSuper cs -> evalTrackedCallOrMember(cs);
+            case TypedExpr.InvokeValue iv -> evalTrackedCallOrMember(iv);
+            case TypedExpr.NewBabble nb -> evalTrackedCallOrMember(nb);
+            case TypedExpr.ArrayNew an -> evalTrackedCallOrMember(an);
+            case TypedExpr.CollectionNew cn -> evalTrackedCallOrMember(cn);
             case TypedExpr.TensorOp to -> TensorEffectAnalyzer.evalTensorOp(ec, this, to);
             case TypedExpr.FlagSetOp fs -> {
                 if (fs.receiver() != null) {
@@ -1000,7 +1182,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             }
             case TypedExpr.If ifExpr -> evalIf(ifExpr);
             case TypedExpr.NullCoalesce nc -> evalNullCoalesce(nc);
-            case TypedExpr.Match matchExpr -> MatchEffectAnalyzer.evalMatch(this, matchExpr);
+            case TypedExpr.Match matchExpr -> evalMatchWithGuards(matchExpr, null);
             case TypedExpr.While whileExpr ->
                     OperatorAndLoopEffectAnalyzer.evalWhile(this, whileExpr);
             case TypedExpr.For forExpr -> OperatorAndLoopEffectAnalyzer.evalFor(this, forExpr);
@@ -1014,11 +1196,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                 evalIgnored(tt.expr());
                 yield EvalResult.EMPTY_CONST_SHARED;
             }
-            case TypedExpr.In inExpr -> MatchEffectAnalyzer.evalIn(this, inExpr);
+            case TypedExpr.In inExpr -> evalTrackedCallOrMember(inExpr);
             case TypedExpr.NonNullAssert nna -> {
                 EvalResult inner = eval(nna.expr());
                 if (nna.expectedDescriptor() != null) {
-                    accum.nothrow = false;
+                    accum.markMayThrow(new ThrowSite(nna.span(), ThrowReason.NON_NULL_ASSERT, ""));
                     flow.recordActiveTryUnwinds();
                 }
                 Type dst = nna.type();
@@ -1204,6 +1386,9 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             if (info.isFileScope()) {
                 ec.recordDefinedCap(binding, boundCap);
             }
+            if (def.init() != null) {
+                NothrowGuardAnalysis.onVarAssigned(this, binding, info, def.init());
+            }
         } else {
             InitEffectAnalyzer.evalOuterDef(this, def, init, binding, info, defType, kind);
         }
@@ -1247,7 +1432,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         BindingId decl = ref.binding();
         int frame = DefinitionTdz.frame(ownerKind, ownerCallableId);
         if (DefinitionTdz.mayBeUndefinedAt(tree, frame, decl, ref.span())) {
-            accum.nothrow = false;
+            accum.markMayThrow(
+                    new ThrowSite(
+                            ref.span(),
+                            ThrowReason.OTHER,
+                            "variable '" + ref.name() + "' before initialization"));
             flow.recordActiveTryUnwinds();
         }
         if (decl != null) {
@@ -1350,7 +1539,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     && ref.span() != null
                     && ref.span().hasOffsets()
                     && info.span().startIndex() > ref.span().startIndex()) {
-                accum.nothrow = false;
+                accum.markMayThrow(
+                        new ThrowSite(
+                                ref.span(),
+                                ThrowReason.OTHER,
+                                "variable '" + ref.name() + "' before initialization"));
                 flow.recordActiveTryUnwinds();
             }
             if (imm) {
@@ -1380,12 +1573,12 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         if (selType == Type.ANY || selType == Type.NULLABLE_ANY) {
             accum.deterministic = false;
-            accum.nothrow = false;
+            accum.markMayThrow(new ThrowSite(ref.span(), ThrowReason.OTHER, "untyped expression"));
             flow.recordActiveTryUnwinds();
             return EvalResult.of(ValueRef.EXTERNAL, refCap);
         }
         if (ref.checkedType() != null) {
-            accum.nothrow = false;
+            accum.markMayThrow(new ThrowSite(ref.span(), ThrowReason.CAST, ""));
             flow.recordActiveTryUnwinds();
         }
         if (ref.refKind() == TypedExpr.VarRefKind.BABBLE_AXIOM) {

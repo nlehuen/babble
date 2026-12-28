@@ -264,6 +264,8 @@ public final class HirSccpPass implements HirPass {
                                             this, in, ac, flow, rewriting);
                             case HirIntrinsic.ArrayOp op ->
                                     HirBoundsTransfer.evalArrayOp(this, in, op, flow, rewriting);
+                            case HirIntrinsic.SliceOp so ->
+                                    HirBoundsTransfer.evalSliceOp(this, in, so, flow, rewriting);
                             case HirIntrinsic.EnumOp eo -> {
                                 HirExpr.Intrinsic cur =
                                         (HirExpr.Intrinsic) evalChildren(in, flow, rewriting);
@@ -723,11 +725,18 @@ public final class HirSccpPass implements HirPass {
                 if (flow.reachable && IntBounds.isDiscreteIntegral(cr.elemKind())) {
                     IntBounds loB = startEval.lat().boundsFor(cr.elemKind());
                     IntBounds hiB = endEval.lat().boundsFor(cr.elemKind());
-                    Integer symArr =
-                            HirRangeBounds.detectSymbolicArrayEnd(
+                    HirRangeBounds.ArrayEndMargin endM =
+                            HirRangeBounds.detectSymbolicArrayEndMargin(
                                     ne, cr.inclusive(), flow.arrayLenVar);
                     loopRangeBounds =
-                            HirRangeBounds.of(loB, hiB, cr.inclusive(), stB, cr.elemKind(), symArr);
+                            HirRangeBounds.of(
+                                    loB,
+                                    hiB,
+                                    cr.inclusive(),
+                                    stB,
+                                    cr.elemKind(),
+                                    endM != null ? endM.arrVarId() : null,
+                                    endM != null ? endM.margin() : 0L);
                     // Fold statically empty pure counted-range loops directly to null.
                     if (loopRangeBounds != null
                             && loopRangeBounds.guaranteedEmpty()

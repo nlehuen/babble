@@ -34,6 +34,11 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
  5 | |     try (java.util.Arrays.sort(xs); 0) catch e (1)
  6 | | )
    | |^
+ 5 |     try (java.util.Arrays.sort(xs); 0) catch e (1)
+   |          ------------------------- call to 'sort' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'sort' is not nothrow
 
 error[E0304]: Borrowed parameter xs escapes via Java call argument: mark parameter as shared xs
   --> <input>:5:32
@@ -69,6 +74,14 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
  6 | |     try (m.put(Key(), 1); 0) catch e (1)
  7 | | )
    | |^
+ 5 |     def m = java.util.HashMap of (Key, int) ()
+   |             ---------------------------------- call to 'HashMap' may throw
+ 6 |     try (m.put(Key(), 1); 0) catch e (1)
+   |          --------------- call to 'put' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'HashMap' is not nothrow
+   = note: call to 'put' is not nothrow
 ```
 
 ## String.valueOf calling a Babble toString that throws Error is not nothrow
@@ -98,6 +111,11 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
  5 | |     try (java.lang.String.valueOf(Evil())) catch e ("caught")
  6 | | )
    | |^
+ 5 |     try (java.lang.String.valueOf(Evil())) catch e ("caught")
+   |          -------------------------------- call to 'valueOf' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'valueOf' is not nothrow
 ```
 
 ## Optional.map calling a Babble function that throws Error is not nothrow
@@ -124,6 +142,11 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
  2 | |     try (java.util.Optional.of(1).map(g); 0) catch e (1)
  3 | | )
    | |^
+ 2 |     try (java.util.Optional.of(1).map(g); 0) catch e (1)
+   |          ------------------------ call to 'of' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'of' is not nothrow
 
 error[E0304]: Borrowed parameter g escapes via Java call argument: mark parameter as shared g
   --> <input>:2:39

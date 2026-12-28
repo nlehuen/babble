@@ -37,6 +37,10 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
    |
  1 | def bad = fn nothrow (x: int, d: int): int -> ( x % d )
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                 ----- may divide by zero
+   |
+   = help: narrow divisor with 'int(!= 0)' or guard with 'if x != 0'
+   = note: integer division may divide by zero (divisor 'd' is not proven non-zero)
 ```
 
 ## Variable divisor in floor division violates nothrow
@@ -52,6 +56,10 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
    |
  1 | def bad = fn nothrow (x: int, d: int): int -> ( x // d )
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                 ------ may divide by zero
+   |
+   = help: narrow divisor with 'int(!= 0)' or guard with 'if x != 0'
+   = note: integer division may divide by zero (divisor 'd' is not proven non-zero)
 ```
 
 ## Zero constant divisor in mod violates nothrow
@@ -76,6 +84,10 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
    |
  1 | def bad = fn nothrow (x: int): int -> ( x % 0 )
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                         ----- may divide by zero
+   |
+   = help: narrow divisor with 'int(!= 0)' or guard with 'if x != 0'
+   = note: integer division may divide by zero (divisor '0' is not proven non-zero)
 ```
 
 ## Variable step on range violates nothrow
@@ -91,6 +103,10 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
    |
  1 | def bad = fn nothrow (k: int): range of int -> ( (1..10).step(k) )
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                  --------------- call to 'step' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'step' is not nothrow
 ```
 
 ## Variable step in counted for loop violates nothrow
@@ -114,6 +130,11 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
  4 | |     acc
  5 | | )
    | |^
+ 3 |     for i in (1..10).step(k) do ( acc += i )
+   |              --------------- call to 'step' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'step' is not nothrow
 ```
 
 ## Algebraic E-graph certification for floored mod idempotence

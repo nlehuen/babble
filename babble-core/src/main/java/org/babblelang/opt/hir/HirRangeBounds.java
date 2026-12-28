@@ -24,8 +24,11 @@ record HirRangeBounds(
         boolean inclusive,
         IntBounds stepBounds,
         Integer symbolicArrVarId,
+        long symbolicArrMargin,
         boolean guaranteedEmpty,
         boolean guaranteedNonEmpty) {
+
+    record ArrayEndMargin(int arrVarId, long margin) {}
 
     /**
      * Derives {@link HirRangeBounds} from discrete endpoint bounds, inclusivity, optional step
@@ -38,6 +41,28 @@ record HirRangeBounds(
             IntBounds step,
             PrimitiveKind elemKind,
             Integer symbolicArrVarId) {
+        return of(
+                lo,
+                hi,
+                inclusive,
+                step,
+                elemKind,
+                symbolicArrVarId,
+                symbolicArrVarId != null ? 1L : 0L);
+    }
+
+    /**
+     * Derives {@link HirRangeBounds} with an explicit symbolic margin {@code idx <= arr.size() -
+     * symbolicArrMargin}.
+     */
+    static HirRangeBounds of(
+            IntBounds lo,
+            IntBounds hi,
+            boolean inclusive,
+            IntBounds step,
+            PrimitiveKind elemKind,
+            Integer symbolicArrVarId,
+            long symbolicArrMargin) {
         if (!IntBounds.isDiscreteIntegral(elemKind)) {
             return null;
         }
@@ -66,15 +91,24 @@ record HirRangeBounds(
 
         IntBounds elem =
                 empty ? null : IntBounds.forDiscreteRange(effLo, effHi, inclusive, step, elemKind);
-        Integer symArr =
-                (effLo.isNonNegative() && symbolicArrVarId != null) ? symbolicArrVarId : null;
+        boolean keepSym =
+                effLo.isNonNegative() && symbolicArrVarId != null && symbolicArrMargin >= 1L;
+        Integer symArr = keepSym ? symbolicArrVarId : null;
+        long symMargin = keepSym ? symbolicArrMargin : 0L;
         return new HirRangeBounds(
-                elem, effLo, effHi, elemKind, inclusive, step, symArr, empty, nonEmpty);
+                elem, effLo, effHi, elemKind, inclusive, step, symArr, symMargin, empty, nonEmpty);
     }
 
     /** Returns a new {@link HirRangeBounds} after applying {@code .step(k)} ({@code BIP031}). */
     HirRangeBounds withStep(IntBounds newStep) {
-        return of(startBounds, endBounds, inclusive, newStep, elemKind, symbolicArrVarId);
+        return of(
+                startBounds,
+                endBounds,
+                inclusive,
+                newStep,
+                elemKind,
+                symbolicArrVarId,
+                symbolicArrMargin);
     }
 
     /**
@@ -98,6 +132,7 @@ record HirRangeBounds(
                 inclusive,
                 stepBounds,
                 null,
+                0L,
                 guaranteedEmpty,
                 guaranteedNonEmpty);
     }
@@ -170,36 +205,66 @@ record HirRangeBounds(
      */
     static Integer detectSymbolicArrayEnd(
             HirExpr endExpr, boolean inclusive, Map<Integer, Integer> arrayLenVar) {
+        ArrayEndMargin m = detectSymbolicArrayEndMargin(endExpr, inclusive, arrayLenVar);
+        return m != null ? m.arrVarId() : null;
+    }
+
+    /**
+     * Detects when {@code endExpr} represents {@code arr.size()} or {@code arr.size() - K} for a
+     * positive integer constant {@code K >= 1}, returning {@code (arrVarId, margin)} such that
+     * elements/indices strictly before (if {@code !inclusive}) or at most (if {@code inclusive})
+     * {@code endExpr} satisfy {@code idx <= arr.size() - margin}. Because {@code arr.size() >= 0}
+     * and {@code 1 <= K <= Integer.MAX_VALUE}, {@code arr.size() - K} never overflows {@code int}.
+     */
+    static ArrayEndMargin detectSymbolicArrayEndMargin(
+            HirExpr endExpr, boolean inclusive, Map<Integer, Integer> arrayLenVar) {
         if (endExpr == null) {
             return null;
         }
         HirExpr cur = unwrap(endExpr);
-        if (inclusive) {
-            if (cur instanceof HirExpr.Binary b
-                    && b.op() == HirExpr.BinaryOp.SUB
-                    && unwrap(b.right()) instanceof HirExpr.Const rc
-                    && rc.value() instanceof Number rn
-                    && rn.longValue() == 1L) {
-                return detectArraySizeExpr(b.left(), arrayLenVar);
+        if (!inclusive) {
+            Integer direct = detectArraySizeExpr(cur, arrayLenVar);
+            if (direct != null) {
+                return new ArrayEndMargin(direct, 1L);
             }
-            return null;
         }
-        return detectArraySizeExpr(cur, arrayLenVar);
+        if (cur instanceof HirExpr.Binary b
+                && b.op() == HirExpr.BinaryOp.SUB
+                && b.meta().kind() == PrimitiveKind.INT
+                && unwrap(b.right()) instanceof HirExpr.Const rc
+                && rc.value() instanceof Number rn) {
+            long k = rn.longValue();
+            if (k >= 1L && k <= Integer.MAX_VALUE) {
+                Integer arrId = detectArraySizeExpr(b.left(), arrayLenVar);
+                if (arrId != null) {
+                    return new ArrayEndMargin(arrId, inclusive ? k : k + 1L);
+                }
+            }
+        }
+        return null;
     }
 
-    /** Returns the non-captured local array variable ID if {@code expr} is {@code arr.size()}. */
+    /**
+     * Returns the non-captured local array/slice variable ID if {@code expr} is {@code arr.size()}
+     * or {@code sl.size()}.
+     */
     static Integer detectArraySizeExpr(HirExpr expr, Map<Integer, Integer> arrayLenVar) {
         if (expr == null) {
             return null;
         }
         HirExpr cur = unwrap(expr);
-        if (cur instanceof HirExpr.Intrinsic in
-                && in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayOp op
-                && op.kind() == LoweringTargets.ArrayOpKind.SIZE
-                && unwrap(in.receiver()) instanceof HirExpr.VarRead vr
-                && !vr.var().isCaptured()
-                && !vr.var().cell()) {
-            return vr.var().id();
+        if (cur instanceof HirExpr.Intrinsic in) {
+            boolean isSize =
+                    (in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayOp aop
+                                    && aop.kind() == LoweringTargets.ArrayOpKind.SIZE)
+                            || (in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.SliceOp sop
+                                    && sop.kind() == LoweringTargets.SliceOpKind.SIZE);
+            if (isSize
+                    && unwrap(in.receiver()) instanceof HirExpr.VarRead vr
+                    && !vr.var().isCaptured()
+                    && !vr.var().cell()) {
+                return vr.var().id();
+            }
         }
         if (cur instanceof HirExpr.VarRead vr
                 && !vr.var().isCaptured()

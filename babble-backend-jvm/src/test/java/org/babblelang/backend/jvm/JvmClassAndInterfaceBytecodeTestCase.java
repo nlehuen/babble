@@ -241,7 +241,7 @@ public class JvmClassAndInterfaceBytecodeTestCase {
     public void testInterfaceDispatchInstanceofAndSuperOpcodes() throws Exception {
         String src =
                 """
-                def Shape = interface (
+                export def Shape = interface (
                     def area: fn (): double
                     def scaled = fn (factor: double): double -> ( this.area() * factor )
                 )

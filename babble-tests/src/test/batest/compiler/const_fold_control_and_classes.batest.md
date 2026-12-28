@@ -126,7 +126,7 @@ interface IFold
 ;; hir -O1 interface=IFold
 interface IFold
   (def m (fn-ref m))
-  fn m () -> int {pure}
+  fn m () -> int {nothrow}
     14:int
 ```
 
@@ -134,7 +134,7 @@ interface IFold
 ;; hir -O2 interface=IFold
 interface IFold
   (def m (fn-ref m))
-  fn m () -> int {pure}
+  fn m () -> int {nothrow}
     14:int
 ```
 

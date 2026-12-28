@@ -52,11 +52,13 @@ fn run (arr:obj, flag:bool, n:int) -> double {pure unique}
 fn run (arr:obj, flag:bool, n:int) -> double {pure unique}
   (def i 0:int)
   (def acc 0.0:double)
-  (while (<:bool var(i) var(n))
-    (block
-      (def k (+:double (+:double (proven-convert[double] (array-op SIZE var(arr))) (if (and var(flag) true:bool) (call (type-apply name(idT)) 1.0:double) 0.0:double)) (as 1:int double|double|)))
-      (set acc += var(k))
-      (set i += 1:int)))
+  (block
+    (def $licm0 (array-op SIZE var(arr)))
+    (while (<:bool var(i) var(n))
+      (block
+        (def k (+:double (+:double (proven-convert[double] var($licm0)) (if (and var(flag) true:bool) (call (type-apply name(idT)) 1.0:double) 0.0:double)) (as 1:int double|double|)))
+        (set acc += var(k))
+        (set i += 1:int))))
   var(acc)
 ```
 
@@ -65,11 +67,13 @@ fn run (arr:obj, flag:bool, n:int) -> double {pure unique}
 fn run (arr:obj, flag:bool, n:int) -> double {pure unique}
   (def i 0:int)
   (def acc 0.0:double)
-  (while (<:bool var(i) var(n))
-    (block
-      (def k (+:double (+:double (proven-convert[double] (array-op SIZE var(arr))) (if var(flag) (call (type-apply name(idT)) 1.0:double) 0.0:double)) (as 1:int double|double|)))
-      (set acc += var(k))
-      (set i += 1:int)))
+  (block
+    (def $licm0 (array-op SIZE var(arr)))
+    (while (<:bool var(i) var(n))
+      (block
+        (def k (+:double (+:double (proven-convert[double] var($licm0)) (if var(flag) (call (type-apply name(idT)) 1.0:double) 0.0:double)) (as 1:int double|double|)))
+        (set acc += var(k))
+        (set i += 1:int))))
   var(acc)
 ```
 

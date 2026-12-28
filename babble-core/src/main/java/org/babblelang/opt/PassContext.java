@@ -15,11 +15,22 @@ public record PassContext(
         String dumpIr,
         boolean aotCrossModule,
         Map<String, HirFunction> exportedInlineFunctions,
-        CompilationTarget target) {
+        CompilationTarget target,
+        boolean sessionInput) {
     public PassContext {
         exportedInlineFunctions =
                 exportedInlineFunctions != null ? Map.copyOf(exportedInlineFunctions) : Map.of();
         target = target != null ? target : CompilationTarget.JVM;
+    }
+
+    public PassContext(
+            int optLevel,
+            boolean verify,
+            String dumpIr,
+            boolean aotCrossModule,
+            Map<String, HirFunction> exportedInlineFunctions,
+            CompilationTarget target) {
+        this(optLevel, verify, dumpIr, aotCrossModule, exportedInlineFunctions, target, false);
     }
 
     @TestOnly
@@ -35,10 +46,12 @@ public record PassContext(
                 dumpIr,
                 aotCrossModule,
                 exportedInlineFunctions,
-                CompilationTarget.JVM);
+                CompilationTarget.JVM,
+                false);
     }
 
     public static PassContext of(int optLevel, boolean verify, String dumpIr) {
-        return new PassContext(optLevel, verify, dumpIr, false, Map.of(), CompilationTarget.JVM);
+        return new PassContext(
+                optLevel, verify, dumpIr, false, Map.of(), CompilationTarget.JVM, false);
     }
 }

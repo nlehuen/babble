@@ -21,6 +21,10 @@ error[E0307]: Function go declared nothrow violates nothrow guarantee
    |
  1 | def go = fn nothrow (n: int): int -> (helper(n) + 1)
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                       --------- call to 'helper' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'helper' is not nothrow
 ```
 
 ## Output reaches a caller through forward calls without annotations
@@ -262,6 +266,11 @@ error[E0307]: Function f declared nothrow violates nothrow guarantee
  5 | |     x
  6 | | )
    | |^
+ 4 |     x %= b
+   |     ------ may divide by zero
+   |
+   = help: narrow divisor with 'int(!= 0)' or guard with 'if x != 0'
+   = note: integer division may divide by zero (divisor 'b' is not proven non-zero)
 ```
 
 ## A method cannot do more than the interface member it implements

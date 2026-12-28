@@ -82,7 +82,7 @@ fn run () -> int {io}
       (for v in var(a1)
         (block
           (set a += var(v))))
-      (set a += (+:int (get-jfield Point.x var(pt)) 5:int))
+      (set a += 12:int)
       (set i += 1:int)))
   var(a)
 ```

@@ -77,29 +77,21 @@ fn rhsTry (s:obj) -> int {io}
 ```hir
 ;; hir -O1 fn=rhsTry
 fn rhsTry (s:obj) -> int {io}
-  (block
-    (def $try0 10:int)
-    (def $try1
-      (try
-        (block
-          (call-fn parse var(s)))
-        (catch _:java|org.babblelang.runtime.jvm.BabbleException
-          2:int)))
-    (+:int var($try0) var($try1)))
+  (+:int (try
+      (block
+        (call-fn parse var(s)))
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException
+        2:int)) 10:int)
 ```
 
 ```hir
 ;; hir -O2 fn=rhsTry
 fn rhsTry (s:obj) -> int {io}
-  (block
-    (def $try0 10:int)
-    (def $try1
-      (try
-        (block
-          (call-fn parse var(s)))
-        (catch _:java|org.babblelang.runtime.jvm.BabbleException
-          2:int)))
-    (+:int var($try0) var($try1)))
+  (+:int (try
+      (block
+        (call-fn parse var(s)))
+      (catch _:java|org.babblelang.runtime.jvm.BabbleException
+        2:int)) 10:int)
 ```
 
 ## Logic short-circuit containsTry on left and right operands

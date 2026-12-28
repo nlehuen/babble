@@ -192,8 +192,15 @@ assert(discard(7) == 14 and callShadow(4) == 5 and widenInside(5) == 5.5 and wid
 ```
 
 ```hir
-;; hir -O0,-O1 fn=callShadow
+;; hir -O0 fn=callShadow
 fn callShadow (n:int) -> int {io}
+  (call-fn discard var(n))
+  (+:int var(n) 1:int)
+```
+
+```hir
+;; hir -O1 fn=callShadow
+fn callShadow (n:int) -> int {io nothrow}
   (call-fn discard var(n))
   (+:int var(n) 1:int)
 ```
@@ -319,7 +326,7 @@ fn run (v:int) -> int {io}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (v:int) -> int {io}
+fn run (v:int) -> int {io nothrow}
   (+:int (+:int (block
         (def x#1 var(v))
         (set x#1 (+:int var(x#1) 1:int))
@@ -331,7 +338,7 @@ fn run (v:int) -> int {io}
 
 ```hir
 ;; hir -O2 fn=run
-fn run (v:int) -> int {io}
+fn run (v:int) -> int {io nothrow}
   (+:int (+:int (block
         (set x (+:int var(v) 1:int))
         (*:int var(x) 2:int)) 10:int) (call-fn selfByName var(v)))
@@ -360,13 +367,13 @@ fn run (b:byte, i:int, f:float) -> bool {pure unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run (b:byte, i:int, f:float) -> bool {pure unique}
+fn run (b:byte, i:int, f:float) -> bool {nothrow unique}
   (and (and (and (==:bool (widen[short] var(b)) 2:short) (==:bool (+:long (convert[long] var(i)) 1:long) 5:long)) (==:bool (+:float (convert[float] var(i)) 1.5:float) 5.5:float)) (==:bool (+:double (convert[double] var(f)) 0.5:double) 2.0:double))
 ```
 
 ```hir
 ;; hir -O2 fn=run
-fn run (b:byte, i:int, f:float) -> bool {pure unique}
+fn run (b:byte, i:int, f:float) -> bool {nothrow unique}
   (and (and (and (==:bool (widen[short] var(b)) 2:short) (==:bool (+:long (convert[long] var(i)) 1:long) 5:long)) (==:bool (+:float (convert[float] var(i)) 1.5:float) 5.5:float)) (==:bool (+:double (convert[double] var(f)) 0.5:double) 2.0:double))
 ```
 

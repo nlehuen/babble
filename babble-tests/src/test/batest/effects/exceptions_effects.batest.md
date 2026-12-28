@@ -72,6 +72,11 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
 15 | |     )
 16 | | )
    | |^
+12 |         parse(s)
+   |         -------- call to 'parse' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'parse' is not nothrow
 ```
 
 ## Throwing catch prevents nothrow restoration
@@ -97,6 +102,11 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
 15 | |     )
 16 | | )
    | |^
+14 |         throw Err("rethrow")
+   |         -------------------- explicit throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: explicit 'throw' is not caught locally
 ```
 
 ## Throwing finally prevents nothrow restoration
@@ -124,6 +134,11 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
 17 | |     )
 18 | | )
    | |^
+16 |         throw Err("fin")
+   |         ---------------- explicit throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: explicit 'throw' is not caught locally
 ```
 
 ## Non-fatal warning when try block is statically nothrow with catch clauses (BIP028-D7)

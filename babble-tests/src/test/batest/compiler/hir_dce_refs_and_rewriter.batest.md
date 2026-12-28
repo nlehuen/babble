@@ -91,13 +91,13 @@ fn run (arr:obj) -> int {io}
 ```hir
 ;; hir -O1 fn=run
 fn run (arr:obj) -> int {io}
-  (+:int (+:int 10:int (call-fn sumV var(arr))) (call (type-apply name(idG)) 3:int))
+  (+:int (+:int (call-fn sumV var(arr)) 10:int) (call (type-apply name(idG)) 3:int))
 ```
 
 ```hir
 ;; hir -O2 fn=run
 fn run (arr:obj) -> int {io}
-  (+:int (+:int 10:int (call-fn sumV var(arr))) (call (type-apply name(idG)) 3:int))
+  (+:int (+:int (call-fn sumV var(arr)) 10:int) (call (type-apply name(idG)) 3:int))
 ```
 
 ## HirRewriter: For iterable and SelfRecurseCall argument rewrites
@@ -141,13 +141,13 @@ fn recN (n:int) -> int {nothrow unique}
 ```hir
 ;; hir -O1 fn=recN
 fn recN (n:int) -> int {nothrow unique}
-  (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (self-recurse recN (-:int var(n) 1:int))))
+  (if (<=:bool var(n) 0:int) 0:int (+:int (self-recurse recN (-:int var(n) 1:int)) 1:int))
 ```
 
 ```hir
 ;; hir -O2 fn=recN
 fn recN (n:int) -> int {nothrow unique}
-  (if (<=:bool var(n) 0:int) 0:int (+:int 1:int (self-recurse recN (-:int var(n) 1:int))))
+  (if (<=:bool var(n) 0:int) 0:int (+:int (self-recurse recN (-:int var(n) 1:int)) 1:int))
 ```
 
 ## HirRewriter: SafeCall and MakeOverloadSet child rewrites

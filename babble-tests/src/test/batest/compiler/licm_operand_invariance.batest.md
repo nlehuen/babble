@@ -105,20 +105,20 @@ fn run (f:bool, i:int, arr:obj) -> int {nothrow unique}
   (def a 0:int)
   (def k 0:int)
   (block
-    (def $licm0 (+:int (+:int (block
-            (def b#1 (and var(f) (>:bool var(i) 0:int)))
-            (def r#1 (if var(b#1) 1:int 0:int))
-            var(r#1)) (block
-            (def b#2 (not var(f)))
-            (def r#2 (if var(b#2) 1:int 0:int))
-            var(r#2))) (block
-          (def x#1 (+:int var(i) 2:int))
-          var(x#1))))
+    (def $licm0 (+:int (+:int (+:int (block
+              (def b#1 (and var(f) (>:bool var(i) 0:int)))
+              (def r#1 (if var(b#1) 1:int 0:int))
+              var(r#1)) (block
+              (def b#2 (not var(f)))
+              (def r#2 (if var(b#2) 1:int 0:int))
+              var(r#2))) (block
+            (def x#1 (+:int var(i) 2:int))
+            var(x#1))) (block
+          (def x#2 (array-op SIZE var(arr)))
+          var(x#2))))
     (while (<:bool var(k) 2:int)
       (block
-        (set a += (+:int var($licm0) (block
-              (def x#2 (array-op SIZE var(arr)))
-              var(x#2))))
+        (set a += var($licm0))
         (set k += 1:int))))
   var(a)
 ```
@@ -129,20 +129,20 @@ fn run (f:bool, i:int, arr:obj) -> int {nothrow unique}
   (def a 0:int)
   (def k 0:int)
   (block
-    (def $licm0 (+:int (+:int (block
-            (def b#1 (and var(f) (>:bool var(i) 0:int)))
-            (def r#1 (if var(b#1) 1:int 0:int))
-            var(r#1)) (block
-            (def b#2 (not var(f)))
-            (def r#2 (if var(b#2) 1:int 0:int))
-            var(r#2))) (block
-          (def x#1 (+:int var(i) 2:int))
-          var(x#1))))
+    (def $licm0 (+:int (+:int (+:int (block
+              (def b#1 (and var(f) (>:bool var(i) 0:int)))
+              (def r#1 (if var(b#1) 1:int 0:int))
+              var(r#1)) (block
+              (def b#2 (not var(f)))
+              (def r#2 (if var(b#2) 1:int 0:int))
+              var(r#2))) (block
+            (def x#1 (+:int var(i) 2:int))
+            var(x#1))) (block
+          (def x#2 (array-op SIZE var(arr)))
+          var(x#2))))
     (while (<:bool var(k) 2:int)
       (block
-        (set a += (+:int var($licm0) (block
-              (def x#2 (array-op SIZE var(arr)))
-              var(x#2))))
+        (set a += var($licm0))
         (set k += 1:int))))
   var(a)
 ```
@@ -305,10 +305,12 @@ fn run (x:obj, arr:obj) -> int {pure unique}
 fn run (x:obj, arr:obj) -> int {pure unique}
   (def i 0:int)
   (def acc 0:int)
-  (while (<:bool var(i) 4:int)
-    (block
-      (set acc += (+:int (+:int (+:int (as var(x) int|int|) (call (type-apply name(id)) (as var(x) int|int|))) (array-op SIZE var(arr))) 6:int))
-      (set i += 1:int)))
+  (block
+    (def $licm0 (array-op SIZE var(arr)))
+    (while (<:bool var(i) 4:int)
+      (block
+        (set acc += (+:int (+:int (+:int (as var(x) int|int|) (call (type-apply name(id)) (as var(x) int|int|))) var($licm0)) 6:int))
+        (set i += 1:int))))
   var(acc)
 ```
 
@@ -317,10 +319,12 @@ fn run (x:obj, arr:obj) -> int {pure unique}
 fn run (x:obj, arr:obj) -> int {pure unique}
   (def i 0:int)
   (def acc 0:int)
-  (while (<:bool var(i) 4:int)
-    (block
-      (set acc += (+:int (+:int (+:int (as var(x) int|int|) (call (type-apply name(id)) (as var(x) int|int|))) (array-op SIZE var(arr))) 6:int))
-      (set i += 1:int)))
+  (block
+    (def $licm0 (array-op SIZE var(arr)))
+    (while (<:bool var(i) 4:int)
+      (block
+        (set acc += (+:int (+:int (+:int (as var(x) int|int|) (call (type-apply name(id)) (as var(x) int|int|))) var($licm0)) 6:int))
+        (set i += 1:int))))
   var(acc)
 ```
 

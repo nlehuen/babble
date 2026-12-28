@@ -19,8 +19,26 @@ assert(pack(10, 200L) == 210L)
 ```
 
 ```hir
-;; hir -O0,-O1,-O2 fn=pack
+;; hir -O0 fn=pack
 fn pack (x:int, y:long) -> long {pure unique}
+  (def buf (array-new SIZE 32:int))
+  (array-op SET_I32_LE var(buf) 0:int var(x))
+  (array-op SET_I64_LE var(buf) 4:int var(y))
+  (+:long (proven-convert[long] (array-op GET_I32_LE var(buf) 0:int)) (array-op GET_I64_LE var(buf) 4:int))
+```
+
+```hir
+;; hir -O1 fn=pack
+fn pack (x:int, y:long) -> long {pure unique}
+  (def buf (array-new SIZE 32:int))
+  (array-op SET_I32_LE var(buf) 0:int var(x))
+  (array-op SET_I64_LE var(buf) 4:int var(y))
+  (+:long (proven-convert[long] (array-op GET_I32_LE var(buf) 0:int)) (array-op GET_I64_LE var(buf) 4:int))
+```
+
+```hir
+;; hir -O2 fn=pack
+fn pack (x:int, y:long) -> long {nothrow unique}
   (def buf (array-new SIZE 32:int))
   (array-op SET_I32_LE var(buf) 0:int var(x))
   (array-op SET_I64_LE var(buf) 4:int var(y))
@@ -37,11 +55,9 @@ fn pack (x:int, y:long) -> long {pure unique}
   (local $$linBytes i32)
   (local $$lbOff0 i32)
   (local $$lbVal0 i32)
-  (local $$lbK0 i32)
   (local $$lbAddr0 i32)
   (local $$lbOff1 i32)
   (local $$lbVal1 i64)
-  (local $$lbK1 i32)
   (local $$lbAddr1 i32)
   (local $$lbOff2 i32)
   (local $$lbAddr2 i32)
@@ -73,180 +89,40 @@ fn pack (x:int, y:long) -> long {pure unique}
       local.set 7
       local.get 0
       local.set 8
-      local.get 7
-      i32.const 0
-      i32.lt_s
-      local.get 7
-      local.get 4
-      i32.const 4
-      i32.sub
-      i32.gt_s
-      i32.or
-      if
-        local.get 7
-        i32.const 0
-        i32.ge_s
-        if
-          i32.const 0
-          local.set 9
-          block
-            loop
-              local.get 9
-              i32.const 4
-              i32.ge_s
-              br_if 1
-              local.get 7
-              local.get 9
-              i32.add
-              local.get 4
-              i32.ge_s
-              br_if 1
-              local.get 3
-              local.get 7
-              local.get 9
-              i32.add
-              i32.add
-              local.get 8
-              local.get 9
-              i32.const 3
-              i32.shl
-              i32.shr_u
-              i32.store8
-              local.get 9
-              i32.const 1
-              i32.add
-              local.set 9
-              br 0
-            end
-          end
-        end
-        global.get $S_1
-        ref.as_non_null
-        i32.const 3
-        call $throw_msg
-        unreachable
-      end
       local.get 3
       local.get 7
       i32.add
-      local.set 10
-      local.get 10
+      local.set 9
+      local.get 9
       local.get 8
       i32.store align=1
       i32.const 4
-      local.set 11
+      local.set 10
       local.get 1
-      local.set 12
-      local.get 11
-      i32.const 0
-      i32.lt_s
-      local.get 11
-      local.get 4
-      i32.const 8
-      i32.sub
-      i32.gt_s
-      i32.or
-      if
-        local.get 11
-        i32.const 0
-        i32.ge_s
-        if
-          i32.const 0
-          local.set 13
-          block
-            loop
-              local.get 13
-              i32.const 8
-              i32.ge_s
-              br_if 1
-              local.get 11
-              local.get 13
-              i32.add
-              local.get 4
-              i32.ge_s
-              br_if 1
-              local.get 3
-              local.get 11
-              local.get 13
-              i32.add
-              i32.add
-              local.get 12
-              local.get 13
-              i32.const 3
-              i32.shl
-              i64.extend_i32_u
-              i64.shr_u
-              i32.wrap_i64
-              i32.store8
-              local.get 13
-              i32.const 1
-              i32.add
-              local.set 13
-              br 0
-            end
-          end
-        end
-        global.get $S_1
-        ref.as_non_null
-        i32.const 4
-        call $throw_msg
-        unreachable
-      end
+      local.set 11
       local.get 3
+      local.get 10
+      i32.add
+      local.set 12
+      local.get 12
       local.get 11
+      i64.store align=1
+      i32.const 0
+      local.set 13
+      local.get 3
+      local.get 13
       i32.add
       local.set 14
       local.get 14
-      local.get 12
-      i64.store align=1
-      i32.const 0
-      local.set 15
-      local.get 15
-      i32.const 0
-      i32.lt_s
-      local.get 15
-      local.get 4
+      i32.load align=1
+      i64.extend_i32_s
       i32.const 4
-      i32.sub
-      i32.gt_s
-      i32.or
-      if
-        global.get $S_1
-        ref.as_non_null
-        i32.const 5
-        call $throw_msg
-        unreachable
-      end
+      local.set 15
       local.get 3
       local.get 15
       i32.add
       local.set 16
       local.get 16
-      i32.load align=1
-      i64.extend_i32_s
-      i32.const 4
-      local.set 17
-      local.get 17
-      i32.const 0
-      i32.lt_s
-      local.get 17
-      local.get 4
-      i32.const 8
-      i32.sub
-      i32.gt_s
-      i32.or
-      if
-        global.get $S_1
-        ref.as_non_null
-        i32.const 5
-        call $throw_msg
-        unreachable
-      end
-      local.get 3
-      local.get 17
-      i32.add
-      local.set 18
-      local.get 18
       i64.load align=1
       i64.add
       local.set 5

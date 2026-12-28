@@ -193,6 +193,10 @@ error[E0307]: Function eq declared nothrow violates nothrow guarantee
    |
  6 | def eq = fn nothrow (a: Ent, b: Ent): bool -> (a == b)
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                                ------ call to 'equals' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'equals' is not nothrow
 ```
 
 ## Comparing values of an interface is not nothrow, because a user collection may implement it
@@ -208,6 +212,10 @@ error[E0307]: Function eq declared nothrow violates nothrow guarantee
    |
  7 | def eq = fn nothrow (a: I, b: I): bool -> (a == b)
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                                            ------ call to 'equals' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'equals' is not nothrow
 ```
 
 ## An unused comparison through an interface still throws
