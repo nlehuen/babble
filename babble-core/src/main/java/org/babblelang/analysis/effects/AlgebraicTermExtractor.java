@@ -521,7 +521,7 @@ public final class AlgebraicTermExtractor {
             Map<BindingId, AlgebraicVerifier.Term> locals,
             StateField stateField,
             int[] budget) {
-        if (hasNamedOrSpread(iv.args())) {
+        if (hasNamedOrSpread(iv.args()) || OwnedFieldEffects.isTake(iv)) {
             return null;
         }
         if (iv.calleeExpr() instanceof TypedExpr.CoreTypeRef ctr

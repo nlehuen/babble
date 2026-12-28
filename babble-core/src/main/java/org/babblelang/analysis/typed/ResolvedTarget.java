@@ -32,7 +32,13 @@ public sealed interface ResolvedTarget {
     sealed interface Call extends ResolvedTarget {
         record ModuleImport(ModuleDescriptor module, boolean nonCyclicStatic) implements Call {}
 
-        record BuiltinOwnership(String name) implements Call {}
+        record BuiltinOwnership(String name) implements Call {
+            /** {@code move(this.f)} of an owned {@code var} field: reads it and leaves null. */
+            public static final String TAKE = "take";
+
+            /** {@code this.f = v} of an owned field: yields null instead of {@code v}. */
+            public static final String PUT = "put";
+        }
 
         record ListToArray(Type.Array resultArray) implements Call {}
 

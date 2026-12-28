@@ -71,6 +71,7 @@ final class CalleeEffectResolver {
                                     false,
                                     false,
                                     cb.args());
+            case TypedExpr.InvokeValue iv when OwnedFieldEffects.isTake(iv) -> null;
             case TypedExpr.InvokeValue iv ->
                     resolveCalleeType(
                             ec,

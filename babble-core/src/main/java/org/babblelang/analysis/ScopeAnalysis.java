@@ -554,6 +554,19 @@ public final class ScopeAnalysis {
         return Capability.resolve(pos, explicitConst, mut, shared, unique, borrowed);
     }
 
+    /**
+     * Position of a field's type annotation: a {@code private} instance field may be {@code unique}
+     * ({@code BIP109}), any other stored position may not.
+     */
+    public static Capability.Position fieldPosition(AstNode decl, boolean isStatic) {
+        boolean isPrivate =
+                (decl instanceof AstExpr.Def def && def.isPrivate())
+                        || (decl instanceof AstExpr.ClassParam cp && cp.isPrivate());
+        return isPrivate && !isStatic
+                ? Capability.Position.PRIVATE_FIELD
+                : Capability.Position.STORED;
+    }
+
     /** True when a class parameter declares a member field ({@code def} or {@code var}). */
     public static boolean paramIsMember(AstNode param) {
         return param instanceof AstExpr.ClassParam cp && cp.hasBinding();

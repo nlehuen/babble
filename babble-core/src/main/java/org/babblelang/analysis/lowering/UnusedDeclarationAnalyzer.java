@@ -1517,6 +1517,7 @@ public final class UnusedDeclarationAnalyzer {
             } else if (pm.field.isVar()
                     && pm.modifications == 0
                     && pm.ctorInits == 0
+                    && !pm.field.capability().isUnique()
                     && (pm.field.hasInitializer() || pm.field.isParamField())) {
                 emitWarn(
                         DiagnosticCode.W0018,

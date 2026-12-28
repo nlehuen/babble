@@ -10,6 +10,7 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorShape;
+import org.babblelang.analysis.typed.ResolvedTarget;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstPattern;
@@ -48,6 +49,7 @@ public final class LoweringMetadata {
     private final Map<AstExpr.NonNull, String> nonNullAssertionTargets = new IdentityHashMap<>();
     private final Map<AstExpr.CatchClause, LoweringTargets.CatchTarget> catchTargets =
             new IdentityHashMap<>();
+    private final Set<AstNode> ownedFieldOps = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<AstNode> logicRightNarrowed =
             Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<AstExpr.Range, LoweringTargets.RangeTarget> rangeTargets =
@@ -314,6 +316,18 @@ public final class LoweringMetadata {
 
     public LoweringTargets.CatchTarget catchTarget(AstExpr.CatchClause ctx) {
         return catchTargets.get(ctx);
+    }
+
+    void setOwnershipOp(AstNode ctx, String builtin) {
+        if (ResolvedTarget.Call.BuiltinOwnership.TAKE.equals(builtin)
+                || ResolvedTarget.Call.BuiltinOwnership.PUT.equals(builtin)) {
+            ownedFieldOps.add(ctx);
+        }
+    }
+
+    /** Whether {@code ctx} empties or fills an owned field ({@code BIP109}). */
+    public boolean isOwnedFieldOp(AstNode ctx) {
+        return ownedFieldOps.contains(ctx);
     }
 
     void markLogicRightNarrowed(AstNode ctx) {

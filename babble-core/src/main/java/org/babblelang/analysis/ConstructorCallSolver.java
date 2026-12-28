@@ -278,10 +278,14 @@ final class ConstructorCallSolver {
                                         parameter.type(),
                                         scope,
                                         isFieldParam
-                                                ? Capability.Position.STORED
+                                                ? ScopeAnalysis.fieldPosition(parameter, false)
                                                 : Capability.Position.PARAM);
                         type = qt.type();
                         cap = qt.capability();
+                        if (isFieldParam) {
+                            UniqueFields.checkDeclaration(
+                                    checker, parameter, parameter.name(), parameter.isVar(), qt);
+                        }
                     } else {
                         type = checker.parameterType(parameter, scope);
                         cap = isFieldParam ? Capability.CONST_SHARED : Capability.CONST_BORROWED;

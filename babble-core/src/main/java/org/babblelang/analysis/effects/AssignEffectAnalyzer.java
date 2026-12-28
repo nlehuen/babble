@@ -227,6 +227,10 @@ final class AssignEffectAnalyzer {
             boolean prevNothrow = w.accum.nothrow;
             w.accum.nothrow = true;
             rhsEval = w.eval(rhsExpr);
+            if (compoundOp != null && fieldCap.isUnique()) {
+                OwnedFieldEffects.reportCompoundAssign(w, assign, assignedName);
+                return EvalResult.EMPTY_CONST_SHARED;
+            }
             if (compoundOp != null) {
                 Type lhsType = memberTypeForCompoundAssign(w, recvType, assignedName, assign);
                 boolean encapThis =
@@ -285,20 +289,15 @@ final class AssignEffectAnalyzer {
         boolean isDirectThis = InitEffectAnalyzer.isDirectThisExpr(recv);
         if (w.flow.constructingSelf && isDirectThis) {
             MatchEffectAnalyzer.checkCaseConstructingFieldAssign(w, recv, assignedName, assign);
-            w.checkTransfer(
-                    rhs,
-                    rhsCap,
-                    fieldCap,
-                    rhsType,
-                    assign.type(),
-                    "field ." + assignedName,
-                    assign);
+            checkFieldTransfer(w, rhs, rhsCap, fieldCap, rhsType, assignedName, assign);
             TypeDescriptor tn = w.ownerTypeDecl != null ? w.ownerTypeDecl.typeDescriptor() : null;
             w.recordPrivateFieldWrite(tn, assignedName, rhs);
             ValueRef stored =
                     InitEffectAnalyzer.recordConstructingFieldStore(
                             w, rhs, rhsCap, rhsType, assignedName, assign);
-            return EvalResult.of(stored, rhsCap);
+            return fieldCap.isUnique()
+                    ? EvalResult.EMPTY_CONST_SHARED
+                    : EvalResult.of(stored, rhsCap);
         }
         if (isDirectThis) {
             TypeDescriptor tn = w.ownerTypeDecl != null ? w.ownerTypeDecl.typeDescriptor() : null;
@@ -323,14 +322,7 @@ final class AssignEffectAnalyzer {
                             + " reference",
                     assign);
         } else {
-            w.checkTransfer(
-                    rhs,
-                    rhsCap,
-                    fieldCap,
-                    rhsType,
-                    assign.type(),
-                    "field ." + assignedName,
-                    assign);
+            checkFieldTransfer(w, rhs, rhsCap, fieldCap, rhsType, assignedName, assign);
         }
         boolean encapThis = isDirectThis && w.isEncapsulatedPrivateField(assignedName);
         boolean writesRef =
@@ -348,7 +340,23 @@ final class AssignEffectAnalyzer {
                 writesRef,
                 isDirectThis);
         w.markStoredIntoField(recvRef, rhs, rhsCap, rhsType, assignedName, encapThis, assign);
-        return EvalResult.of(rhs, rhsCap);
+        return fieldCap.isUnique() ? EvalResult.EMPTY_CONST_SHARED : EvalResult.of(rhs, rhsCap);
+    }
+
+    private static void checkFieldTransfer(
+            CoreEffectAnalyzer w,
+            ValueRef rhs,
+            Capability rhsCap,
+            Capability fieldCap,
+            Type rhsType,
+            String fieldName,
+            TypedExpr assign) {
+        if (fieldCap.isUnique()) {
+            OwnedFieldEffects.checkStore(w, rhs, rhsCap, fieldCap, rhsType, fieldName, assign);
+            return;
+        }
+        w.checkTransfer(
+                rhs, rhsCap, fieldCap, rhsType, assign.type(), "field ." + fieldName, assign);
     }
 
     /** Effect and {@code BIP053} capability analysis for {@code recv.at(idx) =/op= rhs}. */

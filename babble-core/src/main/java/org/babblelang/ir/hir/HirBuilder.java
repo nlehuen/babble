@@ -15,6 +15,7 @@ import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
 import org.babblelang.analysis.typed.BindingInfo;
+import org.babblelang.analysis.typed.ResolvedTarget;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedLoweringData;
 import org.babblelang.analysis.typed.TypedProgramTree;
@@ -1567,7 +1568,24 @@ public final class HirBuilder {
                 meta);
     }
 
-    private HirExpr lowerFieldWrite(TypedExpr.FieldWrite fw) {
+    HirExpr lowerFieldWrite(TypedExpr.FieldWrite fw) {
+        HirExpr write = lowerFieldStore(fw);
+        if (!ResolvedTarget.Call.BuiltinOwnership.PUT.equals(
+                lowering.builtinOwnershipCall(fw.nodeId()))) {
+            return write;
+        }
+        // Filling an owned field yields null, never a second reference to the value (BIP109).
+        ExprMeta meta = metaOf(fw);
+        return new HirExpr.Block(
+                List.of(write, new HirExpr.Const(null, meta)),
+                false,
+                new String[0],
+                List.of(),
+                -1,
+                meta);
+    }
+
+    private HirExpr lowerFieldStore(TypedExpr.FieldWrite fw) {
         HirExpr value = wrapJavaSam(lowerExpr(fw.rhs()), fw.nodeId());
         if (fw.compoundOp() != null) {
             value =

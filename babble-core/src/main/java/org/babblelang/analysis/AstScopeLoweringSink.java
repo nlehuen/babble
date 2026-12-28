@@ -264,6 +264,11 @@ final class AstScopeLoweringSink implements LoweringSink {
     }
 
     @Override
+    public void onBuiltinOwnershipCall(Object astOrigin, String builtin) {
+        ifPresent(astOrigin, AstNode.class, builtin, analysis.lowering()::setOwnershipOp);
+    }
+
+    @Override
     public void onSelfTailCall(Object astOrigin) {
         ifInstance(astOrigin, AstExpr.Call.class, analysis.calls()::setSelfTailCall);
     }

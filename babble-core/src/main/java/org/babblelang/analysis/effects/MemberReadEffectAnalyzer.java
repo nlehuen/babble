@@ -242,6 +242,9 @@ final class MemberReadEffectAnalyzer {
             return EvalResult.EMPTY_CONST_SHARED;
         }
         Capability fieldCap = resolveMemberFieldCapability(w, recvType, fieldName);
+        if (fieldCap.isUnique() && OwnedFieldEffects.reportRead(w, sel, fieldName)) {
+            return EvalResult.of(ValueRef.EMPTY, fieldCap);
+        }
         Capability adaptedCap = Capability.adapt(recvCap, fieldCap);
         boolean encapThis =
                 InitEffectAnalyzer.isDirectThisExpr(recvExpr)
@@ -275,7 +278,8 @@ final class MemberReadEffectAnalyzer {
                 if (member != null) {
                     Capability fieldCap = member.capability;
                     // BIP053-D11: generic class field of bare class TypeVar T holds cap(T).
-                    if (!inst.typeArgCapabilities().isEmpty()) {
+                    if ((fieldCap == null || !fieldCap.isUnique())
+                            && !inst.typeArgCapabilities().isEmpty()) {
                         Type rawFieldType = w.ec.host.memberType(inst.descriptor(), member);
                         if (Type.withoutNull(rawFieldType) instanceof TypeVar tv) {
                             int idx = inst.descriptor().typeParameters.indexOf(tv.name());

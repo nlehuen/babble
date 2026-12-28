@@ -1420,7 +1420,8 @@ public class Interpreter {
             }
             setLast(ctx);
             value = widen(ctx, value);
-            return Members.assignOwn(thiz, value, name);
+            Object stored = Members.assignOwn(thiz, value, name);
+            return scopes.lowering().isOwnedFieldOp(ctx) ? null : stored;
         }
         // The target is checked before the value is evaluated.
         Object target = eval(receiver);
@@ -1498,6 +1499,14 @@ public class Interpreter {
 
     private Object evalCall(AstExpr.Call ctx) {
         setLast(ctx);
+        if (scopes.lowering().isOwnedFieldOp(ctx)) {
+            // move(this.f) of an owned field takes the value and leaves null (BIP109)
+            Object thiz = namespace().lookup("this");
+            String field = ((AstExpr.Select) ctx.args().getFirst().value()).member();
+            Object taken = Members.selectOwn(thiz, field);
+            Members.assignOwn(thiz, null, field);
+            return taken;
+        }
         org.babblelang.analysis.model.TensorCallPlan tPlan = scopes.lowering().tensorPlan(ctx);
         if (tPlan != null) {
             Object res = InterpreterTensorOps.executeCall(this, ctx, tPlan);

@@ -218,6 +218,10 @@ final class AssignTyper {
                 };
         Type value = checker.check(ctx.value(), declared);
         writeLValue(checker, ctx, target, value, ctx.value());
+        if (UniqueFields.isAssignedField(checker, ctx)) {
+            // The value now has its only reference in the field, so the assignment yields null.
+            return Type.NULL;
+        }
         // The assignment evaluates to what it stored, widened to the target's numeric type
         Coercion coercion = declared == null ? null : checker.algebra.coercion(value, declared);
         return coercion == null ? value : Coercion.resultType(value, coercion);
