@@ -395,7 +395,6 @@ error[E0245]: Local dimension cannot escape inside invariant type: tensor of (fl
 ## Inferred result dims follow each call's own argument
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (n: dim)
 def Model = record (config: Cfg, w: shared tensor of (double, config.n))
 def weights = fn (m: Model) -> (m.w + m.w)
@@ -413,7 +412,6 @@ error[E0240]: Tensor shape mismatch: cannot broadcast (a.config.n) and (b.config
 ## Inferred body keeps dims of different parameters distinct
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
 def Cfg = record (n: dim)
 def Model = record (config: Cfg, w: shared tensor of (double, config.n))
 def bad = fn (a: Model, y: shared tensor of (double, a.config.n), b: Model) -> (y + b.w)
