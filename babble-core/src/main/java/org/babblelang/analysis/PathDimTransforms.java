@@ -101,7 +101,7 @@ final class PathDimTransforms {
 
     /** Replaces {@link DimRoot.Local} roots by the parameters {@code roots} maps them to. */
     static Type abstractLocalPaths(
-            TypeChecker checker, Type type, Map<SymbolId, DimRoot.Param> roots) {
+            TypeChecker checker, Type type, Map<SymbolId, DimRoot.Param> roots, AstNode site) {
         Predicate<DimRoot> isParam =
                 r -> r instanceof DimRoot.Local l && roots.containsKey(l.symbol());
         return mapDimsInType(
@@ -115,7 +115,7 @@ final class PathDimTransforms {
                             }
                             return leaf;
                         }),
-                fn -> widenPathsInType(checker, fn, isParam, null, false));
+                fn -> widenPathsInType(checker, fn, isParam, site, true));
     }
 
     static Type widenPathsInType(

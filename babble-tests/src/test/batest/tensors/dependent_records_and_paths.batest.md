@@ -310,3 +310,38 @@ println((fold(m, 2) + m.w).sum().item())
 6
 15.0
 ```
+
+## Nested function signatures use the dims of an outer parameter
+
+```babble
+# babble large="covers declared and inferred outer results, annotated fn locals, currying, and recursion"
+# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+def Cfg = record (n: dim)
+def Model = record (config: Cfg, w: shared tensor of (double, config.n))
+def declared = fn (m: Model): int -> (
+    def add = fn (x: shared tensor of (double, m.config.n)): shared tensor of (double, m.config.n) -> (x + m.w)
+    add(m.w).dim(0)
+)
+def inferred = fn (m: Model) -> (
+    def add: fn (x: shared tensor of (double, m.config.n)): shared tensor of (double, m.config.n) = fn (x) -> (x + m.w)
+    def restore = fn (o: shared any): shared tensor of (double, m.config.n) -> (o as shared tensor of (double, m.config.n))
+    def curried = fn (k: double) -> (fn (x: shared tensor of (double, m.config.n)) -> (x * k + m.w))
+    curried(2.0)(add(restore(m.w))).sum().item()
+)
+def recursive = fn (n: dim) -> (
+    def twice = fn (x: shared tensor of (double, n), k: int): shared tensor of (double, n) -> (
+        if k > 0 then (twice(x + x, k - 1)) else (x)
+    )
+    twice((tensor of (double, n)).ones(), 2).sum().item()
+)
+def m = Model(Cfg(3), (tensor of (double, 3)).ones())
+println(declared(m))
+println(inferred(m))
+println(recursive(3))
+```
+
+```stdout
+3
+15.0
+12.0
+```
