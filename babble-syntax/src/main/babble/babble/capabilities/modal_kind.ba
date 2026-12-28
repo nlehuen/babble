@@ -70,7 +70,7 @@ def isDeeplyImmutableRec = fn (
                     continue
                 )
                 if mem.isVar then (ok = false; break)
-                if mem.cap == "mut shared" then (
+                if mem.cap == "mut shared" or mem.cap == "mut unique" then (
                     def mt = if subst.isEmpty() then (mem.ty) else (m.substitute(mem.ty, subst))
                     if not isDeeplyImmutableRec(mt, h, inProgress, depth + 1) then (ok = false; break)
                 )

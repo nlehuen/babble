@@ -26,6 +26,8 @@ export def CapPos = enum (
     def RETURN
     def ANNOTATED_LOCAL
     def STORED
+    # A `private` instance field, the only stored position that may own its value (BIP109).
+    def PRIVATE_FIELD
     def BORROWED_VIEW_ARG
 )
 
@@ -114,11 +116,23 @@ export def join = fn (a: Capability, b: Capability): Capability -> (
     ofAxes(isMut(a), if ra >= rb then (ra) else (rb))
 )
 
-# Viewpoint adaptation for field and collection-element reads (base |> member, BIP053 §4.4).
+# Viewpoint adaptation for field and collection-element reads (base |> member, BIP053 §4.4). An owned field is only lent.
 export def adapt = fn (base: Capability, member: Capability): Capability -> (
     match member
-        case Capability.CONST_SHARED or Capability.CONST_UNIQUE then (Capability.CONST_SHARED)
+        case Capability.CONST_SHARED then (Capability.CONST_SHARED)
         case Capability.CONST_BORROWED then (Capability.CONST_BORROWED)
+        case Capability.CONST_UNIQUE then (
+            if guaranteesDeepImmutability(base) then (Capability.CONST_SHARED) else (Capability.CONST_BORROWED)
+        )
+        case Capability.MUT_UNIQUE then (
+            if isMut(base) then (
+                Capability.MUT_BORROWED
+            ) else if base == Capability.CONST_BORROWED then (
+                Capability.CONST_BORROWED
+            ) else (
+                Capability.CONST_SHARED
+            )
+        )
         else (
             if isMut(base) then (
                 Capability.MUT_SHARED
@@ -145,6 +159,10 @@ export def resolve = fn (pos: CapPos, mutVal: ast.CapMut, ownVal: ast.CapOwn): C
             if ownVal == ast.CapOwn.UNIQUE or ownVal == ast.CapOwn.BORROWED then (return null)
             if isM then (Capability.MUT_SHARED) else (Capability.CONST_SHARED)
         )
+        case CapPos.PRIVATE_FIELD then (
+            if ownVal == ast.CapOwn.BORROWED then (return null)
+            ofAxes(isM, if ownVal == ast.CapOwn.UNIQUE then (0) else (1))
+        )
         case CapPos.BORROWED_VIEW_ARG then (
             if ownVal == ast.CapOwn.UNIQUE or (isM and ownVal == ast.CapOwn.BORROWED) then (return null)
             if isM then (return Capability.MUT_SHARED)
@@ -154,7 +172,7 @@ export def resolve = fn (pos: CapPos, mutVal: ast.CapMut, ownVal: ast.CapOwn): C
 
 export def defaultForPos = fn (pos: CapPos): Capability -> (
     match pos
-        case CapPos.STORED then (Capability.CONST_SHARED)
+        case CapPos.STORED or CapPos.PRIVATE_FIELD then (Capability.CONST_SHARED)
         else (Capability.CONST_BORROWED)
 )
 
@@ -166,6 +184,11 @@ export def resolveAstCap = fn (pos: CapPos, ta: ast.TypeAst?): Capability? -> (
     )
     defaultForPos(pos)
 )
+
+# The position of a class member's type: only a private instance field may own its value (BIP109).
+export def memberPos = fn (isPrivate: bool): CapPos -> (if isPrivate then (CapPos.PRIVATE_FIELD) else (CapPos.STORED))
+
+export def isOwnedDisplay = fn (cap: string): bool -> (cap == "mut unique" or cap == "const unique")
 
 export def hasExplicitQual = fn (ta: ast.TypeAst?): bool -> (
     ta != null and ta is ast.QualTypeAst

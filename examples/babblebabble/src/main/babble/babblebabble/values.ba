@@ -464,6 +464,11 @@ export def FieldDecl = record (
     typeAnn: ast.TypeAst?,
     initExpr: ast.Expr?,
     fromHeader: bool
+) (
+    # A private `unique` field, which `move(this.f)` empties and whose assignment yields null (BIP109).
+    def isOwned = fn (): bool -> (
+        this.isPrivate and this.typeAnn is ast.QualTypeAst and this.typeAnn.ownership == ast.CapOwn.UNIQUE
+    )
 )
 
 export def InitDecl = record (
