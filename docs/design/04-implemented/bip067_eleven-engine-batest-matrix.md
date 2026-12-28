@@ -99,18 +99,31 @@ Engines still run declared-skip cases, so that a skip that is no longer needed i
 | `pass`              | no                      | ok                                                                                         |
 | `pass`              | yes                     | **stale skip**: remove the declaration (the bless step does)                               |
 | `fail`              | no                      | **failure**                                                                                |
-| `fail`              | yes                     | ok (the engine is not judged on `c`)                                                       |
+| `fail`              | yes                     | ok, or **wrong skip reason** if `E` reports another cause (see below)                      |
 | `skip`              | no                      | **undeclared skip**: declare it (the bless step does) or make `E` support `c`              |
-| `skip`              | yes                     | ok                                                                                         |
+| `skip`              | yes                     | ok, or **wrong skip reason** as above                                                      |
 | missing             | either                  | **unreported case**: an engine that does not report a case fails, whatever the declaration |
 
 `fail` under a declared skip is accepted because an engine's "I cannot run this" is not always distinguishable from a wrong answer (`babblebabble` given a `java.*` import fails at run time). It does not weaken `BIP029-D11`: a known JVM/Wasm divergence on a case Wasm *does* run is still declared with `backend:` outcome blocks, not with a skip.
+
+An accepted failure could hide a new bug behind an old skip, so an engine may also report the `cause` for which it does not pass a case (§5), and the declared reason must then be that cause, alone or followed by `: <detail>`. A file-level declaration joins several reasons with `; `: one of them must match each case, and each must match a case. The two `babblebabble` engines derive the cause of a failure from the outcome:
+
+| Cause                             | Meaning                                                                             |
+|-----------------------------------|-------------------------------------------------------------------------------------|
+| `accepts an invalid program`      | the case expects a static error, and the program ran                                |
+| `reports a different diagnostic`  | an error or a warning is missing, extra, or worded or placed differently            |
+| `rejects a valid program`         | the case expects the program to run, and the portable checker rejects it            |
+| `has no tensor runtime`           | the program needs the tensor runtime, which only the Java and compiled engines have |
+| `behaves differently at run time` | another output, result or run-time error                                            |
+| `hangs`, `crashes the host`       | the case has no outcome                                                             |
+
+The cause of a `skip` is its reason (`uses Java classes`, ...). The Lean engines report no cause, so their reasons are not compared.
 
 A runner may refuse to execute a declared-skip case that would hang or exhaust the host (an engine's stack overflow, an out-of-fuel loop); it then reports `skip` with reason `declared`, and that case is exempt from stale detection. Each runner bounds every case with a timeout, reported as `fail`.
 
 ### 4.2 Blessing (`BIP067-D4`)
 
-`-Dbatest.updateSkips=true` on the gate (§6) rewrites the specs from the merged outcomes, as `-Dbatest.updateIr=true` blesses IR goldens: it removes stale declarations, adds a declaration for every undeclared skip (with the engine's reported reason), writes a file-level declaration when every case of a file skips an engine, and fails afterwards so a blessed run never passes CI. Blessing never declares a skip for a `fail`: a failure is fixed, or declared by hand with a reason a reviewer can judge.
+`-Dbatest.updateSkips=true` on the gate (§6) rewrites the specs from the merged outcomes, as `-Dbatest.updateIr=true` blesses IR goldens: it removes stale declarations, adds a declaration for every undeclared skip (with the engine's reported reason), writes a file-level declaration when every case of a file skips an engine, and fails afterwards so a blessed run never passes CI. Blessing never declares a skip for a `fail`: a failure is fixed, or declared by hand with a reason a reviewer can judge. It only corrects the reason of a skip that is already declared, when the engine reports another cause.
 
 ## 5. Outcome records (`BIP067-D5`)
 
@@ -120,7 +133,7 @@ Every engine writes JSON Lines to `outcomes-<engine>-<shard>.jsonl`, one record 
 {"engine":"compiler-wasm-o1","file":"runtime/indexed_list_for_and_compiled_object.batest.md","index":7,"line":69,"name":"LinkedList iteration through java.util.List","status":"skip","reason":"not portable: java.util.LinkedList","durationMs":3.2}
 ```
 
-`file` is relative to `babble-tests/src/test/batest/`; `index` is the 1-based case index of `BatestV2Parser` (which the Lean parser reproduces); `status` is `pass`, `fail`, or `skip`; `reason` is required for `fail` and `skip`. The JVM runners keep the fields the coverage reporter already reads (`kind`, `text`, `crash`, `irError`).
+`file` is relative to `babble-tests/src/test/batest/`; `index` is the 1-based case index of `BatestV2Parser` (which the Lean parser reproduces); `status` is `pass`, `fail`, or `skip`; `reason` is required for `fail` and `skip`. The optional `cause` says why the engine does not pass the case, in the words a declaration must use (§4.1). The JVM runners keep the fields the coverage reporter already reads (`kind`, `text`, `crash`, `irError`).
 
 Sharding is by case: a case belongs to shard `N` of `M` iff `CRC32(file + "#" + index) % M == N` (`BatestShard`), the same function in Java, in the Lean runner (`--shard N/M`), and in the `babblebabble` Wasm driver.
 
@@ -129,7 +142,7 @@ Sharding is by case: a case belongs to shard `N` of `M` iff `CRC32(file + "#" + 
 `BatestEngineGate` (in `babble-tests`, run by the final CI job and by `ci_gate.sh`) reads every `outcomes-*.jsonl` and the parsed corpus, and fails on:
 
 1. a case some engine did not report (per engine: the shards must partition the corpus exactly once),
-2. a failure, an undeclared skip, or a stale skip (§4.1),
+2. a failure, an undeclared skip, a stale skip, or a wrong skip reason (§4.1),
 3. an engine whose support count drops below its floor in `babble-tests/src/test/engine-support.properties` (§8).
 
 It prints an 11-column matrix summary (pass/fail/skip per engine, top skip reasons) and writes `batest-report/engines.json`.
@@ -209,7 +222,7 @@ With explicit skips, every new skip is also visible in review as a diff to a spe
 |-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **`BIP067-D1`** | Eleven engines with stable lowercase IDs, registered once in `BatestEngine`, with the groups `wasm`, `babblebabble` and `lean`; a skip of `interpreter-lean` implies one of `verifier-lean`. |
 | **`BIP067-D2`** | Skips are declared in the specs with a required reason: `;; skip <engines>: <reason>` lines at the top of a case's first input block, or a `skip` fenced block in the file header.           |
-| **`BIP067-D3`** | Engines run declared-skip cases; the gate fails on unreported cases, undeclared skips, failures, and stale skips, and accepts a failure under a declared skip.                               |
+| **`BIP067-D3`** | Engines run declared-skip cases; the gate fails on unreported cases, undeclared skips, failures, and stale skips, and accepts a failure under a skip that names the engine's cause.          |
 | **`BIP067-D4`** | `-Dbatest.updateSkips=true` blesses declarations mechanically (adding undeclared skips, removing stale ones, never declaring a failure) and fails the run afterwards.                        |
 | **`BIP067-D5`** | Every engine writes per-shard JSON Lines outcome records with one schema, and all engines shard by the same `CRC32(file#index)` function.                                                    |
 | **`BIP067-D6`** | One gate, `BatestEngineGate`, judges every engine's records against the corpus, the declarations, and the support floors.                                                                    |

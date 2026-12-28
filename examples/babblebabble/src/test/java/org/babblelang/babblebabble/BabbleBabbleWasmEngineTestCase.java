@@ -81,7 +81,7 @@ public class BabbleBabbleWasmEngineTestCase {
         for (Entry entry : BabbleBabbleEngines.corpus()) {
             String reason;
             if (BabbleBabbleEngines.mustNotRun(entry, ENGINE)) {
-                reason = "declared";
+                reason = BabbleBabbleEngines.DECLARED;
             } else if (entry.testCase().session()) {
                 reason = "session case (no Wasm REPL)";
             } else {

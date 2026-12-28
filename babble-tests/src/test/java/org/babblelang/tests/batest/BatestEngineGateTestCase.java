@@ -365,6 +365,83 @@ public class BatestEngineGateTestCase {
     }
 
     @Test
+    public void declaredReasonsMustNameTheCauseAnEngineReports(@TempDir Path dir) throws Exception {
+        assertTrue(BatestOutcomeWriter.namesCause("hangs", "hangs"));
+        assertTrue(BatestOutcomeWriter.namesCause("hangs: 2^64 steps", "hangs"));
+        assertTrue(BatestOutcomeWriter.namesCause("uses Java classes; hangs", "hangs"));
+        assertFalse(BatestOutcomeWriter.namesCause("hangs sometimes", "hangs"));
+
+        BatestFile file = parse(SPEC);
+        BatestEngine engine = BatestEngine.COMPILER_WASM_O1;
+        BatestOutcomeWriter w = BatestOutcomeWriter.open(dir.toString(), "causes");
+        w.write(engine, F, file.cases().get(0), Status.PASS, null, 0, null);
+        w.write(
+                engine,
+                F,
+                file.cases().get(1),
+                Status.FAIL,
+                "stdout mismatch",
+                0,
+                Map.of(BatestOutcomeWriter.CAUSE, "behaves differently at run time"));
+        var read = BatestEngineGate.readOutcomes(dir);
+        var problems =
+                BatestEngineGate.judge(corpus(file), read, Set.of(engine), new Properties())
+                        .problems();
+        assertEquals(1, problems.size());
+        assertEquals(
+                "wrong skip reason: compiler-wasm-o1 declares 'not portable:"
+                        + " java.util.LinkedList', but it behaves differently at run time (stdout"
+                        + " mismatch)",
+                problems.get(0).message());
+
+        // Blessing replaces the reason, and keeps one that names the cause with a detail.
+        String blessed = BatestSkipBlesser.blessFile(SPEC, file, read, Set.of(engine));
+        BatestFile after = parse(blessed);
+        assertEquals(
+                "behaves differently at run time", after.skipReason(after.cases().get(1), engine));
+        String detailed =
+                blessed.replace(
+                        "behaves differently at run time",
+                        "behaves differently at run time: hash order");
+        BatestFile withDetail = parse(detailed);
+        assertEquals(
+                detailed, BatestSkipBlesser.blessFile(detailed, withDetail, read, Set.of(engine)));
+        assertTrue(
+                BatestEngineGate.judge(corpus(withDetail), read, Set.of(engine), new Properties())
+                        .ok());
+
+        // Each reason of a file-level skip must be the cause of a case.
+        BatestFile fileSkip =
+                parse(
+                        SPEC.replace(
+                                        "```skip\nwasm: not portable: java.util.LinkedList\n```\n\n",
+                                        "")
+                                .replace(
+                                        "## first",
+                                        "```skip\nwasm: hangs; not portable\n```\n\n## first"));
+        var hangs = new Reported(Status.FAIL, "timeout", false, "hangs");
+        var notPortable = new Reported(Status.SKIP, "not portable", false, "not portable");
+        assertTrue(
+                BatestEngineGate.judge(
+                                corpus(fileSkip),
+                                outcomes(engine, hangs, notPortable),
+                                Set.of(engine),
+                                new Properties())
+                        .ok());
+        var unused =
+                BatestEngineGate.judge(
+                                corpus(fileSkip),
+                                outcomes(engine, hangs, hangs),
+                                Set.of(engine),
+                                new Properties())
+                        .problems();
+        assertEquals(1, unused.size());
+        assertEquals(
+                "wrong skip reason: no case of the file is skipped for 'not portable'",
+                unused.get(0).message());
+    }
+
+    @Test
     public void outcomeRecordsRoundTripThroughTheGate(@TempDir Path dir) throws Exception {
         BatestFile file = parse(SPEC);
         BatestOutcomeWriter w = BatestOutcomeWriter.open(dir.toString(), "wasm-shard-0");

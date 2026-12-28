@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -30,10 +31,11 @@ import org.babblelang.batest.BatestParser;
  * skip} declarations ({@code BIP067-D6}).
  *
  * <p>It fails on a case an engine did not report, a failure, an undeclared skip, a stale skip
- * ({@code BIP067-D3}), and an engine whose pass count fell below its floor in {@code
- * engine-support.properties} ({@code BIP067-D8}). With {@code -Dbatest.updateSkips=true} it
- * rewrites the declarations instead ({@link BatestSkipBlesser}, {@code BIP067-D4}); with {@code
- * -Dbatest.updateSupportFloors=true} it raises the floors.
+ * ({@code BIP067-D3}), a skip declared for another reason than the engine's own, and an engine
+ * whose pass count fell below its floor in {@code engine-support.properties} ({@code BIP067-D8}).
+ * With {@code -Dbatest.updateSkips=true} it rewrites the declarations instead ({@link
+ * BatestSkipBlesser}, {@code BIP067-D4}); with {@code -Dbatest.updateSupportFloors=true} it raises
+ * the floors.
  *
  * <p>System properties: {@code batest.engines} (comma-separated engine IDs whose records are
  * expected, required), {@code batest.outcomes} (directory searched recursively for {@code
@@ -58,11 +60,12 @@ public final class BatestEngineGate {
     }
 
     /**
-     * An engine's merged verdict on one case: the worst of its records, and that record's reason.
+     * An engine's merged verdict on one case: the worst of its records, and that record's reason
+     * and, if the engine reports one, {@link BatestOutcomeWriter#CAUSE}.
      */
-    record Reported(Status status, String reason, boolean typed) {
+    record Reported(Status status, String reason, boolean typed, String cause) {
         Reported(Status status, String reason) {
-            this(status, reason, false);
+            this(status, reason, false, null);
         }
     }
 
@@ -131,11 +134,13 @@ public final class BatestEngineGate {
                 CaseKey key = new CaseKey(relative, ((Number) json.get("index")).intValue());
                 Status status = Status.parse(json.get("status").toString());
                 Object reason = json.get("reason");
+                Object cause = json.get(BatestOutcomeWriter.CAUSE);
                 Reported reported =
                         new Reported(
                                 status,
                                 reason == null ? null : reason.toString(),
-                                Boolean.TRUE.equals(json.get("typed")));
+                                Boolean.TRUE.equals(json.get("typed")),
+                                cause == null ? null : cause.toString());
                 byEngine.computeIfAbsent(engine, e -> new TreeMap<>())
                         .merge(key, reported, BatestEngineGate::worse);
             }
@@ -215,7 +220,8 @@ public final class BatestEngineGate {
                 }
                 String declared = file.skipReason(c, engine);
                 String problem =
-                        BatestOutcomeWriter.skipProblem(engine, declared, r.status(), r.reason());
+                        BatestOutcomeWriter.skipProblem(
+                                engine, declared, r.status(), r.reason(), r.cause());
                 if (problem == null && declared == null && r.status() == Status.FAIL) {
                     problem = "failure: " + r.reason();
                 }
@@ -223,6 +229,7 @@ public final class BatestEngineGate {
                     problems.add(new Problem(engine, key, c.name(), problem));
                 }
             }
+            addUnusedReasons(engine, corpus, reported, problems);
             for (CaseKey key : reported.keySet()) {
                 if (!corpus.containsKey(key)) {
                     problems.add(
@@ -260,6 +267,45 @@ public final class BatestEngineGate {
             }
         }
         return new Verdict(problems, counts, skipReasons, typed, floorProblems);
+    }
+
+    /**
+     * Adds a problem for each reason of a file-level skip of {@code engine} that is the cause of no
+     * case. A file is not judged when a case is filtered out or has no cause.
+     */
+    private static void addUnusedReasons(
+            BatestEngine engine,
+            Map<CaseKey, Map.Entry<BatestFile, BatestFile.BatestCase>> corpus,
+            Map<CaseKey, Reported> reported,
+            List<Problem> problems) {
+        Map<String, BatestFile> files = new LinkedHashMap<>();
+        corpus.values().forEach(e -> files.putIfAbsent(e.getKey().relativePath(), e.getKey()));
+        for (BatestFile file : files.values()) {
+            String declared = file.fileSkips().get(engine);
+            if (declared == null) {
+                continue;
+            }
+            Set<String> causes = new LinkedHashSet<>();
+            for (BatestFile.BatestCase c : file.cases()) {
+                Reported r = reported.get(new CaseKey(file.relativePath(), c.index()));
+                causes.add(r == null ? null : r.cause());
+            }
+            if (causes.contains(null)) {
+                continue;
+            }
+            for (String reason : declared.split("; ")) {
+                if (causes.stream().noneMatch(c -> BatestOutcomeWriter.namesCause(reason, c))) {
+                    problems.add(
+                            new Problem(
+                                    engine,
+                                    new CaseKey(file.relativePath(), 0),
+                                    "file skip",
+                                    "wrong skip reason: no case of the file is skipped for '"
+                                            + reason
+                                            + "'"));
+                }
+            }
+        }
     }
 
     /** Prints the per-engine matrix and every problem. */

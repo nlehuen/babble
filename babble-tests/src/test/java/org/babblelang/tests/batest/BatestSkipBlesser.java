@@ -16,6 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.babblelang.batest.BatestEngine;
 import org.babblelang.batest.BatestFile;
+import org.babblelang.batest.BatestOutcomeWriter;
 import org.babblelang.batest.BatestOutcomeWriter.Status;
 import org.babblelang.batest.BatestV2Parser;
 import org.babblelang.tests.batest.BatestEngineGate.CaseKey;
@@ -27,10 +28,11 @@ import org.babblelang.tests.batest.BatestEngineGate.Reported;
  *
  * <p>For each engine that ran: a case it passes loses its declaration (stale), a case it skips
  * without one gains one with the engine's reason, and a case it fails keeps whatever it declares
- * (blessing never declares a failure). Declarations of engines that did not run are kept. An engine
- * every case of a file skips for one reason is declared once at file level, and engines sharing a
- * reason share a line, written with a group name ({@code wasm}, {@code babblebabble}, {@code lean})
- * when the whole group is there.
+ * (blessing never declares a failure), unless the engine reports another cause than the declared
+ * one, which then replaces it. Declarations of engines that did not run are kept. An engine every
+ * case of a file skips for one reason is declared once at file level, and engines sharing a reason
+ * share a line, written with a group name ({@code wasm}, {@code babblebabble}, {@code lean}) when
+ * the whole group is there.
  */
 final class BatestSkipBlesser {
 
@@ -95,6 +97,9 @@ final class BatestSkipBlesser {
                     BatestEngine implier = engine.impliedBy();
                     boolean implied = implier != null && wanted.containsKey(implier);
                     reason = implied ? null : r.reason();
+                } else if (r != null && declared != null && r.cause() != null) {
+                    String own = BatestOutcomeWriter.reasonNaming(declared, r.cause());
+                    reason = own != null ? own : r.cause();
                 }
                 if (reason != null) {
                     wanted.put(engine, reason);
