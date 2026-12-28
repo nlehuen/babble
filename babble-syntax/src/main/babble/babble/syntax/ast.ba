@@ -254,7 +254,8 @@ export def EffectPrefixAst = record (
     span: Span,
     callingOpenSpan: Span? = null,
     callingCloseSpan: Span? = null,
-    callingArgSpans: list of Span = list()
+    callingArgSpans: list of Span = list(),
+    callingSpan: Span? = null
 )
 
 # Layer 2 scalar bounds (BIP047-I7): sorted disjoint closed intervals [lo0, hi0, lo1, hi1, ...].

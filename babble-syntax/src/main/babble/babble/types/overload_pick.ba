@@ -1,0 +1,37 @@
+# Which function of an overload a call runs, for the passes that run after type checking (BIP095-I4).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+
+export def spanKeyOf = fn (e: ast.Expr): string -> (string(e.span.start) + ":" + string(e.span.end))
+
+def accepts = fn (t: m.TFn, args: list of ast.CallArgAst, spanTypes: map of (string, m.TType), h: sub.NominalHierarchy): bool -> (
+    for i in 0..<t.params.size() do (
+        def p = t.params.get(i)
+        if p.restKind != ast.RestKind.NONE then (return true)
+        if i >= args.size() then (return p.hasDefault)
+        def argT = spanTypes.get(spanKeyOf(args.get(i).value)) otherwise m.T_UNKNOWN
+        if not sub.isSubtype(argT, p.paramType, h) then (return false)
+    )
+    args.size() <= t.params.size()
+)
+
+def moreSpecific = fn (a: m.TFn, b: m.TFn, h: sub.NominalHierarchy): bool -> (
+    if a.params.size() != b.params.size() then (return a.params.size() < b.params.size())
+    for i in 0..<a.params.size() do (
+        if not sub.isSubtype(a.params.get(i).paramType, b.params.get(i).paramType, h) then (return false)
+    )
+    true
+)
+
+# The index of the best match for `args`, or -1 when none is certain.
+export def pick = fn (alts: list of m.TFn, args: list of ast.CallArgAst, spanTypes: map of (string, m.TType), h: sub.NominalHierarchy): int -> (
+    for a in args do (if a.label != null or a.spread then (return -1))
+    var best = -1
+    for i in 0..<alts.size() do (
+        if accepts(alts.get(i), args, spanTypes, h) and (best < 0 or moreSpecific(alts.get(i), alts.get(best), h)) then (best = i)
+    )
+    best
+)

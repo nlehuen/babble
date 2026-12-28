@@ -908,10 +908,11 @@ export def tryParseEffectPrefix = fn (c: mut Cursor): unique ast.EffectPrefixAst
     )
     def callingNames = list of string ()
     var callOpen: Span? = null
+    var callStart: Span? = null
     var callClose: Span? = null
     def callArgSpans = list of Span ()
     if c.curKind() == tok.TokenKind.TK_CALLING then (
-        c.expect(tok.TokenKind.TK_CALLING)
+        callStart = c.expect(tok.TokenKind.TK_CALLING).span()
         if c.curKind() == tok.TokenKind.TK_LPAREN then (
             callOpen = c.advance().span()
             c.skipNls()
@@ -939,7 +940,8 @@ export def tryParseEffectPrefix = fn (c: mut Cursor): unique ast.EffectPrefixAst
             endSpan = idTok.span()
         )
     )
-    ast.EffectPrefixAst(freeze(words), freeze(callingNames), spanFrom(startSpan, endSpan), callOpen, callClose, freeze(callArgSpans))
+    def callSpan = if callStart != null then (spanFrom(callStart, endSpan)) else (null)
+    ast.EffectPrefixAst(freeze(words), freeze(callingNames), spanFrom(startSpan, endSpan), callOpen, callClose, freeze(callArgSpans), callSpan)
 )
 
 export def parseAxiomExpr = fn (c: mut Cursor, isExport: bool, startSpan: Span): unique ast.AxiomExpr -> (

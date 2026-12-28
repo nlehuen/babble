@@ -29,7 +29,8 @@ export def VarEntry = record (
     isVar: bool,
     depth: int,
     callables: list of int = list(),
-    declStart: int = -1
+    declStart: int = -1,
+    cap: string? = null
 )
 
 export def EffScope = class (def parent: mut shared EffScope?) (

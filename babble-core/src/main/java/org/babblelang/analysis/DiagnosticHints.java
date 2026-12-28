@@ -861,6 +861,10 @@ public final class DiagnosticHints {
                 message, "Unused pure expression", "Dead exception:", "Unused constructed ")) {
             return DiagnosticCode.E0314;
         }
+        // Before the effect words, which the quoted source of an argument may contain.
+        if (message.startsWith("Exclusivity error")) {
+            return DiagnosticCode.E0306;
+        }
         if (containsAny(message, "violates pure", "mark function as io")) {
             return DiagnosticCode.E0301;
         }

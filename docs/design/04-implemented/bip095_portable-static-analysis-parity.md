@@ -69,12 +69,12 @@ flowchart TB
 
     subgraph Caps["babble/capabilities/"]
         CMOD["cap_model.ba / modal_kind.ba / cap_check.ba (BIP095-I3)"]
-        HEAP["alias_heap.ba / borrow_liveness.ba / call_transfer.ba / parallel_drf.ba (BIP095-I5)"]
+        HEAP["alias_heap.ba / closure_refs.ba / borrow_liveness.ba / call_transfer.ba / parallel_drf.ba (BIP095-I5)"]
     end
 
     subgraph Effs["babble/effects/"]
         EMOD["effect_model.ba (flagset of E) / effect_modifiers.ba / effect_builtins.ba (BIP095-I4)"]
-        EFIX["effect_fixpoint.ba / effect_scope.ba / effect_syntax.ba / effect_subtyping.ba / effect_checker.ba (BIP095-I4)"]
+        EFIX["case_purity.ba / calling_rules.ba / effect_fixpoint.ba / effect_scope.ba / effect_syntax.ba / effect_subtyping.ba / effect_checker.ba (BIP095-I4)"]
     end
 
     PAR --> CHK
@@ -164,6 +164,6 @@ Follow-up after `BIP095-I5` landed: `cap_check.ba` keys moved bindings by scope,
 ### Known gaps against `babble-core`
 
 - **Rejected although valid:** some tensor dimension equalities (`E0240`), members of some Java-typed values, including `putIfAbsent` (`E0210`), and a few narrowings.
-- **Accepted although invalid:** exclusivity between two fields of one object (`p.a` and `p.b`), a narrowing invalidated by a later loop iteration or a closure, `io` in a constructor called from a pure function, and unconditional `case` bindings (`E0222`).
+- **Accepted although invalid:** exclusivity that depends on what a function returns or writes into its arguments (`id(xs)` and `xs`), on an earlier turn of a loop, or on a default value that is not a plain name; a parameter in a `calling` clause that escapes through an interface method; a narrowing invalidated by a later loop iteration or a closure, `io` in a constructor called from a pure function, and unconditional `case` bindings (`E0222`).
 - **How to list them:** the skip reasons of the `babblebabble` engines name the cause (`accepts an invalid program`, `reports a different diagnostic`), and `BatestEngineGate` checks it (`BIP067-D3`).
 - **Static types at run time (`BIP095-D1`):** `babblebabble` evaluates without the checker's types, so it does not widen an inferred `int` to `double`, picks an overload by run-time class, and words a failed `!` without the static type.

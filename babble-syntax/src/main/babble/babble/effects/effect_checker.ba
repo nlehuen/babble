@@ -9,6 +9,7 @@ def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def tr = import("babble/types/type_resolve.ba")
+def ovl = import("babble/types/overload_pick.ba")
 def em = import("babble/effects/effect_model.ba")
 def emod = import("babble/effects/effect_modifiers.ba")
 def eb = import("babble/effects/effect_builtins.ba")
@@ -17,6 +18,9 @@ def esub = import("babble/effects/effect_subtyping.ba")
 def esc = import("babble/effects/effect_scope.ba")
 def esyn = import("babble/effects/effect_syntax.ba")
 def cm = import("babble/capabilities/cap_model.ba")
+def mk = import("babble/capabilities/modal_kind.ba")
+def cr = import("babble/effects/calling_rules.ba")
+def cp = import("babble/effects/case_purity.ba")
 
 def Span = tok.Span
 
@@ -29,6 +33,8 @@ export def EffectChecker = class (
     def exprEffects: mut map of (int, string),
     def exportEffects: mut map of (string, string),
     def moduleExportEffects: map of (string, string),
+    def bindingCaps: map of (int, string),
+    def moduleExportCaps: map of (string, string),
     def emitWarnings: bool = true
 ) (
     private def callablesById: mut map of (int, esc.CallableInfo) = map()
@@ -44,6 +50,7 @@ export def EffectChecker = class (
     private var lastEpoch: int = 0
     private def topLevelVars: mut set of string = set()
     private def topLevelDeclStarts: mut map of (string, int) = map()
+    private def topLevelCaps: mut map of (string, string) = map()
     private def nothrowClasses: mut set of string = set()
     private def summaries: mut map of (int, em.EffectSummary) = map()
     private def cycleCallables: mut set of int = set()
@@ -57,6 +64,15 @@ export def EffectChecker = class (
     private var inRecordInit: bool = false
     private var inForeverDirect: bool = false
     private var currentCallingParams: set of string = set()
+    # Callbacks that the `calling` clause of an enclosing function names, and that of the current one does not.
+    private var outerCallingParams: set of string = set()
+    # Function literals that may run after the function that made them, with one of its callbacks.
+    private var escapingFns: set of int = set()
+    # The callbacks that a function like that uses, or a method of a class inside the function.
+    private var escapedCallbacks: set of string = set()
+    # Callbacks of `std/parallel` in the code of the file, which only borrow its values while it waits (BIP078).
+    private def scopedCallbacks: mut set of int = set()
+    private var isScoped: bool = false
     private var emitDiagnosticsNow: bool = false
 
     private def addErr = fn mut shared (code: string, msg: string, sp: Span): void -> (
@@ -96,6 +112,10 @@ export def EffectChecker = class (
         # Phase 1: Collect callables, validate modifiers & axioms, build call graph.
         this.emitDiagnosticsNow = true
         this.collectInBlock(file.exprs, 0, true, false, null)
+        def rules: mut shared cr.CallingRules = cr.CallingRules(this.diags)
+        rules.checkFile(file)
+        this.escapingFns = freeze(rules.escaping.copy())
+        cp.CasePurity(this.hierarchy, this.spanTypes, this.receiverTypes, this.diags).checkFile(file)
 
         # Phase 2: Bourdoncle WTO fixpoint over top-level functions and methods (silent pass).
         # Nested functions are solved in their enclosing scope, when the walk reaches their block.
@@ -113,10 +133,14 @@ export def EffectChecker = class (
         this.walkStatements(file.exprs, rootScope, topAccum, true, true)
     )
 
+    private def capOf = fn (d: ast.DefExpr): string? -> (
+        this.bindingCaps.get((d.nameSpan otherwise d.span).start) otherwise this.bindingCaps.get(d.span.start)
+    )
+
     private def seedTopLevelScope = fn mut shared (scope: mut shared esc.EffScope): void -> (
         for ent in this.topLevelDeclStarts.entrySet() do (
             def name = ent.getKey()
-            scope.put(esc.VarEntry(name, this.topLevelVars.contains(name), 0, list(), ent.getValue()))
+            scope.put(esc.VarEntry(name, this.topLevelVars.contains(name), 0, list(), ent.getValue(), this.topLevelCaps.get(name)))
         )
         for ent in this.topLevelFns.entrySet() do (
             scope.put(esc.VarEntry(ent.getKey(), false, 0, freeze(ent.getValue().copy())))
@@ -277,39 +301,18 @@ export def EffectChecker = class (
     # The alternatives of an overload that accept the arguments, most specific first when types decide.
     private def applicable = fn (cids: list of int, args: list of ast.CallArgAst): list of int -> (
         if cids.size() < 2 then (return cids)
-        for a in args do (if a.label != null or a.spread then (return cids))
-        var best: int? = null
-        var bestT: m.TFn? = null
+        def known = list of int ()
+        def alts = list of m.TFn ()
         for cid in cids do (
             def info = this.callablesById.get(cid)
             def t = if info != null then (this.exprTypeOf(info.fnExpr.span)) else (m.T_UNKNOWN)
-            if t is m.TFn and this.acceptsArgs(t, args) then (
-                if bestT == null or this.moreSpecific(t, bestT) then (
-                    best = cid
-                    bestT = t
-                )
+            if t is m.TFn then (
+                known.add(cid)
+                alts.add(t)
             )
         )
-        def hit = best
-        if hit != null then (list(hit)) else (cids)
-    )
-
-    private def acceptsArgs = fn (t: m.TFn, args: list of ast.CallArgAst): bool -> (
-        for i in 0..<t.params.size() do (
-            def p = t.params.get(i)
-            if p.restKind != ast.RestKind.NONE then (return true)
-            if i >= args.size() then (return p.hasDefault)
-            if not sub.isSubtype(this.exprTypeOf(args.get(i).value.span), p.paramType, this.hierarchy) then (return false)
-        )
-        args.size() <= t.params.size()
-    )
-
-    private def moreSpecific = fn (a: m.TFn, b: m.TFn): bool -> (
-        if a.params.size() != b.params.size() then (return a.params.size() < b.params.size())
-        for i in 0..<a.params.size() do (
-            if not sub.isSubtype(a.params.get(i).paramType, b.params.get(i).paramType, this.hierarchy) then (return false)
-        )
-        true
+        def hit = ovl.pick(freeze(alts), args, this.spanTypes, this.hierarchy)
+        if hit >= 0 then (list(known.get(hit))) else (cids)
     )
 
     # Charges a call to functions of this file. False when no callee is known.
@@ -414,6 +417,8 @@ export def EffectChecker = class (
                     if expr.isVar then (this.topLevelVars.add(expr.name))
                     if not (expr.value is ast.FnExpr) and not (expr.value is ast.OverloadExpr) and not (expr.value is ast.InterfaceExpr) and not (expr.value is ast.EnumExpr) then (
                         this.topLevelDeclStarts.put(expr.name, expr.span.start)
+                        def cap = this.capOf(expr)
+                        if cap != null then (this.topLevelCaps.put(expr.name, cap))
                     )
                 )
                 def nSpan = expr.nameSpan otherwise expr.span
@@ -561,6 +566,17 @@ export def EffectChecker = class (
         this.currentOwner = info.ownerKey
         def callSet = set of string ()
         for cp in info.prefix.callingParams do (callSet.add(cp))
+        def savedOuterCalling = this.outerCallingParams
+        def savedEscaped = this.escapedCallbacks
+        def savedScoped = this.isScoped
+        this.isScoped = this.scopedCallbacks.contains(cid)
+        def outerCalling = savedOuterCalling.copy()
+        for cp in savedCalling do (outerCalling.add(cp))
+        for cp in callSet do (outerCalling.remove(cp))
+        for p in info.fnExpr.params do (outerCalling.remove(p.name))
+        def fromOutside = freeze(outerCalling)
+        this.outerCallingParams = fromOutside
+        if info.isMethod or this.escapingFns.contains(cid) then (this.escapedCallbacks = fromOutside)
         this.currentCallingParams = freeze(callSet)
         this.emitDiagnosticsNow = verify
 
@@ -605,16 +621,31 @@ export def EffectChecker = class (
 
         if verify then (
             this.verifyCallableContract(info, actual)
+            this.checkResultContract(info)
         )
 
         this.currentDepth = savedDepth
         this.currentOwner = savedOwner
         this.currentCallingParams = savedCalling
+        this.outerCallingParams = savedOuterCalling
+        this.escapedCallbacks = savedEscaped
+        this.isScoped = savedScoped
         this.emitDiagnosticsNow = savedEmit
         this.inTryDepth = savedTryDepth
         this.activeTryHasCatchAll = savedCatchAll
         this.inForeverDirect = savedForever
         actual
+    )
+
+    # A returned function may not do more than the return type says.
+    private def checkResultContract = fn mut shared (info: esc.CallableInfo): void -> (
+        def stmts = info.fnExpr.body.exprs
+        if info.fnExpr.returnType == null or stmts.isEmpty() then (return)
+        def last = stmts.get(stmts.size() - 1)
+        def fnT = this.exprTypeOf(info.fnExpr.span)
+        def expected = if fnT is m.TFn then (m.stripNullable(fnT.ret)) else (m.T_UNKNOWN)
+        if last is ast.FnExpr and expected is m.TFn then (this.checkContract(expected, last.span.start, last.span))
+        null
     )
 
     private def verifyCallableContract = fn mut shared (
@@ -726,6 +757,8 @@ export def EffectChecker = class (
                 if ent != null and ent.isVar and ent.depth == 0 and this.currentDepth > 0 then (
                     # Reading a top-level/module/static mutable var inside a function is volatile
                     accum.markVolatile()
+                ) else if ent != null and ent.depth == 0 and this.currentDepth > 0 and ent.callables.isEmpty() and not this.isScoped and this.mayChange(this.exprTypeOf(expr.span), ent.cap) then (
+                    accum.markVolatile()
                 )
             )
             case is ast.BlockExpr then (
@@ -757,7 +790,7 @@ export def EffectChecker = class (
                         case is ast.ClassExpr then (this.walkClassExpr(v, scope, expr.name))
                         else (this.walkExpr(v, scope, accum, false))
                 )
-                scope.put(esc.VarEntry(expr.name, expr.isVar, this.currentDepth, freeze(fns.copy())))
+                scope.put(esc.VarEntry(expr.name, expr.isVar, this.currentDepth, freeze(fns.copy()), -1, this.capOf(expr)))
             )
             case is ast.DefDestrExpr then (
                 this.walkExpr(expr.value, scope, accum, false)
@@ -779,6 +812,7 @@ export def EffectChecker = class (
                 accum.hasSideEffect = true
                 this.walkExpr(expr.value, scope, accum, false)
                 if expr.op == "//=" or expr.op == "%=" then (this.checkDivisor(expr.value, accum))
+                if expr.op != "=" then (this.chargeOperator(expr.lhs, ast.compoundOpMethodName(expr.op), expr.value, scope, accum))
                 match expr.lhs
                     case is ast.IdentExpr then (
                         def ent = scope.lookup(expr.lhs.name)
@@ -813,7 +847,9 @@ export def EffectChecker = class (
                 )
                 if recT is m.TTypeValue then (
                     def sig = tr.lookupMember(recT, expr.member, this.hierarchy)
-                    if sig != null and sig.isVar then (accum.markVolatile())
+                    if sig != null and not sig.isMethod and (sig.isVar or this.mayChange(sig.ty, if sig.cap.isEmpty() then (null) else (sig.cap))) then (accum.markVolatile())
+                ) else if recT is m.TModule then (
+                    if this.mayChange(this.exprTypeOf(expr.span), this.moduleExportCaps.get(recT.path + "\n" + expr.member)) then (accum.markVolatile())
                 )
             )
             case is ast.CallExpr then (this.walkCallExpr(expr, scope, accum))
@@ -821,6 +857,7 @@ export def EffectChecker = class (
                 this.walkExpr(expr.left, scope, accum, false)
                 this.walkExpr(expr.right, scope, accum, false)
                 if expr.op == "//" or expr.op == "%" then (this.checkDivisor(expr.right, accum))
+                this.chargeOperator(expr.left, ast.binaryOpMethodName(expr.op), expr.right, scope, accum)
                 if expr.op == "+" then (
                     def lt = m.stripNullable(this.exprTypeOf(expr.left.span))
                     def rt = m.stripNullable(this.exprTypeOf(expr.right.span))
@@ -839,6 +876,9 @@ export def EffectChecker = class (
             )
             case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (
                 this.walkExpr(expr.operand, scope, accum, false)
+                if not (expr is ast.NotExpr) then (
+                    this.chargeOperator(expr.operand, if expr is ast.NegateExpr then ("neg") else ("bitNot"), null, scope, accum)
+                )
             )
             case is ast.NonNullExpr then (
                 this.walkExpr(expr.target, scope, accum, false)
@@ -874,12 +914,18 @@ export def EffectChecker = class (
             case is ast.MatchExpr then (
                 this.walkExpr(expr.scrutinee, scope, accum, false)
                 for cc in expr.cases do (
-                    this.walkPattern(cc.pattern, scope, accum)
+                    def patAccum = esc.EvalAccum()
+                    this.walkPattern(cc.pattern, scope, patAccum)
+                    this.finishCase(patAccum, cc.pattern.span, accum)
                     def cScope = esc.EffScope(scope)
                     def bound = list of string ()
                     esyn.addPatternNames(cc.pattern, bound)
                     this.bindNames(freeze(bound.copy()), cScope)
-                    if cc.guard != null then (this.walkExpr(cc.guard, cScope, accum, false))
+                    if cc.guard != null then (
+                        def guardAccum = esc.EvalAccum()
+                        this.walkExpr(cc.guard, cScope, guardAccum, false)
+                        this.finishCase(guardAccum, cc.guard.span, accum)
+                    )
                     this.walkStatements(cc.body.exprs, cScope, accum, false, false)
                 )
                 if expr.elseClause != null then (
@@ -910,6 +956,7 @@ export def EffectChecker = class (
                 def itT = this.exprTypeOf(expr.iterable.span)
                 def isRangeOrFlagset = itT is m.TGeneric and (itT.base == "range" or itT.base == "flagset")
                 if not isRangeOrFlagset then (accum.markMayThrow())
+                this.chargeIteration(itT, scope, accum)
                 def fScope = esc.EffScope(scope)
                 this.bindNames(list(expr.varName), fScope)
                 this.bindNames(expr.slotNames, fScope)
@@ -944,6 +991,77 @@ export def EffectChecker = class (
                 )
             )
             else ()
+    )
+
+    # Charges a pattern or guard to its function, and reports its effects unless something in it is already reported.
+    private def finishCase = fn mut shared (inner: mut shared esc.EvalAccum, sp: Span, outer: mut shared esc.EvalAccum): void -> (
+        if em.EffectFlag.IO in inner.flags then (
+            var isReported = false
+            for d in this.diags do (
+                if d.span.start >= sp.start and d.span.end <= sp.end and d.message.startsWith(cp.PREFIX) then (isReported = true)
+            )
+            if not isReported then (this.addErr("E0303", cp.PREFIX + "performs I/O or external mutation", sp))
+        )
+        outer.merge(inner.flags)
+        if inner.hasSideEffect then (outer.hasSideEffect = true)
+        if inner.hadLocalThrow then (outer.hadLocalThrow = true)
+        if inner.hadEscapingThrow then (outer.hadEscapingThrow = true)
+    )
+
+    # Charges a method that the language calls: an operator, or the iterator of a loop.
+    private def chargeMethod = fn mut shared (
+        recvT: shared m.TType,
+        name: string,
+        args: list of ast.CallArgAst,
+        scope: mut shared esc.EffScope,
+        accum: mut shared esc.EvalAccum
+    ): shared m.TType -> (
+        def core = m.stripNullable(recvT)
+        if not (core is m.TNominal) then (return m.T_UNKNOWN)
+        def sig = tr.lookupMember(core, name, this.hierarchy)
+        if sig == null then (return m.T_UNKNOWN)
+        def ty = sig.ty
+        def ret: shared m.TType = if ty is m.TFn then (ty.ret) else (m.T_UNKNOWN)
+        if sig.isMutMethod then (accum.hasSideEffect = true)
+        def known = if core.kind == m.NominalKind.INTERFACE then (list of int ()) else (this.methodsOf(core.id, name, 0))
+        if this.mergeCallees(known, args, scope, accum) then (return ret)
+        def written = if ty is m.TFn then (em.fromDisplay(ty.effects)) else (null)
+        if written != null then (accum.merge(written.flags)) else (accum.markMayThrow())
+        ret
+    )
+
+    private def chargeOperator = fn mut shared (
+        operand: ast.Expr,
+        name: string?,
+        arg: ast.Expr?,
+        scope: mut shared esc.EffScope,
+        accum: mut shared esc.EvalAccum
+    ): void -> (
+        if name == null then (return)
+        def args = list of ast.CallArgAst ()
+        if arg != null then (args.add(ast.CallArgAst(null, false, arg, arg.span)))
+        this.chargeMethod(this.exprTypeOf(operand.span), name, freeze(args), scope, accum)
+        null
+    )
+
+    private def chargeIteration = fn mut shared (t: shared m.TType, scope: mut shared esc.EffScope, accum: mut shared esc.EvalAccum): void -> (
+        def core = m.stripNullable(t)
+        if core is m.TUnion then (
+            for alt in core.members do (this.chargeIteration(alt, scope, accum))
+            return
+        )
+        def cursor = this.chargeMethod(core, "iterator", list(), scope, accum)
+        this.chargeMethod(cursor, "hasNext", list(), scope, accum)
+        this.chargeMethod(cursor, "next", list(), scope, accum)
+        null
+    )
+
+    # Whether the value may change after its definition, so that reading it twice may give two results.
+    private def mayChange = fn (t: shared m.TType, cap: string?): bool -> (
+        def core = m.stripNullable(t)
+        if m.isUnknown(core) or core is m.TFn or core is m.TOverload or core is m.TTypeValue or core is m.TModule then (return false)
+        def known = if cap != null then (cm.fromDisplay(cap)) else (null)
+        known != null and not cm.guaranteesDeepImmutability(known) and not mk.isDeeplyImmutable(core, this.hierarchy)
     )
 
     private def checkDivisor = fn mut shared (divisor: ast.Expr, accum: mut shared esc.EvalAccum): void -> (
@@ -1023,6 +1141,14 @@ export def EffectChecker = class (
         accum: mut shared esc.EvalAccum
     ): void -> (
         def rawCallee = if expr.callee is ast.TypeApplyExpr then (expr.callee.target) else (expr.callee)
+        if rawCallee is ast.BlockExpr and rawCallee.exprs.size() == 1 and rawCallee.exprs.get(0) is ast.FnExpr then (
+            # `(fn () -> (...))()` runs right away.
+            for a in expr.args do (this.walkExpr(a.value, scope, accum, false))
+            this.walkExpr(rawCallee, scope, accum, false)
+            def known = this.summaries.get(rawCallee.exprs.get(0).span.start)
+            if known != null then (accum.merge(known.flags)) else (accum.markMayThrow())
+            return
+        )
         if rawCallee is ast.CoreCollectionRef then (
             for a in expr.args do (this.walkExpr(a.value, scope, accum, false))
             def kind = rawCallee.kind
@@ -1041,6 +1167,12 @@ export def EffectChecker = class (
             def argE = expr.args.get(0).value
             if argE is ast.MemberExpr and argE.target is ast.ThisExpr then (accum.hasSideEffect = true)
         )
+        if this.currentDepth == 0 and rawCallee is ast.MemberExpr then (
+            def modT = this.receiverTypeOf(rawCallee.span, rawCallee.target.span)
+            if modT is m.TModule and modT.spec == "std/parallel" then (
+                for a in expr.args do (if a.value is ast.FnExpr then (this.scopedCallbacks.add(a.value.span.start)))
+            )
+        )
         # Walk callee & args first
         this.walkExpr(expr.callee, scope, accum, false)
         def argTypes = list of m.TType ()
@@ -1056,6 +1188,13 @@ export def EffectChecker = class (
             if this.currentCallingParams.contains(nm) then (
                 accum.hasSideEffect = true
                 # Forwarded via `calling(nm)`: do not charge baseline callee effects to this function
+                return
+            )
+            if this.outerCallingParams.contains(nm) then (
+                # The enclosing function answers for the callback only while it runs.
+                accum.hasSideEffect = true
+                if this.escapedCallbacks.contains(nm) then (accum.markIo())
+                accum.markMayThrow()
                 return
             )
             def ent = scope.lookup(nm)
@@ -1182,8 +1321,12 @@ export def EffectChecker = class (
                 if calleeInfo.fnExpr.params.get(pi).name == cpName then (paramIdx = pi; break)
             )
             for ai in 0..<args.size() do (if args.get(ai).label == cpName then (paramIdx = ai; break))
-            if paramIdx >= 0 and paramIdx < args.size() then (
-                def argE = args.get(paramIdx).value
+            var argE: ast.Expr? = if paramIdx >= 0 and paramIdx < args.size() then (args.get(paramIdx).value) else (null)
+            # A callback that the call leaves out is the default one.
+            if argE == null and not calleeInfo.fnExpr.params.isEmpty() then (
+                for p in calleeInfo.fnExpr.params do (if p.name == cpName then (argE = p.defaultValue))
+            )
+            if argE != null then (
                 if argE is ast.FnExpr then (
                     def s = this.summaries.get(argE.span.start)
                     if s != null then (accum.merge(s.flags))
