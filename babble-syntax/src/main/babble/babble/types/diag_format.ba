@@ -294,27 +294,46 @@ export def compactExpr = fn (e: ast.Expr): string -> (
         case is ast.IdentExpr then (e.name)
         case is ast.ThisExpr then ("this")
         case is ast.SuperExpr then ("super")
+        case is ast.RecurseExpr then ("recurse")
         case is ast.IntLit then (e.text)
         case is ast.LongLit then (e.text)
         case is ast.FloatLit then (e.text)
         case is ast.DoubleLit then (e.text)
+        case is ast.Float16Lit then (e.text)
+        case is ast.BFloat16Lit then (e.text)
         case is ast.BoolLit then (if e.value then ("true") else ("false"))
         case is ast.CharLit then ("'" + string(e.value) + "'")
         case is ast.NullLit then ("null")
         case is ast.StringLit then ("\"" + e.value + "\"")
+        case is ast.CoreScalarRef then (e.kind.value)
+        case is ast.CoreCollectionRef then (e.kind.value)
+        case is ast.CoreExceptionRef then ("exception")
         case is ast.NegateExpr then ("-" + compactExpr(e.operand))
         case is ast.BitNotExpr then ("~" + compactExpr(e.operand))
+        case is ast.NotExpr then ("not" + compactExpr(e.operand))
         case is ast.BinaryExpr then (compactExpr(e.left) + e.op + compactExpr(e.right))
+        case is ast.BoolOpExpr then (compactExpr(e.left) + e.op + compactExpr(e.right))
+        case is ast.NullCoalesceExpr then (compactExpr(e.left) + "otherwise" + compactExpr(e.right))
+        case is ast.InExpr then (compactExpr(e.left) + (if e.negated then ("notin") else ("in")) + compactExpr(e.right))
+        case is ast.IsExpr then (compactExpr(e.expr) + "is" + compactType(e.targetType))
+        case is ast.AsExpr then (compactExpr(e.expr) + "as" + compactType(e.targetType))
+        case is ast.NonNullExpr then (compactExpr(e.target) + "!")
         case is ast.RangeExpr then (compactExpr(e.lo) + (if e.inclusive then ("..") else ("..<")) + compactExpr(e.hi))
         case is ast.MemberExpr then (compactExpr(e.target) + (if e.safe then ("?.") else (".")) + e.member)
+        case is ast.TypeApplyExpr then (compactExpr(e.target) + "of" + compactTypeArgs(e.typeArgs))
+        case is ast.IfExpr then (
+            def otherwiseText = if e.elseBranch == null then ("") else ("else" + compactExpr(e.elseBranch))
+            "if" + compactExpr(e.test) + "then" + compactExpr(e.thenBlock) + otherwiseText
+        )
+        case is ast.AssignExpr then (compactExpr(e.lhs) + e.op + compactExpr(e.value))
         case is ast.CallExpr then (
             def sb = text.StringBuilder()
             sb.append(compactExpr(e.callee))
             sb.append("(")
             for i in 0..<e.args.size() do (
-                if i > 0 then (sb.append(", "))
+                if i > 0 then (sb.append(","))
                 def a = e.args.get(i)
-                if a.label != null then (sb.append(a.label); sb.append(": "))
+                if a.label != null then (sb.append(a.label); sb.append(":"))
                 if a.spread then (sb.append("..."))
                 sb.append(compactExpr(a.value))
             )
@@ -322,7 +341,72 @@ export def compactExpr = fn (e: ast.Expr): string -> (
             sb.toString()
         )
         case is ast.BlockExpr then (
-            if e.exprs.size() == 1 then ("(" + compactExpr(e.exprs.get(0)) + ")") else ("(...)")
+            def sb = text.StringBuilder()
+            sb.append("(")
+            for i in 0..<e.exprs.size() do (
+                if i > 0 then (sb.append(";"))
+                sb.append(compactExpr(e.exprs.get(i)))
+            )
+            sb.append(")")
+            sb.toString()
         )
+        case is ast.FnExpr then ("fn(...)")
+        case is ast.ClassExpr then (if e.isRecord then ("record(...)") else ("class(...)"))
+        case is ast.InterfaceExpr then ("interface(...)")
+        case is ast.EnumExpr then ("enum(...)")
         else ("<expr>")
 )
+
+def compactTypeArgs = fn (args: list of ast.TypeAst): string -> (
+    if args.size() == 1 then (return compactType(args.get(0)))
+    def sb = text.StringBuilder()
+    sb.append("(")
+    for i in 0..<args.size() do (
+        if i > 0 then (sb.append(","))
+        sb.append(compactType(args.get(i)))
+    )
+    sb.append(")")
+    sb.toString()
+)
+
+def compactType = fn (t: ast.TypeAst): string -> (sourceTypeText(t, "", ""))
+
+# A type as the source writes it: `of` between `sep` spaces, and arguments separated by `, `.
+def sourceTypeText = fn (t: ast.TypeAst, sep: string, comma: string): string -> (
+    if t is ast.SimpleTypeAst then (
+        def mark = match t.nullMod
+            case ast.NullMod.NULLABLE then ("?")
+            case ast.NullMod.NONNULL then ("!")
+            else ("")
+        def args = t.typeArgs
+        if args.isEmpty() then (return t.name + mark)
+        def sb = text.StringBuilder()
+        sb.append(t.name + mark + sep + "of" + sep)
+        if t.typeArgs.size() > 1 then (sb.append("("))
+        for i in 0..<t.typeArgs.size() do (
+            if i > 0 then (sb.append("," + comma))
+            sb.append(sourceTypeText(t.typeArgs.get(i), sep, comma))
+        )
+        if t.typeArgs.size() > 1 then (sb.append(")"))
+        return sb.toString()
+    )
+    match t
+        case is ast.QualTypeAst then (t.mutability.value + comma + t.ownership.value + sep + sourceTypeText(t.inner, sep, comma))
+        case is ast.ParenTypeAst then ("(" + sourceTypeText(t.inner, sep, comma) + ")" + (if t.nullMod == ast.NullMod.NULLABLE then ("?") else ("")))
+        case is ast.UnionTypeAst then (joinTypes(t.members, sep + "|" + sep, sep, comma))
+        case is ast.IntersectionTypeAst then (joinTypes(t.members, sep + "&" + sep, sep, comma))
+        case is ast.DimArgTypeAst then ((if t.label == null then ("") else (t.label + ":")) + t.rawText)
+        case is ast.NullTypeAst then ("null")
+        else ("fn(...)")
+)
+
+def joinTypes = fn (members: list of ast.TypeAst, by: string, sep: string, comma: string): string -> (
+    def sb = text.StringBuilder()
+    for i in 0..<members.size() do (
+        if i > 0 then (sb.append(by))
+        sb.append(sourceTypeText(members.get(i), sep, comma))
+    )
+    sb.toString()
+)
+
+export def formatTypeText = fn (t: ast.TypeAst): string -> (sourceTypeText(t, " ", " "))

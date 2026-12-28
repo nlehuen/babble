@@ -1,0 +1,441 @@
+# What operators, literals, casts and lookups accept (BIP095-I6): `Not a number`, `Not comparable`, literal ranges,
+# erased casts and tests, and lookups that can never find anything.
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def df = import("babble/types/diag_format.ba")
+def fac = import("babble/types/factory_check.ba")
+def Span = tok.Span
+
+def isRange = fn (t: shared m.TType): bool -> (t is m.TGeneric and t.base == "range")
+
+# Types whose operands this checker does not know enough about to reject.
+def isOpen = fn (t: shared m.TType): bool -> (
+    match t
+        case is m.TUnknown | m.TModule | m.TTypeValue then (true)
+        case is m.TPrim then (m.isNothingType(t) or t.name == "exception")
+        case is m.TGeneric then (t.base == "tensor" or t.base == "Object")
+        else (false)
+)
+
+# `Num of T` may still lack its type argument here, so only a variable's own type parameter counts as known.
+def isKnownVar = fn (e: ast.Expr, t: shared m.TType): bool -> (e is ast.IdentExpr or not (t is m.TTypeVar))
+
+export def isNumber = fn (t: shared m.TType): bool -> (
+    match t
+        case is m.TUnion then (
+            for mem in t.members do (if not isNumber(mem) then (return false))
+            true
+        )
+        case is m.TTypeVar then (
+            def bound = t.bound
+            bound != null and isNumber(bound)
+        )
+        else (isOpen(t) or m.isNumeric(t))
+)
+
+# `<`, `<=`, `>` and `>=` take two numbers, or two values of the same Comparable type.
+export def comparable = fn (a: shared m.TType, b: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    if isOpen(a) or isOpen(b) then (return true)
+    if a is m.TTypeVar then (
+        def bound = a.bound
+        return bound == null or comparable(bound, b, h)
+    )
+    if b is m.TTypeVar then (
+        def bound = b.bound
+        return bound == null or comparable(a, bound, h)
+    )
+    if a is m.TUnion then (
+        for mem in a.members do (if not comparable(mem, b, h) then (return false))
+        return true
+    )
+    if b is m.TUnion then (
+        for mem in b.members do (if not comparable(a, mem, h) then (return false))
+        return true
+    )
+    if m.isNumeric(a) and m.isNumeric(b) then (return true)
+    if a is m.TPrim and b is m.TPrim then (return a.name == b.name and (a.name == "string" or a.name == "char" or a.name == "bool"))
+    if a is m.TGeneric and b is m.TGeneric and a.base == "tuple" and b.base == "tuple" then (
+        if not fac.isComparableTuple(a, h) or not fac.isComparableTuple(b, h) then (return false)
+        var i = 0
+        while i < a.args.size() and i < b.args.size() do (
+            def x = a.args.get(i)
+            def y = b.args.get(i)
+            if isPack(x) or isPack(y) then (return packComparable(a, b, i, h))
+            if not comparable(x, y, h) then (return false)
+            i += 1
+        )
+        return true
+    )
+    if a is m.TGeneric and a.base == "Comparable" then (return true)
+    if a is m.TNominal and b is m.TNominal and a.kind == m.NominalKind.ENUM and b.kind == m.NominalKind.ENUM then (return a.id == b.id)
+    if a is m.TNominal or a is m.TIntersection then (
+        return (b is m.TNominal or b is m.TIntersection) and sub.isSubtype(a, m.TGeneric("Comparable", list()), h)
+    )
+    false
+)
+
+def isPack = fn (t: shared m.TType): bool -> (t is m.TTypeVar and t.variadic)
+
+def packComparable = fn (a: m.TGeneric, b: m.TGeneric, start: int, h: sub.NominalHierarchy): bool -> (
+    for i in start..<a.args.size() do (
+        for j in start..<b.args.size() do (if not comparable(a.args.get(i), b.args.get(j), h) then (return false))
+    )
+    true
+)
+
+export def notNumber = fn (e: ast.Expr): env.TypeDiag -> (env.typeErr("Not a number: " + df.compactExpr(e), e.span))
+
+export def notComparable = fn (e1: ast.Expr, e2: ast.Expr, a: shared m.TType, b: shared m.TType, span: Span): env.TypeDiag -> (
+    if a is m.TNominal and b is m.TNominal and a.kind == m.NominalKind.ENUM and b.kind == m.NominalKind.ENUM then (
+        return env.typeErr("Cannot compare " + a.name + " and " + b.name, span)
+    )
+    env.typeErr("Not comparable: " + df.compactExpr(e1) + " and " + df.compactExpr(e2), span)
+)
+
+# `+`, `-`, `*` and `/` between values that define no operator of their own. True when they fit.
+export def checkNumbers = fn (
+    op: string,
+    lt: shared m.TType,
+    rt: shared m.TType,
+    left: ast.Expr,
+    right: ast.Expr,
+    span: Span,
+    diags: mut shared list of env.TypeDiag
+): bool -> (
+    if isRange(lt) or isRange(rt) then (
+        diags.add(env.typeErr("Operator " + op + ": " + m.formatType(lt) + " and " + m.formatType(rt), span))
+        return false
+    )
+    var ok = true
+    if not isNumber(lt) and isKnownVar(left, lt) then (diags.add(notNumber(left)); ok = false)
+    if not isNumber(rt) and isKnownVar(right, rt) then (diags.add(notNumber(right)); ok = false)
+    ok
+)
+
+# `-x`, where each member of a union may be a number or a class with `neg`.
+export def canNegate = fn (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    if t is m.TUnion then (
+        for mem in t.members do (if not canNegate(mem, h) then (return false))
+        return true
+    )
+    if t is m.TNominal then (not lacksOperator(t, "neg", h)) else (isNumber(t))
+)
+
+export def isInstances = fn (t: shared m.TType): bool -> (
+    if not (t is m.TUnion) then (return t is m.TNominal)
+    for mem in t.members do (if not (mem is m.TNominal) then (return false))
+    true
+)
+
+# The operator method of a class: `a + b` is `a.plus(b)`.
+export def lacksOperator = fn (t: shared m.TType, method: string, h: sub.NominalHierarchy): bool -> (
+    if t is m.TUnion then (
+        for mem in t.members do (if not (mem is m.TNominal) then (return false))
+        for mem in t.members do (if lacksOperator(mem, method, h) then (return true))
+        return false
+    )
+    t is m.TNominal and h.lookup(t.id) != null and h.lookupMember(t.id, method) == null and h.openCollectionBases(t.id).isEmpty()
+)
+
+# --- Literals ---
+
+def isInfinite = fn (d: double): bool -> (d > 1.7976931348623157e308)
+
+def stripped = fn (raw: string): string -> (
+    def sb = list of string ()
+    for i in 0..<raw.length() do (if raw.charAt(i) != '_' then (sb.add(string(raw.charAt(i)))))
+    var out = ""
+    for s in sb do (out += s)
+    out
+)
+
+# A floating-point literal must fit its type, or the type that is expected of it.
+export def checkFloatLiteral = fn (e: ast.Expr, negated: bool, expected: shared m.TType?, span: Span, diags: mut shared list of env.TypeDiag): void -> (
+    var kind = ""
+    var raw = ""
+    match e
+        case is ast.DoubleLit then (
+            raw = e.text
+            kind = "double"
+            def want = if expected == null then (null) else (m.stripNullable(expected))
+            if want is m.TPrim and m.isFloatName(want.name) and not raw.endsWith("d") and not raw.endsWith("D") then (kind = want.name)
+        )
+        case is ast.FloatLit then (raw = e.text; kind = "float")
+        case is ast.Float16Lit then (raw = e.text; kind = "float16")
+        case is ast.BFloat16Lit then (raw = e.text; kind = "bfloat16")
+        case is ast.IntLit then (
+            raw = e.text
+            def want = if expected == null then (null) else (m.stripNullable(expected))
+            if not (want is m.TPrim) or (want.name != "float16" and want.name != "bfloat16") then (return)
+            kind = want.name
+            if raw.length() > 1 and raw.charAt(0) == '0' and raw.charAt(1) > '9' then (return)
+        )
+        else (return)
+    def shown = if negated then ("-" + raw) else (raw)
+    def digits = numberText(stripped(raw))
+    def value = parseDouble(digits) otherwise (return)
+    if kind == "float16" then (
+        if value >= 65520.0 then (diags.add(env.typeErr("Float16 literal overflows finite range (-65504..65504): " + shown, span)))
+    ) else if kind == "bfloat16" and value >= 3.3958e38 then (
+        diags.add(env.typeErr("Out of bfloat16 range: " + shown, span))
+    ) else if kind == "float" and value >= 3.4028235677973366e38 then (
+        diags.add(env.typeErr("Out of float range: " + shown, span))
+    ) else if isInfinite(value) then (
+        diags.add(env.typeErr("Out of " + kind + " range: " + shown, span))
+    )
+    null
+)
+
+# The digits of a literal, without the suffix of its type.
+def numberText = fn (raw: string): string -> (
+    for suffix in list("bf16", "f16", "f", "F", "d", "D") do (
+        if raw.endsWith(suffix) then (return raw.substring(0, raw.length() - suffix.length()))
+    )
+    raw
+)
+
+def parseDouble = fn (s: string): double? -> (
+    var value = 0.0
+    var scale = 0
+    var i = 0
+    var seenDot = false
+    while i < s.length() do (
+        def c = s.charAt(i)
+        if c >= '0' and c <= '9' then (
+            value = value * 10.0 + double(int(c) - int('0'))
+            if seenDot then (scale -= 1)
+        ) else if c == '.' then (
+            seenDot = true
+        ) else if c == 'e' or c == 'E' then (
+            def exp = parseExponent(s.substring(i + 1, s.length())) otherwise (return null)
+            return scaled(value, scale + exp)
+        ) else (
+            return null
+        )
+        i += 1
+    )
+    scaled(value, scale)
+)
+
+def parseExponent = fn (s: string): int? -> (
+    var i = 0
+    var neg = false
+    if s.length() > 0 and (s.charAt(0) == '-' or s.charAt(0) == '+') then (
+        neg = s.charAt(0) == '-'
+        i = 1
+    )
+    if i >= s.length() then (return null)
+    var n = 0
+    while i < s.length() do (
+        def c = s.charAt(i)
+        if c < '0' or c > '9' then (return null)
+        if n < 100000 then (n = n * 10 + (int(c) - int('0')))
+        i += 1
+    )
+    if neg then (-n) else (n)
+)
+
+def scaled = fn (value: double, exp: int): double -> (
+    if value == 0.0 then (return value)
+    var v = value
+    var k = if exp < 0 then (-exp) else (exp)
+    if k > 700 then (k = 700)
+    for _i in 0..<k do (v = if exp < 0 then (v / 10.0) else (v * 10.0))
+    v
+)
+
+export def checkLongLiteral = fn (raw: string, negated: bool, fits: bool, span: Span, diags: mut shared list of env.TypeDiag): void -> (
+    if not fits then (diags.add(env.typeErr("Out of long range: " + (if negated then ("-") else ("")) + raw, span)))
+    null
+)
+
+# --- `is` and `as` ---
+
+def hasTypeVar = fn (t: shared m.TType): bool -> (
+    match t
+        case is m.TTypeVar then (true)
+        case is m.TNullable then (hasTypeVar(t.inner))
+        case is m.TUnion then (anyOf(t.members, hasTypeVar))
+        case is m.TIntersection then (anyOf(t.members, hasTypeVar))
+        case is m.TGeneric then (t.base != "tensor" and anyOf(t.args, hasTypeVar))
+        case is m.TNominal then (anyOf(t.typeArgs, hasTypeVar))
+        else (false)
+)
+
+def anyOf = fn calling pred (ts: list of m.TType, pred: fn (shared m.TType): bool): bool -> (
+    for t in ts do (if pred(t) then (return true))
+    false
+)
+
+def hasMarker = fn (t: shared m.TType): bool -> (
+    match t
+        case is m.TNullable then (hasMarker(t.inner))
+        case is m.TUnion then (anyOf(t.members, hasMarker))
+        case is m.TIntersection then (anyOf(t.members, hasMarker))
+        case is m.TGeneric then (t.base == "Send" or t.base == "Sync" or anyOf(t.args, hasMarker))
+        else (false)
+)
+
+def hasFunction = fn (t: shared m.TType): bool -> (
+    match t
+        case is m.TFn | m.TOverload then (true)
+        case is m.TNullable then (hasFunction(t.inner))
+        case is m.TUnion then (anyOf(t.members, hasFunction))
+        case is m.TIntersection then (anyOf(t.members, hasFunction))
+        case is m.TGeneric then ((t.base == "tuple" or t.base == "array" or t.base == "slice") and anyOf(t.args, hasFunction))
+        else (false)
+)
+
+def isWildcard = fn (t: shared m.TType): bool -> (
+    match t
+        case is m.TNullable then (m.isAnyType(t.inner))
+        else (m.isUnknown(t) or t is m.TTypeVar)
+)
+
+# The generic type in `t` whose type arguments are not known at run time.
+def erasedName = fn (t: shared m.TType): string? -> (
+    match t
+        case is m.TNullable then (erasedName(t.inner))
+        case is m.TUnion then (firstErased(t.members))
+        case is m.TIntersection then (firstErased(t.members))
+        case is m.TNominal then (
+            for a in t.typeArgs do (if not isWildcard(a) then (return t.name))
+            null
+        )
+        case is m.TGeneric then (
+            match t.base
+                case "tuple" then (firstErased(t.args))
+                case "list" or "set" or "map" or "range" or "sortedset" or "sortedmap" or "entry" then (
+                    for a in t.args do (if not isWildcard(a) then (return t.base))
+                    null
+                )
+                else (null)
+        )
+        else (null)
+)
+
+def firstErased = fn (ts: list of m.TType): string? -> (
+    for t in ts do (
+        def name = erasedName(t)
+        if name != null then (return name)
+    )
+    null
+)
+
+# Whether `x is T` and `case is T` can tell a T apart at run time; the error that says why not.
+export def isTargetError = fn (ty: ast.TypeAst, t: shared m.TType): env.TypeDiag? -> (
+    if m.isUnknown(t) then (return null)
+    if ty is ast.QualTypeAst then (return env.typeErr("Cannot test capability with 'is'", ty.span))
+    if hasTypeVar(t) and not (ty is ast.SimpleTypeAst and ty.typeArgs.isEmpty() and not (t is m.TTypeVar)) then (
+        return env.typeErr("Cannot test type parameter with 'is': " + m.formatType(t), ty.span)
+    )
+    if hasMarker(t) then (return env.typeErr("Cannot test erased parallelism marker with 'is': " + m.formatType(t), ty.span))
+    if hasFunction(t) then (return env.typeErr("Cannot test a function type with 'is'", ty.span))
+    def erased = erasedName(t)
+    if erased != null then (return env.typeErr("Cannot test erased type arguments with 'is': use 'is " + erased + "'", ty.span))
+    null
+)
+
+export def castTargetError = fn (ty: ast.TypeAst, t: shared m.TType): env.TypeDiag? -> (
+    if m.isUnknown(t) then (return null)
+    if erasedName(t) != null then (
+        def shown = if ty is ast.SimpleTypeAst and not ty.typeArgs.isEmpty() then (df.formatTypeText(ty)) else (instanceText(t))
+        return env.typeErr("Cannot cast to parameterized type: " + shown, ty.span)
+    )
+    if hasTypeVar(t) and not (ty is ast.SimpleTypeAst and ty.typeArgs.isEmpty() and not (t is m.TTypeVar)) then (
+        return env.typeErr("Cannot cast to type parameter: " + m.formatType(t), ty.span)
+    )
+    if hasMarker(t) then (return env.typeErr("Cannot cast to erased parallelism marker: " + m.formatType(t), ty.span))
+    if hasFunction(t) then (return env.typeErr("Cannot cast to a function type", ty.span))
+    null
+)
+
+# `list(string)`, as an error about an alias of a generic type shows it.
+def instanceText = fn (t: shared m.TType): string -> (
+    if t is m.TGeneric and not t.args.isEmpty() then (
+        var out = t.base + "("
+        for i in 0..<t.args.size() do (out += (if i > 0 then (", ") else ("")) + instanceText(t.args.get(i)))
+        return out + ")"
+    )
+    m.formatType(t)
+)
+
+# Whether a value of type `from` may turn out to be a `to`. Classes have no subclasses.
+export def canCast = fn (from: shared m.TType, to: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    if isOpen(from) or isOpen(to) or m.isAnyType(from) or m.isAnyType(to) or from is m.TTypeVar then (return true)
+    if from is m.TNullable then (return (m.isNullable(to) and not m.isAnyType(to)) or canCast(from.inner, to, h))
+    if to is m.TNullable then (return m.isNullType(from) or canCast(from, to.inner, h))
+    if from is m.TUnion then (
+        for mem in from.members do (if canCast(mem, to, h) then (return true))
+        return false
+    )
+    if to is m.TUnion then (
+        for mem in to.members do (if canCast(from, mem, h) then (return true))
+        return false
+    )
+    if from is m.TPrim and to is m.TPrim then (return from.name == to.name or (m.isNumeric(from) and m.isNumeric(to)))
+    if from is m.TNominal and to is m.TNominal and to.kind == m.NominalKind.INTERFACE and from.kind != m.NominalKind.INTERFACE then (
+        return h.lookup(from.id) == null or sub.isSubtype(from, to, h)
+    )
+    if from is m.TGeneric and to is m.TGeneric and from.base == "array" and to.base == "array" and from.args.size() == 1 and to.args.size() == 1 then (
+        def a = from.args.get(0)
+        def b = to.args.get(0)
+        if a is m.TPrim and b is m.TPrim and m.isNumeric(a) and m.isNumeric(b) then (return a.name == b.name)
+    )
+    true
+)
+
+# --- Lookups that can never find anything ---
+
+def lookupError = fn (method: string, what: string, held: shared m.TType, got: shared m.TType, at: ast.Expr): env.TypeDiag -> (
+    env.typeErr("Incompatible " + what + " type for '" + method + "': container holds " + m.formatType(held) + ", got " + m.formatType(got), at.span)
+)
+
+export def checkLookup = fn (
+    receiver: shared m.TType,
+    method: string,
+    args: list of ast.CallArgAst,
+    types: list of m.TType,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    def r = m.stripNullable(receiver)
+    if not (r is m.TGeneric) or args.isEmpty() or args.get(0).spread or m.isNullType(types.get(0)) then (return)
+    def got = types.get(0)
+    def at = args.get(0).value
+    if (r.base == "map" or r.base == "sortedmap") and r.args.size() == 2 then (
+        def isKey = method == "get" or method == "containsKey" or method == "remove" or method == "getOrDefault"
+        if isKey and not sub.boxedEqual(got, r.args.get(0), h) then (diags.add(lookupError(method, "key", r.args.get(0), got, at)))
+        if method == "containsValue" and not sub.boxedEqual(got, r.args.get(1), h) then (diags.add(lookupError(method, "value", r.args.get(1), got, at)))
+        return
+    )
+    if (r.base != "list" and r.base != "set" and r.base != "sortedset") or r.args.size() != 1 or args.size() != 1 then (return)
+    def isElement = method == "contains" or method == "indexOf" or method == "lastIndexOf" or (method == "remove" and r.base != "list")
+    if isElement and not sub.boxedEqual(got, r.args.get(0), h) then (diags.add(lookupError(method, "element", r.args.get(0), got, at)))
+    null
+)
+
+export def checkMembership = fn (
+    left: ast.Expr,
+    lt: shared m.TType,
+    right: ast.Expr,
+    rt: shared m.TType,
+    span: Span,
+    h: sub.NominalHierarchy,
+    diags: mut shared list of env.TypeDiag
+): void -> (
+    if not (rt is m.TGeneric) or rt.args.isEmpty() or isOpen(lt) then (return)
+    def elem = rt.args.get(0)
+    def fits = match rt.base
+        case "list" or "set" or "sortedset" or "map" or "sortedmap" or "range" then (sub.boxedEqual(lt, elem, h))
+        else (true)
+    if not fits then (
+        diags.add(env.typeErr("Impossible membership: " + m.formatType(lt) + " is never in " + df.compactExpr(right) + " of " + m.formatType(elem), span))
+    )
+    null
+)

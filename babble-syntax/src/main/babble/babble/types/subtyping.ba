@@ -839,7 +839,29 @@ def projectContentCollection = fn (t: shared m.TType, h: NominalHierarchy): shar
     null
 )
 
+# Whether two boxed values can be equal, as elements of collections are compared: an int never equals a long.
+export def boxedEqual = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): bool -> (
+    if m.isUnknown(a) or m.isUnknown(b) or m.isNothingType(a) or m.isNothingType(b) then (return true)
+    def ca = m.stripNullable(a)
+    def cb = m.stripNullable(b)
+    if ca is m.TUnion then (
+        for mem in ca.members do (if boxedEqual(mem, b, h) then (return true))
+        return false
+    )
+    if cb is m.TUnion then (
+        for mem in cb.members do (if boxedEqual(a, mem, h) then (return true))
+        return false
+    )
+    if ca is m.TPrim and cb is m.TPrim and m.isNumeric(ca) and m.isNumeric(cb) then (
+        def isDim = ca.name == "dim" or cb.name == "dim"
+        return ca.name == cb.name or (isDim and (ca.name == "int" or cb.name == "int"))
+    )
+    equalityTypesOverlap(a, b, h)
+)
+
 export def equalityTypesOverlap = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): bool -> (
+    def contents = contentsOverlap(m.stripNullable(a), m.stripNullable(b), h)
+    if contents != null then (return contents or (m.isNullable(a) and m.isNullable(b)))
     if typesOverlap(a, b, h) then (return true)
     def ca = m.stripNullable(a)
     def cb = m.stripNullable(b)
@@ -851,17 +873,30 @@ export def equalityTypesOverlap = fn (a: shared m.TType, b: shared m.TType, h: N
         for mem in cb.members do (if equalityTypesOverlap(a, mem, h) then (return true))
         return false
     )
-    def pa = projectContentCollection(ca, h)
-    def pb = projectContentCollection(cb, h)
-    if pa != null and pb != null and pa.base == pb.base then (
-        if pa.args.isEmpty() or pb.args.isEmpty() then (return true)
-        if pa.args.size() != pb.args.size() then (return false)
-        for i in 0..<pa.args.size() do (
-            if not equalityTypesOverlap(pa.args.get(i), pb.args.get(i), h) then (return false)
-        )
-        return true
-    )
     false
+)
+
+# Whether two collections can hold equal elements; null when they are not two collections of one kind.
+def contentsOverlap = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): bool? -> (
+    if a is m.TGeneric and b is m.TGeneric and a.base == "tuple" and b.base == "tuple" then (
+        var i = 0
+        while i < a.args.size() and i < b.args.size() do (
+            def x = a.args.get(i)
+            def y = b.args.get(i)
+            if (x is m.TTypeVar and x.variadic) or (y is m.TTypeVar and y.variadic) then (return true)
+            if not equalityTypesOverlap(x, y, h) then (return false)
+            i += 1
+        )
+        return null
+    )
+    def isRanges = a is m.TGeneric and b is m.TGeneric and a.base == "range" and b.base == "range"
+    def pa = if isRanges and a is m.TGeneric then (a) else (projectContentCollection(a, h))
+    def pb = if isRanges and b is m.TGeneric then (b) else (projectContentCollection(b, h))
+    if pa == null or pb == null or pa.base != pb.base then (return null)
+    if pa.args.isEmpty() or pb.args.isEmpty() then (return true)
+    if pa.args.size() != pb.args.size() then (return false)
+    for i in 0..<pa.args.size() do (if not boxedEqual(pa.args.get(i), pb.args.get(i), h) then (return false))
+    true
 )
 
 export def lub = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): shared m.TType -> (

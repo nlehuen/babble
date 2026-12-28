@@ -158,8 +158,9 @@ def fitsSignedInt = fn (raw: string, neg: bool): bool -> (
     digits.compareTo(limit) <= 0
 )
 
-def fitsSignedLong = fn (raw: string, neg: bool): bool -> (
-    def clean = raw.replace("_", "")
+export def fitsSignedLong = fn (raw: string, neg: bool): bool -> (
+    def text = raw.replace("_", "")
+    def clean = if text.endsWith("L") or text.endsWith("l") then (text.substring(0, text.length() - 1)) else (text)
     if clean.length() == 0 then (return true)
     if clean.startsWith("0x") or clean.startsWith("0X") or clean.startsWith("0b") or clean.startsWith("0B") or clean.startsWith("0o") or clean.startsWith("0O") then (
         return true
