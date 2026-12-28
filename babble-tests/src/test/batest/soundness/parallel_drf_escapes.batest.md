@@ -105,7 +105,7 @@ error[E0201]: Parallel branch must be threadsafe: writes outer variable 'n'
 ## Reject mut shared collection capture across parallel branches
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def a = list(1, 2)
 def b: mut shared list of int = a
 parallel (
@@ -131,7 +131,7 @@ error[E0201]: Parallel branch must be threadsafe: captures non-Sync variable 'b'
 ## Reject aliased elements in std/parallel.forEachMut
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def Cell = class (var n: int) (
     def inc = fn mut (): null -> (this.n += 1; null)
@@ -152,7 +152,7 @@ error[E0312]: Cannot move xs: variable is not unique (reaches a non-unique value
 ## Reject non-associative combiner in std/parallel.reduce
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
 def par = import("std/parallel")
 def r = fn (a: int, b: int): int -> (a - b)
 def useReduce = fn (op: fn threadsafe associative (int, int): int): int -> (
@@ -192,7 +192,7 @@ error[E0311]: Type error: expected threadsafe (p0: int): int, got io (x: int): i
 ## Reject non-threadsafe callback forwarded through calling HOF
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 var acc = 0
 def bad = fn io (x: int): int -> (acc += x; acc)
 def apply = fn threadsafe calling f (f: fn threadsafe (int): int, x: int): int -> (f(x))
@@ -210,7 +210,7 @@ error[E0311]: Type error: expected mut io threadsafe (p0: int): int, got io (x: 
 ## Reject returning non-Send interface value from parallel branch
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Handle = interface (def id: fn (): int)
 def Impl = record (n: int) implements Handle (def id = fn (): int -> (this.n))
 parallel (
@@ -230,7 +230,7 @@ error[E0230]: Parallel branch result 'a' is not Send: Handle
 ## Reject nested parallel moving outer binding while outer sibling reads it
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def xs = list(1, 2, 3)
 parallel (
     def a = parallel (
@@ -255,7 +255,7 @@ error[E0201]: Cannot move 'xs' in parallel while another branch also uses it
 ## Reject nested parallel reading outer binding while outer sibling moves it
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def xs = list(1, 2, 3)
 parallel (
     def a = move(xs)
@@ -295,7 +295,7 @@ error[E0306]: Cannot return scoped-borrowed outer variable 'xs' from parallel br
 ## Reject indirect scoped-borrow escape via Box wrapper from parallel branch
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Box = class (def items: mut list of int)
 def xs = list(1, 2, 3)
 parallel (
@@ -315,7 +315,7 @@ error[E0306]: Cannot return scoped-borrowed outer variable 'xs' from parallel br
 ## Reject scoped-borrow escape via mutable element extracted from outer list
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Cell = class (var n: int)
 def xs = list of mut Cell (Cell(1))
 parallel (
@@ -335,7 +335,7 @@ error[E0306]: Cannot return scoped-borrowed outer variable 'xs' from parallel br
 ## Reject transitive element aliasing in std/parallel.forEachMut
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def Cell = class (var n: int) (
     def inc = fn mut (): null -> (this.n += 1; null)
@@ -380,7 +380,7 @@ error[E0303]: Parallel branch must be threadsafe: mutates outer variable 'b' wit
 ## Reject non-Send generic class, tuple, union, and nullable against Send bound
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def NonSend = interface (def get: fn (): int)
 def Box of T = class (def v: T)
 def acceptSend of (T: Send) = fn (x: T): int -> (1)
@@ -400,7 +400,7 @@ error[E0306]: Type error: type argument Box(borrowed NonSend) does not satisfy b
 ## Reject non-Send union against Send bound
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def NonSend = interface (def get: fn (): int)
 def Impl = record (n: int) implements NonSend (def get = fn (): int -> (this.n))
 def acceptSend of (T: Send) = fn (x: T): int -> (1)
@@ -419,7 +419,7 @@ error[E0205]: Type error: type argument int | NonSend does not satisfy bound Sen
 ## Reject return out of parallel branch
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def f = fn (): int -> (
     parallel (
         def a = (return 1)
@@ -458,7 +458,7 @@ error[E0201]: Parallel branch must be threadsafe: writes outer variable 'x'
 ## Reject mutating outer list through local alias inside parallel branch
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def xs = list(1, 2)
 parallel (
     def a = (def al = xs; al.add(3); 1)
@@ -501,7 +501,7 @@ error[E0303]: Parallel branch must be threadsafe: mutates outer variable 'xs' wi
 ## Reject moving deeply-unique non-Send interface value into parallel branch
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Handle = interface (def id: fn (): int)
 def Impl = class (var n: int) implements Handle (def id = fn (): int -> (this.n))
 def h: mut unique Handle = Impl(1)
@@ -556,7 +556,7 @@ error[E0303]: Parallel branch must be threadsafe: mutates 'this' inside parallel
 ## Parallel branch binding cannot forge mut shared from const shared (BIP032 round 27)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def xs: const shared list of int = freeze(list(1, 2))
 parallel (
     def m: mut shared list of int = xs

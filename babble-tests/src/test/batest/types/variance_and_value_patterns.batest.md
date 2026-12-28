@@ -22,7 +22,7 @@ error[E0010]: Syntax error: unexpected 'var'
 ## if in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 match 1
     case if true then (1) else (2) then (0)
@@ -42,7 +42,7 @@ error[E0412]: Not a value pattern: if. Parenthesize it or bind it with def first
 ## match in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 match 1
     case match 1 case 1 then (1) else (2) then (0)
@@ -62,7 +62,7 @@ error[E0412]: Not a value pattern: match. Parenthesize it or bind it with def fi
 ## while in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 match 1
     case while false do (0) then (0)
@@ -82,7 +82,7 @@ error[E0412]: Not a value pattern: while. Parenthesize it or bind it with def fi
 ## for in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 match 1
     case for x in 0..1 do (x) then (0)
@@ -102,7 +102,7 @@ error[E0412]: Not a value pattern: for. Parenthesize it or bind it with def firs
 ## try in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 match 1
     case try (1) catch e (2) then (0)
@@ -201,7 +201,7 @@ error[E0010]: Syntax error: unexpected 'throw'
 ## fn in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 match 1
     case fn () -> (1) then (0)
@@ -221,7 +221,7 @@ error[E0412]: Not a value pattern: fn. Parenthesize it or bind it with def first
 ## class in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 match 1
     case class () then (0)
@@ -241,7 +241,7 @@ error[E0412]: Not a value pattern: class. Parenthesize it or bind it with def fi
 ## record in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 match 1
     case record (x: int) then (0)
@@ -261,7 +261,7 @@ error[E0412]: Not a value pattern: record. Parenthesize it or bind it with def f
 ## interface in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 match 1
     case interface () then (0)
@@ -281,7 +281,7 @@ error[E0412]: Not a value pattern: interface. Parenthesize it or bind it with de
 ## enum in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 match 1
     case enum (def A) then (0)
@@ -316,7 +316,7 @@ error[E0010]: Syntax error: unexpected 'type'
 ## axiom in value pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: declares Wasm axioms
 # skip interpreter-lean: regex expectation
 match 1
     case axiom wasm.m.f: fn (): int then (0)
@@ -415,7 +415,7 @@ println(use(Box(fn (cb) -> (cb(B())))))
 ## Contravariant function parameter prevents covariance
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def A = interface ()
 def B = class () implements A
@@ -435,7 +435,7 @@ error[E0201]: Type error: expected Sink(A), got Sink(B)
 ## Contravariant union parameter prevents covariance
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def A = interface ()
 def B = class () implements A
@@ -455,7 +455,7 @@ error[E0201]: Type error: expected Sink(A), got Sink(B | string)
 ## Contravariant intersection parameter prevents covariance
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def A = interface ()
 def M = interface ()
@@ -493,7 +493,7 @@ println(use(Box(freeze(mk()))))
 ## Mutable box with array field is invariant
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: regex expectation
 def A = interface ()
 def B = class () implements A
@@ -537,7 +537,7 @@ println(use(Box(B())))
 ## Overloaded method with contravariant alternative is invariant
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def A = interface ()
 def B = class () implements A
@@ -574,7 +574,7 @@ println(use(Wrap(Pair(1, B()))))
 ## Nested invariant generic class prevents outer covariance
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: regex expectation
 def A = interface ()
 def B = class () implements A
@@ -610,7 +610,7 @@ println(use(Box(freeze(list(B())), freeze(map(entry("k", B()))))))
 ## Mutable box with list field is invariant
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: regex expectation
 def A = interface ()
 def B = class () implements A
@@ -654,7 +654,7 @@ println(C(42).v)
 ## Multi-init class requires parameter annotations
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def C = class () (
     var v: int = 0
@@ -679,7 +679,7 @@ error[E0202]: Missing type: x
 ## Interface method requires parameter annotation
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def I = interface (
     def f = fn (x): int -> (1)
@@ -697,7 +697,7 @@ error[E0202]: Missing type: x
 ## Class assigned to var is not call-site inferred
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 var C = class (x) (
     def v = x
@@ -787,7 +787,7 @@ println(sum(freeze(list(4, 5))) + sum(freeze(set(6))))
 ## For loop over union with non-iterable member fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def sum = fn (xs: list of int | int): int -> (
     var s = 0
@@ -808,7 +808,7 @@ error[E0201]: Not iterable: list(int) | int
 ## Type argument violating upper bound fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def I = interface ()
 def Box of (T: I) = class (def v: T)
@@ -827,7 +827,7 @@ error[E0205]: Type error: type argument int does not satisfy bound I
 ## Wrong number of type arguments fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: regex expectation
 def Box of T = class (def v: T)
 def f = fn (b: Box of (int, int)): int -> (0)
@@ -845,7 +845,7 @@ error[E0204]: Wrong number of type arguments: expected 1, got 2
 ## Generic class with array of T rejects primitive type argument
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def Buf of T = class (def a: array of T)
 def f = fn (b: Buf of int): int -> (0)
@@ -878,7 +878,7 @@ hi
 ## Range pattern diagnostics and range equality
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def x: any = 2
 println(match x case 1..5 then (1) else (0))
@@ -895,7 +895,7 @@ error[E0412]: Ambiguous range pattern: any. Use case in lo..hi or case == (lo..h
 ## Ambiguous range pattern on union with range
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def f = fn (x: int | range of int): int -> (match x case 1..5 then (1) else (0))
 println(f(2))
@@ -956,7 +956,7 @@ error[E0205]: Range bound cannot be null: int?
 ## Range pattern on incomparable scrutinee fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 println(match "a" case 1..5 then (1) else (0))
 ```
@@ -972,7 +972,7 @@ error[E0412]: Impossible pattern: string cannot match 1..5
 ## Range pattern with non-integer step fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: regex expectation
 println(match 2 case (1..5).step(1.5) then (1) else (0))
 ```
@@ -988,7 +988,7 @@ error[E0201]: Not an integer: 1.5
 ## Array destructure on non-array scrutinee fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def x: int = 1
 println(match x case def a: array of string(def h) then (1) else (0))
@@ -1005,7 +1005,7 @@ error[E0412]: Impossible pattern: int cannot match is array of string
 ## Bare array destructure on non-array scrutinee fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def x: int = 1
 println(match x case def a: array(def h) then (1) else (0))
@@ -1042,7 +1042,7 @@ println(f(ai, fa, ai))
 ## Relational equality pattern on incompatible type fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 println(match 1 case == "a" then (1) else (0))
 ```
@@ -1058,7 +1058,7 @@ error[E0412]: Impossible pattern: int cannot match =="a"
 ## Relational ordering pattern with nullable rhs fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def f = fn io (b: int?): int -> (match 1 case < b then (1) else (0))
 println(f(2))
@@ -1083,7 +1083,7 @@ error[E0412]: Impossible pattern: int cannot match <b
 ## Relational ordering pattern on incomparable type fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 println(match "a" case < 1 then (1) else (0))
 ```
@@ -1099,7 +1099,7 @@ error[E0412]: Impossible pattern: string cannot match <1
 ## Relational ordering pattern on null scrutinee fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def f = fn io (x: null): int -> (match x case < 1 then (1) else (0))
 println(f(null))
@@ -1124,7 +1124,7 @@ error[E0412]: Impossible pattern: null cannot match <1
 ## List destructure on non-list scrutinee with binding fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def x: int = 1
 println(match x case def w: list(def h) then (1) else (0))
@@ -1141,7 +1141,7 @@ error[E0412]: Impossible pattern: int cannot match is list(any?)
 ## Named argument in list sequence pattern fails
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 println(match list(1) case is list(a: def h) then (1) else (0))
 ```
@@ -1189,7 +1189,7 @@ println(f(list(1, 2), freeze(list(10)), freeze(list(5))))
 ## Generic class secondary init with array of T rejects primitive type argument
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def Buf of T = class () (
     init (a: array of T) -> ()
@@ -1209,7 +1209,7 @@ error[E0220]: Type error: type argument int cannot be a primitive in array of T
 ## Generic class member with array of T rejects primitive type argument
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: regex expectation
 def Buf of T = class () (
     def m = fn (): array of T? -> (null)
@@ -1229,7 +1229,7 @@ error[E0306]: Type error: expected array of borrowed T?, got null
 ## Generic class inheriting generic interface with array of T rejects primitive type argument
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: regex expectation
 def Base of T = interface (def m: fn (): array of T?)
 def Sub of T = class () implements Base of T (

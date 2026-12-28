@@ -41,7 +41,7 @@ Divide by zero
 ## Error: Type error: expected int, got string
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def calc = fn (a: int, b) -> ( Checked(a) / b )
 discard(calc(10, "two"))
 ```

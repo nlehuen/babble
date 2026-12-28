@@ -79,7 +79,7 @@ error[E0312]: Cannot call mut method add on const shared value
 ## A read-only export cannot be mutated by an importer
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 lib.frozenBox.set(2)
 ```
 
@@ -94,7 +94,7 @@ error[E0312]: Cannot call mut method on const shared value
 ## A read-only export cannot be mutated through a re-export
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 facade.frozenBox.set(2)
 ```
 
@@ -109,7 +109,7 @@ error[E0312]: Cannot call mut method on const shared value
 ## A read-only export cannot be bound as `mut`
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def b: mut lib.Box = lib.frozenBox
 b.set(2)
 ```

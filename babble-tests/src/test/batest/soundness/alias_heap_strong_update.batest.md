@@ -65,7 +65,8 @@ assert(test() == 10)
 ## Freeze is rejected while frame-local capturing closure is still live
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def test = fn volatile (): int -> (
     def b = Box(5)
     def reader = fn volatile (): int -> (b.x)
@@ -86,7 +87,8 @@ error[E0201]: Cannot freeze b: captured by a live closure
 ## Live closure pins base and prevents strong update from dropping alias
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def test = fn volatile (b: mut shared Box): int -> (
     def p = Pair(Box(1), Box(2))
     p.a = b
@@ -109,7 +111,8 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument b
 ## In-flight closure operand pins captured local during sibling argument evaluation
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def apply2 = fn volatile calling f (f: fn volatile (): int, x: shared Box): int -> (f() + x.x)
 def test = fn volatile (): int -> (
     def b = Box(1)
@@ -129,7 +132,8 @@ error[E0306]: Cannot freeze b: value is borrowed by an in-flight expression oper
 ## Locally aliased allocation demotes to SHARED and falls back to weak update
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def test = fn io (b: mut shared Box) -> (
     def p = Pair(Box(1), Box(2))
     def q = p
@@ -151,7 +155,8 @@ error[E0306]: Exclusivity error: mut target q.a aliases argument b
 ## Loop recency summarizes prior iteration allocation and blocks strong update
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def test = fn (b: mut shared Box) -> (
     var prev: mut Pair? = null
     for i in 0..<2 do (
@@ -179,7 +184,8 @@ error[E0306]: Exclusivity error: mut target prev!.a aliases argument b
 ## Shared parameter base falls back to weak update
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def test = fn (p: mut Pair, b: mut shared Box) -> (
     p.a = b
     p.a = Box(4)
@@ -199,7 +205,8 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument b
 ## Multi-node branch join base falls back to weak update
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def test = fn (flag: bool, b: mut shared Box) -> (
     def p = if flag then (Pair(Box(1), Box(2))) else (Pair(Box(3), Box(4)))
     p.a = b
@@ -220,7 +227,8 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument b
 ## Exceptional edge before field write preserves prior alias in catch
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def mayThrow = fn (flag: bool): mut unique Box -> (
     if flag then (throw exception("boom"))
     Box(99)
@@ -248,7 +256,8 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument b
 ## Non-hermetic mut callee havocs argument and blocks freeze
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def globalBox = Box(7)
 def injectGlobal = fn io (p: mut Pair) -> (p.a = globalBox)
 def test = fn io (): shared Pair -> (
@@ -270,7 +279,8 @@ error[E0312]: Cannot freeze p: reaches a non-unique value
 ## Pure internal-aliasing mut callee blocks freeze and detects field alias
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def aliasInside = fn (p: mut shared Pair) -> (p.b = p.a)
 def test = fn (): shared Pair -> (
     def p = Pair(Box(1), Box(2))
@@ -291,7 +301,8 @@ error[E0312]: Cannot freeze mut shared value: value must be mut unique
 ## Pure internal-aliasing mut callee causes swap(p.a, p.b) exclusivity error
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def aliasInside = fn (p: mut shared Pair) -> (p.b = p.a)
 def test = fn io () -> (
     def p = Pair(Box(1), Box(2))
@@ -326,7 +337,8 @@ assert(test() == 42)
 ## Sound for-loop certification rejects locally aliased list mutation
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad = fn (xs: mut list of int): int -> (
     def ys = xs
     for x in xs do (ys.add(x))
@@ -422,7 +434,8 @@ assert(fill(Bag(), Box(1)) == 3)
 ## Leaked private backing field disqualifies shell encapsulation
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Leaky = class () (
     private def xs: mut list of mut Box = list()
     def add = fn mut (b: mut shared Box) -> (this.xs.add(b))
@@ -457,7 +470,8 @@ assert(test() == 10)
 ## Frame-local closure reassigning captured var to parameter attributes later mutation to parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def test = fn (p: Box): int -> (
     var cur = Box(1)
     def switchToParam = fn () -> (cur = p)
@@ -501,7 +515,8 @@ assert(test() == 43)
 ## Pinned array evicts constant-indexed precision while capturing closure is live
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def test = fn volatile (): int -> (
     def arr = (array of mut Box?)(2)
     arr.set(0, Box(1))
@@ -525,7 +540,8 @@ error[E0306]: Exclusivity error: mut target arr.get(0)! aliases argument arr.get
 ## Frame-local closure with branching captured-var reassignment merges parameter and fresh effects
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def test = fn (flag: bool, p: Box): int -> (
     var cur = Box(1)
     def setter = fn () -> (
@@ -597,7 +613,8 @@ assert(test(true, Box(5), Box(4)) == 10 and test(false, Box(5), Box(4)) == 8)
 ## Shared this receiver falls back to weak update on field overwrite
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Holder = class (var a: mut Box) (
     def test = fn mut (b: mut shared Box) -> (
         this.a = b
@@ -619,7 +636,8 @@ error[E0306]: Exclusivity error: mut target this.a aliases argument b
 ## Live closure capturing nested field pins parent graph and blocks freeze
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def test = fn volatile (): int -> (
     def p = Pair(Box(1), Box(2))
     def reader = fn volatile (): int -> (p.a.x)

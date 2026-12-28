@@ -5,9 +5,8 @@ Verifies parameter-derivable `dim` reification, `for x in t` iteration,
 and `fromMmap` with `BytesMappedRegion` (`BIP033-I3`/`I4`).
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime; accepts an invalid program; rejects a valid program; imports std/io
+lean: unsupported: tensor
 ```
 
 ## Generic function reading symbolic dim variable directly

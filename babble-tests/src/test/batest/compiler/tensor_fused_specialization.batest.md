@@ -6,9 +6,8 @@ fusion, `SpinPool` parallel threshold dispatch, strided/broadcast fallback, `dou
 `literally (...)` optimization barriers across Interpreter, JVM (`-O0`/`-O1`/`-O2`), and Wasm.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime
+lean: unsupported: tensor
 ```
 
 ## Clamped squared activation fuses `OP_CLAMP` and multi-use `def` DAG into one kernel

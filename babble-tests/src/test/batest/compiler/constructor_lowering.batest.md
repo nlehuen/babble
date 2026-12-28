@@ -5,7 +5,7 @@ References: `BIP040-D10` (unified HIR, direct JVM `<init>` with `ACC_FINAL` body
 ## Parameterless init initializes final body def field and enables dead read elimination
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def Sphere = class (def r: double) (
     def rSq: double
     init (

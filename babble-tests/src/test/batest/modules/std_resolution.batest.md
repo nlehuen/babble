@@ -34,7 +34,7 @@ error[E0112]: Use import("std/atoms") without the .ba suffix for standard librar
 ## Reject missing standard library module with clear diagnostic
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def missing = import("std/does_not_exist")
 ```
 

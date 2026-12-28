@@ -5,9 +5,8 @@ strictly integral-only scalar-matmul/associativity guards, bit-exact `floatToRaw
 parity, and automatic sibling `MATMUL_MULTI` fusion across Interpreter, JVM, and Wasm.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime; uses Java classes; behaves differently at run time
+lean: unsupported: tensor
 ```
 
 ## 2D applyNormBatch fuses into OP_RMS_NORM at -O2

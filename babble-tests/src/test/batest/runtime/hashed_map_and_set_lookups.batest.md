@@ -359,7 +359,6 @@ assert(es.contains(entry(5, 50)) and not es.contains(entry(4, 40)))
 ## `entrySet()` is a live view: map changes show in it
 
 ```babble
-# skip babblebabble: map views are copies, not live views
 def m = map of (string, int) ()
 def es = m.entrySet()
 assert(es.isEmpty() and es.size() == 0 and es.toString() == "[]")
@@ -372,7 +371,6 @@ assert(es.contains(entry("b", 3)) and not es.contains(entry("b", 2)) and es.toSt
 ## An `entrySet()` taken early compares, hashes and iterates current entries
 
 ```babble
-# skip babblebabble: map views are copies, not live views
 def m = map of (string, int) ()
 def es = m.entrySet()
 m.put("a", 1); m.put("b", 3); m.remove("a")
@@ -387,7 +385,6 @@ assert(es.isEmpty() and not es.contains(entry("b", 3)))
 ## Removing from or clearing `entrySet()` changes the map
 
 ```babble
-# skip babblebabble: map views are copies, not live views
 def m = intMap(20)
 def es = m.entrySet()
 assert(es.remove(entry(3, 30)) and not m.containsKey(3) and m.size() == 19 and es.size() == 19)
@@ -401,7 +398,6 @@ assert(es.size() == 1 and es.contains(entry(1, 10)))
 ## The `entrySet()` of a sorted map is live too
 
 ```babble
-# skip babblebabble: map views are copies, not live views
 def m = sortedmap of (int, string) ()
 def es = m.entrySet()
 m.put(2, "b"); m.put(1, "a"); m.put(3, "c")
@@ -435,7 +431,6 @@ assert(one.isEmpty())
 ## `keySet()` does not support `add`
 
 ```babble
-# skip babblebabble: map views are copies, not live views
 def m = intMap(2)
 def refused = try (m.keySet().add(9); false) catch _ (true)
 assert(refused and m.size() == 2)
@@ -444,7 +439,6 @@ assert(refused and m.size() == 2)
 ## `keySet()` is a live view
 
 ```babble
-# skip babblebabble: map views are copies, not live views
 def m = sortedmap of (int, int) ()
 def ks = m.keySet()
 m.put(2, 20); m.put(1, 10)
@@ -458,7 +452,6 @@ assert(m.isEmpty() and ks.isEmpty())
 ## Sorted collections binary search and nested subList.clear (`BIP073-D3`)
 
 ```babble
-# skip babblebabble: subList is a copy, not a live view
 def sm = sortedmap of (int, int) ()
 for i in 0..<30 do (sm.put(29 - i, i))
 assert(sm.get(15) == 14 and sm.get(99) == null and sm.remove(0) == 29 and sm.firstKey() == 1)

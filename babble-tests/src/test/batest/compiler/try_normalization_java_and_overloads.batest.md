@@ -10,7 +10,7 @@ def failM of T = fn io (f: bool, v: mut shared T): mut shared T -> (if f then (t
 ```
 
 ```skip
-babblebabble: uses Java classes; expects front-end warnings
+babblebabble: uses Java classes
 interpreter-lean: stuck: No such name: java; unsupported: member length of string; unsupported: 'overload'
 wasm: not portable: java.lang.Integer.parseInt
 ```

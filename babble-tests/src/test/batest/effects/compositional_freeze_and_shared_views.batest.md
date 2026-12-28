@@ -2,10 +2,6 @@
 
 References: `BIP101-D1` (`AliasHeap.frozen`, `BorrowLiveness.isDeeplyUnique`, `EffectEscapeRules.markStoredIntoField`), `BIP101-D2` (pure `const shared` module exports and `static def` constants), `BIP101-D3` (`const shared` collection views).
 
-```skip
-interpreter-lean: uses collections, freeze, or module imports
-```
-
 ```babble
 # babble module=defs.ba
 export def K: shared set of string = freeze(set("a", "b"))
@@ -22,6 +18,10 @@ def Builder = class (var items: shared list of string)
 def MutBuilder = class (var items: mut shared list of string)
 def ListHolder = class (def sub: shared list of string)
 def KeysHolder = class (def keys: shared set of string)
+```
+
+```skip
+interpreter-lean: uses collections, freeze, or module imports
 ```
 
 ## Freeze a mut unique class builder holding a const shared field
@@ -62,7 +62,7 @@ assert(build(freeze(list("x", "y"))).items.get(1) == "y")
 ## Soundness: storing a mut shared list in a builder field still blocks freeze
 
 ```babble
-# skip babblebabble: static type error
+# skip babblebabble: accepts an invalid program
 def bad = fn (xs: mut shared list of string): shared MutBuilder -> (
     def b = MutBuilder(xs)
     freeze(b)
@@ -93,7 +93,7 @@ assert(check("a") and check("x") and check("k") and not check("z"))
 ## Soundness: reading an unannotated mutable module export still requires volatile
 
 ```babble
-# skip babblebabble: static type error
+# skip babblebabble: accepts an invalid program
 def d = import("defs.ba")
 def bad = fn (): int -> (d.M.size())
 ```
@@ -109,7 +109,7 @@ error[E0302]: Function bad violates deterministic guarantee: mark function as vo
 ## Soundness: reading an unannotated mutable cross-module static def still requires volatile
 
 ```babble
-# skip babblebabble: static type error
+# skip babblebabble: accepts an invalid program
 def d = import("defs.ba")
 def bad = fn (s: string): bool -> (d.Holder.MS.contains(s))
 ```
@@ -160,7 +160,7 @@ assert(holdSub(freeze(list("a", "b"))).sub.get(0) == "a")
 ## Soundness: const borrowed map views still cannot be stored as const shared
 
 ```babble
-# skip babblebabble: static type error
+# skip babblebabble: reports a different diagnostic
 def bad = fn (m: map of (string, int)): shared KeysHolder -> (
     KeysHolder(m.keySet())
 )

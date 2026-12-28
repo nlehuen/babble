@@ -11,7 +11,7 @@ The exhibits of [BIP045](../../../../../docs/design/05-reference/bip045_the-opti
 Exhibit [Z4.1](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z4.1) of BIP045.
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def sumOnly = fn (n: int): int -> (
     var live = 0
     var dead = 1

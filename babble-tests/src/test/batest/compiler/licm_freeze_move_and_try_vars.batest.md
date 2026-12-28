@@ -270,7 +270,7 @@ fn run (n:int, x:int) -> int {nothrow unique}
 ## HirPurity.collectModifiedVars: try with named/unnamed catch and finally defs inside while
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip verifier-lean: outside the fragment: the name java as a value
 # skip compiler-wasm-o0, compiler-wasm-o1: not portable: java.lang.ArithmeticException
 def run = fn (n: int): int -> (

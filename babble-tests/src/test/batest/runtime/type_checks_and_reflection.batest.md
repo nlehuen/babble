@@ -13,7 +13,8 @@ def dyn = fn (v: any): any -> ( v )
 ## Error: Type error: expected int, got array of string
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def e1: int = java.util.regex.Pattern.compile(",").split("a,b")
 ```
 
@@ -28,7 +29,8 @@ error[E0232]: Type error: expected int, got array of string
 ## Error: Type error: expected int, got package java.util
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def jp = import("java.util")
 def e4: int = jp
 ```
@@ -44,7 +46,8 @@ error[E0209]: Type error: expected int, got package java.util
 ## Error: Type error: expected int, got class java.lang.String
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def e5: int = java.lang.String
 ```
 
@@ -91,7 +94,7 @@ assert(java.util.Objects.hashCode(p1) == java.util.Objects.hashCode(p2))
 ## Case 6
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.*
 def IList = interface extends java.util.Collection of any ()
@@ -185,7 +188,7 @@ assert(optVal == null)
 ## Case 12
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.lang.Runnable
 def IP = interface ( def p = fn (): int -> ( 42 ) )
@@ -277,7 +280,7 @@ assert(not same(java.lang.String.valueOf(Holder), null))
 ## Case 17
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'is'
 # skip wasm: not portable: java.awt.Point
 def p: any = java.awt.Point(1, 2)

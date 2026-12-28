@@ -257,7 +257,8 @@ assert(not same(java.lang.System.in, null))
 ## Error: Type error: cannot iterate over nullable type list(int)?
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def xs: list? of int = null
 for v in xs do ( println(v) )
 ```
@@ -288,7 +289,8 @@ error[E0201]: Not iterable: string
 ## map is not directly iterable (BIP013-D5)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def m = (map of (string, int)).of("a", 1)
 for e in m do ( println(e) )
 ```
@@ -304,7 +306,8 @@ error[E0201]: Not iterable: map(string, int)
 ## Error: Cannot assign to loop variable: v
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 for v in (list of int).of(1, 2) do (
     v = 3
 )
@@ -321,7 +324,8 @@ error[E0201]: Cannot assign to loop variable: v
 ## Error: Name already defined: v
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 for v in (list of int).of(1, 2) do (
     def v = 3
 )
@@ -342,7 +346,8 @@ error[E0102]: Name already defined: v
 ## Error: break outside of a loop
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 break
 ```
 
@@ -357,7 +362,8 @@ error[E0104]: break outside of a loop
 ## Error: continue outside of a loop
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 continue
 ```
 
@@ -372,7 +378,8 @@ error[E0104]: continue outside of a loop
 ## break cannot cross a function boundary inside a loop
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 for v in (list of int).of(1, 2) do (
     def f = fn () -> ( break )
     f()
@@ -390,7 +397,8 @@ error[E0104]: break outside of a loop
 ## Mutating a collection while iterating over it in a pure/hermetic function (BIP013-D8)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad = fn (xs: mut list of int) -> (
     for v in xs do (
         xs.add(v)
@@ -499,7 +507,8 @@ assert(sumBound(freeze(java.util.ArrayList of int (list(4, 5)))) == 9)
 ## Union with a non-iterable branch is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: list of int | int) -> ( for v in x do ( discard(v) ) )
 ```
 
@@ -514,7 +523,8 @@ error[E0201]: Not iterable: list(int) | int
 ## Babble class with wrong hasNext return type is not iterable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def BadIt = class () (
     def hasNext = fn (): int -> ( 0 )
     def next = fn (): int -> ( 0 )
@@ -533,7 +543,8 @@ error[E0201]: Not iterable: BadIt
 ## Babble class whose iterator() takes a required parameter is not iterable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def BadCol = class () ( def iterator = fn (k: int): int -> ( k ) )
 for v in BadCol() do ( discard(v) )
 ```

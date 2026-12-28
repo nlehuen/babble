@@ -120,7 +120,7 @@ assert(f(false) == 1)
 ## Throw unbounded type parameter is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def bad of T = fn (x: shared T) -> ( throw x )
 ```
 
@@ -135,7 +135,7 @@ error[E0231]: Type error: cannot throw T
 ## Throw union containing non-throwable scalar is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def bad = fn (x: shared ErrA | int) -> ( throw x )
 ```
 
@@ -150,7 +150,7 @@ error[E0231]: Type error: cannot throw ErrA | int
 ## Throw intersection of non-throwable Java interfaces is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def bad = fn (x: shared java.lang.Runnable & java.lang.AutoCloseable) -> ( throw x )
 ```
 
@@ -165,7 +165,7 @@ error[E0231]: Type error: cannot throw java.lang.Runnable & java.lang.AutoClosea
 ## Catch parenthesized frozen type is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 try ( 1 ) catch e: shared (ErrA) ( 2 )
 ```
 
@@ -180,7 +180,7 @@ error[E0312]: Cannot catch capability-qualified type: shared(ErrA)
 ## Catch type alias expanding to frozen type is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 try ( 1 ) catch e: FrozenErr ( 2 )
 ```
 
@@ -195,7 +195,7 @@ error[E0312]: Cannot catch capability-qualified type: FrozenErr
 ## Catch void is rejected as non-exception type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 try ( 1 ) catch e: void ( 2 )
 ```
 
@@ -210,7 +210,7 @@ error[E0231]: Cannot catch non-exception type: void
 ## Catch array alias hits resolvesToArrayAlias then rejects non-exception
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 try ( 1 ) catch e: ArrAlias of int ( 2 )
 ```
 
@@ -225,7 +225,7 @@ error[E0231]: Cannot catch non-exception type: array of int
 ## Catch invalid Java interface intersection is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 try ( 1 ) catch e: java.lang.Runnable & java.lang.AutoCloseable ( 2 )
 ```
 
@@ -254,7 +254,7 @@ error[E0411]: Unreachable catch clause: catch-all is already caught by earlier c
 ## Catch clause after java.lang.Throwable is unreachable
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 try ( 1 ) catch e: java.lang.Throwable ( 2 ) catch f: ErrA ( 3 )
 ```
 
@@ -269,7 +269,7 @@ error[E0411]: Unreachable catch clause: ErrA is already caught by java.lang.Thro
 ## Partially subsumed union catch clause reports unreachable catch type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 try ( 1 ) catch e: IBase ( 2 ) catch f: ErrA | ErrB ( 3 )
 ```
 
@@ -284,7 +284,7 @@ error[E0411]: Unreachable catch type: ErrA is already caught by IBase
 ## Instance catch clause subsumed by earlier intersection catch
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 try ( 1 ) catch e: ISub & IOther ( 2 ) catch f: ErrAB ( 3 )
 ```
 
@@ -299,7 +299,7 @@ error[E0411]: Unreachable catch clause: ErrAB is already caught by ISub & IOther
 ## Redundant catch union with Throwable and intersection
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 try ( 1 ) catch e: java.lang.Throwable | (ISub & IOther) ( 2 )
 ```
 

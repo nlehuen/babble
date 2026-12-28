@@ -1,7 +1,8 @@
 # Soundness: std/io and std/sys Capabilities (`BIP051-I5`, `BIP032`)
 
 ```skip
-babblebabble, interpreter-lean: expects a front-end error
+babblebabble: imports std/io
+interpreter-lean: expects a front-end error
 ```
 
 ## io.using rejects returning @BORROWED resource handle (non-unique lambda)

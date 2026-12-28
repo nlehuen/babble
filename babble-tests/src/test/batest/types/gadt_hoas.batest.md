@@ -115,7 +115,7 @@ assert(h.eval(ok)(42))
 ## Wikipedia ill-formed application rejected at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def h = import("hoas.ba")
 def F = type h.Lam of h.Fn of (int, bool)
 def apply = h.Abs(fn volatile (x: shared F): shared F -> (

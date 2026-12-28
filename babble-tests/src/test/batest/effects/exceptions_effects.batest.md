@@ -16,7 +16,7 @@ def parse = fn (s: string): int -> (
 ```
 
 ```skip
-babblebabble: expects a front-end error; uses Java classes; expects front-end warnings
+babblebabble: uses Java classes
 ```
 
 ## Exhaustive untyped catch restores nothrow when catches and finally are nothrow (BIP028-D7)

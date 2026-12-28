@@ -75,7 +75,7 @@ Member used before definition: b
 ## Error: secret is private
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def b = Box()
@@ -127,7 +127,8 @@ error[E0103]: Cannot assign method: get
 ## Error: this outside of a class
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 print(this)
 ```
 

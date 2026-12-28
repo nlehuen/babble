@@ -421,7 +421,7 @@ fn fwd () -> int {nothrow unique}
 ## Empty for, try, and catch blocks plus local move expression
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'list'
 def Box = class (def v: int)
 for _ in list(1, 2) do ()

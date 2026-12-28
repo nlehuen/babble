@@ -315,7 +315,7 @@ fn deadLoop () -> int {nothrow unique}
 ## Constant folding inside try, multiple catch clauses, and finally
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
 # skip wasm: not portable: java.lang.ArithmeticException
 def run = fn (k: int): int -> (

@@ -59,7 +59,8 @@ error[E0234]: Incompatible equality comparison: tuple of (int, string) and tuple
 ## Variadic spread tuples with disjoint prefix report E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def cmpPack of (A..., B...) = fn (a: tuple of (int, A...), b: tuple of (bool, B...)): bool -> (a == b)
 assert(not cmpPack(tuple(1, "x"), tuple(true, 2)))
 ```
@@ -98,7 +99,8 @@ error[E0234]: Incompatible equality comparison: array of int and array of string
 ## Boxed Java List equality across distinct numeric scalars reports E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 assert(list(1, 2) == list(1L, 2L))
 ```
 
@@ -143,7 +145,8 @@ error[E0234]: Incompatible equality comparison: set of string and list of string
 ## Disjoint Map key types report E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 assert(map(entry("k", 1)) == map(entry(1, 1)))
 ```
 
@@ -158,7 +161,8 @@ error[E0234]: Incompatible equality comparison: map of (string, int) and map of 
 ## Disjoint Map value types report E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 assert(map(entry("k", 1)) == map(entry("k", "v")))
 ```
 
@@ -173,7 +177,8 @@ error[E0234]: Incompatible equality comparison: map of (string, int) and map of 
 ## Disjoint Map.Entry value types report E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def e1: java.util.Map.Entry of (string, int) = java.util.Map.entry("k", 1)
 def e2: java.util.Map.Entry of (string, bool) = java.util.Map.entry("k", true)
 assert(e1 == e2)
@@ -190,7 +195,8 @@ error[E0234]: Incompatible equality comparison: entry of (string, int) and entry
 ## Disjoint Optional and Range container equality report E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 assert((1..5) == ('a'..'e'))
 ```
 
@@ -229,7 +235,8 @@ assert(cmpNullable(null, null) and not cmpNullable(1, "1") and not cmpNullable(1
 ## Double.NaN equality reports E0236
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: double): bool -> (x == java.lang.Double.NaN)
 assert(not bad(1.0))
 ```
@@ -247,7 +254,8 @@ error[E0236]: Comparison with NaN using '==' is always false: use isNaN(...) ins
 ## Float.NaN inequality reports E0236
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def bad = fn (x: float): bool -> (java.lang.Float.NaN != x)
 assert(bad(1.0f))
 ```
@@ -318,7 +326,8 @@ warning[W0004]: Impossible type test: FinalTag can never be Color
 ## Collection contains with incompatible element type reports E0235
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def xs = list(1, 2, 3)
 assert(not xs.contains("x"))
 ```
@@ -334,7 +343,8 @@ error[E0235]: Incompatible element type for 'contains': container holds int, got
 ## Deque removeFirstOccurrence with incompatible element type reports E0235
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def dq = java.util.ArrayDeque of string()
 dq.add("a")
 assert(not dq.removeFirstOccurrence(42))
@@ -351,7 +361,8 @@ error[E0235]: Incompatible element type for 'removeFirstOccurrence': container h
 ## Collection removeAll with incompatible collection element type reports E0235
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def xs = list(1, 2, 3)
 assert(not xs.removeAll(set("a", "b")))
 ```
@@ -367,7 +378,8 @@ error[E0235]: Incompatible element type for 'removeAll': container holds int, go
 ## Map get with incompatible key type reports E0235
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def m = map(entry("a", 1))
 assert(m.get(99) == null)
 ```
@@ -383,7 +395,8 @@ error[E0235]: Incompatible key type for 'get': container holds string, got int
 ## Map containsValue with incompatible value type reports E0235
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def m = map(entry("a", 1))
 assert(not m.containsValue("one"))
 ```
@@ -399,7 +412,8 @@ error[E0235]: Incompatible value type for 'containsValue': container holds int, 
 ## Map two-arg remove(key, value) with incompatible value type reports E0235
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def m = map(entry("a", 1))
 assert(not m.remove("a", "one"))
 ```
@@ -415,7 +429,8 @@ error[E0235]: Incompatible value type for 'remove': container holds int, got str
 ## Modifying collection with itself in removeAll reports E0235
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def xs = list(1, 2)
 discard(xs.removeAll(xs))
 ```
@@ -439,7 +454,8 @@ error[E0306]: Exclusivity error: mut target xs aliases argument xs
 ## Modifying field collection with itself in retainAll reports E0235 while containsAll is clean
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def Holder = class (def xs: mut shared list of int) (
     def ok = fn mut shared io (): bool -> (this.xs.containsAll(this.xs))
     def bad = fn mut shared io (): bool -> (this.xs.retainAll(this.xs))
@@ -466,7 +482,6 @@ error[E0306]: Exclusivity error: mut target this.xs aliases argument this.xs
 ## Ambiguous list.remove on list of int warns W0006 while explicit index opt-outs stay clean
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'list'
 def xs = list(10, 20, 30, 40)
 discard(xs.remove(0))
@@ -489,7 +504,7 @@ warning[W0006]: Ambiguous list.remove call on list of int (resolves to index rem
 ## Duplicate set and map literal keys emit W0007 across scalar, negative, and enum constants
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: char literal
 def s1 = set(1, -2, -2)
 def s2 = sortedset(-5L, -5L)
@@ -555,7 +570,7 @@ warning[W0007]: Duplicate map key in map(...): "k"
 ## Redundant and impossible container/string/array/tuple/CharSequence size comparisons emit W0004
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'list'
 def check = fn (xs: list of int, m: map of (string, int), s: string, a: array of int, cs: java.lang.CharSequence, t: tuple of (int, int)): bool -> (
     (xs.size() >= 0) and (0 <= m.size()) and (list(1).size() >= 0) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
@@ -612,7 +627,8 @@ assert(jl.isEmpty())
 ## Incompatible map value lookups and disjoint map or entry equality report E0235 and E0234
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def m = map(entry("a", 1))
 def b1 = m.containsValue("bad")
 def b2 = m.remove("a", "bad")

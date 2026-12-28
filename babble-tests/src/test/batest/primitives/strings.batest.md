@@ -18,7 +18,8 @@ assert(s == "hi42!")
 ## Error: Not a number: "a"
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 print(1 + "a")
 ```
 
@@ -33,7 +34,8 @@ error[E0208]: Not a number: "a"
 ## Error: Not a number: null
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 print(null + "a")
 ```
 
@@ -101,7 +103,8 @@ error[E0208]: Not a number: "a"
 ## Error: Not comparable: s and 1
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def s = "abc"
 print(s < 1)
 ```
@@ -127,7 +130,6 @@ assert("ab".repeat(0) == "" and "ab".repeat(1) == "ab" and "x".repeat(5) == "xxx
 ## String split and indexOf edge cases (`BIP073-I3`)
 
 ```babble
-# skip babblebabble: splitLiteral does not strip trailing empty strings or take a limit
 # skip interpreter-lean: unsupported: member split of string
 assert("a,b,,".split(",") == array.of("a", "b"))
 assert("a::b::".split("::", -1) == array.of("a", "b", ""))

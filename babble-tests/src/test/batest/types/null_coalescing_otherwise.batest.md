@@ -250,7 +250,8 @@ assert(IT(null).x == 7 and IT(3).x == 3 and mt(2) == 12 and mt(null) == 5)
 ## Java SAM adaptation only runs on non-null LHS
 
 ```babble
-# skip wasm, babblebabble, interpreter-lean: Java java.util.function.IntUnaryOperator interop
+# skip babblebabble: uses Java classes
+# skip wasm, interpreter-lean: Java java.util.function.IntUnaryOperator interop
 def f1: shared (fn (x: int): int)? = null
 def f2: shared (fn (x: int): int)? = fn (x: int): int -> (x * 2)
 def op1: mut shared java.util.function.IntUnaryOperator = f1 otherwise fn (x: int): int -> (x + 10)
@@ -261,7 +262,8 @@ assert(op1.applyAsInt(5) == 15 and op2.applyAsInt(5) == 10)
 ## Error: non-nullable LHS is rejected with E0212
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def x = 42 otherwise 0
 ```
 
@@ -276,7 +278,8 @@ error[E0212]: Not nullable: 42
 ## Error: string concatenation binds tighter than otherwise, catching precedence mistakes
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def opt: string? = null
 def s = "hi: " + opt otherwise "none"
 ```
@@ -292,7 +295,7 @@ error[E0212]: Not nullable: "hi: "+opt
 ## Warning: statically null LHS emits W0004 and evaluates to RHS
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip verifier-lean: outside the fragment: null coalescing
 def x = null otherwise 42
 assert(x == 42)
@@ -353,7 +356,7 @@ error[E0305]: Use of moved variable opt
 ## Warning: duplicate identical otherwise branches in if emit W0014
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip verifier-lean: outside the fragment: null coalescing
 def f = fn (c: bool, x: int?): int -> (if c then (x otherwise 1) else (x otherwise 1))
 assert(f(true, null) == 1 and f(false, 5) == 5)
@@ -370,7 +373,7 @@ warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bod
 ## Constructor init with diverging RHS and null LHS
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip verifier-lean: outside the fragment: null coalescing
 def C = class (opt: int?) (
     def a: int

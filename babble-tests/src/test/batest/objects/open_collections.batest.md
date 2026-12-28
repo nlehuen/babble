@@ -545,7 +545,7 @@ error[E0312]: Cannot use read-only list Squares as mut list: implement set, add,
 ## Read-only open map cannot call omitted put directly
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def rm = import("ro_map.ba")
 def m = rm.SingleMap("a", 1)
 m.put("b", 2)
@@ -577,7 +577,7 @@ error[E0312]: Cannot use read-only entry KV as mut entry: implement setValue
 ## Read-only open list rejects index assignment through at
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def ro = import("ro_cols.ba")
 def xs = ro.Squares(2)
 xs.at(0) = 9
@@ -614,7 +614,7 @@ error[E0205]: BadEntry does not satisfy Sync, declared by entry: member 'v' is n
 ## Local open list capturing mutable enclosing state violates Send
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def leak = fn (): list of int -> (
     var n = 1
     def Local = class () implements list of int (
@@ -790,7 +790,7 @@ assert(pick(true) == list(0, 1) and pick(false) == list(7, 8))
 ## Read-only open list rejected inside container of `mut list`
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def ro = import("ro_cols.ba")
 def xs: list of (mut list of int) = list(ro.Squares(2))
 ```
@@ -806,7 +806,7 @@ error[E0303]: Type error: expected list(mut list(int)), got list(mut Squares)
 ## `removeAt` mutating stored element violates `shallow` guarantee of `list`
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def B = class (var v: int); def MB = type mut shared B
 def Bad = class () implements list of (mut B) (
     private def b: mut B = B(1)
@@ -922,7 +922,7 @@ def os = OwnSet(); assert(os.set(0, 7) == 7 and f(os) == 9)
 ## Nullable read-only open list rejected as `mut`
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def ro = import("ro_cols.ba")
 def q: ro.Squares? = ro.Squares(2); def b1: mut (list? of int) = q
 def b3: (mut list of int)? = q; b3!.add(1)
@@ -964,7 +964,7 @@ error[E0312]: Cannot use read-only list RS as mut list: implement set, add, remo
 ## Distinct indices on user `list` of `mut` elements are not assumed disjoint (`BIP106-D5`)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def B = class (var x: int); def MB = type mut shared B
 def Dup = class (def b: MB) implements list of (mut B) (
     def size = fn (): int -> (2); def get = fn (_i: int): MB -> (this.b)

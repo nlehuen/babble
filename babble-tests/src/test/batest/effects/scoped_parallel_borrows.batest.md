@@ -105,7 +105,7 @@ assert(run() == 4102)
 ## Scoped const borrowed capture cannot be mutated inside threadsafe callback
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def bad = fn (): void -> (
     def q: mut array of float = array of float (4)
@@ -152,7 +152,7 @@ error[E0306]: Cannot assign to .at() through const borrowed reference
 ## Scoped const borrowed capture conflicts with mutable argument to par.fill
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def bad = fn (): void -> (
     def q: mut array of int = array of int (4)
@@ -171,7 +171,7 @@ error[E0306]: Exclusivity error: mut target q aliases argument fnthreadsafe(i:in
 ## Transitive alias of scoped const borrowed capture conflicts with mutable argument
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def bad = fn (): void -> (
     def q: mut array of int = array of int (4)
@@ -191,7 +191,7 @@ error[E0306]: Exclusivity error: mut target alias aliases argument fnthreadsafe(
 ## Class fields this.a and this.b may alias and are rejected against par.fill
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def Box = class (def a: mut array of int, def b: mut array of int) (
     def race = fn mut (): void -> (
@@ -226,7 +226,7 @@ assert(out.at(0) == 10 and out.at(3) == 13)
 ## Non-unique mut param dst may alias const borrowed param q in parallel fill
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def work = fn (q: array of int, dst: mut array of int): void -> (
     par.fill(dst, fn threadsafe (i: int): int -> (q.at(0) + i))
@@ -244,7 +244,7 @@ error[E0306]: Exclusivity error: mut target dst aliases argument q
 ## User-defined threadsafe opaque HOF rejects aliased mutable argument against scoped capture
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def myPar = fn threadsafe (dst: mut array of int, f: borrowed fn threadsafe (int): int): void -> (
     for i in 0..<dst.size() do (dst.at(i) = f(i))
 )
@@ -265,7 +265,7 @@ error[E0306]: Exclusivity error: mut target q aliases argument fnthreadsafe(i:in
 ## Non-threadsafe io HOF cannot grant scoped const borrow to threadsafe callback
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def raceHof = fn io (f: borrowed fn threadsafe (int): int): int -> (f(0))
 def bad = fn io (): int -> (
     def q: mut array of int = array of int (4)
@@ -296,7 +296,7 @@ error[E0302]: Type error: expected threadsafe (p0: int): int, got volatile (i: i
 ## Local alias of module global cannot be scoped-borrowed into par.map
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def g: mut array of int = array of int (4)
 def bad = fn io (): list of int -> (
@@ -337,7 +337,7 @@ error[E0201]: Cannot move 'q' in parallel while another branch also uses it
 ## Named local threadsafe callback inside parallel branch cannot race with sibling move of unique q
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def bad = fn (): int -> (
     def q = array of int (4, init: 1)
@@ -366,7 +366,7 @@ error[E0303]: Parallel branch must be threadsafe: mutates outer variable 'f' wit
 ## Escaping fn threadsafe closure still cannot capture local mut array
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def bad = fn (): fn threadsafe (int): int -> (
     def q: mut array of int = array of int (4)
     fn threadsafe (i: int): int -> (q.at(i))
@@ -396,7 +396,7 @@ error[E0302]: Type error: expected threadsafe (p0: int): int, got volatile (i: i
 ## Scoped const borrowed capture cannot escape via callback return value
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def bad = fn (): list of array of int -> (
     def q: mut array of int = array of int (4)
@@ -415,7 +415,7 @@ error[E0306]: No applicable overload of par.map for (range of int(0..1), fn thre
 ## Reassigned local var cannot be captured by scoped threadsafe callback
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def bad = fn (): list of int -> (
     var x = 1
@@ -441,7 +441,7 @@ error[E0201]: Function declared threadsafe violates threadsafe guarantee
 ## Module-level mut global cannot be scoped-borrowed inside a function
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def par = import("std/parallel")
 def g: mut array of int = array of int (4)
 def bad = fn (): list of int -> (

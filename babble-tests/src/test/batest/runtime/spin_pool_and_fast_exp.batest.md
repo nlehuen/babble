@@ -7,7 +7,7 @@ and parallel `float32` tensor elementwise, broadcast, fused, and reduction kerne
 ## Shared fastExpFloat two-step scaling and infinity/NaN edge cases
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 # skip interpreter-lean: unsupported: tensor
 def pInf = 1.0f / 0.0f
 def nInf = -1.0f / 0.0f
@@ -21,7 +21,7 @@ assert(sig.get(4) == 1.0f and sig.get(5) == 1.0f and sig.get(6) == 0.0f and sig.
 ## Shared fastExpFloat on silu and gelu edge cases
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 # skip interpreter-lean: unsupported: tensor
 def pInf = 1.0f / 0.0f
 def nanV = 0.0f / 0.0f
@@ -35,7 +35,7 @@ assert(gel.get(0) == 0.0f and gel.get(4) == pInf and gel.get(5) != gel.get(5))
 ## Contiguous vs strided float32 activations parity
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 # skip interpreter-lean: unsupported: tensor
 def m = (tensor of (float, 2, 3)).of(-2.5f, -0.5f, 0.0f, 0.5f, 2.5f, -88.5f)
 def mt = m.transpose(0, 1)
@@ -48,7 +48,7 @@ assert(m.tanh() == mt.tanh().transpose(0, 1))
 ## Shared fastTanhFloat edge cases and strict double tanh
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 # skip interpreter-lean: unsupported: tensor
 def t = tensor.of(0.0f, -0.0f, -88.5f, 88.5f, 1.0f / 0.0f, -1.0f / 0.0f, 0.0f / 0.0f)
 def th = t.tanh()
@@ -61,7 +61,7 @@ assert(dt.get(0) == 0.0 and dt.get(1) > 0.761594 and dt.get(1) < 0.761595)
 ## Fused float32 tanh matches unfused bit-for-bit
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 # skip interpreter-lean: unsupported: tensor
 def f = fn (x: tensor of (float, 4)): tensor of (float, 4) -> ((x * 0.5f).tanh() * 2.0f)
 def fin = tensor.of(-3.0f, -0.5f, 0.5f, 3.0f)
@@ -71,7 +71,7 @@ assert(f(fin) == (fin * 0.5f).tanh() * 2.0f)
 ## Strict exp and double tensor boundaries
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 # skip interpreter-lean: unsupported: tensor
 def fe = tensor.of(0.0f, 1.0f, 88.5f).exp()
 def de = (tensor of (double, 2)).of(0.0, 1.0).silu()
@@ -118,7 +118,7 @@ boom-7
 ## Parallel float32 elementwise and 2D broadcast
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 # skip interpreter-lean: unsupported: tensor
 def a: tensor of (float, dyn, dyn) = (tensor of (float, 256, 256)).full(2.0f)
 def b: tensor of (float, dyn, dyn) = (tensor of (float, 256, 256)).full(3.0f)
@@ -131,7 +131,7 @@ assert(int(s2d.get(200, 200) * 10.0f) == 32)
 ## Parallel float32 fused silu*up
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 # skip interpreter-lean: unsupported: tensor
 def a = (tensor of (float, 256, 256)).full(2.0f)
 def b = (tensor of (float, 256, 256)).full(3.0f)
@@ -142,7 +142,7 @@ assert(int(g.get(10, 10) * 10.0f) == 52)
 ## Parallel float32 axis-0 reductions
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 # skip interpreter-lean: unsupported: tensor
 def a = (tensor of (float, 256, 256)).full(2.0f)
 def axSum = a.sum(0, false)

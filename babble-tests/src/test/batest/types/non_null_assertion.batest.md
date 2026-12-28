@@ -18,7 +18,7 @@ assert(n! + 1 == 42)
 ## Error: Type error: expected string, got null
 
 ```babble
-# skip babblebabble: words a null error from the static type
+# skip babblebabble: behaves differently at run time: words a null error from the static type
 def s: string? = null
 s!
 ```
@@ -30,7 +30,7 @@ Type error: expected string, got null
 ## Compile-time error: null literal cannot be asserted non-null
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def x = null!
 ```
 

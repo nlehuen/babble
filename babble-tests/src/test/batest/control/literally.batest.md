@@ -148,7 +148,8 @@ assert(count(100000, 0) == 100000)
 ## literally does not hide a recursion without a base case
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def r = fn (n: int): int -> (literally (recurse(n + 1)))
 ```
 

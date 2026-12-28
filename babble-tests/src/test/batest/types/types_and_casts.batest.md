@@ -69,7 +69,8 @@ Type error: expected I2?, got C
 ## Error: Type error: expected I1, got D
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def d = D()
 def bad = d as I1
 ```
@@ -85,7 +86,8 @@ error[E0201]: Type error: expected I1, got D
 ## Error: Type error: expected int, got string
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad = "x" as int
 ```
 
@@ -218,7 +220,8 @@ assert(mk(7).v == 7)
 ## Error: Type error: expected (v: int): Box, got class Box
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Box = class (def v: int) ( def log = ( println(this.v); 1 ) )
 def bad: fn (v: int): Box = Box
 ```
@@ -235,7 +238,8 @@ error[E0201]: Type error: expected (v: int): Box, got class Box
 ## Error: Type error: expected (): int, got io (): int
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def p = fn io (): int -> ( println(1); 1 )
 def f: fn (): int = p
 ```
@@ -251,7 +255,8 @@ error[E0311]: Type error: expected (): int, got io (): int
 ## Error: Type error: expected nothrow (): int, got io (): int
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def imp = fn io (): int -> ( println(1); 1 )
 def bad: fn nothrow (): int = imp
 ```
@@ -267,7 +272,8 @@ error[E0307]: Type error: expected nothrow (): int, got io (): int
 ## Error: Type error: expected (): any?, got java.lang.System.gc
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def bad: fn () = java.lang.System.gc
 ```
 
@@ -283,7 +289,8 @@ error[E0201]: Type error: expected (): any?, got java.lang.System.gc
 ## Error: Type error: expected (x: int): any?, got io (values: any?..., to:...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def bad: fn (x: int) = print
 ```
 
@@ -306,7 +313,8 @@ assert(c.v == c)
 ## Error: No such field in array of java.lang.StackTraceElement?: length (use ...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def stack = java.lang.Thread.currentThread().getStackTrace()
 stack.length = 5
 ```
@@ -322,7 +330,8 @@ error[E0232]: No such field in array of java.lang.StackTraceElement?: length (us
 ## Error: No such name in array of java.lang.StackTraceElement?: missing
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def stack = java.lang.Thread.currentThread().getStackTrace()
 def x = stack.missing
 ```
@@ -338,7 +347,8 @@ error[E0232]: No such name in array of java.lang.StackTraceElement?: missing
 ## Error: Not a static field: java.awt.Point.x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def x = java.awt.Point.x
 ```
 
@@ -353,7 +363,8 @@ error[E0201]: Not a static field: java.awt.Point.x
 ## Error: Type error: expected string?, got (x: int): int
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def st = java.io.StreamTokenizer(java.io.StringReader("a"))
 st.sval = fn (x: int) -> ( x )
 ```

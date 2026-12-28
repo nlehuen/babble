@@ -243,7 +243,7 @@ error[E0305]: Use of moved variable b
 ## Small gap between secondary and primary span bridges lines
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 var x = 1
 def pad1 = 2
 def pad2 = 3
@@ -416,7 +416,7 @@ error[E0011]: Syntax error: unexpected end of input
 ## Module export typo suggestion via Levenshtein
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def m = import("std/math")
 m.sinn(1.0)
 ```
@@ -453,7 +453,7 @@ error[E0210]: No such member: mak
 ## Cross-module call type mismatch shows secondary provenance span
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def m = import("std/text")
 m.utf8Length(123)
 ```

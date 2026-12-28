@@ -66,7 +66,8 @@ assert(countDown(3) == 3)
 ## Self-recursive function with no non-recursive branch cannot infer return type
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def spin = fn (n: int) -> ( spin(n - 1) )
 print(spin(1))
 ```
@@ -82,7 +83,8 @@ error[E0202]: Missing type: spin (recursive)
 ## Error: recurse outside of a function
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 print(recurse)
 ```
 

@@ -29,7 +29,8 @@ error[E0201]: No such name in java.lang.String: var
 ## var accepted as named argument label (not a syntax error)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> ( x )
 f(var: 1)
 ```
@@ -125,7 +126,8 @@ error[E0103]: Cannot assign to def: x
 ## Error: Cannot assign to parameter: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int): int -> ( x = 2; x )
 f(1)
 ```
@@ -141,7 +143,8 @@ error[E0220]: Cannot assign to parameter: x
 ## Error: Cannot assign to bare class parameter: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def C = class (x: int) ( def y = ( x = 2; x ) )
 C(1)
 ```
@@ -157,7 +160,7 @@ error[E0220]: Cannot assign to parameter: x
 ## Error: Cannot assign to def member on class
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def C = class (def x: int)
 def c = C(1)
@@ -175,7 +178,7 @@ error[E0201]: Cannot assign to def member: x
 ## Error: Cannot assign to def member via this inside class body
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def C = class (def x: int) (
     def m = fn mut () -> ( this.x = 2 )
@@ -194,7 +197,8 @@ error[E0201]: Cannot assign to def member: x
 ## Error: Cannot assign to def member dynamically through any receiver
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def C = class (def x: int)
 def dyn = fn (o: any) -> ( o )
 def c = dyn(C(1))
@@ -212,7 +216,7 @@ error[E0201]: Cannot assign to def member: x
 ## Error: Cannot assign to static def member
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def C = class () static ( def s = 1 )
 C.s = 2
@@ -229,7 +233,7 @@ error[E0201]: Cannot assign to def member: s
 ## Error: Cannot assign to def member on object literal
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def o = (class () ( def v = 1 ))()
 o.v = 2
@@ -246,7 +250,8 @@ error[E0201]: Cannot assign to def member: v
 ## Error: Declaration requires an initializer on def
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def x: int?
 ```
 
@@ -263,7 +268,8 @@ error[E0201]: Declaration requires an initializer: x
 ## Error: Declaration requires an initializer on var
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 var x: int?
 ```
 
@@ -295,7 +301,8 @@ error[E0109]: Cannot export a var: count
 ## Error: Value class members cannot be var (header)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def P = record (var x: int)
 ```
 
@@ -312,7 +319,8 @@ error[E0201]: Value class members cannot be var: x
 ## Error: Value class members cannot be var (body)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def P = record (x: int) ( var y = 1 )
 ```
 
@@ -329,7 +337,8 @@ error[E0201]: Value class members cannot be var: y
 ## Error: Interface members cannot be var
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def I = interface ( var x: int )
 ```
 
@@ -346,7 +355,8 @@ error[E0201]: Interface members cannot be var: x
 ## Error: Public static members cannot be var
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class () static ( var s = 1 )
 ```
 
@@ -378,7 +388,8 @@ error[E0010]: Syntax error: unexpected 'of'
 ## Error: Type alias must be declared with def
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 var Num = type int | double
 ```
 

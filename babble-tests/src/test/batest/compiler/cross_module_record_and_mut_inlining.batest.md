@@ -269,7 +269,7 @@ Member used before definition: targetVal
 ## Nested scope shadowing preserves parent NameCache correctness across epoch bumps
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def readThrough = fn (x: int): int -> (
     def outer = x
     var f: fn (): int = fn (): int -> ( outer )

@@ -27,7 +27,7 @@ assert(a.foo == 42 and b.bar == 7)
 ## Error: hidden is private
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def o = (class () (
     private def hidden = 1
@@ -46,7 +46,8 @@ error[E0211]: hidden is private
 ## Error: Not a scope: dyn(1)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def dyn = fn (v: any): any -> ( v )
 dyn(1).x = 2
 ```

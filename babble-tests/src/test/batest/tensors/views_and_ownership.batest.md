@@ -1,9 +1,8 @@
 # Tensors: Factories, Views, Iteration, Ownership & Mmap (`BIP033-I3`)
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime; accepts an invalid program; rejects a valid program; imports std/io
+lean: unsupported: tensor
 ```
 
 ## Factories: zeros, ones, full, eye, arange, of (flat & nested), expected-type inference

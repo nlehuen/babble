@@ -42,7 +42,8 @@ useBuiltins()
 ## Non-Number Java object rejected in arithmetic
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def sb = java.lang.StringBuilder("x")
 def bad = sb + 1
 ```
@@ -58,7 +59,8 @@ error[E0208]: Not a number: sb
 ## Union of instances with missing plus method fails binary addition
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: PlusOnly | Plain) -> ( x + 1 )
 ```
 
@@ -73,7 +75,8 @@ error[E0210]: No such member: plus
 ## Union of instances with missing neg method fails unary negation
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: PlusOnly | Plain) -> ( -x )
 ```
 
@@ -117,7 +120,8 @@ assert(dead2(false) == 1 and dead3(false) == 2)
 ## Mismatched Java Comparable classes are not comparable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def f = fn (a: java.math.BigInteger, b: string) -> ( a < b )
 ```
 
@@ -132,7 +136,8 @@ error[E0232]: Not comparable: a and b
 ## Non-Comparable Java objects are not comparable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def f = fn (a: java.lang.Object, b: java.lang.Object) -> ( a < b )
 ```
 
@@ -147,7 +152,6 @@ error[E0232]: Not comparable: a and b
 ## Narrowing prefers more specific type across conjunctive is checks
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'is'
 def f = fn (x: any): int -> (
     def a = if x is Sub and x is Base then ( x.sub() ) else ( 0 )
@@ -229,7 +233,8 @@ assert(sum == 4 and caught == 5)
 ## Reassigned local is not narrowable across closure boundary
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 var x: int? = 5
 def bad = fn volatile (): int -> ( if x != null then ( x + 1 ) else ( 0 ) )
 x = null

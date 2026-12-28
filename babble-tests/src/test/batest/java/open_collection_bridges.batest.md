@@ -117,7 +117,7 @@ export def MutSm = class () implements sortedmap of (string, int) (
 ```
 
 ```skip
-babblebabble: uses Java classes
+babblebabble: uses Babble's own Java classes; uses Java classes
 interpreter-lean: unsupported: 'import'
 wasm: not portable: Java package import: org
 ```

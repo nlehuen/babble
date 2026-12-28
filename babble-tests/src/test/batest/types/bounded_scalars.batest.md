@@ -221,7 +221,8 @@ assert(bucket(3) == 1 and bucket(25) == 2)
 ## Overloads differing only in scalar bounds collide
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int(> 0)): int -> (1)
 def g = fn (x: int(< 0)): int -> (2)
 def o = overload (f, g)
@@ -238,7 +239,8 @@ error[E0108]: Ambiguous overloads of o: o(int) fits fn (x: int(> 0)): int and fn
 ## Arrays of bounded scalars need 0 as default element
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def a = array of int(> 0) (3)
 ```
 
@@ -374,7 +376,8 @@ assert(o(5) + o(-5L) == 3)
 ## Overloads differing only in char bounds collide
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (c: char('a'..'m')): int -> (1)
 def g = fn (c: char('n'..'z')): int -> (2)
 def o = overload (f, g)

@@ -12,7 +12,7 @@ def bigSink = fn nothrow (x: double): double -> (try (x) finally ())
 ## LICM in for-loop (Logic, DIV, Block) and DCE of unused MakeOverloadSet
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'overload'
 def run = fn (a: int, b: int, flag: bool, xs: list of int): double -> (
   def unusedOv = overload (fn (n: int): int -> (n + 1), fn (s: string): int -> (s.length()))

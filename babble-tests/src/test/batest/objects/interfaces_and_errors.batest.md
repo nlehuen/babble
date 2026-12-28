@@ -17,7 +17,6 @@ export def PI = interface (
 ## Module-exported and aliased interfaces on one class
 
 ```babble
-# skip babblebabble: expects front-end warnings
 # skip interpreter-lean: virtual modules
 def m = import("iface_mod.ba")
 def AliasMI = m.MI
@@ -71,7 +70,7 @@ warning[W0004]: Redundant type test: C is always LocalI
 ## Java interface implementation, imported Java package, and nested Java Map.Entry resolution
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: virtual modules
 # skip wasm: not portable: Java package import: java.util
 def jutil = import("java.util")
@@ -98,7 +97,7 @@ warning[W0004]: Redundant type test: Runner is always java.lang.Runnable
 ## Babble interface extending a Java interface and calling a Java default via Supers
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.util.function.IntPredicate
 def SubI = interface extends java.util.function.IntPredicate (
@@ -168,7 +167,8 @@ error[E0010]: Syntax error: unexpected 'x'
 ## Error: Name already defined: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class (x: int, x: int)
 ```
 
@@ -185,7 +185,8 @@ error[E0102]: Name already defined: x
 ## Error: private only applies to members
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class (private x: int)
 ```
 
@@ -202,7 +203,7 @@ error[E0201]: private only applies to members
 ## Case 10
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def V = record (def x: int)
 assert(V(3).x == 3)
 ```
@@ -220,7 +221,8 @@ warning[W0001]: def is redundant on a value class parameter: x
 ## Error: equals is generated for value classes
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def V = record (def x: int) (
     def equals = fn (): bool -> ( true )
 )
@@ -239,7 +241,8 @@ error[E0230]: equals is generated for value classes
 ## Error: hashCode is generated for value classes
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def V = record (def x: int) (
     def hashCode = fn (): int -> ( 1 )
 )
@@ -258,7 +261,7 @@ error[E0230]: hashCode is generated for value classes
 ## Case 13
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def C = class (def x: int) (
     def equals = fn (): bool -> ( true )
 )
@@ -278,7 +281,8 @@ warning[W0001]: equals has no effect on ==: use a value class
 ## Error: An interface can only declare members
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I = interface (
     def x: fn (): int
     println(1)
@@ -298,7 +302,8 @@ error[E0201]: An interface can only declare members
 ## Error: An interface can only declare members (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def I = interface (
     axiom java.lang.Math.abs: fn pure
 )
@@ -317,7 +322,8 @@ error[E0201]: An interface can only declare members
 ## Error: Interface members cannot be private: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I = interface (
     private def x: fn (): int
 )
@@ -336,7 +342,8 @@ error[E0201]: Interface members cannot be private: x
 ## Error: An interface default must be a function literal: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I = interface (
     def x = 1
 )
@@ -355,7 +362,8 @@ error[E0201]: An interface default must be a function literal: x
 ## Error: private only applies to members (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn () -> (
     private def x = 1
     x
@@ -375,7 +383,8 @@ error[E0201]: private only applies to members
 ## Error: Name already defined: T
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f of (T, T) = fn (x: T): T -> ( x )
 ```
 
@@ -390,7 +399,8 @@ error[E0102]: Name already defined: T
 ## Error: Type parameters only apply to functions, classes, interfaces, and typ...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def x of T = 1
 ```
 
@@ -405,7 +415,8 @@ error[E0207]: Type parameters only apply to functions, classes, interfaces, and 
 ## Error: export only applies to the top-level definitions of a file: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn () -> (
     export def x = 1
 )
@@ -437,7 +448,8 @@ error[E0107]: Definition in a while test: x
 ## Error: return in a parameter default
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (x: int = ( return 1 )): int -> ( x )
 ```
 
@@ -452,7 +464,8 @@ error[E0104]: return in a parameter default
 ## Error: return in a class body
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def x = ( return 1 )
 )
@@ -469,7 +482,8 @@ error[E0104]: return in a class body
 ## Error: this cannot escape a value class under construction
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def V = record (x: int) (
     def self = this
 )
@@ -488,7 +502,8 @@ error[E0106]: this cannot escape a value class under construction
 ## Error: super must be called directly
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I = interface ( def m = fn (): int -> ( 1 ) )
 def C = class () implements I (
     def m = fn (): int -> (
@@ -509,7 +524,8 @@ error[E0106]: super must be called directly
 ## Error: super outside of a method
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def I = interface ( def m = fn (): int -> ( 1 ) )
 def f = fn (): int -> ( super(I).m() )
 ```
@@ -525,7 +541,8 @@ error[E0106]: super outside of a method
 ## Error: super outside of a method (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I = interface ( def m = fn (): int -> ( 1 ) )
 def C = class () static (
     def f = fn (): int -> ( super(I).m() )
@@ -563,7 +580,8 @@ error[E0102]: Member already defined: a
 ## TypeChecks inheritance & interface validation errors
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def I = interface extends java.lang.String ()
 ```
 
@@ -580,7 +598,8 @@ error[E0233]: Babble interfaces can only extend Java interfaces
 ## Error: Babble classes can only implement Java interfaces
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def C = class () implements java.lang.String
 ```
 
@@ -612,7 +631,8 @@ error[E0122]: Cannot implement closed built-in type: int
 ## Error: implements needs a statically known interface (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def NotI = class ()
 def C = class () implements NotI
 ```
@@ -630,7 +650,8 @@ error[E0122]: implements needs a statically known interface
 ## Error: Interface extends itself: I
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def I = interface extends I ()
 ```
 
@@ -647,7 +668,8 @@ error[E0120]: Interface extends itself: I
 ## Error: Conflicting defaults for m: I1, I2
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def I1 = interface ( def m = fn (): int -> ( 1 ) )
 def I2 = interface ( def m = fn (): int -> ( 2 ) )
 def C = class () implements I1, I2
@@ -666,7 +688,8 @@ error[E0201]: Conflicting defaults for m: I1, I2
 ## Error: m is private but I1 provides a public m
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I1 = interface ( def m = fn (): int -> ( 1 ) )
 def C = class () implements I1 (
     private def m = fn (): int -> ( 3 )
@@ -686,7 +709,8 @@ error[E0211]: m is private but I1 provides a public m
 ## Error: C.m is private and cannot implement Req.m
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def Req = interface ( def m: fn (): int )
 def C = class () implements Req (
     private def m = fn (): int -> ( 3 )
@@ -704,7 +728,8 @@ error[E0121]: C.m is private and cannot implement Req.m
 ## Error: C.run takes 1 arguments, but Runnable.run() passes 0
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def C = class () implements java.lang.Runnable (
     def run = fn (x: int) -> ( )
 )
@@ -723,7 +748,8 @@ error[E0220]: C.run takes 1 arguments, but Runnable.run() passes 0
 ## Error: I.run takes 1 arguments, but Runnable.run() passes 0
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def I = interface extends java.lang.Runnable (
     def run = fn (x: int) -> ( )
 )
@@ -742,7 +768,8 @@ error[E0220]: I.run takes 1 arguments, but Runnable.run() passes 0
 ## Error: I2 is not implemented directly by C
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I1 = interface ( def m = fn (): int -> ( 1 ) )
 def I2 = interface ( def m = fn (): int -> ( 2 ) )
 def C = class () implements I1 (
@@ -761,7 +788,8 @@ error[E0230]: I2 is not implemented directly by C
 ## Error: missing is not a member of I
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def I = interface (
     def req: fn (): int
     def callMissing = fn (): int -> ( this.missing() )
@@ -779,7 +807,8 @@ error[E0210]: missing is not a member of I
 ## Error: Value members are read-only: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def V = record (x: int) (
     def bump = fn () -> ( this.x = 2 )
 )
@@ -796,7 +825,7 @@ error[E0213]: Value members are read-only: x
 ## Error: Value members are read-only: x (2)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def V = record (x: int)
 def v = V(1)
@@ -814,7 +843,7 @@ error[E0213]: Value members are read-only: x
 ## Private member and method-assignment checks on BabbleInstance / BabbleType + Member used before definition
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def C = class (private def s: int = 1, def v: int = 2) (
@@ -837,7 +866,7 @@ error[E0211]: s is private
 ## Error: s is private
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 # skip verifier-lean: outside the fragment: default arguments
 def C = class (private def s: int = 1, def v: int = 2)
@@ -875,7 +904,7 @@ error[E0103]: Cannot assign method: m
 ## Error: ps is private
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def C = class () static (
     private def ps = 9
@@ -925,7 +954,8 @@ Member used before definition: late
 ## Non-literal function-reference interface default is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def addOne = fn (x: int): int -> ( x + 1 )
 def INonLit = interface ( def f: fn (x: int): int = addOne )
 ```
@@ -943,7 +973,8 @@ error[E0201]: An interface default must be a function literal: f
 ## Re-abstracted interface default without sibling provider still requires implementation
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Root = interface (def val: fn (): int = fn (): int -> (42))
 def ReAbstracted = interface extends Root (def val: fn (): int)
 def Bad = class () implements ReAbstracted

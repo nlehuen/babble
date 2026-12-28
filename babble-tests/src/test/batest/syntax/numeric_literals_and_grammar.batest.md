@@ -70,7 +70,7 @@ error[E0239]: Invalid scalar bound: literal 0x100 is out of range for byte (-128
 ## Negative hex zero integer literal emits W0008 warning
 
 ```babble
-# skip babblebabble: front-end warning
+# skip babblebabble: reports a different diagnostic
 def z = -0x0
 assert(z == 0)
 ```
@@ -86,7 +86,8 @@ warning[W0008]: Negative integer zero '-0' is identical to '0' (only floating-po
 ## Precision-losing 32-bit hex float literal emits W0009 warning
 
 ```babble
-# skip babblebabble, interpreter-lean: front-end warning
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: front-end warning
 def f: float = 0x1.0000002p0f
 assert(f == 1.0f)
 ```
@@ -142,7 +143,8 @@ error[E0007]: Lexical error at line 1:8: leading zeros are not allowed on decima
 ## Out-of-range 32-bit hex literal suggests L suffix (E0238)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def tooBig = 0x1_0000_0000
 ```
 
@@ -159,7 +161,8 @@ error[E0238]: Integer out of range: 0x1_0000_0000
 ## Out-of-range contextual byte hex literal fails with E0238
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def badByte: byte = 0x100
 ```
 
@@ -596,7 +599,8 @@ t
 ## Local keyword variable binding fails with E0126
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (): int -> (
     def match = 1
     0

@@ -4,12 +4,6 @@ Verifies counted-loop hoisting of `OP_HOIST_CONTIG_FLOAT` and `META_DIM`, rewrit
 2-D `float` `OP_GET` to `OP_GET_HOISTED_FLOAT`, outer-loop floating across nested counted loops,
 and non-contiguous view and mmap/quantized fallbacks.
 
-```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
-```
-
 ```babble
 # babble preamble
 def sumView2D = fn (m: tensor of (float, dyn, dyn)): float -> (
@@ -19,6 +13,11 @@ def sumView2D = fn (m: tensor of (float, dyn, dyn)): float -> (
     )
     acc
 )
+```
+
+```skip
+babblebabble: has no tensor runtime; imports std/io
+lean: unsupported: tensor
 ```
 
 ## 1D contiguous tensor.get hoisting in counted loop

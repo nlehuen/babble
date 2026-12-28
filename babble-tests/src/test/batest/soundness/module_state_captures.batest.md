@@ -2,10 +2,14 @@
 
 Permanent `BIP032` round 30 regressions. A closure, class, object or enum reads the module defs it names as globals: they add nothing to its capability, since the effect axis tracks module state, but the def stops being unique, so it cannot be moved or frozen out from under the closure or type, wherever that is created and whether it comes before or after the def.
 
+```skip
+interpreter-lean: expects a front-end error; unsupported: 'list'; stuck: No such name: import
+```
+
 ## A function defined before a module def keeps it from being frozen
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Box = class (var n: int)
 def poke = fn io () -> ( b.n = 999 )
 def b = Box(1)
@@ -25,7 +29,7 @@ error[E0312]: Cannot freeze mut shared value: value must be mut unique
 ## A function defined before a module def keeps it from being moved
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Box = class (var n: int)
 def owner = list of mut Box ()
 def take = fn io (u: mut unique Box) -> ( owner.add(u) )
@@ -53,7 +57,7 @@ error[E0312]: Cannot move b: variable is not unique (mut shared)
 ## A def its own initializer hands to a closure cannot be frozen
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Box = class (var n: int)
 def hooks = list of shared fn io () ()
 def make = fn io (cb: shared fn io ()): mut unique Box -> ( hooks.add(cb); Box(1) )
@@ -74,7 +78,7 @@ error[E0312]: Cannot freeze mut shared value: value must be mut unique
 ## A module def an enum method names cannot be frozen
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Box = class (var n: int)
 def b = Box(1)
 def E = enum (
@@ -99,7 +103,6 @@ error[E0312]: Cannot freeze b: reaches a non-unique value
 The closure reads `b` as a global: the `io` effect, not its capability, says it writes state.
 
 ```babble
-# skip interpreter-lean: unsupported: 'list'
 def Box = class (var n: int)
 def b = Box(1)
 def keep = list of shared fn io () ()
@@ -115,7 +118,6 @@ println(b.n)
 ## A record holding a handle into a module table stays deeply immutable
 
 ```babble
-# skip interpreter-lean: unsupported: 'list'
 def names = list of string ()
 def Handle = record (id: int) (
     def name = fn volatile (): string -> ( names.get(this.id) )
@@ -133,7 +135,6 @@ b
 ## A class naming constants and pure functions stays deeply immutable
 
 ```babble
-# skip interpreter-lean: unsupported: 'list'
 def Vec = record (x: double, y: double)
 def ORIGIN = Vec(1.0, 0.0)
 def SCALE: shared list of double = list(2.0)
@@ -153,7 +154,6 @@ println(s.size())
 ## A class naming a module and a class stays deeply immutable
 
 ```babble
-# skip interpreter-lean: stuck: No such name: import
 def math = import("std/math")
 def Vec = record (x: double, y: double)
 def Shape = interface (def size: fn (): double)
@@ -173,7 +173,6 @@ println(s.size())
 ## A function may name a module def defined after it
 
 ```babble
-# skip interpreter-lean: unsupported: 'list'
 def func = import("std/func")
 def Box = class (var n: int)
 def f = fn volatile (x: int): int -> ( twice(x) + limit + table.size() )

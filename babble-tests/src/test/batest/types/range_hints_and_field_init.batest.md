@@ -22,7 +22,8 @@ true
 ## Conflicting wasm import axiom signature is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: declares Wasm axioms
+# skip interpreter-lean: expects a front-end error
 axiom wasm.env.bad: fn (int): int
 axiom wasm.env.bad: fn (double): int
 println(1)
@@ -39,7 +40,8 @@ error[E0201]: Conflicting wasm import signature: wasm.env.bad
 ## Range arithmetic error: arithmetic on left of parenthesized range
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def r = 1 + (2..5)
 ```
 
@@ -69,7 +71,8 @@ error[E0124]: Operator *: range of int(2..5) and int
 ## Range arithmetic error: floor-div and modulo around parenthesized range
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def a = 1 // (2..5) % 2
 ```
 
@@ -148,7 +151,8 @@ error[E0205]: Range bound cannot be null: int?
 ## Range expression rejects non-comparable bounds
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class ()
 def r = C()..C()
 ```
@@ -181,7 +185,8 @@ error[E0210]: No such member: missing
 ## Operator error checks `hasMember` on frozen instance, class value, string, array, and bounded type var
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Box = class (def v: int)
 def a = freeze(Box(1)) + 1
 ```
@@ -213,7 +218,8 @@ error[E0208]: Not a number: Box
 ## Operator error checks `hasMember` on string subtraction
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def a = "x" - "y"
 ```
 
@@ -234,7 +240,8 @@ error[E0208]: Not a number: "y"
 ## Operator error checks `hasMember` on array arithmetic
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def a = array.of(1, 2) + 1
 ```
 
@@ -249,7 +256,8 @@ error[E0208]: Not a number: array.of(1,2)
 ## Operator error checks `hasMember` on bounded type parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I = interface (def id: fn (): int)
 def f of (T: I) = fn (x: T) -> (x + 1)
 ```
@@ -340,7 +348,7 @@ println(v.x + v.y)
 ## Class constructor using `this` before all `def` fields are initialized is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: regex expectation
 def C = class () (
     def x: int
@@ -369,7 +377,8 @@ error[E0401]: Field used before initialization: x
 ## Class secondary constructor reading uninitialized `def` field is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def x: int
     def y: int
@@ -437,7 +446,7 @@ error[E0401]: Field may not be initialized by init: x
 ## Class constructor initializing `def` field inside a loop is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: regex expectation
 def C = class () (
     def x: int

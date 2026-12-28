@@ -618,7 +618,7 @@ fn f (n:int) -> int {pure unique}
 ## Defaulted fast-record throwing default in dead def is not eliminated
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def boom = fn (k: int): int -> ( assert(k > 0); k )
 def D = record (x: int, y: int = boom(0))
 def f = fn (n: int): int -> (
@@ -713,7 +713,7 @@ fn f (a:double) -> double {nothrow unique}
 ## Fast-record delegating init and multi-hop delegation lower to indexed RecordNew
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def S = record (lo: int, hi: int, pad: int = 0) (
     def w: int = this.hi - this.lo + this.pad
     def sc = fn (k: int): int -> ( this.w * k )
@@ -766,7 +766,7 @@ fn f (x:int) -> int {nothrow unique}
 ## Throwing derived body def is never DCEd or bypassed by SROA
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def Inv = record (x: int) (
     def q: int = 100 // this.x
 )

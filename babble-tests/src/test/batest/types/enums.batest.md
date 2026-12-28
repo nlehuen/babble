@@ -413,7 +413,8 @@ error[E0410]: Non-exhaustive match: missing Color.BLUE
 ## Compile-time diagnostic: `float` / `double` backing type rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def Bad = enum of double ( def A = 1.0 )
 ```
 
@@ -428,7 +429,8 @@ error[E0123]: Enum backing type cannot be float or double: double
 ## Compile-time diagnostic: cross-integral duplicate literal
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Bad = enum of int | long (
     def A = 1
     def B = 1L
@@ -446,7 +448,8 @@ error[E0102]: Duplicate enum value: 1 (already used by A). To define an alias, w
 ## Compile-time diagnostic: capture rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def make = fn (x: int) -> (
     def E = enum of int ( def A = x )
     E
@@ -555,7 +558,8 @@ assert(Op.ADD1.andThen(Op.ADD10).applyAsInt(5) == 16)
 ## Compile-time diagnostic: empty enum rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Empty = enum ()
 ```
 
@@ -572,7 +576,8 @@ error[E0123]: Enum must declare at least one constant
 ## Compile-time diagnostic: `var` field in enum body rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def Bad = enum ( def A; var x = 1 )
 ```
 
@@ -589,7 +594,8 @@ error[E0123]: Enum cannot declare mutable fields: x
 ## Compile-time diagnostic: `init` constructor in enum body rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Bad = enum ( def A; init () -> ( null ) )
 ```
 
@@ -606,7 +612,8 @@ error[E0123]: Enum cannot declare init constructors
 ## Compile-time diagnostic: `private` constant rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Bad = enum ( private def A )
 ```
 
@@ -623,7 +630,8 @@ error[E0123]: Enum constant cannot be private: A
 ## Compile-time diagnostic: type annotation on enum constant rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Bad = enum of int ( def A: int = 1 )
 ```
 
@@ -640,7 +648,8 @@ error[E0123]: Enum constant cannot have a type annotation: A
 ## Compile-time diagnostic: reserved member name rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Bad = enum ( def ordinal )
 ```
 
@@ -657,7 +666,8 @@ error[E0123]: Enum constant cannot use reserved member name: ordinal
 ## Compile-time diagnostic: overriding built-in `equals` rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Bad = enum (
     def A
     def equals = fn (o: any?): bool -> ( false )
@@ -677,7 +687,8 @@ error[E0201]: Cannot override built-in enum method: equals
 ## Compile-time diagnostic: `mut` method on enum rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Bad = enum (
     def A
     def bump = fn mut (): int -> ( 1 )
@@ -697,7 +708,8 @@ error[E0123]: Enum method cannot be mut: bump
 ## Compile-time diagnostic: forward reference to later constant rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def Bad = enum of int (
     def A = B.value
     def B = 2
@@ -717,7 +729,8 @@ error[E0201]: Cannot reference enum constant before its declaration: B
 ## Compile-time diagnostic: mutable backing type rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Bad = enum of mut list of int ( def A = list(1) )
 ```
 
@@ -732,7 +745,8 @@ error[E0123]: Enum backing type must be const shared: mutlistofint
 ## Compile-time diagnostic: `any` backing type rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Bad = enum of any ( def A = 1 )
 ```
 
@@ -747,7 +761,8 @@ error[E0123]: Enum backing type must be deeply immutable: any
 ## Compile-time diagnostic: symbolic constant with value rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Bad = enum ( def A = 1 )
 ```
 
@@ -764,7 +779,8 @@ error[E0123]: Symbolic enum constant cannot have a value: A. Add 'of <type>' to 
 ## Compile-time diagnostic: value-backed constant without value rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Bad = enum of int ( def A )
 ```
 
@@ -781,7 +797,8 @@ error[E0123]: Enum constant A must specify a value of type int
 ## Compile-time diagnostic: direct enum instantiation rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def Color = enum ( def RED; def BLUE )
 def x = Color()
 ```
@@ -797,7 +814,8 @@ error[E0222]: Cannot instantiate enum: Color. Use enum constants or Color.fromVa
 ## Compile-time diagnostic: non-pure constant initializer rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def side = fn io (): int -> ( println("hi"); 1 )
 def Bad = enum of int ( def A = side() )
 ```

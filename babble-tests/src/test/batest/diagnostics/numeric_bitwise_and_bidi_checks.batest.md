@@ -199,7 +199,7 @@ error[E0004]: Syntax error: unexpected 'l'
 ## Float and double literals losing precision emit W0009
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: float literal
 def f = 1.23456789f
 def d = 0.1234567890123456789012345
@@ -227,7 +227,7 @@ warning[W0009]: Floating-point literal loses precision as double: rounds to '0.1
 ## 32-bit int arithmetic widened to long emits W0010 unless explicitly widened first
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'long'
 def takeLong = fn (v: long): long -> (v)
 def check = fn (a: int, b: int): long -> (
@@ -277,7 +277,7 @@ warning[W0010]: Expression of type int ('a-b') is evaluated in 32-bit arithmetic
 ## Integer floor-division and modulo by constant zero warn
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def divZero = fn (x: int, lx: long): long -> (
     var caught = 0L
     try (caught += x // 0) catch _ (caught += 1L)
@@ -526,7 +526,7 @@ error[E0238]: Out-of-range comparison: short (range -32768..32767) compared with
 ## Compound XorPower leaves, return int-to-long widening, and mul/floorDiv/mod shift precedence emit warnings
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def mulRet = fn (a: int, b: int): long -> (return a * b)
 def prec = fn (x: int): int -> (
     (1 + 2 ^ 16) + (2 ^ 16 + 1) + (x * 2 << 1) + (x // 2 << 1) + (x % 3 << 1)
@@ -581,7 +581,8 @@ warning[W0012]: Add explicit parentheses to clarify precedence between '%' and '
 ## Constant overflow with Java Short/Byte constants and long XOR reports E0238
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def bad1 = java.lang.Short.MAX_VALUE + java.lang.Byte.MAX_VALUE + 2147483600
 def bad2 = (1L ^ 2L) + 9223372036854775807L
 assert(bad1 + bad2 > 0)
@@ -598,7 +599,7 @@ error[E0238]: Constant integer overflow: expression '(1L^2L)+9223372036854775807
 ## Long XorPower suggestions and explicit-d double literal precision warnings emit W0011 and W0009
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def p2 = 2L ^ 16
 def p10 = 10L ^ 6
 def d = 0.12345678901234567890d

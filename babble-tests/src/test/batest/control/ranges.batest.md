@@ -373,7 +373,7 @@ Range step must be positive: 0
 ## Unparenthesized range with .step hints to parenthesize the range
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def r = 1..10.step(5)
 ```
 
@@ -402,7 +402,7 @@ error[E0230]: Not iterable: range of double is not discrete
 ## Calling .step on a non-discrete double range is a static error
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def r = (0.0..1.0).step(2)
 ```
 
@@ -417,7 +417,7 @@ error[E0230]: Not iterable: range of double is not discrete
 ## Calling .reversed on a non-discrete string range is a static error
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def r = ("a".."z").reversed()
 ```
 
@@ -499,7 +499,7 @@ assert(f('f', 2) == 65)
 ## Constant floor-div and mod by zero in dead branches stay un-folded
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def safeDiv = fn (c: bool): long -> (
     def a = if c then ( 1 ) else ( (1 // 0) + (1 % 0) )
     def b = if c then ( 2L ) else ( (1L // 0L) + (1L % 0L) )

@@ -346,7 +346,7 @@ assert(call(c.d, 1) + call(c.m, 1) + call(f, 1) + call(c.d, 2) + call(c.m, 2) + 
 ## SelectCache non-final static JavaClass field, isClass null miss, and isSame mismatch
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip wasm: not portable: Java package import: org.babblelang.tests
 def sCls = import("org.babblelang.tests").BytecodeEffectAnalyzerTestCase.SampleHelpers
 assert(sCls.mutableCounter is int)

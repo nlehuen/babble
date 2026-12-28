@@ -30,7 +30,7 @@ def msg = "hello, babble"
 Exhibit [Z1.2](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z1.2) of BIP045.
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def bad = fn (x: int): int -> (
     (x + 1) // 0
 )

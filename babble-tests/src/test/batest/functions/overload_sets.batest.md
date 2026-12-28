@@ -82,7 +82,7 @@ assert(pickExact(byte(1)) == "I:1" and pickExact(2) == "I:2" and pickExact(3L) =
 ## Static dispatch picks by the expression's static type (Shape), not the runtime class (Circle)
 
 ```babble
-# skip babblebabble: dispatches overloads by run-time class, not static type
+# skip babblebabble: behaves differently at run time: dispatches overloads by run-time class, not static type
 # skip interpreter-lean: unsupported: 'overload'
 def tag = overload ( fn (c: Circle): string -> ( "circle" ), fn (s: Shape): string -> ( "shape" ) )
 def staticShape: Shape = Circle(2.0)
@@ -435,7 +435,7 @@ assert(ovArrCov(array.of("a", "b")) == "as:2" and ovArrCov(csArr) == "acs:1")
 ## Generic alternative T accepts the whole union statically without splitting
 
 ```babble
-# skip babblebabble: dispatches overloads by run-time class, not static type
+# skip babblebabble: behaves differently at run time: dispatches overloads by run-time class, not static type
 # skip interpreter-lean: unsupported: 'overload'
 def gen = overload ( fn (n: null): string -> ( "null" ), fn (n: int): string -> ( "int:" + n ), fn of T io (x: T): string -> ( "gen:" + x ) )
 def run = fn io (x: int | string | null): string -> ( gen(x) )
@@ -518,7 +518,8 @@ error[E0301]: Function bad violates pure guarantee (performs I/O or external mut
 ## Error: Ambiguous overloads of f: f(int, int) fits fn (a: int, b: double) ...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = overload ( fn (a: int, b: double): int -> ( 1 ), fn (a: double, b: int): int -> ( 2 ) )
 ```
 
@@ -533,7 +534,8 @@ error[E0108]: Ambiguous overloads of f: f(int, int) fits fn (a: int, b: double):
 ## Error: Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (a :...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = overload ( fn (a: int): int -> ( 1 ), fn (a: int, b: int = 0): int -> ( 2 ) )
 ```
 
@@ -548,7 +550,8 @@ error[E0108]: Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (a: 
 ## Error: Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (xs ...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = overload ( fn (a: int): int -> ( 1 ), fn (xs: int...): int -> ( 2 ) )
 ```
 
@@ -563,7 +566,8 @@ error[E0108]: Ambiguous overloads of f: f(int) fits fn (a: int): int and fn (xs:
 ## Error: Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape): str...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = overload ( fn (s: Shape): string -> ( "s" ), fn (n: Named): string -> ( "n" ) )
 ```
 
@@ -578,7 +582,8 @@ error[E0108]: Ambiguous overloads of f: f(Shape & Named) fits fn (s: Shape): str
 ## Error: Cannot dispatch f on list of int | list of string: its alternatives ...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = overload ( fn (xs: list of int): string -> ( "i" ), fn (xs: list of string): string -> ( "s" ) )
 def g = fn (xs: list of int | list of string): string -> ( f(xs) )
 ```
@@ -594,7 +599,8 @@ error[E0201]: Cannot dispatch f on list of int | list of string: its alternative
 ## Error: Cannot apply type arguments to an overload set: f
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = overload ( fn (n: int): int -> ( n ), fn of T (t: T): T -> ( t ) )
 f of string
 ```
@@ -610,7 +616,8 @@ error[E0208]: Cannot apply type arguments to an overload set: f
 ## Error: Missing type: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = overload ( fn (x): int -> ( 1 ), fn (s: string): int -> ( 2 ) )
 ```
 
@@ -625,7 +632,8 @@ error[E0202]: Missing type: x
 ## Error: Missing type: x (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def run = overload ( fn (f: fn (x: int): int): int -> ( f(1) ), fn (f: fn (x: string): string): string -> ( f("a") ) )
 run(fn (x) -> ( 1 ))
 ```
@@ -641,7 +649,8 @@ error[E0202]: Missing type: x
 ## Error: Ambiguous call to f for (...set of int): candidates are (xs: list o...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = overload ( fn (xs: list of int): int -> ( xs.size() ), fn (xs: array of int): int -> ( xs.size() ) )
 f(...set(1, 2))
 ```
@@ -657,7 +666,8 @@ error[E0221]: Ambiguous call to f for (...set of int): candidates are (xs: list 
 ## Error: No applicable overload of area for (Triangle): candidates are (c: C...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def Triangle = record (b: double)
 def area = overload ( fn (c: Circle): double -> ( c.r ), fn (s: Square): double -> ( s.s ) )
 area(Triangle(1.0))
@@ -674,7 +684,8 @@ error[E0221]: No applicable overload of area for (Triangle): candidates are (c: 
 ## Error: Ambiguous overloads of badKw: badKw(int, b: int) fits fn (a: int, ....
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def badKw = overload (
     fn (a: int, ..., b: double = 1.0, c: int = 2): double -> ( a + b + c ),
     fn (a: double, ..., b: int = 3, c: int = 4): double -> ( a + b + c )
@@ -696,7 +707,8 @@ error[E0108]: Ambiguous overloads of badKw: badKw(int, b: int) fits fn (a: int, 
 ## Error: Ambiguous overloads of badRest: badRest(int) fits fn (xs: int...) :...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def badRest = overload ( fn (xs: int...): int -> ( 1 ), fn (a: int, xs: double...): int -> ( 2 ) )
 badRest(1)
 ```
@@ -712,7 +724,8 @@ error[E0108]: Ambiguous overloads of badRest: badRest(int) fits fn (xs: int...):
 ## Error: Ambiguous overloads of badBJ: badBJ(Named & java.lang.CharSequence) ...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def badBJ = overload ( fn (x: Named): string -> ( "n" ), fn (x: java.lang.CharSequence): string -> ( "cs" ) )
 badBJ
 ```
@@ -728,7 +741,8 @@ error[E0108]: Ambiguous overloads of badBJ: badBJ(Named & java.lang.CharSequence
 ## Error: Ambiguous overloads of badJJ: badJJ(java.lang.CharSequence & java.la...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def badJJ = overload ( fn (x: java.lang.CharSequence): string -> ( "cs" ), fn (x: java.lang.Comparable of string): string -> ( "cmp" ) )
 badJJ
 ```
@@ -744,7 +758,8 @@ error[E0108]: Ambiguous overloads of badJJ: badJJ(java.lang.CharSequence & java.
 ## Error: Ambiguous overloads of badFnOv: badFnOv(fn (x: int, y: double): i...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def badFnOv = overload (
     fn (f: fn (x: int, y: double): int): int -> ( f(1, 2.0) ),
     fn (f: fn (x: double, y: int): int): int -> ( f(1.0, 2) )
@@ -766,7 +781,8 @@ error[E0108]: Ambiguous overloads of badFnOv: badFnOv(fn (x: int, y: double): in
 ## Error: Ambiguous overloads of badNull: badNull(int, int) fits fn (a: int?,...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def badNull = overload ( fn (a: int?, b: int): int -> ( b ), fn (a: int, b: int?): int -> ( a ) )
 badNull
 ```
@@ -782,7 +798,8 @@ error[E0108]: Ambiguous overloads of badNull: badNull(int, int) fits fn (a: int?
 ## Error: Ambiguous overloads of badAny: badAny(int, int) fits fn (a: any, b ...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def badAny = overload ( fn (a: any, b: int): int -> ( b ), fn (a: int, b: any): int -> ( a ) )
 badAny
 ```

@@ -7,9 +7,8 @@ unary/binary view-elementwise commutation, and view-reduction commutation across
 Interpreter, JVM `-O0`/`-O1`/`-O2`, and WebAssembly 3.0.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime; uses Java classes
+lean: unsupported: tensor
 ```
 
 ## Mixed transpose and permute cancel to identity at -O2

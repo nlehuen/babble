@@ -10,7 +10,7 @@ lean: unsupported: tensor
 ## Scalar literal parens/unary, all-axes keepDims, gather on axis>0 with long idx
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def f16 = (tensor of (float16, 2)).full(2.0f16)
 def m = (tensor of (float, 2, 3)).ones()
 def idx = (tensor of (long, 2)).of(0L, 2L)
@@ -28,7 +28,7 @@ print("" + int(r1) + "," + int(r2) + "," + r3 + "," + r4)
 ## Concat on dyn-rank and dyn non-concat axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def cDyn = fn (a: tensor of (float, dyn...), b: tensor of (float, dyn...)): int -> ( tensor.concat(0, a, b).rank() )
 def cAx = fn (a: tensor of (float, 2, dyn), b: tensor of (float, 2, 3)): int -> ( tensor.concat(0, a, b).dim(0) )
 def m = (tensor of (float, 2, 3)).ones()
@@ -42,7 +42,7 @@ print("" + cDyn(m, m) + "," + cAx(m, m))
 ## Concat on dyn concat axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def cAx2 = fn (a: tensor of (float, dyn, 2), b: tensor of (float, 3, 2)): int -> ( tensor.concat(0, a, b).dim(0) )
 print(cAx2((tensor of (float, 2, 2)).ones(), (tensor of (float, 3, 2)).ones()))
 ```
@@ -54,7 +54,7 @@ print(cAx2((tensor of (float, 2, 2)).ones(), (tensor of (float, 3, 2)).ones()))
 ## Dynamic squeeze and matmul
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def sq = fn (x: tensor of (float, dyn, 2)): int -> ( x.squeeze(0).rank() )
 def mm = fn (a: tensor of (float, 2, dyn), b: tensor of (float, 3, 2)): int -> ( a.matmul(b).rank() )
 print("" + sq((tensor of (float, 1, 2)).ones()) + "," + mm((tensor of (float, 2, 3)).ones(), (tensor of (float, 3, 2)).ones()))
@@ -67,7 +67,7 @@ print("" + sq((tensor of (float, 1, 2)).ones()) + "," + mm((tensor of (float, 2,
 ## Dynamic broadcast on dyn-rank and dyn target
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def bc = fn (t: tensor of (float, dyn...)): int -> ( t.broadcast of (2, 3) ().rank() )
 def bc2 = fn (x: tensor of (float, 1, 3)): tensor of (float, 2, dyn) -> ( x.broadcast of (2, dyn) () )
 print(bc((tensor of (float, 1, 3)).ones()))
@@ -80,7 +80,7 @@ print(bc((tensor of (float, 1, 3)).ones()))
 ## Non-const k, window, repeats, and slice start
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def m = (tensor of (float, 4)).ones()
 var k = 0; k = 2
 print("" + m.topk(0, k).get(0).dim(0) + "," + m.unfold(0, k, 1).dim(0) + "," + m.repeatInterleave(0, k).dim(0) + "," + m.slice(0, k, 4).dim(0))
@@ -93,7 +93,7 @@ print("" + m.topk(0, k).get(0).dim(0) + "," + m.unfold(0, k, 1).dim(0) + "," + m
 ## withDims with static tensor and non-generic callback
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def m = (tensor of (float, 4)).ones()
 def wd1 = m.withDims(fn (x: tensor of (float, 4)): int -> ( x.dim(0) ))
 def wd2 = (fn (d: tensor of (float, dyn)): int -> ( d.withDims(fn (x: tensor of (float, dyn)): int -> ( x.dim(0) )) ))(m)
@@ -107,7 +107,7 @@ print("" + wd1 + "," + wd2)
 ## Error: mixed bfloat16 tensor and float16 scalar
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def t = (tensor of (bfloat16, 2)).full(1.0bf16)
 def s: float16 = 1.0f16
 t + s
@@ -124,7 +124,7 @@ error[E0242]: Cannot mix float16 and bfloat16: convert explicitly
 ## Error: rand wrong arg count
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 (tensor of (float, 2)).rand(1L, 2L)
 ```
 
@@ -139,7 +139,7 @@ error[E0220]: Wrong number of arguments for tensor.rand: expected 0..1, got 2
 ## Error: fromArray wrong arg count
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 (tensor of (float, 2)).fromArray()
 ```
 
@@ -154,7 +154,7 @@ error[E0220]: Wrong number of arguments for tensor.fromArray: expected 1..2, got
 ## Error: fromMmap too few args
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 (tensor of (float, 2)).fromMmap(0, 0L)
 ```
 
@@ -169,7 +169,7 @@ error[E0220]: Wrong number of arguments for tensor.fromMmap: expected 3..4, got 
 ## Error: concat invalid axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def a = (tensor of (float, 2)).ones()
 tensor.concat(99, a, a)
 ```
@@ -185,7 +185,7 @@ error[E0205]: Axis 99 out of bounds for rank 1
 ## Error: einsum non-tensor operand
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 tensor.einsum("ij->ji", 42)
 ```
 
@@ -200,7 +200,7 @@ error[E0201]: tensor.einsum expects tensor operands, got int
 ## Error: einsum non-constant spec
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 var sp = "a"; sp = "ij->ji"
 tensor.einsum(sp, (tensor of (float, 2, 2)).ones())
 ```
@@ -216,7 +216,7 @@ error[E0201]: tensor.einsum spec must be a compile-time constant string
 ## Error: einsum dtype mismatch
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def a = (tensor of (float, 2, 2)).ones()
 def b = (tensor of (double, 2, 2)).ones()
 tensor.einsum("ij,jk->ik", a, b)
@@ -233,7 +233,7 @@ error[E0201]: tensor.einsum dtype mismatch: float vs double
 ## Error: contract too few args
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def a = (tensor of (float, k: 2)).ones()
 tensor.contract(a, a)
 ```
@@ -249,7 +249,7 @@ error[E0201]: tensor.contract requires two labeled tensors and at least one axis
 ## Error: contract non-tensor operand
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 tensor.contract(1, 2, "k")
 ```
 
@@ -264,7 +264,7 @@ error[E0201]: tensor.contract requires tensor operands
 ## Error: contract dtype mismatch
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def a = (tensor of (float, k: 2)).ones()
 def b = (tensor of (double, k: 2)).ones()
 tensor.contract(a, b, "k")
@@ -281,7 +281,7 @@ error[E0201]: tensor.contract dtype mismatch: float vs double
 ## Error: contract non-constant axis label
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def a = (tensor of (float, k: 2)).ones()
 var lbl = "x"; lbl = "k"
 tensor.contract(a, a, lbl)
@@ -298,7 +298,7 @@ error[E0201]: tensor.contract axis label must be a compile-time constant string
 ## Error: resolveAxis unknown label
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def a = (tensor of (float, r: 2, c: 3)).ones()
 a.sum("missing")
 ```
@@ -314,7 +314,7 @@ error[E0241]: Unknown axis label: missing in (r: 2, c: 3)
 ## Error: resolveAxis non-const axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def a = (tensor of (float, 2, 3)).ones()
 var ax = 1; ax = 0
 a.sum(ax)
@@ -331,7 +331,7 @@ error[E0201]: Axis index must be a compile-time constant int or string label
 ## Error: resolveAxis negative OOB
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def a = (tensor of (float, 2, 3)).ones()
 a.sum(-5)
 ```
@@ -347,7 +347,7 @@ error[E0205]: Axis -5 out of bounds for rank 2
 ## Error: resolveInsertAxis negative OOB
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def a = (tensor of (float, 2)).ones()
 a.unsqueeze(-5)
 ```
@@ -363,7 +363,7 @@ error[E0205]: Insert axis -5 out of bounds for rank 1
 ## Error: resolveInsertAxis non-const axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def a = (tensor of (float, 2)).ones()
 var ax = 1; ax = 0
 a.unsqueeze(ax)
@@ -380,7 +380,7 @@ error[E0201]: Axis index must be a compile-time constant int
 ## Error: TensorBuilder shape wrong arg count
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def b = (tensor of (float, 2)).builder()
 b.shape(1)
 ```
@@ -396,7 +396,7 @@ error[E0220]: Wrong number of arguments for tensor.shape: expected 0, got 1
 ## Error: TensorBuilder set non-int index
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def b = (tensor of (float, 2)).builder()
 b.set("x", 1.0f)
 ```
@@ -412,7 +412,7 @@ error[E0201]: Type error: expected int, got string
 ## Error: sliceUpdate non-tensor value
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 2, 3)).ones()
 t.sliceUpdate(0, 0, 42)
 ```
@@ -428,7 +428,7 @@ error[E0201]: sliceUpdate expects a tensor value, got int
 ## Error: sliceUpdate dtype mismatch
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 2, 3)).ones()
 def v = (tensor of (double, 1, 3)).ones()
 t.sliceUpdate(0, 0, v)
@@ -445,7 +445,7 @@ error[E0201]: sliceUpdate dtype mismatch: float vs double
 ## Error: sliceUpdate non-slice axis dim mismatch
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 2, 3)).ones()
 def v = (tensor of (float, 1, 4)).ones()
 t.sliceUpdate(0, 0, v)
@@ -462,7 +462,7 @@ error[E0201]: sliceUpdate non-target axis 1 mismatch: 3 vs 4
 ## Error: sliceUpdate bad axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 2, 3)).ones()
 t.sliceUpdate(99, 0, t)
 ```
@@ -478,7 +478,7 @@ error[E0205]: Axis 99 out of bounds for rank 2
 ## Error: withDims wrong arg count
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def t = (tensor of (float, 2)).ones()
 t.withDims()
 ```
@@ -494,7 +494,7 @@ error[E0220]: Wrong number of arguments for tensor.withDims: expected 1, got 0
 ## Error: withDims non-function arg
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 2)).ones()
 t.withDims(42)
 ```
@@ -510,7 +510,7 @@ error[E0201]: withDims expects a callback function, got int
 ## Error: withDims callback wrong param count
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 2)).ones()
 t.withDims(fn (a: any, b: any): int -> ( 0 ))
 ```
@@ -526,7 +526,7 @@ error[E0220]: withDims callback must accept exactly 1 tensor parameter
 ## Error: topk wrong arg count
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def t = (tensor of (float, 4)).ones()
 t.topk(0)
 ```
@@ -542,7 +542,7 @@ error[E0220]: Wrong number of arguments for tensor.topk: expected 2, got 1
 ## Error: topk bad axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 4)).ones()
 t.topk(99, 1)
 ```
@@ -558,7 +558,7 @@ error[E0205]: Axis 99 out of bounds for rank 1
 ## Error: topk k out of range (negative and > dim)
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 4)).ones()
 t.topk(0, 10)
 ```
@@ -574,7 +574,7 @@ error[E0201]: topk k=10 exceeds axis dimension 4
 ## Error: topk negative k
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 4)).ones()
 t.topk(0, -1)
 ```
@@ -590,7 +590,7 @@ error[E0201]: topk k=-1 exceeds axis dimension 4
 ## Error: gather wrong arg count
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def t = (tensor of (float, 4)).ones()
 t.gather(0)
 ```
@@ -606,7 +606,7 @@ error[E0220]: Wrong number of arguments for tensor.gather: expected 2, got 1
 ## Error: gather bad axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 4)).ones()
 t.gather(99, (tensor of (int, 2)).of(0, 1))
 ```
@@ -622,7 +622,7 @@ error[E0205]: Axis 99 out of bounds for rank 1
 ## Error: gather non-tensor index
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 4)).ones()
 t.gather(0, 42)
 ```
@@ -638,7 +638,7 @@ error[E0201]: gather requires an int or long index tensor, got int
 ## Error: unfold bad axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 4)).ones()
 t.unfold(99, 2, 1)
 ```
@@ -654,7 +654,7 @@ error[E0205]: Axis 99 out of bounds for rank 1
 ## Error: repeatInterleave bad axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 4)).ones()
 t.repeatInterleave(99, 2)
 ```
@@ -670,7 +670,7 @@ error[E0205]: Axis 99 out of bounds for rank 1
 ## Error: slice bad axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 4)).ones()
 t.slice(99, 0, 2)
 ```
@@ -730,7 +730,7 @@ error[E0242]: Invalid tensor dtype: string (expected byte, short, int, long, flo
 ## Labeled dim type arg on generic fn
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def f of (D: dim) = fn (x: tensor of (float, D)): int -> ( x.dim(0) )
 print(f of (r: 4) ((tensor of (float, r: 4)).zeros()))
 ```
@@ -742,7 +742,7 @@ print(f of (r: 4) ((tensor of (float, r: 4)).zeros()))
 ## Einsum: dyn-rank without ellipsis and labeled right axis
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def a = (tensor of (float, 2, 3)).ones()
 def b = (tensor of (float, b: 3, c: 2)).ones()
 def ed = fn (x: tensor of (float, dyn...), y: tensor of (float, dyn...)): int -> ( tensor.einsum("ij,jk->ik", x, y).rank() )
@@ -756,7 +756,7 @@ print("" + ed(a, b) + "," + tensor.einsum("ij,jk->ik", a, b).rank())
 ## Einsum: prefix before ellipsis on fixed and spread shapes
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: rejects a valid program
 def ep = tensor.einsum("b...j,b...j->b...", (tensor of (float, 2, 3, 4)).ones(), (tensor of (float, 2, 3, 4)).ones())
 def es of (B: shape) = fn (x: tensor of (float, 2, B..., 3), y: tensor of (float, 2, B..., 3)): int -> (
     tensor.einsum("b...j,b...j->b...", x, y).rank()
@@ -772,7 +772,7 @@ print("" + ep.rank() + "," + es(s, s))
 ## Einsum: dyn-axis matching on left and right
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def ed1 = fn (x: tensor of (float, 2, dyn), y: tensor of (float, 3, 2)): int -> ( tensor.einsum("ij,jk->ik", x, y).rank() )
 def ed2 = fn (x: tensor of (float, 2, 3), y: tensor of (float, dyn, 2)): int -> ( tensor.einsum("ij,jk->ik", x, y).rank() )
 def m = (tensor of (float, 2, 3)).ones()
@@ -786,7 +786,7 @@ print("" + ed1(m, m.transpose()) + "," + ed2(m, m.transpose()))
 ## Einsum: dyn-axis ellipsis matching
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def el = fn (x: tensor of (float, dyn, 2, 3), y: tensor of (float, 2, 3, 2)): int -> (
     tensor.einsum("...ij,...jk->...ik", x, y).rank()
 )
@@ -830,7 +830,7 @@ error[E0201]: Einsum subscript 'j' axis label mismatch: 'b' vs 'c'
 ## Error: einsum ellipsis batch rank mismatch
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def a = (tensor of (float, 2, 3, 4)).ones()
 def b = (tensor of (float, 1, 2, 4, 5)).ones()
 tensor.einsum("...ij,...jk->...ik", a, b)
@@ -847,7 +847,7 @@ error[E0201]: Einsum ellipsis batch shape mismatch
 ## Error: contract right operand dyn-rank
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def f = fn (a: tensor of (float, m: 2, k: 3), b: tensor of (float, dyn...)) -> ( tensor.contract(a, b, "k") )
 ```
 
@@ -862,7 +862,7 @@ error[E0201]: tensor.contract requires fixed-rank labeled tensors
 ## TensorTypes: broadcast on dyn target, spread, dyn src; HalfFloat right-side ops & ranges
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def bs of (B: shape) = fn (x: tensor of (float, B..., 3)): int -> ( x.broadcast of (B..., 3) ().rank() )
 def bd = fn (x: tensor of (float, dyn, 3)): int -> ( x.broadcast of (2, 3) ().rank() )
 def f16: float16 = 1.0f16
@@ -878,7 +878,7 @@ print("" + bd((tensor of (float, 1, 3)).ones()) + "," + (1 + f16) + "," + r1.con
 ## Error: TensorTypes invalid shape arg on relabel, reshape, broadcast, non-type-param method
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def t = (tensor of (float, 2, 2)).ones()
 t.relabel of (BadDim, 2) ()
 ```
@@ -894,7 +894,7 @@ error[E0243]: Unknown dimension in tensor shape: BadDim
 ## Error: TensorTypes invalid shape arg on broadcast
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 def t = (tensor of (float, 2, 2)).ones()
 t.broadcast of (BadDim, 2) ()
 ```
@@ -910,7 +910,7 @@ error[E0243]: Unknown dimension in tensor shape: BadDim
 ## Error: TensorTypes invalid type arg on non-parameterized tensor method
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 2, 2)).ones()
 t.sum of float ()
 ```
@@ -926,7 +926,7 @@ error[E0230]: t.sum is not generic
 ## Error: HalfFloatTypes negated f16 and bf16 suffixed literal overflow
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def x = -70000.0f16
 ```
 
@@ -941,7 +941,7 @@ error[E0242]: Float16 literal overflows finite range (-65504..65504): -70000.0f1
 ## Error: HalfFloatTypes negated bf16 suffixed literal overflow
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: accepts an invalid program
 def x = -1e40bf16
 ```
 
@@ -956,7 +956,7 @@ error[E0232]: Out of bfloat16 range: -1e40bf16
 ## Error: HalfFloatTypes var widening join float16 and bfloat16
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: reports a different diagnostic
 var x: float16 = 1.0f16
 x = 1.0bf16
 ```

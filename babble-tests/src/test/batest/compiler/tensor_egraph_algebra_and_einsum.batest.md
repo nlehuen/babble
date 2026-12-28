@@ -7,9 +7,8 @@ guards, lossless cast/clamp simplification, `where`/`concat`/`slice`/factory fol
 `einsum` lowering across Interpreter, JVM `-O0`/`-O1`/`-O2`, and WebAssembly 3.0.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime; uses Java classes
+lean: unsupported: tensor
 ```
 
 ## Unary involutions and exact binary identities preserve IEEE-754 bits

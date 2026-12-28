@@ -1,10 +1,5 @@
 # Host 64-bit MappedFile across JVM FFM and Wasm-JS (`BIP033-D11`)
 
-```skip
-babblebabble: imports std/io
-interpreter-lean: unsupported: 'io'
-```
-
 ```babble
 # babble preamble
 def io = import("std/io")
@@ -14,6 +9,11 @@ def writeSample = fn io (p: string): void -> (
     d.set(18, byte(0x50)); d.set(19, byte(0x40)); d.set(30, byte(0x08)); d.set(31, byte(0x40))
     io.fs.writeBytes(p, d)
 )
+```
+
+```skip
+babblebabble: imports std/io; uses Java classes
+interpreter-lean: unsupported: 'io'
 ```
 
 ## File mmapRead with io.using deterministic close

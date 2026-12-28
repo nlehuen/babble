@@ -16,7 +16,8 @@ export def helper = fn (a: int, ..., b: int = 10): int -> ( a + b )
 ## Error: Type error: expected (x: int, y: int = ...): int, got (x: int, y...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f: fn (x: int, y: int = ...): int = fn (x: int, y: int): int -> ( x + y )
 println(f(1))
 ```
@@ -32,7 +33,8 @@ error[E0222]: Type error: expected (x: int, y: int = ...): int, got (x: int, y: 
 ## Error: Type error: expected (x: int, y: int = ...): int, got (x: int, y... (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I = interface (
     def m: fn (x: int, y: int = ...): int
 )
@@ -77,7 +79,8 @@ assert(i.m(y: 9, x: 2) == 29)
 ## Error: Required parameter after an optional one: b
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (a: int = 1, b: int): int -> ( a + b )
 ```
 
@@ -94,7 +97,8 @@ error[E0220]: Required parameter after an optional one: b
 ## Error: Required parameter after an optional one: b (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class (a: int = 1, b: int)
 ```
 
@@ -111,7 +115,8 @@ error[E0220]: Required parameter after an optional one: b
 ## Error: Required parameter after an optional one: b (3)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f: fn (a: int = ..., b: int): int = fn (a: int = 1, b: int = 2): int -> ( a + b )
 ```
 
@@ -128,7 +133,8 @@ error[E0220]: Required parameter after an optional one: b
 ## Error: Named argument out of position: b
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int, c: int): int -> ( a + b + c )
 f(b: 2, 1, 3)
 ```
@@ -153,7 +159,8 @@ assert(f(1, b: 2, 3) == 123)
 ## Error: Parameter given twice: a
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int): int -> ( a + b )
 f(1, a: 2)
 ```
@@ -169,7 +176,8 @@ error[E0201]: Parameter given twice: a
 ## Error: Parameter given twice: a (2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int): int -> ( a + b )
 f(a: 1, a: 2)
 ```
@@ -185,7 +193,8 @@ error[E0201]: Parameter given twice: a
 ## Error: Too many parameters: 1 declared, 2 given
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn (a: int, ..., b: int): int -> ( a + b )
 f(1, 2)
 ```
@@ -201,7 +210,8 @@ error[E0220]: Too many parameters: 1 declared, 2 given
 ## Error: Type error: expected (a: int, b: int): int, got (a: int, ..., b ...
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f: fn (a: int, b: int): int = fn (a: int, ..., b: int): int -> ( a + b )
 ```
 
@@ -408,7 +418,8 @@ assert(indirect(4) == 12)
 ## Two-required-parameter function rejected for one-parameter function type
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn (a: int, b: int): int -> ( a + b )
 def indirect: fn (a: int): int = f
 ```

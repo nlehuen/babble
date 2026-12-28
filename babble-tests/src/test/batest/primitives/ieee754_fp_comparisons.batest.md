@@ -158,7 +158,7 @@ assert(s.size() == 3)
 ## Boxed non-comparable types still throw Not comparable
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def a: any = "abc"
 def b: any = 1
 a < b

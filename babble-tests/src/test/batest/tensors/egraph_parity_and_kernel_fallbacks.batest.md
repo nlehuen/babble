@@ -8,9 +8,8 @@ non-contiguous inputs, `double`/batched fallbacks, dual-output `addLayerNormPair
 JVM `-O0`/`-O1`/`-O2`, and WebAssembly 3.0.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime; uses Java classes
+lean: unsupported: tensor
 ```
 
 ## addRmsNorm 2D axis 0 with addsOne weight

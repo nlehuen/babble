@@ -50,7 +50,8 @@ assert(myMax(3, 7) == 7)
 ## IEEE-754 double min via `<` is not commutative (NaN / signed zero)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badDMin = fn commutative (a: double, b: double): double -> (
     if a < b then ( a ) else ( b )
 )
@@ -135,7 +136,8 @@ assert(a.v == 5)
 ## IEEE-754 double accumulation is not associative, hence not mut commutative
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def DAccum = class (var v: double) (
     def add = fn mut commutative (d: double) -> ( this.v += d )
 )
@@ -173,7 +175,8 @@ assert(triPair(2, 3) == Pair(2, 5))
 ## Anti-monotone in second parameter must not satisfy monotone
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def subD = fn monotone (a: double, b: double): double -> ( a - b )
 ```
 
@@ -188,7 +191,8 @@ error[E0309]: Function subD declared monotone violates monotone guarantee
 ## BIP027-D8: SCP-certified fib triggers Unused pure expression when discarded
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (n: int): int -> (
     fib(n)
     n
@@ -216,7 +220,8 @@ assert(f(5) == 6)
 ## BIP027-D8: finite-array for-loop function triggers Unused pure expression
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def sumArray = fn (xs: array of int): int -> (
     var s = 0
     for x in xs do ( s += x )
@@ -239,7 +244,8 @@ error[E0314]: Unused pure expression
 ## BIP027-D8: side-effect-free finite-array for loop in statement position
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (xs: array of int): int -> (
     for x in xs do ( x + 1 )
     0
@@ -299,7 +305,8 @@ assert(gcdMod(48, 18) == 6 and log2(16) == 4)
 ## Error: Unused pure expression
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def len = fn (xs: Node?): int -> ( if xs == null then ( 0 ) else ( 1 + len(xs.next) ) )
 def bad = fn (xs: Node?): int -> (
     len(xs)
@@ -398,7 +405,8 @@ assert(fanOut(2, 2) == 4 and evenM(4) and not oddM(4))
 ## SCP: recursive method `this.down(n - 1)` certified terminating (BIP027-D8)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Counter = record (k: int) (
     def down = fn (n: int): int -> (
         if n <= 0 then ( this.k ) else ( 1 + this.down(n - 1) )
@@ -469,7 +477,8 @@ assert(scaleD(2.0) == 7.0 and scaleL(3L) == 5L and negDiv(4.0) == 2.0)
 ## RelSignDomain: non-triangular multi-param record ctor is rejected as injective
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def badPair = fn injective (a: int, b: int): Pair -> ( Pair(a + b, a + b) )
 ```
 
@@ -572,7 +581,7 @@ assert(pickShift(5.0) == 7.0 and both(true, true) and not both(true, false))
 ## SCP: flipped constant comparisons (`0 >= n`, `1 <= n`, `0 == n` with `0 <= n`), nested both-return `if`
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def fFlip = fn (n: int): int -> (
     if 0 >= n then ( return 0 )
     if 1 <= n and 0 != n then ( 1 + fFlip(n - 1) ) else ( 0 )

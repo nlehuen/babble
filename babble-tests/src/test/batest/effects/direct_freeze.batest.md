@@ -61,7 +61,7 @@ error[E0305]: Use of moved variable b
 ## Direct freeze(move(x)) emits W0004 redundant move warning
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def f = fn (): int -> (
     def b = Box(7)
     def fb = freeze(move(b))
@@ -104,7 +104,7 @@ assert(f() == 5)
 ## Freezing an already const unique value emits W0004 redundant freeze warning
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def f = fn (): int -> (
     def b = Box(3)
     def cu = freeze(b)
@@ -132,7 +132,7 @@ warning[W0004]: Redundant freeze(...): value is already const unique
 ## Redundant freeze(move(x)) warning is deduplicated across recursive fixpoint passes
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def f = fn (n: int): int -> (
     if n <= 0 then (
         def b = Box(1)
@@ -155,7 +155,7 @@ warning[W0004]: Redundant move(...) inside freeze(...): use freeze(b) directly
 ## Move rejects double-moved deeply immutable scalar
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     def n = 42
     def a = move(n)

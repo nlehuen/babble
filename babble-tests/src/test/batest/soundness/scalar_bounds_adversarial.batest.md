@@ -117,7 +117,7 @@ java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 0
 ## Open Java interface CharSequence implementation returning negative length is not folded
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: char literal
 # skip wasm: not portable: java.lang.CharSequence
 def BadSeq = class () implements java.lang.CharSequence (
@@ -239,7 +239,7 @@ assert(naMin(-2147483648, -9223372036854775807L - 1L) == 222 and naMin(-5, -5L) 
 ## Recursive and try/finally return bounds remain sound across negative paths
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def recNeg = fn (n: int): int -> (if n <= 0 then (1) else (recNeg(n - 1) - 2))
 def tryRet = fn (x: int): int -> (
     var side = 0
@@ -592,7 +592,7 @@ assert(longMod() == 30L)
 ## Floor-div and mod by side-effecting zero must preserve RHS side effects (BIP032 round 14)
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip verifier-lean: outside the fragment: typed catch
 def f = fn (): int -> (
     var x = 0

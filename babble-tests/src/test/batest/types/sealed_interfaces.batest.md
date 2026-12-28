@@ -153,7 +153,8 @@ export def A = record () implements Sealed
 ```
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: static type error
 def closed = import("closed.ba")
 def Sneaky = record () implements closed.Sealed
 ```
@@ -169,7 +170,8 @@ error[E0122]: Cannot implement sealed interface Sealed outside its declaring mod
 ## Error: open sub-interface cannot extend sealed interface
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: static type error
 def Base = sealed interface ()
 def OpenSub = interface extends Base ()
 ```
@@ -185,7 +187,8 @@ error[E0122]: Interface OpenSub extending sealed interface Base must also be sea
 ## Error: anonymous class cannot implement top-level sealed interface
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: static type error
 def Top = sealed interface ()
 def A = record () implements Top
 def make = fn (): Top -> ((class () implements Top ())())
@@ -208,7 +211,8 @@ def Secret = record () implements Pub
 ```
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: static type error
 def bad = import("bad_export.ba")
 ```
 
@@ -223,7 +227,8 @@ error[E0125]: Exported sealed interface Pub exposes non-exported subtype Secret:
 ## Soundness: sealed interface with mutable subtype is not deeply immutable
 
 ```babble
-# skip babblebabble, interpreter-lean: static type error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: static type error
 def Node = sealed interface ()
 def Imm = record (x: int) implements Node
 def Mut = class (var x: int) implements Node
@@ -242,7 +247,6 @@ error[E0306]: Cannot transfer const borrowed to const shared (return)
 ## Generic sealed interface prunes disjoint and bounded subtypes
 
 ```babble
-# skip babblebabble: generic sealed subtype pruning
 # skip interpreter-lean: unsupported: 'match'
 def Expr of _T = sealed interface ()
 def IntLit = record (v: int) implements Expr of int
@@ -255,7 +259,6 @@ assert(eval(IntLit(3)) == 3)
 ## Generic sealed interface prunes repeated and phantom type-variable subtypes
 
 ```babble
-# skip babblebabble: generic sealed subtype pruning
 # skip interpreter-lean: unsupported: 'match'
 def Val of _T = sealed interface ()
 def PairVal of (A: int | string) = record (a: A, b: A) implements Val of A
@@ -271,7 +274,6 @@ assert(sum(PairVal(4, 5)) == 9 and sum(Phantom of int (7)) == 7)
 ## Generic two-parameter sealed interface prunes repeated type-variable mismatch
 
 ```babble
-# skip babblebabble: generic sealed subtype pruning
 # skip interpreter-lean: unsupported: 'match'
 def Bi of (_A, _B) = sealed interface ()
 def Same of T = record (a: T, b: T) implements Bi of (T, T)

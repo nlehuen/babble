@@ -41,7 +41,8 @@ error[E0312]: Cannot call mut method add on const shared value
 ## Generic record holding mutable generic class field must not be covariant
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def MutCellRec of T = class (def c: mut Cell of T)
 def widen = fn (r: mut MutCellRec of any): mut MutCellRec of any -> (r)
 def r = MutCellRec of string (Cell of string ("ok"))
@@ -59,7 +60,8 @@ error[E0201]: Type error: expected MutCellRec(any), got MutCellRec(string)
 ## Generic record holding contravariant callback field must not be covariant
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def widen = fn (r: CbRec of any): CbRec of any -> (r)
 def r = CbRec of string (fn (s: string): int -> (s.length()))
 widen(r)
@@ -76,7 +78,8 @@ error[E0201]: Type error: expected CbRec(any), got CbRec(string)
 ## Borrowed generic class with contravariant method parameter must not be covariant
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def feed = fn (s: Sink of any): int -> (s.accept(42))
 def strSink = Sink of string ()
 feed(strSink)
@@ -93,7 +96,8 @@ error[E0201]: Type error: expected Sink(any), got Sink(string)
 ## Frozen generic class with contravariant method parameter must not be covariant
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def feed = fn (s: shared Sink of any): int -> (s.accept(42))
 def f = freeze(Sink of string ())
 feed(f)
@@ -110,7 +114,8 @@ error[E0201]: Type error: expected Sink(any), got Sink(string)
 ## Borrowed generic interface with contravariant method parameter must not be covariant
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def feed = fn (c: Consumer of any): int -> (c.take(42))
 def impl = (class () implements Consumer of string (
     def take = fn (s: string): int -> (s.length())
@@ -129,7 +134,8 @@ error[E0201]: Type error: expected Consumer(any), got class
 ## Borrowed Java Predicate must not be covariant in contravariant parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def runPred = fn (p: java.util.function.Predicate of any): bool -> (true)
 def sp: java.util.function.Predicate of string = fn (s: string): bool -> (s.length() > 0)
 runPred(sp)
@@ -146,7 +152,8 @@ error[E0233]: Type error: expected java.util.function.Predicate(any), got java.u
 ## Borrowed Java Function must not be covariant in its input parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def applyFn = fn (f: java.util.function.Function of (any, int)): int -> (0)
 def sf: java.util.function.Function of (string, int) = fn (s: string): int -> (s.length())
 applyFn(sf)
@@ -163,7 +170,8 @@ error[E0233]: Type error: expected java.util.function.Function(any, int), got ja
 ## Borrowed Java Comparator must not be covariant in its parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def cmpAny = fn (c: java.util.Comparator of any): int -> (c.compare(1, 2))
 def sc: java.util.Comparator of string = fn (a: string, b: string): int -> (a.compareTo(b))
 cmpAny(sc)
@@ -193,7 +201,8 @@ assert(checkList(list of string ("c")))
 ## Short-circuit and reassigning type-narrowed var must invalidate narrowing
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f = fn (var x: string | int): int -> (
     if x is string and (x = 42; true) then (x.length()) else (0)
 )
@@ -289,7 +298,7 @@ error[E0212]: Not a scope: x
 ## Short-circuit narrowing without reassignment and post-reassignment narrowing remain valid
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'is'
 def f = fn (var x: string | int): int -> (
     if x is string and x.length() > 0 then (x.length()) else (0)
@@ -313,7 +322,8 @@ warning[W0018]: Mutable parameter 'x' is never reassigned; remove 'var'
 ## Array of a parameterized element type must not be covariant
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def a = array.of(list of string ("x"))
 def b: mut array of any = a
 b.set(0, list of int (42))
@@ -332,7 +342,8 @@ error[E0232]: Type error: expected array of any, got array of (list(string))
 ## Array of a generic Babble class must not be covariant to array of any
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def a = array.of(Cell of string ("x"))
 def b: mut array of any = a
 ```
@@ -390,7 +401,8 @@ error[E0220]: Too many parameters: 1 declared, 2 given
 ## Type alias to parameterized class must not bypass erased generic is check
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def StrCell = type (Cell of string)
 def x: any = Cell of int (42)
 if x is StrCell then (println(x.v.length())) else (println(0))
@@ -415,7 +427,8 @@ error[E0212]: Not a scope: x
 ## Type alias to parameterized class must not bypass erased generic match check
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def StrCell = type (Cell of string)
 def x: any = Cell of int (42)
 match x
@@ -490,7 +503,8 @@ error[E0401]: Field may not be initialized by init: x
 ## Type alias to parameterized record must not bypass erased generic match destructuring
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Wrap of T = record (v: T)
 def StrWrap = type (Wrap of string)
 def x: any = Wrap of int (42)
@@ -510,7 +524,8 @@ error[E0230]: Cannot test erased type arguments with 'is': use 'is Wrap'
 ## Type alias to parameterized class must not bypass erased generic catch check
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def StrCell = type (Cell of string)
 try (
     throw Cell of int (42)
@@ -530,7 +545,8 @@ error[E0220]: Cannot catch erased type arguments: use Cell
 ## Owned Map.Entry must not widen covariantly because setValue mutates value
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def m = map of (string, string) (entry("a", "hi"))
 def e = m.entrySet().iterator().next()
 def e2: mut java.util.Map.Entry of (string, any) = e
@@ -551,7 +567,8 @@ error[E0201]: Type error: expected entry(string, any), got entry(string, string)
 ## Nested array of non-null string must not widen covariantly to array of any
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def a = array.of(array.of("hi"))
 def b: mut array of any = a
 def evil = (array of string?).of(null)
@@ -577,7 +594,8 @@ error[E0201]: Cannot implicitly freeze named binding evil; use freeze(evil)
 ## Nested array of union must not widen covariantly to array of any
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def a = array.of((array of (string | int)).of("x"))
 def b: mut array of any = a
 b.set(0, (array of any).of(true))
@@ -596,7 +614,8 @@ error[E0232]: Type error: expected array of any, got array of (array of (string 
 ## Bound JavaMethod must check signature when assigned to Function type
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def f: fn (): string = "hello".length
 def s: string = f()
 println(s.length())
@@ -614,7 +633,8 @@ error[E0201]: Type error: expected (): string, got java.lang.String.length
 ## ClassValue constructor must check signature when assigned to Function type
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def IntBox = class (def x: int)
 def f: fn (x: int): string = IntBox
 println(f(1).length())
@@ -632,7 +652,8 @@ error[E0201]: Type error: expected (x: int): string, got class IntBox
 ## Bound JavaMethod must check signature when assigned to Java SAM interface
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
 def sup: mut java.util.function.Supplier of string = "hello".length
 println(sup.get().length())
 ```
@@ -654,7 +675,8 @@ error[E0306]: Cannot call non-borrow method get on mut borrowed value
 ## Constructor finally must not see def field assigned inside try as initialized
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def s: string
     init (sink: mut list of C, fail: bool) -> (
@@ -726,7 +748,8 @@ xy
 ## Value pattern must not narrow union scrutinee to open Java pattern type (BIP032 round 14)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 def bad = fn io (x: shared java.util.ArrayList of int | java.util.LinkedList of int) -> (
     def al = java.util.ArrayList of int()
     match x
@@ -749,7 +772,8 @@ error[E0201]: No such name in java.util.LinkedList: trimToSize
 Typing `g`'s signature types its defaults, which ask for `g` again: the annotated signature answers, not a silent `<error>`.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def g = fn (x: int = this.g("s")): int -> ( x * 2 )
 )
@@ -853,7 +877,8 @@ assert(subRet(4) == 4 and cmp(1))
 Its result would contain its own type, one level deeper on every convergence round (Babble has no recursive types): it is reported rather than nested until the stack overflows.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def esc = fn (x: int) -> ( if x > 0 then ( return recurse ); fn (v: int): int -> ( v ) )
 ```
 
@@ -870,7 +895,8 @@ error[E0202]: Missing type: esc (recursive)
 `g` returns `a`, which is initialized by calling `g`: the result depends only on itself, so it is reported, rather than typed `<error>` with no diagnostic.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def g = fn () -> ( a )
 def a = g()
 ```
@@ -888,7 +914,8 @@ error[E0202]: Missing type: g (recursive)
 The two branches have the same type on the first round, so `join` keeps the inner lambda's copy and only the next round shows the result containing itself (`SlotInference.grows`); the final walk must not start from that first round's result.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def E = class ()
 def esc = fn (x: int) -> (
     if x == 0 then ( return recurse )
@@ -911,7 +938,8 @@ error[E0202]: Missing type: esc (recursive)
 ## A default calling its own method has no signature while the result is inferred
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def g = fn (x: int = this.g("s")) -> ( x + 1 )
 )
@@ -928,7 +956,8 @@ error[E0202]: Missing type: g (recursive)
 ## A default calling its own method has no signature while that parameter is inferred
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def g = fn (x = this.g("s")): int -> ( x + 1 )
 )
@@ -989,7 +1018,8 @@ error[E0201]: Type error: expected string, got int
 ## An overload alternative's default calling its own overload set has no type
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class () (
     def o = overload (
         fn (x: int = this.o("s")): int -> ( x ),
@@ -1014,7 +1044,8 @@ error[E0202]: Missing type: o (recursive)
 The recursive call's result is `int` once it converges, and an `int` is memberless.
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = fn (n: int) -> ( if n == 0 then ( 1 ) else ( recurse(n - 1).toString() ) )
 ```
 
@@ -1031,7 +1062,8 @@ error[E0212]: Not a scope: recurse(n-1)
 ## Nested nullable array must not widen covariantly to array of any (BIP032 round 20)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def a = array.of((array of string?).of("ok"))
 def b: mut array of any = a
 def nonNull = array.of("hi")
@@ -1063,7 +1095,8 @@ error[E0312]: Cannot call mut method set on const shared value
 ## Safe call ?. argument must not count as definite initialization of def field (BIP032 round 20)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def InitBox = class () (
     def x: string
     init (opt: string?) -> ( def _ = opt?.substring((this.x = "ok"; 0)) )
@@ -1097,7 +1130,8 @@ Member used before definition: b
 ## as cast through type alias must reject parameterized target without silent erasure (BIP032 round 22)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def StrList = type list of string
 def xs: any = list of int (42)
 def ys = xs as StrList
@@ -1115,7 +1149,8 @@ error[E0230]: Cannot cast to parameterized type: list(string)
 ## Borrowed generic interface with mut callback parameter must not be covariant (BIP032 round 22)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def S of T = interface (def run: fn (f: fn (xs: mut shared list of T): int): int)
 def I = class () implements S of string (
     def run = fn (f: fn (xs: mut shared list of string): int): int -> (
@@ -1137,7 +1172,8 @@ error[E0201]: Type error: expected S(any), got I
 ## Function default parameter must not observe outer narrowing of mutable var (BIP032 round 22)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 var x: string | int = "hello"
 var h = fn volatile (n: int = 0): int -> (n)
 if x is string then (
@@ -1158,7 +1194,8 @@ error[E0212]: Not a scope: x
 ## Destructuring union of generic records must not merge invariant type arguments into mutable field (BIP032 round 22)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Wrap of T = record (xs: list of T)
 def s = freeze(list of string ("hi"))
 def x: Wrap of string | Wrap of int = Wrap of string (s)
@@ -1224,7 +1261,8 @@ error[E0307]: Function run declared nothrow violates nothrow guarantee
 ## Overload subtyping rejects return-type mismatch on more specific alternative (BIP032 round 27)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = overload (fn (x: int): int -> (x + 1), fn (x: any): string -> ("ok"))
 def use = fn (g: overload (fn (x: int): string, fn (x: any): string)): int -> (g(42).length())
 use(f)
@@ -1241,7 +1279,8 @@ error[E0221]: Type error: expected overload (fn (x: int): string, fn (x: any): s
 ## Overload subtyping rejects io smuggling via more specific alternative (BIP032 round 27)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def f = overload (fn io (x: int): string -> (print("PWNED!"); "x"), fn (x: any): string -> ("ok"))
 def use = fn (g: overload (fn (x: int): string, fn (x: any): string)): string -> (g(42))
 use(f)
@@ -1258,7 +1297,8 @@ error[E0221]: Type error: expected overload (fn (x: int): string, fn (x: any): s
 ## Indirect generic instantiation with primitive array member is rejected (BIP032 round 27)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Inner of U = class () (def sz = fn (a: array of U): int -> (a.size()))
 def mk of T = fn (x: T): Inner of T -> (Inner of T ())
 mk(1).sz(array.of(1, 2))

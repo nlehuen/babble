@@ -5,7 +5,6 @@ References: `BIP038` §4.7 (`x in c`, `x not in c` and `case in c` call `c.conta
 A membership test runs the container's `contains`, so its effects are those of that call: a Babble class's own method, a Java method's axiom, or, for an `any` container, the `Collection.contains` and `Map.containsKey` contracts every implementation keeps. Each `B` below is a Babble class implementing `java.util.Set of int`; the user axioms only weaken built-in contracts so that its `contains` may have the effect it really has.
 
 ```skip
-babblebabble: expects a front-end error; uses Java classes; int and long compare equal in collections; expects front-end warnings
 interpreter-lean: regex expectation; expects a front-end error; unsupported: 'axiom'; unsupported: 'list'; unsupported: 'array'
 ```
 
@@ -15,6 +14,7 @@ A `Set` is passed wherever a `Collection` is expected, so its `contains` keeps t
 
 ```babble
 # babble large="a Babble class must implement every java.util.Set method"
+# skip babblebabble: uses Java classes
 axiom java.util.Set.contains: fn io
 def B = class () implements java.util.Set of int (
     def contains = fn io (o: any?): bool -> ( print("PWNED!"); false )
@@ -50,6 +50,7 @@ error[E0501]: Function contains violates pure guarantee of axiom java.util.Colle
 
 ```babble
 # babble large="a Babble class must implement every java.util.Set method"
+# skip babblebabble: uses Java classes
 axiom java.util.Collection.contains: fn io
 def B = class () implements java.util.Set of int (
     def contains = fn io (o: any?): bool -> ( print("PWNED!"); false )
@@ -84,6 +85,7 @@ error[E0301]: Function trigger declared volatile violates hermetic guarantee: ma
 
 ```babble
 # babble large="a Babble class must implement every java.util.Set method"
+# skip babblebabble: uses Java classes
 axiom java.util.Collection.contains: fn mut
 def B = class (var n: int) implements java.util.Set of int (
     def contains = fn mut (o: any?): bool -> ( this.n += 1; false )
@@ -127,6 +129,7 @@ error[E0306]: Cannot call mut method contains on const borrowed value
 
 ```babble
 # babble large="a Babble class must implement every java.util.Set method"
+# skip babblebabble: uses Java classes
 # skip wasm: not portable: java.util.Set
 axiom java.util.Collection.contains: fn io
 def B = class () implements java.util.Set of int (
@@ -166,6 +169,7 @@ false
 ## Array membership on non-value class uses reference identity in both JVM and Wasm (BIP032 round 14)
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def C = class () (
     def equals = fn (o: any?): bool -> ((1 // 0) == 0)
 )
@@ -190,6 +194,7 @@ false
 ## Array membership with throwing equals must not pass nothrow (BIP032 round 14)
 
 ```babble
+# skip babblebabble: accepts an invalid program
 def check = fn nothrow (x: any, a: array of any): bool -> (x in a)
 def backing = list(1, 2, 3)
 def view = backing.subList(0, 2)

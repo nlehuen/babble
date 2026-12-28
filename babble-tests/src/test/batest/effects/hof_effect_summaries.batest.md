@@ -50,7 +50,8 @@ assert(readFrozen(freeze(Cell(5))) == 5 and readGlobal() == 6)
 ## Symbolic thisFlow readsThis rejects pure function reading global Cell via method HOF
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def g = Cell(5)
 def bad = fn (): int -> ( g.inspectSelf(readCell) )
 ```
@@ -74,7 +75,8 @@ assert(applyGlobal(incCell) == 2 and g.v == 2)
 ## Symbolic extFlow with mut callback rejects pure HOF declaration
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def g = Cell(1)
 def bad = fn (f: fn (mut Cell): int): int -> ( f(g) )
 ```
@@ -105,7 +107,8 @@ assert(v() == 9)
 ## Symbolic extFlow with reading callback rejects pure HOF declaration
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def g = Cell(9)
 def bad = fn (f: fn (Cell): int): int -> ( f(g) )
 ```
@@ -131,7 +134,8 @@ assert(h.ref != null)
 ## Symbolic non-borrowed callback parameter rejects borrowed argument escape
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def fwdStore = fn (h: mut Holder, b: shared Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
 def bad = fn (h: mut Holder, b: Box) -> ( fwdStore(h, b, storeBox) )
 ```
@@ -163,7 +167,8 @@ assert(same(h.ref, c))
 ## Symbolic borrowThis false rejects borrowed receiver escape at call site
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def storeCell = fn (h: mut Holder, c: shared Cell) -> ( h.ref = c )
 def bad = fn (h: mut Holder, c: Cell) -> ( c.shareSelf(h, storeCell) )
 ```
@@ -284,7 +289,8 @@ assert(h.ref != null)
 ## Transitive HOF forwarding rejects borrowed argument escape
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def inner = fn (h: mut Holder, b: shared Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
 def outer = fn (h: mut Holder, b: shared Box, g: fn (mut Holder, shared Box)) -> ( inner(h, b, g) )
 def bad = fn (h: mut Holder, b: Box) -> ( outer(h, b, storeBox) )

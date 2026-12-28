@@ -4,9 +4,8 @@ Verifies static dimensional typing, rank polymorphism, dtype/accumulator support
 numerical parity of `W.matmulIndexed(ids, x)` across Interpreter, JVM (`-O0`/`-O1`/`-O2`), and Wasm.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: accepts an invalid program; has no tensor runtime; reports a different diagnostic
+lean: unsupported: tensor
 ```
 
 ## 1-D ids with broadcast x (K) produces (M, P)

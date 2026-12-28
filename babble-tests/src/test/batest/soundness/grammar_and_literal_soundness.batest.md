@@ -28,7 +28,6 @@ assert(cell.get(0) == 1 and evals == 1)
 ## Compound %= on array element and object field evaluates receiver once and preserves %= 0 throw
 
 ```babble
-# skip babblebabble: catch: exception also catches run-time errors
 # skip verifier-lean: outside the fragment: typed catch
 def Counter = class (var hits: int = 0, var v: int = -13) (
     def self = fn mut (): mut Counter -> (this.hits += 1; this)

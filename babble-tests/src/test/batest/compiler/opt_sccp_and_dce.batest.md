@@ -48,7 +48,7 @@ fn foldBranch (flag:bool) -> int {nothrow unique}
 ## SCCP folds foldable static JDK calls and primitive conversions
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: 'as'
 def foldMath = fn (flag: bool): double -> (
     def a = if flag then (-9) else (-9)
@@ -124,7 +124,7 @@ fn ieee (neg:bool) -> double {nothrow unique}
 ## MirDce eliminates dead pure computations and dead loop-carried block parameters
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def deadLoopParam = fn (n: int): int -> (
     var live = 0
     var dead = 1
@@ -404,7 +404,7 @@ fn sccpRel (p:bool) -> int {nothrow unique}
 ## SCCP folds constant truthiness and long/float/char JDK calls
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: float literal
 def sccpJdk = fn (p: bool): double -> (
   def l = if p then (-7L) else (-7L)

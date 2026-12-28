@@ -36,8 +36,8 @@ def both = fn (f: fn of T (t: T): T): string -> ( "" + f(1) + f("a") )
 ```
 
 ```skip
-interpreter-babble-jvm-o2: uses Java classes; expects a front-end error
-interpreter-babble-wasm-o2: uses Java classes; expects a front-end error; session case (no Wasm REPL)
+interpreter-babble-jvm-o2: uses Java classes
+interpreter-babble-wasm-o2: uses Java classes; session case (no Wasm REPL)
 ```
 
 ## Case 1

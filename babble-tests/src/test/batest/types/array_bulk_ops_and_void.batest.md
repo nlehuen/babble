@@ -26,7 +26,7 @@ println(a.total)
 ## Explicit return expr inside void function remains a compile error
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def bad = fn (): void -> (
     return 42

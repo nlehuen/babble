@@ -145,7 +145,7 @@ assert(wFloat.get(1) == 6.0f and wDouble.get(0) == 7.0)
 ## Non-null array element checks are erased to String[] at runtime and emit Unchecked cast warnings
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def raw1: any = array.of("hi", "there")
 def raw2: any = (array of string?)(2)
 raw2 as array of string?
@@ -181,7 +181,7 @@ warning[W0003]: Unchecked cast: array of string
 ## Error: java.lang.ArrayStoreException: Square
 
 ```babble
-# skip babblebabble: arrays have no static element type to check stores against
+# skip babblebabble: behaves differently at run time: arrays have no static element type to check stores against
 def Shape = interface (def area: fn (): int)
 def Circle = class (def r: int) implements Shape (def area = fn (): int -> (this.r))
 def Square = class (def s: int) implements Shape (def area = fn (): int -> (this.s))
@@ -197,7 +197,7 @@ java.lang.ArrayStoreException: Square
 ## Error: java.lang.ArrayStoreException: array of Square
 
 ```babble
-# skip babblebabble: arrays have no static element type to check stores against
+# skip babblebabble: behaves differently at run time: arrays have no static element type to check stores against
 def Circle = class (def r: int)
 def Square = class (def s: int)
 def mat = array.of((array of Circle?).of(Circle(1)))
@@ -226,7 +226,7 @@ assert(cloneRef is array of int)
 ## Error: No such name in array of int: length (use size())
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 array.of(1, 2).length
 ```
 
@@ -241,7 +241,7 @@ error[E0232]: No such name in array of int: length (use size())
 ## Error: No default element: array of string has non-null elements
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 (array of string)(2)
 ```
 

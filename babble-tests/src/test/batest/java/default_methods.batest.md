@@ -25,7 +25,7 @@ def IntOp = type java.util.function.IntUnaryOperator
 ```
 
 ```skip
-babblebabble: uses Java classes; expects front-end warnings; expects a front-end error
+babblebabble: uses Java classes
 interpreter-lean: unsupported: Java interfaces; expects a front-end error
 ```
 

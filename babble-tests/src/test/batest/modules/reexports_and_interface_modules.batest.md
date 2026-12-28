@@ -79,7 +79,7 @@ assert(A().area() + B().area() == 3.0 and A().kind() == "shape")
 ## Unexported interface cannot be implemented
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def re = import("reexport.ba")
 def C = class () implements re.HiddenI ( def f = fn (): int -> ( 1 ) )
 ```
@@ -97,7 +97,7 @@ error[E0122]: implements needs a statically known interface
 ## Unexported module cannot provide interface for implements
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def re = import("reexport.ba")
 def C = class () implements re.secretMod.Shape ( def area = fn (): double -> ( 1.0 ) )
 ```
@@ -115,7 +115,7 @@ error[E0122]: implements needs a statically known interface
 ## Non-module reassigned export cannot provide interface for implements
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def re = import("reexport.ba")
 def C = class () implements re.mutableVal.Shape
 ```
@@ -133,7 +133,7 @@ error[E0122]: implements needs a statically known interface
 ## Implementing an interface from a module still in an import cycle fails statically
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 import("cyc_iface_a.ba")
 ```
 
@@ -186,7 +186,7 @@ assert(pureUse(4) == 12)
 ## Cross-module higher-order effect specialization rejects io callback in pure caller
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def h = import("hof_calling.ba")
 def bad = fn (n: int): int -> ( h.apply(n, fn io (v: int): int -> ( println(v); v )) )
 ```

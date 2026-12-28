@@ -124,7 +124,8 @@ error[E0208]: Not a number: x
 ## Error: Type error: expected int, got string
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def add1 = fn (x) -> ( x + 1 )
 assert(add1(2) == 3)
 print(add1("bad"))
@@ -246,7 +247,8 @@ error[E0220]: Too many parameters: 2 declared, 3 given
 ## Error: Type error: expected bool, got any
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def v: any = 123
 assert(v)
 ```

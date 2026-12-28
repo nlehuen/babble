@@ -65,7 +65,8 @@ java.lang.NumberFormatException: For input string: "notanumber"
 ## Error: Not comparable: dyn(C()) and dyn(C())
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def C = class ()
 dyn(C()) < dyn(C())
 ```
@@ -96,7 +97,8 @@ error[E0208]: Not a number: dyn("abc")
 ## Error: Not comparable: dyn(1) and dyn(2)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 dyn(1) < dyn(2)
 ```
 
@@ -111,7 +113,7 @@ error[E0232]: Not comparable: dyn(1) and dyn(2)
 ## Case 8
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
 # skip wasm: not portable: java.lang.StringBuilder
 def A = class ()
@@ -239,7 +241,8 @@ assert(st.sval == "abc")
 ## Error: Not a scope: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def x = dyn(42)
 x.foo
 ```
@@ -287,7 +290,7 @@ assert(sum == 75)
 ## Case 21
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: stuck: No such name: java
 # skip wasm: not portable: java.*
 def A = class (_: int)
@@ -334,7 +337,7 @@ Type error: expected string, got Foo
 ## Error: Value members are read-only: x
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def Pt = record (def x: int)
 def pt = Pt(3)
@@ -360,7 +363,8 @@ error[E0213]: Value members are read-only: x
 ## Error: Cannot assign final field: java.lang.Integer.MAX_VALUE
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 java.lang.Integer.MAX_VALUE = 1
 ```
 
@@ -388,7 +392,8 @@ assert(d == 2.5)
 ## Error: No applicable overload of java.lang.Boolean.logicalAnd for (any, bool)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 java.lang.Boolean.logicalAnd(dyn("bad"), true)
 ```
 
@@ -403,7 +408,8 @@ error[E0221]: No applicable overload of java.lang.Boolean.logicalAnd for (any, b
 ## Error: No applicable overload of java.lang.Integer.parseInt for (any)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: uses Java classes
+# skip interpreter-lean: expects a front-end error
 java.lang.Integer.parseInt(dyn(123))
 ```
 
@@ -456,7 +462,7 @@ warning[W0004]: Redundant type test: double is always any
 ## Case 30
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: uses Java classes
 # skip interpreter-lean: unsupported: Java interfaces
 # skip wasm: not portable: java.util.ArrayList
 def I = interface ( def id: fn (): int )
@@ -481,7 +487,8 @@ warning[W0004]: Redundant type test: C is always java.lang.Runnable
 ## Error: Cannot cast to a function type
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def fnAny: any = fn (x: int): int -> ( x + 1 )
 def fnCast = fnAny as fn (x: int): int
 ```
@@ -497,7 +504,6 @@ error[E0230]: Cannot cast to a function type
 ## Error: Type error: expected P, got P (expected T#, got T#)
 
 ```babble
-# skip babblebabble: type errors do not name type parameters
 # skip interpreter-lean: expects a front-end error
 def make = fn (): any -> (
     def P = class (def x: int)

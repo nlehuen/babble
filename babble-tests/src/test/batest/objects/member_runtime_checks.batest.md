@@ -61,7 +61,7 @@ error[E0103]: Cannot assign method: m
 ## Writing a missing member
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def C = class ()
 def c = C()
@@ -132,7 +132,7 @@ assert(a.v + b.v == 11 and C.count() == 2)
 ## Writing a static def member
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def C = class () static ( def k = 1 )
 C.k = 2
@@ -219,7 +219,7 @@ V(x: 5)
 ## A missing operator method
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def E = class ()
 print(E() + 1)

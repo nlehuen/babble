@@ -6,9 +6,8 @@ and Stage 2 / post-extraction dual-output fusion (`TensorFusionRules`,
 WebAssembly 3.0.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime
+lean: unsupported: tensor
 ```
 
 ## Unary einsum lowering for identity and 3D permute

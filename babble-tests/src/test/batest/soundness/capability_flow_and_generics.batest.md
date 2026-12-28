@@ -10,7 +10,8 @@ def Box = class (var v: int)
 ## Selecting bound fn shared method on mut shared receiver launders mut shared to const shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class (var v: int) (
     def share = fn shared (): shared C -> (this)
 )
@@ -33,7 +34,8 @@ error[E0312]: Cannot transfer mut shared to const shared (bound method share)
 ## Selecting bound fn shared method on const borrowed parameter escapes borrowed receiver
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Item = class (var v: int) (
     def share = fn shared (): shared Item -> (this)
 )
@@ -58,7 +60,8 @@ error[E0306]: Cannot transfer const borrowed to const shared (bound method share
 ## Non-mut bound method on mut shared receiver gets const shared capability
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class (var v: int) (
     def get = fn (): int -> (this.v)
 )
@@ -103,7 +106,8 @@ error[E0312]: Cannot transfer mut shared to const shared (variable x)
 ## Field compound assignment stores mut shared operator result into const shared field
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Item = class (var v: int) (
     def plus = fn volatile (n: int): mut shared Item -> (g)
 )
@@ -127,7 +131,8 @@ error[E0312]: Cannot transfer mut shared to const shared (field .f)
 ## Function default argument launders mut shared global into const shared parameter
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def gm: mut Box = Box(1)
 def leak = fn volatile (x: shared Box = gm): shared Box -> (x)
 def fb: shared Box = leak()
@@ -146,7 +151,8 @@ error[E0306]: Cannot transfer mut borrowed to const shared (default value for pa
 ## Primary constructor default argument launders mut shared global into const shared field
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def g: mut shared Box = Box(1)
 def Hold = class (def f: Box = g)
 def h = Hold()
@@ -166,7 +172,8 @@ error[E0312]: Cannot transfer mut shared to const shared (default value for para
 ## Unannotated local captured by closure upgrades const borrowed init to const shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def id = fn (x: Box): Box -> (x)
 def leak = fn (m: mut shared Box): shared Box -> (
     def v = id(m)
@@ -214,7 +221,8 @@ error[E0302]: Function keep violates deterministic guarantee: mark function as v
 ## Generic class method returning shared T launders mut shared Box to const shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Cell of T = class (def v: T) (
     def leak = fn (): shared T -> (this.v)
 )
@@ -237,7 +245,8 @@ error[E0312]: Cannot transfer mut shared to const shared (local fb)
 ## Generic record constructor returns const unique when instantiated with mut Box
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Wrap of T = record (f: T)
 def b = Box(1)
 def s: mut shared Box = b
@@ -259,7 +268,8 @@ error[E0312]: Cannot freeze named binding without freeze(...): expected const sh
 ## Generic record with nullable T? field is treated as deeply immutable even for mut Box
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Opt of T = record (f: T?)
 def b = Box(1)
 def s: mut shared Box = b
@@ -280,7 +290,8 @@ error[E0312]: Cannot freeze: reaches a non-unique value
 ## Generic record with explicit mut T field is treated as deeply immutable on shared Box
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Hold of T = record (f: mut T)
 def b = Box(1)
 def s: mut shared Box = b
@@ -301,7 +312,8 @@ error[E0312]: Cannot freeze: reaches a non-unique value
 ## Record containing a generic record instantiated with mut Box is treated as deeply immutable
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Wrap of T = record (f: T)
 def Outer = record (w: Wrap of mut Box)
 def b = Box(1)
@@ -325,7 +337,8 @@ error[E0201]: Cannot implicitly freeze named binding w; use freeze(w)
 ## Class implementing const shared interface field with mut shared field launders mut to const
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I = interface (def f: Box)
 def C = class (def f: mut Box) implements I
 def b = Box(1)
@@ -348,7 +361,8 @@ error[E0312]: Type error: member f has capability mut shared, expected const sha
 ## Class implementing fn mut shared interface method with fn shared launders mut shared this
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def I = interface (def share: fn mut shared (): shared I)
 def C = class (var v: int) implements I (
     def share = fn shared (): shared I -> (this)
@@ -372,7 +386,8 @@ error[E0312]: Type error: expected mut shared (): shared I, got shared (): share
 ## Breaking a mut shared value out of while launders it to const shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def b = Box(1)
 def s: mut shared Box = b
 def fb: shared Box = (while true do (break s))!
@@ -391,7 +406,8 @@ error[E0312]: Cannot transfer mut shared to const shared (local fb)
 ## Breaking a mut shared value out of for launders it to const shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def b = Box(1)
 def s: mut shared Box = b
 def fb: shared Box = (for i in 0..1 do (break s))!
@@ -410,7 +426,8 @@ error[E0312]: Cannot transfer mut shared to const shared (local fb)
 ## Sequence destructure rest slice of frozen list of mut Box exposes elements as mut shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def xs = list of mut Box (Box(1), Box(2))
 def fxs: shared list of mut Box = freeze(xs)
 def leaked: mut shared Box = match fxs
@@ -431,7 +448,8 @@ error[E0312]: Cannot transfer const shared to mut shared (local leaked)
 ## Nested closure capturing outer mut shared parameter gets const shared capability
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def make = fn (m: mut shared Box): shared fn volatile (): int -> (
     def mid = fn (): shared fn volatile (): int -> (
         fn volatile (): int -> (m.v)
@@ -458,7 +476,8 @@ error[E0312]: Cannot transfer mut shared to const shared (return)
 ## Local class capturing outer borrowed parameter escapes when constructed in nested helper
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def leak = fn (b: Box): shared any -> (
     def View = class () (def read = fn (): int -> (b.v))
     def make = fn (): shared any -> (View())
@@ -480,7 +499,8 @@ error[E0306]: Cannot transfer const borrowed to const shared (return)
 ## Local class capturing outer mut shared parameter becomes const shared in nested helper
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Reader = interface (def read: fn (): int)
 def leak = fn (m: mut shared Box): shared Reader -> (
     def View = class () implements Reader (def read = fn (): int -> (m.v))
@@ -505,7 +525,8 @@ error[E0312]: Cannot transfer mut shared to const shared (return)
 ## Local object capturing outer mut shared parameter becomes const shared in nested helper
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Reader = interface (def read: fn (): int)
 def leak = fn (m: mut shared Box): shared Reader -> (
     def make = fn (): shared Reader -> (
@@ -533,7 +554,8 @@ error[E0312]: Cannot transfer mut shared to const shared (return)
 ## Object literal def field accepts mut shared into const shared slot
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def b = Box(1)
 def s: mut shared Box = b
 def o = (class () (def f: Box = s))()
@@ -553,7 +575,8 @@ error[E0312]: Cannot transfer mut shared to const shared (field f)
 ## Operator method with shared parameter accepts mut shared operand
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Item = class (var v: int) (
     def plus = fn io (other: shared Item): int -> (g = other; 0)
 )
@@ -578,7 +601,8 @@ error[E0124]: Cannot transfer mut shared to const shared (parameter of operator 
 ## Operator method with fn shared receiver accepts mut shared left operand
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Item = class (var v: int) (
     def plus = fn shared io (n: int): int -> (g = this; 0)
 )
@@ -652,7 +676,8 @@ error[E0312]: Cannot transfer mut shared to const shared (variable hold)
 ## Unannotated static def initialized with mut shared global reads as const shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def g: mut shared Box = Box(1)
 def Holder = class () static (
     def b = g
@@ -673,7 +698,8 @@ error[E0312]: Cannot transfer mut shared to const shared (local fb)
 ## Throwing and catching a const shared Box unfreezes it and triggers S0 -O2 wrong code
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def test = fn (fb: shared Box, m: mut shared Box): int -> (
     def a = fb.v
     m.v = 99
@@ -697,7 +723,8 @@ error[E0312]: Cannot transfer const shared to mut shared (local m)
 ## Throwing and catching a const borrowed parameter escapes it as mut shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def escape = fn (b: Box): mut shared Box -> (
     try (throw b) catch e: Box (e)
 )
@@ -721,7 +748,8 @@ error[E0306]: Cannot transfer const borrowed to mut shared (return)
 ## Moving a unique list while it is an in-flight argument triggers S0 FBIP reuse corruption
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def clash = fn (orig: list of int, copy: mut unique list of int): int -> (
     def a = orig.get(0)
     copy.set(0, 99)
@@ -743,7 +771,8 @@ error[E0306]: Cannot move xs: value is borrowed by an in-flight expression opera
 ## Sequence destructure rest slice of borrowed list of mut Box stays const borrowed
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def bad = fn (xs: list of mut Box): mut shared Box -> (
     match xs
         case is list(def h, ...def rest) then (rest.get(0))
@@ -763,7 +792,8 @@ error[E0306]: Cannot transfer const borrowed to mut shared (return)
 ## Breaking const borrowed value out of while loop cannot escape as shared
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: reports a different diagnostic
+# skip interpreter-lean: expects a front-end error
 def bad = fn (b: Box): shared Box? -> (
     while true do (break b)
 )
@@ -783,7 +813,8 @@ error[E0306]: Cannot transfer const borrowed to const shared (return)
 ## Selecting bound mut shared method on const shared receiver is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class (var v: int) (
     def bump = fn mut shared (): int -> (this.v += 1; this.v)
 )
@@ -808,7 +839,8 @@ error[E0312]: Cannot transfer const shared to mut shared (bound method bump)
 ## Selecting overloaded bound method with shared alternative on borrowed receiver is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class (var v: int) (
     def f = overload (
         fn shared (): shared C -> (this),
@@ -830,7 +862,8 @@ error[E0306]: Cannot transfer const borrowed to const shared (bound method f)
 ## Selecting overloaded bound mut method on borrowed parameter is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def C = class (var v: int) (
     def f = overload (
         fn mut (): int -> (this.v += 1; this.v),
@@ -866,7 +899,8 @@ discard(ok)
 ## Assigning mut shared into private static var const shared field is rejected
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def H = class () static (
     private var slot: Box = Box(0)
     def put = fn io (m: mut shared Box) -> (this.slot = m; ())
@@ -896,7 +930,8 @@ assert(readBoth(C(1, 2), V(3)) == 6)
 ## Raw `is list` narrowing must downgrade mutability to prevent heap pollution
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def xs: mut shared list of string = list of string ("hello")
 def a: mut shared any = xs
 if a is list then (a.add(42))
@@ -914,7 +949,8 @@ error[E0221]: No applicable overload of java.util.List.add for (int)
 ## Negated raw `is list` narrowing in else branch must downgrade mutability
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def xs: mut shared list of string = list of string ("hello")
 def a: mut shared any = xs
 if not (a is list) then (()) else (a.add(42))
@@ -932,7 +968,8 @@ error[E0221]: No applicable overload of java.util.List.add for (int)
 ## Double-negated raw `is list` narrowing must downgrade mutability
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def xs: mut shared list of string = list of string ("hello")
 def a: mut shared any = xs
 if not (not (a is list)) then (a.add(42))
@@ -960,7 +997,8 @@ assert(n == 1)
 ## Raw `as GBox` cast must downgrade mutability to prevent generic class pollution
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def GBox of T = class (var v: T)
 def b: mut shared GBox of string = GBox of string ("hi")
 def a: mut shared any = b
@@ -980,7 +1018,8 @@ error[E0306]: Cannot assign to field .v through const borrowed reference
 ## Class returning mut shared container of T must not be read-only covariant in T
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Holder of T = class (
     def getMut: fn volatile (): mut shared list of T
 ) (
@@ -1003,7 +1042,8 @@ error[E0201]: Type error: expected Holder(any), got Holder(string)
 ## While condition erased narrowing must downgrade array capability to const
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def arr: mut shared array of string = array.of("hello")
 def a: mut shared any = arr
 while a is array of any? do (
@@ -1024,7 +1064,8 @@ error[E0306]: Cannot call mut method set on const borrowed value
 ## Short-circuit `and` erased narrowing must downgrade array capability to const
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def arr: mut shared array of string = array.of("hello")
 def a: mut shared any = arr
 def _ = (a is array of any?) and (a.set(0, null); true)
@@ -1042,7 +1083,8 @@ error[E0306]: Cannot call mut method set on const borrowed value
 ## Early-exit `if` erased narrowing must keep downgraded capability after branch
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def poke = fn (a: mut shared any) -> (
     if a is array of any? then (()) else (return null)
     a.set(0, null)

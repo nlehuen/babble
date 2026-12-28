@@ -124,7 +124,7 @@ assert(throws(fn io (): any? -> (lcg.nextIntBound(0))))
 
 ```babble
 # babble large="exercises non-inlined core methods and edge guards across io_core, net_core, time_core, and sys_core"
-# skip babblebabble: imports std/io, std/net, std/time
+# skip babblebabble: imports std/io
 def io = import("std/io")
 def net = import("std/net")
 def time = import("std/time")

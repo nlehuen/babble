@@ -55,7 +55,7 @@ assert(a.tag() == "b:a")
 ## Cycle reading unannotated export before definition reports cycle error
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def a = import("cycle_a.ba")
 ```
 
@@ -72,7 +72,7 @@ error[E0120]: Missing type: x (import cycle with cycle_a.ba)
 ## Error: Type error: expected string, got int
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def n = import(1)
 ```
 
@@ -87,7 +87,7 @@ error[E0201]: Type error: expected string, got int
 ## Error: export only applies to the top-level definitions of a file: bad
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def f = fn () -> (
     export def bad = 1
 )

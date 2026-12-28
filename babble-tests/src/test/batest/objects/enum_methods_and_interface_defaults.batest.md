@@ -72,7 +72,7 @@ assert(S.last == S.Y and S.count == 2)
 ## Enum fields are read-only
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def E = enum ( def A )
 E.A.ordinal = 3

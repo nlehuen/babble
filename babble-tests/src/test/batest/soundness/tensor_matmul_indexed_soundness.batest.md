@@ -5,9 +5,8 @@ equal to E, even when M == 0 or K == 0), duplicate expert IDs aliasing, sliced n
 `ids`, transposed non-contiguous `W` and `x`, and large parallel threshold dispatch.
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime
+lean: unsupported: tensor
 ```
 
 ## Out-of-bounds negative and >= E expert IDs throw deterministically

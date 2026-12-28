@@ -119,7 +119,7 @@ assert(a.right == 1)
 ## Error: Value members are read-only: x
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def p = Point(1, 2.0)
 p.x = 2
 ```
@@ -220,7 +220,7 @@ assert((match a case is Acc(pin: def _, id: def i) then (i)) == 7)
 ## Error: a def pattern can't read a private field
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Acc = record (id: int, private _pin: int) ()
 def a = Acc(7, 42)
 def Acc(x, p) = a
@@ -244,7 +244,7 @@ error[E0211]: _pin is private
 ## Error: a match pattern can't read or test a private field
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Acc = record (id: int, private _pin: int) ()
 def f = fn (a: Acc): int -> (
     match a
@@ -271,7 +271,7 @@ error[E0211]: _pin is private
 ## Error: a record's own method reads its private field through this, not a pattern
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Acc = record (id: int, private pin: int) (
     def same = fn (o: Acc): bool -> (
         def Acc(_, p) = o

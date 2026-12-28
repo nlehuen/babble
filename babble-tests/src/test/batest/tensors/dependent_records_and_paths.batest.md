@@ -11,7 +11,7 @@ lean: unsupported: tensor
 
 ```babble
 # babble large="demonstrates nested ModelConfig -> LayerWeights path-dependent tensor projection"
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def ModelConfig = record (
     hiddenDim: dim,
     nHeads: dim,
@@ -40,7 +40,7 @@ print("" + q.dim(0) + "," + q.dim(1) + "," + k.dim(0) + "," + k.dim(1))
 ## Immutable def path aliasing and local dim bindings
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def Cfg = record (D: dim, H: dim)
 def Model = record (config: Cfg, w: shared tensor of (float, config.D, config.H))
 def run = fn (m: Model): shared tensor of (float, 2, m.config.H) -> (
@@ -59,7 +59,7 @@ print("" + out.dim(0) + "," + out.dim(1))
 ## Local dim from array.size() and tensor.dim() with reshape and arithmetic
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: rejects a valid program
 def makeScaled = fn (xs: array of int): int -> (
     def n: dim = xs.size()
     def t = (tensor of (float, n, 2)).ones()
@@ -77,7 +77,7 @@ print(makeScaled(array.of(10, 20, 30)))
 
 ```babble
 # babble large="tests cross-parameter path substitution alongside covariant non-path return widening"
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def Cfg = record (D: dim, V: dim)
 def makeCfg = fn (d: dim, v: dim): Cfg -> (Cfg(d, v))
 def project = fn (cfg: Cfg, x: shared tensor of (float, cfg.D)): shared tensor of (float, cfg.V) -> (
@@ -97,7 +97,7 @@ print("" + p.dim(0) + "," + w.dim(0))
 ## Multiple where constraints and static proof inside record methods
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def GqaCfg = record (H: dim, Hkv: dim, G: dim, K: dim, D: dim) where (H == Hkv * G, D == H * K) (
     def projectHeads = fn (x: shared tensor of (float, this.D)): shared tensor of (float, this.H, this.K) -> (
         x.reshape of (this.H, this.K) ()
@@ -114,7 +114,7 @@ print("" + r.dim(0) + "," + r.dim(1))
 ## Block-local dim widens covariantly on escape
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def build = fn (xs: array of int): shared tensor of (float, dyn) -> (
     def t = (
         def n: dim = xs.size()
@@ -133,7 +133,7 @@ print(build(array.of(1, 2, 3, 4, 5)).dim(0))
 
 ```babble
 # babble large="tests runtime is/as narrowing for non-null and nullable path-dependent tensor shapes"
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def Cfg = record (D: dim, H: dim)
 def cfg = Cfg(3, 2)
 def a: shared tensor of (float, dyn, dyn) = (tensor of (float, 3, 2)).ones()
@@ -151,7 +151,7 @@ true,false,true,3,true
 ## Runtime as cast failure on mismatched path-dependent tensor shape
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def Cfg = record (D: dim, H: dim)
 def cfg = Cfg(3, 2)
 def rawBad: shared tensor of (float, dyn, dyn) = (tensor of (float, 4, 2)).ones()
@@ -170,7 +170,7 @@ caught
 ## Path-dependent tensor is and as with dyn axis and function parameter root
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def Cfg = record (D: dim)
 def check = fn (c: Cfg, t: shared tensor of (float, dyn, dyn)): int -> (
     def m = t is tensor of (float, c.D, dyn)
@@ -203,7 +203,7 @@ print(if r != null then (r.H) else (0))
 
 ```babble
 # babble large="exercises PathDimTransforms.widenRec across Tuple, Union/nullable, Array, and Instance"
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def Cfg = record (D: dim)
 def run = fn (xs: array of int): int -> (
     def pair = (
@@ -225,7 +225,7 @@ print(run(array.of(1, 2, 3)))
 ## Direct dim parameter dependency and mutable record field mixed with dim field
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def MutCell = class (var tag: int, def D: dim, def v: shared tensor of (float, D + 1))
 def scale = fn (d: dim, x: shared tensor of (float, d)): shared tensor of (float, d) -> (x)
 def m = MutCell(1, 4, (tensor of (float, 5)).ones())
@@ -240,7 +240,7 @@ print("" + m.v.dim(0) + "," + out.dim(0))
 ## Nested this field path and tensor.dim arithmetic in record method
 
 ```babble
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: rejects a valid program
 def Inner = record (D: dim)
 def Outer = record (inner: Inner, w: shared tensor of (float, inner.D)) (
     def doubled = fn (): shared tensor of (float, this.inner.D * 2) -> (
@@ -259,7 +259,7 @@ print(Outer(Inner(3), (tensor of (float, 3)).ones()).doubled().dim(0))
 
 ```babble
 # babble large="covers binary ops, defaults, dim params, early return, and local annotations in inferred bodies"
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def Cfg = record (n: dim)
 def Model = record (config: Cfg, w: shared tensor of (double, config.n))
 def size = fn (c: Cfg, x: shared tensor of (double, c.n)): int -> (x.dim(0))
@@ -289,7 +289,7 @@ println(size(m.config, weights(m, true)) + size(m.config, weights(m, false)))
 
 ```babble
 # babble large="covers contextual, recursive, and closure results of path-dependent functions"
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def Cfg = record (n: dim)
 def Model = record (config: Cfg, w: shared tensor of (double, config.n))
 def twice: fn (m: Model): shared tensor of (double, m.config.n) = fn (m) -> (m.w + m.w)
@@ -315,7 +315,7 @@ println((fold(m, 2) + m.w).sum().item())
 
 ```babble
 # babble large="covers declared and inferred outer results, annotated fn locals, currying, and recursion"
-# skip babblebabble: tensor runtime not yet implemented in self-hosted interpreter
+# skip babblebabble: has no tensor runtime
 def Cfg = record (n: dim)
 def Model = record (config: Cfg, w: shared tensor of (double, config.n))
 def declared = fn (m: Model): int -> (

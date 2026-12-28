@@ -5,9 +5,8 @@ Verifies `BIP087` symbolic and path-dependent shape optimization across `-O1`
 `HirTensorLowerer`, and all five `Tensor*Rules` families).
 
 ```skip
-babblebabble: tensor runtime not yet implemented in self-hosted interpreter
-interpreter-lean: unsupported: tensor
-verifier-lean: unsupported: tensor
+babblebabble: has no tensor runtime; rejects a valid program
+lean: unsupported: tensor
 ```
 
 ## Generic identity symbolic reshape and broadcast cancel at -O1 and -O2

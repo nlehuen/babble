@@ -364,7 +364,7 @@ fn f1 (x:int) -> int {nothrow unique}
 ## ENodeConstFolder: rewrite-produced int equality and inequality outcomes
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def foldNeq = fn (x: int): int -> ((if (x & 0) != 0 then (1) else (0)) + (if (x & 0) != 1 then (2) else (0)) + (if (x & 0) == 0 then (4) else (0)) + (if (x & 0) == 1 then (8) else (0)))
 assert(foldNeq(9) == 6)
 ```
@@ -865,7 +865,7 @@ fn zeroNet (x:int) -> int {nothrow unique}
 ## Non-droppable bitwise self/complement and mixed two-sided bitwise ops
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def bitMix = fn (x: int, y: int, z: int, d: int): int -> (
     ((x & 7) & (y & z)) + ((x & 7) & (y + 1)) + ((10 // d) & (10 // d)) +
         ((10 // d) | (10 // d)) + ((10 // d) ^ (10 // d)) +
@@ -918,7 +918,7 @@ fn bitMix (x:int, y:int, z:int, d:int) -> int {pure unique}
 ## Non-droppable bool bitwise ops and constant div/mod-by-zero folding guards
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def bitBoolSafe = fn (d: int): int -> (
     def z = 0
     (if ((10 // d == 5) & (10 // d == 5)) then (1) else (0)) +

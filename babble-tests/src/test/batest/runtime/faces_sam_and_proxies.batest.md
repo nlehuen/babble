@@ -19,7 +19,7 @@ def args17 = fn io (a: shared any?, b: shared any?, c: shared any?, d: shared an
 ```
 
 ```skip
-babblebabble: uses Java classes; expects a front-end error
+babblebabble: uses Java classes
 interpreter-lean: unsupported: 'axiom'; expects a front-end error
 wasm: not portable: Java package import: org.babblelang.tests
 ```

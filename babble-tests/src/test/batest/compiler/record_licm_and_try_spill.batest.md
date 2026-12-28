@@ -25,7 +25,7 @@ def Metric = interface ( def score = fn nothrow (): int -> ( 0 ) )
 ## Pure interface DCE and record/frozen field LICM
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def Box = record (v: int) implements Metric (
     def score = fn nothrow (): int -> ( this.v * 2 )
 )
@@ -248,7 +248,7 @@ fn r (a:obj, b:obj) -> int {pure unique}
 ## LICM invariant operand checks with top-level NameRead and freeze/as expressions
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'double'
 def TOP_K = 7
 def run = fn (x: int): double -> (
@@ -319,7 +319,7 @@ fn run (x:int) -> double {pure unique}
 ## Try expression inside RecordNew and RecordReuse arguments (stack-empty normalization)
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: unsupported: 'double'
 def bump = fn (h: unique Holder, fl: bool): Holder -> (
     Holder(h.items, try ( if fl then ( assert(false) ); h.count + 1 ) catch e ( 9 ))

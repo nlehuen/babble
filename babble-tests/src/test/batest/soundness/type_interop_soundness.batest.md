@@ -9,7 +9,7 @@ interpreter-lean: expects a front-end error; regex expectation; unsupported: 'ov
 ## Class implementing Java Supplier of string must reject int return type
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def FakeSup = class () implements java.util.function.Supplier of string (
     def get = fn (): int -> (42)
 )
@@ -26,7 +26,7 @@ error[E0201]: Type error: expected (): string, got (): int
 ## Object implementing Java Function must reject incompatible parameter and return types
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def f: java.util.function.Function of (int, string) = (class () implements java.util.function.Function of (int, string) (
     def apply = fn (s: string): int -> (s.length())
 ))()
@@ -43,7 +43,7 @@ error[E0201]: Type error: expected (p0: int): string, got (s: string): int
 ## Collections.replaceAll must reject mismatched replacement type at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def xs = list of string ("hello")
 java.util.Collections.replaceAll(xs, "hello", 42)
 ```
@@ -59,7 +59,7 @@ error[E0201]: Type error: expected list(string | int)?, got list(string)
 ## IntSupplier constructor must reject string-returning lambda at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
 def s = java.util.function.IntSupplier(fn (): string -> ("oops"))
 ```
 
@@ -74,7 +74,7 @@ error[E0233]: Type error: expected java.util.function.IntSupplier, got (): strin
 ## IntUnaryOperator constructor must reject string-accepting lambda at compile time
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
 def f = java.util.function.IntUnaryOperator(fn (s: string): int -> (s.length()))
 ```
 
@@ -89,7 +89,7 @@ error[E0233]: Type error: expected java.util.function.IntUnaryOperator, got (s: 
 ## Generic Supplier constructor must check bound Java method references
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
 def sup: java.util.function.Supplier of string = java.util.function.Supplier("hello".length)
 ```
 
@@ -120,7 +120,7 @@ error[E0212]: Not a scope: x
 ## UnaryOperator must not be covariant in its inherited contravariant parameter
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def strOp: java.util.function.UnaryOperator of string = fn (s: string): string -> (s.concat("!"))
 def xs = list of any (42)
 xs.replaceAll(strOp)
@@ -137,7 +137,7 @@ error[E0221]: No applicable overload of java.util.List.replaceAll for (java.util
 ## Value pattern of erased generic record must not narrow scrutinee
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Box of T = record (xs: list of T)
 def x: any = Box of int (list of int ())
 def emptyStr = Box of string (list of string ())
@@ -157,7 +157,7 @@ error[E0212]: Not a scope: x
 ## Secondary init default parameter must not read uninitialized field
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () (
     def s: string
     init (x: string = this.s) -> (this.s = x)
@@ -175,7 +175,7 @@ error[E0401]: Field used before initialization: s
 ## Record primary header default parameter must not read later field
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def R = record (a: string = this.b, b: string = "ok")
 ```
 
@@ -190,7 +190,7 @@ error[E0401]: Field used before initialization: b
 ## Secondary init constructor must reject primitive array for generic array of T
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Box of T = class () (
     def first: T
     init (a: array of shared T) -> (this.first = a.get(0))
@@ -209,7 +209,7 @@ error[E0220]: Type error: type argument int cannot be a primitive in array of T
 ## Overloaded generic operator must reject primitive array for generic array of T
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def C = class () (
     def plus = overload (
         fn of T (x: T): fn (a: array of T): T -> (fn (a: array of T): T -> (a.get(0))),
@@ -230,7 +230,7 @@ error[E0306]: Type error: type argument int cannot be a primitive in array of bo
 ## Array subtype sequence pattern must not make match exhaustive on supertype array
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def boom = fn nothrow (x: array of any?): int -> (
     match x
     case is array of string? (...) then (1)
@@ -249,7 +249,7 @@ error[E0410]: Non-exhaustive match: add an else branch
 ## Raw is generic class narrowing must not allow mutating invariant var field as any? (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Cell of T = class (var v: T)
 def c = Cell of string ("hi")
 def x: any = c
@@ -270,7 +270,7 @@ error[E0201]: Type error: expected T, got int
 ## is array of string? must not allow writing null into non-null array of string (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def a = array.of("hi")
 def x: any = a
 if x is array of string? then (
@@ -290,7 +290,7 @@ error[E0306]: Cannot call mut method set on const borrowed value
 ## Spreading array of list of string into Arrays.fill must not pollute backing array (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def a = array.of(list of string ("hello"))
 java.util.Arrays.fill(...a, list of int (42))
 println(a.get(0).get(0).length())
@@ -307,7 +307,7 @@ error[E0221]: No applicable overload of java.util.Arrays.fill for (...array of (
 ## Generic Java method with SAM parameter must reject mismatched lambda parameter type (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
 def opt: java.util.Optional of int = java.util.Optional.of("hello").map(fn (n: int): int -> (n + 1))
 println(opt.get())
 ```
@@ -323,7 +323,7 @@ error[E0233]: Type error: expected java.util.function.Function(string, int), got
 ## Class implementing erased Java Supplier of string? must not bypass return check via any (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def FakeSup = class () implements java.util.function.Supplier of string? (
     def get = fn (): any -> (42)
 )
@@ -349,7 +349,7 @@ error[E0306]: Cannot call non-borrow method get on mut borrowed value
 ## SAM constructor must not bypass signature check for generic function (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: expects an error outside the portable checker's scope
 def bad of T = fn (s: string): int -> (s.length())
 def op = java.util.function.IntUnaryOperator(bad)
 println(op.applyAsInt(42))
@@ -387,7 +387,7 @@ Type error: expected string, got int
 ## Erased narrowed array must not escape if expression into mutable binding (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def leak = fn (x: mut shared any): mut array? of string? -> (
     if x is array of string? then (x) else (null)
 )
@@ -404,7 +404,7 @@ error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
 ## Match pattern is array of nullable must reject mutation of erased narrowed array (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def a = (array of string).of("hi")
 def dyn: any = a
 match dyn
@@ -423,7 +423,7 @@ error[E0306]: Cannot call mut method set on const borrowed value
 ## Match pattern raw generic class must reject mutation of erased narrowed instance (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def Box of T = class (var v: T)
 def b = Box of string ("hi")
 def dyn: any = b
@@ -443,7 +443,7 @@ error[E0201]: Type error: expected T, got int
 ## Aliasing erased narrowed array into local binding must remain read-only (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def f = fn (x: any) -> (
     if x is array of string? and x.size() > 0 then (
         def y = x
@@ -463,7 +463,7 @@ error[E0306]: Cannot call mut method set on const borrowed value
 ## Erased narrowed array must not escape via explicit return or field store (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def leak = fn (x: mut shared any): mut array? of string? -> (
     if x is array of string? then (return x)
     null
@@ -481,7 +481,7 @@ error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
 ## Erased narrowed array must not escape match arm into mutable binding (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def leak = fn (x: mut shared any): mut array? of string? -> (
     def r = match x
     case is array of string? then (x)
@@ -506,7 +506,7 @@ error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
 ## Match binding pattern on erased nullable array must reject mutation (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def f = fn (x: any) -> (
     match x
     case def a: array of string? then (a.set(0, null))
@@ -525,7 +525,7 @@ error[E0306]: Cannot call mut method set on const borrowed value
 ## Erased narrowed array must not escape via field assignment (BIP032 round 22)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def H = class (var a: array? of string? = null)
 def f = fn (h: mut H, x: shared any) -> (
     if x is array of string? then (h.a = x; ())
@@ -558,7 +558,7 @@ assert(use(Impl()) == 0)
 ## Calling iterator().remove() on a shared ArrayList is rejected while next() stays allowed
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def xs = java.util.ArrayList of int ()
 xs.add(1); xs.add(2)
 def fxs: shared java.util.ArrayList of int = freeze(xs)
@@ -579,7 +579,7 @@ error[E0312]: Cannot call mut method it.remove on iterator over const shared val
 ## Passing iterator over shared ArrayList to mut parameter is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def wipe = fn (it: mut java.util.Iterator of int) -> (it.next(); it.remove())
 def xs = java.util.ArrayList of int ()
 xs.add(1)
@@ -598,7 +598,7 @@ error[E0312]: Cannot pass iterator over const shared value to mut parameter
 ## Calling bound iterator.remove() on a shared ArrayList is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def xs = java.util.ArrayList of int ()
 xs.add(1)
 def fxs: shared java.util.ArrayList of int = freeze(xs)
@@ -619,7 +619,7 @@ error[E0312]: Cannot call mut method on iterator over const shared value
 ## Mutating getStackTrace() array returned from a shared Exception is rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def ex: shared java.lang.Exception = freeze(java.lang.Exception("boom"))
 def st = ex.getStackTrace()
 if st.size() > 0 then (
@@ -639,7 +639,7 @@ error[E0312]: Cannot call mut method set on const shared value
 ## Access-order frozen LinkedHashMap must not be mutated via reversed().get in pure function
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def poke = fn (fm: shared java.util.LinkedHashMap of (string, int)): int? -> (
     fm.reversed().get("a")
 )
@@ -660,7 +660,7 @@ error[E0312]: Cannot call mut method reversed on const shared value
 ## Two-step Scanner -> any -> is java.util.Iterator must not bypass violatesSupertypeEffects
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def sneek = fn (a: any): bool -> (
     if a is java.util.Iterator then (a.hasNext()) else (false)
 )
@@ -678,7 +678,7 @@ error[E0201]: Type error: expected any, got java.util.Scanner
 ## AtomicReference.get returns nullable V? (BIP032 round 27)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def f = fn volatile nothrow (): string -> (
     java.util.concurrent.atomic.AtomicReference of string ().get()
 )
@@ -710,7 +710,7 @@ assert(java.util.stream.IntStream.generate(S()).parallel().limit(64).sum() == 64
 ## Collection.toArray into an array of an unrelated element type is rejected (BIP032 round 28)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def Box of T = class (def v: T)
 def MB = type Box of string | null
 def f = fn io (): int -> (
@@ -734,7 +734,7 @@ error[E0220]: Cannot pass array of (Box(string)?) to a Java parameter that store
 ## Collection.toArray with a generator of an unrelated array type is rejected (BIP032 round 28)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def Box of T = class (def v: T)
 def MB = type Box of string | null
 def f = fn io (): int -> (
@@ -757,7 +757,7 @@ error[E0220]: Cannot pass array of (Box(string)?) to a Java parameter that store
 ## Calling a raw-narrowed generic interface method with an unrelated argument is rejected (BIP032 round 28)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def Sink of T = interface (
     def put: fn (x: T): int
 )
@@ -782,7 +782,7 @@ error[E0201]: Type error: expected T, got int
 ## Calling compareTo on a raw-narrowed Comparable with an unrelated argument is rejected (BIP032 round 28)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def f = fn (x: any): int -> (
     if x is java.lang.Comparable then (x.compareTo(42)) else (0)
 )
@@ -800,7 +800,7 @@ error[E0221]: No applicable overload of java.lang.Comparable.compareTo for (int)
 ## Copying an array of Box of int into an array of Box of string through arraycopy is rejected (BIP032 round 28)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def Box of T = class (def v: T)
 def f = fn io (): int -> (
     def src = array.of(Box of int (7))
@@ -822,7 +822,7 @@ error[E0220]: Cannot pass array of (Box(string)) to a Java parameter that stores
 ## Copying nulls from an array of string? into an array of string through arraycopy is rejected (BIP032 round 28)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def f = fn io (): int -> (
     def src = array of string? (2)
     def dst = array.of("a", "b")
@@ -843,7 +843,7 @@ error[E0220]: Cannot pass array of string to a Java parameter that stores elemen
 ## ArrayDeque of string cannot be copied from a list of int (BIP032 round 29)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def s = java.util.ArrayList of int ()
 s.add(1)
 def t = java.util.ArrayDeque of string (s)
@@ -862,7 +862,7 @@ error[E0221]: No applicable overload of java.util.ArrayDeque for (java.util.Arra
 ## PriorityQueue of string cannot be copied from a PriorityQueue of int (BIP032 round 29)
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: uses Java classes
 def s = java.util.PriorityQueue of int ()
 s.add(1)
 def t = java.util.PriorityQueue of string (s)

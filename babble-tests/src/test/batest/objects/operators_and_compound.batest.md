@@ -41,7 +41,8 @@ assert(v == Vec(1.0, 1.0))
 ## Division produces double, so compound /= on an int field fails type checking
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def Box = class (var x: int)
 var calls = 0
 def getBox = fn io (b: mut shared Box): mut shared Box -> ( calls += 1; b )
@@ -78,7 +79,7 @@ assert(calls == 4)
 ## Error: No such member: plus
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def e = Empty()
 print(e + 1)
@@ -95,7 +96,7 @@ error[E0210]: No such member: plus
 ## Error: No such member: neg
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def e = Empty()
 print(-e)
@@ -112,7 +113,8 @@ error[E0210]: No such member: neg
 ## Error: Not a number: x
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip babblebabble: accepts an invalid program
+# skip interpreter-lean: expects a front-end error
 def dyn = fn (v: any): any -> ( v )
 var x: any = dyn(true)
 x += 1

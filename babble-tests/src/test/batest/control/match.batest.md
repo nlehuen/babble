@@ -316,7 +316,7 @@ assert(g(1, null, 5) == "none")
 ## Relational and range operands call a function with widened arguments
 
 ```babble
-# skip babblebabble: expects front-end warnings
+# skip babblebabble: reports a different diagnostic
 def twice = fn (x: long): long -> ( x * 2 )
 def h = fn (v: long, n: int): string -> (
     match v
@@ -415,7 +415,7 @@ assert(findFirst(list(0, -1, 15)) == -99)
 ## Error: top-level wildcard rejected in favor of else
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def x = 1
 match x
 case 1 then ("one")
@@ -435,7 +435,7 @@ error[E0222]: Wildcard _ is not allowed as a top-level case: use else (...)
 ## Error: unguarded top-level binding rejected in favor of else def
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def x = 1
 match x
 case 1 then ("one")
@@ -455,7 +455,7 @@ error[E0222]: Unconditional binding in case: use else def y (...) or add a type 
 ## Error: binding inside OR pattern rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def x: int | string = 1
 match x
 case def a: int or def b: string then ("bad")
@@ -475,7 +475,7 @@ error[E0412]: Pattern binding not allowed in OR-pattern: a
 ## Error: assigning to pattern variable rejected
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: reports a different diagnostic
 def x = 5
 match x
 case def n: int if n > 0 then (
@@ -496,7 +496,7 @@ error[E0412]: Cannot assign to pattern variable: n
 ## Error: ambiguous range pattern on any scrutinee
 
 ```babble
-# skip babblebabble: expects a front-end error
+# skip babblebabble: accepts an invalid program
 def x: any = 5
 match x
 case 1..10 then ("hit")

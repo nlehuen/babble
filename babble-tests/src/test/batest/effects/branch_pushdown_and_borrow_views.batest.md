@@ -1,9 +1,12 @@
 # Bidirectional capability pushdown & borrow-covariant branches (BIP099-D3, BIP099-D4)
 
+```skip
+interpreter-lean: unsupported: 'list'; static type error; unsupported: 'match'
+```
+
 ## Fresh temporary mut unique branch freezes to const shared in return position
 
 ```babble
-# skip interpreter-lean: unsupported: 'list'
 def meet = fn (xs: shared list of long): shared list of long -> (xs)
 
 def clampRange = fn (empty: bool, xs: shared list of long): shared list of long -> (
@@ -18,7 +21,6 @@ assert(clampRange(false, base).size() == 2)
 ## Nested if and match push down shared return capability
 
 ```babble
-# skip interpreter-lean: unsupported: 'match'
 def pick = fn (k: int, fallback: shared list of int): shared list of int -> (
     match k
     case 0 then (list of int ())
@@ -34,7 +36,6 @@ assert(pick(1, s).get(0) == 9)
 ## Otherwise pushes down shared return capability
 
 ```babble
-# skip interpreter-lean: unsupported: 'list'
 def optPick = fn (maybe: shared list? of int): shared list of int -> (
     maybe otherwise list of int ()
 )
@@ -47,7 +48,6 @@ assert(optPick(s).get(0) == 9)
 ## Annotated local def with borrow-covariant list accepts shared if branches
 
 ```babble
-# skip interpreter-lean: unsupported: 'list'
 def Box = class (var v: int)
 
 def f = fn (flag: bool, a: shared list of Box, b: shared Box): int -> (
@@ -63,7 +63,6 @@ assert(f(true, a, b) == 2 and f(false, a, b) == 1)
 ## Annotated local def with borrow-covariant list accepts shared match branches
 
 ```babble
-# skip interpreter-lean: unsupported: 'match'
 def Box = class (var v: int)
 
 def f = fn (flag: bool, a: shared list of Box, b: shared Box): int -> (
@@ -79,7 +78,6 @@ assert(f(true, a, b) == 2 and f(false, a, b) == 1)
 ## Annotated local def with borrow-covariant list accepts shared otherwise fallback
 
 ```babble
-# skip interpreter-lean: unsupported: 'list'
 def Box = class (var v: int)
 
 def inspect = fn (flag: bool, a: shared list of Box, b: shared Box): int -> (
@@ -97,8 +95,7 @@ assert(inspect(false, a, b) == 1)
 ## Soundness: named mut unique local in branch still requires explicit freeze
 
 ```babble
-# skip babblebabble: static type error
-# skip interpreter-lean: static type error
+# skip babblebabble: accepts an invalid program
 def bad = fn (flag: bool, xs: shared list of long): shared list of long -> (
     def fresh = list of long ()
     if flag then (fresh) else (xs)
@@ -116,8 +113,7 @@ error[E0312]: Cannot freeze named binding without freeze(...): expected const sh
 ## Soundness: const borrowed branch still rejected in shared return
 
 ```babble
-# skip babblebabble: static type error
-# skip interpreter-lean: static type error
+# skip babblebabble: reports a different diagnostic
 def bad = fn (flag: bool, borrowedXs: list of long): shared list of long -> (
     if flag then (list of long ()) else (borrowedXs)
 )
@@ -134,8 +130,7 @@ error[E0306]: Cannot transfer const borrowed to const shared (return)
 ## Explicit shared displayed on type-argument capability mismatch
 
 ```babble
-# skip babblebabble: static type error
-# skip interpreter-lean: static type error
+# skip babblebabble: accepts an invalid program
 def Box = class (var v: int)
 def needMut = fn (xs: mut list of mut Box): void -> ()
 def callIt = fn (xs: mut list of Box): void -> (needMut(xs))

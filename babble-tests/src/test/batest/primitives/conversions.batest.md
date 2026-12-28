@@ -18,7 +18,7 @@ def call1 = fn io (f: shared any, v: any): any? -> ( coerce of (fn (x: any): any
 ```
 
 ```skip
-babblebabble: uses Java classes; expects a front-end error
+babblebabble: uses Java classes
 interpreter-lean: expects a front-end error; unsupported: 'array'
 ```
 
