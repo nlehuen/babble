@@ -877,17 +877,38 @@ final class WasmITableGen {
             int overloadAltIndex,
             LoweringTargets.FunctionSignature targetSig) {
         // 1. Class's own single method
+        List<Integer> clsOvIds = ci.hir.overloadMethodFunctionIds().get(memberName);
         if (overloadAltIndex < 0) {
             Integer mId = ci.hir.methodFunctionIds().get(memberName);
             if (mId != null) {
                 return ci.modInfo.functions.get(mId);
             }
+        } else if (clsOvIds == null || clsOvIds.isEmpty()) {
+            // A class implementing an overloaded interface method with a single non-overloaded
+            // method (e.g., mutable user list defining 2-arg `add(i, v)` and inheriting 1-arg
+            // `add(v)` default from OpenList).
+            Integer mId = ci.hir.methodFunctionIds().get(memberName);
+            if (mId != null && targetSig != null) {
+                WasmProgramLinker.FuncInfo single = ci.modInfo.functions.get(mId);
+                if (single != null && matchesSingleMethodToSlot(single, targetSig)) {
+                    return single;
+                }
+            }
         }
-        // 2. Class's own overloaded method (matching overloadAltIndex or targetSig)
-        List<Integer> clsOvIds = ci.hir.overloadMethodFunctionIds().get(memberName);
+        // 2. Class's own overloaded method (using front-end resolved babbleBridgeOverloads index
+        // first so reordered or same-erasure overload arms dispatch identically to JVM ClassGen)
         if (clsOvIds != null && !clsOvIds.isEmpty()) {
+            LoweringTargets.TypeHierarchyInfo ciThi =
+                    ci.hir.typeId() != null
+                            ? ci.modInfo.input.hir().typeHierarchy(ci.hir.typeId())
+                            : null;
+            Integer resolvedAlt =
+                    overloadAltIndex >= 0 && ciThi != null && ciThi.babbleBridgeOverloads() != null
+                            ? ciThi.babbleBridgeOverloads().get(memberName + "$" + overloadAltIndex)
+                            : null;
+            int effectiveAlt = resolvedAlt != null ? resolvedAlt : overloadAltIndex;
             WasmProgramLinker.FuncInfo matched =
-                    matchOverloadCandidate(ci.modInfo, clsOvIds, overloadAltIndex, targetSig);
+                    matchOverloadCandidate(ci.modInfo, clsOvIds, effectiveAlt, targetSig);
             if (matched != null) return matched;
         }
         // 2b. Class's own field-holding-function shadows inherited interface default methods
@@ -933,6 +954,26 @@ final class WasmITableGen {
             }
         }
         return null;
+    }
+
+    private static boolean matchesSingleMethodToSlot(
+            WasmProgramLinker.FuncInfo fi, LoweringTargets.FunctionSignature targetSig) {
+        int slotArity = targetSig.parameterKinds().length;
+        int req = fi.hir.requiredParams();
+        int max = fi.hir.effectiveRestIndex() >= 0 ? Integer.MAX_VALUE : fi.hir.params().size();
+        if (slotArity < req || slotArity > max) {
+            return false;
+        }
+        if (fi.hir.params().size() == slotArity && fi.hir.effectiveRestIndex() < 0) {
+            for (int i = 0; i < slotArity; i++) {
+                PrimitiveKind implK = fi.hir.params().get(i).kind();
+                PrimitiveKind slotK = targetSig.parameterKinds()[i];
+                if (implK.isPrimitive() && slotK.isPrimitive() && implK != slotK) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static boolean ifaceProvidesDefault(
@@ -997,12 +1038,7 @@ final class WasmITableGen {
                 if (id < 0) continue;
                 WasmProgramLinker.FuncInfo fi = modInfo.functions.get(id);
                 if (fi == null) continue;
-                int req = fi.hir.requiredParams();
-                int max =
-                        fi.hir.effectiveRestIndex() >= 0
-                                ? Integer.MAX_VALUE
-                                : fi.hir.params().size();
-                if (tParams.length >= req && tParams.length <= max) {
+                if (matchesSingleMethodToSlot(fi, targetSig)) {
                     return fi;
                 }
             }

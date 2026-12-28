@@ -369,7 +369,7 @@ final class AssignEffectAnalyzer {
             rhsEval = w.eval(iw.rhs());
             assignedEval = rhsEval;
             if (iw.compoundOp() != null) {
-                Capability elemCap = elementCapabilityOf(recvType, recvCap);
+                Capability elemCap = elementCapabilityOf(w, recvType, recvCap);
                 assignedEval =
                         OperatorAndLoopEffectAnalyzer.checkCompoundAssignEffects(
                                 w,
@@ -395,7 +395,7 @@ final class AssignEffectAnalyzer {
                 && !EffectEscapeRules.canInferMutMemberAssign(w.state, recvRef)) {
             w.reportOnce("Cannot assign to .at() through " + recvCap.display() + " reference", iw);
         } else {
-            Capability elemCap = declaredElementCapabilityOf(recvType);
+            Capability elemCap = declaredElementCapabilityOf(w, recvType);
             w.checkTransfer(rhs, rhsCap, elemCap, rhsType, iw.elemType(), ".at() element", iw);
         }
         boolean writesRef = !w.ec.javaResolver.isDeeplyImmutable(rhsType);
@@ -410,7 +410,7 @@ final class AssignEffectAnalyzer {
         return EvalResult.of(rhs, rhsCap);
     }
 
-    private static Capability declaredElementCapabilityOf(Type recvType) {
+    private static Capability declaredElementCapabilityOf(CoreEffectAnalyzer w, Type recvType) {
         Type base = Type.withoutNull(recvType);
         if (base instanceof Type.Array arr) {
             return arr.elementCapability();
@@ -421,11 +421,21 @@ final class AssignEffectAnalyzer {
         if (base instanceof JavaInstanceType ji && !ji.typeArgCapabilities().isEmpty()) {
             return ji.typeArgCapabilities().get(0);
         }
+        if (base instanceof InstanceType inst) {
+            Type proj = w.ec.host.projectToJava(inst, java.util.List.class);
+            if (proj instanceof JavaInstanceType pji && !pji.typeArgCapabilities().isEmpty()) {
+                return pji.typeArgCapabilities().get(0);
+            }
+            if (!inst.typeArgCapabilities().isEmpty()) {
+                return inst.typeArgCapabilities().get(0);
+            }
+        }
         return Capability.CONST_SHARED;
     }
 
-    private static Capability elementCapabilityOf(Type recvType, Capability recvCap) {
-        return Capability.adapt(recvCap, declaredElementCapabilityOf(recvType));
+    private static Capability elementCapabilityOf(
+            CoreEffectAnalyzer w, Type recvType, Capability recvCap) {
+        return Capability.adapt(recvCap, declaredElementCapabilityOf(w, recvType));
     }
 
     private static Type memberTypeForCompoundAssign(

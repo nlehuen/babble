@@ -3,9 +3,11 @@ package org.babblelang.ir.hir;
 import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.model.EffectSet;
+import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.OpenCollectionSpec;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.VariableKind;
@@ -161,25 +163,39 @@ final class HirBulkCallLowerer {
             return null;
         }
         Type rt = sel.receiver().type();
-        if (!(rt instanceof JavaInstanceType ji)) {
-            return null;
+        String kind = null;
+        if (rt instanceof JavaInstanceType ji) {
+            Class<?> cls = ji.type();
+            if (hasJavaCopyMethod(cls)) {
+                return null;
+            }
+            if (java.util.List.class.isAssignableFrom(cls)) {
+                kind = "list";
+            } else if (java.util.SortedSet.class.isAssignableFrom(cls)) {
+                kind = "sortedset";
+            } else if (java.util.Set.class.isAssignableFrom(cls)) {
+                kind = "set";
+            } else if (java.util.SortedMap.class.isAssignableFrom(cls)) {
+                kind = "sortedmap";
+            } else if (java.util.Map.class.isAssignableFrom(cls)) {
+                kind = "map";
+            }
+        } else if (rt instanceof InstanceType inst
+                && inst.descriptor().findMember("copy") == null) {
+            java.util.Set<OpenCollectionSpec> specs = inst.descriptor().allOpenCollectionSpecs();
+            if (specs.contains(OpenCollectionSpec.LIST)) {
+                kind = "list";
+            } else if (specs.contains(OpenCollectionSpec.SORTEDSET)) {
+                kind = "sortedset";
+            } else if (specs.contains(OpenCollectionSpec.SET)) {
+                kind = "set";
+            } else if (specs.contains(OpenCollectionSpec.SORTEDMAP)) {
+                kind = "sortedmap";
+            } else if (specs.contains(OpenCollectionSpec.MAP)) {
+                kind = "map";
+            }
         }
-        Class<?> cls = ji.type();
-        String kind;
-        if (java.util.List.class.isAssignableFrom(cls)) {
-            kind = "list";
-        } else if (java.util.SortedSet.class.isAssignableFrom(cls)) {
-            kind = "sortedset";
-        } else if (java.util.Set.class.isAssignableFrom(cls)) {
-            kind = "set";
-        } else if (java.util.SortedMap.class.isAssignableFrom(cls)) {
-            kind = "sortedmap";
-        } else if (java.util.Map.class.isAssignableFrom(cls)) {
-            kind = "map";
-        } else {
-            return null;
-        }
-        if (hasJavaCopyMethod(cls)) {
+        if (kind == null) {
             return null;
         }
         HirExpr recv = builder.lowerExpr(sel.receiver());
@@ -209,9 +225,16 @@ final class HirBulkCallLowerer {
             return null;
         }
         Type rt = sel.receiver().type();
-        if (!(rt instanceof JavaInstanceType ji)
-                || !java.util.List.class.isAssignableFrom(ji.type())
-                || hasJavaMethod(ji.type(), "slice", 0)) {
+        boolean eligible =
+                (rt instanceof JavaInstanceType ji
+                                && java.util.List.class.isAssignableFrom(ji.type())
+                                && !hasJavaMethod(ji.type(), "slice", 0))
+                        || (rt instanceof InstanceType inst
+                                && inst.descriptor().findMember("slice") == null
+                                && inst.descriptor()
+                                        .allOpenCollectionSpecs()
+                                        .contains(OpenCollectionSpec.LIST));
+        if (!eligible) {
             return null;
         }
         TypedExpr[] bound = bindNamedArgs(args, new String[] {"start", "end"});
@@ -1077,10 +1100,44 @@ final class HirBulkCallLowerer {
                 refInternalName);
     }
 
+    static HirExpr tryLowerListRemoveAt(
+            HirBuilder builder,
+            HirCallLowerer.SelectorView sel,
+            List<TypedExpr.CallArg> args,
+            ExprMeta meta) {
+        if (!"removeAt".equals(sel.methodName()) || args.size() != 1) {
+            return null;
+        }
+        Type rt = sel.receiver().type();
+        if (!(rt instanceof JavaInstanceType ji)
+                || !java.util.List.class.isAssignableFrom(ji.type())
+                || hasJavaMethod(ji.type(), "removeAt", 0)) {
+            return null;
+        }
+        TypedExpr[] bound = bindNamedArgs(args, new String[] {"index"});
+        if (bound[0] == null) {
+            return null;
+        }
+        HirExpr recvExpr = builder.lowerExpr(sel.receiver());
+        HirExpr idxExpr = builder.lowerExpr(bound[0]);
+        HirExpr call =
+                HirExpr.Call.javaMethod(
+                        recvExpr,
+                        sel.receiverText(),
+                        meta.line(),
+                        false,
+                        LIST_REMOVE_AT_TARGET,
+                        List.of(idxExpr),
+                        meta.withKind(PrimitiveKind.NONE));
+        return meta.kind().isPrimitive() ? HirExpr.Coerce.convert(call, meta.kind(), meta) : call;
+    }
+
     private static final LoweringTargets.JavaCallTarget LIST_GET_TARGET =
             resolveListMethod("get", int.class);
     private static final LoweringTargets.JavaCallTarget LIST_SET_TARGET =
             resolveListMethod("set", int.class, Object.class);
+    private static final LoweringTargets.JavaCallTarget LIST_REMOVE_AT_TARGET =
+            resolveListMethod("remove", int.class);
     private static final LoweringTargets.JavaCallTarget LIST_SIZE_TARGET =
             resolveListMethod("size");
     private static final LoweringTargets.JavaCallTarget LIST_ADD_TARGET =

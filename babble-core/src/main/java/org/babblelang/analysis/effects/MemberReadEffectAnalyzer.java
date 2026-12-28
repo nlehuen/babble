@@ -297,13 +297,14 @@ final class MemberReadEffectAnalyzer {
             CoreEffectAnalyzer w, Type recvType, String fieldName, Type resType) {
         if (resType instanceof FunctionType tf) {
             int cid = w.tree.typingFacts().functionLiteralId(tf);
-            if (cid > 0) {
+            if (cid > 0 && !BabbleCallContracts.isInterfaceReceiverType(recvType)) {
                 CallableSummary sum = w.ec.summaries.get(cid);
                 if (sum != null) {
                     return !sum.deepMutThis();
                 }
             }
-            return false;
+            return InheritedAxiomChecker.isGuaranteedShallowInterfaceCall(
+                    w.ec, recvType, fieldName, tf.parameters().size());
         }
         if (resType instanceof Type.Overloaded ov) {
             boolean allShallow = !ov.alternatives().isEmpty();

@@ -3,26 +3,28 @@
 # while sharing portable Deque, PriorityQueue, BitSet, LruCache, and algorithms.
 
 def colList = import("./internal/col_list.ba")
+def colHash = import("./internal/col_hash.ba")
 def colExtra = import("./internal/col_extra.ba")
 def colTrie = import("./internal/col_trie.ba")
 def colAlgos = import("./internal/col_algos.ba")
 
-# Core collection type aliases matching list()..sortedmap() (zero-wrapper BIP011 identity)
+# Core collection type aliases matching list()..sortedmap() (zero-wrapper BIP011 identity;
+# LinkedHashMap uses colHash.LinkedHashMap so insertion-only get stays read-only and subtypes map, BIP106-D8)
 export def MapEntry = colList.MapEntry
 export def ArrayList of T = type java.util.ArrayList of T
 export def LinkedHashSet of T = type java.util.LinkedHashSet of T
-export def LinkedHashMap of (K, V) = type java.util.LinkedHashMap of (K, V)
+export def LinkedHashMap = colHash.LinkedHashMap
 export def TreeSet of T = type java.util.TreeSet of T
 export def TreeMap of (K, V) = type java.util.TreeMap of (K, V)
 
 # Constructors matching portable std/collections.ba
 export def arrayList of T = fn (): mut unique java.util.ArrayList of T -> (java.util.ArrayList())
 export def linkedHashSet of T = fn (): mut unique java.util.LinkedHashSet of T -> (java.util.LinkedHashSet())
-export def linkedHashMap of (K, V) = fn (): mut unique java.util.LinkedHashMap of (K, V) -> (java.util.LinkedHashMap())
-export def treeSet of T = fn (cmp: shared (fn (T, T): int)? = null): mut unique java.util.TreeSet of T -> (
+export def linkedHashMap of (K, V) = fn (): mut unique colHash.LinkedHashMap of (K, V) -> (colHash.LinkedHashMap())
+export def treeSet of T = fn (cmp: shared (fn threadsafe (T, T): int)? = null): mut unique java.util.TreeSet of T -> (
     if cmp == null then (java.util.TreeSet()) else (java.util.TreeSet(cmp))
 )
-export def treeMap of (K, V) = fn (cmp: shared (fn (K, K): int)? = null): mut unique java.util.TreeMap of (K, V) -> (
+export def treeMap of (K, V) = fn (cmp: shared (fn threadsafe (K, K): int)? = null): mut unique java.util.TreeMap of (K, V) -> (
     if cmp == null then (java.util.TreeMap()) else (java.util.TreeMap(cmp))
 )
 

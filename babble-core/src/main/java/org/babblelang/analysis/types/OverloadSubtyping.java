@@ -36,7 +36,8 @@ public final class OverloadSubtyping {
             if (!matched) {
                 return false;
             }
-            if (offered.size() > 1 && !dispatchSoundFor(offered, required, effects, relator)) {
+            if (offered.size() > 1
+                    && !dispatchSoundFor(offered, requiredAlts, required, effects, relator)) {
                 return false;
             }
         }
@@ -44,7 +45,11 @@ public final class OverloadSubtyping {
     }
 
     private static boolean dispatchSoundFor(
-            List<FunctionType> offered, FunctionType required, boolean effects, FnRelator relator) {
+            List<FunctionType> offered,
+            List<FunctionType> requiredAlts,
+            FunctionType required,
+            boolean effects,
+            FnRelator relator) {
         FunctionType reqForCheck = relaxImmutableBorrow(required);
         FunctionType reqAnyResult = withAnyResult(required);
         for (FunctionType alt : offered) {
@@ -68,20 +73,33 @@ public final class OverloadSubtyping {
                 }
             }
             // Case 2: alt has strictly narrower parameter types than required (e.g. alt takes int
-            // while required takes any); a runtime call passing int to required will dispatch to
+            // while required takes any); unless requiredAlts already has a strictly more specific
+            // required alternative covering alt's parameters (checked in its own satisfiesAll
+            // pass), a runtime call passing alt's parameter types to required will dispatch to
             // alt, so alt must still satisfy required's return type and effects.
             if (relator.relates(required, withAnyResult(alt), false)) {
-                FunctionType requiredWithAltParams =
-                        new FunctionType(
-                                alt.typeParameters(),
-                                alt.parameters(),
-                                required.result(),
-                                required.returnCapability(),
-                                required.effects(),
-                                required.forwardedEffectParams(),
-                                required.capturedCallings());
-                if (!relator.relates(alt, requiredWithAltParams, effects)) {
-                    return false;
+                boolean shadowedInRequired = false;
+                for (FunctionType otherReq : requiredAlts) {
+                    if (otherReq != required
+                            && paramsStrictlyMoreSpecific(otherReq, required, relator)
+                            && relator.relates(otherReq, withAnyResult(alt), false)) {
+                        shadowedInRequired = true;
+                        break;
+                    }
+                }
+                if (!shadowedInRequired) {
+                    FunctionType requiredWithAltParams =
+                            new FunctionType(
+                                    alt.typeParameters(),
+                                    alt.parameters(),
+                                    required.result(),
+                                    required.returnCapability(),
+                                    required.effects(),
+                                    required.forwardedEffectParams(),
+                                    required.capturedCallings());
+                    if (!relator.relates(alt, requiredWithAltParams, effects)) {
+                        return false;
+                    }
                 }
             }
         }

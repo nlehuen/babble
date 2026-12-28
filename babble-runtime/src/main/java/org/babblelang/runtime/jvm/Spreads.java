@@ -191,9 +191,9 @@ public final class Spreads {
         Iterable<?> it = asIterable(unwrapped);
         ArrayList<Object> copy =
                 it instanceof Collection<?> c
-                        ? new ArrayList<>(c.size())
+                        ? new ArrayList<>(Math.max(0, c.size()))
                         : it instanceof ArgumentsView v
-                                ? new ArrayList<>(v.size())
+                                ? new ArrayList<>(Math.max(0, v.size()))
                                 : new ArrayList<>();
         for (Object elem : it) {
             copy.add(samInterface != null ? adaptSamElem(elem, samInterface, markers, rt) : elem);
@@ -267,14 +267,16 @@ public final class Spreads {
         }
         Iterable<?> it = asIterable(unwrapped);
         List<Object> elems;
-        if (it instanceof List<?> list) {
-            elems = (List<Object>) list;
+        if (it.getClass() == ArrayList.class) {
+            @SuppressWarnings("unchecked")
+            List<Object> fast = (List<Object>) it;
+            elems = fast;
         } else {
             elems =
                     it instanceof Collection<?> c
-                            ? new ArrayList<>(c.size())
+                            ? new ArrayList<>(Math.max(0, c.size()))
                             : it instanceof ArgumentsView v
-                                    ? new ArrayList<>(v.size())
+                                    ? new ArrayList<>(Math.max(0, v.size()))
                                     : new ArrayList<>();
             for (Object elem : it) {
                 elems.add(elem);

@@ -493,3 +493,89 @@ error[E0123]: Enum cannot capture enclosing variable: k
  4 |         def g = fn (): int -> ( k )
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
+
+## Non-decimal `byte`/`short`, `char`, `bool`, `null`, and `EARLIER.value` constant initializers
+
+```babble
+# skip interpreter-lean: unsupported: type byte
+def Eb = enum of byte (def A = 0x7F; def B = -1)
+def Es = enum of short (def A = 0x7FFF; def B = -1)
+def Ei = enum of int (def A = 1; def B = A.value << 2)
+def Ec = enum of char (def A = 'a'; def B = 'z')
+def Eo = enum of bool? (def T = true; def N = null)
+assert(Eb.A.value == byte(127) and Es.A.value == short(32767) and Ei.B.value == 4 and Ec.A.value == 'a' and Eo.N.value == null)
+```
+
+## Disallowed nested mutable capability in `enum of` backing types
+
+```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
+def Box = class (var v: int); def Rec of T = record (x: T)
+def E1 = enum of (array of (mut Box)) (def A = (array of (mut Box)).of(Box(1)))
+def E2 = enum of (tuple of (int, mut Box)) (def A = tuple(1, Box(1)))
+def E3 = enum of (Rec of (mut Box)) (def A = Rec(Box(1)))
+def E4 = enum of (int | list of (mut Box)) (def A = 1)
+```
+
+```diagnostic
+error[E0123]: Enum backing type must be const shared: (arrayof(mutBox))
+  --> <input>:2:18
+   |
+ 2 | def E1 = enum of (array of (mut Box)) (def A = (array of (mut Box)).of(Box(1)))
+   |                  ^^^^^^^^^^^^^^^^^^^^
+
+error[E0209]: Enum backing type must be const shared: (tupleof(int,mutBox))
+  --> <input>:3:18
+   |
+ 3 | def E2 = enum of (tuple of (int, mut Box)) (def A = tuple(1, Box(1)))
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0123]: Enum backing type must be const shared: (Recof(mutBox))
+  --> <input>:4:18
+   |
+ 4 | def E3 = enum of (Rec of (mut Box)) (def A = Rec(Box(1)))
+   |                  ^^^^^^^^^^^^^^^^^^
+
+error[E0123]: Enum backing type must be const shared: (int|listof(mutBox))
+  --> <input>:5:18
+   |
+ 5 | def E4 = enum of (int | list of (mut Box)) (def A = 1)
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Disallowed function-containing composite `enum of` backing types
+
+```babble
+# skip babblebabble, interpreter-lean: expects a front-end error
+def Rec of T = record (x: T); def F = type fn (): int
+def E1 = enum of (tuple of (int, F)) (def A = tuple(1, fn (): int -> (0)))
+def E2 = enum of (Rec of F) (def A = Rec(fn (): int -> (0)))
+def E3 = enum of (list of F) (def A = list(fn (): int -> (0)))
+def E4 = enum of (int | array of F) (def A = 1)
+```
+
+```diagnostic
+error[E0209]: Enum backing type must be deeply immutable: tuple of (int, fn (): int)
+  --> <input>:2:18
+   |
+ 2 | def E1 = enum of (tuple of (int, F)) (def A = tuple(1, fn (): int -> (0)))
+   |                  ^^^^^^^^^^^^^^^^^^^
+
+error[E0123]: Enum backing type must be deeply immutable: Rec of (fn (): int)
+  --> <input>:3:18
+   |
+ 3 | def E2 = enum of (Rec of F) (def A = Rec(fn (): int -> (0)))
+   |                  ^^^^^^^^^^
+
+error[E0123]: Enum backing type must be deeply immutable: list of (fn (): int)
+  --> <input>:4:18
+   |
+ 4 | def E3 = enum of (list of F) (def A = list(fn (): int -> (0)))
+   |                  ^^^^^^^^^^^
+
+error[E0123]: Enum backing type must be deeply immutable: int | array of (fn (): int)
+  --> <input>:5:18
+   |
+ 5 | def E4 = enum of (int | array of F) (def A = 1)
+   |                  ^^^^^^^^^^^^^^^^^^
+```

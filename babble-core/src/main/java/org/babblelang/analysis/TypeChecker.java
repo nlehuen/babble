@@ -355,6 +355,62 @@ final class TypeChecker {
         return res != null && node != null && node.ctx != null && !res.captured(node.ctx).isEmpty();
     }
 
+    boolean capturesOnlyBorrowedMethodThis(TypeDescriptor desc) {
+        TypeNode node = pass.typeNode(desc);
+        Resolution res = pass.analysis.resolution();
+        if (res == null || node == null || node.ctx == null) {
+            return false;
+        }
+        List<Resolution.Variable> caps = res.captured(node.ctx);
+        if (caps.isEmpty()) {
+            return false;
+        }
+        ScopeNode methodScope = null;
+        for (ScopeNode s = node.scope; s != null; s = s.parent) {
+            if (s.kind == ScopeNode.Kind.FUNCTION) {
+                if (s.memberOf != null && !s.staticMethod && s.owner instanceof AstExpr.Fn fn) {
+                    AstExpr.EffectPrefix fx = fn.effects();
+                    boolean hasMutOrNonBorrowed =
+                            fx != null
+                                    && ((fx.mutability() != null
+                                                    && "mut".equals(fx.mutability().text()))
+                                            || (fx.sharing() != null
+                                                    && !"borrowed".equals(fx.sharing().text())));
+                    if (!hasMutOrNonBorrowed) {
+                        methodScope = s;
+                    }
+                }
+                break;
+            }
+        }
+        if (methodScope == null) {
+            return false;
+        }
+        boolean sawThis = false;
+        for (Resolution.Variable v : caps) {
+            if ("this".equals(v.name())) {
+                sawThis = true;
+                continue;
+            }
+            AstNode decl = v.declaration();
+            if (decl == null || ScopeAnalysis.isVar(decl)) {
+                return false;
+            }
+            if (decl instanceof AstExpr.Def def) {
+                if (def.value() instanceof AstExpr.This) {
+                    sawThis = true;
+                    continue;
+                }
+                if (pass.definitionScopes.get(def) != methodScope) {
+                    return false;
+                }
+            } else if (!(decl instanceof AstExpr.Param)) {
+                return false;
+            }
+        }
+        return sawThis;
+    }
+
     TypeChecker(BlockScopes pass) {
         this.pass = pass;
     }

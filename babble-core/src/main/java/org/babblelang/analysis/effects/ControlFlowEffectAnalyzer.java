@@ -10,6 +10,7 @@ import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedTypeDecl;
 import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.OpenCollectionCapRules;
 import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.runtime.jvm.Operators;
 
@@ -297,6 +298,18 @@ final class ControlFlowEffectAnalyzer {
         } else if (cast.explicitTargetCapability() != null
                 && !w.ec.javaResolver.isDeeplyImmutable(dst)) {
             castCap = cast.explicitTargetCapability();
+        }
+        OpenCollectionCapRules.MissingMutConversion roCast =
+                OpenCollectionCapRules.checkMutTransfer(src, castCap, dst);
+        if (roCast != null) {
+            if (cast.explicitTargetCapability() != null
+                    && cast.explicitTargetCapability().isMut()) {
+                w.reportOnce(roCast.formatConversionError(), cast);
+            }
+            castCap =
+                    castCap.guaranteesDeepImmutability()
+                            ? Capability.CONST_SHARED
+                            : Capability.CONST_BORROWED;
         }
         if (cast.samTarget() != null
                 && cast.explicitTargetCapability() == null

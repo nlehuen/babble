@@ -1157,7 +1157,6 @@ error[E0412]: Named argument not allowed in sequence pattern
 ## List destructure with bad element pattern fails
 
 ```babble
-# skip babblebabble: expects a front-end error
 # skip interpreter-lean: regex expectation
 println(match list(1) case is list("bad") then (1) else (0))
 ```

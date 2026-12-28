@@ -675,7 +675,7 @@ final class CallTargetResolver {
         }
     }
 
-    private static TypedExpr unwrapParensAndTypeApply(TypedExpr expr) {
+    static TypedExpr unwrapParensAndTypeApply(TypedExpr expr) {
         TypedExpr cur = CoreEffectAnalyzer.unwrapParens(expr);
         while (cur instanceof TypedExpr.TypeApplyExpr ta) {
             cur = CoreEffectAnalyzer.unwrapParens(ta.target());
@@ -958,7 +958,8 @@ final class CallTargetResolver {
         boolean lexicallyEnclosed = true;
         for (FunctionType fn : fns) {
             BabbleCallContracts.ResolvedBabbleTarget target =
-                    contracts.resolveBabbleCallTarget(fn, calleeExpr, receiverExpr, args, argRefs);
+                    contracts.resolveBabbleCallTarget(
+                            call, fn, calleeExpr, receiverExpr, args, argRefs);
             if (target.invokedCbParamIdx() >= 0) {
                 return null;
             }
@@ -1076,7 +1077,8 @@ final class CallTargetResolver {
         Capability joinedRetCap = null;
         for (FunctionType fn : fns) {
             BabbleCallContracts.ResolvedBabbleTarget t =
-                    contracts.resolveBabbleCallTarget(fn, calleeExpr, receiverExpr, args, argRefs);
+                    contracts.resolveBabbleCallTarget(
+                            call, fn, calleeExpr, receiverExpr, args, argRefs);
             Capability c =
                     resolveBabbleReturnCap(
                             call, fn, t.summary(), resType, isMethodCall, recvCap, recvType);
@@ -1144,7 +1146,8 @@ final class CallTargetResolver {
             ValueRef[] argRefs,
             Type resType) {
         BabbleCallContracts.ResolvedBabbleTarget target =
-                contracts.resolveBabbleCallTarget(fn, calleeExpr, receiverExpr, args, argRefs);
+                contracts.resolveBabbleCallTarget(
+                        call, fn, calleeExpr, receiverExpr, args, argRefs);
         CallableSummary summary = target.summary();
         SymbolicEffectSummary symbolic = target.symbolic();
         boolean isMethodCall =
@@ -1309,6 +1312,14 @@ final class CallTargetResolver {
                         : (ctorFresh
                                 ? w.flow.allocate(call.nodeId(), Ownership.UNIQUE, null)
                                 : ValueRef.EXTERNAL);
+        if (!ctorRef.isEmpty()
+                && !ctorRef.equals(ValueRef.EXTERNAL)
+                && !node.allOpenCollectionSpecs().isEmpty()) {
+            // User open-collection get(0) and get(1) are not guaranteed disjoint slots (BIP106-D5).
+            ValueRef openSlot =
+                    w.flow.allocate(w.flow.syntheticSiteId(call), Ownership.UNIQUE, null);
+            w.flow.heap = w.flow.heap.writeField(ctorRef, "$open", openSlot, true, false, Set.of());
+        }
         TypedTypeDecl clsDecl = w.tree.typeDeclByNodeId(node.id);
         if (clsDecl != null && !clsDecl.capturedBindings().isEmpty()) {
             ValueRef clsCaptured =

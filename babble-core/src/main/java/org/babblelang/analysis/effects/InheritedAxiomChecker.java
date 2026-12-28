@@ -15,6 +15,8 @@ import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.CallableSummary;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.OpenCollectionSpec;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.TypedCallable;
@@ -235,6 +237,35 @@ final class InheritedAxiomChecker {
         return new int[] {min, hasRest ? Integer.MAX_VALUE : total};
     }
 
+    static boolean isGuaranteedShallowInterfaceCall(
+            EffectChecker ec, Type recvType, String methodName, int arity) {
+        return recvType instanceof InstanceType inst
+                && inst.descriptor().isInterface()
+                && descriptorGuaranteesShallow(ec, inst.descriptor(), methodName, arity);
+    }
+
+    private static boolean descriptorGuaranteesShallow(
+            EffectChecker ec, TypeDescriptor desc, String methodName, int arity) {
+        if ("removeAt".equals(methodName)
+                && arity == 1
+                && desc.allOpenCollectionSpecs().contains(OpenCollectionSpec.LIST)) {
+            return true;
+        }
+        Set<Class<?>> javaSupertypes = JavaEffectResolver.collectJavaSupertypes(desc);
+        for (Class<?> root : javaSupertypes) {
+            for (Class<?> owner : AxiomData.supertypesOf(root)) {
+                AxiomData.MemberAxiom c =
+                        ec.host.hostEffects().axiomRegistry().ownContract(owner, methodName, arity);
+                if (c != null
+                        && c.shallow()
+                        && JavaEffectResolver.hasJavaMethodWithArity(owner, methodName, arity)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static void verifyFor(
             EffectChecker ec,
             TypeDescriptor memberOf,
@@ -243,6 +274,18 @@ final class InheritedAxiomChecker {
             int maxArity,
             CallableSummary verified,
             SourceSpan reportSite) {
+        if ("removeAt".equals(methodName)
+                && minArity <= 1
+                && maxArity >= 1
+                && memberOf.allOpenCollectionSpecs().contains(OpenCollectionSpec.LIST)
+                && !verified.effects().isIO()
+                && verified.deepMutThis()) {
+            report(
+                    ec,
+                    "Function removeAt violates shallow guarantee of axiom java.util.List.remove",
+                    reportSite);
+            return;
+        }
         Set<Class<?>> javaSupertypes = JavaEffectResolver.collectJavaSupertypes(memberOf);
         Set<Class<?>> owners = new LinkedHashSet<>();
         for (Class<?> root : javaSupertypes) {

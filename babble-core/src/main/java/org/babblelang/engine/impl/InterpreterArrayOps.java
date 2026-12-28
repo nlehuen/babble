@@ -117,8 +117,9 @@ final class InterpreterArrayOps {
         if (unwrapped instanceof org.babblelang.runtime.jvm.Slice sl) {
             return sl.get(idx);
         }
-        if (target instanceof java.util.List<?> list) {
-            return list.get(idx);
+        Object viewed = org.babblelang.runtime.jvm.Faces.face(unwrapped);
+        if (viewed instanceof java.util.List<?> list) {
+            return org.babblelang.runtime.jvm.Values.fromJava(list.get(idx));
         }
         return ArraySupport.get(unwrapped, idx);
     }
@@ -133,7 +134,8 @@ final class InterpreterArrayOps {
             sl.set(idx, value);
             return value;
         }
-        if (target instanceof java.util.List<?> list) {
+        Object viewed = org.babblelang.runtime.jvm.Faces.face(unwrapped);
+        if (viewed instanceof java.util.List<?> list) {
             ((java.util.List<Object>) list).set(idx, value);
             return value;
         }

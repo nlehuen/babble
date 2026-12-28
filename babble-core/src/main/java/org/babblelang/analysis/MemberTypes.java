@@ -23,11 +23,13 @@ import org.babblelang.analysis.model.JavaMethodType;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.ModuleDescriptor;
 import org.babblelang.analysis.model.Nullness;
+import org.babblelang.analysis.model.OpenCollectionSpec;
 import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.analysis.types.JavaTypeBridge;
+import org.babblelang.analysis.types.OpenCollectionCapRules;
 import org.babblelang.analysis.types.OverloadSolver;
 import org.babblelang.analysis.types.TypeAlgebra;
 import org.babblelang.analysis.types.TypeDisplay;
@@ -128,6 +130,12 @@ final class MemberTypes {
             return intersectionMember(intersection, name, own, at, receiverText);
         }
         if (receiver instanceof InstanceType instance) {
+            OpenCollectionCapRules.MissingMutConversion roCall =
+                    OpenCollectionCapRules.checkDirectChangingCall(instance, name);
+            if (roCall != null) {
+                checker.warn(roCall.formatMethodCallError(name), at);
+                return Type.ERROR;
+            }
             ResolvedMember resolved = findMember(instance, name);
             if (resolved != null) {
                 if (resolved.member().isPrivate() && !own) {
@@ -137,6 +145,7 @@ final class MemberTypes {
                 Type rawMember = checker.memberType(resolved.owner(), resolved.member());
                 Type substituted = checker.algebra.substitute(rawMember, resolved.env());
                 Type capApplied = applyGenericMemberParamCaps(rawMember, substituted, instance);
+                capApplied = maybeAugmentOpenListAdd(instance, name, capApplied);
                 return checker.pathDims.projectMemberType(
                         instance, resolved.owner(), capApplied, receiverExpr);
             }
@@ -151,6 +160,10 @@ final class MemberTypes {
             Type inherited = inheritedMember(instance, name);
             if (inherited != null) {
                 return inherited;
+            }
+            Type openHelper = openCollectionHelperMember(instance, name);
+            if (openHelper != null) {
+                return openHelper;
             }
             checker.warn(
                     instance.descriptor().isEnum()
@@ -479,7 +492,9 @@ final class MemberTypes {
             return hasMember(tv.bound(), name);
         }
         if (operand instanceof InstanceType instance) {
-            return findMember(instance, name) != null || inheritedMember(instance, name) != null;
+            return findMember(instance, name) != null
+                    || inheritedMember(instance, name) != null
+                    || openCollectionHelperMember(instance, name) != null;
         }
         if (operand instanceof Type.ClassValue cv) {
             return cv.descriptor().statics.containsKey(name);
@@ -794,7 +809,17 @@ final class MemberTypes {
             if (view == null) {
                 continue;
             }
-            String declaredBy = ", declared by " + javaIface.getCanonicalName();
+            OpenCollectionSpec openSpec = OpenCollectionSpec.byJavaInterface(javaIface);
+            boolean viaOpen =
+                    openSpec != null
+                            && type.descriptor.allOpenCollectionSpecs().stream()
+                                    .anyMatch(s -> s.isSubSpecOf(openSpec))
+                            && !hasDirectRawJavaInterface(
+                                    type,
+                                    javaIface,
+                                    Collections.newSetFromMap(new IdentityHashMap<>()));
+            String declaredBy =
+                    ", declared by " + (viaOpen ? openSpec.keyword : javaIface.getCanonicalName());
             if (!checker.modalKinds.isSyncWhenever(selfInst, view)) {
                 warnMarker(type, "Sync", declaredBy, view);
                 return;
@@ -825,7 +850,8 @@ final class MemberTypes {
     private void checkJavaInterfaceOverloads(
             TypeNode type, InstanceType selfInst, Map<String, TypeChecks.Provider> defaults) {
         Set<Class<?>> javaIfaces = new java.util.LinkedHashSet<>();
-        collectJavaInterfaces(type, javaIfaces, Collections.newSetFromMap(new IdentityHashMap<>()));
+        collectRawJavaInterfaces(
+                type, javaIfaces, Collections.newSetFromMap(new IdentityHashMap<>()));
         if (javaIfaces.isEmpty()) {
             return;
         }
@@ -852,7 +878,9 @@ final class MemberTypes {
                 String ownerName = type.name;
                 AstNode errorSite = type.ctx;
                 if (impl != null && !impl.isPrivate()) {
-                    implType = checker.memberType(type, impl);
+                    implType =
+                            maybeAugmentOpenListAdd(
+                                    selfInst, jm.getName(), checker.memberType(type, impl));
                     if (impl.declaration != null) {
                         errorSite = impl.declaration;
                     }
@@ -1090,6 +1118,9 @@ final class MemberTypes {
         if (!seen.add(node)) {
             return;
         }
+        if (node.descriptor.openCollectionSpec != null) {
+            out.add(node.descriptor.openCollectionSpec.javaInterface);
+        }
         for (Object parent : node.parents) {
             if (parent instanceof Class<?> jc) {
                 out.add(jc);
@@ -1097,6 +1128,123 @@ final class MemberTypes {
                 collectJavaInterfaces(parentNode, out, seen);
             }
         }
+    }
+
+    private static void collectRawJavaInterfaces(
+            TypeNode node, Set<Class<?>> out, Set<TypeNode> seen) {
+        if (!seen.add(node)) {
+            return;
+        }
+        for (Object parent : node.parents) {
+            if (parent instanceof Class<?> jc) {
+                out.add(jc);
+            } else if (parent instanceof TypeNode parentNode) {
+                collectRawJavaInterfaces(parentNode, out, seen);
+            }
+        }
+    }
+
+    private static boolean hasDirectRawJavaInterface(
+            TypeNode node, Class<?> target, Set<TypeNode> seen) {
+        if (!seen.add(node)) {
+            return false;
+        }
+        for (Object parent : node.parents) {
+            if (parent instanceof Class<?> jc && target.isAssignableFrom(jc)) {
+                return true;
+            }
+            if (parent instanceof TypeNode parentNode
+                    && hasDirectRawJavaInterface(parentNode, target, seen)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Type maybeAugmentOpenListAdd(InstanceType instance, String name, Type memberType) {
+        if (!"add".equals(name)
+                || !(memberType instanceof FunctionType twoArgFn)
+                || twoArgFn.parameters().size() != 2
+                || instance.descriptor().openCollectionSpec != null
+                || !instance.descriptor()
+                        .allOpenCollectionSpecs()
+                        .contains(OpenCollectionSpec.LIST)) {
+            return memberType;
+        }
+        Type inheritedAdd = inheritedMember(instance, "add");
+        if (inheritedAdd instanceof Type.Overloaded ov && !ov.alternatives().isEmpty()) {
+            FunctionType oneArg = ov.alternatives().getFirst();
+            if (oneArg.parameters().size() == 1) {
+                return new Type.Overloaded(List.of(oneArg, twoArgFn));
+            }
+        }
+        return memberType;
+    }
+
+    private Type openCollectionHelperMember(InstanceType instance, String name) {
+        Set<OpenCollectionSpec> specs = instance.descriptor().allOpenCollectionSpecs();
+        if (specs.isEmpty()) {
+            return null;
+        }
+        JavaInstanceType projected = projectOpenCollection(instance, specs);
+        if (projected == null) {
+            return null;
+        }
+        if (OpenCollectionSpec.LOCKED_OBJECT_METHODS.contains(name)) {
+            return JavaTypeBridge.hasJavaMethod(projected.type(), name)
+                    ? new JavaMethodType(
+                            projected.type(),
+                            projected.typeArguments(),
+                            projected.typeArgCapabilities(),
+                            name,
+                            List.of())
+                    : new JavaMethodType(Object.class, List.of(), name);
+        }
+        if ("toArray".equals(name) && java.util.List.class.isAssignableFrom(projected.type())) {
+            return new JavaMethodType(
+                    java.util.List.class,
+                    projected.typeArguments(),
+                    projected.typeArgCapabilities(),
+                    "toArray",
+                    List.of());
+        }
+        if (!JavaTypeBridge.hasJavaMethod(projected.type(), name)) {
+            org.babblelang.analysis.model.CoreOpSpec colSpec =
+                    org.babblelang.analysis.model.CoreMemberRegistry.lookup(projected, name);
+            if (colSpec != null) {
+                if (colSpec.id().isMapLookupHelper()) {
+                    boolean fill =
+                            colSpec.id() == org.babblelang.analysis.model.CoreOpId.MAP_GET_OR_FILL
+                                    || colSpec.id()
+                                            == org.babblelang.analysis.model.CoreOpId
+                                                    .SORTED_MAP_GET_OR_FILL;
+                    return colSpec.instantiateType(
+                            projected, JavaCapabilityEnv.mapLookupContext(projected, fill));
+                }
+                return colSpec.instantiateType(projected);
+            }
+        }
+        return null;
+    }
+
+    private JavaInstanceType projectOpenCollection(
+            InstanceType instance, Set<OpenCollectionSpec> specs) {
+        for (OpenCollectionSpec candidate :
+                List.of(
+                        OpenCollectionSpec.SORTEDSET,
+                        OpenCollectionSpec.SET,
+                        OpenCollectionSpec.LIST,
+                        OpenCollectionSpec.SORTEDMAP,
+                        OpenCollectionSpec.MAP,
+                        OpenCollectionSpec.ENTRY)) {
+            if (specs.contains(candidate)) {
+                Type proj = checker.algebra.projectToJava(instance, candidate.javaInterface);
+                if (proj instanceof JavaInstanceType ji) {
+                    return ji;
+                }
+            }
+        }
+        return null;
     }
 
     private static Map<String, TypeChecks.Provider> inheritedDefaults(TypeNode type) {
@@ -1169,7 +1317,8 @@ final class MemberTypes {
                 if (impl.isPrivate()) {
                     continue;
                 }
-                Type actual = checker.memberType(type, impl);
+                Type actual =
+                        maybeAugmentOpenListAdd(selfInst, req.name, checker.memberType(type, impl));
                 if (!Type.isUnresolved(actual) && !checker.algebra.subtype(actual, required)) {
                     checker.reportTypeMismatch(actual, required, impl.declaration);
                 } else if (!req.isMethod()
@@ -1464,15 +1613,20 @@ final class MemberTypes {
     }
 
     private FunctionType resolveBabbleZeroArgMethod(InstanceType inst, String name) {
+        Type substituted;
         ResolvedMember resolved = findMember(inst, name);
-        if (resolved == null || resolved.member().isPrivate()) {
-            return null;
+        if (resolved != null) {
+            if (resolved.member().isPrivate()) {
+                return null;
+            }
+            Type raw = checker.memberType(resolved.owner(), resolved.member());
+            if (raw == null || raw == Type.ERROR) {
+                return null;
+            }
+            substituted = checker.algebra.substitute(raw, resolved.env());
+        } else {
+            substituted = inheritedMember(inst, name);
         }
-        Type raw = checker.memberType(resolved.owner(), resolved.member());
-        if (raw == null || raw == Type.ERROR) {
-            return null;
-        }
-        Type substituted = checker.algebra.substitute(raw, resolved.env());
         if (substituted instanceof FunctionType fn
                 && fn.typeParameters().isEmpty()
                 && fn.parameters().stream().allMatch(CallableParam::optional)) {

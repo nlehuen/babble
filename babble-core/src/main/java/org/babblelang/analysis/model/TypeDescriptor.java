@@ -246,6 +246,74 @@ public final class TypeDescriptor {
     public final List<Object> parents = new ArrayList<>();
 
     /**
+     * Non-null when this descriptor IS one of the six canonical open collection interfaces in
+     * {@code std/internal/open_collections} ({@code BIP106-D2}).
+     */
+    public OpenCollectionSpec openCollectionSpec;
+
+    /** Open collection specs directly implemented or extended by this type ({@code BIP106-D2}). */
+    public final Set<OpenCollectionSpec> directOpenSpecs = new LinkedHashSet<>();
+
+    /**
+     * Per-open-collection list of omitted changing members ({@code BIP106-D4}); empty for a fully
+     * mutable implementation.
+     */
+    public final Map<OpenCollectionSpec, List<String>> missingOpenWriteMembersMap =
+            new LinkedHashMap<>();
+
+    /** All open collection specs implemented or extended by this type, including parent specs. */
+    public Set<OpenCollectionSpec> allOpenCollectionSpecs() {
+        Set<OpenCollectionSpec> out = new LinkedHashSet<>();
+        collectOpenCollectionSpecs(out, Collections.newSetFromMap(new IdentityHashMap<>()));
+        return out;
+    }
+
+    private void collectOpenCollectionSpecs(Set<OpenCollectionSpec> out, Set<TypeDescriptor> seen) {
+        if (!seen.add(this)) {
+            return;
+        }
+        if (openCollectionSpec != null) {
+            addSpecWithParents(out, openCollectionSpec);
+        }
+        for (OpenCollectionSpec s : directOpenSpecs) {
+            addSpecWithParents(out, s);
+        }
+        for (Object p : parents) {
+            if (p instanceof TypeDescriptor pd) {
+                pd.collectOpenCollectionSpecs(out, seen);
+            }
+        }
+    }
+
+    private static void addSpecWithParents(Set<OpenCollectionSpec> out, OpenCollectionSpec spec) {
+        for (OpenCollectionSpec cur = spec; cur != null; cur = cur.parentSpec()) {
+            out.add(cur);
+        }
+    }
+
+    /**
+     * Returns the omitted required changing members when viewing this type as {@code targetSpec},
+     * or {@code null}/{@code List.of()} when all changing members are implemented ({@code
+     * BIP106-D4}).
+     */
+    public List<String> missingOpenWriteMembers(OpenCollectionSpec targetSpec) {
+        if (targetSpec == null || missingOpenWriteMembersMap.isEmpty()) {
+            return List.of();
+        }
+        List<String> direct = missingOpenWriteMembersMap.get(targetSpec);
+        if (direct != null && !direct.isEmpty()) {
+            return direct;
+        }
+        for (Map.Entry<OpenCollectionSpec, List<String>> e :
+                missingOpenWriteMembersMap.entrySet()) {
+            if (e.getKey().isSubSpecOf(targetSpec) && !e.getValue().isEmpty()) {
+                return e.getValue();
+            }
+        }
+        return List.of();
+    }
+
+    /**
      * Whether this interface is a same-module closed {@code sealed interface} ({@code BIP099-D1}).
      */
     public boolean isSealed;

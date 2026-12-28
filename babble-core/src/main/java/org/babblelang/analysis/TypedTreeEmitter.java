@@ -858,15 +858,22 @@ final class TypedTreeEmitter {
                     rhs = maybeWrapWiden(rhs, assignWiden, ctx);
                 }
             }
-            Type elemType =
-                    recv.type() instanceof Type.Array arr
-                            ? arr.element()
-                            : (recv.type() instanceof Type.Slice sl
-                                    ? sl.element()
-                                    : (recv.type() instanceof JavaInstanceType ji
-                                                    && !ji.typeArguments().isEmpty()
-                                            ? ji.typeArguments().get(0)
-                                            : typeOf(ctx)));
+            Type elemType;
+            if (recv.type() instanceof Type.Array arr) {
+                elemType = arr.element();
+            } else if (recv.type() instanceof Type.Slice sl) {
+                elemType = sl.element();
+            } else if (recv.type() instanceof JavaInstanceType ji
+                    && !ji.typeArguments().isEmpty()) {
+                elemType = ji.typeArguments().get(0);
+            } else if (recv.type() instanceof InstanceType
+                    && checker.algebra.projectToJava(recv.type(), List.class)
+                            instanceof JavaInstanceType pji
+                    && !pji.typeArguments().isEmpty()) {
+                elemType = pji.typeArguments().get(0);
+            } else {
+                elemType = typeOf(ctx);
+            }
             String compoundMethodName = compoundOp != null ? Operators.method(compoundOp) : null;
             TypedExpr.ResolvedOperator resolvedOp =
                     bindings.resolveOperatorDispatch(

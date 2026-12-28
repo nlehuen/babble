@@ -380,7 +380,7 @@ assert(t.getOrFill("alpha", fn () -> (10))! == 10 and t.getOrFill("alp", fn () -
 ```babble
 def c = import("std/collections")
 var cmps = 0
-def m = c.treeMap of (int, int) (fn axiom pure (a: int, b: int): int -> (cmps += 1; a - b))
+def m = c.treeMap of (int, int) (fn axiom pure threadsafe (a: int, b: int): int -> (cmps += 1; a - b))
 for k in list(4, 2, 6, 1, 3, 5, 7) do (m.put(k, k))
 cmps = 0
 assert(m.getOrFill(8, fn () -> (80)) == 80)

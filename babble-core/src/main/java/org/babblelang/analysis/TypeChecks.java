@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.OpenCollectionSpec;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.ast.AstPattern;
@@ -139,6 +140,13 @@ final class TypeChecks {
                         "Cannot assign to parameter: " + assignment.name(), assignment.ctx().lhs());
             }
         }
+        if (pass.moduleKey != null && pass.moduleKey.startsWith("std:internal/open_collections@")) {
+            for (TypeNode type : pass.types) {
+                if (type.isInterface() && type.descriptor.fileScope) {
+                    type.descriptor.openCollectionSpec = OpenCollectionSpec.byExportName(type.name);
+                }
+            }
+        }
         for (TypeNode type : pass.types) {
             resolveParents(type);
             if (type.isEnum() && !type.parents.contains(Comparable.class)) {
@@ -150,6 +158,7 @@ final class TypeChecks {
             if (type.isInterface()) {
                 defaults(type);
                 checkJavaArity(type, type.defaults, Map.of());
+                checkOpenCollectionRules(type, type.defaults);
             }
         }
         for (TypeNode type : pass.types) {
@@ -169,7 +178,12 @@ final class TypeChecks {
     }
 
     static String name(Object owner) {
-        return owner instanceof TypeNode type ? type.name : ((Class<?>) owner).getName();
+        if (owner instanceof TypeNode type) {
+            return type.descriptor.openCollectionSpec != null
+                    ? type.descriptor.openCollectionSpec.keyword
+                    : type.name;
+        }
+        return ((Class<?>) owner).getName();
     }
 
     // ---------------------------------------------------------------- name resolution
@@ -201,6 +215,15 @@ final class TypeChecks {
             return resolveDefinition(definition, path, 1, type, forInterface, 0);
         }
         if (path.size() == 1) {
+            OpenCollectionSpec openSpec = OpenCollectionSpec.byKeyword(path.getFirst());
+            if (openSpec != null && pass.openCollections != null) {
+                return pass.openCollections.resolveType(
+                        List.of(openSpec.exportName),
+                        0,
+                        type,
+                        forInterface,
+                        pass.hostEffects.classLoader());
+            }
             Class<?> preludeJava = BlockScopes.preludeProtocolClass(path.getFirst());
             if (preludeJava != null) {
                 return loadJava(preludeJava.getName(), type, forInterface);
@@ -417,9 +440,22 @@ final class TypeChecks {
                 }
                 continue;
             }
+            String closed = closedBuiltinTypeName(parentType, type.scope);
+            if (closed != null) {
+                recordError(
+                        (type.isInterface()
+                                        ? "Cannot extend closed built-in type: "
+                                        : "Cannot implement closed built-in type: ")
+                                + closed,
+                        parentType);
+                continue;
+            }
             Object parent = resolveType(parentType, type.scope, type.isInterface());
             if (parent instanceof TypeNode node && !node.isInterface()) {
                 throw notStatic(parentType);
+            }
+            if (parent instanceof TypeNode node && node.descriptor.openCollectionSpec != null) {
+                type.descriptor.directOpenSpecs.add(node.descriptor.openCollectionSpec);
             }
             type.addParent(parent);
             runtimeParents.add(parentType);
@@ -427,6 +463,17 @@ final class TypeChecks {
         if (runtimeParents.size() != type.parentTypes.size()) {
             type.parentTypes = List.copyOf(runtimeParents);
         }
+    }
+
+    private static String closedBuiltinTypeName(AstType type, ScopeNode scope) {
+        AstType.Simple simple = ScopeAnalysis.simpleType(type);
+        if (simple == null || simple.path().size() != 1) {
+            return null;
+        }
+        String name = simple.path().getFirst();
+        return OpenCollectionSpec.isClosedBuiltinType(name) && resolveName(name, scope) == null
+                ? name
+                : null;
     }
 
     /**
@@ -628,6 +675,95 @@ final class TypeChecks {
             }
         }
         checkJavaArity(type, defaults, methods, overloadedMethods);
+        checkOpenCollectionRules(type, defaults);
+    }
+
+    private void checkOpenCollectionRules(TypeNode type, Map<String, Provider> defaults) {
+        if (type.descriptor.openCollectionSpec != null) {
+            return;
+        }
+        Set<OpenCollectionSpec> openSpecs = type.descriptor.allOpenCollectionSpecs();
+        if (openSpecs.isEmpty()) {
+            return;
+        }
+        OpenCollectionSpec primary = openSpecs.iterator().next();
+        for (String locked : List.of("equals", "hashCode", "toString")) {
+            TypeNode.Member own = type.members.get(locked);
+            if (own != null) {
+                recordError(
+                        type.name
+                                + " cannot override "
+                                + primary.keyword
+                                + "."
+                                + locked
+                                + ": collection "
+                                + locked
+                                + " is defined by contents",
+                        own.declaration != null ? own.declaration : type.ctx);
+            }
+        }
+        for (OpenCollectionSpec spec : openSpecs) {
+            List<String> missing = new ArrayList<>();
+            for (String wm : spec.requiredWriteMembers) {
+                int reqArity =
+                        (spec == OpenCollectionSpec.LIST && ("add".equals(wm) || "set".equals(wm)))
+                                        || ((spec == OpenCollectionSpec.MAP
+                                                        || spec == OpenCollectionSpec.SORTEDMAP)
+                                                && "put".equals(wm))
+                                ? 2
+                                : 1;
+                if (!hasOpenWriteImplementation(type, defaults, wm, reqArity)) {
+                    missing.add(wm);
+                }
+            }
+            if (!missing.isEmpty()) {
+                type.descriptor.missingOpenWriteMembersMap.put(spec, List.copyOf(missing));
+            }
+        }
+    }
+
+    private boolean hasOpenWriteImplementation(
+            TypeNode type, Map<String, Provider> defaults, String wm, int reqArity) {
+        TypeNode.Member own = type.members.get(wm);
+        if (own != null && own.hasFunction() && !own.isPrivate()) {
+            return memberAcceptsArity(own, reqArity);
+        }
+        Provider prov = defaults != null ? defaults.get(wm) : null;
+        if (prov != null
+                && prov.owner() instanceof TypeNode provOwner
+                && provOwner.descriptor.openCollectionSpec == null) {
+            TypeNode.Member pm = provOwner.members.get(wm);
+            if (pm != null) {
+                return memberAcceptsArity(pm, reqArity);
+            }
+            return prov.isOverload()
+                    || (reqArity >= prov.minParams() && reqArity <= prov.maxParams());
+        }
+        return false;
+    }
+
+    private boolean memberAcceptsArity(TypeNode.Member member, int arity) {
+        if (member.function != null) {
+            return fnAcceptsArity(member.function, arity);
+        }
+        if (member.overloadFunctions != null && !member.overloadFunctions.isEmpty()) {
+            for (AstExpr.Fn fn : member.overloadFunctions) {
+                if (fnAcceptsArity(fn, arity)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private boolean fnAcceptsArity(AstExpr.Fn fn, int arity) {
+        int min = analysis.calls().requiredParameters(fn);
+        int max =
+                analysis.calls().restIndex(fn) >= 0
+                        ? Integer.MAX_VALUE
+                        : analysis.calls().parameters(fn).length;
+        return arity >= min && arity <= max;
     }
 
     /**

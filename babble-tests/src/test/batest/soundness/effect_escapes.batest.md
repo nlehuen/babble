@@ -1462,7 +1462,7 @@ error[E0307]: Function safe declared nothrow violates nothrow guarantee
 ## Interface default toString without declared nothrow cannot satisfy fn nothrow (BIP032 round 27)
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def I = interface (
     def toString = fn (): string -> ("ok")
 )

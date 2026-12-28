@@ -76,42 +76,32 @@ export def builtinMemberEffect = fn (recvT: shared m.TType, methodName: string):
             match core.base
                 case "list" then (
                     match methodName
-                        case "size" or "isEmpty" or "contains" or "indexOf" or "lastIndexOf" or "equals" or "hashCode" or "toString" or "iterator" or "toArray" then (
-                            em.PURE_NOTHROW_FLAGS
-                        )
-                        case "add" or "addAll" or "clear" or "reverse" then (
-                            em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE)
-                        )
-                        case "at" or "get" or "set" or "remove" or "removeAt" or "removeFirst" or "removeLast" or "first" or "last" or "pop" or "subList" or "sort" then (
-                            em.PURE_MAY_THROW_FLAGS
+                        case "add" or "addAll" or "clear" or "reverse" or "set" or "remove" or "removeAt" or "removeFirst" or "removeLast" or "pop" or "sort" then (
+                            em.PURE_MAY_THROW_FLAGS.without(em.EffectFlag.PURE)
                         )
                         else (em.PURE_MAY_THROW_FLAGS)
                 )
                 case "set" or "sortedset" then (
                     match methodName
-                        case "size" or "isEmpty" or "contains" or "equals" or "hashCode" or "toString" or "iterator" then (
-                            em.PURE_NOTHROW_FLAGS
-                        )
+                        case "comparator" then (em.PURE_NOTHROW_FLAGS)
                         case "add" or "addAll" or "remove" or "clear" then (
-                            em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE)
+                            em.PURE_MAY_THROW_FLAGS.without(em.EffectFlag.PURE)
                         )
                         else (em.PURE_MAY_THROW_FLAGS)
                 )
                 case "map" or "sortedmap" then (
                     match methodName
-                        case "size" or "isEmpty" or "get" or "getOrDefault" or "containsKey" or "containsValue" or "keySet" or "values" or "entrySet" or "equals" or "hashCode" or "toString" then (
+                        case "keySet" or "values" or "entrySet" or "comparator" then (
                             em.PURE_NOTHROW_FLAGS
                         )
                         case "put" or "putAll" or "putIfAbsent" or "remove" or "clear" then (
-                            em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE)
+                            em.PURE_MAY_THROW_FLAGS.without(em.EffectFlag.PURE)
                         )
                         else (em.PURE_MAY_THROW_FLAGS)
                 )
                 case "entry" then (
                     match methodName
-                        case "getKey" or "getValue" or "key" or "value" or "equals" or "hashCode" or "toString" then (
-                            em.PURE_NOTHROW_FLAGS
-                        )
+                        case "setValue" then (em.PURE_MAY_THROW_FLAGS.without(em.EffectFlag.PURE))
                         else (em.PURE_MAY_THROW_FLAGS)
                 )
                 case "array" or "slice" then (
@@ -148,10 +138,7 @@ export def builtinMemberEffect = fn (recvT: shared m.TType, methodName: string):
                         else (em.PURE_MAY_THROW_FLAGS)
                 )
                 case "Iterator" then (
-                    match methodName
-                        case "hasNext" then (em.PURE_NOTHROW_FLAGS)
-                        case "next" or "remove" then (em.PURE_MAY_THROW_FLAGS)
-                        else (em.PURE_MAY_THROW_FLAGS)
+                    em.PURE_MAY_THROW_FLAGS
                 )
                 case "tensor" then (
                     match methodName

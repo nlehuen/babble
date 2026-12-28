@@ -331,7 +331,15 @@ final class TypeAnnotations {
             return Type.ERROR;
         }
         AstType parentType = node.parentTypes.get(index);
-        return annotation(parentType, checker.scopeOf(parentType));
+        Type resolved = annotation(parentType, checker.scopeOf(parentType));
+        if (index < node.parents.size()
+                && node.parents.get(index) instanceof TypeNode parentNode
+                && parentNode.descriptor.openCollectionSpec != null
+                && resolved instanceof JavaInstanceType ji) {
+            return new InstanceType(
+                    parentNode.descriptor, ji.typeArguments(), ji.typeArgCapabilities());
+        }
+        return resolved;
     }
 
     Type annotation(AstType type, ScopeNode scope) {

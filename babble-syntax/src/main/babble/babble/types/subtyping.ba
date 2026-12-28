@@ -6,6 +6,91 @@ def bnd = import("babble/types/bounds.ba")
 def dims = import("babble/types/dims.ba")
 def m = import("babble/types/model.ba")
 
+export def isOpenCollectionBase = fn (name: string): bool -> (
+    match name
+        case "list" or "set" or "sortedset" or "map" or "sortedmap" or "entry" then (true)
+        else (false)
+)
+
+export def isClosedBuiltinBase = fn (name: string): bool -> (
+    if m.primByName(name) != null or name == "dim" then (return true)
+    match name
+        case "array" or "slice" or "tensor" or "tuple" or "flagset" or "range" or "exception" then (true)
+        else (false)
+)
+
+export def openRequiredReadMembers = fn (base: string): list of string -> (
+    match base
+        case "list" then (list("size", "get"))
+        case "set" then (list("size", "contains", "iterator"))
+        case "sortedset" then (list("size", "contains", "iterator", "comparator"))
+        case "map" then (list("size", "get", "containsKey", "entrySet"))
+        case "sortedmap" then (list("size", "get", "containsKey", "entrySet", "comparator"))
+        case "entry" then (list("getKey", "getValue"))
+        else (list())
+)
+
+export def openRequiredWriteMembers = fn (base: string): list of string -> (
+    match base
+        case "list" then (list("set", "add", "removeAt"))
+        case "set" or "sortedset" then (list("add", "remove"))
+        case "map" or "sortedmap" then (list("put", "remove"))
+        case "entry" then (list("setValue"))
+        else (list())
+)
+
+export def isOpenChangingMethod = fn (base: string, methodName: string): bool -> (
+    match base
+        case "list" then (
+            match methodName
+                case "set" or "add" or "removeAt" or "remove" or "addAll" or "clear" or "replaceAll" or "sort" or "removeIf" or "addFirst" or "addLast" or "removeFirst" or "removeLast" then (true)
+                else (false)
+        )
+        case "set" or "sortedset" then (
+            match methodName
+                case "add" or "remove" or "addAll" or "clear" or "removeIf" or "removeAll" or "retainAll" then (true)
+                else (false)
+        )
+        case "map" or "sortedmap" then (
+            match methodName
+                case "put" or "remove" or "putAll" or "clear" or "getOrFill" or "putIfAbsent" or "replace" or "replaceAll" or "compute" or "computeIfAbsent" or "computeIfPresent" or "merge" then (true)
+                else (false)
+        )
+        case "entry" then (methodName == "setValue")
+        else (false)
+)
+
+def genericMatchesBase = fn (gBase: string, supBase: string): bool -> (
+    if gBase == supBase then (return true)
+    if gBase == "sortedset" and (supBase == "set" or supBase == "Iterable") then (return true)
+    if (gBase == "list" or gBase == "set") and supBase == "Iterable" then (return true)
+    if gBase == "sortedmap" and supBase == "map" then (return true)
+    false
+)
+
+def fnAcceptsArity = fn (ty: m.TType, reqArity: int): bool -> (
+    match ty
+        case is m.TFn then (
+            var minReq = 0
+            var maxAcc = 0
+            var hasRest = false
+            for p in ty.params do (
+                if p.restKind != ast.RestKind.NONE then (
+                    hasRest = true
+                ) else (
+                    maxAcc += 1
+                    if not p.hasDefault then (minReq += 1)
+                )
+            )
+            reqArity >= minReq and (hasRest or reqArity <= maxAcc)
+        )
+        case is m.TOverload then (
+            for alt in ty.alts do (if fnAcceptsArity(alt, reqArity) then (return true))
+            false
+        )
+        else (m.isUnknown(ty))
+)
+
 export def NominalInfo = record (
     id: string,
     name: string,
@@ -19,6 +104,18 @@ export def NominalInfo = record (
     enumValueType: m.TType? = null,
     isSealed: bool = false,
     dimConstraints: list of dims.DimConstraint = list()
+)
+
+def canonicalOpenInterfaceBase = fn (info: NominalInfo): string? -> (
+    if info.kind != m.NominalKind.INTERFACE or info.id.indexOf("open_collections.ba#") < 0 then (return null)
+    match info.name
+        case "OpenList" then ("list")
+        case "OpenSet" then ("set")
+        case "OpenSortedSet" then ("sortedset")
+        case "OpenMap" then ("map")
+        case "OpenSortedMap" then ("sortedmap")
+        case "OpenEntry" then ("entry")
+        else (null)
 )
 
 export def NominalHierarchy = class () (
@@ -89,15 +186,107 @@ export def NominalHierarchy = class () (
         if depth > 32 then (return false)
         def info = this.lookup(subId)
         if info == null then (return false)
+        def selfOpen = canonicalOpenInterfaceBase(info)
+        if selfOpen != null and genericMatchesBase(selfOpen, supId) then (return true)
         for s in info.supers do (
             if s is m.TNominal then (
                 if s.id == supId or s.name == supId then (return true)
                 if this.isNominalSubtype(s.id, supId, depth + 1) then (return true)
             ) else if s is m.TGeneric then (
-                if s.base == supId then (return true)
+                if genericMatchesBase(s.base, supId) then (return true)
             )
         )
         false
+    )
+
+    def projectToOpenGeneric = fn (nom: m.TNominal, targetBase: string, depth: int = 0): m.TGeneric? -> (
+        if depth > 32 then (return null)
+        def info = this.lookup(nom.id) otherwise (return null)
+        def selfOpen = canonicalOpenInterfaceBase(info)
+        if selfOpen != null and genericMatchesBase(selfOpen, targetBase) then (
+            def args: shared list of m.TType = if not nom.typeArgs.isEmpty() then (
+                nom.typeArgs
+            ) else (
+                def tvs = list of m.TType ()
+                for tp in info.typeParams do (tvs.add(m.TTypeVar(tp.name, tp.bound, tp.variadic)))
+                freeze(tvs)
+            )
+            return m.TGeneric(targetBase, args)
+        )
+        def subst = map of (string, shared m.TType) ()
+        if not nom.typeArgs.isEmpty() then (
+            def n = if info.typeParams.size() < nom.typeArgs.size() then (info.typeParams.size()) else (nom.typeArgs.size())
+            for i in 0..<n do (subst.put(info.typeParams.get(i).name, nom.typeArgs.get(i)))
+        )
+        for rawS in info.supers do (
+            def s: shared m.TType = if subst.isEmpty() then (rawS) else (m.substitute(rawS, subst))
+            if s is m.TGeneric and genericMatchesBase(s.base, targetBase) then (
+                if s.base == targetBase then (return s)
+                return m.TGeneric(targetBase, s.args, null, s.argCaps)
+            )
+            if s is m.TNominal then (
+                def subProj = this.projectToOpenGeneric(s, targetBase, depth + 1)
+                if subProj != null then (return subProj)
+            )
+        )
+        null
+    )
+
+    def openCollectionBases = fn (nomId: string, depth: int = 0): list of string -> (
+        if depth > 32 then (return list())
+        def info = this.lookup(nomId) otherwise (return list())
+        if canonicalOpenInterfaceBase(info) != null then (return list())
+        def out = list of string ()
+        def seen = set of string ()
+        for s in info.supers do (
+            if s is m.TGeneric and isOpenCollectionBase(s.base) then (
+                if seen.add(s.base) then (out.add(s.base))
+                if s.base == "sortedset" and seen.add("set") then (out.add("set"))
+                if s.base == "sortedmap" and seen.add("map") then (out.add("map"))
+            ) else if s is m.TNominal then (
+                def sInfo = this.lookup(s.id)
+                def canon = if sInfo != null then (canonicalOpenInterfaceBase(sInfo)) else (null)
+                if canon != null then (
+                    if seen.add(canon) then (out.add(canon))
+                    if canon == "sortedset" and seen.add("set") then (out.add("set"))
+                    if canon == "sortedmap" and seen.add("map") then (out.add("map"))
+                ) else (
+                    for sb in this.openCollectionBases(s.id, depth + 1) do (
+                        if seen.add(sb) then (out.add(sb))
+                    )
+                )
+            )
+        )
+        freeze(out)
+    )
+
+    def missingOpenWriteMembers = fn (nomId: string, specBase: string): list of string -> (
+        def reqs = openRequiredWriteMembers(specBase)
+        if reqs.isEmpty() then (return list())
+        def missing = list of string ()
+        for wm in reqs do (
+            def reqArity = if (specBase == "list" and (wm == "add" or wm == "set")) or ((specBase == "map" or specBase == "sortedmap") and wm == "put") then (2) else (1)
+            def sig = this.lookupNonCanonicalMember(nomId, wm)
+            if sig == null or not sig.isMethod or not fnAcceptsArity(sig.ty, reqArity) then (
+                missing.add(wm)
+            )
+        )
+        freeze(missing)
+    )
+
+    def lookupNonCanonicalMember = fn (nomId: string, memberName: string, depth: int = 0): m.MemberSig? -> (
+        if depth > 32 then (return null)
+        def info = this.lookup(nomId) otherwise (return null)
+        if canonicalOpenInterfaceBase(info) != null then (return null)
+        def hit = info.members.get(memberName)
+        if hit != null then (return hit)
+        for s in info.supers do (
+            if s is m.TNominal then (
+                def inherited = this.lookupNonCanonicalMember(s.id, memberName, depth + 1)
+                if inherited != null then (return inherited)
+            )
+        )
+        null
     )
 
     def lookupMember = fn (nomId: string, memberName: string, isStatic: bool = false, depth: int = 0): m.MemberSig? -> (
@@ -488,7 +677,12 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
         return h.isNominalSubtype(sub.id, sup.id) or h.isNominalSubtype(sub.name, sup.name)
     )
     if sub is m.TNominal and sup is m.TGeneric then (
-        return h.isNominalSubtype(sub.id, sup.base) or h.isNominalSubtype(sub.name, sup.base)
+        if sup.args.isEmpty() then (
+            return h.isNominalSubtype(sub.id, sup.base) or h.isNominalSubtype(sub.name, sup.base)
+        )
+        def proj = h.projectToOpenGeneric(sub, sup.base)
+        if proj != null then (return isSubtype(proj, sup, h, depth + 1))
+        return false
     )
     if sub is m.TFn and sup is m.TFn then (
         var subHasPack = false
@@ -552,6 +746,11 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
         )
         return false
     )
+    if (sub is m.TFn or sub is m.TOverload) and sup is m.TGeneric and sup.base == "Comparator" then (
+        def elemT = if sup.args.isEmpty() then (m.T_ANY_Q) else (sup.args.get(0))
+        def samFn = m.TFn(list(), list(m.TFnParam("a", elemT, false, ast.RestKind.NONE), m.TFnParam("b", elemT, false, ast.RestKind.NONE)), -1, m.T_INT)
+        return isSubtype(sub, samFn, h, depth + 1)
+    )
     if sub is m.TTypeValue and sup is m.TFn then (
         if sub.target is m.TNominal then (
             def info = h.lookup(sub.target.id)
@@ -582,6 +781,10 @@ export def typesOverlap = fn (a: shared m.TType, b: shared m.TType, h: NominalHi
     if m.isNullable(a) and m.isNullable(b) then (return true)
     if ca is m.TNominal and cb is m.TNominal then (
         if ca.kind == m.NominalKind.INTERFACE or cb.kind == m.NominalKind.INTERFACE then (return true)
+    )
+    if (ca is m.TNominal and ca.kind == m.NominalKind.INTERFACE and cb is m.TGeneric and isOpenCollectionBase(cb.base)) or
+        (cb is m.TNominal and cb.kind == m.NominalKind.INTERFACE and ca is m.TGeneric and isOpenCollectionBase(ca.base)) then (
+        return true
     )
     if ca is m.TTypeVar or cb is m.TTypeVar then (return true)
     if ca is m.TGeneric and cb is m.TGeneric then (
@@ -614,6 +817,49 @@ export def typesOverlap = fn (a: shared m.TType, b: shared m.TType, h: NominalHi
             if typesOverlap(a, mem, h) then (return true)
         )
         return false
+    )
+    false
+)
+
+def projectContentCollection = fn (t: shared m.TType, h: NominalHierarchy): shared m.TGeneric? -> (
+    def core = m.stripNullable(t)
+    if core is m.TGeneric then (
+        return match core.base
+            case "list" or "set" or "map" or "entry" then (core)
+            case "sortedset" then (m.TGeneric("set", core.args))
+            case "sortedmap" then (m.TGeneric("map", core.args))
+            else (null)
+    )
+    if core is m.TNominal then (
+        for base in list("list", "set", "map", "entry") do (
+            def proj = h.projectToOpenGeneric(core, base)
+            if proj != null then (return proj)
+        )
+    )
+    null
+)
+
+export def equalityTypesOverlap = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy): bool -> (
+    if typesOverlap(a, b, h) then (return true)
+    def ca = m.stripNullable(a)
+    def cb = m.stripNullable(b)
+    if ca is m.TUnion then (
+        for mem in ca.members do (if equalityTypesOverlap(mem, b, h) then (return true))
+        return false
+    )
+    if cb is m.TUnion then (
+        for mem in cb.members do (if equalityTypesOverlap(a, mem, h) then (return true))
+        return false
+    )
+    def pa = projectContentCollection(ca, h)
+    def pb = projectContentCollection(cb, h)
+    if pa != null and pb != null and pa.base == pb.base then (
+        if pa.args.isEmpty() or pb.args.isEmpty() then (return true)
+        if pa.args.size() != pb.args.size() then (return false)
+        for i in 0..<pa.args.size() do (
+            if not equalityTypesOverlap(pa.args.get(i), pb.args.get(i), h) then (return false)
+        )
+        return true
     )
     false
 )

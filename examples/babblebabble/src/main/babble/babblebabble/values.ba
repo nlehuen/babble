@@ -333,6 +333,7 @@ export def CallHook = interface (
     def evalBlockIn: fn io (block: shared ast.BlockExpr, env: shared EnvRef): shared Val
     def argText: fn io (i: int): string?
     def callLine: fn io (): int
+    def resolveOpenCollectionIface = fn io (_keyword: string): shared InterfaceVal? -> (null)
 )
 
 # --- Native / Sink / Module / Namespace / Type values ---
@@ -505,7 +506,8 @@ export def InterfaceVal = class (
     def abstractMethods: set of string,
     def staticId: int,
     def staticMut: set of string,
-    def sourcePath: string?
+    def sourcePath: string?,
+    def openBase: string? = null
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_INTERFACE)
 )
@@ -543,7 +545,8 @@ export def ClassVal = class (
     def staticId: int,
     def staticMut: set of string,
     def sourcePath: string?,
-    def fastRecord: bool = false
+    def fastRecord: bool = false,
+    def openBases: set of string = set()
 ) implements Val (
     def kind = fn (): ValKind -> (ValKind.VK_CLASS)
 )

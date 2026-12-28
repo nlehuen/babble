@@ -249,3 +249,100 @@ def nan = 0.0 / 0.0
 s.add(nan); s.add(nan); s.add(0.0); s.add(-0.0); s.add(null); s.add(null); s.add("1"); s.add('1')
 assert(s.size() == 6 and s.contains(nan) and not s.contains(1))
 ```
+
+## `TreeSet` and `TreeMap` comparators, deep successor delete, and `entrySet`
+
+```babble
+def rev = col.treeSet of int(fn (a: int, b: int): int -> (b - a))
+rev.add(3); rev.add(1); rev.add(5)
+assert(rev.comparator() != null and rev.contains(3) and rev.remove(3) and not rev.contains(3))
+def s = col.treeSet of int(); assert(s.comparator() == null)
+for x in list(10, 5, 20, 15, 25, 12) do (s.add(x))
+assert(s.remove(10) and s.contains(12) and s.size() == 5)
+```
+
+## `TreeMap` `entrySet` membership checks
+
+```babble
+def m = col.treeMap of (string, int)(); assert(m.comparator() == null)
+m.put("b", 2); m.put("a", 1); def es = m.entrySet(); def ne: any = "x"
+assert(es.contains(entry("a", 1)) and not es.contains(entry("a", 9)) and not es.contains(entry("z", 1)) and not es.contains(ne))
+```
+
+## `TreeMap` `entrySet` iterator CME and exhaustion
+
+```babble
+def m = col.treeMap of (string, int)(); m.put("b", 2); m.put("a", 1)
+def it = m.entrySet().iterator(); m.put("c", 3); assert(throws(fn io (): any? -> (it.next())))
+def it2 = m.entrySet().iterator(); it2.next(); it2.next(); it2.next(); assert(throws(fn io (): any? -> (it2.next())))
+```
+
+## `TreeSet` ordering across `byte` and `short`
+
+```babble
+def sb = col.treeSet of byte(); sb.add(byte(3)); sb.add(byte(1)); sb.add(byte(3)); assert(sb.first() == byte(1))
+def ss = col.treeSet of short(); ss.add(short(4)); ss.add(short(2)); ss.add(short(4)); assert(ss.first() == short(2))
+```
+
+## `TreeSet` ordering across `float16` and `bfloat16`
+
+```babble
+def sh = col.treeSet of float16(); sh.add(2.0f16); sh.add(1.0f16); sh.add(2.0f16); assert(sh.first() == 1.0f16)
+def sbf = col.treeSet of bfloat16(); sbf.add(2.0bf16); sbf.add(1.0bf16); assert(sbf.first() == 1.0bf16)
+```
+
+## `TreeSet` ordering on user `Comparable` record
+
+```babble
+def Num = record (v: int) implements Comparable of Num (def compareTo = fn (o: Num): int -> (this.v - o.v))
+def sn = col.treeSet of Num(); sn.add(Num(5)); sn.add(Num(2)); sn.add(Num(5))
+assert(sn.first() == Num(2) and sn.last() == Num(5) and sn.size() == 2)
+```
+
+## `ArrayList` indexed `add`, value `remove`, and iterator CME
+
+```babble
+def a = col.arrayList of string()
+a.add(0, "a"); a.add(1, "c"); a.add(1, "b")
+assert(a.remove("b") and not a.remove("z") and a.size() == 2)
+assert(throws(fn io (): any? -> (a.add(-1, "x"))) and throws(fn io (): any? -> (a.add(9, "x"))))
+def it = a.iterator(); a.add("d")
+assert(throws(fn io (): any? -> (it.next())))
+```
+
+## `LinkedHashSet` hashing and equality across `byte`, `short`, `float16`, `bfloat16`, and records
+
+```babble
+def P = record (x: int)
+def s = col.linkedHashSet of any?()
+s.add(byte(7)); s.add(short(8)); s.add(1.5f16); s.add(2.5bf16); s.add(P(3))
+assert(s.contains(byte(7)) and s.contains(short(8)) and s.contains(1.5f16) and s.contains(2.5bf16) and s.contains(P(3)))
+assert(not s.contains(byte(9)) and not s.contains(short(9)) and not s.contains(2.5f16) and not s.contains(1.5bf16))
+```
+
+## `LinkedHashMap` `entrySet` membership, CME, and exhaustion
+
+```babble
+def m = col.linkedHashMap of (string, int)(); m.put("a", 1); m.put("b", 2)
+def es = m.entrySet(); def ne: any = 42
+assert(es.contains(entry("a", 1)) and not es.contains(entry("a", 9)) and not es.contains(entry("z", 1)) and not es.contains(ne))
+def it = es.iterator(); m.put("c", 3); assert(throws(fn io (): any? -> (it.next())))
+```
+
+## Non-inlined `ArrayList.clear` and custom `TreeSet.comparator`
+
+```babble
+literally (
+    def a = col.arrayList of int(); a.add(1); a.add(2); a.clear(); assert(a.isEmpty())
+    def ts = col.treeSet of int(fn (x: int, y: int): int -> (y - x)); assert(ts.comparator() != null)
+)
+```
+
+## Non-inlined `TreeMap.getOrFill` and custom `TreeMap.comparator`
+
+```babble
+literally (
+    def tm = col.treeMap of (string, int)(fn (x: string, y: string): int -> (y.compareTo(x)))
+    assert(tm.comparator() != null and tm.getOrFill("k", fn () -> (5)) == 5 and tm.getOrFill("k", fn () -> (9)) == 5)
+)
+```

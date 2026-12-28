@@ -558,47 +558,41 @@ warning[W0007]: Duplicate map key in map(...): "k"
 # skip babblebabble: expects front-end warnings
 # skip interpreter-lean: unsupported: 'list'
 def check = fn (xs: list of int, m: map of (string, int), s: string, a: array of int, cs: java.lang.CharSequence, t: tuple of (int, int)): bool -> (
-    (xs.size() >= 0) and (0 <= m.size()) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
+    (xs.size() >= 0) and (0 <= m.size()) and (list(1).size() >= 0) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
 )
 assert(check(list(1), map(entry("a", 1)), "hi", array.of(1), "cs", tuple(1, 2)))
 ```
 
 ```diagnostic
-warning[W0004]: Redundant size comparison: xs.size() is always >= 0
-  --> <input>:7:6
+warning[W0004]: Redundant size comparison: list(1).size() is always >= 0
+  --> <input>:7:47
    |
- 7 |     (xs.size() >= 0) and (0 <= m.size()) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
-   |      ^^^^^^^^^^^^^^ always true
-
-warning[W0004]: Redundant size comparison: m.size() is always >= 0
-  --> <input>:7:27
-   |
- 7 |     (xs.size() >= 0) and (0 <= m.size()) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
-   |                           ^^^^^^^^^^^^^ always true
+ 7 |     (xs.size() >= 0) and (0 <= m.size()) and (list(1).size() >= 0) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
+   |                                               ^^^^^^^^^^^^^^^^^^^ always true
 
 warning[W0004]: Impossible size comparison: s.length() is never < 0
-  --> <input>:7:51
+  --> <input>:7:77
    |
- 7 |     (xs.size() >= 0) and (0 <= m.size()) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
-   |                                                   ^^^^^^^^^^^^^^ always false
+ 7 |     (xs.size() >= 0) and (0 <= m.size()) and (list(1).size() >= 0) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
+   |                                                                             ^^^^^^^^^^^^^^ always false
 
 warning[W0004]: Impossible size comparison: a.size() is never < 0
-  --> <input>:7:76
+  --> <input>:7:102
    |
- 7 |     (xs.size() >= 0) and (0 <= m.size()) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
-   |                                                                            ^^^^^^^^^^^^ always false
+ 7 |     (xs.size() >= 0) and (0 <= m.size()) and (list(1).size() >= 0) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
+   |                                                                                                      ^^^^^^^^^^^^ always false
 
 warning[W0004]: Redundant size comparison: cs.length() is always >= 0
-  --> <input>:7:95
+  --> <input>:7:121
    |
- 7 |     (xs.size() >= 0) and (0 <= m.size()) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
-   |                                                                                               ^^^^^^^^^^^^^^^^ always true
+ 7 |     (xs.size() >= 0) and (0 <= m.size()) and (list(1).size() >= 0) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
+   |                                                                                                                         ^^^^^^^^^^^^^^^^ always true
 
 warning[W0004]: Redundant size comparison: t.size() is always >= 0
-  --> <input>:7:118
+  --> <input>:7:144
    |
- 7 |     (xs.size() >= 0) and (0 <= m.size()) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
-   |                                                                                                                      ^^^^^^^^^^^^^ always true
+ 7 |     (xs.size() >= 0) and (0 <= m.size()) and (list(1).size() >= 0) and not (s.length() < 0) and not (0 > a.size()) and (cs.length() >= 0) and (t.size() >= 0)
+   |                                                                                                                                                ^^^^^^^^^^^^^ always true
 ```
 
 ## Explicit parenthesized receiver and RHS size offset on List of int stay clean

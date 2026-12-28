@@ -803,6 +803,10 @@ public final class Faces {
             if (isObjectMethod(method, "toString", 0)) {
                 return instance.toString();
             }
+            Object bridged = OpenCollectionBridges.tryInvokeFace(proxy, instance, method, args);
+            if (bridged != OpenCollectionBridges.NOT_HANDLED) {
+                return bridged;
+            }
             Object member = BabbleObjects.methodOrOverload(instance, method.getName());
             if (member instanceof OverloadSet ov) {
                 Callable selected = ov.selectForJavaMethod(method);

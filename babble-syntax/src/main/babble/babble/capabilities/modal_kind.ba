@@ -31,7 +31,7 @@ def isDeeplyImmutableRec = fn (
         case is m.TGeneric then (
             match t.base
                 case "flagset" or "tensor" then (true)
-                case "range" or "tuple" or "entry" then (
+                case "range" or "tuple" then (
                     for a in t.args do (
                         if not isDeeplyImmutableRec(a, h, inProgress, depth + 1) then (return false)
                     )
@@ -214,7 +214,14 @@ def isSyncRec = fn (
             false
         )
         case is m.TGeneric then (
-            t.base == "Sync" or t.base == "flagset" or t.base == "tensor"
+            if t.base == "Sync" or t.base == "flagset" or t.base == "tensor" then (return true)
+            if t.base == "entry" then (
+                for a in t.args do (
+                    if not isSyncRec(a, h, inProgress, depth + 1) then (return false)
+                )
+                return true
+            )
+            false
         )
         case is m.TNominal then (
             if t.kind == m.NominalKind.ENUM then (return true)

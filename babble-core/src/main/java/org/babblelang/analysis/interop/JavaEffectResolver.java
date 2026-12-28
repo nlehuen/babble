@@ -67,6 +67,10 @@ public final class JavaEffectResolver {
         Type memberType(TypeDescriptor owner, TypeDescriptor.Member member);
 
         Type instanceMemberType(InstanceType inst, TypeDescriptor.Member member);
+
+        default Type projectToJava(Type type, Class<?> target) {
+            return null;
+        }
     }
 
     private final HostEffects hostEffects;
@@ -416,6 +420,34 @@ public final class JavaEffectResolver {
         }
         if (type instanceof InstanceType inst) {
             TypeDescriptor node = inst.descriptor();
+            Set<Class<?>> cIfaces = contentInterfaces(node);
+            if (!cIfaces.isEmpty()) {
+                EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
+                for (Class<?> cls : cIfaces) {
+                    acc =
+                            acc.intersect(
+                                    resolveJavaMethodProfile(
+                                                    cls,
+                                                    "toString",
+                                                    lookupPublicMethod(cls, "toString"))
+                                            .effects());
+                }
+                for (Type ta : delegatedElementTypes(inst)) {
+                    acc =
+                            acc.intersect(
+                                    Type.withoutNull(ta) == Type.ANY
+                                            ? objectMethodProfile("toString")
+                                            : toStringProfile(ta, visiting));
+                }
+                for (Type ta : inst.typeArguments()) {
+                    acc =
+                            acc.intersect(
+                                    Type.withoutNull(ta) == Type.ANY
+                                            ? objectMethodProfile("toString")
+                                            : toStringProfile(ta, visiting));
+                }
+                return acc;
+            }
             TypeDescriptor.Member custom = host.findMember(node, "toString");
             if (custom != null && custom.hasFunction) {
                 if (!node.isInterface()) {
@@ -546,15 +578,31 @@ public final class JavaEffectResolver {
         return null;
     }
 
-    /** The type arguments of a Java container, or {@code any} for a class without any. */
-    private static List<Type> delegatedElementTypes(Type type) {
-        if (Type.withoutNull(type) instanceof JavaInstanceType ji) {
+    /** The type arguments of a Java or open-collection container, or {@code any} when raw. */
+    private List<Type> delegatedElementTypes(Type type) {
+        Type base = Type.withoutNull(type);
+        if (base instanceof JavaInstanceType ji) {
             Class<?> cls = ji.type();
             if (java.util.Collection.class.isAssignableFrom(cls)
                     || java.util.Map.class.isAssignableFrom(cls)
                     || java.util.Map.Entry.class.isAssignableFrom(cls)
                     || cls == java.util.Optional.class) {
                 return ji.typeArguments().isEmpty() ? List.of(Type.ANY) : ji.typeArguments();
+            }
+        } else if (base instanceof InstanceType inst) {
+            Set<Class<?>> cIfaces = contentInterfaces(inst.descriptor());
+            if (!cIfaces.isEmpty()) {
+                List<Type> out = new ArrayList<>();
+                for (Class<?> cls : cIfaces) {
+                    Type proj = host.projectToJava(inst, cls);
+                    if (proj instanceof JavaInstanceType pji) {
+                        out.addAll(
+                                pji.typeArguments().isEmpty()
+                                        ? List.of(Type.ANY)
+                                        : pji.typeArguments());
+                    }
+                }
+                return out;
             }
         }
         return List.of();
@@ -599,7 +647,35 @@ public final class JavaEffectResolver {
             if (node.isEnum()) {
                 return PURE_DETERMINISTIC_NOTHROW;
             }
-            if (node.kind != ClassShape.Kind.VALUE_CLASS || !contentInterfaces(node).isEmpty()) {
+            Set<Class<?>> cIfaces = contentInterfaces(node);
+            if (!cIfaces.isEmpty()) {
+                EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
+                for (Class<?> cls : cIfaces) {
+                    acc =
+                            acc.intersect(
+                                    resolveJavaMethodProfile(
+                                                    cls,
+                                                    "hashCode",
+                                                    lookupPublicMethod(cls, "hashCode"))
+                                            .effects());
+                }
+                for (Type ta : delegatedElementTypes(inst)) {
+                    acc =
+                            acc.intersect(
+                                    Type.withoutNull(ta) == Type.ANY
+                                            ? objectMethodProfile("hashCode")
+                                            : hashCodeProfile(ta, visiting));
+                }
+                for (Type ta : inst.typeArguments()) {
+                    acc =
+                            acc.intersect(
+                                    Type.withoutNull(ta) == Type.ANY
+                                            ? objectMethodProfile("hashCode")
+                                            : hashCodeProfile(ta, visiting));
+                }
+                return acc;
+            }
+            if (node.kind != ClassShape.Kind.VALUE_CLASS) {
                 return objectMethodProfile("hashCode");
             }
             if (!visiting.add(node)) {
@@ -640,6 +716,9 @@ public final class JavaEffectResolver {
     }
 
     public EffectSet equalityProfile(Type left, Type right) {
+        if (left == Type.NULL || right == Type.NULL) {
+            return PURE_DETERMINISTIC_NOTHROW;
+        }
         return singleEqualityProfile(left).intersect(singleEqualityProfile(right));
     }
 
@@ -773,6 +852,9 @@ public final class JavaEffectResolver {
         if (!seen.add(node)) {
             return;
         }
+        if (node.openCollectionSpec != null) {
+            result.add(node.openCollectionSpec.javaInterface);
+        }
         for (Object parent : node.parents) {
             if (parent instanceof Class<?> cls && CollectionEquality.isByContents(cls)) {
                 result.add(cls);
@@ -883,6 +965,9 @@ public final class JavaEffectResolver {
             TypeDescriptor node, Set<Class<?>> out, Set<TypeDescriptor> visited) {
         if (node == null || !visited.add(node)) {
             return;
+        }
+        if (node.openCollectionSpec != null) {
+            out.add(node.openCollectionSpec.javaInterface);
         }
         for (Object parent : node.parents) {
             if (parent instanceof Class<?> cls) {

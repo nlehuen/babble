@@ -20,8 +20,8 @@ export def TreeMap = colTree.TreeMap
 export def arrayList of T = fn (): mut unique colList.ArrayList of T -> (colList.ArrayList())
 export def linkedHashSet of T = fn (): mut unique colHash.LinkedHashSet of T -> (colHash.LinkedHashSet())
 export def linkedHashMap of (K, V) = fn (): mut unique colHash.LinkedHashMap of (K, V) -> (colHash.LinkedHashMap())
-export def treeSet of T = fn (cmp: shared (fn (T, T): int)? = null): mut unique colTree.TreeSet of T -> (colTree.TreeSet(cmp))
-export def treeMap of (K, V) = fn (cmp: shared (fn (K, K): int)? = null): mut unique colTree.TreeMap of (K, V) -> (colTree.TreeMap(cmp))
+export def treeSet of T = fn (cmp: shared (fn threadsafe (T, T): int)? = null): mut unique colTree.TreeSet of T -> (colTree.TreeSet(cmp))
+export def treeMap of (K, V) = fn (cmp: shared (fn threadsafe (K, K): int)? = null): mut unique colTree.TreeMap of (K, V) -> (colTree.TreeMap(cmp))
 
 # Richer portable structures
 #@ keep-sorted:on

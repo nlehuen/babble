@@ -1,0 +1,408 @@
+# Canonical pure-Babble declarations of the six open collection interfaces (BIP106-D2, BIP106-D3).
+# Loaded on demand whenever a class, record, or interface implements or extends an open collection.
+
+def isScalarBox = fn (v: any?): bool -> (
+    v is int | long | double | float | float16 | bfloat16 | short | byte | char
+)
+
+def elemEq = fn (a: any?, b: any?): bool -> (
+    if isScalarBox(a) or isScalarBox(b) then (
+        same(a, b)
+    ) else (
+        a == b
+    )
+)
+
+# Map entry interface (`entry of (K, V)`).
+export def OpenEntry of (K, V) = interface (
+    # Entry key.
+    def getKey: fn (): K
+
+    # Entry value.
+    def getValue: fn (): V
+
+    # Replaces entry value when mutable; returns the previous value.
+    def setValue = fn mut (_value: shared V): V -> (
+        throw exception("UnsupportedOperationException")
+    )
+)
+
+# Sequential indexed collection interface (`list of E`).
+export def OpenList of E = interface extends Iterable of E (
+    # Number of elements.
+    def size: fn (): int
+
+    # Element at 0-based index.
+    def get: fn (index: int): E
+
+    # True when this list has zero elements.
+    def isEmpty = fn (): bool -> (this.size() == 0)
+
+    # Element at 0-based index (assignable l-value on mutable lists).
+    def at = fn (index: int): E -> (this.get(index))
+
+    # Forward iterator over elements from `0` to `size()`.
+    def iterator = fn (): mut borrowed Iterator of E -> (
+        def self = this
+        def ListIter = class () implements Iterator of E (
+            private var idx: int = 0
+
+            def hasNext = fn (): bool -> (this.idx < self.size())
+
+            def next = fn mut (): E -> (
+                if this.idx >= self.size() then (
+                    throw exception("NoSuchElementException")
+                )
+                def cur = this.idx
+                this.idx = cur + 1
+                self.get(cur)
+            )
+        )
+        ListIter()
+    )
+
+    # First index equal to `value`, or `-1` if absent.
+    def indexOf = fn (value: any?): int -> (
+        var i = 0
+        while i < this.size() do (
+            if elemEq(this.get(i), value) then (return i)
+            i += 1
+        )
+        -1
+    )
+
+    # Last index equal to `value`, or `-1` if absent.
+    def lastIndexOf = fn (value: any?): int -> (
+        var i = this.size() - 1
+        while i >= 0 do (
+            if elemEq(this.get(i), value) then (return i)
+            i -= 1
+        )
+        -1
+    )
+
+    # True when an element equals `value`.
+    def contains = fn (value: any?): bool -> (this.indexOf(value) >= 0)
+
+    # First element; throws when empty.
+    def getFirst = fn (): E -> (
+        if this.size() <= 0 then (throw exception("NoSuchElementException"))
+        this.get(0)
+    )
+
+    # Last element; throws when empty.
+    def getLast = fn (): E -> (
+        def n = this.size()
+        if n <= 0 then (throw exception("NoSuchElementException"))
+        this.get(n - 1)
+    )
+
+    # Read-only view of `[fromIndex, toIndex)`.
+    def subList = fn (fromIndex: int, toIndex: int): list of E -> (
+        def n = this.size()
+        if fromIndex < 0 or toIndex > n or fromIndex > toIndex then (
+            throw exception("IndexOutOfBoundsException: [" + fromIndex + ", " + toIndex + ") for size " + n)
+        )
+        def self = this
+        def len = toIndex - fromIndex
+        def SubView = class () implements OpenList of E (
+            def size = fn (): int -> (len)
+
+            def get = fn (index: int): E -> (
+                if index < 0 or index >= len then (
+                    throw exception("IndexOutOfBoundsException: " + index)
+                )
+                self.get(fromIndex + index)
+            )
+        )
+        SubView()
+    )
+
+    # Replaces element at `index`; returns previous element.
+    def set = fn mut (_index: int, _element: shared E): E -> (
+        throw exception("UnsupportedOperationException")
+    )
+
+    # Appends `element` or inserts `element` at `index`.
+    def add = overload (
+        fn mut (element: shared E): bool -> (
+            this.add(this.size(), element)
+            true
+        ),
+        fn mut (_index: int, _element: shared E): void -> (
+            throw exception("UnsupportedOperationException")
+        ),
+    )
+
+    # Removes and returns element at `index`.
+    def removeAt = fn mut (_index: int): E -> (
+        throw exception("UnsupportedOperationException")
+    )
+
+    # Removes element by index or first matching value.
+    def remove = overload (
+        fn mut (index: int): E -> (this.removeAt(index)),
+        fn mut (value: any?): bool -> (
+            def idx = this.indexOf(value)
+            if idx < 0 then (return false)
+            this.removeAt(idx)
+            true
+        ),
+    )
+
+    # Appends or inserts all elements from `other`.
+    def addAll = overload (
+        fn mut (other: Iterable of shared E): bool -> (
+            def snap = list of shared E ()
+            for x in other do (snap.add(x))
+            var changed = false
+            for x in snap do (
+                this.add(this.size(), x)
+                changed = true
+            )
+            changed
+        ),
+        fn mut (index: int, other: Iterable of shared E): bool -> (
+            def snap = list of shared E ()
+            for x in other do (snap.add(x))
+            var i = index
+            var changed = false
+            for x in snap do (
+                this.add(i, x)
+                i += 1
+                changed = true
+            )
+            changed
+        ),
+    )
+
+    # Removes all elements.
+    def clear = fn mut (): void -> (
+        var i = this.size() - 1
+        while i >= 0 do (
+            this.removeAt(i)
+            i -= 1
+        )
+    )
+)
+
+# Unique-element collection interface (`set of E`).
+export def OpenSet of E = interface extends Iterable of E (
+    # Number of elements.
+    def size: fn (): int
+
+    # True when `value` is present.
+    def contains: fn (value: any?): bool
+
+    # Iterator over elements.
+    def iterator: fn (): mut borrowed Iterator of E
+
+    # True when this set has zero elements.
+    def isEmpty = fn (): bool -> (this.size() == 0)
+
+    # Inserts `element`; returns true if added.
+    def add = fn mut (_element: shared E): bool -> (
+        throw exception("UnsupportedOperationException")
+    )
+
+    # Removes `value`; returns true if present.
+    def remove = fn mut (_value: any?): bool -> (
+        throw exception("UnsupportedOperationException")
+    )
+
+    # Inserts all elements from `other`.
+    def addAll = fn mut (other: Iterable of shared E): bool -> (
+        def snap = list of shared E ()
+        for x in other do (snap.add(x))
+        var changed = false
+        for x in snap do (
+            if this.add(x) then (changed = true)
+        )
+        changed
+    )
+
+    # Removes all elements.
+    def clear = fn mut (): void -> (
+        def snap = list of shared E ()
+        for x in this do (snap.add(x))
+        for x in snap do (
+            this.remove(x)
+        )
+    )
+)
+
+# Ordered unique-element collection interface (`sortedset of E`).
+export def OpenSortedSet of E = interface extends OpenSet of E (
+    # Ordering comparator, or `null` for natural ordering.
+    def comparator: fn nothrow (): Comparator? of E
+
+    # Smallest element; throws when empty.
+    def first = fn (): E -> (
+        def it = this.iterator()
+        if not it.hasNext() then (throw exception("NoSuchElementException"))
+        it.next()
+    )
+
+    # Largest element; throws when empty.
+    def last = fn (): E -> (
+        def it = this.iterator()
+        if not it.hasNext() then (throw exception("NoSuchElementException"))
+        var cur = it.next()
+        while it.hasNext() do (
+            cur = it.next()
+        )
+        cur
+    )
+
+    # Smallest element; throws when empty.
+    def getFirst = fn (): E -> (this.first())
+
+    # Largest element; throws when empty.
+    def getLast = fn (): E -> (this.last())
+)
+
+# Key-value associative collection interface (`map of (K, V)`).
+export def OpenMap of (K, V) = interface (
+    # Number of key-value mappings.
+    def size: fn (): int
+
+    # Value mapped to `key`, or `null` if absent.
+    def get: fn (key: any?): V?
+
+    # True when `key` has a mapping.
+    def containsKey: fn (key: any?): bool
+
+    # Set view of entries in this map.
+    def entrySet: fn nothrow (): set of (entry of (K, V))
+
+    # True when this map has zero mappings.
+    def isEmpty = fn (): bool -> (this.size() == 0)
+
+    # True when at least one entry has value equal to `value`.
+    def containsValue = fn (value: any?): bool -> (
+        for e in this.entrySet() do (
+            if elemEq(e.getValue(), value) then (return true)
+        )
+        false
+    )
+
+    # Value mapped to `key`, or `defaultValue` when `key` is unmapped.
+    def getOrDefault = fn (key: any?, defaultValue: borrowed V): V -> (
+        def v = this.get(key)
+        if v != null then (return v)
+        if this.containsKey(key) then (
+            for e in this.entrySet() do (
+                if elemEq(e.getKey(), key) then (return e.getValue())
+            )
+        )
+        defaultValue
+    )
+
+    # Read-only set view of keys in this map.
+    def keySet = fn nothrow (): set of K -> (
+        def self = this
+        def KeySetView = class () implements OpenSet of K (
+            def size = fn (): int -> (self.size())
+
+            def contains = fn (key: any?): bool -> (self.containsKey(key))
+
+            def iterator = fn (): mut borrowed Iterator of K -> (
+                def entryIter = self.entrySet().iterator()
+                def KeyIter = class () implements Iterator of K (
+                    def hasNext = fn (): bool -> (entryIter.hasNext())
+                    def next = fn mut (): K -> (entryIter.next().getKey())
+                )
+                KeyIter()
+            )
+        )
+        KeySetView()
+    )
+
+    # Read-only collection view of values in this map.
+    def values = fn nothrow (): list of V -> (
+        def self = this
+        def ValuesView = class () implements OpenList of V (
+            def size = fn (): int -> (self.size())
+
+            def get = fn (index: int): V -> (
+                if index < 0 then (throw exception("IndexOutOfBoundsException: " + index))
+                var i = 0
+                for e in self.entrySet() do (
+                    if i == index then (return e.getValue())
+                    i += 1
+                )
+                throw exception("IndexOutOfBoundsException: " + index)
+            )
+
+            def iterator = fn (): mut borrowed Iterator of V -> (
+                def entryIter = self.entrySet().iterator()
+                def ValIter = class () implements Iterator of V (
+                    def hasNext = fn (): bool -> (entryIter.hasNext())
+                    def next = fn mut (): V -> (entryIter.next().getValue())
+                )
+                ValIter()
+            )
+        )
+        ValuesView()
+    )
+
+    # Associates `key` with `value`; returns previous value or `null`.
+    def put = fn mut (_key: shared K, _value: shared V): V? -> (
+        throw exception("UnsupportedOperationException")
+    )
+
+    # Removes mapping for `key`; returns previous value or `null`.
+    def remove = fn mut (_key: any?): V? -> (
+        throw exception("UnsupportedOperationException")
+    )
+
+    # Copies all mappings from `other` into this map.
+    def putAll = fn mut (other: map of (shared K, shared V)): void -> (
+        def keys = list of shared K ()
+        def vals = list of shared V ()
+        for e in other.entrySet() do (
+            keys.add(e.getKey())
+            vals.add(e.getValue())
+        )
+        var i = 0
+        while i < keys.size() do (
+            this.put(keys.get(i), vals.get(i))
+            i += 1
+        )
+    )
+
+    # Removes all mappings from this map.
+    def clear = fn mut (): void -> (
+        def keys = list of shared K ()
+        for e in this.entrySet() do (
+            keys.add(e.getKey())
+        )
+        for k in keys do (
+            this.remove(k)
+        )
+    )
+)
+
+# Key-ordered associative collection interface (`sortedmap of (K, V)`).
+export def OpenSortedMap of (K, V) = interface extends OpenMap of (K, V) (
+    # Key comparator, or `null` for natural ordering.
+    def comparator: fn nothrow (): Comparator? of K
+
+    # Smallest key; throws when empty.
+    def firstKey = fn (): K -> (
+        def it = this.entrySet().iterator()
+        if not it.hasNext() then (throw exception("NoSuchElementException"))
+        it.next().getKey()
+    )
+
+    # Largest key; throws when empty.
+    def lastKey = fn (): K -> (
+        def it = this.entrySet().iterator()
+        if not it.hasNext() then (throw exception("NoSuchElementException"))
+        var cur = it.next().getKey()
+        while it.hasNext() do (
+            cur = it.next().getKey()
+        )
+        cur
+    )
+)

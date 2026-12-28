@@ -324,6 +324,13 @@ final class SubtypingDerivation {
                 && !JavaTypeBridge.jvmArrayAssignable(algebra, se, te)) {
             return false;
         }
+        if (mode != RelateMode.RUNTIME_EXACT
+                && !solvingAny
+                && target.elementCapability().isMut()
+                && OpenCollectionCapRules.checkMutTransfer(se, target.elementCapability(), te)
+                        != null) {
+            return false;
+        }
         boolean immElem =
                 (env.isDeeplyImmutable(se) || solvingSource)
                         && (env.isDeeplyImmutable(te) || solvingTarget)
@@ -436,6 +443,14 @@ final class SubtypingDerivation {
             boolean solvingArg =
                     store != null
                             && (store.mentionsSolving(subArg) || store.mentionsSolving(supArg));
+            if (outerMode != RelateMode.RUNTIME_EXACT && !solvingArg) {
+                Capability supCap = i < supCaps.size() ? supCaps.get(i) : Capability.CONST_SHARED;
+                if (supCap.isMut()
+                        && OpenCollectionCapRules.checkMutTransfer(subArg, supCap, supArg)
+                                != null) {
+                    return false;
+                }
+            }
             if (outerMode != RelateMode.RUNTIME_EXACT
                     && !solvingArg
                     && subArg != Type.ERROR
@@ -686,6 +701,13 @@ final class SubtypingDerivation {
             return false;
         }
         if (withEffects
+                && to.returnCapability().isMut()
+                && OpenCollectionCapRules.checkMutTransfer(
+                                from.result(), to.returnCapability(), to.result())
+                        != null) {
+            return false;
+        }
+        if (withEffects
                 && !defersCapabilityTransfer(from.result(), to.result())
                 && Capability.implicitTransfer(from.returnCapability(), to.returnCapability())
                         == null) {
@@ -697,6 +719,9 @@ final class SubtypingDerivation {
     }
 
     boolean defersCapabilityTransfer(Type a, Type b) {
+        if (OpenCollectionCapRules.requiresConstBranchJoin(a, b)) {
+            return false;
+        }
         return (env.isDeeplyImmutable(a) && env.isDeeplyImmutable(b))
                 || (store != null && (store.mentionsSolving(a) || store.mentionsSolving(b)));
     }
@@ -756,6 +781,12 @@ final class SubtypingDerivation {
         }
         if (!withEffects) {
             return true;
+        }
+        if (fp.capability().isMut()
+                && OpenCollectionCapRules.checkMutTransfer(
+                                toParamType, fp.capability(), fromParamType)
+                        != null) {
+            return false;
         }
         if (defersCapabilityTransfer(toParamType, fromParamType)) {
             return true;

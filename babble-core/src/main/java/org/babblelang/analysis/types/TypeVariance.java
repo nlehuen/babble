@@ -77,14 +77,21 @@ public final class TypeVariance {
                     java.util.Deque.class,
                     java.util.SequencedCollection.class,
                     java.util.SequencedSet.class,
+                    java.util.SortedSet.class,
+                    java.util.NavigableSet.class,
                     java.util.Map.class,
+                    java.util.Map.Entry.class,
                     java.util.SequencedMap.class,
+                    java.util.SortedMap.class,
+                    java.util.NavigableMap.class,
                     java.util.ArrayList.class,
                     java.util.LinkedList.class,
                     java.util.HashSet.class,
                     java.util.LinkedHashSet.class,
+                    java.util.TreeSet.class,
                     java.util.HashMap.class,
                     java.util.LinkedHashMap.class,
+                    java.util.TreeMap.class,
                     java.util.ArrayDeque.class,
                     java.util.AbstractCollection.class,
                     java.util.AbstractList.class,
@@ -118,7 +125,8 @@ public final class TypeVariance {
         if (!readOnly && node.kind != ClassShape.Kind.VALUE_CLASS) {
             return false;
         }
-        Key key = new Key(node, paramIndex, readOnly);
+        boolean effReadOnly = readOnly || node.kind == ClassShape.Kind.VALUE_CLASS;
+        Key key = new Key(node, paramIndex, effReadOnly);
         Boolean cached = cache.get(key);
         if (cached != null) {
             return cached;
@@ -135,7 +143,7 @@ public final class TypeVariance {
             } else {
                 TypeVar tv = typeParams.get(paramIndex);
                 for (TypeDescriptor.Member m : node.members.values()) {
-                    if (!memberAllowsCovariance(node, m, tv, readOnly, active, hitCycle)) {
+                    if (!memberAllowsCovariance(node, m, tv, effReadOnly, active, hitCycle)) {
                         result = false;
                         break;
                     }
@@ -143,7 +151,7 @@ public final class TypeVariance {
                 if (result) {
                     for (int i = 0; i < node.parents.size(); i++) {
                         Type pt = lookup.parentType(node, i);
-                        if (!isBabbleTypeCovariantIn(pt, tv, 1, readOnly, active, hitCycle)) {
+                        if (!isBabbleTypeCovariantIn(pt, tv, 1, effReadOnly, active, hitCycle)) {
                             result = false;
                             break;
                         }

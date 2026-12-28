@@ -88,13 +88,24 @@ public final class WasmCollectionEmitter {
                                             .refIsNull()
                                             .op(WasmInstr.SimpleOp.I32_AND));
             case "map$fill0", "map$fill1" -> {
-                fe.emitBoxed(args.get(0).value());
-                c.refCast(ts.mapType);
-                fe.emitBoxed(args.get(1).value());
-                fe.emitBoxed(args.get(2).value());
-                c.i32Const("map$fill1".equals(kind) ? 1 : 0)
-                        .i32Const(line)
-                        .call(cols.fnMapGetOrFill);
+                if (linker.openCollections().hasMap()) {
+                    linker.openCollections()
+                            .emitMapGetOrFill(
+                                    fe,
+                                    args.get(0).value(),
+                                    args.get(1).value(),
+                                    args.get(2).value(),
+                                    "map$fill1".equals(kind),
+                                    line);
+                } else {
+                    fe.emitBoxed(args.get(0).value());
+                    c.refCast(ts.mapType);
+                    fe.emitBoxed(args.get(1).value());
+                    fe.emitBoxed(args.get(2).value());
+                    c.i32Const("map$fill1".equals(kind) ? 1 : 0)
+                            .i32Const(line)
+                            .call(cols.fnMapGetOrFill);
+                }
             }
             case "map$reuse" ->
                     emitReuseCollection(
@@ -207,16 +218,21 @@ public final class WasmCollectionEmitter {
                     for (HirCallArg a : args) {
                         fe.emitBoxed(a.value());
                         c.localSet(eTmp);
-                        c.localGet(m)
-                                .localGet(eTmp)
-                                .refCast(ts.entryType)
-                                .structGet(ts.entryType, 0)
-                                .localGet(eTmp)
-                                .refCast(ts.entryType)
-                                .structGet(ts.entryType, 1)
-                                .i32Const(line)
-                                .call(cols.fnMapPut)
-                                .drop();
+                        c.localGet(m);
+                        if (linker.openCollections().hasEntry()) {
+                            c.localGet(eTmp)
+                                    .call(linker.openCollections().fnOpenEntryKey)
+                                    .localGet(eTmp)
+                                    .call(linker.openCollections().fnOpenEntryVal);
+                        } else {
+                            c.localGet(eTmp)
+                                    .refCast(ts.entryType)
+                                    .structGet(ts.entryType, 0)
+                                    .localGet(eTmp)
+                                    .refCast(ts.entryType)
+                                    .structGet(ts.entryType, 1);
+                        }
+                        c.i32Const(line).call(cols.fnMapPut).drop();
                     }
                     c.localGet(m);
                 }
@@ -347,15 +363,17 @@ public final class WasmCollectionEmitter {
                     Map.entry("list.isEmpty", "0"),
                     Map.entry("list.add", "12"),
                     Map.entry("list.get", "1"),
+                    Map.entry("list.at", "1"),
                     Map.entry("list.getFirst", "0"),
                     Map.entry("list.getLast", "0"),
                     Map.entry("list.set", "2"),
                     Map.entry("list.remove", "1"),
+                    Map.entry("list.removeAt", "1"),
                     Map.entry("list.indexOf", "1"),
                     Map.entry("list.lastIndexOf", "1"),
                     Map.entry("list.contains", "1"),
                     Map.entry("list.clear", "0"),
-                    Map.entry("list.addAll", "1"),
+                    Map.entry("list.addAll", "12"),
                     Map.entry("list.subList", "2"),
                     Map.entry("list.iterator", "0"),
                     Map.entry("set.size", "0"),
@@ -368,6 +386,7 @@ public final class WasmCollectionEmitter {
                     Map.entry("set.getFirst", "0"),
                     Map.entry("set.last", "0"),
                     Map.entry("set.getLast", "0"),
+                    Map.entry("set.comparator", "0"),
                     Map.entry("set.addAll", "1"),
                     Map.entry("set.iterator", "0"),
                     Map.entry("collection.size", "0"),
@@ -392,6 +411,7 @@ public final class WasmCollectionEmitter {
                     Map.entry("map.entrySet", "0"),
                     Map.entry("map.firstKey", "0"),
                     Map.entry("map.lastKey", "0"),
+                    Map.entry("map.comparator", "0"),
                     Map.entry("tuple.size", "0"),
                     Map.entry("tuple.get", "1"),
                     Map.entry("tuple.iterator", "0"),
@@ -414,7 +434,72 @@ public final class WasmCollectionEmitter {
         return counts == null || (argc < 10 && counts.indexOf((char) ('0' + argc)) >= 0);
     }
 
+    private static boolean isKnownCollectionMethod(String kind, String name, int argc) {
+        String counts = ARITIES.get(kind + "." + name);
+        return counts != null && argc < 10 && counts.indexOf((char) ('0' + argc)) >= 0;
+    }
+
+    private static boolean isObjectMethod(String name, List<HirExpr> args) {
+        return ("equals".equals(name) && args.size() == 1)
+                || (("hashCode".equals(name) || "toString".equals(name)) && args.isEmpty());
+    }
+
+    private static PrimitiveKind listMethodResultKind(String name, List<HirExpr> args) {
+        return switch (name) {
+            case "size", "indexOf", "lastIndexOf" -> PrimitiveKind.INT;
+            case "isEmpty", "contains", "addAll" -> PrimitiveKind.BOOL;
+            case "add" -> args.size() == 2 ? PrimitiveKind.NONE : PrimitiveKind.BOOL;
+            case "remove" -> {
+                PrimitiveKind ak = args.get(0).meta().kind();
+                yield (ak == PrimitiveKind.INT
+                                || ak == PrimitiveKind.BYTE
+                                || ak == PrimitiveKind.SHORT)
+                        ? PrimitiveKind.NONE
+                        : PrimitiveKind.BOOL;
+            }
+            default -> PrimitiveKind.NONE;
+        };
+    }
+
     boolean emitListMethod(String name, Runnable recv, List<HirExpr> args, int line) {
+        if (linker.openCollections().hasList()) {
+            if (isObjectMethod(name, args)) {
+                recv.run();
+                return core.emitObjectMethodOrDrop(name, args);
+            }
+            if (!isKnownCollectionMethod("list", name, args.size())) {
+                return false;
+            }
+            WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+            WasmCodeBuilder c = ctx.code;
+            recv.run();
+            int rLocal = ctx.newLocal("$listR", ts.anyRef());
+            c.localSet(rLocal);
+            PrimitiveKind resKind = listMethodResultKind(name, args);
+            c.localGet(rLocal).refTest(ts.listType).if_(ts.valTypeFor(resKind));
+            ctx.pushBlock("open_list_m");
+            emitDefaultListMethod(() -> c.localGet(rLocal), name, args, line);
+            fe.convertStack(ctx.stackKind, resKind, line);
+            c.else_();
+            if (!linker.openCollections().emitOpenListMethod(fe, name, rLocal, args, line)) {
+                c.localGet(rLocal);
+                if (!core.emitObjectMethodOrDrop(name, args)) {
+                    rt.emitStringLit(c, "Unsupported list method: " + name);
+                    c.i32Const(line).call(rt.fnThrowMsg).unreachable();
+                    ctx.stackKind = resKind;
+                }
+            }
+            fe.convertStack(ctx.stackKind, resKind, line);
+            ctx.popBlock();
+            c.end();
+            ctx.stackKind = resKind;
+            return true;
+        }
+        return emitDefaultListMethod(recv, name, args, line);
+    }
+
+    private boolean emitDefaultListMethod(
+            Runnable recv, String name, List<HirExpr> args, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         recv.run();
@@ -443,7 +528,7 @@ public final class WasmCollectionEmitter {
                 }
                 return true;
             }
-            case "get" -> {
+            case "get", "at" -> {
                 fe.emitAs(args.get(0), PrimitiveKind.INT);
                 c.i32Const(line).call(cols.fnListGet);
                 ctx.stackKind = PrimitiveKind.NONE;
@@ -470,6 +555,12 @@ public final class WasmCollectionEmitter {
                 fe.emitAs(args.get(0), PrimitiveKind.INT);
                 fe.emitBoxed(args.get(1));
                 c.i32Const(line).call(cols.fnListSet);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "removeAt" -> {
+                fe.emitAs(args.get(0), PrimitiveKind.INT);
+                c.i32Const(line).call(cols.fnListRemoveAt);
                 ctx.stackKind = PrimitiveKind.NONE;
                 return true;
             }
@@ -512,8 +603,63 @@ public final class WasmCollectionEmitter {
                 return true;
             }
             case "addAll" -> {
-                fe.emitBoxed(args.get(0));
-                c.i32Const(line).call(cols.fnListAddAll);
+                if (args.size() == 2) {
+                    int dstL = ctx.newLocal("$aaDst", WasmValType.ref(ts.listType));
+                    int idxL = ctx.newLocal("$aaIdx", WasmValType.I32);
+                    int tmpL = ctx.newLocal("$aaTmp", WasmValType.ref(ts.listType));
+                    int kL = ctx.newLocal("$aaK", WasmValType.I32);
+                    int nL = ctx.newLocal("$aaN", WasmValType.I32);
+                    c.localSet(dstL);
+                    fe.emitAs(args.get(0), PrimitiveKind.INT);
+                    c.localSet(idxL);
+                    c.i32Const(4).call(cols.fnListNew).localTee(tmpL);
+                    fe.emitBoxed(args.get(1));
+                    c.i32Const(line).call(cols.fnListAddAll).drop();
+                    c.localGet(tmpL).structGet(ts.listType, 1).localSet(nL);
+                    c.localGet(idxL)
+                            .i32Const(0)
+                            .op(WasmInstr.SimpleOp.I32_LT_S)
+                            .localGet(idxL)
+                            .localGet(dstL)
+                            .structGet(ts.listType, 1)
+                            .op(WasmInstr.SimpleOp.I32_GT_S)
+                            .op(WasmInstr.SimpleOp.I32_OR)
+                            .if_();
+                    rt.emitStringLit(c, "Index out of bounds");
+                    c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
+                    c.i32Const(0).localSet(kL);
+                    int brk = ctx.pushBlock("aa_brk");
+                    c.block();
+                    int lp = ctx.pushBlock("aa_lp");
+                    c.loop();
+                    c.localGet(kL)
+                            .localGet(nL)
+                            .op(WasmInstr.SimpleOp.I32_GE_S)
+                            .brIf(ctx.relDepth(brk));
+                    c.localGet(dstL)
+                            .localGet(idxL)
+                            .localGet(kL)
+                            .op(WasmInstr.SimpleOp.I32_ADD)
+                            .localGet(tmpL)
+                            .localGet(kL)
+                            .i32Const(line)
+                            .call(cols.fnListGet)
+                            .i32Const(line)
+                            .call(cols.fnListAddAt);
+                    c.localGet(kL)
+                            .i32Const(1)
+                            .op(WasmInstr.SimpleOp.I32_ADD)
+                            .localSet(kL)
+                            .br(ctx.relDepth(lp));
+                    ctx.popBlock();
+                    c.end();
+                    ctx.popBlock();
+                    c.end();
+                    c.localGet(nL).i32Const(0).op(WasmInstr.SimpleOp.I32_GT_S);
+                } else {
+                    fe.emitBoxed(args.get(0));
+                    c.i32Const(line).call(cols.fnListAddAll);
+                }
                 ctx.stackKind = PrimitiveKind.BOOL;
                 return true;
             }
@@ -535,7 +681,52 @@ public final class WasmCollectionEmitter {
         }
     }
 
+    private static PrimitiveKind setMethodResultKind(String name) {
+        return switch (name) {
+            case "size" -> PrimitiveKind.INT;
+            case "isEmpty", "add", "contains", "remove", "addAll" -> PrimitiveKind.BOOL;
+            default -> PrimitiveKind.NONE;
+        };
+    }
+
     boolean emitSetMethod(String name, Runnable recv, List<HirExpr> args, int line) {
+        if (linker.openCollections().hasSet()) {
+            if (isObjectMethod(name, args)) {
+                recv.run();
+                return core.emitObjectMethodOrDrop(name, args);
+            }
+            if (!isKnownCollectionMethod("set", name, args.size())) {
+                return false;
+            }
+            WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+            WasmCodeBuilder c = ctx.code;
+            recv.run();
+            int rLocal = ctx.newLocal("$setR", ts.anyRef());
+            c.localSet(rLocal);
+            PrimitiveKind resKind = setMethodResultKind(name);
+            c.localGet(rLocal).refTest(ts.setType).if_(ts.valTypeFor(resKind));
+            ctx.pushBlock("open_set_m");
+            emitDefaultSetMethod(() -> c.localGet(rLocal), name, args, line);
+            fe.convertStack(ctx.stackKind, resKind, line);
+            c.else_();
+            if (!linker.openCollections().emitOpenSetMethod(fe, name, rLocal, args, line)) {
+                c.localGet(rLocal);
+                if (!core.emitObjectMethodOrDrop(name, args)) {
+                    rt.emitStringLit(c, "Unsupported set method: " + name);
+                    c.i32Const(line).call(rt.fnThrowMsg).unreachable();
+                    ctx.stackKind = resKind;
+                }
+            }
+            fe.convertStack(ctx.stackKind, resKind, line);
+            ctx.popBlock();
+            c.end();
+            ctx.stackKind = resKind;
+            return true;
+        }
+        return emitDefaultSetMethod(recv, name, args, line);
+    }
+
+    private boolean emitDefaultSetMethod(Runnable recv, String name, List<HirExpr> args, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         recv.run();
@@ -584,6 +775,11 @@ public final class WasmCollectionEmitter {
                 ctx.stackKind = PrimitiveKind.NONE;
                 return true;
             }
+            case "comparator" -> {
+                c.drop().refNull(ts.anyType);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
             case "addAll" -> {
                 fe.emitBoxed(args.get(0));
                 c.i32Const(line).call(cols.fnSetAddAll);
@@ -602,6 +798,61 @@ public final class WasmCollectionEmitter {
     }
 
     boolean emitCollectionMethod(String name, Runnable recv, List<HirExpr> args, int line) {
+        WasmOpenCollectionGen openCols = linker.openCollections();
+        if (openCols.hasList() || openCols.hasSet()) {
+            if (isObjectMethod(name, args)) {
+                recv.run();
+                return core.emitObjectMethodOrDrop(name, args);
+            }
+            if (!isKnownCollectionMethod("collection", name, args.size())) {
+                return false;
+            }
+            if (!"iterator".equals(name)) {
+                WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+                WasmCodeBuilder c = ctx.code;
+                recv.run();
+                int col = ctx.newLocal("$colRecv", ts.anyRef());
+                c.localSet(col);
+                PrimitiveKind resKind = setMethodResultKind(name);
+                c.localGet(col)
+                        .refTest(ts.listType)
+                        .localGet(col)
+                        .refTest(ts.setType)
+                        .op(WasmInstr.SimpleOp.I32_OR)
+                        .if_(ts.valTypeFor(resKind));
+                ctx.pushBlock("open_col_m");
+                emitDefaultCollectionMethod(() -> c.localGet(col), name, args, line);
+                fe.convertStack(ctx.stackKind, resKind, line);
+                c.else_();
+                if (openCols.hasList() && openCols.hasSet()) {
+                    openCols.emitIsOpenIface(c, col, openCols.openList());
+                    c.if_(ts.valTypeFor(resKind));
+                    ctx.pushBlock("open_col_list");
+                    openCols.emitOpenListMethod(fe, name, col, args, line);
+                    fe.convertStack(ctx.stackKind, resKind, line);
+                    c.else_();
+                    openCols.emitOpenSetMethod(fe, name, col, args, line);
+                    fe.convertStack(ctx.stackKind, resKind, line);
+                    ctx.popBlock();
+                    c.end();
+                } else if (openCols.hasList()) {
+                    openCols.emitOpenListMethod(fe, name, col, args, line);
+                    fe.convertStack(ctx.stackKind, resKind, line);
+                } else {
+                    openCols.emitOpenSetMethod(fe, name, col, args, line);
+                    fe.convertStack(ctx.stackKind, resKind, line);
+                }
+                ctx.popBlock();
+                c.end();
+                ctx.stackKind = resKind;
+                return true;
+            }
+        }
+        return emitDefaultCollectionMethod(recv, name, args, line);
+    }
+
+    private boolean emitDefaultCollectionMethod(
+            Runnable recv, String name, List<HirExpr> args, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         recv.run();
@@ -763,7 +1014,52 @@ public final class WasmCollectionEmitter {
         ctx.stackKind = PrimitiveKind.BOOL;
     }
 
+    private static PrimitiveKind mapMethodResultKind(String name) {
+        return switch (name) {
+            case "size" -> PrimitiveKind.INT;
+            case "isEmpty", "containsKey", "containsValue" -> PrimitiveKind.BOOL;
+            default -> PrimitiveKind.NONE;
+        };
+    }
+
     boolean emitMapMethod(String name, Runnable recv, List<HirExpr> args, int line) {
+        if (linker.openCollections().hasMap()) {
+            if (isObjectMethod(name, args)) {
+                recv.run();
+                return core.emitObjectMethodOrDrop(name, args);
+            }
+            if (!isKnownCollectionMethod("map", name, args.size())) {
+                return false;
+            }
+            WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+            WasmCodeBuilder c = ctx.code;
+            recv.run();
+            int rLocal = ctx.newLocal("$mapR", ts.anyRef());
+            c.localSet(rLocal);
+            PrimitiveKind resKind = mapMethodResultKind(name);
+            c.localGet(rLocal).refTest(ts.mapType).if_(ts.valTypeFor(resKind));
+            ctx.pushBlock("open_map_m");
+            emitDefaultMapMethod(() -> c.localGet(rLocal), name, args, line);
+            fe.convertStack(ctx.stackKind, resKind, line);
+            c.else_();
+            if (!linker.openCollections().emitOpenMapMethod(fe, name, rLocal, args, line)) {
+                c.localGet(rLocal);
+                if (!core.emitObjectMethodOrDrop(name, args)) {
+                    rt.emitStringLit(c, "Unsupported map method: " + name);
+                    c.i32Const(line).call(rt.fnThrowMsg).unreachable();
+                    ctx.stackKind = resKind;
+                }
+            }
+            fe.convertStack(ctx.stackKind, resKind, line);
+            ctx.popBlock();
+            c.end();
+            ctx.stackKind = resKind;
+            return true;
+        }
+        return emitDefaultMapMethod(recv, name, args, line);
+    }
+
+    private boolean emitDefaultMapMethod(Runnable recv, String name, List<HirExpr> args, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         recv.run();
@@ -844,6 +1140,11 @@ public final class WasmCollectionEmitter {
             }
             case "lastKey" -> {
                 c.i32Const(line).call(cols.fnMapLastKey);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return true;
+            }
+            case "comparator" -> {
+                c.drop().refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
                 return true;
             }
@@ -932,6 +1233,43 @@ public final class WasmCollectionEmitter {
     }
 
     boolean emitEntryMethod(String name, Runnable recv, List<HirExpr> args, int line) {
+        if (linker.openCollections().hasEntry()) {
+            if (isObjectMethod(name, args)) {
+                recv.run();
+                return core.emitObjectMethodOrDrop(name, args);
+            }
+            if (!isKnownCollectionMethod("entry", name, args.size())) {
+                return false;
+            }
+            WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+            WasmCodeBuilder c = ctx.code;
+            recv.run();
+            int rLocal = ctx.newLocal("$entR", ts.anyRef());
+            c.localSet(rLocal);
+            c.localGet(rLocal).refTest(ts.entryType).if_(ts.anyRef());
+            ctx.pushBlock("open_ent_m");
+            emitDefaultEntryMethod(() -> c.localGet(rLocal), name, args, line);
+            fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, line);
+            c.else_();
+            if (!linker.openCollections().emitOpenEntryMethod(fe, name, rLocal, args, line)) {
+                c.localGet(rLocal);
+                if (!core.emitObjectMethodOrDrop(name, args)) {
+                    rt.emitStringLit(c, "Unsupported entry method: " + name);
+                    c.i32Const(line).call(rt.fnThrowMsg).unreachable();
+                    ctx.stackKind = PrimitiveKind.NONE;
+                }
+            }
+            fe.convertStack(ctx.stackKind, PrimitiveKind.NONE, line);
+            ctx.popBlock();
+            c.end();
+            ctx.stackKind = PrimitiveKind.NONE;
+            return true;
+        }
+        return emitDefaultEntryMethod(recv, name, args, line);
+    }
+
+    private boolean emitDefaultEntryMethod(
+            Runnable recv, String name, List<HirExpr> args, int line) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         recv.run();

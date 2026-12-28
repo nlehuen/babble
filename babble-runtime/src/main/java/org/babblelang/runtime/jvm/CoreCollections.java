@@ -118,8 +118,9 @@ public final class CoreCollections {
     }
 
     /** Fresh {@link ArrayList} range slice {@code [start, end)} ({@code BIP077-D6}). */
-    public static List<Object> listSliceRange(List<?> list, int start, int end) {
-        return new ArrayList<>(list.subList(start, end));
+    public static List<Object> listSliceRange(List<?> rawList, int start, int end) {
+        List<?> list = (List<?>) Faces.face(Values.unwrap(rawList));
+        return listFrom(list.subList(start, end));
     }
 
     /**
@@ -128,7 +129,7 @@ public final class CoreCollections {
      */
     @SuppressWarnings("unchecked")
     public static Object mapGetOrFill0(Object mapObj, Object key, Object builderObj) {
-        Map<Object, Object> map = (Map<Object, Object>) Values.unwrap(mapObj);
+        Map<Object, Object> map = (Map<Object, Object>) Faces.face(Values.unwrap(mapObj));
         Callable builder = Calls.callable(builderObj, null);
         return map.computeIfAbsent(
                 key, k -> builder.call(ScriptRuntime.current(), Arguments.NONE, null, null));
@@ -140,17 +141,19 @@ public final class CoreCollections {
      */
     @SuppressWarnings("unchecked")
     public static Object mapGetOrFill1(Object mapObj, Object key, Object builderObj) {
-        Map<Object, Object> map = (Map<Object, Object>) Values.unwrap(mapObj);
+        Map<Object, Object> map = (Map<Object, Object>) Faces.face(Values.unwrap(mapObj));
         Callable builder = Calls.callable(builderObj, null);
         return map.computeIfAbsent(
                 key, k -> builder.call(ScriptRuntime.current(), new Object[] {k}, null, null));
     }
 
-    public static List<Object> listFrom(Iterable<?> from) {
-        if (from instanceof Collection<?> col) {
-            return new ArrayList<>(col);
+    public static List<Object> listFrom(Iterable<?> rawFrom) {
+        Iterable<?> from = (Iterable<?>) Faces.face(Values.unwrap(rawFrom));
+        if (from.getClass() == ArrayList.class) {
+            return new ArrayList<>((Collection<?>) from);
         }
-        ArrayList<Object> list = new ArrayList<>();
+        int cap = from instanceof Collection<?> col ? Math.max(0, col.size()) : 10;
+        ArrayList<Object> list = new ArrayList<>(cap);
         for (Object e : from) {
             list.add(e);
         }
@@ -158,8 +161,13 @@ public final class CoreCollections {
     }
 
     /** Fresh {@link ArrayList} tail slice starting at {@code start} ({@code BIP038-D7}). */
-    public static List<Object> listSlice(List<?> list, int start) {
+    public static List<Object> listSlice(List<?> rawList, int start) {
+        List<?> list = (List<?>) Faces.face(Values.unwrap(rawList));
         int size = list.size();
+        if (start < 0) {
+            throw new BabbleException(
+                    "java.lang.IndexOutOfBoundsException: Index: " + start + ", Size: " + size);
+        }
         if (start >= size) {
             return new ArrayList<>(0);
         }
@@ -190,11 +198,13 @@ public final class CoreCollections {
         return LinkedHashSet.newLinkedHashSet(capacity);
     }
 
-    public static Set<Object> setFrom(Iterable<?> from) {
-        if (from instanceof Collection<?> col) {
-            return new LinkedHashSet<>(col);
+    public static Set<Object> setFrom(Iterable<?> rawFrom) {
+        Iterable<?> from = (Iterable<?>) Faces.face(Values.unwrap(rawFrom));
+        if (from.getClass() == LinkedHashSet.class) {
+            return new LinkedHashSet<>((Collection<?>) from);
         }
-        Set<Object> set = new LinkedHashSet<>();
+        int cap = from instanceof Collection<?> col ? Math.max(0, col.size()) : 16;
+        Set<Object> set = LinkedHashSet.newLinkedHashSet(cap);
         for (Object e : from) {
             set.add(e);
         }
@@ -206,16 +216,18 @@ public final class CoreCollections {
     }
 
     public static SortedSet<Object> sortedSetOf(Object... elements) {
+        Object[] adapted = new Object[elements.length];
         boolean needsAdapter = false;
-        for (Object e : elements) {
-            if (needsBabbleComparable(e)) {
+        for (int i = 0; i < elements.length; i++) {
+            Object elem = toJavaElement(elements[i]);
+            adapted[i] = elem;
+            if (needsBabbleComparable(elem)) {
                 needsAdapter = true;
-                break;
             }
         }
         TreeSet<Object> set =
                 needsAdapter ? new TreeSet<>(CoreCollections::compareBabble) : new TreeSet<>();
-        Collections.addAll(set, elements);
+        Collections.addAll(set, adapted);
         return set;
     }
 
@@ -232,11 +244,13 @@ public final class CoreCollections {
         return sortedSetFrom(from, comparator, ScriptRuntime.current());
     }
 
+    @SuppressWarnings("unchecked")
     public static SortedSet<Object> sortedSetFrom(
-            Iterable<?> from, Object comparator, ScriptRuntime rt) {
+            Iterable<?> rawFrom, Object comparator, ScriptRuntime rt) {
+        Iterable<?> from = (Iterable<?>) Faces.face(Values.unwrap(rawFrom));
         Comparator<Object> cmp = toComparator(comparator, rt);
         if (cmp == null && from instanceof SortedSet<?> ss && ss.comparator() != null) {
-            cmp = CoreCollections::compareBabble;
+            cmp = (Comparator<Object>) ss.comparator();
         }
         TreeSet<Object> set = cmp == null ? new TreeSet<>() : new TreeSet<>(cmp);
         for (Object e : from) {
@@ -272,8 +286,16 @@ public final class CoreCollections {
         return LinkedHashMap.newLinkedHashMap(capacity);
     }
 
-    public static Map<Object, Object> mapFrom(Map<?, ?> from) {
-        return new LinkedHashMap<>(from);
+    public static Map<Object, Object> mapFrom(Map<?, ?> rawFrom) {
+        Map<?, ?> from = (Map<?, ?>) Faces.face(Values.unwrap(rawFrom));
+        if (from.getClass() == LinkedHashMap.class) {
+            return new LinkedHashMap<>(from);
+        }
+        Map<Object, Object> out = LinkedHashMap.newLinkedHashMap(Math.max(0, from.size()));
+        for (Map.Entry<?, ?> entry : from.entrySet()) {
+            out.put(toJavaElement(entry.getKey()), toJavaElement(entry.getValue()));
+        }
+        return out;
     }
 
     /**
@@ -282,11 +304,12 @@ public final class CoreCollections {
      * otherwise falls back to {@link #listFrom(Iterable)}.
      */
     @SuppressWarnings("unchecked")
-    public static List<Object> listReuseOrCopy(Iterable<?> from) {
+    public static List<Object> listReuseOrCopy(Iterable<?> rawFrom) {
+        Object from = Values.unwrap(rawFrom);
         if (from != null && from.getClass() == ArrayList.class) {
             return (List<Object>) from;
         }
-        return listFrom(from);
+        return listFrom(rawFrom);
     }
 
     /**
@@ -295,11 +318,12 @@ public final class CoreCollections {
      * otherwise falls back to {@link #setFrom(Iterable)}.
      */
     @SuppressWarnings("unchecked")
-    public static Set<Object> setReuseOrCopy(Iterable<?> from) {
+    public static Set<Object> setReuseOrCopy(Iterable<?> rawFrom) {
+        Object from = Values.unwrap(rawFrom);
         if (from != null && from.getClass() == LinkedHashSet.class) {
             return (Set<Object>) from;
         }
-        return setFrom(from);
+        return setFrom(rawFrom);
     }
 
     /**
@@ -308,11 +332,12 @@ public final class CoreCollections {
      * otherwise falls back to {@link #mapFrom(Map)}.
      */
     @SuppressWarnings("unchecked")
-    public static Map<Object, Object> mapReuseOrCopy(Map<?, ?> from) {
+    public static Map<Object, Object> mapReuseOrCopy(Map<?, ?> rawFrom) {
+        Object from = Values.unwrap(rawFrom);
         if (from != null && from.getClass() == LinkedHashMap.class) {
             return (Map<Object, Object>) from;
         }
-        return mapFrom(from);
+        return mapFrom(rawFrom);
     }
 
     public static SortedMap<Object, Object> sortedMapEmpty() {
@@ -351,9 +376,14 @@ public final class CoreCollections {
         return sortedMapFrom(from, comparator, ScriptRuntime.current());
     }
 
+    @SuppressWarnings("unchecked")
     public static SortedMap<Object, Object> sortedMapFrom(
-            Map<?, ?> from, Object comparator, ScriptRuntime rt) {
+            Map<?, ?> rawFrom, Object comparator, ScriptRuntime rt) {
+        Map<?, ?> from = (Map<?, ?>) Faces.face(Values.unwrap(rawFrom));
         Comparator<Object> cmp = toComparator(comparator, rt);
+        if (cmp == null && from instanceof SortedMap<?, ?> sm && sm.comparator() != null) {
+            cmp = (Comparator<Object>) sm.comparator();
+        }
         TreeMap<Object, Object> map = cmp == null ? new TreeMap<>() : new TreeMap<>(cmp);
         for (Map.Entry<?, ?> entry : from.entrySet()) {
             if (cmp == null && needsBabbleComparable(entry.getKey())) {
@@ -517,7 +547,8 @@ public final class CoreCollections {
     }
 
     private static Object toJavaElement(Object value) {
-        return value instanceof DynamicInstance di ? di.face() : value;
+        Object u = Values.unwrap(value);
+        return u instanceof DynamicInstance di ? di.face() : u;
     }
 
     private static Map.Entry<?, ?> toMapEntry(Object obj) {

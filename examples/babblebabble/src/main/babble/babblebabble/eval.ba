@@ -71,7 +71,8 @@ def EvalRuntime = class (
     def icSlot: mut list of mut shared Slot?,
     var pendingNativeCall: ast.CallExpr?,
     var nativeCall: ast.CallExpr?,
-    var nativePath: string?
+    var nativePath: string?,
+    def openIfaces: mut map of (string, vals.InterfaceVal) = map()
 )
 
 def runtimes: mut map of (int, mut EvalRuntime) = map()
@@ -109,6 +110,10 @@ export def Evaluator = record (id: int) implements vals.CallHook, bi.ImportHook 
     def callLine = fn io (): int -> (
         def rt = getRt(this.id)
         rt.nativeCall?.span?.line otherwise 0
+    )
+
+    def resolveOpenCollectionIface = fn io (keyword: string): shared vals.InterfaceVal? -> (
+        resolveOpenCollectionIfaceImpl(getRt(this.id), keyword)
     )
 )
 
@@ -353,6 +358,227 @@ export def evalSource = fn io (
 )
 
 # --- Module loading (relative & std/..., cycle-safe) ---
+
+def OPEN_COLLECTIONS_FALLBACK_SRC: string = """
+    def elemEq = fn (a: any?, b: any?): bool -> (
+        match a
+            case def x: int then (match b case def y: int then (x == y) else (false))
+            case def x: long then (match b case def y: long then (x == y) else (false))
+            case def x: double then (match b case def y: double then (same(x, y)) else (false))
+            case def x: float then (match b case def y: float then (same(x, y)) else (false))
+            case def x: float16 then (match b case def y: float16 then (same(x, y)) else (false))
+            case def x: bfloat16 then (match b case def y: bfloat16 then (same(x, y)) else (false))
+            case def x: short then (match b case def y: short then (x == y) else (false))
+            case def x: byte then (match b case def y: byte then (x == y) else (false))
+            case def x: char then (match b case def y: char then (x == y) else (false))
+            else (
+                match b
+                    case is int | long | double | float | float16 | bfloat16 | short | byte | char then (false)
+                    else (a == b)
+            )
+    )
+    export def OpenEntry of (K, V) = interface (
+        def getKey: fn (): K
+        def getValue: fn (): V
+        def setValue = fn mut (_value: shared V): V -> (throw exception("UnsupportedOperationException"))
+    )
+    export def OpenList of E = interface extends Iterable of E (
+        def size: fn (): int
+        def get: fn (index: int): E
+        def isEmpty = fn (): bool -> (this.size() == 0)
+        def at = fn (index: int): E -> (this.get(index))
+        def iterator = fn (): mut borrowed Iterator of E -> (
+            def self = this
+            def ListIter = class () implements Iterator of E (
+                private var idx: int = 0
+                def hasNext = fn (): bool -> (this.idx < self.size())
+                def next = fn mut (): E -> (
+                    if this.idx >= self.size() then (throw exception("NoSuchElementException"))
+                    def cur = this.idx
+                    this.idx = cur + 1
+                    self.get(cur)
+                )
+            )
+            ListIter()
+        )
+        def indexOf = fn (value: any?): int -> (
+            var i = 0
+            while i < this.size() do (if elemEq(this.get(i), value) then (return i); i += 1)
+            -1
+        )
+        def lastIndexOf = fn (value: any?): int -> (
+            var i = this.size() - 1
+            while i >= 0 do (if elemEq(this.get(i), value) then (return i); i -= 1)
+            -1
+        )
+        def contains = fn (value: any?): bool -> (this.indexOf(value) >= 0)
+        def getFirst = fn (): E -> (if this.size() <= 0 then (throw exception("NoSuchElementException")); this.get(0))
+        def getLast = fn (): E -> (def n = this.size(); if n <= 0 then (throw exception("NoSuchElementException")); this.get(n - 1))
+        def subList = fn (fromIndex: int, toIndex: int): list of E -> (
+            def n = this.size()
+            if fromIndex < 0 or toIndex > n or fromIndex > toIndex then (throw exception("IndexOutOfBoundsException"))
+            def self = this
+            def len = toIndex - fromIndex
+            def SubView = class () implements OpenList of E (
+                def size = fn (): int -> (len)
+                def get = fn (index: int): E -> (
+                    if index < 0 or index >= len then (throw exception("IndexOutOfBoundsException"))
+                    self.get(fromIndex + index)
+                )
+            )
+            SubView()
+        )
+        def set = fn mut (_index: int, _element: shared E): E -> (throw exception("UnsupportedOperationException"))
+        def add = overload (
+            fn mut (element: shared E): bool -> (this.add(this.size(), element); true),
+            fn mut (_index: int, _element: shared E): void -> (throw exception("UnsupportedOperationException")),
+        )
+        def removeAt = fn mut (_index: int): E -> (throw exception("UnsupportedOperationException"))
+        def remove = overload (
+            fn mut (index: int): E -> (this.removeAt(index)),
+            fn mut (value: any?): bool -> (def idx = this.indexOf(value); if idx < 0 then (return false); this.removeAt(idx); true),
+        )
+        def addAll = overload (
+            fn mut (other: Iterable of shared E): bool -> (
+                def snap = list of shared E ()
+                for x in other do (snap.add(x))
+                var changed = false
+                for x in snap do (this.add(this.size(), x); changed = true)
+                changed
+            ),
+            fn mut (index: int, other: Iterable of shared E): bool -> (
+                def snap = list of shared E ()
+                for x in other do (snap.add(x))
+                var i = index
+                var changed = false
+                for x in snap do (this.add(i, x); i += 1; changed = true)
+                changed
+            ),
+        )
+        def clear = fn mut (): void -> (var i = this.size() - 1; while i >= 0 do (this.removeAt(i); i -= 1))
+    )
+    export def OpenSet of E = interface extends Iterable of E (
+        def size: fn (): int
+        def contains: fn (value: any?): bool
+        def iterator: fn (): mut borrowed Iterator of E
+        def isEmpty = fn (): bool -> (this.size() == 0)
+        def add = fn mut (_element: shared E): bool -> (throw exception("UnsupportedOperationException"))
+        def remove = fn mut (_value: any?): bool -> (throw exception("UnsupportedOperationException"))
+        def addAll = fn mut (other: Iterable of shared E): bool -> (
+            def snap = list of shared E ()
+            for x in other do (snap.add(x))
+            var changed = false
+            for x in snap do (if this.add(x) then (changed = true))
+            changed
+        )
+        def clear = fn mut (): void -> (def snap = list of shared E (); for x in this do (snap.add(x)); for x in snap do (this.remove(x)))
+    )
+    export def OpenSortedSet of E = interface extends OpenSet of E (
+        def comparator: fn nothrow (): Comparator? of E
+        def first = fn (): E -> (def it = this.iterator(); if not it.hasNext() then (throw exception("NoSuchElementException")); it.next())
+        def last = fn (): E -> (def it = this.iterator(); if not it.hasNext() then (throw exception("NoSuchElementException")); var cur = it.next(); while it.hasNext() do (cur = it.next()); cur)
+        def getFirst = fn (): E -> (this.first())
+        def getLast = fn (): E -> (this.last())
+    )
+    export def OpenMap of (K, V) = interface (
+        def size: fn (): int
+        def get: fn (key: any?): V?
+        def containsKey: fn (key: any?): bool
+        def entrySet: fn nothrow (): set of (entry of (K, V))
+        def isEmpty = fn (): bool -> (this.size() == 0)
+        def containsValue = fn (value: any?): bool -> (for e in this.entrySet() do (if elemEq(e.getValue(), value) then (return true)); false)
+        def getOrDefault = fn (key: any?, defaultValue: borrowed V): V -> (
+            def v = this.get(key)
+            if v != null then (return v)
+            if this.containsKey(key) then (for e in this.entrySet() do (if elemEq(e.getKey(), key) then (return e.getValue())))
+            defaultValue
+        )
+        def keySet = fn nothrow (): set of K -> (
+            def self = this
+            def KeySetView = class () implements OpenSet of K (
+                def size = fn (): int -> (self.size())
+                def contains = fn (key: any?): bool -> (self.containsKey(key))
+                def iterator = fn (): mut borrowed Iterator of K -> (
+                    def entryIter = self.entrySet().iterator()
+                    def KeyIter = class () implements Iterator of K (
+                        def hasNext = fn (): bool -> (entryIter.hasNext())
+                        def next = fn mut (): K -> (entryIter.next().getKey())
+                    )
+                    KeyIter()
+                )
+            )
+            KeySetView()
+        )
+        def values = fn nothrow (): list of V -> (
+            def self = this
+            def ValuesView = class () implements OpenList of V (
+                def size = fn (): int -> (self.size())
+                def get = fn (index: int): V -> (
+                    if index < 0 then (throw exception("IndexOutOfBoundsException"))
+                    var i = 0
+                    for e in self.entrySet() do (if i == index then (return e.getValue()); i += 1)
+                    throw exception("IndexOutOfBoundsException")
+                )
+                def iterator = fn (): mut borrowed Iterator of V -> (
+                    def entryIter = self.entrySet().iterator()
+                    def ValIter = class () implements Iterator of V (
+                        def hasNext = fn (): bool -> (entryIter.hasNext())
+                        def next = fn mut (): V -> (entryIter.next().getValue())
+                    )
+                    ValIter()
+                )
+            )
+            ValuesView()
+        )
+        def put = fn mut (_key: shared K, _value: shared V): V? -> (throw exception("UnsupportedOperationException"))
+        def remove = fn mut (_key: any?): V? -> (throw exception("UnsupportedOperationException"))
+        def putAll = fn mut (other: map of (shared K, shared V)): void -> (
+            def keys = list of shared K ()
+            def vals = list of shared V ()
+            for e in other.entrySet() do (keys.add(e.getKey()); vals.add(e.getValue()))
+            for i in 0..<keys.size() do (this.put(keys.get(i), vals.get(i)))
+        )
+        def clear = fn mut (): void -> (def keys = list of shared K (); for e in this.entrySet() do (keys.add(e.getKey())); for k in keys do (this.remove(k)))
+    )
+    export def OpenSortedMap of (K, V) = interface extends OpenMap of (K, V) (
+        def comparator: fn nothrow (): Comparator? of K
+        def firstKey = fn (): K -> (def it = this.entrySet().iterator(); if not it.hasNext() then (throw exception("NoSuchElementException")); it.next().getKey())
+        def lastKey = fn (): K -> (def it = this.entrySet().iterator(); if not it.hasNext() then (throw exception("NoSuchElementException")); var cur = it.next().getKey(); while it.hasNext() do (cur = it.next().getKey()); cur)
+    )
+    """
+
+def registerOpenExports = fn io (rt: mut shared EvalRuntime, exports: map of (string, Val)): void -> (
+    for pair in list(
+        tuple("list", "OpenList"),
+        tuple("set", "OpenSet"),
+        tuple("sortedset", "OpenSortedSet"),
+        tuple("map", "OpenMap"),
+        tuple("sortedmap", "OpenSortedMap"),
+        tuple("entry", "OpenEntry")
+    ) do (
+        def v = exports.get(pair.get(1))
+        if v != null and v is vals.InterfaceVal then (
+            rt.openIfaces.put(pair.get(0), v)
+        )
+    )
+)
+
+def resolveOpenCollectionIfaceImpl = fn io (rt: mut shared EvalRuntime, keyword: string): shared vals.InterfaceVal? -> (
+    def cached = rt.openIfaces.get(keyword)
+    if cached != null then (return cached)
+    if rt.loader != null and rt.loader.loadSource("std/internal/open_collections", null) != null then (
+        def modVal = loadModuleImpl(rt, "std/internal/open_collections")
+        if modVal is vals.ModuleVal then (
+            registerOpenExports(rt, vals.moduleExports(modVal))
+            return rt.openIfaces.get(keyword)
+        )
+    )
+    def fallbackEnv = rt.rootEnv.childWithSource("<open_collections>")
+    envMod.markCaptured(fallbackEnv)
+    evalSource(rt.hook, OPEN_COLLECTIONS_FALLBACK_SRC, fallbackEnv, true, "<open_collections>")
+    registerOpenExports(rt, fallbackEnv.collectExports())
+    rt.openIfaces.get(keyword)
+)
 
 def loadModuleImpl = fn io (rt: mut shared EvalRuntime, spec: string): shared Val -> (
     if rt.loader == null then (
@@ -634,6 +860,19 @@ def evalForIterator = fn io (
     result
 )
 
+def findOpenBaseIface = fn (ifaces: list of vals.InterfaceVal, openName: string): vals.InterfaceVal? -> (
+    for iface in ifaces do (
+        if iface.openBase != null and iface.openBase == openName then (
+            return iface
+        )
+        def nested = findOpenBaseIface(iface.parents, openName)
+        if nested != null then (
+            return nested
+        )
+    )
+    null
+)
+
 def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, nameHint: string?): shared Val -> (
     rt.state.steps += 1L
     rt.lastSpan = e.span
@@ -691,7 +930,16 @@ def evalExpr = fn io (rt: mut shared EvalRuntime, e: shared ast.Expr, env: Env, 
                 if resolved != null and resolved is vals.InterfaceVal then (
                     qualIface = resolved
                 ) else (
-                    vals.runtimeErrorAt("super qualifier is not an interface: " + q.name, e.span, rt.currentPath)
+                    qualIface = findOpenBaseIface(tc.interfaces, q.name)
+                    if qualIface == null then (
+                        def curIf = env.resolveThisIface()
+                        if curIf != null then (
+                            qualIface = findOpenBaseIface(curIf.parents, q.name)
+                        )
+                    )
+                    if qualIface == null then (
+                        vals.runtimeErrorAt("super qualifier is not an interface: " + q.name, e.span, rt.currentPath)
+                    )
                 )
             )
         )
@@ -1322,6 +1570,8 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
                 cols.evalSliceMethod(recv, "get", list of Val (idxVal), list of string? (), rt.hook)
             ) else if recv is vals.ListVal then (
                 cols.evalListMethod(recv, "get", list of Val (idxVal), rt.hook)
+            ) else if recv is vals.InstanceVal and recv.cls.openBases.contains("list") then (
+                rt.hook.invokeMethod(recv, "get", list of Val (idxVal), EMPTY_NAMES) otherwise vals.NULL_VAL
             ) else (
                 vals.runtimeErrorAt("Cannot index .at()", a.span, rt.currentPath)
             )
@@ -1342,6 +1592,10 @@ def evalAssignExpr = fn io (rt: mut shared EvalRuntime, a: shared ast.AssignExpr
             )
             if recv is vals.ListVal then (
                 cols.evalListMethod(recv, "set", list of Val (idxVal, res), rt.hook)
+                return res
+            )
+            if recv is vals.InstanceVal and recv.cls.openBases.contains("list") then (
+                rt.hook.invokeMethod(recv, "set", list of Val (idxVal, res), EMPTY_NAMES)
                 return res
             )
             vals.runtimeErrorAt("Cannot assign to .at()", a.span, rt.currentPath)
@@ -1381,7 +1635,7 @@ def selectMember = fn io (target: shared Val, name: string, callerClass: vals.Cl
             )
             return vals.BoundMethodVal(target, m, target.cls)
         )
-        if name == "equals" or name == "hashCode" or name == "toString" or (name == "compareTo" and target.cls.isEnum) then (
+        if name == "equals" or name == "hashCode" or name == "toString" or (name == "compareTo" and target.cls.isEnum) or cols.isOpenCollectionBuiltinMethod(target, name) then (
             return BuiltinMethodVal(target, name)
         )
         vals.runtimeError("No such member: " + name)
@@ -1888,6 +2142,9 @@ def invokeBuiltinMethod = fn io (rt: mut shared EvalRuntime, recv: shared Val, n
             return vals.NULL_VAL
         )
     )
+    if (recv is vals.FnVal or recv is vals.BoundMethodVal or recv is vals.OverloadVal or recv is vals.AdaptedFnVal) and name == "compare" then (
+        return invokeVal(rt, recv, args, names)
+    )
     if recv is vals.InstanceVal then (
         if name == "equals" then (return vals.boolVal(ops.valEqual(recv, args.get(0), hook)))
         if name == "hashCode" then (return vals.intVal(ops.valHash(recv, hook)))
@@ -1895,6 +2152,9 @@ def invokeBuiltinMethod = fn io (rt: mut shared EvalRuntime, recv: shared Val, n
         if name == "compareTo" and recv.cls.isEnum then (
             if args.size() != 1 then (vals.runtimeError("compareTo() takes 1 argument"))
             return vals.intVal(ops.valCompare(recv, args.get(0), hook))
+        )
+        if cols.isOpenCollectionBuiltinMethod(recv, name) then (
+            return cols.evalOpenCollectionBuiltinMethod(recv, name, args, names, hook)
         )
     )
     rs.evalScalarMethod(recv, name, args, hook)

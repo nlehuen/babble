@@ -836,17 +836,40 @@ public final class WasmCoreEmitter {
         int cmpLocal = ctx.newLocal("$cmpR", ts.anyRef());
         c.localSet(cmpLocal);
         int fnTmp = ctx.newLocal("$cmpFn", WasmValType.refNull(ts.fnBaseType));
-        c.localGet(cmpLocal).refCast(ts.objectType);
-        rt.emitStringLit(c, "compare");
-        c.localGet(cmpLocal)
-                .refCast(ts.objectType)
-                .structGet(ts.objectType, 0)
-                .structGet(ts.vtableType, 9)
-                .refAsNonNull()
-                .callRef(ts.getMemFnSigType)
-                .refCast(ts.fnBaseType)
-                .localTee(fnTmp)
-                .refAsNonNull();
+        if (fe.linker().openCollections().hasAny()) {
+            c.localGet(cmpLocal)
+                    .refTest(ts.fnBaseType)
+                    .if_(WasmValType.ref(ts.fnBaseType))
+                    .localGet(cmpLocal)
+                    .refCast(ts.fnBaseType)
+                    .localTee(fnTmp)
+                    .refAsNonNull()
+                    .else_();
+            c.localGet(cmpLocal).refCast(ts.objectType);
+            rt.emitStringLit(c, "compare");
+            c.localGet(cmpLocal)
+                    .refCast(ts.objectType)
+                    .structGet(ts.objectType, 0)
+                    .structGet(ts.vtableType, 9)
+                    .refAsNonNull()
+                    .callRef(ts.getMemFnSigType)
+                    .refCast(ts.fnBaseType)
+                    .localTee(fnTmp)
+                    .refAsNonNull();
+            c.end();
+        } else {
+            c.localGet(cmpLocal).refCast(ts.objectType);
+            rt.emitStringLit(c, "compare");
+            c.localGet(cmpLocal)
+                    .refCast(ts.objectType)
+                    .structGet(ts.objectType, 0)
+                    .structGet(ts.vtableType, 9)
+                    .refAsNonNull()
+                    .callRef(ts.getMemFnSigType)
+                    .refCast(ts.fnBaseType)
+                    .localTee(fnTmp)
+                    .refAsNonNull();
+        }
         fe.emitBoxed(args.get(0));
         fe.emitBoxed(args.get(1));
         c.arrayNewFixed(ts.anyArrType, 2)

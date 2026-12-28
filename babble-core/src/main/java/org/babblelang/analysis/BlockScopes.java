@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.interop.HostEffects;
 import org.babblelang.analysis.model.LoweringTargets;
+import org.babblelang.analysis.model.OpenCollectionSpec;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstFile;
@@ -124,13 +125,23 @@ public final class BlockScopes {
 
     private record PendingPreludeAtom(String name, ScopeNode scope, int line) {}
 
+    private record PendingOpenCollection(String name, ScopeNode scope, int line) {}
+
     /** The interfaces of the files imported statically, by import call. */
     final Map<AstExpr.Call, ModuleInterface> modules = new IdentityHashMap<>();
 
     /** Lazily loaded {@code std/atoms} module when a prelude atom type is referenced unshadowed. */
     ModuleInterface preludeAtoms;
 
+    /**
+     * Lazily loaded {@code std/internal/open_collections} module when an open collection interface
+     * appears unshadowed in {@code implements}, {@code extends}, or {@code super(...)} ({@code
+     * BIP106-D2}).
+     */
+    ModuleInterface openCollections;
+
     private final List<PendingPreludeAtom> preludeAtomRefs = new ArrayList<>();
+    private final List<PendingOpenCollection> openCollectionRefs = new ArrayList<>();
 
     /** The interactive session the file is an input of, or null. */
     final AnalysisSession session;
@@ -176,6 +187,7 @@ public final class BlockScopes {
             definitionScopes.putAll(session.definitionScopes);
             modules.putAll(session.modules);
             preludeAtoms = session.preludeAtoms;
+            openCollections = session.openCollections;
             if (session.scope != null) {
                 scopes.push(session.scope);
             }
@@ -276,6 +288,28 @@ public final class BlockScopes {
                     }
                 }
             }
+            if ((pass.moduleKey == null
+                            || !pass.moduleKey.startsWith("std:internal/open_collections@"))
+                    && !pass.openCollectionRefs.isEmpty()) {
+                for (PendingOpenCollection ref : pass.openCollectionRefs) {
+                    if (TypeChecks.resolveName(ref.name(), ref.scope()) == null) {
+                        try {
+                            pass.openCollections =
+                                    loader.load(OpenCollectionSpec.MODULE_PATH, ref.line());
+                            self.addDependency(pass.openCollections);
+                        } catch (AnalysisException e) {
+                            pass.analysis.recordError(
+                                    DiagnosticHints.spanDiagnostic(
+                                            e.getMessage(),
+                                            SourceSpan.lineOnly(
+                                                    pass.analysis.sourceName(), e.getLine()),
+                                            org.babblelang.diagnostics.Severity.ERROR,
+                                            pass.analysis.sourceName()));
+                        }
+                        break;
+                    }
+                }
+            }
         }
         if (!pass.analysis.typeDiagnostics().isEmpty()) {
             pass.analysis.setModuleInterface(self);
@@ -293,9 +327,14 @@ public final class BlockScopes {
                 break;
             }
         }
-        if (pass.preludeAtoms != null) {
+        if (pass.preludeAtoms != null || pass.openCollections != null) {
             List<ModuleInterface> allImported = new ArrayList<>(pass.modules.values());
-            allImported.add(pass.preludeAtoms);
+            if (pass.preludeAtoms != null) {
+                allImported.add(pass.preludeAtoms);
+            }
+            if (pass.openCollections != null) {
+                allImported.add(pass.openCollections);
+            }
             pass.analysis.setImportedModules(allImported);
         } else {
             pass.analysis.setImportedModules(pass.modules.values());
@@ -562,15 +601,45 @@ public final class BlockScopes {
 
     TypeNode newType(AstNode ctx, ClassShape.Kind kind, String name, List<AstType> parentTypes) {
         for (AstType pt : parentTypes) {
+            recordOpenCollectionTypeRef(pt);
             visitTypeTree(pt);
         }
-        TypeNode type =
-                new TypeNode(analysis, ctx, typeId(name), kind, name, current(), parentTypes);
-        type.descriptor.declaringModuleKey = moduleKey != null ? moduleKey : analysis.sourceName();
+        TypeNode type = newTypeNode(ctx, kind, name, parentTypes);
         types.add(type);
         typeNodes.put(ctx, type);
         nodesByDescriptor.put(type.descriptor, type);
         return type;
+    }
+
+    private TypeNode newTypeNode(
+            AstNode ctx, ClassShape.Kind kind, String name, List<AstType> parentTypes) {
+        TypeNode type =
+                new TypeNode(analysis, ctx, typeId(name), kind, name, current(), parentTypes);
+        type.descriptor.declaringModuleKey = moduleKey != null ? moduleKey : analysis.sourceName();
+        return type;
+    }
+
+    private void recordOpenCollectionTypeRef(AstType pt) {
+        AstType.Simple simple = ScopeAnalysis.simpleType(pt);
+        if (simple != null
+                && simple.path().size() == 1
+                && OpenCollectionSpec.byKeyword(simple.path().getFirst()) != null
+                && !scopes.isEmpty()) {
+            openCollectionRefs.add(
+                    new PendingOpenCollection(simple.path().getFirst(), current(), pt.line()));
+        }
+    }
+
+    private static boolean hasOpenCollectionParentSyntax(List<AstType> parents) {
+        for (AstType pt : parents) {
+            AstType.Simple simple = ScopeAnalysis.simpleType(pt);
+            if (simple != null
+                    && simple.path().size() == 1
+                    && OpenCollectionSpec.byKeyword(simple.path().getFirst()) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static SourceSpan spanOf(List<? extends AstNode> nodes) {
@@ -1057,10 +1126,14 @@ public final class BlockScopes {
         }
 
         for (TypeNode.Member member : type.members.values()) {
-            if (isValue && (member.name.equals("equals") || member.name.equals("hashCode"))) {
+            if (isValue
+                    && !hasOpenCollectionParentSyntax(ctx.implementsList())
+                    && (member.name.equals("equals") || member.name.equals("hashCode"))) {
                 throw error(member.name + " is generated for value classes", member.declaration);
             }
-            if (!isValue && member.name.equals("equals")) {
+            if (!isValue
+                    && member.name.equals("equals")
+                    && !hasOpenCollectionParentSyntax(ctx.implementsList())) {
                 analysis.warn(
                         "equals has no effect on ==: use a value class", member.declaration.line());
             }
@@ -1728,6 +1801,10 @@ public final class BlockScopes {
         if (owner == null) {
             recordError("super outside of a method", ctx);
             return;
+        }
+        if (ctx.qualifier() != null) {
+            recordOpenCollectionTypeRef(ctx.qualifier());
+            visitTypeTree(ctx.qualifier());
         }
         supers.add(new PendingSuper(ctx, owner, current(), selector.member()));
     }

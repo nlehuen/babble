@@ -15,18 +15,29 @@ Discrete scalars (`byte`, `short`, `char`, `int`, `long`) accept parenthesized c
 
 ---
 
-## 2. Core Collections, `array of T` & `slice of T` (`BIP011`, `BIP020`, `BIP077`, `BIP078`)
+## 2. Core Collections, `array of T` & `slice of T` (`BIP011`, `BIP020`, `BIP077`, `BIP078`, `BIP106`)
 
 ### Core Collections
 
-`list of T`, `set of T`, `sortedset of T`, `map of (K, V)`, `sortedmap of (K, V)`, `entry of (K, V)`: deterministic order (`ArrayList`, `LinkedHashSet`, `TreeSet`, `LinkedHashMap`, `TreeMap`), zero-wrapper on JVM, acyclic pure-Babble on Wasm.
+`list of T`, `set of T`, `sortedset of T`, `map of (K, V)`, `sortedmap of (K, V)`, `entry of (K, V)`: open collection interfaces (`BIP106`) with deterministic-order default implementations (`ArrayList`, `LinkedHashSet`, `TreeSet`, `LinkedHashMap`, `TreeMap`), zero-wrapper on JVM, acyclic pure-Babble on Wasm.
 
 - **Factories:** `list(1, 2, 3)`, `list of int ()`, `list of int (n, init: 0)`, `list of int (n, fn (i: int): int -> (i * i))`, `list of int (capacity: n)`, `list(from: xs)`, `set("a", "b")`, `map(entry("k", 1))`.
 - **Everyday & bulk operations:**
   - `list`: `xs.add(v)`, `xs.size()`, `xs.isEmpty()`, `xs.contains(v)`, `xs.at(i)` (read/write/compound), `xs.copy()`, `xs.toArray(): mut unique array of T`, `xs.slice(start, end = xs.size()): mut unique list of T`.
   - `map` / `sortedmap`: `m.get(k): V?`, `m.getOrDefault(k, defaultVal): V`, `m.getOrBuild(k, fn () -> (...))` / `fn (k) -> (...)` (read-only lazy default), `m.getOrFill(k, fn () -> (...))` / `fn (k) -> (...)` (`mut`, single-lookup lazy insert when non-null), `m.put(k, v)`, `m.containsKey(k)`, `m.remove(k)`, `m.size()`, `m.entrySet()` (`entry of (K, V)` with `.getKey()`/`.getValue()`) / `m.keySet()` / `m.values()`, `m.copy()`.
   - `set` / `sortedset`: `s.add(v)`, `s.contains(v)`, `s.remove(v)`, `s.size()`, `s.copy()`.
-- **Variance:** Mutable collections are invariant; `const borrowed` views (`xs: list of Animal`) are covariant.
+- **User implementations (`BIP106`):** Any `record`, `class`, `enum`, or sub-`interface` can `implements` / `extends` the six collection interfaces across JVM and Wasm (`Send`, plus `Sync` on `entry`, and pure/shallow/`nothrow` contracts are statically enforced; overriding `equals`, `hashCode`, or `toString` is rejected with `E0121` because `==`, hashing, and formatting are content-based across all implementations):
+  - **Required read members:** `list` (`size`, `get`), `set` (`size`, `contains`, `iterator`), `sortedset` (+ `fn nothrow comparator`), `map` (`size`, `containsKey`, `get`, `fn nothrow entrySet`), `sortedmap` (+ `fn nothrow comparator`), `entry` (`getKey`, `getValue`).
+  - **Optional change members (`E0312` when omitted):** `list` (`set`, `add(i, v)`, `removeAt`), `set`/`sortedset` (`add`, `remove`), `map`/`sortedmap` (`put`, `remove`), `entry` (`setValue`). Omitting them produces a statically checked read-only implementation usable anywhere a `const` collection is expected while rejecting `mut` bindings/calls at compile time (`E0312`).
+
+  ```babble
+  def Squares = record (n: int) implements list of int (
+      def size = fn (): int -> (this.n)
+      def get = fn (i: int): int -> (i * i)
+  )
+  assert(Squares(4) == list(0, 1, 4, 9) and 4 in Squares(4) and Squares(4).at(3) == 9)
+  ```
+- **Variance:** Mutable collections are invariant; `const borrowed` views (`xs: list of Animal`) and read-only `record` implementations are covariant.
 - **Choosing a set type:** Use **`flagset of E`** (`BIP082`, see [SKILL.md §4.6](../SKILL.md)) for zero-allocation immutable subsets of a Babble `enum` (`<= 64` flags—compiles to a single unboxed `int`/`long`, with `fs.size(): int(0..N)`), **`std/collections.BitSet`** for arbitrary/dynamic non-enum integer bit sets (`> 64` bits), and **`set of T`** for general hash sets.
 
 ### `array of T`

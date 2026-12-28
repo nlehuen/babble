@@ -597,18 +597,16 @@ error[E0233]: Babble classes can only implement Java interfaces
 ## Error: implements needs a statically known interface
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 def C = class () implements int
 ```
 
-<!-- # QUESTIONABLE: Diagnostic span omits column number (line-only) and highlights the entire line -->
-
 ```diagnostic
-error[E0122]: implements needs a statically known interface
-  --> <input>:1
+error[E0122]: Cannot implement closed built-in type: int
+  --> <input>:1:29
    |
  1 | def C = class () implements int
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |                             ^^^
 ```
 
 ## Error: implements needs a statically known interface (2)

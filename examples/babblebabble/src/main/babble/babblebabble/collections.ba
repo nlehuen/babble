@@ -104,6 +104,19 @@ export def coerceArrayElem = fn (elemTag: string, elemTypeVal: Val?, nestedDims:
                 )
                 vals.runtimeError("Array element type error: expected " + elemTypeVal.name + ", got " + ops.describeVal(v))
             )
+            if elemTypeVal is vals.CoreCtorVal then (
+                def ok = match elemTypeVal.collKind
+                    case CoreCollectionKind.LIST then (v is vals.ListVal or (v is vals.InstanceVal and v.cls.openBases.contains("list")))
+                    case CoreCollectionKind.SET then (v is vals.SetVal or (v is vals.InstanceVal and v.cls.openBases.contains("set")))
+                    case CoreCollectionKind.SORTED_SET then ((v is vals.SetVal and v.isSorted) or (v is vals.InstanceVal and v.cls.openBases.contains("sortedset")))
+                    case CoreCollectionKind.MAP then (v is vals.MapVal or (v is vals.InstanceVal and v.cls.openBases.contains("map")))
+                    case CoreCollectionKind.SORTED_MAP then ((v is vals.MapVal and v.isSorted) or (v is vals.InstanceVal and v.cls.openBases.contains("sortedmap")))
+                    case CoreCollectionKind.ENTRY then (v is vals.EntryVal or (v is vals.InstanceVal and v.cls.openBases.contains("entry")))
+                    case CoreCollectionKind.TUPLE then (v is vals.TupleVal)
+                    else (true)
+                if ok then (return v)
+                vals.runtimeError("Array element type error: expected " + elemTypeVal.collKind.value + ", got " + ops.describeVal(v))
+            )
         )
         return v
     )
@@ -489,6 +502,23 @@ def mapSortedPos = fn io (entries: list of vals.MapEntryPair, cmp: shared Val?, 
     pos
 )
 
+def extractEntryPair = fn io (item: shared Val, hook: shared CallHook): mut unique vals.MapEntryPair? -> (
+    if item is vals.EntryVal then (
+        def p = vals.entryPair(item)
+        return vals.MapEntryPair(p.key, p.value)
+    )
+    if item is vals.InstanceVal and item.cls.openBases.contains("entry") then (
+        def k = hook.invokeMethod(item, "getKey", list(), list()) otherwise vals.NULL_VAL
+        def v = hook.invokeMethod(item, "getValue", list(), list()) otherwise vals.NULL_VAL
+        return vals.MapEntryPair(k, v)
+    )
+    null
+)
+
+def isEntryLikeVal = fn (item: Val): bool -> (
+    item is vals.EntryVal or (item is vals.InstanceVal and item.cls.openBases.contains("entry"))
+)
+
 # --- Core collection constructors (list, set, sortedset, map, sortedmap, entry) ---
 
 def isListInitFnArg = fn (v: Val): bool -> (
@@ -595,9 +625,10 @@ export def constructCoreCollection = fn io (
             def sorted = kind == CoreCollectionKind.SORTED_MAP
             def entries = list of mut vals.MapEntryPair ()
             for a in args do (
-                if a is vals.EntryVal then (
-                    def k = vals.entryPair(a).key
-                    def v = vals.entryPair(a).value
+                def ep = extractEntryPair(a, hook)
+                if ep != null then (
+                    def k = ep.key
+                    def v = ep.value
                     def idx = entriesFindIdx(entries, sorted, null, k, hook)
                     if idx >= 0 then (
                         entries.set(idx, mapPair(k, v, sorted, hook))
@@ -633,7 +664,11 @@ def coreFrom = fn io (kind: CoreCollectionKind, src: shared Val, cmp: shared Val
         )
         case CoreCollectionKind.SET or CoreCollectionKind.SORTED_SET then (
             def sorted = kind == CoreCollectionKind.SORTED_SET
-            def effCmp: shared Val? = if cmp != null then (cmp) else if sorted and src is vals.SetVal and src.isSorted then (src.comparator) else (null)
+            var effCmp: shared Val? = if cmp != null then (cmp) else if sorted and src is vals.SetVal and src.isSorted then (src.comparator) else (null)
+            if effCmp == null and sorted and src is vals.InstanceVal and src.cls.openBases.contains("sortedset") then (
+                def sc = hook.invokeMethod(src, "comparator", list(), list())
+                if sc != null and not (sc is vals.NullVal) then (effCmp = sc)
+            )
             def items = list of Val ()
             def it = rs.makeIterator(src, hook)
             while it.hasNext() do (
@@ -645,7 +680,11 @@ def coreFrom = fn io (kind: CoreCollectionKind, src: shared Val, cmp: shared Val
         )
         case CoreCollectionKind.MAP or CoreCollectionKind.SORTED_MAP then (
             def sorted = kind == CoreCollectionKind.SORTED_MAP
-            def effCmp: shared Val? = if cmp != null then (cmp) else if sorted and src is vals.MapVal and src.isSorted then (src.comparator) else (null)
+            var effCmp: shared Val? = if cmp != null then (cmp) else if sorted and src is vals.MapVal and src.isSorted then (src.comparator) else (null)
+            if effCmp == null and sorted and src is vals.InstanceVal and src.cls.openBases.contains("sortedmap") then (
+                def mc = hook.invokeMethod(src, "comparator", list(), list())
+                if mc != null and not (mc is vals.NullVal) then (effCmp = mc)
+            )
             def entries = list of mut vals.MapEntryPair ()
             if src is vals.MapVal then (
                 for p in vals.mapEntries(src) do (
@@ -661,18 +700,24 @@ def coreFrom = fn io (kind: CoreCollectionKind, src: shared Val, cmp: shared Val
                 )
                 return vals.newMapVal(sorted, entries, effCmp)
             )
-            def it = rs.makeIterator(src, hook)
+            def iterSrc: shared Val = if src is vals.InstanceVal and src.cls.openBases.contains("map") then (
+                hook.invokeMethod(src, "entrySet", list(), list()) otherwise src
+            ) else (
+                src
+            )
+            def it = rs.makeIterator(iterSrc, hook)
             while it.hasNext() do (
                 def item = it.next()
-                if item is vals.EntryVal then (
-                    def idx = entriesFindIdx(entries, sorted, effCmp, vals.entryPair(item).key, hook)
+                def ep = extractEntryPair(item, hook)
+                if ep != null then (
+                    def idx = entriesFindIdx(entries, sorted, effCmp, ep.key, hook)
                     if idx >= 0 then (
-                        entries.set(idx, mapPair(vals.entryPair(item).key, vals.entryPair(item).value, sorted, hook))
+                        entries.set(idx, mapPair(ep.key, ep.value, sorted, hook))
                     ) else if sorted then (
-                        def pos = mapSortedPos(entries, effCmp, vals.entryPair(item).key, hook)
-                        entries.add(pos, mapPair(vals.entryPair(item).key, vals.entryPair(item).value, sorted, hook))
+                        def pos = mapSortedPos(entries, effCmp, ep.key, hook)
+                        entries.add(pos, mapPair(ep.key, ep.value, sorted, hook))
                     ) else (
-                        entries.add(mapPair(vals.entryPair(item).key, vals.entryPair(item).value, sorted, hook))
+                        entries.add(mapPair(ep.key, ep.value, sorted, hook))
                     )
                 ) else (
                     vals.runtimeError("map.from() expects map or iterable of entry")
@@ -688,7 +733,7 @@ def coreFrom = fn io (kind: CoreCollectionKind, src: shared Val, cmp: shared Val
 export def evalCoreCtorMethod = fn io (kind: CoreCollectionKind, name: string, args: shared list of Val, hook: shared CallHook): shared Val -> (
     match name
         case "of" then (
-            if (kind == CoreCollectionKind.MAP or kind == CoreCollectionKind.SORTED_MAP) and args.size() > 0 and not (args.get(0) is vals.EntryVal) then (
+            if (kind == CoreCollectionKind.MAP or kind == CoreCollectionKind.SORTED_MAP) and args.size() > 0 and not isEntryLikeVal(args.get(0)) then (
                 if (args.size() % 2) != 0 then (
                     vals.runtimeError(kind.value + ".of() requires an even number of key/value arguments")
                 )
@@ -1157,16 +1202,37 @@ export def evalMapMethod = fn io (
             )
         )
         case "putAll" then (
-            def other = args.get(0) as vals.MapVal
-            for p in vals.mapEntries(other) do (
-                def idx = mapFindIdx(m, p.key, hook)
-                if idx >= 0 then (
-                    vals.mapEntries(m).get(idx).value = p.value
-                ) else if m.isSorted then (
-                    def pos = mapSortedPos(vals.mapEntries(m), m.comparator, p.key, hook)
-                    vals.mapEntries(m).add(pos, mapPair(p.key, p.value, m.isSorted, hook))
-                ) else (
-                    vals.mapEntries(m).add(mapPair(p.key, p.value, m.isSorted, hook))
+            def rawOther = args.get(0)
+            if rawOther is vals.MapVal then (
+                for p in vals.mapEntries(rawOther) do (
+                    def idx = mapFindIdx(m, p.key, hook)
+                    if idx >= 0 then (
+                        vals.mapEntries(m).get(idx).value = p.value
+                    ) else if m.isSorted then (
+                        def pos = mapSortedPos(vals.mapEntries(m), m.comparator, p.key, hook)
+                        vals.mapEntries(m).add(pos, mapPair(p.key, p.value, m.isSorted, hook))
+                    ) else (
+                        vals.mapEntries(m).add(mapPair(p.key, p.value, m.isSorted, hook))
+                    )
+                )
+            ) else if rawOther is vals.InstanceVal and rawOther.cls.openBases.contains("map") then (
+                def es = hook.invokeMethod(rawOther, "entrySet", list(), list())
+                if es != null then (
+                    def it = rs.makeIterator(es, hook)
+                    while it.hasNext() do (
+                        def ep = extractEntryPair(it.next(), hook)
+                        if ep != null then (
+                            def idx = mapFindIdx(m, ep.key, hook)
+                            if idx >= 0 then (
+                                vals.mapEntries(m).get(idx).value = ep.value
+                            ) else if m.isSorted then (
+                                def pos = mapSortedPos(vals.mapEntries(m), m.comparator, ep.key, hook)
+                                vals.mapEntries(m).add(pos, mapPair(ep.key, ep.value, m.isSorted, hook))
+                            ) else (
+                                vals.mapEntries(m).add(mapPair(ep.key, ep.value, m.isSorted, hook))
+                            )
+                        )
+                    )
                 )
             )
             vals.NULL_VAL
@@ -1219,6 +1285,117 @@ export def evalEntryMethod = fn io (e: shared vals.EntryVal, name: string, args:
         else (vals.runtimeError("No such member: " + name + " on entry"))
 )
 
+export def isOpenCollectionBuiltinMethod = fn (inst: vals.InstanceVal, name: string): bool -> (
+    def ob = inst.cls.openBases
+    if ob.isEmpty() then (return false)
+    if ob.contains("list") and (name == "copy" or name == "slice" or name == "toArray" or name == "reversed") then (return true)
+    if ob.contains("set") and (name == "copy" or name == "toArray") then (return true)
+    if ob.contains("map") and (name == "copy" or name == "getOrBuild" or name == "getOrFill" or name == "putIfAbsent") then (return true)
+    false
+)
+
+export def evalOpenCollectionBuiltinMethod = fn io (
+    inst: shared vals.InstanceVal,
+    name: string,
+    args: shared list of Val,
+    names: list of string?,
+    hook: shared CallHook
+): shared Val -> (
+    def ob = inst.cls.openBases
+    if ob.contains("list") then (
+        match name
+            case "copy" then (return coreFrom(CoreCollectionKind.LIST, inst, null, hook))
+            case "slice" then (
+                def sz = ops.asInt(hook.invokeMethod(inst, "size", list(), list()) otherwise vals.intVal(0))
+                var startVal = if args.size() >= 1 and (0 >= names.size() or names.get(0) == null) then (ops.asInt(args.get(0))) else (0)
+                var endVal = if args.size() >= 2 and (1 >= names.size() or names.get(1) == null) then (ops.asInt(args.get(1))) else (sz)
+                for ai in 0..<args.size() do (
+                    if ai < names.size() and names.get(ai) != null then (
+                        def nm = names.get(ai)!
+                        if nm == "start" then (startVal = ops.asInt(args.get(ai))) else if nm == "end" then (endVal = ops.asInt(args.get(ai)))
+                    )
+                )
+                if startVal < 0 then (vals.runtimeError("java.lang.IndexOutOfBoundsException: fromIndex = " + string(startVal)))
+                if endVal > sz then (vals.runtimeError("java.lang.IndexOutOfBoundsException: toIndex = " + string(endVal)))
+                if startVal > endVal then (vals.runtimeError("java.lang.IllegalArgumentException: fromIndex(" + string(startVal) + ") > toIndex(" + string(endVal) + ")"))
+                def out = list of Val ()
+                for i in startVal..<endVal do (
+                    out.add(hook.invokeMethod(inst, "get", list(vals.intVal(i)), list(null)) otherwise vals.NULL_VAL)
+                )
+                return vals.newListVal(out)
+            )
+            case "toArray" then (
+                def copy = list of Val ()
+                def it = rs.makeIterator(inst, hook)
+                while it.hasNext() do (copy.add(it.next()))
+                return vals.newArrayVal(inferTagFromItems(copy), null, 0, copy)
+            )
+            case "reversed" then (
+                def copy = list of Val ()
+                def it = rs.makeIterator(inst, hook)
+                while it.hasNext() do (copy.add(it.next()))
+                def rev = list of Val ()
+                var i = copy.size() - 1
+                while i >= 0 do (rev.add(copy.get(i)); i -= 1)
+                return vals.newListVal(rev)
+            )
+            else ()
+    )
+    if ob.contains("set") then (
+        match name
+            case "copy" then (
+                def kind = if ob.contains("sortedset") then (CoreCollectionKind.SORTED_SET) else (CoreCollectionKind.SET)
+                return coreFrom(kind, inst, null, hook)
+            )
+            case "toArray" then (
+                def copy = list of Val ()
+                def it = rs.makeIterator(inst, hook)
+                while it.hasNext() do (copy.add(it.next()))
+                return vals.newArrayVal(inferTagFromItems(copy), null, 0, copy)
+            )
+            else ()
+    )
+    if ob.contains("map") then (
+        match name
+            case "copy" then (
+                def kind = if ob.contains("sortedmap") then (CoreCollectionKind.SORTED_MAP) else (CoreCollectionKind.MAP)
+                return coreFrom(kind, inst, null, hook)
+            )
+            case "getOrBuild" or "getOrFill" then (
+                def fill = name == "getOrFill"
+                if args.size() != 2 then (
+                    vals.runtimeError(name + "() takes 2 arguments, " + string(args.size()) + " given")
+                )
+                def n0: string? = if names.size() >= 1 then (names.get(0)) else (null)
+                def n1: string? = if names.size() >= 2 then (names.get(1)) else (null)
+                def swap = (n0 != null and n0 == "builder") or (n1 != null and n1 == "key")
+                def k = if swap then (args.get(1)) else (args.get(0))
+                def builder = if swap then (args.get(0)) else (args.get(1))
+                def cur = hook.invokeMethod(inst, "get", list(k), list(null)) otherwise vals.NULL_VAL
+                if not (cur is vals.NullVal) then (return cur)
+                def built = if isZeroArgBuilder(builder) then (
+                    hook.invoke(builder, list of Val (), list of string? ())
+                ) else (
+                    hook.invoke(builder, list(k), list of string? ())
+                )
+                if fill and not (built is vals.NullVal) then (
+                    hook.invokeMethod(inst, "put", list(k, built), list(null, null))
+                )
+                return built
+            )
+            case "putIfAbsent" then (
+                def k = args.get(0)
+                def v = args.get(1)
+                def cur = hook.invokeMethod(inst, "get", list(k), list(null)) otherwise vals.NULL_VAL
+                if not (cur is vals.NullVal) then (return cur)
+                hook.invokeMethod(inst, "put", list(k, v), list(null, null))
+                return vals.NULL_VAL
+            )
+            else ()
+    )
+    vals.runtimeError("No such member: " + name)
+)
+
 # --- Membership operator: x in container / x not in container ---
 
 export def evalIn = fn io (elem: shared Val, container: shared Val, hook: shared CallHook): bool -> (
@@ -1265,7 +1442,8 @@ export def evalIn = fn io (elem: shared Val, container: shared Val, hook: shared
         ca.add(elem)
         def cn = list of string? ()
         cn.add(null)
-        def res = hook.invokeMethod(container, "contains", freeze(ca), cn)
+        def mname = if container.cls.openBases.contains("map") then ("containsKey") else ("contains")
+        def res = hook.invokeMethod(container, mname, freeze(ca), cn)
         if res != null then (
             return ops.isTruthy(res)
         )

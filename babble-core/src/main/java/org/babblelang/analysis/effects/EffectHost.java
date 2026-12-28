@@ -71,6 +71,7 @@ public interface EffectHost extends JavaEffectResolver.TypeHost {
 
     boolean isErasedOrCovariantNarrow(Type before, Type target);
 
+    @Override
     Type projectToJava(Type type, Class<?> target);
 
     Type extractSequenceElement(Type type);

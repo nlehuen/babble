@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
 import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
@@ -52,6 +54,14 @@ public final class ValueEqualityOverlap {
                 }
                 if (isNumericDomain(am) && isNumericDomain(bm)) {
                     return true;
+                }
+                JavaInstanceType ca = projectContentCollection(algebra, am);
+                JavaInstanceType cb = projectContentCollection(algebra, bm);
+                if (ca != null && cb != null) {
+                    if (parameterizedContainersOverlap(algebra, ca, cb)) {
+                        return true;
+                    }
+                    continue;
                 }
                 if (algebra.overlapsErased(am, bm)) {
                     return true;
@@ -103,6 +113,11 @@ public final class ValueEqualityOverlap {
         if (am instanceof TupleType ta && bm instanceof TupleType tb) {
             return tuplesOverlapEquality(algebra, ta, tb);
         }
+        JavaInstanceType ca = projectContentCollection(algebra, am);
+        JavaInstanceType cb = projectContentCollection(algebra, bm);
+        if (ca != null && cb != null) {
+            return parameterizedContainersOverlap(algebra, ca, cb);
+        }
         if (!algebra.overlapsErased(am, bm)) {
             return false;
         }
@@ -116,6 +131,33 @@ public final class ValueEqualityOverlap {
             return parameterizedContainersOverlap(algebra, ja, jb);
         }
         return true;
+    }
+
+    private static final List<Class<?>> CONTENT_INTERFACES =
+            List.of(
+                    SortedSet.class,
+                    Set.class,
+                    List.class,
+                    SortedMap.class,
+                    Map.class,
+                    Map.Entry.class);
+
+    private static JavaInstanceType projectContentCollection(TypeAlgebra algebra, Type t) {
+        if (t instanceof JavaInstanceType ji) {
+            for (Class<?> iface : CONTENT_INTERFACES) {
+                if (iface.isAssignableFrom(ji.type())) {
+                    return ji;
+                }
+            }
+            return null;
+        }
+        for (Class<?> iface : CONTENT_INTERFACES) {
+            Type proj = algebra.projectToJava(t, iface);
+            if (proj instanceof JavaInstanceType ji) {
+                return ji;
+            }
+        }
+        return null;
     }
 
     private static boolean tuplesOverlapEquality(TypeAlgebra algebra, TupleType ta, TupleType tb) {

@@ -1703,19 +1703,29 @@ final class HirEmitter {
         JvmCodeWriter mv = ctx.mv;
         List<String> ids = typeRef.path();
         ctx.line(typeRef.line());
-        if (typeRef.rootVar() == null
-                && ids.size() == 1
-                && ("Closer".equals(ids.get(0))
-                        || "MemoryBuffer".equals(ids.get(0))
-                        || "Allocator".equals(ids.get(0)))) {
-            ConstantPool.pushString(mv, ids.get(0));
-            ConstantPool.pushString(mv, sourceName);
-            mv.invokestatic(
-                    CLASSES,
-                    "preludeAtomType",
-                    "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;");
-            ctx.stackKind = PrimitiveKind.NONE;
-            return;
+        if (typeRef.rootVar() == null && ids.size() == 1) {
+            if ("Closer".equals(ids.get(0))
+                    || "MemoryBuffer".equals(ids.get(0))
+                    || "Allocator".equals(ids.get(0))) {
+                ConstantPool.pushString(mv, ids.get(0));
+                ConstantPool.pushString(mv, sourceName);
+                mv.invokestatic(
+                        CLASSES,
+                        "preludeAtomType",
+                        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;");
+                ctx.stackKind = PrimitiveKind.NONE;
+                return;
+            }
+            if (org.babblelang.analysis.model.OpenCollectionSpec.byKeyword(ids.get(0)) != null) {
+                ConstantPool.pushString(mv, ids.get(0));
+                ConstantPool.pushString(mv, sourceName);
+                mv.invokestatic(
+                        CLASSES,
+                        "openCollectionType",
+                        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;");
+                ctx.stackKind = PrimitiveKind.NONE;
+                return;
+            }
         }
         loadVarOrName(typeRef.rootVar(), ids.get(0), typeRef.line());
         convertStack(ctx.stackKind, PrimitiveKind.NONE);

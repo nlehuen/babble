@@ -685,7 +685,7 @@ final class WasmMatchEmitter {
         } else if (sd.isArray()) {
             c.localGet(boxLocal).refTest(ts.arrayBaseType);
         } else {
-            c.localGet(boxLocal).refTest(ts.listType);
+            linker.openCollections().emitIsList(c, boxLocal);
         }
         c.if_(WasmValType.I32);
         ctx.pushBlock("seq_pat");
@@ -706,20 +706,33 @@ final class WasmMatchEmitter {
             ctx.popBlock();
             c.end();
         } else if (!sd.isArray()) {
-            int listLocal = ctx.newLocal("$mList", WasmValType.refNull(ts.listType));
-            c.localGet(boxLocal)
-                    .refCast(ts.listType)
-                    .localTee(listLocal)
-                    .refAsNonNull()
-                    .structGet(ts.listType, 1)
-                    .i32Const(fixed)
-                    .op(sd.hasRest() ? WasmInstr.SimpleOp.I32_GE_S : WasmInstr.SimpleOp.I32_EQ)
-                    .if_(WasmValType.I32);
-            ctx.pushBlock("seq_len");
-            emitListElemMatches(sd, listLocal, 0);
-            c.else_().i32Const(0);
-            ctx.popBlock();
-            c.end();
+            if (linker.openCollections().hasList()) {
+                c.localGet(boxLocal)
+                        .call(linker.openCollections().fnAnyListSize)
+                        .i32Const(fixed)
+                        .op(sd.hasRest() ? WasmInstr.SimpleOp.I32_GE_S : WasmInstr.SimpleOp.I32_EQ)
+                        .if_(WasmValType.I32);
+                ctx.pushBlock("seq_len");
+                emitOpenListElemMatches(sd, boxLocal, 0);
+                c.else_().i32Const(0);
+                ctx.popBlock();
+                c.end();
+            } else {
+                int listLocal = ctx.newLocal("$mList", WasmValType.refNull(ts.listType));
+                c.localGet(boxLocal)
+                        .refCast(ts.listType)
+                        .localTee(listLocal)
+                        .refAsNonNull()
+                        .structGet(ts.listType, 1)
+                        .i32Const(fixed)
+                        .op(sd.hasRest() ? WasmInstr.SimpleOp.I32_GE_S : WasmInstr.SimpleOp.I32_EQ)
+                        .if_(WasmValType.I32);
+                ctx.pushBlock("seq_len");
+                emitListElemMatches(sd, listLocal, 0);
+                c.else_().i32Const(0);
+                ctx.popBlock();
+                c.end();
+            }
         } else {
             int arrLocal = ctx.newLocal("$mArr", WasmValType.refNull(ts.arrayBaseType));
             c.localGet(boxLocal)
@@ -768,6 +781,38 @@ final class WasmMatchEmitter {
         c.if_(WasmValType.I32);
         ctx.pushBlock("tup_el");
         emitTupleElemMatches(sd, tupLocal, idx + 1);
+        c.else_().i32Const(0);
+        ctx.popBlock();
+        c.end();
+    }
+
+    private void emitOpenListElemMatches(
+            HirPattern.SequenceDestructure sd, int listLocal, int idx) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        if (idx >= sd.elemPatterns().size()) {
+            if (sd.restVar() != null) {
+                int tailLocal = ctx.newLocal("$mTail", ts.anyRef());
+                c.localGet(listLocal)
+                        .i32Const(sd.elemPatterns().size())
+                        .i32Const(sd.line())
+                        .call(linker.openCollections().fnAnyListSlice)
+                        .localSet(tailLocal);
+                bindVar(sd.restVar(), tailLocal, PrimitiveKind.NONE, sd.line());
+            }
+            c.i32Const(1);
+            return;
+        }
+        int eLocal = ctx.newLocal("$mElem", ts.anyRef());
+        c.localGet(listLocal)
+                .i32Const(idx)
+                .i32Const(sd.line())
+                .call(linker.openCollections().fnAnyListGet)
+                .localSet(eLocal);
+        emitPatternMatch(sd.elemPatterns().get(idx), eLocal, PrimitiveKind.NONE);
+        c.if_(WasmValType.I32);
+        ctx.pushBlock("list_el");
+        emitOpenListElemMatches(sd, listLocal, idx + 1);
         c.else_().i32Const(0);
         ctx.popBlock();
         c.end();
@@ -1363,31 +1408,75 @@ final class WasmMatchEmitter {
                             .refCast(ts.rangeBaseType)
                             .localGet(valBox)
                             .call(ranges.fnRangeContainsBoxed);
-            case COLLECTION ->
-                    c.localGet(contLocal)
-                            .refTest(ts.listType)
-                            .if_(WasmValType.I32)
+            case COLLECTION -> {
+                WasmOpenCollectionGen openCols = linker.openCollections();
+                c.localGet(contLocal)
+                        .refTest(ts.listType)
+                        .if_(WasmValType.I32)
+                        .localGet(contLocal)
+                        .refCast(ts.listType)
+                        .localGet(valBox)
+                        .call(cols.fnListContains)
+                        .else_()
+                        .localGet(contLocal)
+                        .refTest(ts.setType)
+                        .if_(WasmValType.I32)
+                        .localGet(contLocal)
+                        .refCast(ts.setType)
+                        .localGet(valBox)
+                        .call(cols.fnSetContains)
+                        .else_();
+                if (openCols.hasList() && openCols.hasSet()) {
+                    openCols.emitIsOpenIface(c, contLocal, openCols.openList());
+                    c.if_(WasmValType.I32)
                             .localGet(contLocal)
-                            .refCast(ts.listType)
                             .localGet(valBox)
-                            .call(cols.fnListContains)
-                            .else_()
+                            .call(openCols.fnAnyListContains)
+                            .else_();
+                    openCols.emitIsOpenIface(c, contLocal, openCols.openSet());
+                    c.if_(WasmValType.I32)
                             .localGet(contLocal)
-                            .refTest(ts.setType)
-                            .if_(WasmValType.I32)
-                            .localGet(contLocal)
-                            .refCast(ts.setType)
                             .localGet(valBox)
-                            .call(cols.fnSetContains)
+                            .call(openCols.fnAnySetContains)
                             .else_()
                             .i32Const(0)
                             .end()
                             .end();
-            case MAP ->
+                } else if (openCols.hasList()) {
+                    openCols.emitIsOpenIface(c, contLocal, openCols.openList());
+                    c.if_(WasmValType.I32)
+                            .localGet(contLocal)
+                            .localGet(valBox)
+                            .call(openCols.fnAnyListContains)
+                            .else_()
+                            .i32Const(0)
+                            .end();
+                } else if (openCols.hasSet()) {
+                    openCols.emitIsOpenIface(c, contLocal, openCols.openSet());
+                    c.if_(WasmValType.I32)
+                            .localGet(contLocal)
+                            .localGet(valBox)
+                            .call(openCols.fnAnySetContains)
+                            .else_()
+                            .i32Const(0)
+                            .end();
+                } else {
+                    c.i32Const(0);
+                }
+                c.end().end();
+            }
+            case MAP -> {
+                if (linker.openCollections().hasMap()) {
+                    c.localGet(contLocal)
+                            .localGet(valBox)
+                            .call(linker.openCollections().fnAnyMapContainsKey);
+                } else {
                     c.localGet(contLocal)
                             .refCast(ts.mapType)
                             .localGet(valBox)
                             .call(cols.fnMapContainsKey);
+                }
+            }
             case ARRAY ->
                     c.localGet(contLocal)
                             .refCast(ts.arrayBaseType)
@@ -1399,6 +1488,7 @@ final class WasmMatchEmitter {
                             .localGet(valBox)
                             .call(rt.fnFlagSetContains);
             case DYNAMIC -> {
+                WasmOpenCollectionGen openCols = linker.openCollections();
                 c.localGet(contLocal)
                         .refTest(ts.rangeBaseType)
                         .if_(WasmValType.I32)
@@ -1439,18 +1529,45 @@ final class WasmMatchEmitter {
                         .localGet(valBox)
                         .call(arrOps.fnArrayContains)
                         .else_();
+                int extraEnds = 0;
+                if (openCols.hasList()) {
+                    openCols.emitIsOpenIface(c, contLocal, openCols.openList());
+                    c.if_(WasmValType.I32)
+                            .localGet(contLocal)
+                            .localGet(valBox)
+                            .call(openCols.fnAnyListContains)
+                            .else_();
+                    extraEnds++;
+                }
+                if (openCols.hasSet()) {
+                    openCols.emitIsOpenIface(c, contLocal, openCols.openSet());
+                    c.if_(WasmValType.I32)
+                            .localGet(contLocal)
+                            .localGet(valBox)
+                            .call(openCols.fnAnySetContains)
+                            .else_();
+                    extraEnds++;
+                }
+                if (openCols.hasMap()) {
+                    openCols.emitIsOpenIface(c, contLocal, openCols.openMap());
+                    c.if_(WasmValType.I32)
+                            .localGet(contLocal)
+                            .localGet(valBox)
+                            .call(openCols.fnAnyMapContainsKey)
+                            .else_();
+                    extraEnds++;
+                }
                 rt.emitStringLit(c, "Cannot test membership with 'in' on ");
                 c.localGet(contLocal)
                         .call(ops.fnDescribeType)
                         .call(rt.fnStrConcat)
                         .i32Const(mem.line())
                         .call(rt.fnThrowMsg)
-                        .unreachable()
-                        .end()
-                        .end()
-                        .end()
-                        .end()
-                        .end();
+                        .unreachable();
+                for (int e = 0; e < extraEnds; e++) {
+                    c.end();
+                }
+                c.end().end().end().end().end();
             }
         }
         c.end();

@@ -453,6 +453,9 @@ public class Interpreter {
             if (PRELUDE_BABBLE_INTERFACES.contains(first)) {
                 return Classes.preludeAtomType(runtime, first, sourceName);
             }
+            if (org.babblelang.analysis.model.OpenCollectionSpec.byKeyword(first) != null) {
+                return Classes.openCollectionType(runtime, first, sourceName);
+            }
         }
         Object value = namespace().lookup(ids.get(0));
         StringBuilder text = new StringBuilder(ids.get(0));
@@ -902,7 +905,7 @@ public class Interpreter {
             return true;
         }
         if (!sd.isArray()) {
-            List<?> list = (List<?>) Values.unwrap(value);
+            List<?> list = (List<?>) Faces.face(Values.unwrap(value));
             int len = list.size();
             if (sd.hasRest() ? len < fixed : len != fixed) {
                 return false;
@@ -1577,28 +1580,30 @@ public class Interpreter {
             }
             return Types.check(Values.fromJava(result), scopes.lowering().checkedType(ctx));
         }
-        if (javaCall != null
-                && javaCall.unwrapReceiver()
-                && javaCall.method().getDeclaringClass().isInterface()) {
-            // An instance Java method is always called on a receiver: recv.m(...).
+        if (javaCall != null) {
             AstExpr.Select selector = (AstExpr.Select) ctx.callee();
             AstExpr receiverExpr = selector.target();
             Object receiver = eval(receiverExpr);
             setLast(selector);
-            Object target = Faces.toJava(receiver, javaCall.method().getDeclaringClass(), runtime);
-            Object callee =
-                    Types.check(
-                            Members.select(
-                                    target, selector.member(), AstText.compact(receiverExpr)),
-                            scopes.lowering().checkedType(selector));
-            setLast(ctx);
-            CallSite site = callSite(ctx);
-            var callable = Calls.callable(callee, site);
+            java.lang.reflect.Method m = javaCall.method();
+            Object target =
+                    m.getDeclaringClass().isInterface()
+                            ? Faces.toJava(receiver, m.getDeclaringClass(), runtime)
+                            : Values.unwrap(receiver);
+            org.babblelang.runtime.jvm.Receivers.requireScope(
+                    target, AstText.compact(receiverExpr));
             Object[] args = arguments(ctx);
             setLast(ctx);
-            return Types.check(
-                    callable.call(runtime, args, callNamesFor(ctx), site),
-                    scopes.lowering().checkedType(ctx));
+            Object[] java =
+                    org.babblelang.runtime.jvm.Overloads.toJavaArguments(
+                            m, javaCall.varArgs(), args, runtime);
+            Object result;
+            try {
+                result = m.invoke(target, java);
+            } catch (Throwable t) {
+                throw org.babblelang.runtime.jvm.Throwables.unwrapReflection(t);
+            }
+            return Types.check(Values.fromJava(result), scopes.lowering().checkedType(ctx));
         }
         if (scopes.calls().isDelegatingThisCall(ctx)) {
             int targetIdx = scopes.calls().constructorIndex(ctx);

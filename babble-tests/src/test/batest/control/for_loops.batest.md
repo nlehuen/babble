@@ -423,7 +423,7 @@ assert(ks == list.of(2))
 ## Narrowing of a for-loop variable ends with its if
 
 ```babble
-# skip babblebabble, interpreter-lean: expects a front-end error
+# skip interpreter-lean: expects a front-end error
 for h in Items() do (
     if h is Sub then ( assert(h.k() == 1) )
     discard(h.r)

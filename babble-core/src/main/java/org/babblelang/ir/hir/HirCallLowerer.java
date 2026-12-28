@@ -158,6 +158,11 @@ final class HirCallLowerer {
             if (listSlice != null) {
                 return listSlice;
             }
+            HirExpr listRemoveAt =
+                    HirBulkCallLowerer.tryLowerListRemoveAt(builder, sel, args, meta);
+            if (listRemoveAt != null) {
+                return listRemoveAt;
+            }
             HirExpr enumCall = tryLowerBuiltinEnumCall(sel, args, meta);
             if (enumCall != null) {
                 return enumCall;

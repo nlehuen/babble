@@ -163,6 +163,16 @@ public final class ModalKindTable {
         default boolean capturesEnclosing(TypeDescriptor node) {
             return false;
         }
+
+        /**
+         * Whether {@code node} is a local class inside a non-{@code mut}, non-{@code shared}
+         * instance method whose every captured binding is {@code this} or a non-reassigned local of
+         * that method (so every instance of {@code node} is syntactically {@code const borrowed}
+         * and cannot cross threads).
+         */
+        default boolean capturesOnlyBorrowedMethodThis(TypeDescriptor node) {
+            return false;
+        }
     }
 
     private final Types types;
@@ -863,6 +873,13 @@ public final class ModalKindTable {
                 return ModalKind.ALWAYS;
             }
             if (kind == ClassShape.Kind.INTERFACE) {
+                if (inst.descriptor().openCollectionSpec != null) {
+                    return sendKindOf(
+                            new JavaInstanceType(
+                                    inst.descriptor().openCollectionSpec.javaInterface,
+                                    inst.typeArguments(),
+                                    inst.typeArgCapabilities()));
+                }
                 if (inst.descriptor().requiresSendTransitive()) {
                     return ModalKind.ALWAYS;
                 }
@@ -942,7 +959,7 @@ public final class ModalKindTable {
         if (cached != null) {
             return cached;
         }
-        if (types.capturesEnclosing(node)) {
+        if (types.capturesEnclosing(node) && !types.capturesOnlyBorrowedMethodThis(node)) {
             if (caching) {
                 sendNodeKinds.put(node, ModalKind.NEVER);
             }
@@ -1085,6 +1102,13 @@ public final class ModalKindTable {
                 return ModalKind.ALWAYS;
             }
             if (kind == ClassShape.Kind.INTERFACE) {
+                if (inst.descriptor().openCollectionSpec != null) {
+                    return syncKindOf(
+                            new JavaInstanceType(
+                                    inst.descriptor().openCollectionSpec.javaInterface,
+                                    inst.typeArguments(),
+                                    inst.typeArgCapabilities()));
+                }
                 if (inst.descriptor().requiresSyncTransitive()) {
                     return ModalKind.ALWAYS;
                 }

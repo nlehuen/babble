@@ -332,7 +332,68 @@ class LspOracleParityTestCase {
                                         + "    if c.cap != null then (\n"
                                         + "        j(s.length(), c.cap) + j(m.get(s), c.cap) + j(xs.size(), c.cap)\n"
                                         + "    ) else (\"\")\n"
-                                        + ")\n"));
+                                        + ")\n"),
+                        // BIP106: Open built-in collection interfaces (E0122, E0121, E0312, E0205,
+                        // unchecked size >= 0, cross-implementation content equality)
+                        Map.entry(
+                                "bip106_closed_impl.ba",
+                                "def Bad = class () implements array of int\n"),
+                        Map.entry(
+                                "bip106_closed_extends.ba",
+                                "def Bad = interface extends slice of int ()\n"),
+                        Map.entry(
+                                "bip106_locked_equals.ba",
+                                "def Bad = record () implements list of int (\n"
+                                        + "    def size = fn (): int -> (0)\n"
+                                        + "    def get = fn (i: int): int -> (i)\n"
+                                        + "    def equals = fn (o: any?): bool -> (o == null)\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "bip106_readonly_mut_param.ba",
+                                "def Ro = record (n: int) implements list of int (\n"
+                                        + "    def size = fn (): int -> (this.n)\n"
+                                        + "    def get = fn (i: int): int -> (i)\n"
+                                        + ")\n"
+                                        + "def bump = fn (xs: mut list of int): void -> (xs.add(1))\n"
+                                        + "bump(Ro(3))\n"),
+                        Map.entry(
+                                "bip106_readonly_direct_call.ba",
+                                "def Ro = record (n: int) implements list of int (\n"
+                                        + "    def size = fn (): int -> (this.n)\n"
+                                        + "    def get = fn (i: int): int -> (i)\n"
+                                        + ")\n"
+                                        + "def r = Ro(3)\n"
+                                        + "r.add(1)\n"),
+                        Map.entry(
+                                "bip106_entry_var_not_sync.ba",
+                                "def BadEntry = class (var v: int) implements entry of (string, int) (\n"
+                                        + "    def getKey = fn (): string -> (\"k\")\n"
+                                        + "    def getValue = fn (): int -> (this.v)\n"
+                                        + ")\n"),
+                        Map.entry(
+                                "bip106_neg_size_no_warn.ba",
+                                "def Neg = record () implements list of int (\n"
+                                        + "    def size = fn (): int -> (-1)\n"
+                                        + "    def get = fn (i: int): int -> (i)\n"
+                                        + ")\n"
+                                        + "export def isNeg = fn (xs: list of int): bool -> (xs.size() < 0)\n"),
+                        Map.entry(
+                                "bip106_cross_impl_eq_ok.ba",
+                                "def A = record () implements list of int (\n"
+                                        + "    def size = fn (): int -> (0)\n"
+                                        + "    def get = fn (i: int): int -> (i)\n"
+                                        + ")\n"
+                                        + "def B = record () implements list of int (\n"
+                                        + "    def size = fn (): int -> (0)\n"
+                                        + "    def get = fn (i: int): int -> (i)\n"
+                                        + ")\n"
+                                        + "export def eq = A() == B()\n"),
+                        Map.entry(
+                                "bip106_nothrow_reject_list_size.ba",
+                                "def f = fn nothrow (xs: list of int): int -> (xs.size())\n"),
+                        Map.entry(
+                                "bip106_nothrow_allow_map_entryset.ba",
+                                "def f = fn nothrow (m: map of (string, int)): set of (entry of (string, int)) -> (m.entrySet())\n"));
         for (var entry : cases.entrySet()) {
             List<String> portable =
                     signatures(diagnosticsFor(entry.getKey(), entry.getValue(), false));

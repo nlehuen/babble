@@ -440,7 +440,6 @@ error[E0412]: Named argument not allowed in sequence pattern
 ## List destructure pattern propagates element pattern error
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (xs: list of int): int -> (
     match xs
         case is list("nope") then (1)
@@ -562,7 +561,6 @@ assert(bumpFirst(a) == 12 and a.get(0).v == 11)
 ## Error: array destructure propagates element pattern error
 
 ```babble
-# skip babblebabble: expects a front-end error
 def bad = fn (xs: array of int): int -> (
     match xs
         case is array("nope") then (1)

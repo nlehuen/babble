@@ -78,9 +78,59 @@ public final class CollectionEquality {
         return hash;
     }
 
+    /** {@code self.toString()}, where the class of {@code self} is compared by contents. */
+    public static String format(Object self) {
+        Object a = view(self);
+        if (a instanceof List<?> || a instanceof Set<?>) {
+            Iterable<?> items = (Iterable<?>) a;
+            StringBuilder sb = new StringBuilder("[");
+            boolean first = true;
+            for (Object elem : items) {
+                if (!first) {
+                    sb.append(", ");
+                }
+                first = false;
+                sb.append(isSelf(self, a, elem) ? "(this Collection)" : formatElement(elem));
+            }
+            return sb.append(']').toString();
+        }
+        if (a instanceof Map<?, ?> map) {
+            StringBuilder sb = new StringBuilder("{");
+            boolean first = true;
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                if (!first) {
+                    sb.append(", ");
+                }
+                first = false;
+                Object k = entry.getKey();
+                Object v = entry.getValue();
+                sb.append(isSelf(self, a, k) ? "(this Map)" : formatElement(k))
+                        .append('=')
+                        .append(isSelf(self, a, v) ? "(this Map)" : formatElement(v));
+            }
+            return sb.append('}').toString();
+        }
+        if (a instanceof Map.Entry<?, ?> entry) {
+            return formatElement(entry.getKey()) + "=" + formatElement(entry.getValue());
+        }
+        return String.valueOf(self);
+    }
+
+    private static boolean isSelf(Object self, Object viewedSelf, Object candidate) {
+        if (candidate == self || candidate == viewedSelf) {
+            return true;
+        }
+        return candidate instanceof FaceProxy fp && fp.instance() == self;
+    }
+
+    private static String formatElement(Object value) {
+        return ErrorFormat.format(Values.fromJava(value));
+    }
+
     /** What Java sees of {@code value}: an instance may need a proxy to implement interfaces. */
-    static Object view(Object value) {
-        return BabbleObjects.isInstance(value) ? Faces.face(value) : value;
+    public static Object view(Object value) {
+        Object u = Values.unwrap(value);
+        return BabbleObjects.isInstance(u) ? Faces.face(u) : u;
     }
 
     private static boolean equalLists(List<?> a, List<?> b) {

@@ -17,11 +17,14 @@ final class WasmArrayTypeDescGen {
     private final WasmArrayOpsGen arr;
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
+    private final int fnIsOpenCoreElem;
 
-    WasmArrayTypeDescGen(WasmArrayOpsGen arr, WasmTypeSystem ts, WasmRuntimeGen rt) {
+    WasmArrayTypeDescGen(
+            WasmArrayOpsGen arr, WasmTypeSystem ts, WasmRuntimeGen rt, int fnIsOpenCoreElem) {
         this.arr = arr;
         this.ts = ts;
         this.rt = rt;
+        this.fnIsOpenCoreElem = fnIsOpenCoreElem;
     }
 
     static int coreJavaElemId(String fqcn) {
@@ -49,6 +52,63 @@ final class WasmArrayTypeDescGen {
             case "java.lang.Throwable", "java.lang.Exception", "java.lang.RuntimeException" -> 13;
             default -> 99;
         };
+    }
+
+    void emitOpenCoreJavaSubtypes(
+            WasmCodeBuilder c, WasmObjectSystem objects, int ak, int ek, int aid, int eid) {
+        var openCols = objects.linker().openCollections();
+        if (!objects.allClasses().isEmpty()) {
+            c.localGet(ak)
+                    .i32Const(3)
+                    .op(WasmInstr.SimpleOp.I32_EQ)
+                    .localGet(ek)
+                    .i32Const(7)
+                    .op(WasmInstr.SimpleOp.I32_EQ)
+                    .op(WasmInstr.SimpleOp.I32_AND)
+                    .if_();
+            for (WasmObjectSystem.ClassInfo ci : objects.allClasses()) {
+                c.localGet(aid).i32Const(ci.classId).op(WasmInstr.SimpleOp.I32_EQ).if_();
+                for (int cid : new int[] {2, 3, 4, 5, 6, 7, 9, 10, 11}) {
+                    if (openCols.classImplementsCoreJavaElem(ci, cid)) {
+                        c.localGet(eid)
+                                .i32Const(cid)
+                                .op(WasmInstr.SimpleOp.I32_EQ)
+                                .if_()
+                                .i32Const(1)
+                                .return_()
+                                .end();
+                    }
+                }
+                c.i32Const(0).return_().end();
+            }
+            c.i32Const(0).return_().end();
+        }
+        if (!objects.allIfaces().isEmpty()) {
+            c.localGet(ak)
+                    .i32Const(4)
+                    .op(WasmInstr.SimpleOp.I32_EQ)
+                    .localGet(ek)
+                    .i32Const(7)
+                    .op(WasmInstr.SimpleOp.I32_EQ)
+                    .op(WasmInstr.SimpleOp.I32_AND)
+                    .if_();
+            for (WasmObjectSystem.IfaceInfo ii : objects.allIfaces()) {
+                c.localGet(aid).i32Const(ii.ifaceIdx).op(WasmInstr.SimpleOp.I32_EQ).if_();
+                for (int cid : new int[] {2, 3, 4, 5, 6, 7, 9, 10}) {
+                    if (openCols.ifaceExtendsCoreJavaElem(ii, cid)) {
+                        c.localGet(eid)
+                                .i32Const(cid)
+                                .op(WasmInstr.SimpleOp.I32_EQ)
+                                .if_()
+                                .i32Const(1)
+                                .return_()
+                                .end();
+                    }
+                }
+                c.i32Const(0).return_().end();
+            }
+            c.i32Const(0).return_().end();
+        }
     }
 
     void emitCoreJavaSubtypes(WasmCodeBuilder c, int ak, int ek, int aid, int eid) {
@@ -156,6 +216,16 @@ final class WasmArrayTypeDescGen {
                 .op(WasmInstr.SimpleOp.I32_OR)
                 .localSet(ok)
                 .end();
+        if (fnIsOpenCoreElem >= 0) {
+            c.localGet(ok)
+                    .op(WasmInstr.SimpleOp.I32_EQZ)
+                    .if_()
+                    .localGet(1)
+                    .localGet(id)
+                    .call(fnIsOpenCoreElem)
+                    .localSet(ok)
+                    .end();
+        }
         c.end();
     }
 

@@ -383,7 +383,6 @@ assert(f() == 3 and fJava() == 2)
 ## Core collections: sortedmap with comparator and typed java.util.List from
 
 ```babble
-# skip wasm: not portable: java.util.Comparator
 def m2 = (sortedmap of (string, int))(comparator: fn (a: string, b: string): int -> ( a.compareTo(b) ), from: map(entry("b", 2)))
 def rawFrom = fn (r: java.util.List of shared any): int -> ( (array of any)(from: r).size() + (list of any)(from: r).size() )
 assert(m2.size() == 1 and rawFrom(list(1, 2)) == 4)
@@ -400,7 +399,6 @@ assert(wide('A') == 195.0 and importe("hi") == 2)
 ## Sortedset with volatile comparator requires volatile caller
 
 ```babble
-# skip wasm: not portable: java.util.Comparator
 axiom java.util.Comparator.compare: fn volatile (o1: any!, o2: any!): int
 def makeVol = fn volatile (): sortedset of int -> (
     (sortedset of int)(comparator: fn volatile (a: int, b: int): int -> ( (a + gBox.v) - (b + gBox.v) ), from: list(2, 1))

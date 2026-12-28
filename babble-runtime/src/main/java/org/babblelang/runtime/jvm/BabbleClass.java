@@ -26,6 +26,8 @@ public final class BabbleClass extends BabbleType implements Callable {
     private final Map<String, Callable> defaults = new LinkedHashMap<>();
     private final Class<?>[] javaInterfaces;
     private final boolean comparedByContents;
+    private final int openCollectionMask;
+    private final int readOnlyOpenMask;
     private final Map<String, List<Method>> javaDefaults = new ConcurrentHashMap<>();
 
     /**
@@ -77,6 +79,20 @@ public final class BabbleClass extends BabbleType implements Callable {
             }
         }
         this.babbleInterfaces = Map.copyOf(byId);
+        int openMask = 0;
+        for (BabbleInterface bi : byId.values()) {
+            int bit = openSpecBit(bi);
+            if (bit != 0) {
+                openMask |= bit;
+                java.add(openSpecJavaClass(bit));
+            }
+        }
+        if ((openMask & OpenCollectionBridges.MASK_SORTEDSET) != 0) {
+            openMask |= OpenCollectionBridges.MASK_SET;
+        }
+        if ((openMask & OpenCollectionBridges.MASK_SORTEDMAP) != 0) {
+            openMask |= OpenCollectionBridges.MASK_MAP;
+        }
         inherited.forEach((name, function) -> {
             if (shape.memberIndex(name) < 0) {
                 defaults.put(name, function);
@@ -84,6 +100,115 @@ public final class BabbleClass extends BabbleType implements Callable {
         });
         this.javaInterfaces = java.toArray(new Class<?>[0]);
         this.comparedByContents = !shape.isEnum() && CollectionEquality.isByContents(java);
+        this.openCollectionMask = openMask;
+        this.readOnlyOpenMask = computeReadOnlyOpenMask(shape, byId, openMask);
+    }
+
+    private static int openSpecBit(BabbleInterface bi) {
+        String id = bi.shape().id();
+        if (id == null || !id.startsWith("std:internal/open_collections@")) {
+            return 0;
+        }
+        return switch (bi.name()) {
+            case "OpenList" -> OpenCollectionBridges.MASK_LIST;
+            case "OpenSet" -> OpenCollectionBridges.MASK_SET;
+            case "OpenSortedSet" -> OpenCollectionBridges.MASK_SORTEDSET;
+            case "OpenMap" -> OpenCollectionBridges.MASK_MAP;
+            case "OpenSortedMap" -> OpenCollectionBridges.MASK_SORTEDMAP;
+            case "OpenEntry" -> OpenCollectionBridges.MASK_ENTRY;
+            default -> 0;
+        };
+    }
+
+    private static Class<?> openSpecJavaClass(int bit) {
+        return switch (bit) {
+            case OpenCollectionBridges.MASK_LIST -> List.class;
+            case OpenCollectionBridges.MASK_SET -> Set.class;
+            case OpenCollectionBridges.MASK_SORTEDSET -> java.util.SortedSet.class;
+            case OpenCollectionBridges.MASK_MAP -> Map.class;
+            case OpenCollectionBridges.MASK_SORTEDMAP -> java.util.SortedMap.class;
+            case OpenCollectionBridges.MASK_ENTRY -> Map.Entry.class;
+            default -> throw new IllegalArgumentException("Unknown open mask bit: " + bit);
+        };
+    }
+
+    private static int computeReadOnlyOpenMask(
+            ClassShape shape, Map<String, BabbleInterface> byId, int openMask) {
+        if (openMask == 0) {
+            return 0;
+        }
+        int ro = 0;
+        if ((openMask & OpenCollectionBridges.MASK_LIST) != 0
+                && (!hasUserImpl(shape, byId, "set")
+                        || !hasUserImpl(shape, byId, "add")
+                        || !hasUserImpl(shape, byId, "removeAt"))) {
+            ro |= OpenCollectionBridges.MASK_LIST;
+        }
+        if ((openMask & OpenCollectionBridges.MASK_SET) != 0
+                && (!hasUserImpl(shape, byId, "add") || !hasUserImpl(shape, byId, "remove"))) {
+            ro |=
+                    OpenCollectionBridges.MASK_SET
+                            | (openMask & OpenCollectionBridges.MASK_SORTEDSET);
+        }
+        if ((openMask & OpenCollectionBridges.MASK_MAP) != 0
+                && (!hasUserImpl(shape, byId, "put") || !hasUserImpl(shape, byId, "remove"))) {
+            ro |=
+                    OpenCollectionBridges.MASK_MAP
+                            | (openMask & OpenCollectionBridges.MASK_SORTEDMAP);
+        }
+        if ((openMask & OpenCollectionBridges.MASK_ENTRY) != 0
+                && !hasUserImpl(shape, byId, "setValue")) {
+            ro |= OpenCollectionBridges.MASK_ENTRY;
+        }
+        return ro;
+    }
+
+    private static boolean hasUserImpl(
+            ClassShape shape, Map<String, BabbleInterface> byId, String name) {
+        int idx = shape.memberIndex(name);
+        if (idx >= 0 && shape.isMethod(idx) && !shape.isPrivate(idx)) {
+            return true;
+        }
+        for (BabbleInterface bi : byId.values()) {
+            if (openSpecBit(bi) == 0) {
+                int mIdx = bi.shape().memberIndex(name);
+                if (mIdx >= 0 && bi.defaultAt(mIdx) != null) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public int openCollectionMask() {
+        return openCollectionMask;
+    }
+
+    public int readOnlyOpenMask() {
+        return readOnlyOpenMask;
+    }
+
+    /**
+     * When a mutable user {@code list} class defines only 2-arg {@code add(index, element)},
+     * combines it with {@code OpenList}'s 1-arg {@code add(element)} default so both arities
+     * resolve uniformly on the concrete class as well as through {@code list}.
+     */
+    Object augmentOpenMethod(String name, Object rawMethod) {
+        if ("add".equals(name)
+                && (openCollectionMask & OpenCollectionBridges.MASK_LIST) != 0
+                && (readOnlyOpenMask & OpenCollectionBridges.MASK_LIST) == 0
+                && rawMethod instanceof BabbleFunction bf
+                && bf.minArity() >= 2) {
+            for (BabbleInterface bi : babbleInterfaces.values()) {
+                if (openSpecBit(bi) == OpenCollectionBridges.MASK_LIST) {
+                    Callable openAdd = bi.defaultAt(bi.shape().memberIndex("add"));
+                    if (openAdd instanceof OverloadSet ov && ov.size() >= 2) {
+                        return ov.withAlternative(1, bf);
+                    }
+                }
+            }
+        }
+        return rawMethod;
     }
 
     public Namespace closure() {

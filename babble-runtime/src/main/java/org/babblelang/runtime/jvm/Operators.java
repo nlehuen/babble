@@ -475,7 +475,11 @@ public final class Operators {
      * instance {@code b}, as it does those of a compiled one.
      */
     private static boolean equalObjects(Object a, Object b) {
-        return a.equals(a instanceof DynamicInstance ? b : CollectionEquality.view(b));
+        Object ua = Values.unwrap(a);
+        if (ua == null) {
+            return Values.unwrap(b) == null;
+        }
+        return ua.equals(ua instanceof DynamicInstance ? b : CollectionEquality.view(b));
     }
 
     /**

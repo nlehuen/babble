@@ -304,7 +304,13 @@ public final class AliasHeap {
             if (underUniqueRoot) {
                 out.addAll(cur.wildcardFields());
                 if (explicit == null || explicit.isEmpty()) {
-                    if (cur.wildcardFields().isEmpty()) {
+                    if (!field.startsWith("[")) {
+                        out.addAll(cur.elements());
+                        for (Set<NodeId> iv : cur.indexedElements().values()) {
+                            out.addAll(iv);
+                        }
+                    }
+                    if (out.isEmpty() && cur.wildcardFields().isEmpty()) {
                         NodeId mat = materializeUnderUnique(id, field);
                         if (next == null) {
                             next = new LinkedHashMap<>(nodes);
@@ -360,6 +366,11 @@ public final class AliasHeap {
                 out.addAll(cur.wildcardFields());
                 if (explicit == null || explicit.isEmpty()) {
                     out.addAll(cur.elements());
+                    if (!field.startsWith("[")) {
+                        for (Set<NodeId> iv : cur.indexedElements().values()) {
+                            out.addAll(iv);
+                        }
+                    }
                     if (out.isEmpty()
                             && cur.ownership() == Ownership.LOCAL_FRESH
                             && projectionDepth(id) < MAX_FIELD_PROJ_DEPTH) {
@@ -570,6 +581,15 @@ public final class AliasHeap {
         return out;
     }
 
+    private static boolean hasNamedObjectFields(HeapNode cur) {
+        for (String k : cur.fields().keySet()) {
+            if (!k.isEmpty() && k.charAt(0) != '[') {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public ReadResult readElement(ValueRef base, Object constIndexKey, Set<NodeId> pinnedNodes) {
         if (base == null || base.nodes().isEmpty()) {
             return new ReadResult(this, ValueRef.EMPTY);
@@ -588,8 +608,10 @@ public final class AliasHeap {
                 out.add(NodeId.External.INSTANCE);
                 continue;
             }
+            boolean hasObjFields = !(id instanceof NodeId.Region) && hasNamedObjectFields(cur);
             // Fast path: strong constant-index tracking on unpinned, non-summary UNIQUE container
             if (constIndexKey != null
+                    && !hasObjFields
                     && cur.ownership() == Ownership.UNIQUE
                     && !cur.summary()
                     && !pinned.contains(id)
@@ -613,6 +635,13 @@ public final class AliasHeap {
             out.addAll(cur.elements());
             for (Set<NodeId> v : cur.indexedElements().values()) {
                 out.addAll(v);
+            }
+            if (hasObjFields) {
+                for (Map.Entry<String, Set<NodeId>> fe : cur.fields().entrySet()) {
+                    if (!fe.getKey().isEmpty() && fe.getKey().charAt(0) != '[') {
+                        out.addAll(fe.getValue());
+                    }
+                }
             }
 
             NodeId r = rootOf(id);
