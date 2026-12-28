@@ -195,7 +195,8 @@ final class PathDimResolver {
      * The inverse of {@link #instantiateBodyParams}: turns the paths rooted at {@code fn}'s
      * parameters in a type found inside its body into {@link DimRoot.Param} paths, so each call
      * substitutes its own arguments. {@code Param} indices count from the nearest function type, so
-     * inside a nested one these paths widen to {@code dyn} where that is sound.
+     * inside a nested one these paths widen to {@code dyn} where that is sound, and are an {@code
+     * E0245} error elsewhere.
      */
     Type abstractBodyParams(AstExpr.Fn fn, Type type) {
         if (!PathDimTransforms.hasAnyPath(type)) {
@@ -209,7 +210,9 @@ final class PathDimResolver {
                 roots.put(symbol, new DimRoot.Param(i, params.get(i).name()));
             }
         }
-        return roots.isEmpty() ? type : PathDimTransforms.abstractLocalPaths(checker, type, roots);
+        return roots.isEmpty()
+                ? type
+                : PathDimTransforms.abstractLocalPaths(checker, type, roots, fn);
     }
 
     /**
@@ -472,7 +475,9 @@ final class PathDimResolver {
         }
 
         // Check forward reference inside a dependent function signature (E0245)
-        if (!depFnParamStack.isEmpty() && decl instanceof AstExpr.Param) {
+        if (!depFnParamStack.isEmpty()
+                && decl instanceof AstExpr.Param param
+                && !isInBodyOf(site, param)) {
             return failPath(
                     silent, "Forward or cyclic dependent parameter reference: " + root, site);
         }
@@ -953,6 +958,25 @@ final class PathDimResolver {
             }
         }
         return null;
+    }
+
+    /**
+     * Whether {@code site} is in the body of the function that declares {@code param}, where {@code
+     * param} is an ordinary immutable binding, rather than in that function's own signature.
+     */
+    private boolean isInBodyOf(AstNode site, AstExpr.Param param) {
+        if (!(checker.ownerOfParam(param) instanceof AstExpr.Fn owner)) {
+            return false;
+        }
+        AstNode child = site;
+        while (child != null) {
+            AstNode parent = checker.parent(child);
+            if (parent == owner) {
+                return child == owner.body();
+            }
+            child = parent;
+        }
+        return false;
     }
 
     private boolean isMutableDecl(AstNode decl) {

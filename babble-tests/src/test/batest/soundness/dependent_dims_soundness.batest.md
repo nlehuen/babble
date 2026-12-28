@@ -444,3 +444,71 @@ error[E0240]: Dimension mismatch: expected a.config.n, got dyn — narrow with '
  6 | def exact: shared tensor of (double, a.config.n) = keep(b)()
    |                                                    ^^^^^^^^^
 ```
+
+## Nested function rejects another parameter's dim
+
+```babble
+def Cfg = record (n: dim)
+def Model = record (config: Cfg, w: shared tensor of (double, config.n))
+def bad = fn (m: Model, o: Model): int -> (
+    def size = fn (x: shared tensor of (double, m.config.n)): int -> (x.dim(0))
+    size(o.w)
+)
+```
+
+```diagnostic
+error[E0240]: Dimension mismatch: expected m.config.n, got o.config.n
+  --> <input>:5:10
+   |
+ 5 |     size(o.w)
+   |          ^^^
+```
+
+## Function type inside a signature cannot use that signature's parameter (E0245)
+
+```babble
+# skip babblebabble: self-hosted checker does not reject escaping dims
+def Cfg = record (n: dim)
+def bad = fn (c: Cfg, f: fn (x: shared tensor of (double, c.n)): int): int -> (1)
+```
+
+```diagnostic
+error[E0245]: Forward or cyclic dependent parameter reference: c
+  --> <input>:2:59
+   |
+ 2 | def bad = fn (c: Cfg, f: fn (x: shared tensor of (double, c.n)): int): int -> (1)
+   |                                                           ^^^
+```
+
+## Returned function cannot take a dim of the function that made it (E0245)
+
+```babble
+# skip babblebabble: self-hosted checker does not reject escaping dims
+def Cfg = record (n: dim)
+def bad = fn (c: Cfg) -> (fn (x: shared tensor of (double, c.n)): int -> (x.dim(0)))
+```
+
+```diagnostic
+error[E0245]: Local dimension cannot escape inside invariant type: tensor of (double, c.n)
+  --> <input>:2:11
+   |
+ 2 | def bad = fn (c: Cfg) -> (fn (x: shared tensor of (double, c.n)): int -> (x.dim(0)))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Returned function cannot leak a dim inside an invariant result (E0245)
+
+```babble
+# skip babblebabble: self-hosted checker does not reject escaping dims
+def Cfg = record (n: dim)
+def Model = record (config: Cfg, w: shared tensor of (double, config.n))
+def bad = fn (m: Model) -> (fn () -> (array.of(m.w)))
+```
+
+```diagnostic
+error[E0245]: Local dimension cannot escape inside invariant type: tensor of (double, m.config.n)
+  --> <input>:3:11
+   |
+ 3 | def bad = fn (m: Model) -> (fn () -> (array.of(m.w)))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```
