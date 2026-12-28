@@ -230,11 +230,31 @@ public class CapabilityMatrixPropertyTestCase {
                 }
             }
         }
-        // Invalid member capabilities (unique / mut @BORROWED) are rejected.
-        for (Capability invalid : new Capability[] {CONST_UNIQUE, MUT_UNIQUE, MUT_BORROWED}) {
-            assertThrows(
-                    IllegalArgumentException.class, () -> Capability.adapt(MUT_SHARED, invalid));
+        // A mut borrowed member capability is rejected.
+        assertThrows(
+                IllegalArgumentException.class, () -> Capability.adapt(MUT_SHARED, MUT_BORROWED));
+    }
+
+    /** An owned private field only lends its value, except through a deeply immutable base. */
+    @Test
+    public void ownedFieldReadsAreLoans() {
+        for (Capability base : ALL) {
+            boolean frozen = base.guaranteesDeepImmutability();
+            assertEquals(
+                    frozen ? CONST_SHARED : CONST_BORROWED,
+                    Capability.adapt(base, CONST_UNIQUE),
+                    "adapt(" + base + ", CONST_UNIQUE)");
+            Capability loan = base.isMut() ? MUT_BORROWED : CONST_BORROWED;
+            assertEquals(
+                    frozen ? CONST_SHARED : loan,
+                    Capability.adapt(base, MUT_UNIQUE),
+                    "adapt(" + base + ", MUT_UNIQUE)");
         }
+        assertEquals(CONST_UNIQUE, Capability.resolve(Position.PRIVATE_FIELD, false, false, true));
+        assertEquals(MUT_UNIQUE, Capability.resolve(Position.PRIVATE_FIELD, true, false, true));
+        assertEquals(CONST_SHARED, Capability.resolve(Position.PRIVATE_FIELD, false, false, false));
+        assertEquals(MUT_SHARED, Capability.resolve(Position.PRIVATE_FIELD, true, false, false));
+        assertNull(Capability.resolve(Position.PRIVATE_FIELD, true, false, false, false, true));
     }
 
     @Test
