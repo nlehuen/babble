@@ -407,6 +407,13 @@ Measured on a 32-thread Linux workstation with **NVIDIA GeForce RTX 5080 Laptop 
 | JVM `babble-llm` (`DeepSeek-R1-Distill-Llama-8B-Q4_K_M`, `4.6 GiB`, 32L, `d=4096`)              | `216 ms` load · `97.8 tok/s` prefill · `10.8 tok/s` decode (`BIP090` CPU) | **>= 3×–6× decode**, `< 1 s` zero-repack startup    | **`225 ms` load**, **`237.7 tok/s` warm prefill** (`2.4×`), **`49.6–52.0 tok/s` decode** (**`4.6×–4.8×` faster**)                                 |
 | JVM `babble-llm` (`NemoChonk-Nano-95B-A7B-MXFP4`, `50 GiB`, 40L, 512 experts, `--gpu-layers 8`) | `535 ms` load · `3.9 tok/s` prefill · `4.8 tok/s` decode (CPU-only)       | Single-pass `matmulIndexed` MoE hybrid VRAM offload | **`398 ms` load**, **`37.5 tok/s` warm prefill** (**`9.6×`**), **`7.7 tok/s` decode** (**`1.60×`** with `8/40` layers in VRAM)                    |
 
+### 8.1 End-to-End 3-Model × 6-Mode Babble vs. `llama.cpp` Benchmark Report
+
+See [`babble-llm/BENCHMARKS.md`](../../../babble-llm/BENCHMARKS.md) (reproducible via [`babble-llm/scripts/benchmark_llm.py`](../../../babble-llm/scripts/benchmark_llm.py)) for the full cold-process benchmark matrix across all three `babble-llm` GGUF presets (`DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M`, `DeepSeek-R1-Distill-Llama-8B-Q4_K_M`, and `NemoChonk-Nano-95B-A7B-Preview-MXFP4`) and six execution modes (`java.base` pure Java, Java FFM `AVX-512 VNNI`, Java `babble-gpu-wgpu` Vulkan, and `llama.cpp` `b13743` `--no-repack`, `--repack`, and Vulkan `-ctk f32 -ctv f32 -fa on`), measuring cold startup time, prefill `tok/s`, decode `tok/s`, peak anonymous RAM vs. total RSS, and peak VRAM:
+
+- **Decode acceleration over Babble CPU**: `babble-gpu-wgpu` reaches **`90.5 tok/s`** on `Qwen-1.5B` (**`2.15×`** vs. `AVX-512 VNNI` `42.1 tok/s`, **`5.80×`** vs. pure `java.base` `15.6 tok/s`) and **`36.9 tok/s`** on `Llama-8B` (**`3.56×`** vs. `AVX-512 VNNI` `10.4 tok/s`, **`9.47×`** vs. pure `java.base` `3.9 tok/s`), achieving **`23%–38%`** of `llama.cpp`'s hand-tuned `ggml-vulkan` decode throughput from a single portable WGSL shader library shared with WebAssembly.
+- **Zero-repack startup & anonymous RAM advantage on `50 GiB` `NemoChonk-95B`**: Because `babble-llm` memory-maps GGUF blocks directly (`0.83–0.85 GiB` anonymous heap inside `-Xmx4g`), cold startup + warmup takes **`2.29 s`** on `AVX-512 VNNI` and **`5.01 s`** on hybrid Vulkan GPU (`--vram-budget-mib 14336`, reaching **`35.2 tok/s`** prefill vs. `6.3 tok/s` on `llama.cpp` Vulkan `--fit on`), compared to **`45.67 s`** for `llama.cpp --no-repack`, **`140.68 s`** (plus **`39.19 GiB`** anonymous RAM) for `llama.cpp --repack`, and **`12.88 s`** for `llama.cpp` Vulkan.
+
 ---
 
 ## 9. Relationship to Other BIPs
