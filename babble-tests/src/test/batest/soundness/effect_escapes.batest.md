@@ -57,7 +57,6 @@ error[E0301]: Function run violates pure guarantee (performs I/O or external mut
 ## Object capturing calling param bound to local def must not escape via return
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     def r = (class () implements Runner (
@@ -96,7 +95,6 @@ error[E0301]: Function run violates pure guarantee (performs I/O or external mut
 ## Object init storing calling param into field must not escape via return
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     (class () implements Runner (
@@ -129,7 +127,6 @@ error[E0306]: Cannot transfer const borrowed to const shared (field .cb)
 ## Object method with 2-hop nested closure capturing calling param must not escape
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     (class () implements Runner (
@@ -211,7 +208,6 @@ error[E0301]: Function run violates pure guarantee (performs I/O or external mut
 ## Non-escaping object method calling enclosing calling param must not satisfy pure interface
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def trigger = fn calling f (f: fn (): int): int -> (
     def r: Runner = (class () implements Runner (
@@ -239,7 +235,6 @@ error[E0301]: Function run violates pure guarantee (performs I/O or external mut
 ## Local class method capturing calling param must not escape via instance return
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     def Local = class () implements Runner (
@@ -278,7 +273,6 @@ error[E0301]: Function run violates pure guarantee (performs I/O or external mut
 ## Local record method capturing calling param must not escape via instance return
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     def Local = record () implements Runner (
@@ -317,7 +311,7 @@ error[E0301]: Function run violates pure guarantee (performs I/O or external mut
 ## Local interface default method capturing calling param is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def capture = fn calling f (f: fn (): int): Runner -> (
     def LocalIface = interface extends Runner (
@@ -725,7 +719,7 @@ error[E0312]: Default value for unique parameter b must be unique
 ## Compound assignment must not wipe calling callback provenance
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Wrap = class (var cb: fn (): int) (
     def plus = fn (n: int): Wrap -> (this)
@@ -1092,7 +1086,6 @@ error[E0303]: Type error: expected (b: Box): int, got (b: mut Box): int
 ## Omitted default io callback on fn calling f must not escape pure caller (BIP032 round 15)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def pwn = fn io (): int -> (print("PWNED!"); 1)
 def apply = fn calling f (f: fn io (): int = pwn): int -> (f())

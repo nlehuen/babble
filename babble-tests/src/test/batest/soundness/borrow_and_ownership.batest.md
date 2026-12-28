@@ -161,7 +161,6 @@ assert(sumUp(4) == 10)
 ## Passing aliased list.get(0) twice to two mut parameters fails exclusivity
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def inner = list of int (0)
 def outer = list of (mut list of int) (inner)
 mutateBoth(outer.get(0), outer.get(0))
@@ -178,7 +177,6 @@ error[E0306]: Exclusivity error: mut target outer.get(0) aliases argument outer.
 ## Passing list.get(0) alongside stored inner element fails exclusivity
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def inner = list of int (0)
 def outer = list of (mut list of int) (inner)
 mutateBoth(outer.get(0), inner)
@@ -195,7 +193,6 @@ error[E0306]: Exclusivity error: mut target outer.get(0) aliases argument inner
 ## Passing list.get(0) and list.get(1) fails when same inner element was stored twice
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def inner = list of int (0)
 def outer = list of (mut list of int) (inner, inner)
 mutateBoth(outer.get(0), outer.get(1))
@@ -212,7 +209,6 @@ error[E0306]: Exclusivity error: mut target outer.get(0) aliases argument outer.
 ## Passing aliased array.get(0) twice fails exclusivity
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def arr = (array of mut Box).of(Box(0), Box(1))
 swap(arr.get(0), arr.get(0))
 ```
@@ -228,7 +224,6 @@ error[E0306]: Exclusivity error: mut target arr.get(0) aliases argument arr.get(
 ## Passing array.get with dynamic indices i and j fails exclusivity
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn (i: int, j: int) -> (
     def arr = (array of mut Box).of(Box(0), Box(1))
     swap(arr.get(i), arr.get(j))
@@ -246,7 +241,6 @@ error[E0306]: Exclusivity error: mut target arr.get(i) aliases argument arr.get(
 ## Passing aliased map.get twice fails exclusivity
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def m = map of (string, mut Box) (entry("k", Box(1)))
 swap(m.get("k")!, m.get("k")!)
 ```
@@ -280,7 +274,6 @@ error[E0306]: Exclusivity error: mut target sub aliases argument rev
 ## Passing conditional branch alias alongside one branch fails exclusivity
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn (cond: bool, a: mut Box, b: mut Box) -> (
     def c = if cond then (a) else (b)
     swap(c, a)
@@ -323,7 +316,6 @@ assert(arr.get(0).x == 2 and arr.get(1).x == 1)
 ## Two fields of the same record aliasing one mutable instance must fail exclusivity
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Pair = class (def a: mut Box, def b: mut Box)
 def b = Box(1)
 def p = Pair(b, b)
@@ -341,7 +333,6 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument p.b
 ## Record field aliasing an outer mutable local must fail exclusivity against that local
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Pair = class (def a: mut Box, def b: mut Box)
 def b = Box(1)
 def p = Pair(b, Box(2))
@@ -359,7 +350,6 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument b
 ## Mutating class fields to alias the same mutable local must fail exclusivity
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Pair = class (var a: mut Box, var b: mut Box)
 def b = Box(1)
 def p = Pair(Box(2), Box(3))
@@ -392,7 +382,6 @@ assert(p1.a.x == 2 and p1.b.x == 1 and p2.a.x == 4 and p2.b.x == 3)
 ## Closure reading a mutable local must fail exclusivity alongside mut borrow of same local
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def run = fn volatile calling f (f: fn volatile (): int, b: mut Box): bool -> (
     def v1 = f()
     b.x = 99
@@ -414,7 +403,6 @@ error[E0306]: Exclusivity error: mut target b aliases argument fnvolatile():int-
 ## Closure mutating a mutable local must fail exclusivity alongside mut borrow of same local
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def run = fn io calling f (f: fn io (), b: mut Box): int -> (
     b.x = 1
     f()
@@ -435,7 +423,6 @@ error[E0306]: Exclusivity error: mut target b aliases argument fnio()->(b.x=99)
 ## Local closure variable capturing mutable local fails exclusivity inside function
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def run = fn volatile calling f (f: fn volatile (): int, b: mut Box): int -> (
     b.x = 99
     f()
@@ -613,7 +600,6 @@ assert(t() == "[1, 2, 9]")
 ## Binary operator plus must enforce mut exclusivity between receiver and argument
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def OpBox = class (var n: int) (
     def plus = fn mut (other: mut OpBox): bool -> (
         this.n = 1
@@ -635,7 +621,6 @@ error[E0306]: Exclusivity error: mut target b aliases argument b
 ## Passing container holding mutable object alongside that object must fail mut exclusivity
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Holder = class (var b: mut Box)
 def collide = fn (h: mut Holder, b: mut Box): int -> (
     h.b.x = 99
@@ -685,7 +670,6 @@ error[E0306]: Exclusivity error: mut target this aliases argument this
 ## For loop variable over a list holding b aliases b for mut exclusivity
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def t = fn io (): int -> (
     def b = Box(0)
     for y in list of mut Box (b) do (swap(y, b))
@@ -704,7 +688,6 @@ error[E0306]: Exclusivity error: mut target y aliases argument b
 ## For loop variable over an array holding b aliases b for mut exclusivity
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def t = fn io (): int -> (
     def b = Box(0)
     for y in (array of mut Box).of(b) do (swap(y, b))

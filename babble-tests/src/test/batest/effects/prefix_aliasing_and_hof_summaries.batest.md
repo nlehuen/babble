@@ -48,7 +48,6 @@ assert(p.a.v == 2 and p.b.v == 1)
 ## Prefix overlap: mut whole pair aliases its field pair.a (BIP027-D5)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def p = Pair(Box(1), Box(2))
 mutatePairAndReadBox(p, p.a)
@@ -65,7 +64,6 @@ error[E0306]: Exclusivity error: mut target p aliases argument p.a
 ## Reverse prefix overlap: mut field pair.a aliases whole pair (BIP027-D5)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def p = Pair(Box(1), Box(2))
 mutateBoxAndReadPair(p.a, p)
@@ -82,7 +80,6 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument p
 ## Alias-root prefix overlap: local alias of pair overlaps pair.a
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def p = Pair(Box(1), Box(2))
 def alias = p
@@ -197,7 +194,6 @@ assert(runPure(freeze(hof.Box(21))) == 42)
 ## Cross-module BIP019 readParams forwarding: reading an external mutable Box via HOF is volatile
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: virtual modules
 def hof = import("hof_lib.ba")
 def globalBox = hof.Box(7)

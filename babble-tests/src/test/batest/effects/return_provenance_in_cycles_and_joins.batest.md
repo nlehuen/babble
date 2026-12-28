@@ -138,7 +138,7 @@ error[E0201]: Function grow declared threadsafe violates threadsafe guarantee
 ## Pure mutual recursion still rejects mutating a module-level list
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def cache = list of int ()
 def leaf = fn (n: int): mut list of int -> (
     if n > 0 then (return grow(n - 1))

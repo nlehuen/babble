@@ -184,7 +184,6 @@ error[E0306]: Exclusivity error: mut target prev!.a aliases argument b
 ## Shared parameter base falls back to weak update
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def test = fn (p: mut Pair, b: mut shared Box) -> (
     p.a = b
@@ -205,7 +204,6 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument b
 ## Multi-node branch join base falls back to weak update
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def test = fn (flag: bool, b: mut shared Box) -> (
     def p = if flag then (Pair(Box(1), Box(2))) else (Pair(Box(3), Box(4)))
@@ -613,7 +611,6 @@ assert(test(true, Box(5), Box(4)) == 10 and test(false, Box(5), Box(4)) == 8)
 ## Shared this receiver falls back to weak update on field overwrite
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Holder = class (var a: mut Box) (
     def test = fn mut (b: mut shared Box) -> (

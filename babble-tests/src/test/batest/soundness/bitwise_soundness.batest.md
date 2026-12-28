@@ -117,7 +117,6 @@ error[E0312]: Cannot call mut method bitOr on const shared value
 ## Reject io bitwise operator method inside pure function
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def IoBits = class (def v: int) (
     def bitAnd = fn io (n: int): int -> (print("PWNED!"); this.v & n)
 )
@@ -165,7 +164,6 @@ error[E0201]: Not an integer: x
 ## Reject io bitNot operator method inside pure function
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def IoNot = class (def v: int) (
     def bitNot = fn io (): int -> (print("PWNED!"); ~this.v)
 )

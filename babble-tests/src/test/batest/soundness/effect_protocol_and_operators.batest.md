@@ -154,7 +154,7 @@ error[E0301]: Function pureFn violates pure guarantee (performs I/O or external 
 ## Pure function must not invoke io minus operator method via member compound assignment
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def pureFn = fn (h: mut Holder): int -> (
     h.b -= 1
@@ -419,7 +419,6 @@ error[E0301]: Function leak violates pure guarantee (performs I/O or external mu
 ## For loop over union of Babble iterables must not drop io effect
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def BombIter = class () (
     def hasNext = fn io (): bool -> (print("PWNED!"); false)

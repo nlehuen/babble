@@ -108,7 +108,6 @@ error[E0201]: Type error: expected (p0: A): C, got calling (f, g) (a: A): C
 ## Error: Parameter in calling clause must be a function: n
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def k = fn (f: fn (int): int, n: int): fn calling (f, n) (int): int -> (fn calling (f, n) (a: int): int -> (f(a) + n))
 ```
@@ -130,7 +129,6 @@ error[E0201]: Parameter in calling clause must be a function: n
 ## A parameter type cannot name a sibling parameter in its calling clause
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def k = fn (f: fn (int): int, h: fn calling f (int): int): int -> (h(f(1)))
 ```
@@ -252,7 +250,6 @@ in 2
 ## A shared callback cannot be named in a returned calling clause, since it may be stored anywhere
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def composeShared of (A, B, C) = fn (f: shared fn (A): B, g: shared fn (B): C): fn calling (f, g) (A): C -> (fn calling (f, g) (a: A) -> (g(f(a))))
 assert(composeShared(inc, fn (x: int): string -> ("v" + x))(41) == "v42")
@@ -327,7 +324,6 @@ error[E0201]: Parameter in calling clause escapes via return: remove f from call
 ## Error: Parameter in calling clause escapes via return: remove f from calling
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def back = fn (f: fn (x: int): int): fn calling f (x: int): fn (y: int): int -> (fn calling f (x: int) -> (f))
 ```

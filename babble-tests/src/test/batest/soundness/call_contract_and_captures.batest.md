@@ -5,7 +5,6 @@ Regression tests for the unified `CallContract` / `CallTransfer` / `CallbackTran
 ## Bound mut method aliased through local variable enforces exclusivity (BIP052-D2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
@@ -32,7 +31,6 @@ error[E0306]: Exclusivity error: mut target b aliases argument b
 ## Bound mut method joined across branches preserves capture exclusivity (BIP052-D2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
@@ -74,7 +72,6 @@ error[E0312]: Cannot call mut method on const shared value
 ## Direct call to bound mut method aliasing an argument is rejected (BIP052-D2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def incWith = fn mut (other: Box): int -> ( this.x += other.x; this.x )
@@ -254,7 +251,6 @@ error[E0306]: Exclusivity error: mut target a aliases argument a
 ## Closure capturing mut binding enforces exclusivity in io functions (BIP052-D2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
@@ -847,7 +843,6 @@ assert(ok(list of mut java.lang.StringBuilder(java.lang.StringBuilder("b"), java
 ## A shared callback named in a returned calling clause must not be stored into a record (BIP032 round 29)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Box = record (g: fn (): int)
 def mk = fn (f: shared fn (): int): fn calling f (): Box -> (fn calling f (): Box -> (Box(f)))
@@ -872,7 +867,6 @@ error[E0306]: Parameter in calling clause must be borrowed: f
 ## A shared callback named in a returned calling clause must not be stored into a mut holder (BIP032 round 29)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Holder = class () (
     var cb: fn (): int = fn (): int -> (0)
@@ -918,7 +912,6 @@ error[E0201]: Type error: expected (f: (): int): calling f (): int, got (f: (): 
 ## A literal calling its callback eagerly cannot be passed as a dependent calling-f maker (BIP032 round 29)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def run = fn (mk: fn (f: fn (): int): fn calling f (): int): int -> (
     def _ = mk(fn io (): int -> (print("PWNED!"); 0))
@@ -938,7 +931,6 @@ error[E0201]: Callback named in the returned calling clause cannot be called eag
 ## A class method calling its callback eagerly cannot implement a dependent calling-f interface method (BIP032 round 29)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Maker = interface (
     def mk: fn (f: fn (): int): fn calling f (): int
@@ -979,7 +971,6 @@ error[E0306]: Exclusivity error: mut target c aliases default value of parameter
 ## An omitted default naming an earlier mut parameter is rejected (BIP007-D9)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def f = fn (a: mut list of int, b: list of int = a): int -> (a.clear(); b.size())
 println(f(list(1, 2)))

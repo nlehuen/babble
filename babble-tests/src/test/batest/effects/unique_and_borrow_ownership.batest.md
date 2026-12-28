@@ -647,7 +647,7 @@ assert(f(Box(5), o) == 5 and o.v == 2)
 ## Deep mutation on local fresh container holding borrowed element detects parameter mutation
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def f = fn (b: Box) -> ( def h = Holder(null); h.child = b; h.bumpChild() )
 ```
@@ -722,7 +722,7 @@ assert(same(c.next, c))
 ## Escaping this into parameter field requires shared
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Chain = class (var next: mut Chain?) (
     def attach = fn mut (p: mut Chain) -> ( p.next = this )
@@ -1020,7 +1020,6 @@ assert(Mix(1).joinExt(true, Box(2), list of mut any ()) == 4)
 ## Reachability staticallySameObject detects branch-joined root alias against field path
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def mutBoxReadPair = fn (b: mut Box, p: Pair): int -> ( b.v += 1; p.a.v )
 def bad = fn (flag: bool, p: mut Pair, p2: Pair): int -> (
@@ -1040,7 +1039,6 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument alias
 ## Reachability staticallySameObject detects reverse order and truncates deep field paths
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def mutPairReadBox = fn (p: mut Pair, b: Box): int -> ( p.a.v += 1; b.v )
 def bad = fn (flag: bool, p: mut Pair, p2: mut Pair): int -> (

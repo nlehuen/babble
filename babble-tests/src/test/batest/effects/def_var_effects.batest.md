@@ -48,7 +48,6 @@ error[E0302]: Function bad violates deterministic guarantee: mark function as vo
 ## Reading mutable var callback field on external object requires volatile
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Holder = class (var cb: fn (): int)
 def h = Holder(fn (): int -> ( 1 ))
