@@ -135,6 +135,10 @@ export def checkEnum = fn (ee: ast.EnumExpr, valT: shared m.TType?, self: string
 
 export def flagsetError = fn (t: shared m.TType, at: Span, h: sub.NominalHierarchy): env.TypeDiag? -> (
     if not (t is m.TNominal) or t.kind != m.NominalKind.ENUM then (return null)
+    def backing = h.lookup(t.id)?.enumValueType
+    if backing is m.TPrim and backing.name != "int" and backing.name != "long" then (
+        return err("E0230", "flagset enum backing type must be int or long: " + t.name + " is enum of " + backing.name, at)
+    )
     def n = h.lookup(t.id)?.enumVariants?.size() otherwise 0
     if n <= 64 then (return null)
     err("E0123", "flagset enum cannot have more than 64 constants: " + t.name + " has " + string(n), at)

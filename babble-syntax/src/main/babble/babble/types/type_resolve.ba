@@ -1101,6 +1101,14 @@ export def resolveBinaryResult = fn (
         return m.T_BOOL
     )
     if op == "&" or op == "|" or op == "^" then (
+        if lt is m.TGeneric and rt is m.TGeneric and lt.base == "flagset" and rt.base == "flagset" and lt.args.size() == 1 and rt.args.size() == 1 then (
+            def a = lt.args.get(0)
+            def b = rt.args.get(0)
+            if a is m.TNominal and b is m.TNominal and a.id != b.id then (
+                diags.add(env.TypeDiag("E0201", false, "Cannot combine " + m.formatType(lt) + " and " + m.formatType(rt), span))
+                return m.T_UNKNOWN
+            )
+        )
         if lt is m.TGeneric and lt.base == "flagset" then (return lt)
         if rt is m.TGeneric and rt.base == "flagset" then (return rt)
     )
@@ -1198,7 +1206,14 @@ export def resolveCollectionResult = fn (
                 )
             )
         )
-        return m.TGeneric(kind.value, list(m.T_UNKNOWN, m.T_UNKNOWN))
+        var key: shared m.TType? = null
+        var value: shared m.TType? = null
+        for e in elemTs do (
+            if not (e is m.TGeneric) or e.base != "entry" or e.args.size() != 2 then (return m.TGeneric(kind.value, list(m.T_UNKNOWN, m.T_UNKNOWN)))
+            key = if key == null then (e.args.get(0)) else (sub.lub(key, e.args.get(0), h))
+            value = if value == null then (e.args.get(1)) else (sub.lub(value, e.args.get(1), h))
+        )
+        return m.TGeneric(kind.value, list(key otherwise m.T_UNKNOWN, value otherwise m.T_UNKNOWN))
     )
     var elem: shared m.TType = if fromT != null then (extractIterableElem(fromT, h)) else (m.T_UNKNOWN)
     def fromCaps: shared list of string = if fromT != null and fromT is m.TGeneric then (fromT.argCaps) else (list())

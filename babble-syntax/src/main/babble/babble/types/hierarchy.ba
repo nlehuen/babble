@@ -126,6 +126,19 @@ def memberSpan = fn (ce: ast.ClassExpr, name: string): Span -> (
     ce.span
 )
 
+# The default that a class inherits from one interface must fit what the other interfaces ask for.
+def checkInheritedDefault = fn io (host: mut shared env.CheckerHost, info: sub.NominalInfo, name: string, at: Span, h: sub.NominalHierarchy): void -> (
+    var given: shared m.TType? = null
+    for s in info.supers do (if given == null and s is m.TNominal and rules.provider(s, name, h) != null then (given = h.lookupMember(s.id, name)?.ty))
+    if given == null then (return)
+    for s in info.supers do (
+        def asked = if s is m.TNominal and s.typeArgs.isEmpty() and rules.provider(s, name, h) == null then (h.lookupMember(s.id, name)?.ty) else (null)
+        if asked != null and not sub.isSubtype(given, asked, h) then (
+            host.addErr("E0201", "Type error: expected " + m.formatType(asked) + ", got " + m.formatType(given), at)
+        )
+    )
+)
+
 # Validates class/record implements list, required interface conformance, record var fields, W0001, E0124.
 export def checkClassHierarchy = fn io (
     host: mut shared env.CheckerHost,
@@ -259,6 +272,7 @@ export def checkClassHierarchy = fn io (
         def mName = ent.getKey()
         def ifaceName = ent.getValue()
         def own = info.members.get(mName)
+        if own == null then (checkInheritedDefault(host, info, mName, ce.span, h))
         var hasDefault = false
         for s in info.supers do (if rules.provider(s, mName, h) != null then (hasDefault = true))
         if own == null then (
@@ -349,7 +363,11 @@ export def checkInterfaceBody = fn io (
                 def val = st.value
                 match val
                     case is ast.FnExpr then (
-                        decls.checkFnExpr(host, val, st.typeParams, iScope, null)
+                        def given = decls.checkFnExpr(host, val, st.typeParams, iScope, null)
+                        def asked = if st.typeAnn != null then (tr.resolveTypeAst(st.typeAnn, iScope, h, diags, resilient)) else (null)
+                        if asked != null and not (asked is m.TFn) and not sub.isSubtype(given, asked, h) then (
+                            host.addErr("E0201", "Type error: expected " + m.formatType(asked) + ", got " + m.formatType(given), val.span)
+                        )
                     )
                     case is ast.OverloadExpr then (
                         for a in val.alts do (

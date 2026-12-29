@@ -115,10 +115,6 @@ export def builtinMembers = fn (t: shared m.TType): list of m.MemberSig -> (
                 out.add(meth("toString", list(), m.T_STRING, "String representation."))
             )
             case "int" or "long" or "short" or "byte" or "float" or "double" or "float16" or "bfloat16" then (
-                out.add(meth("toString", list(), m.T_STRING, "String representation."))
-                out.add(meth("hashCode", list(), m.T_INT, "Hash code."))
-                out.add(meth("equals", list(p("other", m.T_ANY_Q)), m.T_BOOL, "Equality check."))
-                out.add(meth("compareTo", list(p("other", core)), m.T_INT, "Compares two values."))
                 out.add(meth("toUnsignedInt", list(), m.T_INT, "Unsigned int conversion."))
                 out.add(meth("toUnsignedLong", list(), m.T_LONG, "Unsigned long conversion."))
                 out.add(meth("bitCount", list(), m.T_INT, "Population count."))

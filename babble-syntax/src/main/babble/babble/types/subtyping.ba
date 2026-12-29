@@ -610,6 +610,48 @@ export def holdsOther = fn (got: shared m.TType, want: shared m.TType, isMut: bo
     false
 )
 
+def restIndex = fn (t: m.TFn): int -> (
+    for i in 0..<t.params.size() do (if t.params.get(i).restKind != ast.RestKind.NONE then (return i))
+    -1
+)
+
+def hasPack = fn (t: m.TFn): bool -> (
+    for p in t.params do (if p.restKind == ast.RestKind.PACK_VARIADIC or (p.paramType is m.TTypeVar and p.paramType.variadic) then (return true))
+    false
+)
+
+# Whether every call that the type `sup` allows gives `sub` the arguments that it needs: how many, which of them by
+# name only, and which may be left out (BIP011-D8). The types of the parameters are checked apart.
+def acceptsSameCalls = fn (sub: m.TFn, sup: m.TFn): bool -> (
+    if hasPack(sub) or hasPack(sup) then (return true)
+    # `any...` stands for a type pack that is not known yet.
+    for p in sup.params do (if p.restKind != ast.RestKind.NONE and (m.isUnknown(p.paramType) or m.isAnyType(p.paramType)) then (return true))
+    def isNamed = fn (t: m.TFn, i: int): bool -> (t.kwOnlyStart >= 0 and i >= t.kwOnlyStart)
+    def have = sub.params.size()
+    def want = sup.params.size()
+    def subRest = restIndex(sub)
+    def supRest = restIndex(sup)
+    if subRest < 0 and have < want then (return false)
+    if supRest >= 0 then (
+        if subRest < 0 or subRest > supRest or have - subRest < want - supRest then (return false)
+        for i in 0..<subRest do (if sup.params.get(i).hasDefault and not sub.params.get(i).hasDefault then (return false))
+        for k in 1..<(have - subRest) do (
+            def p = sub.params.get(subRest + k)
+            if not p.hasDefault and (supRest + k >= want or sup.params.get(supRest + k).hasDefault) then (return false)
+        )
+        return true
+    )
+    for i in 0..<have do (
+        if i == subRest then (continue)
+        def p = sub.params.get(i)
+        def isMatched = i < want and (subRest < 0 or i < subRest)
+        if not isMatched and not p.hasDefault then (return false)
+        if isMatched and ((sup.params.get(i).hasDefault and not p.hasDefault) or (isNamed(sub, i) and not isNamed(sup, i))) then (return false)
+    )
+    if subRest >= 0 then (for i in 0..<want do (if isNamed(sup, i) then (return false)))
+    true
+)
+
 export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
     if depth > 24 then (return true)
     if m.isUnknown(sub) or m.isUnknown(sup) then (return true)
@@ -791,6 +833,10 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
         return false
     )
     if sub is m.TFn and sup is m.TFn then (
+        if not acceptsSameCalls(sub, sup) then (return false)
+        # A caller of a generic function chooses the types.
+        if sub.typeParams.isEmpty() and not sup.typeParams.isEmpty() then (return false)
+        if not sup.typeParams.isEmpty() and sub.typeParams.size() != sup.typeParams.size() then (return false)
         var subHasPack = false
         for p in sub.params do (
             if p.restKind == ast.RestKind.PACK_VARIADIC or (p.paramType is m.TTypeVar and p.paramType.variadic) then (subHasPack = true)
@@ -807,7 +853,7 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
             if not subst.isEmpty() then (
                 def inst = m.substitute(sub, subst)
                 if inst is m.TFn then (
-                    return isSubtype(m.TFn(list(), inst.params, inst.kwOnlyStart, inst.ret), sup, h, depth + 1)
+                    return isSubtype(m.TFn(list(), inst.params, inst.kwOnlyStart, inst.ret), m.TFn(list(), sup.params, sup.kwOnlyStart, sup.ret), h, depth + 1)
                 )
             )
         )

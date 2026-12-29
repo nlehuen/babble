@@ -393,7 +393,11 @@ export def Checker = class (
         isTopLevel: bool = false
     ): shared m.TType -> (
         match expr
-            case is ast.ErrorExpr | ast.TypeAliasExpr then (
+            case is ast.TypeAliasExpr then (
+                this.addErr("E0207", "A type alias is the value of a def: type " + df.formatTypeText(expr.aliased), expr.span)
+                this.recordExprType(expr.span, m.T_UNKNOWN)
+            )
+            case is ast.ErrorExpr then (
                 this.recordExprType(expr.span, m.T_UNKNOWN)
             )
             case is ast.RecurseExpr then (
@@ -402,6 +406,9 @@ export def Checker = class (
             case is ast.InterfaceExpr then (hier.checkInterfaceBody(this, expr, null, scope))
             case is ast.EnumExpr then (hier.checkEnumBody(this, expr, null, scope))
             case is ast.AxiomExpr then (
+                if expr.isExport and expr.target.indexOf(".") < 0 then (
+                    this.addErr("E0111", "Axiom about a Babble name cannot be exported: " + expr.target, expr.span)
+                )
                 if expr.target.indexOf(".") < 0 and not scope.bindings.containsKey(expr.target) then (
                     def axT = if expr.axiomTypes.size() == 1 then (tr.resolveTypeAst(expr.axiomTypes.get(0), scope, this.hierarchy, this.diags, this.resilient)) else (m.T_UNKNOWN)
                     this.define(scope, env.Binding(expr.target, axT, false, expr.isExport, false, expr.span, "axiom", true, true))
@@ -521,6 +528,7 @@ export def Checker = class (
                     match at
                         case is m.TFn then (alts.add(at))
                         case is m.TOverload then (for subAlt in at.alts do (alts.add(subAlt)))
+                        case is m.TPrim | m.TGeneric then (this.addErr("E0201", "Type error: expected function, got " + m.formatType(at), a.span))
                         else ()
                 )
                 def name = this.overloadName
@@ -801,7 +809,11 @@ export def Checker = class (
                 hyg.checkForIterable(itT, expr.iterable.span, this.hierarchy, this.diags)
                 def elemT = tr.extractIterableElem(itT, this.hierarchy)
                 def varT = if expr.varType != null then (
-                    tr.resolveTypeAst(expr.varType, scope, this.hierarchy, this.diags, this.resilient)
+                    def given = tr.resolveTypeAst(expr.varType, scope, this.hierarchy, this.diags, this.resilient)
+                    if not m.isUnknown(elemT) and not sub.isSubtype(elemT, given, this.hierarchy) then (
+                        this.addErr("E0201", "Type error: expected " + m.formatType(given) + ", got " + m.formatType(elemT), expr.varType.span)
+                    )
+                    given
                 ) else (
                     elemT
                 )
@@ -825,6 +837,9 @@ export def Checker = class (
                     def vt = this.checkExpr(expr.value, scope, this.currentReturnType)
                     this.recordInferredReturn(vt)
                     def curRet = this.currentReturnType
+                    if curRet != null and m.isVoidType(curRet) and (vt is m.TPrim or vt is m.TGeneric) and not m.isNullType(vt) and not m.isVoidType(vt) and not m.isNothingType(vt) then (
+                        this.addErr("E0201", "Type error: expected null, got " + m.formatType(vt), expr.value.span)
+                    )
                     if curRet != null and not m.isVoidType(curRet) then (
                         def effVt = se.refineForTarget(expr.value, vt, curRet, scope, this.hierarchy)
                         if not sub.isSubtype(effVt, curRet, this.hierarchy) and not cc.isIntLitForTarget(expr.value, curRet) then (
@@ -933,9 +948,22 @@ export def Checker = class (
                 this.addErr("E0208", "Cannot apply type arguments to an overload set: " + df.compactExpr(e.target), at)
                 false
             )
-            case is m.TFn then (base.typeParams.isEmpty() or targ.checkArgs(base.typeParams, targs, e.typeArgs, at, this.hierarchy, this.diags))
+            case is m.TFn then (
+                # `def f of T: fn (T): T = ...` keeps its parameters on the definition.
+                def named = if e.target is ast.IdentExpr then (scope.lookupBindingConst(e.target.name)) else (null)
+                if base.typeParams.isEmpty() and named != null and named.hasExplicitType then (return true)
+                if base.typeParams.isEmpty() then (
+                    this.addErr("E0230", df.compactExpr(e.target) + " is not generic", at)
+                    return false
+                )
+                targ.checkArgs(base.typeParams, targs, e.typeArgs, at, this.hierarchy, this.diags)
+            )
             case is m.TTypeValue then (
                 def tgt = base.target
+                if e.target is ast.TypeApplyExpr or (e.target is ast.BlockExpr and e.target.exprs.size() == 1 and e.target.exprs.get(0) is ast.TypeApplyExpr) then (
+                    this.addErr("E0230", df.compactExpr(e.target) + " is not generic", at)
+                    return false
+                )
                 if tgt is m.TGeneric then (
                     def arity = tr.expectedGenericArity(tgt.base)
                     if arity < 0 or arity == targs.size() then (return true)
@@ -983,10 +1011,24 @@ export def Checker = class (
                 this.addErr("E0212", "Not a scope: " + df.compactExpr(e.target), e.span)
             ) else if core is m.TPrim and core.name == "string" then (
                 this.addErr("E0201", "No such name in java.lang.String: " + e.member, e.span)
-            ) else if not m.isAnyType(core) and not (core is m.TTypeVar) then (
+            ) else if core is m.TTypeVar then (
+                if core.bound == null and not core.variadic and not m.isAnyMember(e.member) then (this.addErr("E0212", "Not a scope: " + df.compactExpr(e.target), e.span))
+            ) else if not m.isAnyType(core) then (
                 this.addErr("E0210", "No such member: " + e.member, e.span, "", df.suggestMemberHelp(e.member, recT, this.hierarchy))
             )
             return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        def owner = m.stripNullable(recT)
+        if e.member == "length" and owner is m.TGeneric and (owner.base == "array" or owner.base == "slice") then (
+            this.addErr(if owner.base == "array" then ("E0232") else ("E0201"), "No such name in " + m.formatType(recT) + ": length (use size())", e.span)
+            return this.recordExprType(e.span, m.T_UNKNOWN)
+        )
+        if owner is m.TIntersection then (
+            def clash = operand.conflictingMember(owner, e.member, this.hierarchy)
+            if clash then (
+                this.addErr("E0201", "Conflicting member " + e.member + " in " + m.formatType(owner), e.span)
+                return this.recordExprType(e.span, m.T_UNKNOWN)
+            )
         )
         if e.member == "compareTo" and not fac.isComparableTuple(m.stripNullable(recT), this.hierarchy) then (
             this.addErr("E0209", "No such name in " + m.formatType(recT) + ": compareTo", e.span)
@@ -1219,8 +1261,9 @@ export def Checker = class (
             return this.recordExprType(e.span, m.T_UNKNOWN)
         )
         def a0 = e.args.get(0).value
-        this.checkExpr(a0, scope, m.T_STRING)
+        def specT = this.checkExpr(a0, scope, m.T_STRING)
         if not (a0 is ast.StringLit) then (
+            if specT is m.TPrim and specT.name != "string" then (this.addErr("E0201", "Type error: expected string, got " + m.formatType(specT), a0.span))
             return this.recordExprType(e.span, m.T_UNKNOWN)
         )
         def spec = a0.value
@@ -1374,7 +1417,7 @@ export def Checker = class (
                         if sig != null and sig.isMethod then (
                             this.addErr("E0103", "Cannot assign method: " + e.lhs.member, e.span)
                             lhsErr = true
-                        ) else if sig != null and not sig.isVar and not (e.lhs.target is ast.ThisExpr) then (
+                        ) else if sig != null and not sig.isVar and not (e.lhs.target is ast.ThisExpr and scope.isInitBody()) then (
                             this.addErr("E0201", "Cannot assign to def member: " + e.lhs.member, e.lhs.span)
                             lhsErr = true
                         )

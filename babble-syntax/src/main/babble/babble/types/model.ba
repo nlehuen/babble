@@ -260,6 +260,9 @@ export def stripNullable = fn (t: shared TType): shared TType -> (
     t
 )
 
+# What every value has, whatever its type.
+export def isAnyMember = fn (name: string): bool -> (name == "toString" or name == "hashCode" or name == "equals" or name == "compareTo")
+
 export def typeKey = fn (t: TType): string -> (
     formatType(t)
 )
