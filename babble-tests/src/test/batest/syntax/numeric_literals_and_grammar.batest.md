@@ -143,7 +143,6 @@ error[E0007]: Lexical error at line 1:8: leading zeros are not allowed on decima
 ## Out-of-range 32-bit hex literal suggests L suffix (E0238)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def tooBig = 0x1_0000_0000
 ```

@@ -65,7 +65,6 @@ assert(test() == 10)
 ## Freeze is rejected while frame-local capturing closure is still live
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def test = fn volatile (): int -> (
     def b = Box(5)
@@ -111,7 +110,6 @@ error[E0306]: Exclusivity error: mut target p.a aliases argument b
 ## In-flight closure operand pins captured local during sibling argument evaluation
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def apply2 = fn volatile calling f (f: fn volatile (): int, x: shared Box): int -> (f() + x.x)
 def test = fn volatile (): int -> (
@@ -277,7 +275,6 @@ error[E0312]: Cannot freeze p: reaches a non-unique value
 ## Pure internal-aliasing mut callee blocks freeze and detects field alias
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def aliasInside = fn (p: mut shared Pair) -> (p.b = p.a)
 def test = fn (): shared Pair -> (
@@ -335,7 +332,6 @@ assert(test() == 42)
 ## Sound for-loop certification rejects locally aliased list mutation
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = fn (xs: mut list of int): int -> (
     def ys = xs
@@ -468,7 +464,7 @@ assert(test() == 10)
 ## Frame-local closure reassigning captured var to parameter attributes later mutation to parameter
 
 ```babble
-# skip babblebabble: reports a different diagnostic
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def test = fn (p: Box): int -> (
     var cur = Box(1)
@@ -538,7 +534,7 @@ error[E0306]: Exclusivity error: mut target arr.get(0)! aliases argument arr.get
 ## Frame-local closure with branching captured-var reassignment merges parameter and fresh effects
 
 ```babble
-# skip babblebabble: reports a different diagnostic
+# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def test = fn (flag: bool, p: Box): int -> (
     var cur = Box(1)
@@ -633,7 +629,6 @@ error[E0306]: Exclusivity error: mut target this.a aliases argument b
 ## Live closure capturing nested field pins parent graph and blocks freeze
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def test = fn volatile (): int -> (
     def p = Pair(Box(1), Box(2))

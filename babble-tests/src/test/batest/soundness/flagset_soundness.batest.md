@@ -114,7 +114,6 @@ assert((flagset of Hi64).fromBitsTruncating(-1L) == flagset(Hi64.LO, Hi64.HI))
 ## Bare enum constants reject bitwise union without flagset constructor
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = A.X | A.Y
 ```
 
@@ -129,7 +128,6 @@ error[E0210]: No such member: bitOr on A
 ## Mismatched flagset types reject bitwise operations
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = flagset(A.X) | flagset(B.X)
 ```
 
@@ -169,7 +167,7 @@ error[E0201]: flagset enum constant value must be a single-bit power of two: Bad
 ## String-backed enum rejected as flagset element type
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Str = enum of string (
     def A = "a"
 )
@@ -194,7 +192,7 @@ error[E0230]: flagset enum backing type must be int or long: Str is enum of stri
 
 ```babble
 # babble large="65-constant enum exceeds 64-bit flagset limit"
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def TooBig = enum (
     def F00; def F01; def F02; def F03; def F04; def F05; def F06; def F07
     def F08; def F09; def F10; def F11; def F12; def F13; def F14; def F15

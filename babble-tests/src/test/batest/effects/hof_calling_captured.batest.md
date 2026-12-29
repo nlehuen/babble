@@ -43,7 +43,6 @@ in 3
 ## Error: Type error: expected (x: int): int, got io (p0: int): int
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad: fn (x: int): int = compose(ioId, dbl)
 ```
@@ -59,7 +58,6 @@ error[E0311]: Type error: expected (x: int): int, got io (p0: int): int
 ## Error: Function p violates pure guarantee (performs I/O or external mutation...
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def p = fn (x: int): int -> (compose(ioId, inc)(x))
 ```
@@ -178,7 +176,6 @@ assert(ok(fn (x: int): int -> (x * 5)) == 6)
 ## Calling a forwarding closure inside the capturing function inherits the callbacks' declared effects (io rej...
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = fn (f: fn io (int): int): int -> (
     def h = fn calling f (a: int): int -> (f(a) + 1)
@@ -215,7 +212,6 @@ in 1
 ## Error: Function p violates pure guarantee (performs I/O or external mutation... (2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: virtual modules
 def combinators = import("combinators.ba")
 def p = fn (x: int): int -> (combinators.compose(ioId, inc)(x))

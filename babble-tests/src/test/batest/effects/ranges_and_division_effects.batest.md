@@ -175,7 +175,6 @@ error[E0101]: No such name: missing
 ## Range arithmetic error: number + range
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = 1 + (2..5)
 ```

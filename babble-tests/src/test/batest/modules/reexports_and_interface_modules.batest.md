@@ -79,7 +79,6 @@ assert(A().area() + B().area() == 3.0 and A().kind() == "shape")
 ## Unexported interface cannot be implemented
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def re = import("reexport.ba")
 def C = class () implements re.HiddenI ( def f = fn (): int -> ( 1 ) )
 ```
@@ -97,7 +96,6 @@ error[E0122]: implements needs a statically known interface
 ## Unexported module cannot provide interface for implements
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def re = import("reexport.ba")
 def C = class () implements re.secretMod.Shape ( def area = fn (): double -> ( 1.0 ) )
 ```
@@ -115,7 +113,6 @@ error[E0122]: implements needs a statically known interface
 ## Non-module reassigned export cannot provide interface for implements
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def re = import("reexport.ba")
 def C = class () implements re.mutableVal.Shape
 ```

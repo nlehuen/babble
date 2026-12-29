@@ -127,7 +127,6 @@ error[E0103]: Cannot assign method: get
 ## Error: this outside of a class
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 print(this)
 ```

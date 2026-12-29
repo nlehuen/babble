@@ -153,7 +153,6 @@ export def A = record () implements Sealed
 ```
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: static type error
 def closed = import("closed.ba")
 def Sneaky = record () implements closed.Sealed
@@ -170,7 +169,6 @@ error[E0122]: Cannot implement sealed interface Sealed outside its declaring mod
 ## Error: open sub-interface cannot extend sealed interface
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: static type error
 def Base = sealed interface ()
 def OpenSub = interface extends Base ()
@@ -187,7 +185,6 @@ error[E0122]: Interface OpenSub extending sealed interface Base must also be sea
 ## Error: anonymous class cannot implement top-level sealed interface
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: static type error
 def Top = sealed interface ()
 def A = record () implements Top

@@ -101,7 +101,6 @@ warning[W0014]: Duplicate adjacent match arms: body is identical to previous arm
 ## Non-exhaustive bool pair match reports missing witness
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn (p: tuple of (bool, bool)): int -> (
     match p
     case is tuple(true, true) then (1)
@@ -146,7 +145,6 @@ warning[W0002]: Redundant else: match is already exhaustive
 ## Exact tuple arity mismatch is rejected at compile time
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (p: tuple of (int, string)): int -> (
     match p
     case is tuple(def a, def b, def c) then (a)
@@ -218,7 +216,7 @@ assert(uniTup(tuple(2, 3)) == 6 and uniTup(tuple(1, 2, 3)) == 6)
 ## Impossible explicit typed tuple pattern on int
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def f = fn (x: int): int -> (
     match x
     case def p: tuple of (int, int)(def a, def b) then (a + b)
@@ -237,7 +235,6 @@ error[E0209]: Impossible pattern: int cannot match is tuple of (int, int)
 ## Impossible untyped tuple pattern on int
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (x: int): int -> (
     match x
     case def p: tuple(def a, def b) then (0)
@@ -256,7 +253,6 @@ error[E0209]: Impossible pattern: int cannot match is tuple
 ## Too many fixed elements in rest tuple pattern
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (p: tuple of (int, string)): int -> (
     match p
     case is tuple(def a, def b, def c, ...def r) then (a)
@@ -289,7 +285,6 @@ assert(show(tuple(3, "k")) == "k3" and show(9) == "9" and hd(tuple(7, "a", true)
 ## Discrete range union and character range union cover subsequent range arm
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def checkInt = fn (x: int | string): int -> (
     match x
     case in 0..2 then (1)
@@ -311,7 +306,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Character discrete union, stepped range subsumption, and float range subsumption
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def checkChar = fn (c: char | string): int -> (
     match c
     case in 'a'..'b' then (1)
@@ -351,7 +345,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Floating-point range subsumes interior half-open float range
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def checkFloat = fn (x: double): int -> (
     match x
     case 0.0..5.0 then (1)
@@ -414,7 +407,6 @@ assert((midPack of (tuple of (int, string)))(tuple(1, 2, "a", true)) == 4)
 ## Error: impossible and named-argument sequence destructuring on `array` and `list`
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def e1 = fn (s: string): int -> (match s case is (array of int)(def a) then (a) else (0))
 def e2 = fn (a: array of int): int -> (match a case is (array of int)(x: def v) then (v) else (0))
 def e3 = fn (n: int): int -> (match n case is list(def a) then (a) else (0))
@@ -468,7 +460,6 @@ assert((callHomog of (tuple of (int, int)))(sumVar, 1, 2, 3) == 6)
 ## Error: impossible tuple pattern on non-tuple scrutinee
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn (n: int): int -> (
     match n
     case is tuple(def a) then (a)
@@ -487,7 +478,6 @@ error[E0209]: Impossible pattern: int cannot match is tuple
 ## Error: wrong tuple pattern arity, excess rest prefix, and named tuple pattern argument
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad1 = fn (t: tuple of (int, int)): int -> (match t case is tuple(def a) then (a) else (0))
 def bad2 = fn (t: tuple of (int, int)): int -> (match t case is tuple(def a, def b, def c, ...def _r) then (a) else (0))
 def bad3 = fn (t: tuple of (int, int)): int -> (match t case is tuple(x: def a, def b) then (a + b) else (0))
@@ -525,7 +515,6 @@ assert(f1(3) == 3 and f2(5) == 2 and f3(4.0) == 2)
 ## Unreachable discrete union range arm on open scrutinee
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f1 = fn (v: any): int -> (match v case in 0..2 then (1) case 3 then (2) case in 4..6 then (3) case in 1..5 then (4) else (0))
 ```
 
@@ -540,7 +529,7 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Unreachable stepped, character, and floating-point range arms on open scrutinee
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def f2 = fn (v: any): int -> (match v case in (0..10).step(2) then (1) case in (2..8).step(4) then (2) else (0))
 def f3 = fn (v: any): int -> (match v case in 0.0..6.0 then (1) case in 1.0..4.0 then (2) else (0))
 def f4 = fn (v: any): int -> (match v case in 'a'..'c' then (1) case 'd' then (2) case in 'e'..'g' then (3) case in 'b'..'f' then (4) else (0))

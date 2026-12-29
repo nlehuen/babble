@@ -550,7 +550,6 @@ assert(run(0, 0) == 0)
 ## Stepped floating-point range pattern against int scrutinee is rejected as non-discrete
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def checkFloatStep = fn (x: int): bool -> (
     match x

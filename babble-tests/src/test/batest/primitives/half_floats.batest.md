@@ -217,7 +217,6 @@ error[E0201]: Type error: expected float16, got int
 ## Error: Float16 literal overflow
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def huge = 70000.0f16
 ```
 
@@ -232,7 +231,6 @@ error[E0242]: Float16 literal overflows finite range (-65504..65504): 70000.0f16
 ## Error: Contextual float16 literal overflow
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def huge: float16 = 70000
 ```
 
@@ -306,7 +304,6 @@ assert(bi < -1000.0bf16 and hi > 65504.0f16)
 ## Error: BFloat16 literal overflow
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def huge = 1e50bf16
 ```
 
@@ -353,7 +350,6 @@ true,true,true,true,0.5,0.5,0.5,0.5
 ## HalfFloatTypes error: negative float16 double literal overflow
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def x: float16 = -70000.0
 ```
 
@@ -368,7 +364,6 @@ error[E0242]: Float16 literal overflows finite range (-65504..65504): -70000.0
 ## HalfFloatTypes error: negative bfloat16 double literal overflow
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def x: bfloat16 = -1e40
 ```
 
@@ -383,7 +378,6 @@ error[E0232]: Out of bfloat16 range: -1e40
 ## HalfFloatTypes error: negative float16 int literal overflow
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def x: float16 = -70000
 ```
 

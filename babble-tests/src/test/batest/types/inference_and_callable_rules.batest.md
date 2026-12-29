@@ -43,7 +43,6 @@ assert(Local().greet(4) == 5 and Local.stat(6) == 12)
 ## Exported class unannotated constructor parameter is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 export def C = class (x)
 ```
@@ -59,7 +58,6 @@ error[E0202]: Missing type: x
 ## Escaping class value with unannotated constructor parameter is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def C = class (x)
 def ref = C
@@ -77,7 +75,6 @@ error[E0202]: Missing type: x
 ## Exported class public unannotated method parameter is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 export def C = class () ( def m = fn (x) -> ( x ) )
 ```
@@ -191,7 +188,6 @@ assert(f(3) == 4 and ret()("a") == "a!" and anon == 10)
 ## Overload alternative missing return type is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = overload (fn (x: int) -> ( x ), fn (s: string): string -> ( s ))
 ```
@@ -207,7 +203,6 @@ error[E0202]: Missing type: return type of overload alternative
 ## Non-function operand in overload expression is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = overload (42, fn (s: string): string -> ( s ))
 ```
@@ -302,7 +297,6 @@ assert(n == 1)
 ## For-loop element annotation mismatch is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 for x: string in list of int(1) do ( x )
 ```
@@ -334,7 +328,6 @@ error[E0238]: Out of long range: 99999999999999999999
 ## Negated long literal exceeding long range is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def x = -99999999999999999999L
 ```
@@ -350,7 +343,6 @@ error[E0238]: Out of long range: -99999999999999999999L
 ## Negated float literal exceeding float range is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def x = -1e40f
 ```
@@ -366,7 +358,6 @@ error[E0232]: Out of float range: -1e40f
 ## Double literal assigned to float exceeding float range is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def x: float = 1e40
 ```
@@ -382,7 +373,6 @@ error[E0232]: Out of float range: 1e40
 ## Double literal exceeding double range is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def x = 1e400
 ```

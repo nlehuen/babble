@@ -314,7 +314,6 @@ error[E0206]: Missing type: cannot infer type arguments for uninf
 ## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def b: Box? of (int, string) = null
 ```
@@ -346,7 +345,6 @@ error[E0204]: Wrong number of type arguments: expected 1, got 2
 ## Error: Wrong number of type arguments: expected 0, got 1
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Plain = class ()
 def x: Plain of int = Plain()
@@ -363,7 +361,6 @@ error[E0204]: Wrong number of type arguments: expected 0, got 1
 ## Error: Wrong number of type arguments: expected 0, got 1 (2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad: int of int = 1
 ```

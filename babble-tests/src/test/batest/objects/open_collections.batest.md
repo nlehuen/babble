@@ -922,7 +922,6 @@ def os = OwnSet(); assert(os.set(0, 7) == 7 and f(os) == 9)
 ## Nullable read-only open list rejected as `mut`
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def ro = import("ro_cols.ba")
 def q: ro.Squares? = ro.Squares(2); def b1: mut (list? of int) = q
 def b3: (mut list of int)? = q; b3!.add(1)

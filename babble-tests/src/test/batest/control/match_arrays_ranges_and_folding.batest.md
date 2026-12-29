@@ -118,7 +118,6 @@ assert(inAny(7, array of int.of(7, 8)) and not inAny(9, array of int.of(7, 8)))
 `case 2..5` compares a `long` scrutinee numerically, but `in r` uses `range.contains`, whose Java equality never finds a `long` in a `range of int` (`ranges.batest.md`), so the type checker rejects the arm instead of letting it silently never match.
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def r = 2..5
 def f = fn volatile (v: long): int -> (match v case in r then (1) else (0))
 ```
@@ -134,7 +133,6 @@ error[E0412]: Impossible pattern: long cannot match in r of int(2..5)
 ## Membership in a list of another numeric type is an impossible pattern
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def l = list of int(3)
 def f = fn volatile (v: long): int -> (match v case in l then (1) else (0))
 ```
@@ -415,7 +413,6 @@ assert(dblFn(5.0) == 1 and dblFn(10.0) == 2 and dblFn(-1.0) == 3)
 ## Unreachable open-domain range arm covered by discrete union of ranges and scalar
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def badUnion = fn (n: any): int -> (
     match n
     case in 0..3 then (1)

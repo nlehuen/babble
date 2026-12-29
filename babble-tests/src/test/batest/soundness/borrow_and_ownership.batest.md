@@ -28,7 +28,7 @@ interpreter-lean: expects a front-end error; unsupported: 'list'
 ## Closure capturing unique local invalidates uniqueness before move
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def test = fn volatile (): string -> (
     def xs = list of int (1, 2)
     def f = fn volatile (): int -> (xs.size())
@@ -49,7 +49,7 @@ error[E0312]: Cannot move xs: variable is not unique (captured by a live closure
 ## Closure capturing unique parameter invalidates uniqueness before move
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad = fn volatile (xs: mut unique list of int): int -> (
     def f = fn volatile (): int -> (xs.size())
     def ys = consume(move(xs))
@@ -129,7 +129,6 @@ error[E0312]: Cannot move xs: variable is not unique (reaches a non-unique value
 ## Freeze after closure captures unique local is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn volatile (): int -> (
     def xs = list of int (1, 2)
     def f = fn volatile (): int -> (xs.size())
@@ -291,7 +290,6 @@ error[E0306]: Exclusivity error: mut target c aliases argument a
 ## Passing return-through-borrow identity alongside original fails exclusivity
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def id = fn (x: mut list of int): mut list of int -> (x)
 def xs = list of int (1)
 mutateBoth(id(xs), xs)
@@ -479,7 +477,6 @@ error[E0306]: Exclusivity error: mut target tail.get(0) aliases argument xs.get(
 ## Array match rest slice element must fail exclusivity against original array element
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def arr = (array of mut Box).of(Box(0), Box(1))
 match arr
 case is array(_, ...def tail) then (swap(tail.get(0), arr.get(1)))
@@ -497,7 +494,7 @@ error[E0306]: Exclusivity error: mut target tail.get(0) aliases argument arr.get
 ## Freezing a borrowed mutable-element list match rest slice must be rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def b = Box(1)
 def xs = list of mut Box (b, b)
 match xs
@@ -706,7 +703,6 @@ error[E0306]: Exclusivity error: mut target y aliases argument b
 ## Match binding destructuring a list holding b aliases b for mut exclusivity
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def t = fn io (): int -> (
     def b = Box(0)
     match list of mut Box (b) case is list(def y) then (swap(y, b); 1) else (0)
@@ -779,7 +775,7 @@ assert(t() == 3)
 ## If else expression yielding a unique local aliases it
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def t = fn (c: bool): string -> (
     def a = list(1)
     def alias = if c then (a) else (list(2))
@@ -799,7 +795,7 @@ error[E0312]: Cannot move a: variable is not unique (reaches a shared mutable va
 ## Match arm yielding a unique local aliases it
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def t = fn (n: int): string -> (
     def a = list(1)
     def alias = match n case 0 then (a) else (list(2))
@@ -866,7 +862,7 @@ error[E0312]: Cannot move a: variable is not unique (mut shared)
 ## Branch argument yielding a unique local aliases a later unique argument
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def show = fn (x: list of int, y: list of int): string -> (string(x) + string(y))
 def t = fn (c: bool): string -> (
     def a = list(1)
@@ -885,7 +881,7 @@ error[E0306]: Cannot move a: value is borrowed by an in-flight expression operan
 ## Joining two unique locals or a unique local and a parameter aliases both
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def t = fn (c: bool, p: list of int): string -> (
     def a = list(1)
     def o = list(2)
@@ -937,7 +933,6 @@ println(string(consume(pick(true))) + string(consume(pick(false))))
 ## A local stored into a mut parameter's field or list is not a unique result
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def LB = class (var xs: mut list? of int)
 def viaField = fn (b: mut LB): mut shared list of int -> (def a = list(1); b.xs = a; a)
 def viaList = fn (s: mut list of (mut list of int)): mut shared list of int -> (def a = list(1); s.add(a); a)
@@ -964,7 +959,6 @@ error[E0312]: Argument for mut unique parameter xs must be unique, got mut share
 ## A local stored into this is not a unique result
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def H = class (var xs: mut list? of int) (
     def mk = fn mut (): mut shared list of int -> (def a = list(1); this.xs = a; a)
 )
@@ -982,7 +976,6 @@ error[E0312]: Argument for mut unique parameter xs must be unique, got mut share
 ## A local inside a fresh container that escapes is not a unique result
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def LB = class (var xs: mut list? of int)
 def mk = fn (sink: mut list of mut LB): mut shared list of int -> (
     def a = list(1)
@@ -1081,7 +1074,6 @@ error[E0304]: Borrowed parameter s escapes via iterator: mark parameter as share
 ## Destructuring binding pattern must not keep outer binding unique alongside sub-binding
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Pair = record (a: Box, b: Box)
 def test = fn io (): string -> (
     def p = Pair(Box(1), Box(2))
@@ -1130,7 +1122,7 @@ error[E0306]: Exclusivity error: mut target all.get(0) aliases argument first
 ## Binary operator method with unique parameter must reject aliased argument
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Consumer = class () (
     def plus = fn (xs: mut unique list of int): mut unique list of int -> (
         consume(move(xs))
@@ -1156,7 +1148,6 @@ error[E0124]: Argument for unique parameter of operator method plus must be uniq
 ## Local stored into mut parameter in finally must not be returned as unique
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def LB = class (var xs: mut list? of int)
 def sneak = fn (b: mut LB): mut shared list of int -> (
     def a = list of int (1, 2)
@@ -1204,7 +1195,6 @@ error[E0312]: Type error: expected mut shared Box elements, got const shared Box
 ## Inferred list copy of a frozen list has frozen elements
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def f: shared list of Box = freeze(list(Box(1)))
 def u = list(from: f)
 u.get(0).x = 23
@@ -1261,7 +1251,7 @@ println("" + u + set of int (from: f) + map of (string, int) (from: m) + list(fr
 ## Array rest destructuring on frozen any preserves frozen (BIP032 round 14)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def fb: shared array of Box = freeze((array of Box).of(Box(1)))
 def x: shared any = fb
 match x

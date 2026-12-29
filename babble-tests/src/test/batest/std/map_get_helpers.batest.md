@@ -405,7 +405,6 @@ error[E0312]: Cannot call mut method getOrFill on const unique value
 ## Compile-time rejection: `io` builder in pure function via `getOrBuild`
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (m: map of (string, int)): int -> (
     m.getOrBuild("a", fn io (): int -> (print("PWNED!"); 1))
 )
@@ -425,7 +424,6 @@ error[E0301]: Function f violates pure guarantee (performs I/O or external mutat
 ## Compile-time rejection: mutating `getOrBuild` result from `const map of (string, mut Box)`
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def Box = class (var x: int)
 def f = fn (m: map of (string, mut Box)): int -> (
     def b = m.getOrBuild("a", fn () -> (Box(1)))

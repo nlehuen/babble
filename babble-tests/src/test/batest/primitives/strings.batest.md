@@ -18,7 +18,6 @@ assert(s == "hi42!")
 ## Error: Not a number: "a"
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 print(1 + "a")
 ```
@@ -34,7 +33,6 @@ error[E0208]: Not a number: "a"
 ## Error: Not a number: null
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 print(null + "a")
 ```
@@ -103,7 +101,6 @@ error[E0208]: Not a number: "a"
 ## Error: Not comparable: s and 1
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def s = "abc"
 print(s < 1)

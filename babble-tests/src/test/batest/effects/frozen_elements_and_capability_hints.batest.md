@@ -72,7 +72,7 @@ error[E0312]: Cannot freeze m: field [*] reaches a non-unique value
 ## Soundness: reading a mutable element back still blocks freeze
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: static type error
 def bad = fn (): shared list of mut list of int -> (
     def xs = list of mut list of int ()
@@ -95,7 +95,6 @@ error[E0312]: Cannot freeze xs: field [[lit:i:0]] reaches a non-unique value
 ## Soundness: a live key set still blocks freeze after reading an element back
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: static type error
 def bad = fn (p: shared list of string): int -> (
     def m = map of (string, list of string) ()

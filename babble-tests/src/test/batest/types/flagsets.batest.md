@@ -404,7 +404,7 @@ error[E0303]: flagset is immutable and cannot be mut: flagset of Perm
 ## Error: invalid `flagset` expression type arguments and constructor calls
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def a = flagset of (Perm, Perm) ()
 def b = flagset of int ()
 def c = flagset()

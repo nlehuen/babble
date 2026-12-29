@@ -53,7 +53,6 @@ error[E0306]: Exclusivity error: mut target a aliases argument a
 ## Selecting bound mut method on this inside shared method requires mut (BIP052-D11)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
@@ -93,7 +92,6 @@ error[E0306]: Exclusivity error: mut target b aliases argument b
 ## Implicit symbolic HOF checks union callback members soundly (BIP052-D3)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Box = class (var x: int)
 def apply = fn (x, f) -> ( f(x) )
@@ -223,7 +221,6 @@ error[E0312]: No applicable overload of java.util.List.forEach for (io (e: share
 ## Loop-widened bound mut method preserves capture exclusivity (BIP052-D12)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
@@ -428,7 +425,6 @@ error[E0312]: No applicable overload of java.util.Map.forEach for (io (k: string
 ## Closure capturing mut binding cannot mutate const parameter in io function (BIP052-D2)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Box = class (var x: int) (
     def inc = fn mut (): int -> ( this.x += 1; this.x )
@@ -718,7 +714,6 @@ error[E0501]: Callback kept by java.util.TreeSet.<init> violates pure guarantee 
 ## First-class class constructor passed as callback propagates constructor io effect (BIP052-D3)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Loud = class () (
     def v: int
@@ -889,7 +884,7 @@ error[E0306]: Parameter in calling clause must be borrowed: f
 ## A function calling its pure callback eagerly is not a dependent calling-f maker (BIP032 round 29)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def eager = fn (f: fn (): int): fn (): int -> (def _ = f(); fn (): int -> (0))
 def mk: fn (f: fn (): int): fn calling f (): int = eager

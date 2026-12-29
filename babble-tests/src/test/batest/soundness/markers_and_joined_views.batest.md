@@ -193,7 +193,7 @@ assert(f(false, 1, "w") == "w")
 ## A join of lists that differ by the capability of their elements is read-only
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def push = fn (a: mut list of Blob, b: mut list of mut Blob, c: bool, x: shared Blob): null -> (
     def m = if c then (a) else (b)

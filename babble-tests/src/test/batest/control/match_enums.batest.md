@@ -202,7 +202,6 @@ error[E0410]: Non-exhaustive match: missing null
 ## Duplicate alias arm is rejected as unreachable
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (d: Day): int -> (
     match d
     case Day.MON then (1)
@@ -222,7 +221,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Empty inclusive enum range pattern is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (d: Day): int -> (
     match d
     case Day.FRI..Day.MON then (1)
@@ -241,7 +239,6 @@ error[E0412]: Impossible pattern: Day cannot match Day.FRI..Day.MON
 ## Empty half-open enum range pattern is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (d: Day): int -> (
     match d
     case Day.WED..<Day.WED then (1)
@@ -260,7 +257,6 @@ error[E0412]: Impossible pattern: Day cannot match Day.WED..<Day.WED
 ## Impossible relational enum pattern (`< first`) is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (d: Day): int -> (
     match d
     case < Day.MON then (1)
@@ -279,7 +275,6 @@ error[E0412]: Impossible pattern: Day cannot match <Day.MON
 ## Impossible relational enum pattern (`> last`) is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (d: Day): int -> (
     match d
     case > Day.SUN then (1)

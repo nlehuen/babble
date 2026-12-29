@@ -201,7 +201,7 @@ println(pureAccum(10))
 ## Bound `mut` method on frozen receiver inside `io` function is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Box = class () (
     var x: int = 1
@@ -237,7 +237,6 @@ error[E0312]: Cannot call mut method on const shared value
 ## Operator method `mut` receiver on frozen union value is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Acc = class () (
     var n: int = 1
@@ -281,7 +280,7 @@ error[E0306]: Exclusivity error: mut target a aliases argument a
 ## Operator method `unique` parameter rejects shared non-unique argument
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Box = class (var v: int)
 def Sink = class () (
@@ -360,7 +359,7 @@ println(pureAdd(6))
 ## Operator method `unique` parameter rejects moving borrowed parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Box = class (var v: int)
 def Sink = class () (

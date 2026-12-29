@@ -61,7 +61,6 @@ assert(s.area() == 9.0)
 ## Mutable field violates interface extends Sync
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Shared = interface extends Sync (
     def get: fn (): int
@@ -85,7 +84,6 @@ error[E0205]: Bad does not satisfy Sync: member 'n' is not Sync
 ## Mutable list field violates interface extends Sync
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Shared = interface extends Sync (
     def count: fn (): int
@@ -118,7 +116,6 @@ assert(useBoth(A(7)) == 7)
 ## Runtime is Send rejected at compile time
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def x: any = 1
 x is Send
@@ -135,7 +132,6 @@ error[E0230]: Cannot test erased parallelism marker with 'is': Send
 ## Runtime is Sync rejected at compile time
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def x: any = 1
 x is Sync
@@ -152,7 +148,6 @@ error[E0230]: Cannot test erased parallelism marker with 'is': Sync
 ## Runtime as Send cast rejected at compile time
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def x: any = 1
 x as Send
@@ -169,7 +164,6 @@ error[E0230]: Cannot cast to erased parallelism marker: Send
 ## Runtime as Sync cast rejected at compile time
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def x: any = 1
 x as Sync
@@ -453,7 +447,6 @@ error[E0302]: Function f violates deterministic guarantee: mark function as vola
 ## Threadsafe closure cannot capture non-threadsafe callable
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def xs = list(1)
 def dirty = fn io (): int -> (xs.add(2); xs.size())
@@ -472,7 +465,6 @@ error[E0201]: Function f declared threadsafe violates threadsafe guarantee
 ## Threadsafe closure cannot capture non-threadsafe overload
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def xs = list(1)
 def ov = overload (
@@ -494,7 +486,7 @@ error[E0201]: Function f declared threadsafe violates threadsafe guarantee
 ## Parallel branch cannot capture non-threadsafe overload
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def xs = list(1)
 def ov = overload (
@@ -532,7 +524,6 @@ error[E0303]: Parallel branch must be threadsafe: captures mutable variable 'n'
 ## Threadsafe function cannot invoke non-threadsafe io callback parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def run = fn io threadsafe (cb: fn io (): int): int -> (cb())
 run(fn io (): int -> (1))
@@ -549,7 +540,6 @@ error[E0201]: Function run declared threadsafe violates threadsafe guarantee
 ## Parallel branch cannot call non-threadsafe io callback parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def run = fn io (cb: fn io (): int): int -> (
     parallel (def a = cb(); def b = 1) then (a + b)

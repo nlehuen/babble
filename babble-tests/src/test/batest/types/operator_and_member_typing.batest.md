@@ -102,7 +102,6 @@ error[E0208]: Not a number: bad
 ## Error: Not a number: bad (2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad: int | string = 1
 -bad
@@ -231,7 +230,6 @@ error[E0208]: Not a number: "a"
 ## Error: Not comparable: 1 and "a"
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = 1 < "a"
 ```
@@ -247,7 +245,6 @@ error[E0232]: Not comparable: 1 and "a"
 ## Error: Not comparable: A() and B()
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def A = class ()
 def B = class ()
@@ -265,7 +262,6 @@ error[E0232]: Not comparable: A() and B()
 ## Error: Not comparable: f1 and f2
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def f1 = fn () -> ( 1 )
 def f2 = fn () -> ( 2 )
@@ -314,7 +310,7 @@ assert(c.i == 9 and c.d == 4.5 and c.s == "hi!" and c.u == 2.5)
 ## Error: Not a number: b
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 var b = true
 b += false
@@ -337,7 +333,7 @@ error[E0208]: Not a number: false
 ## Error: Not a number: s
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 var s = "hi"
 s -= "i"
@@ -556,7 +552,6 @@ error[E0232]: No such field in array of char: length (use size())
 ## Assigning to a field of a const shared value is rejected
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Cell = class (var v: int)
 def fb: shared Cell = freeze(Cell(1))
@@ -584,7 +579,6 @@ assert(b.v == 9)
 ## Selecting a member on an unbounded TypeVar is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad of T = fn (x: T) -> ( x.foo )
 ```
@@ -681,7 +675,7 @@ error[E0201]: Type error: expected (): int, got (): string
 ## Inherited default method conformance mismatch against sibling required interface
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def IBase = interface ( def get = fn (): any -> ( 1 ) )
 def IReq = interface ( def get: fn (): int )

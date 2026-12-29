@@ -127,7 +127,6 @@ assert(i.get() == "hi" and i.get2() == "hi" and i.pair().get(0) == "hi")
 ## Error: Wrong number of type arguments: expected 0, got 1
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def x: int of int = 1
 ```
@@ -143,7 +142,6 @@ error[E0204]: Wrong number of type arguments: expected 0, got 1
 ## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def b: Box of (int, string) = Box(1)
 ```

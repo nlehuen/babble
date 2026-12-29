@@ -165,7 +165,7 @@ assert(same(h.ref, c))
 ## Symbolic borrowThis false rejects borrowed receiver escape at call site
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def storeCell = fn (h: mut Holder, c: shared Cell) -> ( h.ref = c )
 def bad = fn (h: mut Holder, c: Cell) -> ( c.shareSelf(h, storeCell) )

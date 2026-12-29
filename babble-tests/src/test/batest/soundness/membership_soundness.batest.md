@@ -194,7 +194,6 @@ false
 ## Array membership with throwing equals must not pass nothrow (BIP032 round 14)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def check = fn nothrow (x: any, a: array of any): bool -> (x in a)
 def backing = list(1, 2, 3)
 def view = backing.subList(0, 2)

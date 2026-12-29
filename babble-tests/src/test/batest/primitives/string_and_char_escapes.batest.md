@@ -20,7 +20,6 @@ assert(xs.get(0) == 7)
 ## Error: Keyword 'list' cannot be used as a local variable name
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def list = 1
 ```
 

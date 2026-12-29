@@ -317,7 +317,6 @@ error[E0301]: Cannot mutate external object in pure function (mut Java method a.
 ## Join block still rejects mutating a borrowed parameter returned by a branch
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def both = fn (xs: list of int): int -> (
     parallel (
         def a = xs

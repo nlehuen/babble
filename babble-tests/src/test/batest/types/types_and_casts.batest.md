@@ -69,7 +69,6 @@ Type error: expected I2?, got C
 ## Error: Type error: expected I1, got D
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def d = D()
 def bad = d as I1
@@ -86,7 +85,6 @@ error[E0201]: Type error: expected I1, got D
 ## Error: Type error: expected int, got string
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = "x" as int
 ```
@@ -238,7 +236,6 @@ error[E0201]: Type error: expected (v: int): Box, got class Box
 ## Error: Type error: expected (): int, got io (): int
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def p = fn io (): int -> ( println(1); 1 )
 def f: fn (): int = p
@@ -255,7 +252,6 @@ error[E0311]: Type error: expected (): int, got io (): int
 ## Error: Type error: expected nothrow (): int, got io (): int
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def imp = fn io (): int -> ( println(1); 1 )
 def bad: fn nothrow (): int = imp

@@ -5,7 +5,6 @@ Covers `MatchExhaustiveness` range subsumption, `MatchEffectAnalyzer` nested pat
 ## Match range subsumption across double ranges
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def f = fn (x: double): int -> (
     match x
@@ -262,7 +261,6 @@ println(bump() + take() + hold())
 ## Default parameter with frozen value for `mut` param is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Box = class (var v: int)
 def bad = fn io (b: mut Box = freeze(Box(1))): int -> (b.v += 1; b.v)
@@ -280,7 +278,7 @@ error[E0312]: Default value for mut parameter b cannot be const unique
 ## Default parameter with frozen value for `unique` param is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Box = class (var v: int)
 def bad = fn io (b: mut unique Box = freeze(Box(1))): int -> (b.v)
@@ -304,7 +302,6 @@ error[E0312]: Default value for mut unique parameter b cannot be const
 ## Default parameter with non-unique outer variable for `unique` param is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Box = class (var v: int)
 def g = Box(1)
@@ -448,7 +445,6 @@ error[E0205]: Range bound cannot be null: int?
 ## Range pattern rejects incompatible scrutinee type
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case 1..5 then (1) else (0))
 println(f("a"))
@@ -477,7 +473,7 @@ println(f(1..5))
 ## Typed array destructure impossible pattern with whole binding
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case def w: array of int(def x) then (x) else (0))
 println(f("a"))
@@ -494,7 +490,6 @@ error[E0412]: Impossible pattern: string cannot match is array of int
 ## Untyped array destructure impossible pattern with whole binding
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def f = fn (s: string): int -> (match s case def w: array(def x) then (1) else (0))
 println(f("a"))

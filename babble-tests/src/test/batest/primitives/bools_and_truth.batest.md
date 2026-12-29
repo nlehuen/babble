@@ -103,7 +103,6 @@ custom suppose
 ## Error: Type error: expected bool, got int
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 assert(1)
 ```
@@ -119,7 +118,6 @@ error[E0201]: Type error: expected bool, got int
 ## Error: Type error: expected bool, got any
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def dyn = fn (v: any): any -> ( v )
 assert(dyn(1))

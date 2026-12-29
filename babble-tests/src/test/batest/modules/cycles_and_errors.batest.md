@@ -72,7 +72,6 @@ error[E0120]: Missing type: x (import cycle with cycle_a.ba)
 ## Error: Type error: expected string, got int
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def n = import(1)
 ```
 

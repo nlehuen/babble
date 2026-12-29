@@ -83,7 +83,6 @@ error[E0202]: Missing type: spin (recursive)
 ## Error: recurse outside of a function
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 print(recurse)
 ```

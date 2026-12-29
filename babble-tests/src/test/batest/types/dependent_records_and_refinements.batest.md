@@ -27,7 +27,7 @@ print("" + acceptDim(n) + "," + acceptDim(z) + "," + acceptDim(pos) + "," + okCa
 ## Negative literal rejected for dim
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad: dim = -1
 ```
 

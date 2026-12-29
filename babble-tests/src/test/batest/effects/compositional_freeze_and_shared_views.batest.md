@@ -62,7 +62,7 @@ assert(build(freeze(list("x", "y"))).items.get(1) == "y")
 ## Soundness: storing a mut shared list in a builder field still blocks freeze
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad = fn (xs: mut shared list of string): shared MutBuilder -> (
     def b = MutBuilder(xs)
     freeze(b)

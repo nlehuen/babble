@@ -22,7 +22,6 @@ assert(a.size() == 0 and b.size() == 0)
 ## array.of with named argument fails
 
 ```babble
-# skip babblebabble: accepts an invalid program
 array.of(size: 1)
 ```
 
@@ -52,7 +51,6 @@ error[E0206]: Missing type: cannot infer type arguments for array
 ## Empty array.of with generic expected element fails
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def empty of T = fn (): array of T -> ( array.of() )
 ```
 
@@ -67,7 +65,6 @@ error[E0232]: Generic array creation: array of T
 ## array.of on shared type variable fails generic array creation
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def wrap of T = fn (x: shared T) -> ( array.of(x) )
 ```
 
@@ -97,7 +94,6 @@ error[E0232]: Type error: expected array of string, got array of int
 ## array() with no arguments reports missing size
 
 ```babble
-# skip babblebabble: accepts an invalid program
 (array of int)()
 ```
 
@@ -112,7 +108,6 @@ error[E0220]: Missing parameter: size
 ## array() with too many arguments reports arity error
 
 ```babble
-# skip babblebabble: accepts an invalid program
 (array of int)(1, 2, 3)
 ```
 
@@ -127,7 +122,6 @@ error[E0220]: Too many parameters: 2 declared, 3 given
 ## array(from: non-iterable) reports type error
 
 ```babble
-# skip babblebabble: accepts an invalid program
 array(from: 42)
 ```
 
@@ -142,7 +136,6 @@ error[E0232]: Type error: expected iterable or array, got int
 ## array of int(from: list of string) reports element type mismatch
 
 ```babble
-# skip babblebabble: accepts an invalid program
 (array of int)(from: list("a", "b"))
 ```
 
@@ -157,7 +150,6 @@ error[E0201]: Type error: expected int elements, got string
 ## array(from: generic list) rejects generic array creation
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def copy of T = fn (xs: list of T) -> ( array(from: xs) )
 ```
 
@@ -172,7 +164,6 @@ error[E0232]: Generic array creation: array of T
 ## array(n) with generic expected element fails
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def alloc of T = fn (n: int): array of T -> ( array(n) )
 ```
 
@@ -187,7 +178,6 @@ error[E0232]: Generic array creation: array of T
 ## array(n) without type hint reports missing type
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def a = array(3)
 ```
 
@@ -202,7 +192,6 @@ error[E0206]: Missing type: cannot infer type arguments for array
 ## array with unknown named parameter fails
 
 ```babble
-# skip babblebabble: accepts an invalid program
 (array of int)(size: 3)
 ```
 
@@ -236,7 +225,6 @@ assert(e1.getKey() == "a" and e1.getValue() == 1 and e2.getKey() == "b" and e2.g
 ## entry rejects duplicate key: parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
 entry(key: "a", key: "b")
 ```
 
@@ -251,7 +239,6 @@ error[E0220]: No such parameter: key
 ## entry rejects unknown second parameter name
 
 ```babble
-# skip babblebabble: accepts an invalid program
 entry(key: "a", bad: 1)
 ```
 
@@ -266,7 +253,6 @@ error[E0220]: No such parameter: bad
 ## list(capacity:) without type hint fails
 
 ```babble
-# skip babblebabble: accepts an invalid program
 list(capacity: 8)
 ```
 
@@ -281,7 +267,6 @@ error[E0206]: Missing type: cannot infer type arguments for list
 ## map(capacity:) without type hint fails
 
 ```babble
-# skip babblebabble: accepts an invalid program
 map(capacity: 8)
 ```
 
@@ -296,7 +281,6 @@ error[E0206]: Missing type: cannot infer type arguments for map
 ## sortedset(comparator: null) without type hint fails
 
 ```babble
-# skip babblebabble: accepts an invalid program
 sortedset(comparator: null)
 ```
 
@@ -311,7 +295,6 @@ error[E0206]: Missing type: cannot infer type arguments for sortedset
 ## sortedmap(comparator:) without value hint fails
 
 ```babble
-# skip babblebabble: accepts an invalid program
 sortedmap(comparator: fn (a: string, b: string): int -> ( a.compareTo(b) ))
 ```
 
@@ -382,7 +365,6 @@ assert(m.get("b") == 2 and sm.firstKey() == "a")
 ## Positional non-entry argument to map reports expected entry
 
 ```babble
-# skip babblebabble: accepts an invalid program
 map(42)
 ```
 
@@ -434,7 +416,6 @@ error[E0222]: Type error: java.lang.Object is not Comparable (pass comparator: .
 ## Array element type rejected by sortedset
 
 ```babble
-# skip babblebabble: accepts an invalid program
 sortedset(array.of(1, 2))
 ```
 

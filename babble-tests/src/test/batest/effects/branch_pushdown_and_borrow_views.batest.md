@@ -95,7 +95,7 @@ assert(inspect(false, a, b) == 1)
 ## Soundness: named mut unique local in branch still requires explicit freeze
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad = fn (flag: bool, xs: shared list of long): shared list of long -> (
     def fresh = list of long ()
     if flag then (fresh) else (xs)
@@ -130,7 +130,6 @@ error[E0306]: Cannot transfer const borrowed to const shared (return)
 ## Explicit shared displayed on type-argument capability mismatch
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Box = class (var v: int)
 def needMut = fn (xs: mut list of mut Box): void -> ()
 def callIt = fn (xs: mut list of Box): void -> (needMut(xs))

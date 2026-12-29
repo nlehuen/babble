@@ -293,7 +293,6 @@ ok
 ## list(len, fn) forwards io effect and rejects impure callback in pure fn
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def bad = fn (n: int): list of int -> (
     list of int (n, fn io (i: int): int -> (println(i); i))
@@ -454,7 +453,6 @@ println(bounded, "|", hinted, "|", hintedFn, "|", nonFn)
 ## list(len, fn) rejects callback with non-int parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def bad = list of int (3, fn (s: string): int -> (1))
 ```

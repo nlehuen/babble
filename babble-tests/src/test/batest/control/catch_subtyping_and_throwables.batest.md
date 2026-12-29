@@ -120,7 +120,6 @@ assert(f(false) == 1)
 ## Throw unbounded type parameter is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad of T = fn (x: shared T) -> ( throw x )
 ```
 
@@ -135,7 +134,6 @@ error[E0231]: Type error: cannot throw T
 ## Throw union containing non-throwable scalar is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn (x: shared ErrA | int) -> ( throw x )
 ```
 

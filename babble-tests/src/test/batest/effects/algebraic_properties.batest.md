@@ -14,7 +14,6 @@ def addInt = fn (a: int, b: int): int -> ( a + b )
 ## Error: static block inside pure function violates pure guarantee
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def makeBadStatic = fn () -> (
     def C = class () static ( println("bad") )
@@ -33,7 +32,6 @@ error[E0301]: static block inside pure function violates pure guarantee
 ## Error: static block inside hermetic function violates hermetic guarantee
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def C = class (var v: int) (
     def makeBadStatic = fn mut volatile () -> (
@@ -139,7 +137,6 @@ error[E0309]: mut commutative requires a value parameter on the mutated target
 ## Error: idempotent without mut requires a pure unary (T): T signature or an ...
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def f = fn (g: fn idempotent (a: int, b: int): int): int -> ( 1 )
 ```
@@ -599,7 +596,6 @@ error[E0101]: No such name: x
 ## Error: value class BadV3 constructor must be deterministic
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 var g = 1
 g = 2
@@ -668,7 +664,6 @@ warning[W0004]: Redundant cast: int
 ## Error: Function badObj violates pure guarantee (performs I/O or external mut...
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 var outer = 0
 def badObj = fn () -> (

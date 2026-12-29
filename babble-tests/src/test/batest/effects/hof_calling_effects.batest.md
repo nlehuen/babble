@@ -172,7 +172,7 @@ assert(b.total == 6)
 ## Error: Cannot mutate parameter out (forwarded mut callback out.append): mar...
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def applyToOne = fn calling f (f: fn (x: int): any?) -> (f(1))
 def bad = fn (out: IntBuf) -> ( applyToOne(out.append) )
 ```

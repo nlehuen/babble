@@ -55,7 +55,6 @@ Type error: expected int, got string
 ## Error: Type error: expected int, got string (2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def n = "abc" as int
 ```
@@ -99,7 +98,6 @@ warning[W0003]: Unchecked cast: array of string
 ## Incompatible primitive array cast is statically rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def a = (array of int).of(1)
 def bad = a as array of double
@@ -168,7 +166,6 @@ assert(f(3) == 6 and g(4) == "v4")
 ## Incompatible cast from const shared mutable class to mut class is rejected statically
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def M = class (var x: int)
 def fa: shared any = freeze(M(1))

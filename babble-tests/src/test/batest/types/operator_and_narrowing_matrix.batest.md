@@ -59,7 +59,6 @@ error[E0208]: Not a number: sb
 ## Union of instances with missing plus method fails binary addition
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def f = fn (x: PlusOnly | Plain) -> ( x + 1 )
 ```
@@ -75,7 +74,6 @@ error[E0210]: No such member: plus
 ## Union of instances with missing neg method fails unary negation
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def f = fn (x: PlusOnly | Plain) -> ( -x )
 ```
