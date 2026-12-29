@@ -240,6 +240,11 @@ export def isValidThrowableType = fn (t: shared m.TType): bool -> (
     if m.isUnknown(t) or m.isNothingType(t) or m.isAnyType(t) then (return true)
     if m.isNullType(t) or m.isNullable(t) then (return false)
     if t is m.TPrim then (return t.name == "exception")
+    if t is m.TTypeVar then (return t.bound != null and isValidThrowableType(t.bound))
+    if t is m.TUnion then (
+        for mem in t.members do (if not isValidThrowableType(mem) then (return false))
+        return true
+    )
     if t is m.TGeneric then (
         return t.base != "array" and t.base != "slice" and t.base != "range" and t.base != "flagset" and t.base != "tuple" and t.base != "tensor"
     )

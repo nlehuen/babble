@@ -4,6 +4,7 @@
 def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
 def env = import("babble/types/env.ba")
+def walk = import("babble/syntax/ast_walk.ba")
 
 def Span = tok.Span
 
@@ -113,6 +114,73 @@ def checkNoThisRef = fn io (host: mut shared env.CheckerHost, e: ast.Expr?, msg:
         else ()
 )
 
+def usesThis = fn (e: ast.Expr): bool -> (
+    if e is ast.ThisExpr then (return true)
+    if e is ast.ClassExpr or e is ast.InterfaceExpr or e is ast.EnumExpr then (return false)
+    for x in walk.children(e) do (if usesThis(x) then (return true))
+    false
+)
+
+# `this` as a whole, or a function that reads it, shows fields that hold no value yet.
+def checkWholeThis = fn io (host: mut shared env.CheckerHost, sp: Span, fields: map of (string, FieldInfo), state: InitState): void -> (
+    for name in fields.keySet() do (
+        if not state.da.contains(name) then (
+            host.addErr("E0201", "Cannot use this before all fields are initialized", sp)
+            return
+        )
+    )
+)
+
+# A default value of a parameter runs before the constructor assigns any field.
+def checkParamDefault = fn io (host: mut shared env.CheckerHost, e: ast.Expr, fields: map of (string, FieldInfo), ready: set of string): void -> (
+    if e is ast.FnExpr or e is ast.ClassExpr then (return)
+    if e is ast.MemberExpr and e.target is ast.ThisExpr and fields.containsKey(e.member) and not ready.contains(e.member) then (
+        host.addErr("E0401", "Field used before initialization: " + e.member, e.span)
+        return
+    )
+    if e is ast.AssignExpr then (
+        checkParamDefault(host, e.value, fields, ready)
+        return
+    )
+    for x in walk.children(e) do (checkParamDefault(host, x, fields, ready))
+)
+
+def delegatesTo = fn (ci: ast.InitExpr, inits: list of ast.InitExpr): int -> (
+    for e in ci.body.exprs do (
+        if e is ast.CallExpr and isDirectThisCall(e) then (
+            var hit = -1
+            for i in 0..<inits.size() do (
+                def ps = inits.get(i).params otherwise list of ast.ParamAst ()
+                var fits = ps.size() == e.args.size()
+                for a in e.args do (if a.spread or a.label != null then (fits = false))
+                for p in ps do (if p.restKind != ast.RestKind.NONE then (fits = false))
+                if fits and hit >= 0 then (return -1)
+                if fits then (hit = i)
+            )
+            return hit
+        )
+    )
+    -1
+)
+
+# Constructors that only call each other never end.
+def checkDelegationCycles = fn io (host: mut shared env.CheckerHost, inits: list of ast.InitExpr): void -> (
+    def done = set of int ()
+    for start in 0..<inits.size() do (
+        def path = set of int ()
+        var at = start
+        while at >= 0 and not done.contains(at) do (
+            path.add(at)
+            done.add(at)
+            def next = delegatesTo(inits.get(at), inits)
+            if next >= 0 and path.contains(next) then (
+                for e in inits.get(at).body.exprs do (if isDirectThisCall(e) then (host.addErr("E0403", "Cyclic constructor delegation", e.span)))
+            )
+            at = next
+        )
+    )
+)
+
 def walkInitExpr = fn io (
     host: mut shared env.CheckerHost,
     e: ast.Expr,
@@ -122,7 +190,15 @@ def walkInitExpr = fn io (
 ): mut shared InitState -> (
     if state.unreachable then (return state)
     match e
-        case is ast.FnExpr | ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then (state)
+        case is ast.ThisExpr then (
+            checkWholeThis(host, e.span, fields, state)
+            state
+        )
+        case is ast.FnExpr then (
+            if usesThis(e) then (checkWholeThis(host, e.span, fields, state))
+            state
+        )
+        case is ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then (state)
         case is ast.BlockExpr then (
             var cur = state
             for st in e.exprs do (
@@ -164,6 +240,7 @@ def walkInitExpr = fn io (
                 if fi != null and not state.da.contains(e.member) then (
                     host.addErr("E0401", "Field read before initialization: " + e.member, e.span)
                 )
+                if fi == null then (checkWholeThis(host, e.target.span, fields, state))
                 return state
             )
             walkInitExpr(host, e.target, fields, state, inLoop)
@@ -234,9 +311,18 @@ def walkInitExpr = fn io (
             cur
         )
         case is ast.CallExpr then (
-            var cur = walkInitExpr(host, e.callee, fields, state, inLoop)
-            for a in e.args do (cur = walkInitExpr(host, a.value, fields, cur, inLoop))
-            cur
+            def before = walkInitExpr(host, e.callee, fields, state, inLoop)
+            # `x?.f(...)` evaluates no argument when `x` is null.
+            def isOptional = e.callee is ast.MemberExpr and e.callee.safe
+            var cur = if isOptional then (before.copy()) else (before)
+            for a in e.args do (
+                if e.callee is ast.IdentExpr and (e.callee.name == "freeze" or e.callee.name == "move") and a.value is ast.ThisExpr then (
+                    host.addErr("E0201", "Cannot move or consume this inside init", a.value.span)
+                    return cur
+                )
+                cur = walkInitExpr(host, a.value, fields, cur, inLoop)
+            )
+            if isOptional then (joinStates(before, cur)) else (cur)
         )
         case is ast.BinaryExpr then (
             def cur = walkInitExpr(host, e.left, fields, state, inLoop)
@@ -274,6 +360,11 @@ export def checkClassInits = fn io (
             fields.put(cp.name, FieldInfo(cp.name, cp.isVar, true, cp.span))
             initDa.add(cp.name)
         )
+    )
+    def ready = set of string ()
+    for cp in ce.params do (
+        if cp.defaultValue != null then (checkParamDefault(host, cp.defaultValue, fields, ready))
+        ready.add(cp.name)
     )
     def primaryInits = list of ast.InitExpr ()
     def paramInits = list of ast.InitExpr ()
@@ -326,9 +417,11 @@ export def checkClassInits = fn io (
             )
         )
     )
+    if not hasPrimaryHeader then (checkDelegationCycles(host, paramInits))
     # Check parameterized `init` constructors
     for ci in paramInits do (
         def exprs = ci.body.exprs
+        for p in ci.params otherwise list of ast.ParamAst () do (if p.defaultValue != null then (checkParamDefault(host, p.defaultValue, fields, set of string ())))
         var delegateIdx = -1
         for i in 0..<exprs.size() do (
             if isDirectThisCall(exprs.get(i)) then (

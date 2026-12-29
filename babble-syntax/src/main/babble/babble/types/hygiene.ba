@@ -146,8 +146,16 @@ export def checkNegateZero = fn (e: ast.NegateExpr, diags: mut shared list of en
 def fitsSignedInt = fn (raw: string, neg: bool): bool -> (
     def clean = raw.replace("_", "")
     if clean.length() == 0 then (return true)
-    if clean.startsWith("0x") or clean.startsWith("0X") or clean.startsWith("0b") or clean.startsWith("0B") or clean.startsWith("0o") or clean.startsWith("0O") then (
-        return true
+    if clean.length() > 2 and clean.charAt(0) == '0' and not (clean.charAt(1) >= '0' and clean.charAt(1) <= '9') then (
+        # The digits are the 32 bits of the number.
+        var first = 2
+        while first < clean.length() - 1 and clean.charAt(first) == '0' do (first += 1)
+        def count = clean.length() - first
+        return match clean.charAt(1)
+            case 'x' or 'X' then (count <= 8)
+            case 'b' or 'B' then (count <= 32)
+            case 'o' or 'O' then (count < 11 or (count == 11 and clean.charAt(first) <= '3'))
+            else (true)
     )
     def limit = if neg then ("2147483648") else ("2147483647")
     var start = 0
@@ -916,6 +924,37 @@ export def checkAsHygiene = fn (
     )
 )
 
+# Whether a loop can call `t` without arguments.
+def isPlainMethod = fn (t: shared m.TType): bool -> (
+    if not (t is m.TFn) then (return t is m.TOverload or m.isUnknown(t))
+    for p in t.params do (if not p.hasDefault and p.restKind == ast.RestKind.NONE then (return false))
+    true
+)
+
+# Whether a class has what a loop calls: `iterator()`, or `hasNext(): bool` with `next()`.
+def isLoopable = fn (id: string, info: sub.NominalInfo, h: sub.NominalHierarchy): bool -> (
+    if h.isNominalSubtype(id, "Iterable") or h.isNominalSubtype(id, "Iterator") then (return true)
+    def iterator = h.lookupMember(id, "iterator")
+    if iterator != null then (return isPlainMethod(iterator.ty))
+    def hasNext = h.lookupMember(id, "hasNext")
+    def next = h.lookupMember(id, "next")
+    if hasNext == null or next == null then (return info.kind == m.NominalKind.INTERFACE)
+    def answer = if hasNext.ty is m.TFn then (hasNext.ty.ret) else (m.T_UNKNOWN)
+    isPlainMethod(hasNext.ty) and isPlainMethod(next.ty) and (m.isUnknown(answer) or (answer is m.TPrim and answer.name == "bool"))
+)
+
+def neverIterates = fn (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    if m.isUnknown(t) or m.isAnyType(t) or m.isNothingType(t) then (return false)
+    match t
+        case is m.TNullable | m.TPrim then (true)
+        case is m.TGeneric then (t.base == "map" or t.base == "sortedmap" or t.base == "entry")
+        case is m.TNominal then (
+            def info = h.lookup(t.id)
+            info != null and not isLoopable(t.id, info, h)
+        )
+        else (false)
+)
+
 export def checkForIterable = fn (
     itT: shared m.TType,
     itSpan: tok.Span,
@@ -951,11 +990,14 @@ export def checkForIterable = fn (
         )
         case is m.TNominal then (
             def info = h.lookup(itT.id)
-            if info != null and not info.members.containsKey("iterator") and not (info.members.containsKey("hasNext") and info.members.containsKey("next")) and not h.isNominalSubtype(itT.id, "Iterable") and not h.isNominalSubtype(itT.id, "Iterator") then (
-                if itT.kind != m.NominalKind.INTERFACE then (
-                    diags.add(env.TypeDiag("E0201", false, "Not iterable: " + m.formatType(itT), itSpan))
-                )
+            if info != null and not isLoopable(itT.id, info, h) then (
+                diags.add(env.TypeDiag("E0201", false, "Not iterable: " + m.formatType(itT), itSpan))
             )
+        )
+        case is m.TUnion then (
+            var bad = false
+            for mem in itT.members do (if neverIterates(mem, h) then (bad = true))
+            if bad then (diags.add(env.TypeDiag("E0201", false, "Not iterable: " + m.formatType(itT), itSpan)))
         )
         else ()
 )

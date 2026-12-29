@@ -391,6 +391,17 @@ export def canCast = fn (from: shared m.TType, to: shared m.TType, h: sub.Nomina
     true
 )
 
+# Whether two parts of an intersection give the member `name` types of which neither fits the other.
+export def conflictingMember = fn (t: m.TIntersection, name: string, h: sub.NominalHierarchy): bool -> (
+    var seen: shared m.TType? = null
+    for part in t.members do (
+        def ty = if part is m.TNominal then (h.lookupMember(part.id, name)?.ty) else (null)
+        if ty == null then (continue)
+        if seen == null then (seen = ty) else if not sub.isSubtype(ty, seen, h) and not sub.isSubtype(seen, ty, h) then (return true)
+    )
+    false
+)
+
 # --- Lookups that can never find anything ---
 
 def lookupError = fn (method: string, what: string, held: shared m.TType, got: shared m.TType, at: ast.Expr): env.TypeDiag -> (

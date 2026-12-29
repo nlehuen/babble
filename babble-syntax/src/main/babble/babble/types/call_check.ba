@@ -43,6 +43,9 @@ export def isIntLitForTarget = fn (e: ast.Expr, target: shared m.TType): bool ->
         )
         return false
     )
+    # `1.5d` is a double wherever it stands.
+    def shown = if cur is ast.NegateExpr then (se.unwrapSingleBlock(cur.operand)) else (cur)
+    if shown is ast.DoubleLit and (shown.text.endsWith("d") or shown.text.endsWith("D")) then (return core.name == "double")
     if cur is ast.DoubleLit or (cur is ast.NegateExpr and se.unwrapSingleBlock(cur.operand) is ast.DoubleLit) then (
         return m.isFloatName(core.name)
     )

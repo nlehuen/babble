@@ -84,6 +84,7 @@ export def checkDefExpr = fn io (
                 )
             )
             case is ast.TypeAliasExpr then (
+                if e.typeAnn != null then (host.addErr("E0207", "A type alias takes no annotation: " + e.name, e.typeAnn.span))
                 def existing = scope.bindings.get(e.name)
                 return host.recordExprType(e.span, existing?.ty otherwise m.T_UNKNOWN)
             )
@@ -154,6 +155,9 @@ export def checkDefExpr = fn io (
         if not e.isVar then (binding.initExpr = val)
         if annT != null then (
             def effVt = se.refineForTarget(val, vt, annT, scope, h)
+            if annT is m.TPrim and annT.name == "dim" and val is ast.NegateExpr and val.operand is ast.IntLit then (
+                host.addErr("E0201", "Type error: expected int(>= 0), got int", val.span)
+            )
             def held = cm.resolveAstCap(cm.CapPos.ANNOTATED_LOCAL, e.typeAnn)
             def other = (val is ast.IdentExpr or val is ast.MemberExpr) and sub.holdsOther(vt, annT, held != null and cm.isMut(held), h)
             if other or (not sub.isSubtype(effVt, annT, h) and not cc.isIntLitForTarget(val, annT)) then (
