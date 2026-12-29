@@ -460,7 +460,8 @@ final class UnboxedBorrowSpecializer {
                                 p.ownership(),
                                 p.mutable(),
                                 p.line(),
-                                p.nominalDescriptor()));
+                                p.nominalDescriptor(),
+                                p.flagSet()));
             }
         }
 

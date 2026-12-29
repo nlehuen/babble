@@ -262,6 +262,197 @@ def items = list(flagset(Perm.READ), flagset(Perm.WRITE))
 assert(items.get(0) == flagset(Perm.READ) and items.size() == 2)
 ```
 
+## Safe navigation to a flagset field, each time that the code runs
+
+```babble
+def Box = record (flags: flagset of Perm)
+def writable = fn (b: Box?): bool -> (
+    def flags = b?.flags
+    if flags != null then (Perm.WRITE in flags) else (false)
+)
+def b = Box(flagset(Perm.WRITE))
+var n = 0
+for x in list(b, null, b, b) do (if writable(x) then (n += 1))
+assert(n == 3)
+```
+
+## Safe navigation to a variable flagset field
+
+```babble
+def Cell = class (var flags: flagset of Perm)
+def show = fn io (c: Cell?): string -> ("" + c?.flags)
+def c = Cell(flagset(Perm.READ))
+for _ in 0..<3 do (
+    println(show(c))
+    c.flags |= Perm.WRITE
+)
+println(show(null))
+```
+
+```stdout
+flagset(READ)
+flagset(READ, WRITE)
+flagset(READ, WRITE)
+null
+```
+
+## Safe call of a method with flagset arguments and result
+
+```babble
+def Cell = class (def flags: flagset of Perm) (
+    def get = fn (): flagset of Perm -> (this.flags)
+    def with = fn (more: flagset of Perm = flagset(Perm.EXEC)): flagset of Perm -> (this.flags | more)
+)
+def c = Cell(flagset(Perm.READ))
+for x: Cell? in list(c, null, c) do (
+    println("" + x?.get() + " " + x?.with() + " " + x?.with(more: flagset(Perm.WRITE)))
+)
+```
+
+```stdout
+flagset(READ) flagset(READ, EXEC) flagset(READ, WRITE)
+null null null
+flagset(READ) flagset(READ, EXEC) flagset(READ, WRITE)
+```
+
+## Flagset function values called through any, nullable and generic types
+
+```babble
+def apply of T = fn (f: fn (): T): T -> (f())
+def dynamic = fn (f: fn (): any): any -> (f())
+def nullable = fn (f: fn (): (flagset of Perm)?): (flagset of Perm)? -> (f())
+def write = fn (): flagset of Perm -> (flagset(Perm.WRITE))
+for _ in 0..<2 do (
+    assert(Perm.WRITE in apply(write))
+    println("" + apply(write) + " " + dynamic(write) + " " + nullable(write))
+)
+```
+
+```stdout
+flagset(WRITE) flagset(WRITE) flagset(WRITE)
+flagset(WRITE) flagset(WRITE) flagset(WRITE)
+```
+
+## Generic functions as flagset function values
+
+```babble
+def pass of T = fn (f: fn (T): T, x: T): T -> (f(x))
+def same of T = fn (x: T): T -> (x)
+def readable = fn (s: flagset of Perm): flagset of Perm -> (flagset(Perm.READ) | s)
+def keep: fn (flagset of Perm): flagset of Perm = same
+for _ in 0..<2 do (
+    assert(pass(readable, flagset(Perm.WRITE)) == flagset(Perm.READ, Perm.WRITE))
+    assert(keep(flagset(Perm.EXEC)) == flagset(Perm.EXEC))
+)
+```
+
+## Constructor as a flagset function value
+
+```babble
+def Cell = class (def flags: flagset of Perm)
+def make: fn (flagset of Perm): Cell = Cell
+for _ in 0..<2 do (assert(make(flagset(Perm.READ)).flags == flagset(Perm.READ)))
+```
+
+## Wide and sparse flagsets through function values and safe calls
+
+```babble
+def Ops = record (id: fn (flagset of WideFlag): flagset of WideFlag, get: fn (): any)
+def ops: Ops? = Ops(
+    fn (w: flagset of WideFlag): flagset of WideFlag -> (w),
+    fn (): flagset of LineFlag -> (flagset(LineFlag.BLOCKING, LineFlag.HIGH_BIT))
+)
+for _ in 0..<2 do (println("" + ops?.id(flagset(WideFlag.LOW, WideFlag.TOP)) + " " + ops?.get()))
+```
+
+```stdout
+flagset(LOW, TOP) flagset(BLOCKING, HIGH_BIT)
+flagset(LOW, TOP) flagset(BLOCKING, HIGH_BIT)
+```
+
+## Flagsets through a generic interface
+
+```babble
+def Source of T = interface (
+    def one: fn (): T
+    def two = fn (): T -> (this.one())
+)
+def P = class () implements Source of (flagset of Perm) (
+    def one = fn (): flagset of Perm -> (flagset(Perm.WRITE))
+)
+def s: Source of (flagset of Perm) = P()
+println("" + s.one() + " " + s.two())
+```
+
+```stdout
+flagset(WRITE) flagset(WRITE)
+```
+
+## Flagset arguments through a generic interface
+
+```babble
+def Mapper of T = interface (def get: fn (T): T)
+def P = class () implements Mapper of (flagset of Perm) (
+    def get = fn (a: flagset of Perm): flagset of Perm -> (a | flagset(Perm.EXEC))
+)
+def m: Mapper of (flagset of Perm) = P()
+for _ in 0..<2 do (assert(m.get(flagset(Perm.READ)) == flagset(Perm.READ, Perm.EXEC)))
+```
+
+## Interface method implemented by a function member on flagsets
+
+```babble
+def Adder = interface (def add: fn (flagset of Perm): flagset of Perm)
+def plus = fn (e: flagset of Perm): shared fn (flagset of Perm): flagset of Perm -> (
+    fn (a: flagset of Perm): flagset of Perm -> (a | e)
+)
+def Sum = class () implements Adder (def add = plus(flagset(Perm.EXEC)))
+def a: Adder = Sum()
+for _ in 0..<2 do (assert(a.add(flagset(Perm.READ)) == flagset(Perm.READ, Perm.EXEC)))
+```
+
+## User-defined iterator of flagsets
+
+```babble
+def It = class (var n: int) (
+    def hasNext = fn (): bool -> (this.n > 0)
+    def next = fn mut (): flagset of Perm -> (
+        this.n -= 1
+        if this.n == 1 then (flagset(Perm.READ)) else (flagset(Perm.WRITE))
+    )
+)
+def W = class () (def iterator = fn (): It -> (It(2)))
+for x in W() do (println(Perm.READ in x))
+for x: any in W() do (println(x))
+for _ in W() do (println("-"))
+```
+
+```stdout
+true
+false
+flagset(READ)
+flagset(WRITE)
+-
+-
+```
+
+## Flagsets through a Java functional interface
+
+```babble
+# skip wasm: not portable: java.*
+# skip babblebabble: uses Java classes
+def Mark = class () implements java.util.function.UnaryOperator of (flagset of Perm) (
+    def apply = fn mut (x: flagset of Perm): flagset of Perm -> (x | flagset(Perm.EXEC))
+)
+def xs: mut list of (flagset of Perm) = list(flagset(Perm.READ), flagset(Perm.WRITE))
+xs.replaceAll(Mark())
+println(xs)
+```
+
+```stdout
+[flagset(READ, EXEC), flagset(WRITE, EXEC)]
+```
+
 ## Bounded scalar return from size()
 
 ```babble

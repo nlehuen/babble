@@ -987,7 +987,16 @@ final class CallEmitter {
             emitBoundTypedArgs(callArgExprs(parameters), binding, sig.parameterKinds());
             mc.line(lineNumber);
             String halfTags = halfCallTags(sig.parameterKinds(), sig.returnKind());
-            if (halfTags != null) {
+            String flagSets = emitter.constantPool.packFlagSets(sig);
+            if (!flagSets.isEmpty()) {
+                mv.invokedynamic(
+                        "typedCallFlagSets",
+                        desc.toString(),
+                        TYPED_CALL_FLAG_SETS_BOOTSTRAP,
+                        missingBits,
+                        halfTags != null ? halfTags : "",
+                        flagSets);
+            } else if (halfTags != null) {
                 mv.invokedynamic(
                         "typedCallTagged",
                         desc.toString(),

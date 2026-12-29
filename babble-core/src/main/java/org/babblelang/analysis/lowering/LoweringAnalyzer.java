@@ -703,8 +703,9 @@ public final class LoweringAnalyzer {
         LoweringTargets.FunctionSignature nextSig =
                 info.nextFn() != null
                         ? new LoweringTargets.FunctionSignature(
-                                new PrimitiveKind[0],
-                                PrimitiveKind.storageOf(info.nextFn().result()))
+                                        new PrimitiveKind[0],
+                                        PrimitiveKind.storageOf(info.nextFn().result()))
+                                .withFlagSets(new Type[0], info.nextFn().result())
                         : null;
         LoweringTargets.ForLoopTarget target =
                 new LoweringTargets.ForLoopTarget(

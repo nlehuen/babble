@@ -3,6 +3,7 @@ package org.babblelang.backend.wasm;
 import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
@@ -68,8 +69,7 @@ public final class WasmCallEmitter {
         }
         if (fi == null) {
             // Fallback to dynamic call if target function is not in this module
-            emitGenericCallExpr(
-                    call.receiver(), call.argExprs(), call.meta().kind(), call.meta().line());
+            emitGenericCallExpr(call.receiver(), call.argExprs(), call.meta());
             return;
         }
         int envTemp = -1;
@@ -104,7 +104,7 @@ public final class WasmCallEmitter {
                 call.meta().line(),
                 linClone != null ? linMask : 0);
         c.call(linClone != null ? linClone.funcIdx() : fi.directFuncIdx);
-        ctx.stackKind = fi.hir.returnKind();
+        fe.callResult(fi.hir, call.meta());
     }
 
     public void emitDirectStaticMethodCall(
@@ -149,8 +149,7 @@ public final class WasmCallEmitter {
                                     true,
                                     org.babblelang.ir.hir.ExprMeta.of(line, PrimitiveKind.NONE))
                             : sel;
-            emitGenericCallWithCallArgs(
-                    callee, call.args(), dsm.binding(), call.meta().kind(), line);
+            emitGenericCallWithCallArgs(callee, call.args(), dsm.binding(), call.meta());
             return;
         }
         boolean mayHitTdz =
@@ -188,7 +187,7 @@ public final class WasmCallEmitter {
         emitBoundDirectArgs(
                 fi, -1, null, call.args(), dsm.binding(), line, linClone != null ? linMask : 0);
         c.call(linClone != null ? linClone.funcIdx() : fi.directFuncIdx);
-        ctx.stackKind = fi.hir.returnKind();
+        fe.callResult(fi.hir, call.meta());
     }
 
     public boolean isGuaranteedDefinedPureRef(HirExpr expr) {
@@ -339,7 +338,7 @@ public final class WasmCallEmitter {
                     } else if (boxedOpt) {
                         fe.emitBoxed(argAt(plainArgs, callArgs, p));
                     } else {
-                        fe.emitAs(argAt(plainArgs, callArgs, p), hp.kind());
+                        fe.emitAs(argAt(plainArgs, callArgs, p), hp.kind(), hp.flagSet());
                         fi.castArg(c, p);
                     }
                 } else if (boxedOpt) {
@@ -371,6 +370,7 @@ public final class WasmCallEmitter {
         for (int a = 0; a < srcCount; a++) {
             HirExpr argExpr = argAt(plainArgs, callArgs, a);
             PrimitiveKind targetKind = PrimitiveKind.NONE;
+            org.babblelang.ir.hir.HirFlagSetMeta targetFlagSet = null;
             for (int p = 0; p < binding.paramToArg().length && p < paramCount; p++) {
                 if (p != binding.restParam() && binding.paramToArg()[p] == a) {
                     HirParam hp = hf.params().get(p);
@@ -378,10 +378,11 @@ public final class WasmCallEmitter {
                             (fi.hasBoxedMissingOptParams && hp.defaultValue() != null)
                                     ? PrimitiveKind.NONE
                                     : hp.kind();
+                    targetFlagSet = hp.flagSet();
                     break;
                 }
             }
-            fe.emitAs(argExpr, targetKind);
+            fe.emitAs(argExpr, targetKind, targetFlagSet);
             argKinds[a] = targetKind;
             argLocals[a] = ctx.newLocal("$arg" + a, ts.valTypeFor(targetKind));
             c.localSet(argLocals[a]);
@@ -586,7 +587,7 @@ public final class WasmCallEmitter {
             emitBoundDirectArgs(
                     staticTarget, -1, null, call.args(), dyn.binding(), call.meta().line());
             ctx.code.call(staticTarget.directFuncIdx);
-            ctx.stackKind = staticTarget.hir.returnKind();
+            fe.callResult(staticTarget.hir, call.meta());
             return;
         }
         // 1d. Direct typed constructor call for immutable non-capturing classes
@@ -594,12 +595,7 @@ public final class WasmCallEmitter {
             return;
         }
         // 2. General indirect call via $FnBase.genericCall
-        emitGenericCallWithCallArgs(
-                call.receiver(),
-                call.args(),
-                dyn.binding(),
-                call.meta().kind(),
-                call.meta().line());
+        emitGenericCallWithCallArgs(call.receiver(), call.args(), dyn.binding(), call.meta());
     }
 
     private void emitDynamicArrayProtocolCall(
@@ -683,7 +679,7 @@ public final class WasmCallEmitter {
         }
         ctx.popBlock();
         c.end();
-        finishBoxedResult(call.meta().kind(), line);
+        finishBoxedResult(call.meta());
     }
 
     private void emitDynamicTensorObjectMethod(
@@ -716,7 +712,7 @@ public final class WasmCallEmitter {
         emitDynamicMethodOnReceiverLocal(r, dm.memberName(), call.args(), dyn.binding(), line);
         ctx.popBlock();
         c.end();
-        finishBoxedResult(call.meta().kind(), line);
+        finishBoxedResult(call.meta());
     }
 
     private void emitDynamicStringReplace(
@@ -769,7 +765,7 @@ public final class WasmCallEmitter {
         emitDynamicMethodOnReceiverLocal(r, "replace", call.args(), dyn.binding(), line);
         ctx.popBlock();
         c.end();
-        finishBoxedResult(call.meta().kind(), line);
+        finishBoxedResult(call.meta());
     }
 
     private void emitDynamicCollectionRemove(
@@ -835,13 +831,14 @@ public final class WasmCallEmitter {
         c.end();
         ctx.popBlock();
         c.end();
-        finishBoxedResult(call.meta().kind(), line);
+        finishBoxedResult(call.meta());
     }
 
-    private void finishBoxedResult(PrimitiveKind expectedKind, int line) {
+    private void finishBoxedResult(ExprMeta expected) {
         fe.ctx().stackKind = PrimitiveKind.NONE;
-        if (expectedKind.isPrimitive()) {
-            fe.convertStack(PrimitiveKind.NONE, expectedKind, line);
+        if (expected.kind().isPrimitive()) {
+            fe.convertStack(
+                    PrimitiveKind.NONE, expected.kind(), expected.line(), expected.flagSet());
         }
     }
 
@@ -1148,8 +1145,8 @@ public final class WasmCallEmitter {
         return fnLocal;
     }
 
-    private void emitGenericCallExpr(
-            HirExpr callee, List<HirExpr> args, PrimitiveKind expectedKind, int line) {
+    private void emitGenericCallExpr(HirExpr callee, List<HirExpr> args, ExprMeta expected) {
+        int line = expected.line();
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         fe.emitBoxed(callee);
@@ -1167,7 +1164,7 @@ public final class WasmCallEmitter {
                 .refAsNonNull()
                 .structGet(ts.fnBaseType, 0)
                 .callRef(ts.genericCallSigType);
-        finishBoxedResult(expectedKind, line);
+        finishBoxedResult(expected);
     }
 
     public void emitDynamicMethodOnReceiverLocal(
@@ -1185,12 +1182,12 @@ public final class WasmCallEmitter {
             HirExpr callee,
             List<HirCallArg> args,
             LoweringTargets.ArgumentBinding binding,
-            PrimitiveKind expectedKind,
-            int line) {
+            ExprMeta expected) {
+        int line = expected.line();
         fe.emitBoxed(callee);
         int fnLocal = checkCallableOnStackToLocal("$callee", "$calleeAny", line);
         emitGenericInvokeOnFnLocal(fnLocal, args, binding, line);
-        finishBoxedResult(expectedKind, line);
+        finishBoxedResult(expected);
     }
 
     /** Copies a {@code $List} local into a newly allocated exact-sized {@code $AnyArr} local. */

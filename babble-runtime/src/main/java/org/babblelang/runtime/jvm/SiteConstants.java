@@ -58,7 +58,8 @@ public final class SiteConstants {
             String packedParams,
             String packedOptionals,
             String packedWidenRanks,
-            String packedParamChecks) {
+            String packedParamChecks,
+            String packedFlagSets) {
         boolean hasSpec = (flags & CallableHandles.FLAG_HAS_SPEC) != 0;
         boolean packRest = (flags & CallableHandles.FLAG_PACK_REST) != 0;
         boolean captureFreeStatic = (flags & CallableHandles.FLAG_CAPTURE_FREE_STATIC) != 0;
@@ -85,7 +86,8 @@ public final class SiteConstants {
                 widenRanks,
                 paramChecks,
                 resolvedName,
-                retHalfKind);
+                retHalfKind,
+                CallableHandles.unpackFlagSets(lookup, packedFlagSets, params.length));
     }
 
     private static byte retHalfKind(int flags) {
@@ -115,7 +117,8 @@ public final class SiteConstants {
             String packedParams,
             String packedOptionals,
             String packedWidenRanks,
-            String packedParamChecks) {
+            String packedParamChecks,
+            String packedFlagSets) {
         boolean hasSpec = (flags & CallableHandles.FLAG_HAS_SPEC) != 0;
         boolean packRest = (flags & CallableHandles.FLAG_PACK_REST) != 0;
         byte retHalfKind = retHalfKind(flags);
@@ -140,7 +143,8 @@ public final class SiteConstants {
                         widenRanks,
                         paramChecks,
                         memberName,
-                        retHalfKind));
+                        retHalfKind,
+                        CallableHandles.unpackFlagSets(lookup, packedFlagSets, params.length)));
     }
 
     /**
@@ -162,7 +166,8 @@ public final class SiteConstants {
             String packedParams,
             String packedOptionals,
             String packedWidenRanks,
-            String packedParamChecks)
+            String packedParamChecks,
+            String packedFlagSets)
             throws ReflectiveOperationException {
         // The interface is passed explicitly: a handle to a default named after a public Object
         // method (toString) reveals Object as its declaring class (BIP032).
@@ -182,7 +187,8 @@ public final class SiteConstants {
                 packedParams,
                 packedOptionals,
                 packedWidenRanks,
-                packedParamChecks);
+                packedParamChecks,
+                packedFlagSets);
     }
 
     /**
@@ -240,7 +246,8 @@ public final class SiteConstants {
             String packedParams,
             String packedOptionals,
             String packedWidenRanks,
-            String packedParamChecks) {
+            String packedParamChecks,
+            String packedFlagSets) {
         boolean packRest = (flags & CallableHandles.FLAG_PACK_REST) != 0;
         boolean singleton = (flags & CallableHandles.FLAG_CAPTURE_FREE_STATIC) != 0;
         int prefixCount = singleton ? 0 : 1;
@@ -264,7 +271,9 @@ public final class SiteConstants {
                         optionals,
                         widenRanks,
                         paramChecks,
-                        className);
+                        className,
+                        (byte) 0,
+                        CallableHandles.unpackFlagSets(lookup, packedFlagSets, params.length));
         return (bc, inst, args, names, site) ->
                 CallableHandles.invokeConstructor(meta, bc, args, names);
     }

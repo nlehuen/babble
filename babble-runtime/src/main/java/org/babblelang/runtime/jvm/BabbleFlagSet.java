@@ -226,6 +226,18 @@ public final class BabbleFlagSet implements Iterable<Object> {
         return new BabbleFlagSet(s, bits);
     }
 
+    /** {@link #box32} for compiled code that already has the bits on its operand stack. */
+    public static BabbleFlagSet boxBits(
+            int bits, Class<?> enumClass, String enumTypeId, String enumName, boolean sparse) {
+        return box32(enumClass, enumTypeId, enumName, sparse, bits);
+    }
+
+    /** {@link #box64} for compiled code that already has the bits on its operand stack. */
+    public static BabbleFlagSet boxBits(
+            long bits, Class<?> enumClass, String enumTypeId, String enumName, boolean sparse) {
+        return box64(enumClass, enumTypeId, enumName, sparse, bits);
+    }
+
     public static int unbox32(Object value, String enumTypeId, String display) {
         if (value instanceof BabbleFlagSet fs && fs.schema.enumTypeId.equals(enumTypeId)) {
             return (int) fs.bits;

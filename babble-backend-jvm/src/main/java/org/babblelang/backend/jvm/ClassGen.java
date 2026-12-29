@@ -18,6 +18,7 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirClass;
+import org.babblelang.ir.hir.HirFlagSetMeta;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.ir.hir.HirVar;
@@ -853,8 +854,8 @@ final class ClassGen {
             loadKindOn(m, p.kind(), paramSlots[i]);
             String fromDesc =
                     emitter.nominalTypes.resolveParamOrReturnDesc(p.kind(), p.nominalDescriptor());
-            JvmNominalTypes.emitAdaptKindAndRef(
-                    m, p.kind(), fromDesc, mk, fieldDescriptor(memberIdx), writer);
+            emitter.nominalTypes.emitAdaptKindAndRef(
+                    m, p.kind(), fromDesc, mk, fieldDescriptor(memberIdx), p.flagSet(), writer);
         }
         m.invokespecial(name, "<init>", initDescriptor);
         // The methods are per-class constants (isStaticMethodMember): nothing to store.
@@ -911,14 +912,7 @@ final class ClassGen {
                         for (int i = 0; i < ifaceCount; i++) {
                             HirParam param = params.get(i);
                             emitter.nominalTypes.emitAdaptBridgeArgAndRef(
-                                    m,
-                                    sig,
-                                    paramSlots,
-                                    i,
-                                    param.kind(),
-                                    param.nominalDescriptor(),
-                                    param.wideningRank(),
-                                    writer);
+                                    m, sig, paramSlots, i, param, writer);
                         }
                         for (int i = ifaceCount; i < fnCount; i++) {
                             emitDefaultValueOn(m, params.get(i).kind());
@@ -926,13 +920,7 @@ final class ClassGen {
                         emitRemapBridgeMask(m, emitter.constantPool, sig, fn, ifaceCount);
                         m.invokevirtual(
                                 name, jvmMethod, emitter.nominalTypes.methodSpecDescriptor(fn));
-                        JvmNominalTypes.emitAdaptKindAndRef(
-                                m,
-                                fn.returnKind(),
-                                emitter.nominalTypes.resolvedReturnDesc(fn),
-                                sig.returnKind(),
-                                emitter.nominalTypes.resolvedReturnDesc(sig),
-                                writer);
+                        emitter.nominalTypes.emitAdaptReturn(m, fn, sig, writer);
                         m.insn(returnInsn(sig.returnKind()));
                     } else {
                         boolean viaCompiledMethod = fn.hasSpec();
@@ -940,7 +928,7 @@ final class ClassGen {
                             emitter.emitCompiledMethodConstant(m, fn, this);
                         }
                         m.aload(0);
-                        packBridgeArgsArray(m, sig, paramSlots);
+                        emitter.nominalTypes.packBridgeArgsArray(m, sig, paramSlots);
                         if (sig.restIndex() >= 0 && sig.restIndex() < ifaceCount) {
                             m.dup();
                             ConstantPool.pushInt(m, sig.restIndex());
@@ -966,13 +954,7 @@ final class ClassGen {
                         } else {
                             m.invokevirtual(name, jvmMethod, METHOD_DESCRIPTOR);
                         }
-                        JvmNominalTypes.emitAdaptKindAndRef(
-                                m,
-                                PrimitiveKind.NONE,
-                                "Ljava/lang/Object;",
-                                sig.returnKind(),
-                                emitter.nominalTypes.resolvedReturnDesc(sig),
-                                writer);
+                        emitter.nominalTypes.emitAdaptObjectReturn(m, sig, writer);
                         m.insn(returnInsn(sig.returnKind()));
                     }
                 } else {
@@ -1027,26 +1009,13 @@ final class ClassGen {
                 for (int i = 0; i < count; i++) {
                     HirParam param = params.get(i);
                     emitter.nominalTypes.emitAdaptBridgeArgAndRef(
-                            m,
-                            uSig,
-                            paramSlots,
-                            i,
-                            param.kind(),
-                            param.nominalDescriptor(),
-                            param.wideningRank(),
-                            writer);
+                            m, uSig, paramSlots, i, param, writer);
                 }
                 m.invokevirtual(
                         name,
                         unbFn.jvmMethodName(),
                         emitter.nominalTypes.methodSpecDescriptor(unbFn));
-                JvmNominalTypes.emitAdaptKindAndRef(
-                        m,
-                        unbFn.returnKind(),
-                        emitter.nominalTypes.resolvedReturnDesc(unbFn),
-                        uSig.returnKind(),
-                        emitter.nominalTypes.resolvedReturnDesc(uSig),
-                        writer);
+                emitter.nominalTypes.emitAdaptReturn(m, unbFn, uSig, writer);
                 m.insn(returnInsn(uSig.returnKind()));
             } else if (emitter.bridges.countDirectParentsWithUnboxedMethod(
                             hierarchy, uAnc.memberName(), uAnc.descriptor())
@@ -1101,20 +1070,14 @@ final class ClassGen {
                     "callable",
                     "(Ljava/lang/Object;L" + CALL_SITE + ";)L" + CALLABLE + ";");
         }
-        packBridgeArgsArray(m, sig, paramSlots);
+        emitter.nominalTypes.packBridgeArgsArray(m, sig, paramSlots);
         m.aconst_null();
         emitter.constantPool.emitSyntheticCallSite(m, calleeName, ifaceCount);
         m.invokeinterface(
                 CALLABLE,
                 "call",
                 "([Ljava/lang/Object;[Ljava/lang/String;L" + CALL_SITE + ";)Ljava/lang/Object;");
-        JvmNominalTypes.emitAdaptKindAndRef(
-                m,
-                PrimitiveKind.NONE,
-                "Ljava/lang/Object;",
-                sig.returnKind(),
-                emitter.nominalTypes.resolvedReturnDesc(sig),
-                writer);
+        emitter.nominalTypes.emitAdaptObjectReturn(m, sig, writer);
         m.insn(returnInsn(sig.returnKind()));
     }
 
@@ -1342,7 +1305,9 @@ final class ClassGen {
                             javaParamSlots[i],
                             param.kind(),
                             param.wideningRank(),
-                            param.checkedType());
+                            param.checkedType(),
+                            param.flagSet(),
+                            emitter.nominalTypes);
                     if (!param.kind().isPrimitive()) {
                         JvmNominalTypes.emitCastFromObjectIfNominal(
                                 m,
@@ -1365,7 +1330,12 @@ final class ClassGen {
                     }
                 }
                 m.invokevirtual(name, jvmMethod, emitter.nominalTypes.methodSpecDescriptor(ownFn));
-                emitReturnToJava(m, ownFn.returnKind(), retType, descText);
+                emitReturnToJava(
+                        m,
+                        emitter.nominalTypes.boxFlagSet(
+                                m, ownFn.returnKind(), ownFn.returnFlagSet()),
+                        retType,
+                        descText);
             } else {
                 boolean callViaCompiledMethod = ownFn.hasSpec();
                 if (callViaCompiledMethod) {
@@ -1373,7 +1343,11 @@ final class ClassGen {
                 }
                 m.aload(0);
                 emitPackJavaBridgeArgs(
-                        m, paramTypes, javaParamSlots, paramCheckedDescs(ownFn, paramTypes.length));
+                        m,
+                        paramTypes,
+                        javaParamSlots,
+                        paramCheckedDescs(ownFn, paramTypes.length),
+                        emitter.nominalTypes);
                 if (jm.isVarArgs()
                         && ownFn.restIndex() == paramTypes.length - 1
                         && paramTypes.length > 0) {
@@ -1421,7 +1395,9 @@ final class ClassGen {
                         javaParamSlots[i],
                         ancSig.parameterKinds()[i],
                         -1,
-                        inheritedProvFn.params().get(i).checkedType());
+                        inheritedProvFn.params().get(i).checkedType(),
+                        HirFlagSetMeta.from(ancSig.flagSet(i), -1),
+                        emitter.nominalTypes);
                 if (!ancSig.parameterKinds()[i].isPrimitive()) {
                     JvmNominalTypes.emitCastFromObjectIfNominal(
                             m,
@@ -1446,7 +1422,14 @@ final class ClassGen {
             } else {
                 m.invokevirtual(name, babbleAnc.jvmMethodName(), babbleAnc.descriptor());
             }
-            emitReturnToJava(m, ancSig.returnKind(), retType, descText);
+            emitReturnToJava(
+                    m,
+                    emitter.nominalTypes.boxFlagSet(
+                            m,
+                            ancSig.returnKind(),
+                            HirFlagSetMeta.from(ancSig.returnFlagSet(), -1)),
+                    retType,
+                    descText);
         } else {
             m.aload(0);
             m.ldc(mName);
@@ -1474,7 +1457,8 @@ final class ClassGen {
                     m,
                     paramTypes,
                     javaParamSlots,
-                    paramCheckedDescs(fallbackFn, paramTypes.length));
+                    paramCheckedDescs(fallbackFn, paramTypes.length),
+                    emitter.nominalTypes);
             m.aconst_null();
             emitter.constantPool.emitJavaCallSite(m, mName, paramTypes.length);
             m.invokeinterface(

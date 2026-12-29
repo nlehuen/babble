@@ -12,6 +12,7 @@ import java.util.Set;
 import org.babblelang.analysis.model.JvmMethodNames;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.HirFlagSetMeta;
 import org.babblelang.ir.hir.HirModule;
 
 /**
@@ -413,8 +414,14 @@ final class BridgeHelpers {
                 String toDesc =
                         emitter.nominalTypes.resolveParamOrReturnDesc(
                                 boxedSig.parameterKinds()[i], boxedSig.parameterJvmDescriptor(i));
-                JvmNominalTypes.emitAdaptKindAndRef(
-                        m, uk, fromDesc, boxedSig.parameterKinds()[i], toDesc, writer);
+                emitter.nominalTypes.emitAdaptKindAndRef(
+                        m,
+                        uk,
+                        fromDesc,
+                        boxedSig.parameterKinds()[i],
+                        toDesc,
+                        HirFlagSetMeta.from(boxedSig.flagSet(i), -1),
+                        writer);
                 flatIdx++;
             } else {
                 String recJvm = emitter.allClassJvmNames.get(up.recordTypeId());
@@ -459,12 +466,13 @@ final class BridgeHelpers {
                 String toDesc =
                         emitter.nominalTypes.resolveParamOrReturnDesc(
                                 boxedSig.parameterKinds()[i], boxedSig.parameterJvmDescriptor(i));
-                JvmNominalTypes.emitAdaptKindAndRef(
+                emitter.nominalTypes.emitAdaptKindAndRef(
                         m,
                         PrimitiveKind.NONE,
                         "L" + recJvm + ";",
                         boxedSig.parameterKinds()[i],
                         toDesc,
+                        null,
                         writer);
             }
         }
@@ -475,13 +483,7 @@ final class BridgeHelpers {
                 boxedMethodName,
                 emitter.nominalTypes.bridgeDescriptor(boxedSig),
                 ownerIsInterface);
-        JvmNominalTypes.emitAdaptKindAndRef(
-                m,
-                boxedSig.returnKind(),
-                emitter.nominalTypes.resolvedReturnDesc(boxedSig),
-                uSig.returnKind(),
-                emitter.nominalTypes.resolvedReturnDesc(uSig),
-                writer);
+        emitter.nominalTypes.emitAdaptReturn(m, boxedSig, uSig, writer);
         m.insn(JvmPrimitives.returnInsn(uSig.returnKind()));
         return true;
     }
@@ -528,25 +530,12 @@ final class BridgeHelpers {
             m.aload(0);
             for (int i = 0; i < argCount; i++) {
                 emitter.nominalTypes.emitAdaptBridgeArgAndRef(
-                        m,
-                        targetSig,
-                        paramSlots,
-                        i,
-                        provSig.parameterKinds()[i],
-                        provSig.parameterJvmDescriptor(i),
-                        -1,
-                        emitter.classWriter);
+                        m, targetSig, paramSlots, i, provSig, emitter.classWriter);
             }
             JvmPrimitives.emitRemapSignatureMask(
                     m, emitter.constantPool, targetSig, provSig, argCount);
             m.invokespecial(directParentJvm, provMethod, provDesc, true);
-            JvmNominalTypes.emitAdaptKindAndRef(
-                    m,
-                    provSig.returnKind(),
-                    emitter.nominalTypes.resolvedReturnDesc(provSig),
-                    targetSig.returnKind(),
-                    emitter.nominalTypes.resolvedReturnDesc(targetSig),
-                    emitter.classWriter);
+            emitter.nominalTypes.emitAdaptReturn(m, provSig, targetSig, emitter.classWriter);
             m.insn(JvmPrimitives.returnInsn(targetSig.returnKind()));
             return;
         }
@@ -574,7 +563,7 @@ final class BridgeHelpers {
                             + JvmPrimitives.CALLABLE
                             + ";");
         }
-        JvmPrimitives.packBridgeArgsArray(m, targetSig, paramSlots);
+        emitter.nominalTypes.packBridgeArgsArray(m, targetSig, paramSlots);
         m.aconst_null();
         emitter.constantPool.emitSyntheticCallSite(m, memberName, argCount);
         m.invokeinterface(
@@ -583,13 +572,7 @@ final class BridgeHelpers {
                 "([Ljava/lang/Object;[Ljava/lang/String;L"
                         + JvmPrimitives.CALL_SITE
                         + ";)Ljava/lang/Object;");
-        JvmNominalTypes.emitAdaptKindAndRef(
-                m,
-                PrimitiveKind.NONE,
-                "Ljava/lang/Object;",
-                targetSig.returnKind(),
-                emitter.nominalTypes.resolvedReturnDesc(targetSig),
-                emitter.classWriter);
+        emitter.nominalTypes.emitAdaptObjectReturn(m, targetSig, emitter.classWriter);
         m.insn(JvmPrimitives.returnInsn(targetSig.returnKind()));
     }
 }

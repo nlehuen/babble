@@ -115,7 +115,7 @@ final class HirEmitter {
         this.sourceFile =
                 sourceFileName(sourceFileOverride != null ? sourceFileOverride : sourceName);
         this.runtimeLoader = runtimeLoader;
-        this.constantPool = new ConstantPool(className, sourceName);
+        this.constantPool = new ConstantPool(className, sourceName, this::resolveEnumJvmName);
         this.allInterfaceJvmNames = module.allInterfaceJvmNames();
         this.allClassJvmNames = module.allClassJvmNames();
         this.classHierarchy =
@@ -125,7 +125,9 @@ final class HirEmitter {
         this.writersByJvmName.put(className, classWriter);
         this.debugEmitter = new JvmDebugEmitter(module, sourceFile, debug);
         this.localVars = new JvmLocalVarEmitter(debug);
-        this.nominalTypes = new JvmNominalTypes(this.allClassJvmNames, this.allInterfaceJvmNames);
+        this.nominalTypes =
+                new JvmNominalTypes(
+                        this.allClassJvmNames, this.allInterfaceJvmNames, this::resolveEnumJvmName);
         this.entries = new MethodEntryEmitter(this);
         this.frameVars = new FrameVarEmitter(this);
         this.bridges = new BridgeHelpers(this);

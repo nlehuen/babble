@@ -16,14 +16,45 @@ public record HirParam(
         LoweringTargets.ParamOwnership ownership,
         boolean mutable,
         int line,
-        String nominalDescriptor) {
+        String nominalDescriptor,
+        HirFlagSetMeta flagSet) {
     public HirParam {
+        flagSet = flagSet == null && var != null ? var.flagSet() : flagSet;
         kind = kind != null ? kind : PrimitiveKind.NONE;
         ownership = ownership != null ? ownership : LoweringTargets.ParamOwnership.DEFAULT;
         nominalDescriptor =
                 nominalDescriptor != null
                         ? nominalDescriptor
                         : org.babblelang.analysis.model.NominalRefTypes.primitiveDesc(kind);
+    }
+
+    public HirParam(
+            String name,
+            HirVar var,
+            PrimitiveKind kind,
+            int wideningRank,
+            String checkedType,
+            int memberIndex,
+            HirExpr defaultValue,
+            LoweringTargets.JavaSamTarget samTarget,
+            LoweringTargets.ParamOwnership ownership,
+            boolean mutable,
+            int line,
+            String nominalDescriptor) {
+        this(
+                name,
+                var,
+                kind,
+                wideningRank,
+                checkedType,
+                memberIndex,
+                defaultValue,
+                samTarget,
+                ownership,
+                mutable,
+                line,
+                nominalDescriptor,
+                null);
     }
 
     public HirParam(
@@ -131,11 +162,7 @@ public record HirParam(
                 ownership,
                 mutable,
                 line,
-                nominalDescriptor);
-    }
-
-    /** Flagset metadata of this parameter, or {@code null} for non-flagset parameters. */
-    public HirFlagSetMeta flagSet() {
-        return var != null ? var.flagSet() : null;
+                nominalDescriptor,
+                flagSet);
     }
 }

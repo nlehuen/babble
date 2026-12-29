@@ -11,6 +11,7 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.CallSite;
 import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFlagSetMeta;
 import org.babblelang.ir.hir.HirIntrinsic;
 
 /**
@@ -759,7 +760,9 @@ final class LoopEmitter {
         MethodEmitContext c = ctx();
         JvmCodeWriter mv = c.mv;
         LoweringTargets.ForLoopTarget target = f.target();
+        HirFlagSetMeta loopFs = f.loopVar() != null ? f.loopVar().flagSet() : null;
         c.stackKind = elemStackKind;
+        c.stackFlagSet = elemFlagSet(target, elemStackKind);
         if (target != null && target.elemCheck() != null) {
             emitter.convertStack(c.stackKind, PrimitiveKind.NONE);
             c.line(f.meta().line());
@@ -772,9 +775,11 @@ final class LoopEmitter {
             c.stackKind = PrimitiveKind.NONE;
         }
         emitter.widenStackRank(f.meta().wideningRank());
-        PrimitiveKind varKind = target != null ? target.elemKind() : PrimitiveKind.NONE;
-        org.babblelang.ir.hir.HirFlagSetMeta loopFs =
-                f.loopVar() != null ? f.loopVar().flagSet() : null;
+        // An element that no variable holds is dropped as it is.
+        PrimitiveKind varKind =
+                f.loopVar() == null
+                        ? c.stackKind
+                        : target != null ? target.elemKind() : PrimitiveKind.NONE;
         emitter.convertStack(c.stackKind, varKind, loopFs);
         int elemTmp = c.newLocal(varKind);
         storeKindOn(mv, varKind, elemTmp);
@@ -799,6 +804,15 @@ final class LoopEmitter {
         } finally {
             c.loopTargets.pop();
         }
+    }
+
+    /** The flagset type of an element that {@code next()} gives as raw bits, else null. */
+    private static HirFlagSetMeta elemFlagSet(
+            LoweringTargets.ForLoopTarget target, PrimitiveKind elemStackKind) {
+        LoweringTargets.FunctionSignature next = target != null ? target.nextSig() : null;
+        return next != null && elemStackKind.isPrimitive()
+                ? HirFlagSetMeta.from(next.returnFlagSet(), -1)
+                : null;
     }
 
     void emitZeroArgBabbleCall(
@@ -828,7 +842,11 @@ final class LoopEmitter {
                     "(L" + CALLABLE + ";L" + CALL_SITE + ";)" + jvmDescriptor(sig.returnKind());
             c.line(lineNumber);
             String halfTags = halfCallTags(new PrimitiveKind[0], sig.returnKind());
-            if (halfTags != null) {
+            String flagSets = emitter.constantPool.packFlagSets(sig);
+            if (!flagSets.isEmpty()) {
+                mv.invokedynamic(
+                        "typedCallFlagSets", desc, TYPED_CALL_FLAG_SETS_BOOTSTRAP, 0, "", flagSets);
+            } else if (halfTags != null) {
                 mv.invokedynamic("typedCallTagged", desc, TYPED_CALL_TAGGED_BOOTSTRAP, 0, halfTags);
             } else {
                 mv.invokedynamic("typedCall", desc, TYPED_CALL_BOOTSTRAP);
