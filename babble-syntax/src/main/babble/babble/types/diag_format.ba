@@ -369,7 +369,7 @@ def compactTypeArgs = fn (args: list of ast.TypeAst): string -> (
     sb.toString()
 )
 
-def compactType = fn (t: ast.TypeAst): string -> (sourceTypeText(t, "", ""))
+export def compactType = fn (t: ast.TypeAst): string -> (sourceTypeText(t, "", ""))
 
 # A type as the source writes it: `of` between `sep` spaces, and arguments separated by `, `.
 def sourceTypeText = fn (t: ast.TypeAst, sep: string, comma: string): string -> (

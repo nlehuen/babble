@@ -9,6 +9,7 @@ def env = import("babble/types/env.ba")
 def tr = import("babble/types/type_resolve.ba")
 def cc = import("babble/types/call_check.ba")
 def decls = import("babble/types/check_decls.ba")
+def rules = import("babble/types/decl_rules.ba")
 
 def Span = tok.Span
 
@@ -120,6 +121,11 @@ def collectInterfaceMembers = fn (
     )
 )
 
+def memberSpan = fn (ce: ast.ClassExpr, name: string): Span -> (
+    for st in ce.body.exprs do (if st is ast.DefExpr and st.name == name then (return st.span))
+    ce.span
+)
+
 # Validates class/record implements list, required interface conformance, record var fields, W0001, E0124.
 export def checkClassHierarchy = fn io (
     host: mut shared env.CheckerHost,
@@ -175,6 +181,8 @@ export def checkClassHierarchy = fn io (
         )
     )
     if info == null or info.supers.isEmpty() then (return)
+    rules.checkParents(ce.implementsList, info.supers, scope, host.getDiags())
+    rules.checkSealed(info, false, ce.span, scope, h, host.getDiags())
     # Check implements targets are interfaces (E0122) & no cycles (E0120)
     def required = map of (string, string) ()
     def defaultOwners = map of (string, mut list of string) ()
@@ -251,7 +259,8 @@ export def checkClassHierarchy = fn io (
         def mName = ent.getKey()
         def ifaceName = ent.getValue()
         def own = info.members.get(mName)
-        def hasDefault = defaultOwners.containsKey(mName)
+        var hasDefault = false
+        for s in info.supers do (if rules.provider(s, mName, h) != null then (hasDefault = true))
         if own == null then (
             if not hasDefault then (
                 host.addErr("E0121", clsName + " does not implement " + ifaceName + "." + mName, ce.span)
@@ -264,7 +273,12 @@ export def checkClassHierarchy = fn io (
     for dent in defaultOwners.entrySet() do (
         def mName = dent.getKey()
         def owners = dent.getValue()
-        if owners.size() > 1 and not info.members.containsKey(mName) then (
+        def own = info.members.get(mName)
+        if own != null and own.isPrivate and not required.containsKey(mName) then (
+            def by = h.lookup(owners.get(0))?.name otherwise owners.get(0)
+            host.addErr("E0211", mName + " is private but " + by + " provides a public " + mName, rules.lineOf(memberSpan(ce, mName)))
+        )
+        if owners.size() > 1 and own == null then (
             def mostSpecific = list of string ()
             for oid in owners do (
                 var dominated = false
@@ -303,6 +317,8 @@ export def checkInterfaceBody = fn io (
     def info = h.lookup(effNomId)
     def iScope = env.TypeScope(scope, false, false, true, effNomId)
     if info != null then (
+        rules.checkParents(ie.extendsList, info.supers, scope, diags)
+        rules.checkSealed(info, true, ie.span, scope, h, diags)
         for tp in info.typeParams do (
             iScope.defineType(tp.name, m.TTypeVar(tp.name, tp.bound, tp.variadic))
         )
@@ -373,10 +389,8 @@ export def checkEnumBody = fn io (
     if ee.valueType != null then (
         def resolvedValT = tr.resolveTypeAst(ee.valueType, eScope, h, diags, resilient)
         valT = resolvedValT
-        if resolvedValT is m.TPrim and m.isFloatName(resolvedValT.name) then (
-            host.addErr("E0123", "Enum value type cannot be floating-point: " + resolvedValT.name, ee.valueType.span)
-        )
     )
+    if not rules.checkEnum(ee, valT, effNomId, scope, diags) then (valT = null)
     def definedConsts = set of string ()
     def constInitScope = env.TypeScope(scope, false, false, false, effNomId)
     for st in ee.body.exprs do (
@@ -419,138 +433,6 @@ export def checkEnumBody = fn io (
         return host.recordExprType(ee.span, m.TTypeValue(m.TNominal(info.id, info.name, info.kind)))
     )
     host.recordExprType(ee.span, m.T_UNKNOWN)
-)
-
-# Finds the first file-local non-exported nominal type reachable from `ty` (E0125).
-def findUnexportedLocal = fn (
-    ty: shared m.TType,
-    localNonExported: map of (string, Span),
-    depth: int = 0
-): m.TNominal? -> (
-    if depth > 16 then (return null)
-    match ty
-        case is m.TNominal then (
-            if localNonExported.containsKey(ty.id) then (return ty)
-            for a in ty.typeArgs do (
-                def hit = findUnexportedLocal(a, localNonExported, depth + 1)
-                if hit != null then (return hit)
-            )
-            null
-        )
-        case is m.TNullable then (findUnexportedLocal(ty.inner, localNonExported, depth + 1))
-        case is m.TGeneric then (
-            for a in ty.args do (
-                def hit = findUnexportedLocal(a, localNonExported, depth + 1)
-                if hit != null then (return hit)
-            )
-            null
-        )
-        case is m.TUnion then (
-            for mem in ty.members do (
-                def hit = findUnexportedLocal(mem, localNonExported, depth + 1)
-                if hit != null then (return hit)
-            )
-            null
-        )
-        case is m.TIntersection then (
-            for mem in ty.members do (
-                def hit = findUnexportedLocal(mem, localNonExported, depth + 1)
-                if hit != null then (return hit)
-            )
-            null
-        )
-        case is m.TFn then (
-            for p in ty.params do (
-                def hit = findUnexportedLocal(p.paramType, localNonExported, depth + 1)
-                if hit != null then (return hit)
-            )
-            findUnexportedLocal(ty.ret, localNonExported, depth + 1)
-        )
-        case is m.TOverload then (
-            for alt in ty.alts do (
-                def hit = findUnexportedLocal(alt, localNonExported, depth + 1)
-                if hit != null then (return hit)
-            )
-            null
-        )
-        case is m.TTypeValue then (findUnexportedLocal(ty.target, localNonExported, depth + 1))
-        else (null)
-)
-
-# Checks E0125 (ExposedPrivateType) on top-level exported declarations matching DeclarationHygieneChecks.java.
-export def checkExposedPrivateTypes = fn (
-    host: mut shared env.CheckerHost,
-    file: ast.FileAst,
-    rootScope: env.TypeScope
-): void -> (
-    def localNonExported = map of (string, Span) ()
-    def srcPrefix = host.getSourcePath() + "#"
-    for e in file.exprs do (
-        if e is ast.DefExpr and e.visibility != ast.Visibility.EXPORT then (
-            def ev = e.value
-            if ev != null and (ev is ast.ClassExpr or ev is ast.InterfaceExpr or ev is ast.EnumExpr) then (
-                def b = rootScope.bindings.get(e.name)
-                if b != null then (
-                    def bty = b.ty
-                    if bty is m.TTypeValue and bty.target is m.TNominal and bty.target.id.startsWith(srcPrefix) then (
-                        localNonExported.put(bty.target.id, ev.span)
-                    )
-                )
-            )
-        )
-    )
-    if localNonExported.isEmpty() then (return)
-    def h = host.getHierarchy()
-    for e in file.exprs do (
-        if e is ast.DefExpr and e.visibility == ast.Visibility.EXPORT then (
-            def b = rootScope.bindings.get(e.name)
-            if b == null then (continue)
-            def bty = b.ty
-            var exposed: m.TNominal? = null
-            var primarySp = e.span
-            if bty is m.TTypeValue and bty.target is m.TNominal then (
-                def info = h.lookup(bty.target.id)
-                if info != null then (
-                    if e.value is ast.ClassExpr then (
-                        for st in e.value.body.exprs do (
-                            if st is ast.DefExpr and st.visibility != ast.Visibility.PRIVATE then (
-                                def ms = info.members.get(st.name)
-                                if ms != null then (
-                                    exposed = findUnexportedLocal(ms.ty, localNonExported)
-                                    if exposed != null then (primarySp = st.span; break)
-                                )
-                            )
-                        )
-                    )
-                    if exposed == null then (
-                        for ms in info.members.values() do (
-                            if not ms.isPrivate then (
-                                exposed = findUnexportedLocal(ms.ty, localNonExported)
-                                if exposed != null then (break)
-                            )
-                        )
-                    )
-                )
-            ) else (
-                exposed = findUnexportedLocal(bty, localNonExported)
-            )
-            if exposed != null then (
-                def declSp = localNonExported.get(exposed.id)
-                def secList = list of env.RelatedSpan ()
-                if declSp != null then (
-                    secList.add(env.RelatedSpan(declSp, "'" + exposed.name + "' is declared here without 'export'"))
-                )
-                host.addErr(
-                    "E0125",
-                    "Exported declaration '" + e.name + "' exposes non-exported type '" + exposed.name + "' in its public signature",
-                    primarySp,
-                    "exposes non-exported type '" + exposed.name + "'",
-                    freeze(list("export '" + exposed.name + "' as well or widen the signature to an exported interface or type")),
-                    freeze(secList)
-                )
-            )
-        )
-    )
 )
 
 # Checks W0021 (TypeParameterShadowing) on type parameter declarations.

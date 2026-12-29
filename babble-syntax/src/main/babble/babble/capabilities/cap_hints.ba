@@ -5,6 +5,7 @@ def ast = import("babble/syntax/ast.ba")
 def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
+def opr = import("babble/types/operand_rules.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 def mk = import("babble/capabilities/modal_kind.ba")
 def tr = import("babble/types/type_resolve.ba")
@@ -72,6 +73,21 @@ export def isCollectionStoreMethod = fn (recvT: shared m.TType, methodName: stri
         else (false)
 )
 
+# The collection or array whose elements the methods of `recvT` store.
+export def elementShape = fn (recvT: shared m.TType, h: sub.NominalHierarchy): shared m.TGeneric? -> (
+    def core = m.stripNullable(recvT)
+    if core is m.TGeneric and core.base == "array" then (return core)
+    projectCoreCollection(recvT, h)
+)
+
+# Which type argument of a collection the argument `i` of a store method fills, or -1 for an index or a collection.
+export def storedArgument = fn (method: string, shape: m.TGeneric, i: int, count: int): int -> (
+    match method
+        case "add" or "set" or "push" then (if i == count - 1 then (0) else (-1))
+        case "put" or "putIfAbsent" or "replace" then (if shape.args.size() == 2 and i < 2 then (i) else (-1))
+        else (-1)
+)
+
 export def hasMutArgCap = fn (recvT: shared m.TType, h: sub.NominalHierarchy): bool -> (
     def core = projectCoreCollection(recvT, h) otherwise (return false)
     for i in 0..<core.args.size() do (
@@ -81,6 +97,38 @@ export def hasMutArgCap = fn (recvT: shared m.TType, h: sub.NominalHierarchy): b
         )
     )
     false
+)
+
+# Two containers whose elements differ in capability: the message, or null when they agree.
+export def elementCapsClash = fn (from: shared m.TType, target: shared m.TType, h: sub.NominalHierarchy): string? -> (
+    def a = m.stripNullable(from)
+    def b = m.stripNullable(target)
+    if not (a is m.TGeneric) or not (b is m.TGeneric) or b.base == "tuple" or b.base == "tensor" then (return null)
+    def got = if a.base == b.base then (a) else (projectCoreCollection(a, h))
+    if got == null or got.argCaps.size() != b.args.size() or b.argCaps.size() != b.args.size() or got.args.size() != b.args.size() then (return null)
+    for i in 0..<b.args.size() do (
+        def isKnown = not m.isUnknown(got.args.get(i)) and not m.isUnknown(b.args.get(i)) and not opr.hasTypeVar(b.args.get(i))
+        if isKnown and got.argCaps.get(i) != b.argCaps.get(i) and not mk.isDeeplyImmutable(b.args.get(i), h) and not mk.isDeeplyImmutable(got.args.get(i), h) then (
+            return "Type error: expected " + showElements(target, h) + ", got " + showElements(from, h)
+        )
+    )
+    null
+)
+
+# `list(mut Box)`: a container with the capability of its elements.
+def showElements = fn (t: shared m.TType, h: sub.NominalHierarchy): string -> (
+    def core = m.stripNullable(t)
+    if not (core is m.TGeneric) or core.argCaps.size() != core.args.size() then (return m.formatType(t))
+    var parts = ""
+    for i in 0..<core.args.size() do (
+        def shown = showElements(core.args.get(i), h)
+        def cap = core.argCaps.get(i)
+        if i > 0 then (parts += ", ")
+        parts += (
+            if mk.isDeeplyImmutable(core.args.get(i), h) then (shown) else if cap == "mut shared" then ("mut " + shown) else if cap == "const shared" then ("shared " + shown) else (cap + " " + shown)
+        )
+    )
+    core.base + "(" + parts + ")" + (if m.isNullable(t) then ("?") else (""))
 )
 
 # Whether the method changes its receiver.

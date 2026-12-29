@@ -11,7 +11,7 @@ def df = import("babble/types/diag_format.ba")
 def fac = import("babble/types/factory_check.ba")
 def Span = tok.Span
 
-def isRange = fn (t: shared m.TType): bool -> (t is m.TGeneric and t.base == "range")
+export def isRange = fn (t: shared m.TType): bool -> (t is m.TGeneric and t.base == "range")
 
 # Types whose operands this checker does not know enough about to reject.
 def isOpen = fn (t: shared m.TType): bool -> (
@@ -35,6 +35,7 @@ export def isNumber = fn (t: shared m.TType): bool -> (
             def bound = t.bound
             bound != null and isNumber(bound)
         )
+        case is m.TTypeValue then (not (t.target is m.TNominal))
         else (isOpen(t) or m.isNumeric(t))
 )
 
@@ -199,7 +200,7 @@ def numberText = fn (raw: string): string -> (
     raw
 )
 
-def parseDouble = fn (s: string): double? -> (
+export def parseDouble = fn (s: string): double? -> (
     var value = 0.0
     var scale = 0
     var i = 0
@@ -256,7 +257,7 @@ export def checkLongLiteral = fn (raw: string, negated: bool, fits: bool, span: 
 
 # --- `is` and `as` ---
 
-def hasTypeVar = fn (t: shared m.TType): bool -> (
+export def hasTypeVar = fn (t: shared m.TType): bool -> (
     match t
         case is m.TTypeVar then (true)
         case is m.TNullable then (hasTypeVar(t.inner))

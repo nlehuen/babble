@@ -16,11 +16,16 @@ def tr = import("babble/types/type_resolve.ba")
 def cc = import("babble/types/call_check.ba")
 def nar = import("babble/types/narrowing.ba")
 def decls = import("babble/types/check_decls.ba")
+def destr = import("babble/types/destructure.ba")
 def ctrl = import("babble/types/check_control.ba")
 def hier = import("babble/types/hierarchy.ba")
 def si = import("babble/types/slot_infer.ba")
 def se = import("babble/types/scalar_eval.ba")
 def fac = import("babble/types/factory_check.ba")
+def overloads = import("babble/types/overload_rules.ba")
+def exposed = import("babble/types/exposed_types.ba")
+def rules = import("babble/types/decl_rules.ba")
+def missingTypes = import("babble/types/missing_types.ba")
 def operand = import("babble/types/operand_rules.ba")
 def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
@@ -57,6 +62,8 @@ export def Checker = class (
     private var nextNomSeq: int = 1
     private var sourceText: string = ""
     private var literallyDepth: int = 0
+    # The name of the def that holds the overload being checked.
+    private var overloadName: string = "overload"
     private var integralBinDepth: int = 0
     private var currentReturnType: shared m.TType? = null
     private def inferredRetStack: mut list of (shared m.TType?) = list()
@@ -153,7 +160,8 @@ export def Checker = class (
             fac.uninferred(e, this.diags)
             this.checkExpr(e, rootScope, null, true)
         )
-        hier.checkExposedPrivateTypes(this, file, rootScope)
+        if env.isClean(this.diags) then (missingTypes.check(file, this.diags))
+        exposed.check(this, file, rootScope, this.exprTypes)
         def bindingCaps = map of (int, string) ()
         def exprCaps = map of (int, string) ()
         def receiverCaps = map of (int, string) ()
@@ -496,12 +504,13 @@ export def Checker = class (
                     hier.checkClassHierarchy(this, expr.value, nomId, scope)
                 )
                 hier.checkTypeParamShadowing(this, expr.typeParams, scope, expr.name)
+                if expr.value is ast.OverloadExpr then (this.overloadName = expr.name)
                 if expr.typeAnn == null and expr.value != null then (fac.uninferred(expr.value, this.diags))
                 decls.checkDefExpr(this, expr, scope, isTopLevel)
             )
             case is ast.DefDestrExpr then (
                 def vt = this.checkExpr(expr.value, scope, null)
-                nar.bindDestrPat(expr.pat, vt, scope, this.hierarchy, this.diags, this.resilient)
+                destr.bindPattern(this, expr.pat, vt, scope)
                 this.recordExprType(expr.span, vt)
             )
             case is ast.FnExpr then (decls.checkFnExpr(this, expr, list(), scope, expected))
@@ -514,11 +523,19 @@ export def Checker = class (
                         case is m.TOverload then (for subAlt in at.alts do (alts.add(subAlt)))
                         else ()
                 )
+                def name = this.overloadName
+                this.overloadName = "overload"
+                overloads.check(name, alts, expr.span, this.hierarchy, this.diags)
                 this.recordExprType(expr.span, m.TOverload(freeze(alts)))
             )
             case is ast.ClassExpr then (
                 def anonId = this.nextAnonNomId()
                 tr.registerClassSkeleton(anonId, "<anonymous>", list(), expr, scope, this.hierarchy, this.diags, this.resilient)
+                def anon = this.hierarchy.lookup(anonId)
+                if anon != null then (
+                    rules.checkParents(expr.implementsList, anon.supers, scope, this.diags)
+                    rules.checkSealed(anon, false, expr.span, scope, this.hierarchy, this.diags)
+                )
                 decls.checkClassBody(this, expr, anonId, scope)
             )
             case is ast.InitExpr then (
@@ -602,6 +619,8 @@ export def Checker = class (
                 )
                 def base = this.checkExpr(expr.target, scope, null)
                 def targs = list of m.TType ()
+                def held = list of string ()
+                for a in expr.typeArgs do (held.add(tr.storedCapOf(a, scope)))
                 def skipTargErrs = base is m.TFn and base.typeParams.isEmpty()
                 def tmpDiags = list of env.TypeDiag ()
                 for a in expr.typeArgs do (
@@ -611,7 +630,7 @@ export def Checker = class (
                 match base
                     case is m.TTypeValue then (
                         match base.target
-                            case is m.TGeneric then (return this.recordExprType(expr.span, m.TTypeValue(m.TGeneric(base.target.base, freeze(targs)))))
+                            case is m.TGeneric then (return this.recordExprType(expr.span, m.TTypeValue(m.TGeneric(base.target.base, freeze(targs), null, freeze(held)))))
                             case is m.TNominal then (return this.recordExprType(expr.span, m.TTypeValue(m.TNominal(base.target.id, base.target.name, base.target.kind, freeze(targs)))))
                             else ()
                     )
@@ -659,7 +678,8 @@ export def Checker = class (
                     return this.recordExprType(expr.span, m.T_UNKNOWN)
                 )
                 if not operand.canNegate(ot, this.hierarchy) and (expr.operand is ast.IdentExpr or not (ot is m.TTypeVar)) then (this.diags.add(operand.notNumber(expr.operand)))
-                this.recordExprType(expr.span, if ot is m.TPrim then (m.TPrim(ot.name)) else (ot))
+                def neg = if ot is m.TNominal then (tr.lookupMember(ot, "neg", this.hierarchy)?.ty) else (null)
+                this.recordExprType(expr.span, if neg is m.TFn then (neg.ret) else if ot is m.TPrim then (m.TPrim(ot.name)) else (ot))
             )
             case is ast.BitNotExpr then (
                 def ot = this.checkExpr(expr.operand, scope, null)
@@ -937,6 +957,11 @@ export def Checker = class (
     private def checkMemberExpr = fn mut shared io (e: ast.MemberExpr, scope: mut shared env.TypeScope): shared m.TType -> (
         def recT = this.checkExpr(e.target, scope, null)
         this.receiverTypes.put(e.span.end, recT)
+        if e.target is ast.SuperExpr then (
+            def q = e.target.qualifier
+            def qt = if q != null then (tr.resolveTypeAst(q, scope, this.hierarchy, this.diags, this.resilient)) else (null)
+            rules.checkSuper(qt, e.member, e.target.span, scope.enclosingNominal(), this.hierarchy, this.diags)
+        )
         if m.isUnknown(recT) then (return this.recordExprType(e.span, m.T_UNKNOWN))
         if m.isNullable(recT) and not e.safe then (
             this.addErr("E0212", "Not a scope: " + df.compactExpr(e.target), e.span)
@@ -967,11 +992,10 @@ export def Checker = class (
             this.addErr("E0209", "No such name in " + m.formatType(recT) + ": compareTo", e.span)
         )
         if sig.isPrivate then (
-            def curNom = scope.enclosingNominal()
             def core = m.stripNullable(recT)
-            def targetId = if core is m.TNominal then (core.id) else (null)
-            if targetId != null and curNom != targetId then (
-                this.addErr("E0211", "Cannot access private member '" + e.member + "'", e.span, "private member")
+            def target = if core is m.TTypeValue then (core.target) else (core)
+            if target is m.TNominal and not scope.isInside(target.id) then (
+                this.addErr("E0211", e.member + " is private", e.span, "private member")
             )
         )
         var resT: shared m.TType = if e.safe then (m.makeNullable(sig.ty)) else (sig.ty)
@@ -1011,6 +1035,10 @@ export def Checker = class (
         if e.callee is ast.IdentExpr and e.callee.name == "import" and scope.lookupBinding("import") == null then (
             return this.checkImportCall(e, scope)
         )
+        def inner = if e.callee is ast.BlockExpr and e.callee.exprs.size() == 1 then (e.callee.exprs.get(0)) else (null)
+        if inner is ast.TypeApplyExpr and inner.target is ast.CoreCollectionRef and inner.target.kind == ast.CoreCollectionKind.ARRAY then (
+            return this.checkCallExpr(ast.CallExpr(inner, e.args, e.span), scope, expected)
+        )
         if e.callee is ast.CoreCollectionRef then (
             return this.checkCollectionCall(e.callee.kind, list(), e.args, e.span, scope, expected)
         )
@@ -1026,8 +1054,7 @@ export def Checker = class (
                 def rt = tr.resolveTypeAst(a, scope, this.hierarchy, this.diags, this.resilient)
                 if not targ.checkSplat(a, rt, this.diags) then (return this.recordExprType(e.span, m.T_UNKNOWN))
                 def isSplat = targ.isSplat(a)
-                def aliasC: string? = if a is ast.SimpleTypeAst and a.typeArgs.isEmpty() then (scope.lookupAliasCap(a.name)) else (null)
-                def acStr = aliasC otherwise cm.display(cm.resolveAstCap(cm.CapPos.STORED, a) otherwise cm.Capability.CONST_SHARED)
+                def acStr = tr.storedCapOf(a, scope)
                 if e.callee.target.kind == ast.CoreCollectionKind.TUPLE and isSplat and rt is m.TGeneric and rt.base == "tuple" then (
                     for el in rt.args do (targs.add(el); acs.add(acStr))
                 ) else (targs.add(rt); acs.add(acStr))
@@ -1093,6 +1120,10 @@ export def Checker = class (
                 )
             ) else if mn == "of" or mn == "get" then (
                 def specRes = cc.checkSpecialMemberCall(e, mn, callRecvT, argList, this.hierarchy, this.diags)
+                if mn == "of" then (
+                    def made = if specRes == null and callRecvT is m.TTypeValue then (callRecvT.target) else if argList.isEmpty() and expected != null then (m.stripNullable(expected)) else (specRes)
+                    if made is m.TGeneric and made.base == "array" and made.args.size() == 1 then (fac.checkArrayOf(made.args.get(0), e.args, e.span, this.diags))
+                )
                 if specRes != null then (return this.recordExprType(e.span, if isSafeCall then (m.makeNullable(specRes)) else (specRes)))
             ) else if mn == "matmul" and argList.size() == 1 then (
                 def rt = this.receiverTypes.get(e.callee.span.end)
@@ -1124,6 +1155,10 @@ export def Checker = class (
                     )
                     def resFs = m.TGeneric("flagset", list(elemT))
                     return this.recordExprType(e.span, if isSafeCall then (m.makeNullable(resFs)) else (resFs))
+                )
+                def made = calleeT.target
+                if made is m.TNominal and not scope.isInside(made.id) and (this.hierarchy.lookup(made.id)?.hasPrivateInit otherwise false) then (
+                    this.addErr("E0211", "Constructor is private: " + made.name, e.span)
                 )
                 def res = cc.resolveCtorCall(calleeT.target, e.callee, e.args, argList, e.span, scope, this.hierarchy, this.diags)
                 this.recordExprType(e.span, if isSafeCall then (m.makeNullable(res)) else (res))

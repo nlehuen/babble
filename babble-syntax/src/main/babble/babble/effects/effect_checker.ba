@@ -20,9 +20,13 @@ def esyn = import("babble/effects/effect_syntax.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 def mk = import("babble/capabilities/modal_kind.ba")
 def cr = import("babble/effects/calling_rules.ba")
+def fv = import("babble/effects/fn_values.ba")
 def cp = import("babble/effects/case_purity.ba")
 
 def Span = tok.Span
+
+# Methods of the collections that run their callbacks before they return.
+def CALLS_NOW = list("getOrBuild", "computeIfAbsent", "computeIfPresent", "compute", "merge", "forEach", "removeIf", "replaceAll", "sort")
 
 export def EffectChecker = class (
     def hierarchy: mut shared sub.NominalHierarchy,
@@ -37,11 +41,11 @@ export def EffectChecker = class (
     def moduleExportCaps: map of (string, string),
     def emitWarnings: bool = true
 ) (
+    private def values: mut shared fv.FnValues = fv.FnValues(this.hierarchy, this.spanTypes, this.receiverTypes, freeze(this.moduleExportEffects.copy()))
     private def callablesById: mut map of (int, esc.CallableInfo) = map()
     private def callableIds: mut list of int = list()
-    # Top-level functions by name, and methods by owner and name. An overload has one id per alternative.
+    # Top-level functions by name. An overload has one id per alternative.
     private def topLevelFns: mut map of (string, mut list of int) = map()
-    private def methods: mut map of (string, mut list of int) = map()
     private def ownerParams: mut map of (string, list of ast.ClassParamAst) = map()
     # Epoch in which `settle` last solved a function. A recursive group starts a new epoch in each iteration,
     # because the summaries that nested functions read may have changed.
@@ -50,13 +54,14 @@ export def EffectChecker = class (
     private var lastEpoch: int = 0
     private def topLevelVars: mut set of string = set()
     private def topLevelDeclStarts: mut map of (string, int) = map()
+    private def topLevelValues: mut map of (string, ast.Expr) = map()
     private def topLevelCaps: mut map of (string, string) = map()
     private def nothrowClasses: mut set of string = set()
-    private def summaries: mut map of (int, em.EffectSummary) = map()
     private def cycleCallables: mut set of int = set()
     private def sideEffectCallables: mut set of int = set()
     private def reportedKeys: mut set of string = set()
     private var currentDepth: int = 0
+    private var currentCallable: esc.CallableInfo? = null
     private var currentOwner: string? = null
     private var literallyDepth: int = 0
     private var inTryDepth: int = 0
@@ -100,13 +105,9 @@ export def EffectChecker = class (
         false
     )
 
-    private def exprTypeOf = fn (sp: Span): shared m.TType -> (
-        this.spanTypes.get(string(sp.start) + ":" + string(sp.end)) otherwise m.T_UNKNOWN
-    )
+    private def exprTypeOf = fn (sp: Span): shared m.TType -> (this.values.typeOf(sp))
 
-    private def receiverTypeOf = fn (memberSpan: Span, targetSpan: Span): shared m.TType -> (
-        this.receiverTypes.get(memberSpan.end) otherwise this.exprTypeOf(targetSpan)
-    )
+    private def receiverTypeOf = fn (memberSpan: Span, targetSpan: Span): shared m.TType -> (this.values.receiverOf(memberSpan, targetSpan))
 
     def checkFile = fn mut shared io (file: ast.FileAst): void -> (
         # Phase 1: Collect callables, validate modifiers & axioms, build call graph.
@@ -140,7 +141,7 @@ export def EffectChecker = class (
     private def seedTopLevelScope = fn mut shared (scope: mut shared esc.EffScope): void -> (
         for ent in this.topLevelDeclStarts.entrySet() do (
             def name = ent.getKey()
-            scope.put(esc.VarEntry(name, this.topLevelVars.contains(name), 0, list(), ent.getValue(), this.topLevelCaps.get(name)))
+            scope.put(esc.VarEntry(name, this.topLevelVars.contains(name), 0, list(), ent.getValue(), this.topLevelCaps.get(name), this.topLevelValues.get(name)))
         )
         for ent in this.topLevelFns.entrySet() do (
             scope.put(esc.VarEntry(ent.getKey(), false, 0, freeze(ent.getValue().copy())))
@@ -198,7 +199,7 @@ export def EffectChecker = class (
                     if ids != null then (for id in ids do (if group.contains(id) then (targets.add(id))))
                 )
                 for me in calls.members do (
-                    for id in this.methodCallables(me, info.ownerKey) do (if group.contains(id) then (targets.add(id)))
+                    for id in this.values.ofMember(me, info.ownerKey) do (if group.contains(id) then (targets.add(id)))
                 )
                 edges.put(cid, freeze(targets))
             )
@@ -215,10 +216,10 @@ export def EffectChecker = class (
                 )
                 var changed = false
                 for id in comp.members do (
-                    def prev = this.summaries.get(id)
+                    def prev = this.values.summaries.get(id)
                     def next = this.evaluateCallable(id, false, scope)
                     if prev == null or prev.flags != next.flags then (
-                        this.summaries.put(id, next)
+                        this.values.summaries.put(id, next)
                         changed = true
                     )
                 )
@@ -269,35 +270,6 @@ export def EffectChecker = class (
         this.bindNames(freeze(names.copy()), scope)
     )
 
-    # Methods that a `target.member` call can reach in this file: declared by the class, or inherited from an interface.
-    private def methodCallables = fn (me: ast.MemberExpr, ownerKey: string?): list of int -> (
-        def recT = m.stripNullable(this.receiverTypeOf(me.span, me.target.span))
-        def nom = match recT
-            case is m.TNominal then (recT.id)
-            case is m.TTypeValue then (if recT.target is m.TNominal then (recT.target.id + esc.STATIC_OWNER) else (null))
-            else (null)
-        if me.target is ast.ThisExpr then (return this.methodsOf(ownerKey otherwise nom, me.member, 0))
-        if nom == null then (return list())
-        # An interface receiver may run any implementation, so only the declared effects count.
-        if recT is m.TNominal and recT.kind == m.NominalKind.INTERFACE then (return list())
-        this.methodsOf(nom, me.member, 0)
-    )
-
-    private def methodsOf = fn (owner: string?, name: string, depth: int): list of int -> (
-        if owner == null or depth > 32 then (return list())
-        def own = this.methods.get(owner + "\n" + name)
-        if own != null then (return freeze(own.copy()))
-        def info = this.hierarchy.lookup(owner) otherwise (return list())
-        if info.members.containsKey(name) then (return list())
-        for s in info.supers do (
-            if s is m.TNominal then (
-                def inherited = this.methodsOf(s.id, name, depth + 1)
-                if not inherited.isEmpty() then (return inherited)
-            )
-        )
-        list()
-    )
-
     # The alternatives of an overload that accept the arguments, most specific first when types decide.
     private def applicable = fn (cids: list of int, args: list of ast.CallArgAst): list of int -> (
         if cids.size() < 2 then (return cids)
@@ -324,7 +296,7 @@ export def EffectChecker = class (
     ): bool -> (
         var known = false
         for cid in this.applicable(cids, args) do (
-            def sum = this.summaries.get(cid)
+            def sum = this.values.summaries.get(cid)
             if sum != null then (
                 known = true
                 if this.sideEffectCallables.contains(cid) or em.EffectFlag.MUT_THIS in sum.flags then (accum.hasSideEffect = true)
@@ -332,7 +304,7 @@ export def EffectChecker = class (
                 def info = this.callablesById.get(cid)
                 if info != null then (
                     this.checkCallbackEffects(info, args, scope)
-                    if not info.prefix.callingParams.isEmpty() then (this.forwardCallingArgs(info, args, scope, accum))
+                    this.forwardCallingArgs(info, args, scope, accum)
                 )
             )
         )
@@ -366,7 +338,7 @@ export def EffectChecker = class (
     # Reports the function `cid` when its effects exceed the function type `expected`.
     private def checkContract = fn mut shared (expected: m.TFn, cid: int, sp: Span): void -> (
         def info = this.callablesById.get(cid)
-        def actual = this.summaries.get(cid)
+        def actual = this.values.summaries.get(cid)
         if info == null or actual == null then (return)
         def got = this.exprTypeOf(info.fnExpr.span)
         if not (got is m.TFn) then (return)
@@ -418,6 +390,8 @@ export def EffectChecker = class (
                     if not (expr.value is ast.FnExpr) and not (expr.value is ast.OverloadExpr) and not (expr.value is ast.InterfaceExpr) and not (expr.value is ast.EnumExpr) then (
                         this.topLevelDeclStarts.put(expr.name, expr.span.start)
                         def cap = this.capOf(expr)
+                        def value = expr.value
+                        if value != null and not expr.isVar then (this.topLevelValues.put(expr.name, value))
                         if cap != null then (this.topLevelCaps.put(expr.name, cap))
                     )
                 )
@@ -440,9 +414,9 @@ export def EffectChecker = class (
                 ) else (
                     em.PURE_NOTHROW_FLAGS | (prefix.summary.flags & flagset(em.EffectFlag.MUT_THIS, em.EffectFlag.SHARED_THIS, em.EffectFlag.THREADSAFE))
                 )
-                this.summaries.put(cid, em.EffectSummary(em.normalizeFlags(initFlags), prefix.summary.declared))
+                this.values.summaries.put(cid, em.EffectSummary(em.normalizeFlags(initFlags), prefix.summary.declared))
                 if boundName != null and inClass and ownerKey != null then (
-                    esc.addTo(this.methods, ownerKey + "\n" + boundName, cid)
+                    esc.addTo(this.values.methods, ownerKey + "\n" + boundName, cid)
                 ) else if boundName != null and isTopLevel then (
                     esc.addTo(this.topLevelFns, boundName, cid)
                 )
@@ -477,7 +451,8 @@ export def EffectChecker = class (
                 this.collectInBlock(expr.body.exprs, depth, false, true, this.ownerKeyOf(expr.span))
             )
             case is ast.InitExpr then (
-                def _ = emod.parseEffectPrefix(expr.effects, emod.ModifierContext.INIT, this.diags, true)
+                def prefix = emod.parseEffectPrefix(expr.effects, emod.ModifierContext.INIT, this.diags, true)
+                if prefix.hasIo and ownerKey != null then (this.values.ioClasses.add(ownerKey))
                 this.collectInBlock(expr.body.exprs, depth + 1, false, false, ownerKey)
             )
             case is ast.BlockExpr then (this.collectInBlock(expr.exprs, depth, false, false, ownerKey))
@@ -594,9 +569,14 @@ export def EffectChecker = class (
         if classParams != null then (
             for cp in classParams do (fnScope.put(esc.VarEntry(cp.name, cp.isVar, info.depth)))
         )
-        for p in info.fnExpr.params do (
-            fnScope.put(esc.VarEntry(p.name, p.isVar, info.depth))
+        def fnT = this.exprTypeOf(info.fnExpr.span)
+        for i in 0..<info.fnExpr.params.size() do (
+            def p = info.fnExpr.params.get(i)
+            def calls = if fnT is m.TFn and i < fnT.params.size() then (this.values.ofType(fnT.params.get(i).paramType)) else (null)
+            fnScope.put(esc.VarEntry(p.name, p.isVar, info.depth, calls: calls))
         )
+        def savedCallable = this.currentCallable
+        this.currentCallable = info
         def accum = esc.EvalAccum()
         if info.prefix.hasMut then (accum.flags = accum.flags.with(em.EffectFlag.MUT_THIS))
         if info.prefix.hasShared then (accum.flags = accum.flags.with(em.EffectFlag.SHARED_THIS))
@@ -626,6 +606,7 @@ export def EffectChecker = class (
 
         this.currentDepth = savedDepth
         this.currentOwner = savedOwner
+        this.currentCallable = savedCallable
         this.currentCallingParams = savedCalling
         this.outerCallingParams = savedOuterCalling
         this.escapedCallbacks = savedEscaped
@@ -790,7 +771,7 @@ export def EffectChecker = class (
                         case is ast.ClassExpr then (this.walkClassExpr(v, scope, expr.name))
                         else (this.walkExpr(v, scope, accum, false))
                 )
-                scope.put(esc.VarEntry(expr.name, expr.isVar, this.currentDepth, freeze(fns.copy()), -1, this.capOf(expr)))
+                scope.put(esc.VarEntry(expr.name, expr.isVar, this.currentDepth, freeze(fns.copy()), -1, this.capOf(expr), if expr.isVar then (null) else (expr.value)))
             )
             case is ast.DefDestrExpr then (
                 this.walkExpr(expr.value, scope, accum, false)
@@ -1023,7 +1004,7 @@ export def EffectChecker = class (
         def ty = sig.ty
         def ret: shared m.TType = if ty is m.TFn then (ty.ret) else (m.T_UNKNOWN)
         if sig.isMutMethod then (accum.hasSideEffect = true)
-        def known = if core.kind == m.NominalKind.INTERFACE then (list of int ()) else (this.methodsOf(core.id, name, 0))
+        def known = if core.kind == m.NominalKind.INTERFACE then (list of int ()) else (this.values.methodsOf(core.id, name, 0))
         if this.mergeCallees(known, args, scope, accum) then (return ret)
         def written = if ty is m.TFn then (em.fromDisplay(ty.effects)) else (null)
         if written != null then (accum.merge(written.flags)) else (accum.markMayThrow())
@@ -1073,7 +1054,7 @@ export def EffectChecker = class (
         def cid = f.span.start
         # The silent pass keeps the summary that `settle` computed with the whole block in scope.
         if not this.emitDiagnosticsNow and this.isSettled(cid) then (return)
-        this.summaries.put(cid, this.evaluateCallable(cid, this.emitDiagnosticsNow, scope))
+        this.values.summaries.put(cid, this.evaluateCallable(cid, this.emitDiagnosticsNow, scope))
     )
 
     private def walkTryExpr = fn mut shared io (
@@ -1145,7 +1126,7 @@ export def EffectChecker = class (
             # `(fn () -> (...))()` runs right away.
             for a in expr.args do (this.walkExpr(a.value, scope, accum, false))
             this.walkExpr(rawCallee, scope, accum, false)
-            def known = this.summaries.get(rawCallee.exprs.get(0).span.start)
+            def known = this.values.summaries.get(rawCallee.exprs.get(0).span.start)
             if known != null then (accum.merge(known.flags)) else (accum.markMayThrow())
             return
         )
@@ -1159,6 +1140,9 @@ export def EffectChecker = class (
                 var mayThrowList = false
                 for a in expr.args do (if a.label != null or a.value is ast.FnExpr then (mayThrowList = true))
                 if mayThrowList then (accum.markMayThrow())
+            )
+            if (kind == ast.CoreCollectionKind.LIST or kind == ast.CoreCollectionKind.ARRAY) and expr.args.size() == 2 and m.isIntegral(this.exprTypeOf(expr.args.get(0).value.span)) then (
+                this.runCallback(expr.args.get(1).value, scope, accum)
             )
             return
         )
@@ -1200,6 +1184,7 @@ export def EffectChecker = class (
             def ent = scope.lookup(nm)
             if ent != null then (
                 if this.mergeCallees(ent.callables, expr.args, scope, accum) then (return)
+                if this.runValue(rawCallee, expr.args, scope, accum) then (return)
                 def calleeT = this.exprTypeOf(expr.callee.span)
                 if calleeT is m.TFn then (
                     for p in calleeT.params do (
@@ -1253,10 +1238,15 @@ export def EffectChecker = class (
                 def modEff = this.moduleExportEffects.get(recT.path + "\n" + meth)
                 if modEff != null then (
                     def parsed = em.fromDisplay(modEff)
-                    if parsed != null then (accum.merge(parsed.flags); return)
+                    if parsed != null then (
+                        accum.merge(parsed.flags)
+                        this.forwardTyped(this.exprTypeOf(rawCallee.span), expr.args, scope, accum)
+                        return
+                    )
                 )
                 def calleeT = this.exprTypeOf(rawCallee.span)
                 if calleeT is m.TFn and calleeT.effects.length() > 0 then (
+                    this.forwardTyped(calleeT, expr.args, scope, accum)
                     def parsed = em.fromDisplay(calleeT.effects)
                     if parsed != null then (accum.merge(parsed.flags); return)
                 )
@@ -1272,10 +1262,11 @@ export def EffectChecker = class (
             def biEff = eb.builtinMemberEffect(recT, meth)
             if biEff != null then (
                 accum.merge(biEff)
+                if CALLS_NOW.contains(meth) then (for a in expr.args do (this.runCallback(a.value, scope, accum)))
                 return
             )
             def owner = this.currentOwner
-            if this.mergeCallees(this.methodCallables(rawCallee, owner), expr.args, scope, accum) then (return)
+            if this.mergeCallees(this.values.ofMember(rawCallee, owner), expr.args, scope, accum) then (return)
             def calleeT = this.exprTypeOf(rawCallee.span)
             if calleeT is m.TFn then (
                 if calleeT.mutThis then (accum.hasSideEffect = true)
@@ -1305,42 +1296,102 @@ export def EffectChecker = class (
 
         # 4. Self-recursive call `recurse(...)`
         if rawCallee is ast.RecurseExpr then (
+            def self = this.currentCallable
+            if self != null then (this.forwardCallingArgs(self, expr.args, scope, accum))
             return
         )
+        if not this.runValue(rawCallee, expr.args, scope, accum) and not (this.exprTypeOf(rawCallee.span) is m.TTypeValue) then (accum.markMayThrow())
+    )
+
+    # Runs what the function value `callee` stands for. False when nothing is known about it.
+    private def runValue = fn mut shared (
+        callee: ast.Expr,
+        args: list of ast.CallArgAst,
+        scope: mut shared esc.EffScope,
+        accum: mut shared esc.EvalAccum
+    ): bool -> (
+        var known = false
+        for t in this.values.of(callee, scope) do (
+            def flags = t.flags
+            if flags != null then (
+                accum.merge(flags)
+                known = true
+            )
+            if this.mergeCallees(t.ids, args, scope, accum) then (known = true)
+        )
+        this.forwardTyped(this.exprTypeOf(callee.span), args, scope, accum)
+        known
+    )
+
+    # Charges a callback that runs during the call.
+    private def runCallback = fn mut shared (e: ast.Expr, scope: esc.EffScope, accum: mut shared esc.EvalAccum): void -> (
+        def flags = this.values.effectsOf(e, scope)
+        if flags != null then (accum.merge(flags))
+        null
+    )
+
+    # Charges the arguments that a function type names in `calling`.
+    private def forwardTyped = fn mut shared (t: shared m.TType, args: list of ast.CallArgAst, scope: esc.EffScope, accum: mut shared esc.EvalAccum): void -> (
+        if not (t is m.TFn) or t.effects.indexOf("calling") < 0 then (return)
+        def names = fv.callingNames(t.effects)
+        for i in 0..<args.size() do (
+            def pi = cm.paramIndexOf(t, args, i)
+            if pi >= 0 and names.contains(t.params.get(pi).name) then (this.runCallback(args.get(i).value, scope, accum))
+        )
+        null
+    )
+
+    # Whether the callee calls a parameter without a type, which says nothing about its effects.
+    private def callsUntyped = fn (callee: esc.CallableInfo, p: ast.ParamAst): bool -> (
+        p.paramType == null and efix.collectCalls(callee.fnExpr.body).names.contains(p.name)
     )
 
     private def forwardCallingArgs = fn mut shared (
-        calleeInfo: esc.CallableInfo,
+        callee: esc.CallableInfo,
         args: list of ast.CallArgAst,
         scope: mut shared esc.EffScope,
         accum: mut shared esc.EvalAccum
     ): void -> (
-        for cpName in calleeInfo.prefix.callingParams do (
-            var paramIdx = -1
-            for pi in 0..<calleeInfo.fnExpr.params.size() do (
-                if calleeInfo.fnExpr.params.get(pi).name == cpName then (paramIdx = pi; break)
-            )
-            for ai in 0..<args.size() do (if args.get(ai).label == cpName then (paramIdx = ai; break))
-            var argE: ast.Expr? = if paramIdx >= 0 and paramIdx < args.size() then (args.get(paramIdx).value) else (null)
-            # A callback that the call leaves out is the default one.
-            if argE == null and not calleeInfo.fnExpr.params.isEmpty() then (
-                for p in calleeInfo.fnExpr.params do (if p.name == cpName then (argE = p.defaultValue))
-            )
-            if argE != null then (
-                if argE is ast.FnExpr then (
-                    def s = this.summaries.get(argE.span.start)
-                    if s != null then (accum.merge(s.flags))
-                ) else if argE is ast.IdentExpr then (
-                    def ent = scope.lookup(argE.name)
-                    if ent != null then (
-                        for cid in ent.callables do (
-                            def s = this.summaries.get(cid)
-                            if s != null then (accum.merge(s.flags))
-                        )
-                    )
+        def params = callee.fnExpr.params
+        def names = callee.prefix.callingParams
+        for a in args do (
+            # `f(...t)`: each function of the tuple may be the callback.
+            def t = if a.spread and not names.isEmpty() then (this.exprTypeOf(a.value.span)) else (m.T_UNKNOWN)
+            if t is m.TGeneric and t.base == "tuple" then (
+                for el in t.args do (
+                    def flags = this.values.ofType(el)
+                    if flags != null then (accum.merge(flags))
                 )
             )
         )
+        def isGiven = set of string ()
+        var pos = 0
+        for a in args do (
+            def p = if a.label != null then (null) else if pos < params.size() then (params.get(pos)) else (null)
+            if a.label == null then (pos += 1)
+            def name = a.label otherwise p?.name otherwise ""
+            isGiven.add(name)
+            if a.spread then (continue)
+            if names.contains(name) or (p != null and this.callsUntyped(callee, p)) then (this.runCallback(a.value, scope, accum))
+        )
+        for name in names do (
+            if isGiven.contains(name) then (continue)
+            var isOwn = false
+            for p in params do (
+                if p.name != name then (continue)
+                isOwn = true
+                # A callback that the call leaves out is the default one.
+                def d = p.defaultValue
+                if d != null then (this.runCallback(d, scope, accum))
+            )
+            # The callback of an enclosing function, for whoever calls that one.
+            if not isOwn and not this.currentCallingParams.contains(name) then (
+                def ent = scope.find(name)
+                def flags = if ent == null then (null) else (ent.calls)
+                if flags != null then (accum.merge(flags))
+            )
+        )
+        null
     )
 
     private def walkClassExpr = fn mut shared io (

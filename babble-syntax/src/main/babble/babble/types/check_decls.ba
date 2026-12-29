@@ -154,7 +154,9 @@ export def checkDefExpr = fn io (
         if not e.isVar then (binding.initExpr = val)
         if annT != null then (
             def effVt = se.refineForTarget(val, vt, annT, scope, h)
-            if not sub.isSubtype(effVt, annT, h) and not cc.isIntLitForTarget(val, annT) then (
+            def held = cm.resolveAstCap(cm.CapPos.ANNOTATED_LOCAL, e.typeAnn)
+            def other = (val is ast.IdentExpr or val is ast.MemberExpr) and sub.holdsOther(vt, annT, held != null and cm.isMut(held), h)
+            if other or (not sub.isSubtype(effVt, annT, h) and not cc.isIntLitForTarget(val, annT)) then (
                 if not tens.tryReportTensorMismatch(effVt, annT, val.span, h, diags) then (
                     def sec: shared list of env.RelatedSpan = if e.typeAnn != null then (list(env.RelatedSpan(e.typeAnn.span, "expected type declared here"))) else (list())
                     host.addErr(

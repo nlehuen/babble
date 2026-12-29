@@ -1,0 +1,186 @@
+# The functions that a function value may run (BIP052, BIP095-I4): a name, a literal, a bound method, the branches of
+# an `if`, or what a call such as `partial(f, 1)` makes of its arguments.
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def tok = import("babble/syntax/token.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def em = import("babble/effects/effect_model.ba")
+def esc = import("babble/effects/effect_scope.ba")
+def Span = tok.Span
+
+# Either functions of this file, where several ids are the alternatives of an overload, or only their effects.
+export def Target = record (ids: list of int, flags: em.EffectFlags? = null)
+
+export def isLoose = fn (f: em.EffectFlags): bool -> (em.EffectFlag.IO in f or em.EffectFlag.DETERMINISTIC not in f)
+
+# The callbacks that the words of an effect prefix name: `io calling f, g`.
+export def callingNames = fn (effects: string): list of string -> (
+    def out = list of string ()
+    var isAfter = false
+    var word = ""
+    for i in 0..effects.length() do (
+        def c = if i < effects.length() then (effects.charAt(i)) else (" ".charAt(0))
+        if c != ' ' and c != ',' and c != '(' and c != ')' then (
+            word += c
+            continue
+        )
+        if isAfter and not word.isEmpty() then (out.add(word))
+        if word == "calling" then (isAfter = true)
+        word = ""
+    )
+    out
+)
+
+def flagsOf = fn (effects: string): em.EffectFlags? -> (
+    def known = em.fromDisplay(effects)
+    if known == null then (null) else (known.flags)
+)
+
+export def FnValues = class (
+    def hierarchy: mut shared sub.NominalHierarchy,
+    def spanTypes: mut shared map of (string, m.TType),
+    def receiverTypes: mut shared map of (int, m.TType),
+    def moduleEffects: shared map of (string, string)
+) (
+    def methods: mut shared map of (string, mut list of int) = map()
+    def summaries: mut shared map of (int, em.EffectSummary) = map()
+    # The classes whose `init` is `io`.
+    def ioClasses: mut shared set of string = set()
+
+    def typeOf = fn (sp: Span): shared m.TType -> (
+        this.spanTypes.get(string(sp.start) + ":" + string(sp.end)) otherwise m.T_UNKNOWN
+    )
+
+    def receiverOf = fn (memberSpan: Span, targetSpan: Span): shared m.TType -> (
+        this.receiverTypes.get(memberSpan.end) otherwise this.typeOf(targetSpan)
+    )
+
+    # Methods that a `target.member` call can reach in this file: declared by the class, or inherited from an interface.
+    def ofMember = fn (me: ast.MemberExpr, ownerKey: string?): shared list of int -> (
+        def recT = m.stripNullable(this.receiverOf(me.span, me.target.span))
+        def nom = match recT
+            case is m.TNominal then (recT.id)
+            case is m.TTypeValue then (if recT.target is m.TNominal then (recT.target.id + esc.STATIC_OWNER) else (null))
+            else (null)
+        if me.target is ast.ThisExpr then (return this.methodsOf(ownerKey otherwise nom, me.member, 0))
+        if nom == null then (return list())
+        # An interface receiver may run any implementation, so only the declared effects count.
+        if recT is m.TNominal and recT.kind == m.NominalKind.INTERFACE then (return list())
+        this.methodsOf(nom, me.member, 0)
+    )
+
+    def methodsOf = fn (owner: string?, name: string, depth: int): shared list of int -> (
+        if owner == null or depth > 32 then (return list())
+        def own = this.methods.get(owner + "\n" + name)
+        if own != null then (return freeze(own.copy()))
+        def info = this.hierarchy.lookup(owner) otherwise (return list())
+        if info.members.containsKey(name) then (return list())
+        for s in info.supers do (
+            if s is m.TNominal then (
+                def inherited = this.methodsOf(s.id, name, depth + 1)
+                if not inherited.isEmpty() then (return inherited)
+            )
+        )
+        list()
+    )
+
+    # What the type of a function value says that it does, or null when the type leaves it open.
+    def ofType = fn (t:  m.TType): em.EffectFlags? -> (
+        def core = m.stripNullable(t)
+        if core is m.TTypeValue then (
+            return if core.target is m.TNominal and this.ioClasses.contains(core.target.id) then (em.IO_MAY_THROW_FLAGS) else (null)
+        )
+        if not (core is m.TFn) or core.effects.isEmpty() then (return null)
+        flagsOf(core.effects)
+    )
+
+    private def isOutside = fn (e: ast.Expr, scope: esc.EffScope): bool -> (
+        e is ast.IdentExpr and scope.find(e.name)?.depth == 0
+    )
+
+    private def collect = fn (e: ast.Expr, scope: esc.EffScope, depth: int, out: mut list of Target): void -> (
+        if depth > 8 then (return)
+        match e
+            case is ast.FnExpr then (out.add(Target(list(e.span.start))))
+            case is ast.OverloadExpr then (
+                def ids = list of int ()
+                for a in e.alts do (if a is ast.FnExpr then (ids.add(a.span.start)))
+                out.add(Target(freeze(ids)))
+            )
+            case is ast.BlockExpr then (if not e.exprs.isEmpty() then (this.collect(e.exprs.get(e.exprs.size() - 1), scope, depth + 1, out)))
+            case is ast.IfExpr then (
+                this.collect(e.thenBlock, scope, depth + 1, out)
+                def other = e.elseBranch
+                if other != null then (this.collect(other, scope, depth + 1, out))
+            )
+            case is ast.NullCoalesceExpr then (
+                this.collect(e.left, scope, depth + 1, out)
+                this.collect(e.right, scope, depth + 1, out)
+            )
+            case is ast.NonNullExpr then (this.collect(e.target, scope, depth + 1, out))
+            case is ast.AsExpr then (this.collect(e.expr, scope, depth + 1, out))
+            case is ast.IdentExpr then (
+                def ent = scope.find(e.name)
+                def value = ent?.value
+                if ent != null and not ent.callables.isEmpty() then (
+                    out.add(Target(ent.callables))
+                ) else if value != null and ent != null and not ent.isVar then (
+                    this.collect(value, scope, depth + 1, out)
+                ) else (
+                    def known = (if ent == null then (null) else (ent.calls)) otherwise this.ofType(this.typeOf(e.span))
+                    if known != null then (out.add(Target(list(), known)))
+                )
+            )
+            case is ast.MemberExpr then (
+                def recT = this.receiverOf(e.span, e.target.span)
+                def ids = this.ofMember(e, null)
+                def said = if recT is m.TModule then (this.moduleEffects.get(recT.path + "\n" + e.member)) else (null)
+                def known = (if said != null then (flagsOf(said)) else (null)) otherwise this.ofType(this.typeOf(e.span))
+                if not ids.isEmpty() then (
+                    var changes = false
+                    for id in ids do (def s = this.summaries.get(id); if s != null and em.EffectFlag.MUT_THIS in s.flags then (changes = true))
+                    # A bound method changes the object that it comes from.
+                    if changes and this.isOutside(e.target, scope) then (out.add(Target(list(), em.IO_MAY_THROW_FLAGS))) else (out.add(Target(ids)))
+                ) else if known != null then (out.add(Target(list(), known)))
+            )
+            case is ast.CallExpr then (
+                def made = m.stripNullable(this.typeOf(e.span))
+                if not (made is m.TFn) then (return)
+                def known = this.ofType(made)
+                if known != null then (out.add(Target(list(), known)))
+                for a in e.args do (
+                    def given = this.effectsOf(a.value, scope, depth + 1)
+                    if given != null and isLoose(given) then (out.add(Target(list(), given)))
+                )
+            )
+            else (
+                def known = this.ofType(this.typeOf(e.span))
+                if known != null then (out.add(Target(list(), known)))
+            )
+        null
+    )
+
+    def of = fn (e: ast.Expr, scope: esc.EffScope): list of Target -> (
+        def out = list of Target ()
+        this.collect(e, scope, 0, out)
+        out
+    )
+
+    # What running the function value `e` may do, or null when nothing is known.
+    def effectsOf = fn (e: ast.Expr, scope: esc.EffScope, depth: int = 0): em.EffectFlags? -> (
+        def found = list of Target ()
+        this.collect(e, scope, depth, found)
+        var out: em.EffectFlags? = null
+        for t in found do (
+            def given = t.flags
+            if given != null then (out = if out == null then (given) else (em.combineEffects(out, given)))
+            for id in t.ids do (
+                def s = this.summaries.get(id)
+                if s != null then (out = if out == null then (s.flags) else (em.combineEffects(out, s.flags)))
+            )
+        )
+        out
+    )
+)

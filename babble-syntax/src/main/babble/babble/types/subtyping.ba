@@ -103,7 +103,11 @@ export def NominalInfo = record (
     enumVariants: list of string = list(),
     enumValueType: m.TType? = null,
     isSealed: bool = false,
-    dimConstraints: list of dims.DimConstraint = list()
+    dimConstraints: list of dims.DimConstraint = list(),
+    # `def MONDAY = MON`: the value that each other name stands for.
+    enumAliases: map of (string, string) = map(),
+    # Whether only the type itself may call its one constructor.
+    hasPrivateInit: bool = false
 )
 
 def canonicalOpenInterfaceBase = fn (info: NominalInfo): string? -> (
@@ -507,6 +511,105 @@ export def isSyncType = fn (t: m.TType, h: NominalHierarchy, depth: int = 0): bo
         else (false)
 )
 
+# Whether two type arguments are different types, as far as that is known.
+def differ = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy, depth: int): bool -> (
+    if m.isUnknown(a) or m.isUnknown(b) or a is m.TTypeVar or b is m.TTypeVar then (return false)
+    not isSubtype(a, b, h, depth + 1) or not isSubtype(b, a, h, depth + 1)
+)
+
+def mentions = fn (t: shared m.TType, name: string, depth: int = 0): bool -> (
+    if depth > 16 then (return false)
+    def inAny = fn (types: list of m.TType): bool -> (
+        for x in types do (if mentions(x, name, depth + 1) then (return true))
+        false
+    )
+    match t
+        case is m.TTypeVar then (t.name == name)
+        case is m.TNullable then (mentions(t.inner, name, depth + 1))
+        case is m.TUnion then (inAny(t.members))
+        case is m.TIntersection then (inAny(t.members))
+        case is m.TGeneric then (inAny(t.args))
+        case is m.TNominal then (inAny(t.typeArgs))
+        case is m.TFn then (
+            for p in t.params do (if mentions(p.paramType, name, depth + 1) then (return true))
+            mentions(t.ret, name, depth + 1)
+        )
+        case is m.TOverload then (
+            for a in t.alts do (if mentions(a, name, depth + 1) then (return true))
+            false
+        )
+        else (false)
+)
+
+# Whether `T` only comes out of a value of the type `t` that nobody changes. `isOut` turns around in a parameter.
+def onlyComesOut = fn (t: shared m.TType, name: string, isOut: bool, h: NominalHierarchy, active: mut set of string): bool -> (
+    if not mentions(t, name) then (return true)
+    match t
+        case is m.TTypeVar then (isOut)
+        case is m.TNullable then (onlyComesOut(t.inner, name, isOut, h, active))
+        case is m.TUnion | m.TIntersection then (
+            for x in t.members do (if not onlyComesOut(x, name, isOut, h, active) then (return false))
+            true
+        )
+        case is m.TGeneric then (
+            for x in t.args do (if not onlyComesOut(x, name, isOut, h, active) then (return false))
+            true
+        )
+        case is m.TFn then (
+            for p in t.params do (
+                if not onlyComesOut(p.paramType, name, not isOut, h, active) then (return false)
+            )
+            onlyComesOut(t.ret, name, isOut, h, active)
+        )
+        case is m.TOverload then (
+            for a in t.alts do (if not onlyComesOut(a, name, isOut, h, active) then (return false))
+            true
+        )
+        case is m.TNominal then (
+            for i in 0..<t.typeArgs.size() do (
+                def x = t.typeArgs.get(i)
+                if mentions(x, name) and not (isCovariant(t.id, i, h, active) and onlyComesOut(x, name, isOut, h, active)) then (return false)
+            )
+            true
+        )
+        else (true)
+)
+
+# Whether a value of the type `id` with the argument `B` can stand for one with `A` when `B` is an `A` and the value
+# is only read (BIP011-D8). A `mut` method cannot run then, so its parameters say nothing.
+def isCovariant = fn (id: string, index: int, h: NominalHierarchy, active: mut set of string): bool -> (
+    def info = h.lookup(id) otherwise (return true)
+    if index >= info.typeParams.size() or not active.add(id + "." + string(index)) then (return true)
+    def name = info.typeParams.get(index).name
+    for ms in info.members.values() do (
+        def t = ms.ty
+        def alts: list of m.TType = if t is m.TOverload and ms.isMethod then (t.alts) else (list(t))
+        for alt in alts do (
+            if ms.isMethod and alt is m.TFn and (alt.mutThis or not alt.typeParams.isEmpty()) then (continue)
+            if not onlyComesOut(alt, name, true, h, active) then (return false)
+        )
+    )
+    for s in info.supers do (if not onlyComesOut(s, name, true, h, active) then (return false))
+    true
+)
+
+# Whether `got` holds other elements than `want`, so that a name for both could store the wrong ones: `mut list of any`
+# for a `list of int`. Numbers of different types are never the same elements.
+export def holdsOther = fn (got: shared m.TType, want: shared m.TType, isMut: bool, h: NominalHierarchy): bool -> (
+    def a = m.stripNullable(got)
+    def b = m.stripNullable(want)
+    def mine: list of m.TType = if a is m.TGeneric and b is m.TGeneric and a.base == b.base and a.base != "tensor" then (a.args) else if a is m.TNominal and b is m.TNominal and a.id == b.id then (a.typeArgs) else (list())
+    def theirs: list of m.TType = if b is m.TGeneric then (b.args) else if b is m.TNominal then (b.typeArgs) else (list())
+    if mine.size() != theirs.size() then (return false)
+    for i in 0..<mine.size() do (
+        def x = mine.get(i)
+        def y = theirs.get(i)
+        if x is m.TPrim and y is m.TPrim and x.name != y.name and m.isNumericName(x.name) and m.isNumericName(y.name) then (return true)
+        if isMut and differ(x, y, h, 0) and not (x is m.TPrim and y is m.TPrim and x.name == y.name) then (return true)
+    )
+    false
+)
+
 export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, depth: int = 0): bool -> (
     if depth > 24 then (return true)
     if m.isUnknown(sub) or m.isUnknown(sup) then (return true)
@@ -655,7 +758,10 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
                 var i = 0
                 while i < sub.typeArgs.size() do (
                     def sa = sub.typeArgs.get(i)
-                    if not (sa is m.TTypeVar) and not isSubtype(sa, sup.typeArgs.get(i), h, depth + 1) then (return false)
+                    def wanted = sup.typeArgs.get(i)
+                    if not (sa is m.TTypeVar) and not isSubtype(sa, wanted, h, depth + 1) then (return false)
+                    # `T` in the parameters of a method: only the exact argument is safe.
+                    if differ(sa, wanted, h, depth) and not isCovariant(sub.id, i, h, set of string ()) then (return false)
                     i += 1
                 )
             )

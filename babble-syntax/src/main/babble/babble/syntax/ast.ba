@@ -714,7 +714,8 @@ export def DefDestrRecord = record (
     elems: shared list of DefDestrPat,
     span: Span,
     argSpans: list of Span = list(),
-    restSpan: Span? = null
+    restSpan: Span? = null,
+    path: list of string = list()
 ) implements DefDestrPat
 
 export def DefDestrExpr = record (

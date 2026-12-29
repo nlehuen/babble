@@ -68,11 +68,18 @@ export def checkMatchExpr = fn io (
     var resT: shared m.TType = m.T_NOTHING
     var unguardedPats: shared list of mc.Pat = list()
     var hasRangeOrRel = false
+    var sawBad = false
     for cc in e.cases do (
         def armScope = env.TypeScope(scope)
         if scrutName != null and remT != st then (armScope.setNarrowed(scrutName, remT))
-        def loweredPat = mc.lowerAndCheckPattern(host, cc.pattern, remT, armScope, true)
-        if mc.isPatternRedundant(unguardedPats, loweredPat, st, h) then (
+        def before = diags.size()
+        var loweredPat = mc.lowerAndCheckPattern(host, cc.pattern, remT, armScope, true, st)
+        def isBad = diags.size() > before
+        if isBad then (
+            sawBad = true
+            loweredPat = mc.POpaque()
+        )
+        if not isBad and mc.isPatternRedundant(unguardedPats, loweredPat, st, h) then (
             host.addErr("E0411", "Unreachable case: already matched by earlier case", cc.span)
         )
         if scrutName != null then (
@@ -198,7 +205,7 @@ export def checkMatchExpr = fn io (
             if eb != null then (et = se.makeBoundedType(et.name, eb))
         )
         resT = sub.lub(resT, et, h)
-    ) else if missing != null then (
+    ) else if missing != null and not sawBad then (
         def isSealedIface = st is m.TNominal and st.kind == m.NominalKind.INTERFACE and (
             def si = h.lookup(st.id)
             si != null and si.isSealed
@@ -208,8 +215,14 @@ export def checkMatchExpr = fn io (
             isSealedIface or
             (st is m.TNullable) or
             (st is m.TUnion)
-        if isClosed and missing == "<opaque>" then (
+        def isOpenEnded = not isClosed and missing != "<open>" and not (st is m.TTypeVar) and
+            (missing == m.formatType(st) or missing == "<opaque>")
+        def isPartial = (st is m.TGeneric and (st.base == "list" or st.base == "array" or st.base == "tuple") and missing.startsWith(st.base + "(")) or
+            (st is m.TNominal and st.kind == m.NominalKind.RECORD and missing.startsWith(st.name + "("))
+        if isOpenEnded or (isClosed and missing == "<opaque>") then (
             host.addErr("E0410", "Non-exhaustive match: add an else branch", e.span)
+        ) else if isPartial and missing != m.formatType(st) then (
+            diags.add(env.typeErr("Non-exhaustive match: missing " + missing, e.span))
         ) else if isClosed and not missing.startsWith("<") and (not hasRangeOrRel or (st is m.TPrim and st.bounds != null)) then (
             host.addErr(
                 "E0410",

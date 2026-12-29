@@ -162,10 +162,10 @@ export def parseDefDestrPat = fn (c: mut pt.Cursor): shared ast.DefDestrPat -> (
         return ast.DefDestrTuple(freeze(elems), pt.spanFrom(startSpan, closeTok.span()))
     )
     # Record destructure: ident ('.' memberName)* '(' args... ')'
-    c.expectIdent()
+    def path = list(c.expectIdent().text)
     while c.curKind() == tok.TokenKind.TK_DOT do (
         c.advance()
-        if tok.isMemberName(c.curKind()) then (c.advance()) else (c.failAt(c.cur()))
+        if tok.isMemberName(c.curKind()) then (path.add(c.advance().text)) else (c.failAt(c.cur()))
     )
     c.expect(tok.TokenKind.TK_LPAREN)
     c.skipNls()
@@ -208,7 +208,7 @@ export def parseDefDestrPat = fn (c: mut pt.Cursor): shared ast.DefDestrPat -> (
         )
     )
     def closeTok = c.expectRparenResilient(startSpan)
-    ast.DefDestrRecord(freeze(fnames), freeze(elems), pt.spanFrom(startSpan, closeTok.span()), freeze(argSpans), restSpan)
+    ast.DefDestrRecord(freeze(fnames), freeze(elems), pt.spanFrom(startSpan, closeTok.span()), freeze(argSpans), restSpan, freeze(path))
 )
 
 # --- Patterns (BIP038 + BIP051-D21 nonOrExpr + BIP086-I9 ErrorPattern recovery) ---

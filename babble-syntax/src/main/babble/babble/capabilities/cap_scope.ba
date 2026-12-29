@@ -1,0 +1,134 @@
+# The bindings that the capability checker knows, and what each branch changes about them (BIP053, BIP095-I3).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+def ah = import("babble/capabilities/alias_heap.ba")
+
+export def CapEntry = class (
+    def name: string,
+    var cap: cm.Capability?,
+    def ty: m.TType,
+    def isParam: bool,
+    def isVar: bool,
+    def isField: bool,
+    def hasExplicitCap: bool = false,
+    var ref: ah.ValueRef = ah.EMPTY_REF,
+    var moved: bool = false,
+    def initExpr: ast.Expr? = null
+)
+
+export def CapSnapshot = record (
+    name: string,
+    cap: cm.Capability?,
+    ty: m.TType,
+    isVar: bool,
+    ref: ah.ValueRef,
+    moved: bool
+)
+
+# What a branch may change: the capability, the reference and the moved flag of each binding, and the heap.
+export def Flow = class (def entries: mut map of (string, CapSnapshot), def heap: mut shared ah.AliasHeap) ()
+
+export def joinCaps = fn (a: cm.Capability?, b: cm.Capability?): cm.Capability? -> (
+    if a == null or b == null then (return null)
+    # BIP099-D3: fresh unique branch freezes to const shared when joined with const shared
+    if (cm.isUnique(a) and b == cm.Capability.CONST_SHARED) or (a == cm.Capability.CONST_SHARED and cm.isUnique(b)) then (
+        return cm.Capability.CONST_SHARED
+    )
+    cm.join(a, b)
+)
+
+# `isFunction` marks the scope of the parameters of a function: names found above it are captured.
+export def CapScope = class (def parent: mut shared CapScope?, def isFunction: bool = false) (
+    def entries: mut map of (string, mut shared CapEntry) = map()
+    def level: int = if this.parent == null then (0) else (this.parent.level + 1)
+
+    # Identifies a binding across the whole chain, so a shadowing name never shares the state of an outer one.
+    private def keyOf = fn (name: string): string -> (string(this.level) + ":" + name)
+
+    def put = fn mut shared (e: mut shared CapEntry): void -> (
+        this.entries.put(e.name, e)
+    )
+
+    def lookup = fn mut shared (name: string): mut shared CapEntry? -> (
+        def hit = this.entries.get(name)
+        if hit != null then (return hit)
+        if this.parent != null then (return this.parent.lookup(name))
+        null
+    )
+
+    # Whether `name` belongs to a function around the current one, or to the file.
+    def isCaptured = fn (name: string): bool -> (
+        if this.entries.containsKey(name) then (return false)
+        if this.parent == null then (return false)
+        this.isFunction or this.parent.isCaptured(name)
+    )
+
+    # Whether the file itself binds `name`, outside every function and block.
+    def isFileLevel = fn (name: string): bool -> (
+        if this.entries.containsKey(name) then (return this.parent == null)
+        this.parent?.isFileLevel(name) otherwise false
+    )
+
+    # The scope of the chain that binds `name`.
+    def declaring = fn mut shared (name: string): mut shared CapScope? -> (
+        if this.entries.containsKey(name) then (return this)
+        if this.parent != null then (return this.parent.declaring(name))
+        null
+    )
+
+    def snapshotAll = fn mut shared (): map of (string, CapSnapshot) -> (
+        def out = map of (string, CapSnapshot) ()
+        if this.parent != null then (
+            for ent in this.parent.snapshotAll().entrySet() do (
+                out.put(ent.getKey(), ent.getValue())
+            )
+        )
+        for ent in this.entries.entrySet() do (
+            def e = ent.getValue()
+            out.put(ent.getKey(), CapSnapshot(e.name, e.cap, e.ty, e.isVar, e.ref, e.moved))
+        )
+        freeze(out)
+    )
+
+    def save = fn mut shared (out: mut map of (string, CapSnapshot)): void -> (
+        if this.parent != null then (this.parent.save(out))
+        for ent in this.entries.entrySet() do (
+            def e = ent.getValue()
+            out.put(this.keyOf(ent.getKey()), CapSnapshot(e.name, e.cap, e.ty, e.isVar, e.ref, e.moved))
+        )
+    )
+
+    def restore = fn mut shared (saved: map of (string, CapSnapshot)): void -> (
+        if this.parent != null then (this.parent.restore(saved))
+        for e in this.all() do (
+            def was = saved.get(this.keyOf(e.name))
+            if was != null then (
+                e.cap = was.cap
+                e.ref = was.ref
+                e.moved = was.moved
+            )
+        )
+    )
+
+    # After two branches: moved in one is moved, and a value may come from either.
+    def joinWith = fn mut shared (saved: map of (string, CapSnapshot)): void -> (
+        if this.parent != null then (this.parent.joinWith(saved))
+        for e in this.all() do (
+            def other = saved.get(this.keyOf(e.name))
+            if other != null then (
+                e.cap = joinCaps(e.cap, other.cap)
+                if other.ref != e.ref then (e.ref = ah.joinRefs(e.ref, other.ref))
+                e.moved = e.moved or other.moved
+            )
+        )
+    )
+
+    private def all = fn mut shared (): mut shared list of mut CapEntry -> (
+        def out = list of mut CapEntry ()
+        for ent in this.entries.entrySet() do (out.add(ent.getValue()))
+        out
+    )
+)

@@ -7,6 +7,7 @@ def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def targ = import("babble/types/type_args.ba")
+def bnd = import("babble/types/bounds.ba")
 def Span = tok.Span
 def Kind = ast.CoreCollectionKind
 
@@ -36,6 +37,43 @@ def isComparable = fn (t: shared m.TType, h: sub.NominalHierarchy, depth: int = 
 # Tuples are comparable only when all their elements are.
 export def isComparableTuple = fn (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
     not (t is m.TGeneric and t.base == "tuple") or isComparable(t, h)
+)
+
+def hasTypeVar = fn (t: shared m.TType): bool -> (
+    match t
+        case is m.TTypeVar then (true)
+        case is m.TNullable then (hasTypeVar(t.inner))
+        case is m.TGeneric then (t.base == "array" and t.args.size() == 1 and hasTypeVar(t.args.get(0)))
+        case is m.TUnion then (
+            for x in t.members do (if hasTypeVar(x) then (return true))
+            false
+        )
+        else (false)
+)
+
+def hasDefault = fn (t: shared m.TType): bool -> (
+    if m.isUnknown(t) or m.mayBeNull(t) then (return true)
+    if t is m.TPrim then (
+        if t.name == "bool" then (return true)
+        return (t.name == "char" or m.isNumeric(t)) and (t.bounds == null or bnd.contains(t.bounds.intervals, 0L))
+    )
+    false
+)
+
+def genericArray = fn (elem: shared m.TType, at: Span): env.TypeDiag -> (
+    env.TypeDiag("E0232", false, "Generic array creation: " + m.formatType(m.TGeneric("array", list(elem))), at)
+)
+
+# `array.of(a, b)` and `(array of T).of(a, b)`, whose elements are `elem`.
+export def checkArrayOf = fn (elem: shared m.TType, args: list of ast.CallArgAst, at: Span, diags: mut shared list of env.TypeDiag): void -> (
+    for a in args do (
+        if a.label != null then (
+            diags.add(env.TypeDiag("E0220", false, "No such parameter: " + a.label, at))
+            return
+        )
+    )
+    if not m.isUnknown(elem) and hasTypeVar(elem) then (diags.add(genericArray(elem, at)))
+    null
 )
 
 def isMap = fn (k: Kind): bool -> (k == Kind.MAP or k == Kind.SORTED_MAP)
@@ -139,6 +177,20 @@ def FactoryCall = class (
         null
     )
 
+    # What an array of `elem` needs: a type that exists when the program runs, and a first value for each element
+    # when only the size is given.
+    private def checkArrayOf = fn mut shared (result: shared m.TType): void -> (
+        def elem = if result is m.TGeneric and result.args.size() == 1 then (result.args.get(0)) else (m.T_UNKNOWN)
+        if this.args.isEmpty() or this.args.size() > 2 or m.isUnknown(elem) then (return)
+        if hasTypeVar(elem) then (
+            this.diags.add(genericArray(elem, this.span))
+        ) else if this.args.size() == 1 and this.args.get(0).label == null and not this.args.get(0).spread and not hasDefault(elem) then (
+            def why = if elem is m.TPrim and elem.bounds != null then ("does not include 0") else ("has non-null elements")
+            this.err("E0122", "No default element: " + m.formatType(m.TGeneric("array", list(elem))) + " " + why, this.span)
+        )
+        null
+    )
+
     # `(array of T)(size, initial)` or `(array of T)(from: elements)`.
     private def checkArray = fn mut shared (): void -> (
         def n = this.args.size()
@@ -162,6 +214,10 @@ def FactoryCall = class (
         def t = this.types.get(i)
         def sp = this.args.get(i).value.span
         if m.isUnknown(t) or m.isAnyType(t) then (return)
+        if this.kind == Kind.ARRAY and t is m.TPrim then (
+            this.err("E0232", "Type error: expected iterable or array, got " + m.formatType(t), sp)
+            return
+        )
         if isMap(this.kind) then (
             if t is m.TPrim then (this.err("E0201", "Type error: expected map, got " + m.formatType(t), sp))
             return
@@ -182,7 +238,10 @@ def FactoryCall = class (
         match this.kind
             case Kind.ENTRY then (this.checkEntry())
             case Kind.TUPLE then (this.checkTuple())
-            case Kind.ARRAY then (this.checkArray())
+            case Kind.ARRAY then (
+                this.checkArray()
+                this.checkArrayOf(result)
+            )
             else ()
         if this.kind == Kind.LIST or this.kind == Kind.ARRAY then (this.checkInitializer())
         var ordered = false

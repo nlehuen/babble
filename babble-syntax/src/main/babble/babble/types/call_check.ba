@@ -309,7 +309,8 @@ def Binder = class (
             return
         )
         def effAt = se.refineForTarget(a.value, at, expT, this.scope, this.h)
-        if sub.isSubtype(effAt, expT, this.h) or isIntLitForTarget(a.value, expT) then (return)
+        def other = (a.value is ast.IdentExpr or a.value is ast.MemberExpr) and sub.holdsOther(at, expT, p.cap.startsWith("mut"), this.h)
+        if not other and (sub.isSubtype(effAt, expT, this.h) or isIntLitForTarget(a.value, expT)) then (return)
         this.ok = false
         if this.report and not tens.tryReportTensorMismatch(effAt, expT, a.span, this.h, this.diags) then (
             this.fail("E0201", "Type error: expected " + m.formatType(expT) + ", got " + m.formatType(at), a.span)

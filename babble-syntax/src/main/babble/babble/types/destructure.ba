@@ -1,0 +1,161 @@
+# `def (a, b) = value` and `def Record(x, y) = value` (BIP095-I6).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def tr = import("babble/types/type_resolve.ba")
+def Span = tok.Span
+
+# Binds the names of a pattern whose value has type `valT`. An unknown type reports nothing.
+export def bindPattern = fn io (
+    host: mut shared env.CheckerHost,
+    pat: ast.DefDestrPat,
+    valT: shared m.TType,
+    scope: mut shared env.TypeScope
+): void -> (
+    match pat
+        case is ast.DefDestrBind then (bindName(host, pat, valT, scope))
+        case is ast.DefDestrTuple then (bindTuple(host, pat, valT, scope))
+        case is ast.DefDestrRecord then (bindRecord(host, pat, valT, scope))
+)
+
+def bindUnknown = fn io (host: mut shared env.CheckerHost, elems: shared list of ast.DefDestrPat, scope: mut shared env.TypeScope): void -> (
+    for el in elems do (
+        if el is ast.DefDestrRecord then (bindUnknown(host, el.elems, scope)) else (bindPattern(host, el, m.T_UNKNOWN, scope))
+    )
+)
+
+def bindName = fn io (host: mut shared env.CheckerHost, pat: ast.DefDestrBind, valT: shared m.TType, scope: mut shared env.TypeScope): void -> (
+    var bound: shared m.TType = valT
+    if pat.typeAnn != null then (
+        bound = tr.resolveTypeAst(pat.typeAnn, scope, host.getHierarchy(), host.getDiags(), host.isResilient())
+        if not sub.isSubtype(valT, bound, host.getHierarchy()) then (
+            host.getDiags().add(env.typeErr("Type error: expected " + m.formatType(bound) + ", got " + m.formatType(valT), pat.span))
+        )
+    )
+    if not scope.defineLocal(env.Binding(pat.name, bound, false, false, false, pat.span, "variable")) then (
+        host.addErr("E0102", "Duplicate definition: " + pat.name, pat.span)
+    )
+)
+
+def bindTuple = fn io (host: mut shared env.CheckerHost, pat: ast.DefDestrTuple, valT: shared m.TType, scope: mut shared env.TypeScope): void -> (
+    if m.isUnknown(valT) or m.isNothingType(valT) then (
+        bindUnknown(host, pat.elems, scope)
+        return
+    )
+    if not (valT is m.TGeneric) or valT.base != "tuple" then (
+        host.getDiags().add(env.typeErr("Cannot destructure non-tuple type " + m.formatType(valT) + " with tuple pattern", pat.span))
+        bindUnknown(host, pat.elems, scope)
+        return
+    )
+    for arg in valT.args do (
+        if arg is m.TTypeVar and arg.variadic then (
+            bindUnknown(host, pat.elems, scope)
+            return
+        )
+    )
+    def size = valT.args.size()
+    if size != pat.elems.size() then (
+        host.getDiags().add(env.typeErr("Tuple pattern has " + pat.elems.size() + " element(s), but " + m.formatType(valT) + " has " + size, pat.span))
+        bindUnknown(host, pat.elems, scope)
+        return
+    )
+    for i in 0..<size do (bindPattern(host, pat.elems.get(i), valT.args.get(i), scope))
+)
+
+# The class that `def a.b.C(...)` names, or null after an error.
+def targetClass = fn io (host: mut shared env.CheckerHost, pat: ast.DefDestrRecord, scope: mut shared env.TypeScope): m.TNominal? -> (
+    if pat.path.isEmpty() then (return null)
+    def root = pat.path.get(0)
+    def at = Span(pat.span.line, pat.span.col, pat.span.start, pat.span.start + root.length(), pat.span.line, pat.span.col + root.length())
+    var e: ast.Expr = ast.IdentExpr(root, at)
+    for i in 1..<pat.path.size() do (e = ast.MemberExpr(e, pat.path.get(i), false, pat.span))
+    def before = host.getDiags().size()
+    def t = host.checkExpr(e, scope, null)
+    if t is m.TTypeValue and t.target is m.TNominal then (return t.target)
+    if host.getDiags().size() == before and not m.isUnknown(t) and not (t is m.TTypeValue) then (
+        host.getDiags().add(env.typeErr("Destructuring def target must be a record type, got " + m.formatType(t), pat.span))
+    )
+    null
+)
+
+def bindRecord = fn io (host: mut shared env.CheckerHost, pat: ast.DefDestrRecord, valT: shared m.TType, scope: mut shared env.TypeScope): void -> (
+    def target = targetClass(host, pat, scope)
+    if target == null or m.isUnknown(valT) or m.isNothingType(valT) then (
+        bindUnknown(host, pat.elems, scope)
+        return
+    )
+    def h = host.getHierarchy()
+    def info = h.lookup(target.id)
+    def problem = if target.kind != m.NominalKind.RECORD then (
+        "Destructuring def requires a record type, got " + target.name
+    ) else if not (valT is m.TNominal) or valT.id != target.id then (
+        "Cannot destructure " + m.formatType(valT) + " as record " + target.name
+    ) else (
+        shapeProblem(pat, target.name, info)
+    )
+    if problem != null then (
+        host.getDiags().add(env.typeErr(problem, pat.span))
+        bindUnknown(host, pat.elems, scope)
+        return
+    )
+    def seen: mut set of string = set()
+    for i in 0..<pat.elems.size() do (
+        def label = if i < pat.fieldNames.size() then (pat.fieldNames.get(i)) else (null)
+        def elem = pat.elems.get(i)
+        def at = if i < pat.argSpans.size() then (pat.argSpans.get(i)) else (elem.span)
+        var ft: shared m.TType = m.T_UNKNOWN
+        if label != null then (
+            def labelAt = Span(at.line, at.col, at.start, at.start + label.length(), at.line, at.col + label.length())
+            if not seen.add(label) then (
+                host.getDiags().add(env.typeErr("Duplicate field in record destructuring: " + label, labelAt))
+            ) else (
+                def sig = tr.lookupMember(valT, label, h)
+                if sig == null or not isField(info, label) then (
+                    host.getDiags().add(env.typeErr("No such field in record " + target.name + ": " + label, labelAt))
+                ) else (ft = sig.ty)
+            )
+        ) else if info != null and info.ctor is m.TFn and i < info.ctor.params.size() then (
+            def sig = tr.lookupMember(valT, info.ctor.params.get(i).name, h)
+            if sig != null then (ft = sig.ty)
+        )
+        def skipped = elem is ast.DefDestrBind and elem.name == "_"
+        def hidden = if skipped then (null) else (tr.privatePatternField(valT, label, i, h))
+        if hidden != null then (
+            host.getDiags().add(env.TypeDiag("E0211", false, "Cannot access private member '" + hidden + "'", at, "private member"))
+        )
+        bindPattern(host, elem, ft, scope)
+    )
+    if pat.restSpan == null and not seen.isEmpty() and info != null and info.ctor is m.TFn then (
+        for p in info.ctor.params do (
+            if not seen.contains(p.name) then (
+                host.getDiags().add(env.typeErr("Record destructuring of " + target.name + " omits field '" + p.name + "' (add ', ...' to ignore remaining fields)", pat.span))
+                break
+            )
+        )
+    )
+)
+
+# Whether a record pattern may name this member: a header field, or a field of the body.
+def isField = fn (info: sub.NominalInfo?, name: string): bool -> (
+    if info == null then (return true)
+    if info.ctor is m.TFn then (for p in info.ctor.params do (if p.name == name then (return true)))
+    def sig = info.members.get(name)
+    sig != null and not (sig.ty is m.TFn or sig.ty is m.TOverload)
+)
+
+# Labels and positions don't mix, and positions must fit the header.
+def shapeProblem = fn (pat: ast.DefDestrRecord, name: string, info: sub.NominalInfo?): string? -> (
+    var labels = 0
+    for label in pat.fieldNames do (if label != null then (labels += 1))
+    if labels > 0 and labels < pat.elems.size() then (return "Cannot mix positional and named fields in record destructuring")
+    if labels > 0 or info == null or not (info.ctor is m.TFn) then (return null)
+    def size = info.ctor.params.size()
+    def given = pat.elems.size()
+    if given > size or (given < size and pat.restSpan == null) then (
+        "Record " + name + " has " + size + " field(s), got " + given
+    ) else (null)
+)

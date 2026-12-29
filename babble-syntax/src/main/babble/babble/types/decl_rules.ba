@@ -1,0 +1,266 @@
+# What the declaration of an enum, a class or an interface may refer to (BIP056, BIP095-I6): the values of an enum,
+# the interfaces that a type implements, and the defaults that `super` calls.
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def tok = import("babble/syntax/token.ba")
+def walk = import("babble/syntax/ast_walk.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def se = import("babble/types/scalar_eval.ba")
+def df = import("babble/types/diag_format.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+def Span = tok.Span
+
+export def lineOf = fn (sp: Span): Span -> (Span(sp.line, -1, sp.start, sp.end))
+
+def err = fn (code: string, msg: string, at: Span): env.TypeDiag -> (env.TypeDiag(code, false, msg, at))
+
+# --- Enums ---
+
+def holdsFloat = fn (t: shared m.TType): bool -> (
+    match t
+        case is m.TPrim then (m.isFloatName(t.name))
+        case is m.TNullable then (holdsFloat(t.inner))
+        case is m.TUnion then (
+            for x in t.members do (if holdsFloat(x) then (return true))
+            false
+        )
+        case is m.TGeneric then (
+            if t.base != "tuple" then (return false)
+            for x in t.args do (if holdsFloat(x) then (return true))
+            false
+        )
+        else (false)
+)
+
+# Whether `t` has a value that an enum constant cannot keep, `self` being the enum.
+def isDisallowed = fn (t: shared m.TType, self: string): bool -> (
+    if m.isAnyType(t) or m.isNothingType(t) or m.isVoidType(t) or m.isNullType(t) then (return true)
+    match t
+        case is m.TFn | m.TOverload | m.TTypeValue then (true)
+        case is m.TNullable then (isDisallowed(t.inner, self))
+        case is m.TUnion then (
+            for x in t.members do (if not m.isNullType(x) and isDisallowed(x, self) then (return true))
+            false
+        )
+        case is m.TGeneric then (
+            for x in t.args do (if isDisallowed(x, self) then (return true))
+            false
+        )
+        case is m.TNominal then (
+            if t.id == self then (return true)
+            for x in t.typeArgs do (if isDisallowed(x, self) then (return true))
+            false
+        )
+        else (false)
+)
+
+def hasMut = fn (t: shared ast.TypeAst): bool -> (
+    match t
+        case is ast.QualTypeAst then (t.mutability == ast.CapMut.MUT or hasMut(t.inner))
+        case is ast.ParenTypeAst then (hasMut(t.inner))
+        case is ast.UnionTypeAst then (
+            for x in t.members do (if hasMut(x) then (return true))
+            false
+        )
+        case is ast.SimpleTypeAst then (
+            for x in t.typeArgs do (if hasMut(x) then (return true))
+            false
+        )
+        else (false)
+)
+
+def backingError = fn (ta: shared ast.TypeAst, t: shared m.TType, self: string): env.TypeDiag? -> (
+    if m.isUnknown(t) then (return null)
+    def cap = cm.resolveAstCap(cm.memberPos(false), ta)
+    if hasMut(ta) or (cap != null and cap != cm.Capability.CONST_SHARED) then (return err("E0123", "Enum backing type must be const shared: " + df.compactType(ta), ta.span))
+    if holdsFloat(t) then (return err("E0123", "Enum backing type cannot be float or double: " + m.formatType(t), ta.span))
+    if isDisallowed(t, self) then (return err("E0123", "Enum backing type must be deeply immutable: " + (if m.isVoidType(t) then ("null") else (m.formatType(t))), ta.span))
+    null
+)
+
+# The value of a constant as text, when the source gives it.
+def valueText = fn (e: ast.Expr, known: map of (string, string)): string? -> (
+    match e
+        case is ast.NullLit then ("null")
+        case is ast.BoolLit then (string(e.value))
+        case is ast.CharLit then ("'" + e.value + "'")
+        case is ast.StringLit then ("\"" + e.value + "\"")
+        case is ast.MemberExpr then (
+            def target = e.target
+            if e.member == "value" and not e.safe and target is ast.IdentExpr then (known.get(target.name)) else (null)
+        )
+        case is ast.IntLit | ast.LongLit | ast.NegateExpr | ast.BinaryExpr then (
+            def n = se.evalConstChecked(e)
+            if n.ok and not n.overflowed then (string(n.val)) else (null)
+        )
+        else (null)
+)
+
+def isImpure = fn (e: ast.Expr, scope: env.TypeScope): bool -> (
+    if e is ast.FnExpr or e is ast.ClassExpr then (return false)
+    if e is ast.CallExpr and e.callee is ast.IdentExpr then (
+        def t = scope.lookupBindingConst(e.callee.name)?.ty
+        if t is m.TFn and t.effects.indexOf("io") >= 0 then (return true)
+    )
+    for c in walk.children(e) do (if isImpure(c, scope) then (return true))
+    false
+)
+
+# Whether the backing type of `ee` is one that its constants can have.
+export def checkEnum = fn (ee: ast.EnumExpr, valT: shared m.TType?, self: string, scope: env.TypeScope, diags: mut shared list of env.TypeDiag): bool -> (
+    def ta = ee.valueType
+    def wrong = if ta != null and valT != null then (backingError(ta, valT, self)) else (null)
+    if wrong != null then (diags.add(wrong))
+    def values = map of (string, string) ()
+    def owners = map of (string, string) ()
+    for st in ee.body.exprs do (
+        def v = if st is ast.DefExpr then (st.value) else (null)
+        if not (st is ast.DefExpr) or v == null or v is ast.FnExpr or v is ast.OverloadExpr or v is ast.IdentExpr then (continue)
+        def text = valueText(v, values)
+        if text == null then (
+            if isImpure(v, scope) then (diags.add(err("E0123", "Enum constant initializer must be pure: " + st.name, v.span)))
+            continue
+        )
+        values.put(st.name, text)
+        def first = owners.get(text)
+        if first == null then (owners.put(text, st.name)) else (
+            diags.add(err("E0102", "Duplicate enum value: " + text + " (already used by " + first + "). To define an alias, write 'def " + st.name + " = " + first + "'", v.span))
+        )
+    )
+    wrong == null
+)
+
+export def flagsetError = fn (t: shared m.TType, at: Span, h: sub.NominalHierarchy): env.TypeDiag? -> (
+    if not (t is m.TNominal) or t.kind != m.NominalKind.ENUM then (return null)
+    def n = h.lookup(t.id)?.enumVariants?.size() otherwise 0
+    if n <= 64 then (return null)
+    err("E0123", "flagset enum cannot have more than 64 constants: " + t.name + " has " + string(n), at)
+)
+
+# --- Interfaces ---
+
+def rootName = fn (name: string): string -> (
+    def dot = name.indexOf(".")
+    if dot < 0 then (name) else (name.substring(0, dot))
+)
+
+# Whether `ta` names an interface that is known before the program runs.
+def isStatic = fn (ta: shared ast.TypeAst, t: shared m.TType, scope: env.TypeScope): bool -> (
+    if ta is ast.ParenTypeAst then (return ta.nullMod == ast.NullMod.NONE and isStatic(ta.inner, t, scope))
+    if ta is ast.UnionTypeAst or ta is ast.FnTypeAst or ta is ast.OverloadTypeAst then (return false)
+    if not (ta is ast.SimpleTypeAst) then (return true)
+    if ta.nullMod == ast.NullMod.NULLABLE then (return false)
+    def root = scope.lookupBindingConst(rootName(ta.name))
+    if root == null then (return true)
+    if root.isVar then (return false)
+    not (m.isUnknown(t) and root.ty is m.TModule and ta.name.indexOf(".") > 0)
+)
+
+export def checkParents = fn (parents: list of ast.TypeAst, types: list of m.TType, scope: env.TypeScope, diags: mut shared list of env.TypeDiag): void -> (
+    for i in 0..<parents.size() do (
+        if i < types.size() and not isStatic(parents.get(i), types.get(i), scope) then (
+            diags.add(err("E0122", "implements needs a statically known interface", lineOf(parents.get(i).span)))
+            return
+        )
+    )
+)
+
+def moduleOf = fn (id: string): string -> (id.substring(0, id.indexOf("#")))
+
+# The file scope's binding of the type `id`, or null when the type is local or anonymous.
+def fileBinding = fn (id: string, name: string, scope: env.TypeScope): env.Binding? -> (
+    def up = scope.parent
+    if up != null then (return fileBinding(id, name, up))
+    def b = scope.bindings.get(name) otherwise (return null)
+    def t = b.ty
+    if t is m.TTypeValue and t.target is m.TNominal and t.target.id == id then (b) else (null)
+)
+
+export def checkSealed = fn (info: sub.NominalInfo, isInterface: bool, at: Span, scope: env.TypeScope, h: sub.NominalHierarchy, diags: mut shared list of env.TypeDiag): void -> (
+    for s in info.supers do (
+        if not (s is m.TNominal) then (continue)
+        def parent = h.lookup(s.id) otherwise (continue)
+        if not parent.isSealed then (continue)
+        if moduleOf(parent.id) != moduleOf(info.id) then (
+            diags.add(err("E0122", "Cannot " + (if isInterface then ("extend") else ("implement")) + " sealed interface " + parent.name + " outside its declaring module", at))
+        ) else if isInterface and not info.isSealed then (
+            diags.add(err("E0122", "Interface " + info.name + " extending sealed interface " + parent.name + " must also be sealed", at))
+        ) else (
+            def pb = fileBinding(parent.id, parent.name, scope)
+            def own = fileBinding(info.id, info.name, scope)
+            if pb != null and own == null then (
+                diags.add(err("E0122", "Local or anonymous type cannot implement top-level sealed interface " + parent.name, at))
+            ) else if pb != null and own != null and pb.isExport and not own.isExport then (
+                diags.add(err("E0125", "Exported sealed interface " + parent.name + " exposes non-exported subtype " + info.name + ": export " + info.name, at))
+            )
+        )
+    )
+)
+
+# --- super ---
+
+def declares = fn (t: shared m.TType, name: string, h: sub.NominalHierarchy): bool -> (
+    if not (t is m.TNominal) then (return false)
+    def info = h.lookup(t.id) otherwise (return false)
+    if info.members.containsKey(name) then (return true)
+    for s in info.supers do (if declares(s, name, h) then (return true))
+    false
+)
+
+# The interface whose default `name` the type `t` has.
+export def provider = fn (t: shared m.TType, name: string, h: sub.NominalHierarchy): string? -> (
+    if not (t is m.TNominal) then (return null)
+    def info = h.lookup(t.id) otherwise (return null)
+    def own = info.members.get(name)
+    if own != null then (return if own.doc == "<default>" then (t.id) else (null))
+    for s in info.supers do (
+        def hit = provider(s, name, h)
+        if hit != null then (return hit)
+    )
+    null
+)
+
+def noDefault = fn (t: shared m.TType, name: string, h: sub.NominalHierarchy): string -> (
+    if declares(t, name, h) then (m.formatType(t) + "." + name + " has no default") else ("No default " + name + " to call")
+)
+
+export def checkSuper = fn (qualifier: shared m.TType?, name: string, at: Span, owner: string?, h: sub.NominalHierarchy, diags: mut shared list of env.TypeDiag): void -> (
+    def info = (if owner == null then (null) else (h.lookup(owner))) otherwise (return)
+    if qualifier != null then (
+        def isParent = fn (): bool -> (
+            for s in info.supers do (if m.typeKey(s) == m.typeKey(qualifier) then (return true))
+            false
+        )
+        if qualifier is m.TNominal and not isParent() then (
+            diags.add(err("E0230", m.formatType(qualifier) + " is not implemented directly by " + info.name, at))
+            return
+        )
+        if qualifier is m.TNominal and provider(qualifier, name, h) == null then (diags.add(err("E0122", noDefault(qualifier, name, h), at)))
+        return
+    )
+    def found = set of string ()
+    def names = list of string ()
+    for s in info.supers do (
+        if not (s is m.TNominal) then (return)
+        def hit = provider(s, name, h)
+        if hit != null and found.add(hit) then (names.add(m.formatType(s)))
+    )
+    if names.size() == 1 then (return)
+    if names.isEmpty() then (
+        for s in info.supers do (
+            if declares(s, name, h) then (
+                diags.add(err("E0122", noDefault(s, name, h), at))
+                return
+            )
+        )
+        diags.add(err("E0122", "No default " + name + " to call", at))
+        return
+    )
+    var all = names.get(0)
+    for i in 1..<names.size() do (all += ", " + names.get(i))
+    diags.add(err("E0122", "Ambiguous super." + name + ": " + all + ". Write super(" + names.get(0) + ")." + name + "()", at))
+    null
+)

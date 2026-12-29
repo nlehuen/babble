@@ -81,18 +81,99 @@ export def Capture = record (label: string, ref: ValueRef, isMut: bool)
 # Whether a field stands for an element of a container.
 def isElement = fn (field: string): bool -> (field.startsWith("["))
 
+# `[0]` is the element at the literal index 0, `[*]` one at an unknown index.
+def elementLabel = fn (field: string): string -> (
+    def index = field.substring(1, field.length() - 1)
+    if index == "*" then (index) else ("[lit:i:" + index + "]")
+)
+
 export def AliasHeap = class () (
     def nodes: mut map of (string, HeapNode) = map()
     # What the function at a node captures.
     def captures: mut map of (string, list of Capture) = map()
+    # Nodes known to have another reference, with true when it may be outside the function.
+    private def aliased: mut map of (string, bool) = map()
+    # Nodes that nothing can change any more.
+    private def frozen: mut set of string = set()
 
     def copy = fn (): mut shared AliasHeap -> (
         def h = AliasHeap()
+        for ent in this.aliased.entrySet() do (h.setAliased(ent.getKey(), ent.getValue()))
+        h.addFrozen(this.frozen)
         for ent in this.nodes.entrySet() do (
             h.nodes.put(ent.getKey(), ent.getValue())
         )
         for ent in this.captures.entrySet() do (h.captures.put(ent.getKey(), ent.getValue()))
         h
+    )
+
+    def aliasedNodes = fn (): list of entry of (string, bool) -> (
+        def out = list of entry of (string, bool) ()
+        for ent in this.aliased.entrySet() do (out.add(entry(ent.getKey(), ent.getValue())))
+        out
+    )
+
+    def frozenNodes = fn (): set of string -> (this.frozen.copy())
+
+    def setAliased = fn mut (key: string, outside: bool): void -> (
+        this.aliased.put(key, outside or (this.aliased.get(key) otherwise false))
+        null
+    )
+
+    def addFrozen = fn mut (keys: set of string): void -> (for k in keys do (this.frozen.add(k)))
+
+    # Something else now refers to `ref`, and to all that it reaches when `deep`.
+    def addAlias = fn mut shared (ref: ValueRef, outside: bool, deep: bool = true): void -> (
+        for k in this.reachable(ref.nodes, not deep) do (this.setAliased(k, outside))
+    )
+
+    def freezeAll = fn mut shared (ref: ValueRef): void -> (this.addFrozen(this.reachable(ref.nodes, false)))
+
+    def isAliased = fn (ref: ValueRef): bool -> (
+        for k in ref.nodes do (if this.aliased.containsKey(k) then (return true))
+        false
+    )
+
+    # Why `ref` is not the only reference to all that it reaches, or null when nothing is known against it. The path
+    # that leads to the other reference is the shortest one.
+    def sharingOf = fn (ref: ValueRef, pinned: set of string): string? -> (
+        def seen = set of string ()
+        def queue = list of (tuple of (string, string)) ()
+        for k in ref.nodes do (if seen.add(k) then (queue.add(tuple(k, ""))))
+        var head = 0
+        while head < queue.size() do (
+            def (key, path) = queue.get(head)
+            head += 1
+            if path != "" and this.frozen.contains(key) then (continue)
+            if pinned.contains(key) then (return if path == "" then ("captured by a live closure") else (path + " is captured by a live closure"))
+            def outside = this.aliased.get(key)
+            if outside != null then (
+                def why = if outside then ("reaches a shared mutable value") else ("reaches a non-unique value")
+                return if path == "" then (why) else (path + " " + why)
+            )
+            def node = this.nodes.get(key)
+            if node == null then (continue)
+            for ent in node.fields.entrySet() do (
+                def name = ent.getKey()
+                def next = if isElement(name) then (
+                    if path == "" then ("element [" + elementLabel(name) + "]") else (path + "[" + elementLabel(name) + "]")
+                ) else (
+                    if path == "" then ("field " + name) else (path + "." + name)
+                )
+                for t in ent.getValue() do (if seen.add(t) then (queue.add(tuple(t, next))))
+            )
+            for t in node.elemNodes do (if seen.add(t) then (queue.add(tuple(t, if path == "" then ("an element") else (path + "[*]")))))
+        )
+        null
+    )
+
+    # What the closures that `roots` reach have captured.
+    def pinnedBy = fn (roots: list of string): set of string -> (
+        def out = set of string ()
+        for k in this.reachable(roots, false) do (
+            for c in this.captures.get(k) otherwise list of Capture () do (for n in this.reachable(c.ref.nodes, false) do (out.add(n)))
+        )
+        out
     )
 
     def ensureNode = fn mut shared (id: NodeId, own: Ownership): string -> (
@@ -118,6 +199,9 @@ export def AliasHeap = class () (
                 this.nodes.put(sk, mergeHeapNodes(prevSum, existing, sk, sumId))
             )
         )
+        def wasOutside = this.aliased.remove(rk)
+        if wasOutside != null then (this.setAliased(nodeKey(AllocSite(siteId, false)), wasOutside))
+        this.frozen.remove(rk)
         this.nodes.put(rk, HeapNode(rk, recentId, own))
         ValueRef(list(rk), bindingName, false)
     )
@@ -189,6 +273,15 @@ export def AliasHeap = class () (
         out
     )
 
+    private def addEdge = fn mut shared (from: string, field: string, target: string): void -> (
+        def node = this.nodes.get(from)
+        if node == null then (return)
+        def fields = node.fields.copy()
+        fields.put(field, mergeStringLists(node.fields.get(field) otherwise list of string (), list(target)))
+        this.nodes.put(from, HeapNode(node.key, node.id, node.ownership, freeze(fields), node.elemNodes, node.privateFields))
+        null
+    )
+
     def readField = fn mut shared (base: ValueRef, field: string): ValueRef -> (
         if base.nodes.isEmpty() then (return EMPTY_REF)
         def out = list of string ()
@@ -204,6 +297,10 @@ export def AliasHeap = class () (
                 if baseDepth < MAX_PROJ_DEPTH then (
                     def projId = FieldProj(bk, field, baseDepth + 1)
                     def pk = this.ensureNode(projId, node.ownership)
+                    def outside = this.aliased.get(bk)
+                    if outside != null then (this.setAliased(pk, outside))
+                    if this.frozen.contains(bk) then (this.frozen.add(pk))
+                    this.addEdge(bk, field, pk)
                     if not seen.contains(pk) then (seen.add(pk); out.add(pk))
                 ) else (
                     if not seen.contains(bk) then (seen.add(bk); out.add(bk))
@@ -302,6 +399,8 @@ export def AliasHeap = class () (
     )
 
     def joinWith = fn mut shared (other: AliasHeap): void -> (
+        for ent in other.aliasedNodes() do (this.setAliased(ent.getKey(), ent.getValue()))
+        this.addFrozen(other.frozenNodes())
         for ent in other.captures.entrySet() do (this.captures.put(ent.getKey(), ent.getValue()))
         for ent in other.nodes.entrySet() do (
             def k = ent.getKey()

@@ -9,6 +9,8 @@ def env = import("babble/types/env.ba")
 def df = import("babble/types/diag_format.ba")
 def tr = import("babble/types/type_resolve.ba")
 def se = import("babble/types/scalar_eval.ba")
+def opr = import("babble/types/operand_rules.ba")
+def pr = import("babble/types/pattern_rules.ba")
 
 # Reject assignments and explicit side-effecting ops inside match case pattern expressions (BIP038).
 def checkCaseExprPurity = fn (host: mut shared env.CheckerHost, expr: ast.Expr): void -> (
@@ -52,6 +54,8 @@ export def PNull = record () implements Pat
 export def PBool = record (value: bool) implements Pat
 export def PEnum = record (enumId: string, variant: string) implements Pat
 export def PDiscrete = record (kind: string, intervals: list of long) implements Pat
+# A range of floats, or one float.
+export def PFloats = record (lo: double, hi: double, inclusive: bool) implements Pat
 export def PType = record (target: m.TType) implements Pat
 export def PDestr = record (target: m.TType, subPats: list of Pat, hasRest: bool) implements Pat
 export def POr = record (alts: list of Pat) implements Pat
@@ -422,6 +426,11 @@ export def missingWitness = fn (
             )
         )
     )
+    # Lists: one length after the other, up to the longest pattern and one more
+    if scrutT is m.TGeneric and (scrutT.base == "list" or scrutT.base == "array") and scrutT.args.size() == 1 then (
+        def w = missingLength(pats, scrutT, h, depth)
+        if w != null then (return if w == "" then (null) else (w))
+    )
     # Tuple destructuring: multi-column Maranget matrix over element types
     if scrutT is m.TGeneric and scrutT.base == "tuple" and not scrutT.args.isEmpty() and not hasPack(scrutT) then (
         def arity = scrutT.args.size()
@@ -440,6 +449,50 @@ export def missingWitness = fn (
         )
     )
     m.formatType(scrutT)
+)
+
+# The list that no pattern matches, as `list(_, _)`. Empty when there is none, null without a pattern for lists.
+def missingLength = fn (pats: shared list of Pat, seq: m.TGeneric, h: sub.NominalHierarchy, depth: int): string? -> (
+    def elemT = seq.args.get(0)
+    def rows = list of PDestr ()
+    var longest = -1
+    for p in pats do (
+        for ep in expandOr(p) do (
+            def isSame = ep is PDestr and (
+                def owner = m.stripNullable(ep.target)
+                typeCovers(ep.target, seq, h) or (owner is m.TGeneric and owner.base == seq.base and owner.args.isEmpty())
+            )
+            if isSame and ep is PDestr then (
+                rows.add(ep)
+                if ep.subPats.size() > longest then (longest = ep.subPats.size())
+            )
+        )
+    )
+    if rows.isEmpty() then (return null)
+    for n in 0..longest + 1 do (
+        def fitting = list of (list of Pat) ()
+        for r in rows do (
+            if r.subPats.size() == n or (r.hasRest and r.subPats.size() < n) then (
+                def padded = r.subPats.copy()
+                while padded.size() < n do (padded.add(WILD))
+                fitting.add(freeze(padded))
+            )
+        )
+        if fitting.isEmpty() then (return seq.base + "(" + blanks(n) + ")")
+        if n > 0 then (
+            def types = list of m.TType ()
+            for _ in 0..<n do (types.add(elemT))
+            def w = missingWitnessMatrix(freeze(fitting), freeze(types), h, depth + 1)
+            if w != null then (return seq.base + "(" + (if w == m.formatType(elemT) then (blanks(n)) else (w)) + ")")
+        )
+    )
+    ""
+)
+
+def blanks = fn (n: int): string -> (
+    var out = ""
+    for i in 0..<n do (out += if i > 0 then (", _") else ("_"))
+    out
 )
 
 # Validates OR-pattern binding rules (E0412: Pattern binding not allowed in OR-pattern).
@@ -474,7 +527,8 @@ export def lowerAndCheckPattern = fn io (
     pat: ast.PatternAst,
     scrutT: shared m.TType,
     scope: mut shared env.TypeScope,
-    isTopLevel: bool
+    isTopLevel: bool,
+    domain: shared m.TType = scrutT
 ): shared Pat -> (
     def h = host.getHierarchy()
     def diags = host.getDiags()
@@ -490,10 +544,14 @@ export def lowerAndCheckPattern = fn io (
             ) else (
                 scrutT
             )
+            def bad = if pat.bindingType != null then (pr.typeError(pat.bindingType, bt, pat.name, pat.args != null, domain, pat.span, h)) else (null)
+            if bad != null then (diags.add(bad))
             if pat.name != "_" then (
-                host.define(scope, env.Binding(pat.name, bt, false, false, false, pat.span, "binding", true, true))
+                host.define(scope, env.Binding(pat.name, if bad != null then (m.T_UNKNOWN) else (bt), false, false, false, pat.span, "binding", true, true))
             )
+            if bad != null then (return OPAQUE)
             if pat.args != null then (
+                for d in pr.partErrors(pat.args, bt, domain, pat.span, h) do (diags.add(d))
                 def subPats = checkPatternArgs(host, pat.args, bt, scrutT, scope)
                 return PDestr(bt, subPats, pat.args.rest != null)
             )
@@ -501,8 +559,11 @@ export def lowerAndCheckPattern = fn io (
         )
         case is ast.TypeOrDestructurePattern then (
             def tt = tr.resolveTypeAst(pat.targetType, env.TypeScope(scope, allowsRaw: true), h, diags, resilient)
+            def bad = pr.typeError(pat.targetType, tt, null, pat.args != null, domain, pat.span, h)
+            if bad != null then (diags.add(bad))
             if pat.args != null then (
-                def subPats = checkPatternArgs(host, pat.args, tt, scrutT, scope)
+                if bad == null then (for d in pr.partErrors(pat.args, tt, domain, pat.span, h) do (diags.add(d)))
+                def subPats = checkPatternArgs(host, pat.args, if bad != null then (m.T_UNKNOWN) else (tt), scrutT, scope)
                 return PDestr(tt, subPats, pat.args.rest != null)
             )
             PType(tt)
@@ -523,12 +584,13 @@ export def lowerAndCheckPattern = fn io (
             )
             checkCaseExprPurity(host, pat.expr)
             def vt = host.checkExpr(pat.expr, scope, null)
-            if not m.isUnknown(scrutT) and not m.isUnknown(vt) and not (scrutT is m.TTypeVar) and not (vt is m.TTypeVar) then (
-                def isScalarLit = pat.expr is ast.IntLit or pat.expr is ast.LongLit or pat.expr is ast.StringLit or pat.expr is ast.CharLit or pat.expr is ast.FloatLit or pat.expr is ast.DoubleLit
-                if isScalarLit and not sub.typesOverlap(scrutT, vt, h) then (
-                    host.addErr("E0412", "Impossible pattern: " + m.formatType(scrutT) + " cannot match " + df.compactExpr(pat.expr), pat.span)
-                )
+            def bad = pr.valueError(pat.expr, pat.span, vt, domain, scrutT, h)
+            if bad != null then (
+                diags.add(bad)
+                return OPAQUE
             )
+            def floats = lowerFloats(pat.expr, scrutT)
+            if floats != null then (return floats)
             def scrutKind: string = if scrutT is m.TPrim and bnd.isDiscreteName(scrutT.name) then (
                 scrutT.name
             ) else if vt is m.TPrim and bnd.isDiscreteName(vt.name) then (
@@ -540,7 +602,7 @@ export def lowerAndCheckPattern = fn io (
             if discPat != null then (return discPat)
             if pat.expr is ast.MemberExpr then (
                 if vt is m.TNominal and vt.kind == m.NominalKind.ENUM then (
-                    return PEnum(vt.id, pat.expr.member)
+                    return PEnum(vt.id, h.lookup(vt.id)?.enumAliases?.get(pat.expr.member) otherwise pat.expr.member)
                 )
                 return PEnum("", pat.expr.member)
             )
@@ -549,6 +611,11 @@ export def lowerAndCheckPattern = fn io (
         case is ast.RelationalPattern then (
             checkCaseExprPurity(host, pat.rhs)
             def rt = host.checkExpr(pat.rhs, scope, null)
+            def bad = pr.relationalError(pat.op.value, pat.rhs, pat.span, rt, domain, scrutT, h)
+            if bad != null then (
+                diags.add(bad)
+                return OPAQUE
+            )
             def scrutKind: string = if scrutT is m.TPrim and bnd.isDiscreteName(scrutT.name) then (
                 scrutT.name
             ) else if rt is m.TPrim and bnd.isDiscreteName(rt.name) then (
@@ -568,16 +635,17 @@ export def lowerAndCheckPattern = fn io (
         case is ast.MembershipPattern then (
             checkCaseExprPurity(host, pat.container)
             def ct = host.checkExpr(pat.container, scope, null)
-            if not m.isUnknown(scrutT) and not (scrutT is m.TTypeVar) and ct is m.TGeneric and ct.base == "range" and ct.args.size() == 1 then (
-                def elemT = ct.args.get(0)
-                if not m.isUnknown(elemT) and not (elemT is m.TTypeVar) and not sub.typesOverlap(scrutT, elemT, h) then (
-                    host.addErr("E0412", "Impossible pattern: " + m.formatType(scrutT) + " cannot match " + df.compactExpr(pat.container), pat.span)
-                )
+            def bad = pr.membershipError(pat.container, pat.span, ct, domain, h)
+            if bad != null then (
+                diags.add(bad)
+                return OPAQUE
             )
-            if scrutT is m.TPrim and bnd.isDiscreteName(scrutT.name) then (
-                def dp = lowerDiscreteValuePat(pat.container, scrutT.name, scope, h)
-                if dp != null then (return dp)
-            )
+            def elemT = if ct is m.TGeneric and ct.base == "range" and ct.args.size() == 1 then (m.stripNullable(ct.args.get(0))) else (m.T_UNKNOWN)
+            def kind = if scrutT is m.TPrim and bnd.isDiscreteName(scrutT.name) then (scrutT.name) else if elemT is m.TPrim and bnd.isDiscreteName(elemT.name) then (elemT.name) else ("")
+            def dp = lowerDiscreteValuePat(pat.container, kind, scope, h)
+            if dp != null then (return dp)
+            def floats = lowerFloats(pat.container, scrutT)
+            if floats != null then (return floats)
             OPAQUE
         )
         case is ast.OrPattern then (
@@ -586,7 +654,7 @@ export def lowerAndCheckPattern = fn io (
             if hasBad then (return OPAQUE)
             def alts = list of Pat ()
             for a in pat.alternatives do (
-                alts.add(lowerAndCheckPattern(host, a, scrutT, scope, false))
+                alts.add(lowerAndCheckPattern(host, a, scrutT, scope, false, domain))
             )
             POr(freeze(alts))
         )
@@ -603,6 +671,25 @@ def skipsValue = fn (pat: ast.PatternAst): bool -> (
             pat.name == "_" and pat.bindingType == null and pat.args == null
         )
         else (false)
+)
+
+# The type arguments of a class pattern: its own, else those of the one member of the scrutinee it can match. A
+# parameter that neither gives is unknown.
+def patternTypeArgs = fn (core: m.TNominal, info: sub.NominalInfo, scrutT: shared m.TType): map of (string, shared m.TType) -> (
+    var args: shared list of m.TType = core.typeArgs
+    if args.isEmpty() then (
+        def scrut = m.stripNullable(scrutT)
+        var hits = 0
+        for mem in (if scrut is m.TUnion then (scrut.members) else (list(scrut))) do (
+            if mem is m.TNominal and mem.id == core.id then (hits += 1; args = mem.typeArgs)
+        )
+        if hits != 1 then (args = list())
+    )
+    def out = map of (string, shared m.TType) ()
+    for i in 0..<info.typeParams.size() do (
+        out.put(info.typeParams.get(i).name, if i < args.size() then (args.get(i)) else (m.T_UNKNOWN))
+    )
+    freeze(out)
 )
 
 def checkPatternArgs = fn io (
@@ -622,12 +709,13 @@ def checkPatternArgs = fn io (
         def info = h.lookup(core.id)
         if info != null and info.ctor is m.TFn then (
             def fts = list of m.TType ()
-            for p in info.ctor.params do (fts.add(p.paramType))
+            def given = patternTypeArgs(core, info, scrutT)
+            for p in info.ctor.params do (fts.add(m.substitute(p.paramType, given)))
             posFieldTypes = freeze(fts)
         )
     ) else if core is m.TGeneric then (
         if core.base == "tuple" then (
-            posFieldTypes = core.args
+            posFieldTypes = pr.tupleOf(core, scrutT)?.args otherwise core.args
         ) else if not core.args.isEmpty() then (
             restElemT = core.args.get(0)
         ) else if core.base == "list" or core.base == "array" or core.base == "slice" then (
@@ -645,11 +733,7 @@ def checkPatternArgs = fn io (
         var ft: shared m.TType = m.T_UNKNOWN
         if pa.label != null then (
             def sig = tr.lookupMember(ownerT, pa.label, h)
-            if sig != null then (
-                ft = sig.ty
-            ) else if core is m.TNominal then (
-                host.addErr("E0412", "Unknown field '" + pa.label + "' in pattern for " + core.name, pa.span)
-            )
+            if sig != null then (ft = sig.ty)
         ) else if i < posFieldTypes.size() then (
             ft = posFieldTypes.get(i)
         ) else if not m.isUnknown(restElemT) then (
@@ -684,8 +768,17 @@ export def isPatternRedundant = fn (
     for p in prevPats do (
         if p is PWild then (return true)
         if patCoversType(p, scrutT, h) then (return true)
+        if subsumes(p, curPat, h) then (return true)
     )
     match curPat
+        case is PType then (
+            def core = m.stripNullable(curPat.target)
+            missingWitness(prevPats, curPat.target, h) == null and not (core is m.TTypeVar) and not (core is m.TPrim and core.bounds != null)
+        )
+        case is POr then (
+            for a in curPat.alts do (if not isPatternRedundant(prevPats, a, scrutT, h) then (return false))
+            true
+        )
         case is PNull then (
             for p in prevPats do (if patCoversNull(p, h) then (return true))
             false
@@ -710,6 +803,62 @@ export def isPatternRedundant = fn (
             bnd.isEmpty(rem)
         )
         else (false)
+)
+
+# Whether `p` matches all that `q` does, part by part.
+def subsumes = fn (p: Pat, q: Pat, h: sub.NominalHierarchy): bool -> (
+    match p
+        case is PWild then (true)
+        case is POr then (
+            for a in p.alts do (if subsumes(a, q, h) then (return true))
+            false
+        )
+        case is PNull then (q is PNull)
+        case is PBool then (q is PBool and p.value == q.value)
+        case is PEnum then (q is PEnum and p.enumId == q.enumId and p.variant == q.variant)
+        case is PDiscrete then (q is PDiscrete and p.kind == q.kind and not bnd.isEmpty(q.intervals) and bnd.isEmpty(bnd.subtract(q.intervals, p.intervals)))
+        case is PFloats then (
+            q is PFloats and p.lo <= q.lo and (q.hi < p.hi or (q.hi == p.hi and (p.inclusive or not q.inclusive)))
+        )
+        case is PType then (
+            match q
+                case is PType then (typeCovers(p.target, q.target, h))
+                case is PDestr then (typeCovers(p.target, q.target, h))
+                else (false)
+        )
+        case is PDestr then (
+            if not (q is PDestr) or not typeCovers(p.target, q.target, h) then (return false)
+            if p.subPats.size() > q.subPats.size() or (not p.hasRest and (q.hasRest or p.subPats.size() != q.subPats.size())) then (return false)
+            for i in 0..<p.subPats.size() do (if not subsumes(p.subPats.get(i), q.subPats.get(i), h) then (return false))
+            true
+        )
+        else (false)
+)
+
+def floatOf = fn (e: ast.Expr): double? -> (
+    def cur = se.unwrapSingleBlock(e)
+    match cur
+        case is ast.DoubleLit then (opr.parseDouble(cur.text))
+        case is ast.FloatLit then (opr.parseDouble(cur.text))
+        case is ast.NegateExpr then (
+            def v = floatOf(cur.operand) otherwise (return null)
+            -v
+        )
+        else (null)
+)
+
+# `case 1.5` and `case 0.0..10.0`.
+def lowerFloats = fn (e: ast.Expr, scrutT: shared m.TType): shared Pat? -> (
+    if opr.isRange(m.stripNullable(scrutT)) then (return null)
+    def cur = se.unwrapSingleBlock(e)
+    if cur is ast.RangeExpr then (
+        def lo = floatOf(cur.lo) otherwise (return null)
+        def hi = floatOf(cur.hi) otherwise (return null)
+        # A range without values matches nothing, which is no error.
+        return if lo > hi or (lo == hi and not cur.inclusive) then (POpaque()) else (PFloats(lo, hi, cur.inclusive))
+    )
+    def v = floatOf(cur) otherwise (return null)
+    PFloats(v, v, true)
 )
 
 def lowerDiscreteValuePat = fn (
