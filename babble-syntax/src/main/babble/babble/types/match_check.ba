@@ -87,6 +87,10 @@ def typeCovers = fn (patT: shared m.TType, scrutT: shared m.TType, h: sub.Nomina
     if patT is m.TNominal and scrutT is m.TNominal and patT.id == scrutT.id and patT.typeArgs.isEmpty() then (
         return true
     )
+    # A pattern looks at the value itself: `case is double` doesn't take a float.
+    if patT is m.TPrim and scrutT is m.TPrim and m.isNumeric(patT) and m.isNumeric(scrutT) and patT.name != scrutT.name then (
+        return (patT.name == "dim" and scrutT.name == "int") or (patT.name == "int" and scrutT.name == "dim")
+    )
     sub.isSubtype(scrutT, patT, h)
 )
 
@@ -182,7 +186,7 @@ def collectDiscreteIntervals = fn (
             if pt is m.TPrim and pt.name == kind then (
                 return if pt.bounds != null then (bnd.join(pt.bounds.intervals, EMPTY_IV)) else (bnd.fullIntervals(kind))
             )
-            if sub.isSubtype(m.primByName(kind) otherwise m.T_INT, p.target, h) then (
+            if typeCovers(p.target, m.primByName(kind) otherwise m.T_INT, h) then (
                 return bnd.fullIntervals(kind)
             )
             EMPTY_IV
@@ -497,24 +501,20 @@ def blanks = fn (n: int): string -> (
     out
 )
 
-# Validates OR-pattern binding rules (E0412: Pattern binding not allowed in OR-pattern).
-def checkNoOrBindings = fn (host: mut shared env.CheckerHost, pat: ast.PatternAst): bool -> (
+# Whether an alternative of an OR-pattern binds a name. `scope_rules.ba` reports it (E0412).
+def bindsInOr = fn (pat: ast.PatternAst): bool -> (
     var bad = false
     match pat
         case is ast.BindingPattern then (
-            if pat.name != "_" then (
-                host.addErr("E0412", "Pattern binding not allowed in OR-pattern: " + pat.name, pat.span)
-                bad = true
-            )
+            bad = pat.name != "_"
         )
         case is ast.OrPattern then (
-            for a in pat.alternatives do (if checkNoOrBindings(host, a) then (bad = true))
+            for a in pat.alternatives do (if bindsInOr(a) then (bad = true))
         )
         case is ast.TypeOrDestructurePattern then (
             if pat.args != null then (
-                for pa in pat.args.args do (if checkNoOrBindings(host, pa.pattern) then (bad = true))
+                for pa in pat.args.args do (if bindsInOr(pa.pattern) then (bad = true))
                 if pat.args.rest != null and pat.args.rest.bindingName != null and pat.args.rest.bindingName != "_" then (
-                    host.addErr("E0412", "Pattern binding not allowed in OR-pattern: " + pat.args.rest.bindingName, pat.args.rest.span)
                     bad = true
                 )
             )
@@ -652,7 +652,7 @@ export def lowerAndCheckPattern = fn io (
         )
         case is ast.OrPattern then (
             var hasBad = false
-            for a in pat.alternatives do (if checkNoOrBindings(host, a) then (hasBad = true))
+            for a in pat.alternatives do (if bindsInOr(a) then (hasBad = true))
             if hasBad then (return OPAQUE)
             def alts = list of Pat ()
             for a in pat.alternatives do (

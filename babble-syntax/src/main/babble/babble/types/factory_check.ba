@@ -137,7 +137,7 @@ def FactoryCall = class (
     private def checkTuple = fn mut shared (): void -> (
         for i in 0..<this.args.size() do (
             def t = this.types.get(i)
-            if this.args.get(i).spread and not m.isUnknown(t) and not (t is m.TGeneric and t.base == "tuple") and not m.isAnyType(t) then (
+            if this.args.get(i).spread and not m.isUnknown(t) and not (t is m.TGeneric and t.base == "tuple") and not m.isAnyType(t) and not m.isNothingType(t) then (
                 this.err("E0222", "Type error: tuple spread ... requires a tuple, got " + m.formatType(t), this.args.get(i).value.span)
                 return
             )
