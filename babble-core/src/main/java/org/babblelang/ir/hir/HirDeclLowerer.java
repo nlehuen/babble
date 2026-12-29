@@ -1813,12 +1813,15 @@ final class HirDeclLowerer {
         PrimitiveKind[] paramKinds = new PrimitiveKind[fn.params().size()];
         String[] paramDescs = new String[fn.params().size()];
         boolean hasMutParam = false;
+        long constBorrowedBits = 0L;
         for (int i = 0; i < fn.params().size(); i++) {
             HirParam p = fn.params().get(i);
             paramKinds[i] = p.kind();
             paramDescs[i] = p.nominalDescriptor();
             if (p.isMut()) {
                 hasMutParam = true;
+            } else if (i < 64 && p.isBorrow() && !p.isUnique()) {
+                constBorrowedBits |= (1L << i);
             }
         }
         LoweringTargets.FunctionSignature sig =
@@ -1829,7 +1832,8 @@ final class HirDeclLowerer {
                         fn.effectiveRestIndex(),
                         paramDescs,
                         fn.returnNominalDescriptor(),
-                        fn.optionalFlags());
+                        fn.optionalFlags(),
+                        constBorrowedBits);
         String ownerJvm =
                 fn.lambdaOwnerJvmName() != null ? fn.lambdaOwnerJvmName() : builder.className;
         boolean ownerIsIface = fn.lambdaOwnerJvmName() != null && fn.lambdaOwnerIsInterface();

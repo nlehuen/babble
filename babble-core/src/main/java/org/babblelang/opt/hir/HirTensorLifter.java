@@ -255,6 +255,11 @@ final class HirTensorLifter {
                 int total = totalUses.getOrDefault(vid, 0);
                 int inlined = ctx.inlinedUses().getOrDefault(vid, 0);
                 boolean live = (total == 0) || (inlined < total);
+                if (!live
+                        && !isClassNothrow(graph, st.classId())
+                        && crossesMayThrowBeforeConsumer(steps, i, vid, ctx, module)) {
+                    live = true;
+                }
                 if (live) {
                     steps.set(
                             i,
@@ -355,7 +360,9 @@ final class HirTensorLifter {
         String key = "$op#" + (ctx.nextOpaque()[0]++);
         ctx.leaves().put(key, raw);
         TensorInfo base = inferTensorInfo(raw, ctx.varInfos(), module);
-        boolean opNothrow = HirEffectAnalysis.isPureNothrowTerminating(raw, module);
+        boolean opNothrow =
+                HirEffectAnalysis.isPureNothrowTerminating(raw, module)
+                        || HirTensorFlashAttention.isNothrowViewChain(raw, module);
         boolean opContig = TensorOptPass.isKnownContiguousProducer(raw);
         TensorInfo ti;
         if (base != null) {
@@ -642,6 +649,19 @@ final class HirTensorLifter {
                 if (s == null || st == null || st <= 0) {
                     return null;
                 }
+                DimExpr endDim = null;
+                if (e == null) {
+                    // BIP087: symbolic full-axis slice `slice(ax, 0, D, 1)` where D is a known
+                    // DimExpr. Validate before lifting `toTarget` so falling back to an opaque leaf
+                    // never increments `ctx.inlinedUses()` for `toTarget`.
+                    if (s != 0 || st != 1) {
+                        return null;
+                    }
+                    endDim = db.inferDimFromRuntimeExpr(toArgs.get(2), ctx.varInfos(), module);
+                    if (endDim == null || endDim.hasDyn()) {
+                        return null;
+                    }
+                }
                 int child = liftExpr(toTarget, ctx);
                 TensorInfo cInfo = firstInfo(graph, child);
                 int ax = p.resolvedAxes()[0];
@@ -664,14 +684,6 @@ final class HirTensorLifter {
                                     symDims,
                                     db),
                             child);
-                }
-                // BIP087: symbolic full-axis slice `slice(ax, 0, D, 1)` where D is a known DimExpr.
-                if (s != 0 || st != 1) {
-                    return null;
-                }
-                DimExpr endDim = db.inferDimFromRuntimeExpr(toArgs.get(2), ctx.varInfos(), module);
-                if (endDim == null || endDim.hasDyn()) {
-                    return null;
                 }
                 db.observeRuntimeDim(endDim, toArgs.get(2), module, ctx.varInfos());
                 List<DimExpr> cSym = cInfo != null ? cInfo.effectiveSymDims() : null;
@@ -1017,5 +1029,116 @@ final class HirTensorLifter {
 
     private boolean isPureNothrowIntervening(HirExpr expr) {
         return HirTensorInfoInference.isPureNothrowTensorExpr(expr, module);
+    }
+
+    private static boolean crossesMayThrowBeforeConsumer(
+            List<SegmentStep> steps, int defIdx, int vid, LiftCtx ctx, HirModule module) {
+        int lastConsumer = -1;
+        for (int j = defIdx + 1; j < steps.size(); j++) {
+            if (readsVar(stepValueExpr(steps.get(j)), vid)) {
+                lastConsumer = j;
+            }
+        }
+        if (lastConsumer < 0) {
+            return true;
+        }
+        Set<Integer> earlierDefVars = new java.util.HashSet<>();
+        for (int p = 0; p < defIdx; p++) {
+            SegmentStep ps = steps.get(p);
+            if (ps.defNode() != null && ps.defNode().var() != null) {
+                earlierDefVars.add(ps.defNode().var().id());
+            }
+        }
+        for (int k = defIdx + 1; k <= lastConsumer; k++) {
+            HirExpr kExpr = stepValueExpr(steps.get(k));
+            if (readsVar(kExpr, vid)) {
+                boolean[] seenTarget = {false};
+                boolean[] mayThrowBefore = {false};
+                scanPrefixBeforeVar(
+                        kExpr, vid, earlierDefVars, ctx, module, seenTarget, mayThrowBefore);
+                if (mayThrowBefore[0]) {
+                    return true;
+                }
+            } else if (k < lastConsumer && !isStepNothrow(steps.get(k), ctx.graph(), module)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static HirExpr stepValueExpr(SegmentStep step) {
+        if (step.kind() == StepKind.LIFTED_DEF || step.kind() == StepKind.PRESERVED_OPAQUE_DEF) {
+            return step.defNode().value();
+        }
+        if (step.kind() == StepKind.TAIL_RETURN
+                && step.originalStmt() instanceof HirExpr.Return r) {
+            return r.value();
+        }
+        return step.originalStmt();
+    }
+
+    private static boolean isStepNothrow(SegmentStep step, EGraph graph, HirModule module) {
+        if (step.classId() >= 0) {
+            return isClassNothrow(graph, step.classId());
+        }
+        HirExpr e = stepValueExpr(step);
+        return HirTensorInfoInference.isPureNothrowTensorExpr(e, module)
+                || HirTensorFlashAttention.isNothrowViewChain(e, module);
+    }
+
+    private static boolean readsVar(HirExpr expr, int vid) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr instanceof HirExpr.VarRead vr) {
+            return vr.var().id() == vid;
+        }
+        boolean[] found = {false};
+        expr.forEachChild(c -> {
+            if (!found[0] && readsVar(c, vid)) {
+                found[0] = true;
+            }
+        });
+        return found[0];
+    }
+
+    private static void scanPrefixBeforeVar(
+            HirExpr expr,
+            int targetVid,
+            Set<Integer> earlierDefVars,
+            LiftCtx ctx,
+            HirModule module,
+            boolean[] seenTarget,
+            boolean[] mayThrowBefore) {
+        if (expr == null || seenTarget[0] || mayThrowBefore[0]) {
+            return;
+        }
+        if (expr instanceof HirExpr.VarRead vr) {
+            int id = vr.var().id();
+            if (id == targetVid) {
+                seenTarget[0] = true;
+                return;
+            }
+            if (!earlierDefVars.contains(id)) {
+                Integer cid = ctx.varToClass().get(id);
+                if (cid != null && !isClassNothrow(ctx.graph(), cid)) {
+                    mayThrowBefore[0] = true;
+                }
+            }
+            return;
+        }
+        if (HirEffectAnalysis.isPureNothrowTerminating(expr, module)
+                || HirTensorFlashAttention.isNothrowViewChain(expr, module)) {
+            if (readsVar(expr, targetVid)) {
+                seenTarget[0] = true;
+            }
+            return;
+        }
+        expr.forEachChild(c ->
+                scanPrefixBeforeVar(
+                        c, targetVid, earlierDefVars, ctx, module, seenTarget, mayThrowBefore));
+        if (!seenTarget[0]) {
+            mayThrowBefore[0] = true;
+        }
     }
 }

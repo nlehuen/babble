@@ -33,12 +33,19 @@ final class TryCatchEmitter {
         JvmCodeWriter mv = c.mv;
         int ln = r.meta().line();
         c.line(ln);
+        int[] savedDead =
+                c.activeFinallies.isEmpty()
+                        ? JvmDeadTensorDonator.saveDyingBeforeStmt(c, r, null)
+                        : null;
         emitter.emitAndWiden(r.value());
         c.line(ln);
         emitter.widenStackRank(r.meta().wideningRank());
         emitter.convertStack(c.stackKind, c.methodReturnKind, c.methodReturnFlagSet);
         if (c.methodReturnKind == PrimitiveKind.NONE) {
             emitter.ensureRefDescriptor(c.methodReturnRefDesc);
+        }
+        if (savedDead != null) {
+            JvmDeadTensorDonator.donateAfterExprOnStack(c, savedDead);
         }
         if (!c.activeFinallies.isEmpty()) {
             int retTmp = c.newLocal(c.methodReturnKind);

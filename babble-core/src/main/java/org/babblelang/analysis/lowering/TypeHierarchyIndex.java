@@ -923,8 +923,14 @@ public final class TypeHierarchyIndex {
         int slots = 0;
         int optionalParamBits = 0;
         int optCount = 0;
+        long constBorrowedBits = 0L;
         for (int i = 0; i < params.size(); i++) {
             CallableParam p = params.get(i);
+            if (!p.rest()
+                    && i < 64
+                    && p.capability() == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
+                constBorrowedBits |= (1L << i);
+            }
             Type pt = p.type();
             PrimitiveKind pk =
                     (p.rest() || pt instanceof TypeVar)
@@ -968,7 +974,8 @@ public final class TypeHierarchyIndex {
                         paramDescs,
                         retDesc,
                         optionalParams)
-                .withFlagSets(params.stream().map(CallableParam::type).toArray(Type[]::new), rt);
+                .withFlagSets(params.stream().map(CallableParam::type).toArray(Type[]::new), rt)
+                .withConstBorrowedParamBits(constBorrowedBits);
     }
 
     private record FoundInterfaceWithType(OwnerMember found, Type substitutedType) {}

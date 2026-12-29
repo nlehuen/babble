@@ -62,10 +62,17 @@ final class HirTensorFlashAttention {
                 int vid = d.var().id();
                 if (readCounts.getOrDefault(vid, 0) == 1
                         && isCandidateChainProducer(d.value(), module)) {
+                    if (!singleUseDefs.isEmpty()
+                            && !isNothrowViewChain(d.value(), module)
+                            && !readsAnyVar(d.value(), singleUseDefs.keySet())) {
+                        // A new independent may-throw def acts as an exception-order barrier for
+                        // any earlier unfused may-throw chain steps.
+                        singleUseDefs.clear();
+                    }
                     singleUseDefs.put(vid, d.value());
                     continue;
                 }
-                if (HirEffectAnalysis.isPureNothrowTerminating(d.value(), module)) {
+                if (isNothrowViewChain(d.value(), module)) {
                     continue;
                 }
             }
@@ -183,13 +190,103 @@ final class HirTensorFlashAttention {
     }
 
     private static boolean allOperandsPure(FullMatch fm, HirModule module) {
-        return HirEffectAnalysis.isPureNothrowTerminating(fm.q(), module)
-                && HirEffectAnalysis.isPureNothrowTerminating(fm.k(), module)
-                && HirEffectAnalysis.isPureNothrowTerminating(fm.v(), module)
-                && (fm.mask() == null
-                        || HirEffectAnalysis.isPureNothrowTerminating(fm.mask(), module))
+        return isNothrowViewChain(fm.q(), module)
+                && isNothrowViewChain(fm.k(), module)
+                && isNothrowViewChain(fm.v(), module)
+                && (fm.mask() == null || isNothrowViewChain(fm.mask(), module))
                 && (fm.scale() == null
                         || HirEffectAnalysis.isPureNothrowTerminating(fm.scale(), module));
+    }
+
+    /**
+     * Provably {@code nothrow}, terminating operands: either {@link
+     * HirEffectAnalysis#isPureNothrowTerminating} or fixed-rank zero-copy view chains whose runtime
+     * kernels cannot throw ({@code slice} with resolved axis and positive step, {@code transpose},
+     * {@code permute}, {@code unsqueeze}, {@code flatten}, and {@code contiguous}).
+     *
+     * <p>Views that perform runtime shape validation on dynamic axes ({@code reshape}, {@code
+     * squeeze}, {@code broadcast}) are intentionally excluded unless already proven {@code nothrow}
+     * by {@link HirEffectAnalysis}, so fusing {@code OP_FLASH_ATTENTION} never hoists a throwing
+     * {@code V} or {@code mask} shape check ahead of {@code Q @ K^T}.
+     */
+    static boolean isNothrowViewChain(HirExpr expr, HirModule module) {
+        if (HirEffectAnalysis.isPureNothrowTerminating(expr, module)) {
+            return true;
+        }
+        HirExpr.Intrinsic in = HirMatchers.asTensorOp(expr);
+        if (in == null || in.meta().checkedType() != null || in.receiver() == null) {
+            return false;
+        }
+        HirIntrinsic.TensorOp top = HirMatchers.tensorOp(in);
+        TensorCallPlan plan = top.plan();
+        if (plan == null) {
+            return false;
+        }
+        if (plan.kind() == OpKind.OP_CONTIGUOUS) {
+            return in.args().isEmpty() && isNothrowViewChain(in.receiver(), module);
+        }
+        if (plan.targetShape() == null || !plan.targetShape().isFixedRank()) {
+            return false;
+        }
+        List<HirExpr> callArgs = top.callArgs(in.args());
+        boolean viewNothrow =
+                switch (plan.kind()) {
+                    case VIEW_FLATTEN, VIEW_TRANSPOSE, VIEW_PERMUTE, VIEW_UNSQUEEZE ->
+                            plan.resolvedAxes() != null;
+                    case VIEW_SLICE ->
+                            plan.resolvedAxes() != null
+                                    && plan.resolvedAxes().length == 1
+                                    && callArgs.size() >= 3
+                                    && (callArgs.size() < 4 || isPositiveConstInt(callArgs.get(3)));
+                    default -> false;
+                };
+        if (!viewNothrow || !isNothrowViewChain(in.receiver(), module)) {
+            return false;
+        }
+        for (HirExpr arg : in.args()) {
+            if (!isNothrowShapeArg(arg, module)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isPositiveConstInt(HirExpr expr) {
+        Integer v = HirTensorInfoInference.constInt(expr);
+        return v != null && v > 0;
+    }
+
+    /**
+     * Provably {@code nothrow} view arguments: pure-nothrow scalars, in-range {@code META_DIM}
+     * queries on fixed-rank {@code nothrow} tensors, and wrapping integer arithmetic ({@code +},
+     * {@code -}, {@code *}) over them (excluding throwing {@code //}, {@code %}, and shifts).
+     */
+    private static boolean isNothrowShapeArg(HirExpr arg, HirModule module) {
+        if (HirEffectAnalysis.isPureNothrowTerminating(arg, module)) {
+            return true;
+        }
+        if (arg instanceof HirExpr.Binary bin && bin.meta().checkedType() == null) {
+            HirExpr.BinaryOp op = bin.op();
+            boolean wrapping =
+                    (op == HirExpr.BinaryOp.ADD
+                                    || op == HirExpr.BinaryOp.SUB
+                                    || op == HirExpr.BinaryOp.MUL)
+                            && bin.meta().kind() == PrimitiveKind.INT;
+            return wrapping
+                    && isNothrowShapeArg(bin.left(), module)
+                    && isNothrowShapeArg(bin.right(), module);
+        }
+        HirExpr.Intrinsic in = HirMatchers.asTensorOp(arg);
+        if (in == null || in.meta().checkedType() != null || in.receiver() == null) {
+            return false;
+        }
+        TensorCallPlan p = HirMatchers.tensorOp(in).plan();
+        return p != null
+                && p.kind() == OpKind.META_DIM
+                && p.targetShape() != null
+                && p.targetShape().isFixedRank()
+                && p.resolvedAxes() != null
+                && isNothrowViewChain(in.receiver(), module);
     }
 
     private static FullMatch matchFlashChain(
@@ -397,7 +494,24 @@ final class HirTensorFlashAttention {
 
     private static boolean isPureChainOperand(HirExpr expr, HirModule module) {
         return HirEffectAnalysis.isPureNothrowTerminating(expr, module)
-                || isCandidateChainProducer(expr, module);
+                || isCandidateChainProducer(expr, module)
+                || isNothrowViewChain(expr, module);
+    }
+
+    private static boolean readsAnyVar(HirExpr expr, Set<Integer> varIds) {
+        if (expr == null || varIds.isEmpty()) {
+            return false;
+        }
+        if (expr instanceof HirExpr.VarRead vr) {
+            return varIds.contains(vr.var().id());
+        }
+        boolean[] found = {false};
+        expr.forEachChild(c -> {
+            if (!found[0] && readsAnyVar(c, varIds)) {
+                found[0] = true;
+            }
+        });
+        return found[0];
     }
 
     private static Map<Integer, Integer> countVarReadsInList(List<HirExpr> stmts) {

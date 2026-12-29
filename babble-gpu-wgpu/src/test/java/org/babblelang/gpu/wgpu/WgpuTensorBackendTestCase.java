@@ -492,6 +492,349 @@ final class WgpuTensorBackendTestCase {
     }
 
     @Test
+    @Order(5)
+    void subgroupGemvCoopGemmFusedRopeFlashAxis0NormsAndTwoStageArgmaxParity() throws Exception {
+        requireActiveWgpu();
+
+        // 1. Subgroup GEMV_F32 (<= 4096 and > 4096 rows, with bias and scale)
+        for (int m : new int[] {257, 4100}) {
+            Tensor a =
+                    Tensor.arange(0, m * 128, 1)
+                            .reshape(m, 128)
+                            .cast(DType.FLOAT)
+                            .mulScalar(0.002)
+                            .addScalar(-1.0);
+            Tensor x = Tensor.arange(0, 128, 1).cast(DType.FLOAT).mulScalar(0.03).addScalar(-0.8);
+            Tensor bias = Tensor.arange(0, m, 1).cast(DType.FLOAT).mulScalar(0.01);
+            Tensor yGpu =
+                    TensorBackend.current().matmulBias(a, x.unsqueeze(1), null, null).squeeze(1);
+            Tensor yBiasGpu = a.matmul(x).add(bias);
+            Tensor yScaleGpu = TensorBackend.current().matmulScale(a, x, 0.25f, null);
+            Tensor yCpu;
+            Tensor yBiasCpu;
+            Tensor yScaleCpu;
+            TensorBackend.enterForceCpu();
+            try {
+                yCpu = a.matmul(x);
+                yBiasCpu = yCpu.add(bias);
+                yScaleCpu = TensorBackend.current().matmulScale(a, x, 0.25f, null);
+            } finally {
+                TensorBackend.leaveForceCpu();
+            }
+            assertClose(yGpu.toFloatArray(), yCpu.toFloatArray(), 2.0e-4f);
+            assertClose(yBiasGpu.toFloatArray(), yBiasCpu.toFloatArray(), 2.0e-4f);
+            assertClose(yScaleGpu.toFloatArray(), yScaleCpu.toFloatArray(), 2.0e-4f);
+        }
+
+        // 2a. Tight-tolerance K=512 parity across 64x128 coop tiles (Q4_K + Q6_K),
+        //     fused dual-GLU (GEMM_Q4K_GLU_256), and multi-Q4_K prefill (GEMM_Q4K_MULTI_128)
+        Path q4ShortFile =
+                writeSyntheticCoopQuantFile("coop_q4k_512.bin", StorageFormat.Q4_K, 256 * 2, 64);
+        Path q6ShortFile =
+                writeSyntheticCoopQuantFile("coop_q6k_512.bin", StorageFormat.Q6_K, 256 * 2, 64);
+        try (FfmMappedRegion r4s = FfmMappedRegion.openRead(q4ShortFile);
+                FfmMappedRegion r6s = FfmMappedRegion.openRead(q6ShortFile)) {
+            Tensor w4aS = Tensor.fromMapped(r4s, 64L, StorageFormat.Q4_K, DType.FLOAT, 128, 512);
+            Tensor w4bS =
+                    Tensor.fromMapped(
+                            r4s,
+                            64L + StorageFormat.Q4_K.byteSizeForElements(128L * 512L),
+                            StorageFormat.Q4_K,
+                            DType.FLOAT,
+                            128,
+                            512);
+            Tensor w4FullS = Tensor.fromMapped(r4s, 64L, StorageFormat.Q4_K, DType.FLOAT, 256, 512);
+            Tensor w6S = Tensor.fromMapped(r6s, 64L, StorageFormat.Q6_K, DType.FLOAT, 256, 512);
+            Tensor x64S =
+                    Tensor.arange(0, 512 * 64, 1)
+                            .reshape(512, 64)
+                            .cast(DType.FLOAT)
+                            .sin()
+                            .mulScalar(0.25);
+            Tensor x160S =
+                    Tensor.arange(0, 512 * 160, 1)
+                            .reshape(512, 160)
+                            .cast(DType.FLOAT)
+                            .sin()
+                            .mulScalar(0.25);
+
+            Tensor c4sGpu = w4FullS.matmul(x64S);
+            Tensor c6sGpu = w6S.matmul(x64S);
+            Tensor[] dualPreS =
+                    TensorBackend.current()
+                            .matmulMulti(new Tensor[] {w4aS, w4bS}, x160S, null, null);
+            Tensor gluGpuS = dualPreS[0].silu().mul(dualPreS[1]);
+            Tensor[] multiPreGpuS =
+                    TensorBackend.current()
+                            .matmulMulti(new Tensor[] {w4aS, w4bS, w4aS}, x160S, null, null);
+
+            Tensor c4sCpu;
+            Tensor c6sCpu;
+            Tensor gluCpuS;
+            Tensor[] multiPreCpuS;
+            TensorBackend.enterForceCpu();
+            try {
+                c4sCpu = w4FullS.matmul(x64S);
+                c6sCpu = w6S.matmul(x64S);
+                Tensor[] dualCpuS =
+                        TensorBackend.current()
+                                .matmulMulti(new Tensor[] {w4aS, w4bS}, x160S, null, null);
+                gluCpuS = dualCpuS[0].silu().mul(dualCpuS[1]);
+                multiPreCpuS =
+                        TensorBackend.current()
+                                .matmulMulti(new Tensor[] {w4aS, w4bS, w4aS}, x160S, null, null);
+            } finally {
+                TensorBackend.leaveForceCpu();
+            }
+            assertF16GemmClose(c4sGpu.toFloatArray(), c4sCpu.toFloatArray(), 1.5e-2f);
+            assertF16GemmClose(c6sGpu.toFloatArray(), c6sCpu.toFloatArray(), 1.5e-2f);
+            assertF16GemmClose(gluGpuS.toFloatArray(), gluCpuS.toFloatArray(), 1.5e-2f);
+            for (int i = 0; i < 3; i++) {
+                assertF16GemmClose(
+                        multiPreGpuS[i].toFloatArray(), multiPreCpuS[i].toFloatArray(), 1.5e-2f);
+            }
+        }
+
+        // 2b. Deep-K (K=8192, nb=32) Split-K 128x256 coop GEMM (Q4_K + Q6_K + SPLITK_REDUCE_F32)
+        //     and mixed [Q4_K, Q4_K, Q6_K] subgroup decode matmulMulti
+        Path q4WideFile =
+                writeSyntheticCoopQuantFile("coop_q4k.bin", StorageFormat.Q4_K, 256 * 32, 64);
+        Path q6WideFile =
+                writeSyntheticCoopQuantFile("coop_q6k.bin", StorageFormat.Q6_K, 256 * 32, 64);
+        try (FfmMappedRegion r4 = FfmMappedRegion.openRead(q4WideFile);
+                FfmMappedRegion r6 = FfmMappedRegion.openRead(q6WideFile)) {
+            Tensor w4a = Tensor.fromMapped(r4, 64L, StorageFormat.Q4_K, DType.FLOAT, 128, 8192);
+            Tensor w4b =
+                    Tensor.fromMapped(
+                            r4,
+                            64L + StorageFormat.Q4_K.byteSizeForElements(128L * 8192L),
+                            StorageFormat.Q4_K,
+                            DType.FLOAT,
+                            128,
+                            8192);
+            Tensor w6 = Tensor.fromMapped(r6, 64L, StorageFormat.Q6_K, DType.FLOAT, 256, 8192);
+            Tensor x1 = Tensor.arange(0, 8192, 1).cast(DType.FLOAT).sin().mulScalar(0.25);
+            Tensor x160 =
+                    Tensor.arange(0, 8192 * 160, 1)
+                            .reshape(8192, 160)
+                            .cast(DType.FLOAT)
+                            .sin()
+                            .mulScalar(0.25);
+
+            Tensor w4Full = Tensor.fromMapped(r4, 64L, StorageFormat.Q4_K, DType.FLOAT, 256, 8192);
+            Tensor c4wGpu = w4Full.matmul(x160);
+            Tensor c6wGpu = w6.matmul(x160);
+            Tensor[] mixedDecGpu =
+                    TensorBackend.current()
+                            .matmulMulti(new Tensor[] {w4a, w4b, w6}, x1, null, null);
+
+            Tensor c4wCpu;
+            Tensor c6wCpu;
+            Tensor[] mixedDecCpu;
+            TensorBackend.enterForceCpu();
+            try {
+                c4wCpu = w4Full.matmul(x160);
+                c6wCpu = w6.matmul(x160);
+                mixedDecCpu =
+                        TensorBackend.current()
+                                .matmulMulti(new Tensor[] {w4a, w4b, w6}, x1, null, null);
+            } finally {
+                TensorBackend.leaveForceCpu();
+            }
+            // Split-K=8 accumulates 64 f16 steps per split and reduces across 8 splits in f32
+            assertF16GemmClose(c4wGpu.toFloatArray(), c4wCpu.toFloatArray(), 2.5e-2f);
+            assertF16GemmClose(c6wGpu.toFloatArray(), c6wCpu.toFloatArray(), 2.5e-2f);
+            for (int i = 0; i < 3; i++) {
+                assertClose(mixedDecGpu[i].toFloatArray(), mixedDecCpu[i].toFloatArray(), 2.0e-3f);
+            }
+        }
+
+        // 3. 1-D MXFP4 matmulIndexed (both broadcast x [K] and per-slot x [K, P]) + Q8_0 GEMV
+        Path mxFile = writeSyntheticQuantFile("mxfp4_1d.bin", StorageFormat.MXFP4, 8 * 64 * 8, 64);
+        try (FfmMappedRegion reg = FfmMappedRegion.openRead(mxFile)) {
+            Tensor wMx3 = Tensor.fromMapped(reg, 64L, StorageFormat.MXFP4, DType.FLOAT, 8, 64, 256);
+            Tensor ids1d = Tensor.fromArray(DType.INT, new int[] {5, 1, 7, 0}, 4);
+            Tensor xVec =
+                    Tensor.arange(0, 256, 1).cast(DType.FLOAT).mulScalar(0.01).addScalar(-1.0);
+            Tensor xSlots =
+                    Tensor.arange(0, 256 * 4, 1)
+                            .reshape(256, 4)
+                            .cast(DType.FLOAT)
+                            .mulScalar(0.005)
+                            .addScalar(-0.7);
+            Tensor bcastGpu = wMx3.matmulIndexed(ids1d, xVec);
+            Tensor slotGpu = wMx3.matmulIndexed(ids1d, xSlots);
+            Tensor bcastCpu;
+            Tensor slotCpu;
+            TensorBackend.enterForceCpu();
+            try {
+                bcastCpu = wMx3.matmulIndexed(ids1d, xVec);
+                slotCpu = wMx3.matmulIndexed(ids1d, xSlots);
+            } finally {
+                TensorBackend.leaveForceCpu();
+            }
+            assertClose(bcastGpu.toFloatArray(), bcastCpu.toFloatArray(), 1.5e-3f);
+            assertClose(slotGpu.toFloatArray(), slotCpu.toFloatArray(), 1.5e-3f);
+        }
+
+        // 4. End-to-end -O2 Babble parity for:
+        //    - Axis-0 column-wise RMSNorm & AddRmsNormPair ([256, 65])
+        //    - Signed RoPE permutation pair-swap + lazy RoPE + KV append + Split-K GQA FlashDecode
+        // (seqLen = 96 > 64)
+        //    - Tiled/Coop GQA prefill FlashAttention (B = 64, G = 4, D = 64)
+        //    - Two-stage ARGMAX_2STAGE (>= 8192 elements with ties) + dead-tensor loop donation
+        String o2Suite =
+                """
+                def math = import("std/math")
+                def approx = fn (a: float, e: float, tol: float = 1.5e-3f): void -> (
+                    def diff = math.abs(double(a) - double(e))
+                    def sc = math.max(1.0, math.abs(double(e)))
+                    assert(diff <= double(tol) * sc + 1.0e-4, "got " + a + " vs " + e)
+                )
+
+                # Axis-0 column-wise AddRmsNormPair ([256, 65])
+                def ax0 = fn (
+                    x: tensor of (float, 256, 65),
+                    r: tensor of (float, 256, 65),
+                    w: tensor of (float, 256),
+                ) -> (
+                    def h = x + r
+                    def inv = ((h * h).mean(0, true) + 1.0e-5f).rsqrt().broadcast of (256, 65) ()
+                    def y = (h * inv) * w.unsqueeze(1).broadcast of (256, 65) ()
+                    tuple(h, y)
+                )
+                def cx = tensor.arange(256 * 65).reshape of (256, 65) ().cast of float () * 0.001f - 1.0f
+                def cr = tensor.arange(256 * 65).reshape of (256, 65) ().cast of float () * 0.0005f + 0.2f
+                def cw = tensor.arange(256).cast of float () * 0.005f + 0.5f
+                def (gh, gy) = ax0(cx, cr, cw)
+                def (ch, cy) = literally (ax0(cx, cr, cw))
+                approx(gh.get(255, 64), ch.get(255, 64))
+                approx(gy.get(0, 0), cy.get(0, 0))
+                approx(gy.get(255, 64), cy.get(255, 64))
+
+                # Split-half RoPE permutation matrix + fused RoPE + KV append + Split-K GQA FlashDecode (seqLen = 96)
+                def pb = (tensor of (float, 64, 64)).builder()
+                for i in 0..<32 do (
+                    pb.set(i + 32, i, -1.0f)
+                    pb.set(i, i + 32, 1.0f)
+                )
+                def ropePerm = pb.build()
+                def cosRow = (tensor.arange(64).cast of float () * 0.01f).cos()
+                def sinRow = (tensor.arange(64).cast of float () * 0.01f).sin()
+
+                def fusedStep = fn (
+                    qIn: tensor of (float, 8, 64),
+                    kIn: tensor of (float, 2, 64),
+                    vIn: tensor of (float, 2, 64),
+                    kcIn: unique tensor of (float, 128, 2, 64),
+                    vcIn: unique tensor of (float, 128, 2, 64),
+                    perm: shared tensor of (float, 64, 64),
+                    cs: tensor of (float, 64),
+                    sn: tensor of (float, 64),
+                ) -> (
+                    def qRot = (
+                        qIn * cs.unsqueeze(0).broadcast of (8, 64) () +
+                            qIn.matmul(perm) * sn.unsqueeze(0).broadcast of (8, 64) ()
+                    ).reshape of (2, 4, 64) ()
+                    def kRot = (
+                        kIn * cs.unsqueeze(0).broadcast of (2, 64) () +
+                            kIn.matmul(perm) * sn.unsqueeze(0).broadcast of (2, 64) ()
+                    ).unsqueeze(0)
+                    def kc2 = move(kcIn).sliceUpdate(0, 95, kRot)
+                    def vc2 = move(vcIn).sliceUpdate(0, 95, vIn.unsqueeze(0))
+                    def kV = kc2.slice(0, 0, 96).transpose(0, 1)
+                    def vV = vc2.slice(0, 0, 96).transpose(0, 1)
+                    def sc = qRot.matmul(kV.transpose(1, 2)) * 0.125f
+                    def ex = (sc - sc.max(2, true).broadcast of (2, 4, 96) ()).exp()
+                    def out = (ex / ex.sum(2, true).broadcast of (2, 4, 96) ()).matmul(vV)
+                    tuple(out, kc2, vc2)
+                )
+                def qS = tensor.arange(8 * 64).reshape of (8, 64) ().cast of float () * 0.01f - 1.2f
+                def kS = tensor.arange(2 * 64).reshape of (2, 64) ().cast of float () * 0.02f - 0.8f
+                def vS = tensor.arange(2 * 64).reshape of (2, 64) ().cast of float () * 0.015f - 0.4f
+                def kcG: unique tensor of (float, 128, 2, 64) =
+                    tensor.arange(128 * 2 * 64).reshape of (128, 2, 64) ().cast of float () * 0.001f - 0.5f
+                def vcG: unique tensor of (float, 128, 2, 64) =
+                    tensor.arange(128 * 2 * 64).reshape of (128, 2, 64) ().cast of float () * 0.0008f - 0.3f
+                def kcC: unique tensor of (float, 128, 2, 64) =
+                    literally (tensor.arange(128 * 2 * 64).reshape of (128, 2, 64) ().cast of float () * 0.001f - 0.5f)
+                def vcC: unique tensor of (float, 128, 2, 64) =
+                    literally (tensor.arange(128 * 2 * 64).reshape of (128, 2, 64) ().cast of float () * 0.0008f - 0.3f)
+                def (fOutG, kcG2, _vcG2) = fusedStep(qS, kS, vS, move(kcG), move(vcG), ropePerm, cosRow, sinRow)
+                def (fOutC, kcC2, _vcC2) = literally (
+                    fusedStep(qS, kS, vS, move(kcC), move(vcC), ropePerm, cosRow, sinRow)
+                )
+                for h in 0..<2 do (
+                    for g in 0..<4 do (
+                        approx(fOutG.get(h, g, 0), fOutC.get(h, g, 0))
+                        approx(fOutG.get(h, g, 63), fOutC.get(h, g, 63))
+                    )
+                )
+                approx(kcG2.get(95, 1, 63), kcC2.get(95, 1, 63))
+
+                # Tiled / Cooperative-matrix batched GQA prefill FlashAttention (B = 64, G = 4, D = 64)
+                def qPre = tensor.arange(2 * 256 * 64).reshape of (2, 256, 64) ().cast of float () * 0.001f - 0.5f
+                def kPre = tensor.arange(2 * 64 * 64).reshape of (2, 64, 64) ().cast of float () * 0.002f - 0.4f
+                def vPre = tensor.arange(2 * 64 * 64).reshape of (2, 64, 64) ().cast of float () * 0.0015f - 0.2f
+                def qIdx =
+                    tensor.arange(64)
+                        .unsqueeze(1)
+                        .broadcast of (64, 4) ()
+                        .reshape of (256, 1) ()
+                        .broadcast of (256, 64) ()
+                def kIdx = tensor.arange(64).unsqueeze(0).broadcast of (256, 64) ()
+                def mPre = tensor.where(
+                    kIdx.le(qIdx),
+                    (tensor of (float, 1, 1)).zeros().broadcast of (256, 64) (),
+                    (tensor of (float, 1, 1)).full(-1.0e30f).broadcast of (256, 64) (),
+                ).unsqueeze(0).broadcast of (2, 256, 64) ()
+                def runPre = fn (
+                    q: tensor of (float, 2, 256, 64),
+                    k: tensor of (float, 2, 64, 64),
+                    v: tensor of (float, 2, 64, 64),
+                    m: tensor of (float, 2, 256, 64),
+                ) -> (
+                    def sc = q.matmul(k.transpose(1, 2)) * 0.125f + m
+                    def ex = (sc - sc.max(2, true).broadcast of (2, 256, 64) ()).exp()
+                    (ex / ex.sum(2, true).broadcast of (2, 256, 64) ()).matmul(v)
+                )
+                def preG = runPre(qPre, kPre, vPre, mPre)
+                def preC = literally (runPre(qPre, kPre, vPre, mPre))
+                approx(preG.get(0, 0, 0), preC.get(0, 0, 0), 3.0e-3f)
+                approx(preG.get(1, 131, 63), preC.get(1, 131, 63), 3.0e-3f)
+                approx(preG.get(1, 255, 31), preC.get(1, 255, 31), 3.0e-3f)
+
+                # Two-stage ARGMAX_2STAGE (>= 8192 elements with lowest-index tie-breaking)
+                def ab = (tensor of (float, 16389)).builder()
+                for i in 0..<16389 do (ab.set(i, float(i % 97) * 0.25f))
+                ab.set(517, 999.0f)
+                ab.set(12041, 999.0f)
+                def bigVec = ab.build() * 1.0f
+                assert(bigVec.argmax().item() == 517)
+
+                # Multi-step dead-tensor loop donation stress check on GPU
+                var cur = tensor.arange(512).cast of float () * 0.01f
+                def stepV = (tensor of (float, 512)).full(0.25f)
+                for _ in 0..<24 do (
+                    def mid = (cur + stepV) * 0.99f
+                    cur = mid + 0.01f
+                )
+                var curCpu = literally (tensor.arange(512).cast of float () * 0.01f)
+                def stepCpu = literally ((tensor of (float, 512)).full(0.25f))
+                literally (
+                    for _ in 0..<24 do (
+                        def mid = (curCpu + stepCpu) * 0.99f
+                        curCpu = mid + 0.01f
+                    )
+                )
+                approx(cur.get(0), curCpu.get(0))
+                approx(cur.get(511), curCpu.get(511))
+                "FAST_KERNELS_OK"
+                """;
+        Assertions.assertEquals("FAST_KERNELS_OK", evalBabble("compile", 2, o2Suite));
+    }
+
+    @Test
     @Order(99)
     void simulatedDeviceLostFallsBackCleanlyToCpuWithoutHanging() {
         WgpuTensorBackend wb = requireActiveWgpu();
@@ -627,6 +970,34 @@ final class WgpuTensorBackendTestCase {
         return path;
     }
 
+    /**
+     * Generates a synthetic {@code Q4_K} / {@code Q6_K} weight file with realistic neural-network
+     * {@code O(1 / sqrt(K))} {@code f16} block scales so {@code K = 8192} dot products remain
+     * well-conditioned inside {@code f16} cooperative-matrix accumulators.
+     */
+    private Path writeSyntheticCoopQuantFile(
+            String name, StorageFormat fmt, int numBlocks, int baseOff) throws Exception {
+        int blkBytes = fmt.blockBytes();
+        int totalLen = baseOff + numBlocks * blkBytes + 32;
+        byte[] raw = new byte[totalLen];
+        for (int i = 0; i < totalLen; i++) {
+            raw[i] = (byte) (i * 131 + fmt.ordinal() * 53 + 19);
+        }
+        ByteBuffer bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        for (int blk = 0; blk < numBlocks; blk++) {
+            int p = baseOff + blk * blkBytes;
+            if (fmt == StorageFormat.Q4_K) {
+                bb.putShort(p, (short) (0x1400 + (blk & 3) * 0x0100));
+                bb.putShort(p + 2, (short) 0x1200);
+            } else if (fmt == StorageFormat.Q6_K) {
+                bb.putShort(p + 208, (short) (0x1000 + (blk & 3) * 0x0100));
+            }
+        }
+        Path path = tempDir.resolve(name);
+        Files.write(path, raw);
+        return path;
+    }
+
     private static void assertClose(float[] actual, float[] expected, float rtol) {
         Assertions.assertEquals(expected.length, actual.length);
         for (int i = 0; i < expected.length; i++) {
@@ -635,6 +1006,31 @@ final class WgpuTensorBackendTestCase {
             Assertions.assertTrue(
                     diff <= tol,
                     "Mismatch at [" + i + "]: actual=" + actual[i] + ", expected=" + expected[i]);
+        }
+    }
+
+    private static void assertF16GemmClose(float[] actual, float[] expected, float maxErrOverRms) {
+        Assertions.assertEquals(expected.length, actual.length);
+        double sumSq = 0.0;
+        for (float v : expected) {
+            sumSq += (double) v * v;
+        }
+        float rms = (float) Math.max(1.0e-4, Math.sqrt(sumSq / Math.max(1, expected.length)));
+        float atol = maxErrOverRms * rms;
+        for (int i = 0; i < expected.length; i++) {
+            float diff = Math.abs(actual[i] - expected[i]);
+            float tol = 5.0e-3f * Math.abs(expected[i]) + atol;
+            Assertions.assertTrue(
+                    diff <= tol,
+                    "Mismatch at ["
+                            + i
+                            + "]: actual="
+                            + actual[i]
+                            + ", expected="
+                            + expected[i]
+                            + " (rms="
+                            + rms
+                            + ")");
         }
     }
 

@@ -139,6 +139,19 @@ public interface TensorBackend {
         return x.copyContiguousCpu();
     }
 
+    /** Optional device-resident zero-initialized allocation hook (returns {@code null} for CPU). */
+    default Tensor zeros(DType dtype, int[] dims) {
+        return null;
+    }
+
+    /**
+     * Optional device-resident concatenation hook along normalized {@code axis} (returns {@code
+     * null} for CPU fallback).
+     */
+    default Tensor concat(DType dtype, int axis, int[] outShape, Tensor[] tensors) {
+        return null;
+    }
+
     default Tensor rmsNorm(
             Tensor x,
             Tensor weight,

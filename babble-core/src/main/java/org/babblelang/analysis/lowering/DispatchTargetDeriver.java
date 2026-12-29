@@ -944,8 +944,14 @@ final class DispatchTargetDeriver {
         int slots = 0;
         int optionalParamBits = 0;
         int optionalCount = 0;
+        long constBorrowedBits = 0L;
         for (int i = 0; i < paramCount; i++) {
             CallableParam p = params.get(i);
+            if (!p.rest()
+                    && i < 64
+                    && p.capability() == org.babblelang.analysis.model.Capability.CONST_BORROWED) {
+                constBorrowedBits |= (1L << i);
+            }
             PrimitiveKind kind = p.rest() ? PrimitiveKind.NONE : PrimitiveKind.storageOf(p.type());
             paramKinds[i] = kind;
             slots += kind.slots();
@@ -997,6 +1003,7 @@ final class DispatchTargetDeriver {
                                                     .map(CallableParam::type)
                                                     .toArray(Type[]::new),
                                             function.result())
+                                    .withConstBorrowedParamBits(constBorrowedBits)
                             : null;
             if (targetCallableId > 0 || sig != null) {
                 lowering.setBabbleCallTarget(nodeId, targetCallableId, sig);

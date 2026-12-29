@@ -135,6 +135,10 @@ public final class Tensor implements Iterable<Object> {
         if (total > Integer.MAX_VALUE) {
             throw new TensorShapeException("Tensor size exceeds dense array capacity: " + total);
         }
+        Tensor gpuZeros = TensorBackend.current().zeros(dtype, dims);
+        if (gpuZeros != null) {
+            return gpuZeros;
+        }
         TensorStorage s = TensorStorage.allocateDense(dtype, (int) total);
         return new Tensor(s, 0L, dims.clone(), contiguousStrides(dims), true, false);
     }
@@ -156,8 +160,14 @@ public final class Tensor implements Iterable<Object> {
     }
 
     public static Tensor full(DType dtype, Object value, int... dims) {
-        Tensor t = zeros(dtype, dims);
-        int n = (int) t.size();
+        validateDims(dims);
+        long total = elementCount(dims);
+        if (total > Integer.MAX_VALUE) {
+            throw new TensorShapeException("Tensor size exceeds dense array capacity: " + total);
+        }
+        TensorStorage s = TensorStorage.allocateDense(dtype, (int) total);
+        Tensor t = new Tensor(s, 0L, dims.clone(), contiguousStrides(dims), true, false);
+        int n = (int) total;
         for (int i = 0; i < n; i++) {
             t.storage.setBoxed(i, value);
         }
@@ -1204,8 +1214,35 @@ public final class Tensor implements Iterable<Object> {
         int[] outShape = first.shape.clone();
         outShape[ax] = sumAxis;
         int total = (int) elementCount(outShape);
+        if (total > 0) {
+            Tensor gpuOut = TensorBackend.current().concat(dtype, ax, outShape, tensors);
+            if (gpuOut != null) {
+                return gpuOut;
+            }
+        }
         TensorStorage outStore = TensorStorage.allocateDense(dtype, total);
         long[] outStrides = contiguousStrides(outShape);
+        if (ax == 0 && dtype == DType.FLOAT) {
+            boolean allContig = true;
+            for (Tensor t : tensors) {
+                if (!t.isContiguous() || !t.storage.hasHostArray()) {
+                    allContig = false;
+                    break;
+                }
+            }
+            if (allContig) {
+                float[] dstArr = outStore.floatArray();
+                int dstPos = 0;
+                for (Tensor t : tensors) {
+                    int n = (int) t.size();
+                    if (n > 0) {
+                        System.arraycopy(t.storage.floatArray(), (int) t.offset, dstArr, dstPos, n);
+                        dstPos += n;
+                    }
+                }
+                return new Tensor(outStore, 0L, outShape, outStrides, true, false);
+            }
+        }
         int axOff = 0;
         for (Tensor t : tensors) {
             long[] coords = new long[rank];

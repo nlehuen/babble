@@ -25,4 +25,12 @@ public interface GpuBufferHandle {
      * and may be recycled into the backend buffer pool.
      */
     default void donateToPool() {}
+
+    /**
+     * Deterministically donates a consumed local tensor handle back to the pool once its owning
+     * binding (or all disjoint slices of a multi-output buffer) has died.
+     */
+    default void tryDonateConsumed() {
+        donateToPool();
+    }
 }

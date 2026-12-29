@@ -392,8 +392,8 @@ def buildBatchTrigTables = fn (
 def runForwardLayer = fn (
     model: TransformerModel,
     l: int,
-    xIn: shared tensor of (float, model.config.hiddenDim),
-    xNormIn: shared tensor of (float, model.config.hiddenDim),
+    xIn: tensor of (float, model.config.hiddenDim),
+    xNormIn: tensor of (float, model.config.hiddenDim),
     pos: int,
     globalCos: shared array of float,
     globalSin: shared array of float,
@@ -498,7 +498,8 @@ def runForwardLayer = fn (
         tuple(xNext, xNormNext)
     ) else (
         def xNext = xMid + move(ffnOut)
-        tuple(xNext, xNormIn)
+        def xNormNext = applyNorm(xNext, model.outputNorm, rmsEps, rmsAddsOne)
+        tuple(xNext, xNormNext)
     )
 )
 
@@ -547,8 +548,8 @@ def gpuTrigFor = fn (
 def runForwardLayerGpu = fn (
     model: TransformerModel,
     l: int,
-    xIn: shared tensor of (float, model.config.hiddenDim),
-    xNormIn: shared tensor of (float, model.config.hiddenDim),
+    xIn: tensor of (float, model.config.hiddenDim),
+    xNormIn: tensor of (float, model.config.hiddenDim),
     pos: int,
     trig: GpuTrig of (rows = 1, headDim = model.config.headDim),
     kvCaches: mut list of (mut kv.LayerKvCache),
@@ -566,27 +567,36 @@ def runForwardLayerGpu = fn (
     def rmsAddsOne = cfg.rmsAddsOne
     def lw = model.layers.at(l)
 
-    def (qFlat, kFlat, vFlat) = if lw.bq != null and lw.bk != null and lw.bv != null then (
+    var qOpt: unique tensor? of (float, nHeads * hDim) = null
+    var kOpt: unique tensor? of (float, nKv * hDim) = null
+    var vOpt: unique tensor? of (float, nKv * hDim) = null
+    if lw.bq != null and lw.bk != null and lw.bv != null then (
         def bq = lw.bq
         def bk = lw.bk
         def bv = lw.bv
         def q0 = lw.wq.matmul(xNormIn) + bq
         def k0 = lw.wk.matmul(xNormIn) + bk
         def v0 = lw.wv.matmul(xNormIn) + bv
-        tuple(q0, k0, v0)
+        qOpt = move(q0)
+        kOpt = move(k0)
+        vOpt = move(v0)
     ) else (
-        var q0: shared tensor of (float, nHeads * hDim) = lw.wq.matmul(xNormIn)
-        var k0: shared tensor of (float, nKv * hDim) = lw.wk.matmul(xNormIn)
-        var v0: shared tensor of (float, nKv * hDim) = lw.wv.matmul(xNormIn)
-        if lw.bq != null then (q0 = q0 + lw.bq)
-        if lw.bk != null then (k0 = k0 + lw.bk)
-        if lw.bv != null then (v0 = v0 + lw.bv)
-        tuple(q0, k0, v0)
+        var q0: unique tensor of (float, nHeads * hDim) = lw.wq.matmul(xNormIn)
+        var k0: unique tensor of (float, nKv * hDim) = lw.wk.matmul(xNormIn)
+        var v0: unique tensor of (float, nKv * hDim) = lw.wv.matmul(xNormIn)
+        if lw.bq != null then (q0 = move(q0) + lw.bq)
+        if lw.bk != null then (k0 = move(k0) + lw.bk)
+        if lw.bv != null then (v0 = move(v0) + lw.bv)
+        qOpt = move(q0)
+        kOpt = move(k0)
+        vOpt = move(v0)
     )
+    def qFlat = move(qOpt) otherwise (throw exception("Missing Q projection"))
+    def kFlat = move(kOpt) otherwise (throw exception("Missing K projection"))
+    def vFlat = move(vOpt) otherwise (throw exception("Missing V projection"))
 
     var qHeads: shared tensor of (float, nHeads, hDim) = qFlat.reshape of (nHeads, hDim) ()
     var kHeads: shared tensor of (float, nKv, hDim) = kFlat.reshape of (nKv, hDim) ()
-    def vHeads = vFlat.reshape of (nKv, hDim) ()
     if lw.qNorm != null then (
         qHeads = gattn.applyHeadNorm(qHeads, lw.qNorm, rmsEps, rmsAddsOne)
     )
@@ -600,13 +610,14 @@ def runForwardLayerGpu = fn (
     def kRot = gattn.applyRopeDecode(kHeads, model.ropePerm, cosRow, sinRow)
 
     def cache = kvCaches.at(l) as mut kv.LayerKvCache of (numKvHeads = model.config.numKvHeads, headDim = model.config.headDim)
-    cache.appendGpu(pos, kRot.unsqueeze(0), vHeads.unsqueeze(0))
+    cache.appendStepGpu(pos, kRot, vFlat)
 
     def win = if lw.isGlobal then (0) else (cfg.slidingWindow)
     def startPos = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
     def gpuKv = cache.gpu otherwise (throw exception("Missing GPU KV cache"))
-    def qGrouped = qRot.reshape of (nKv, gDim, hDim) ()
-    def attnVec = gpuKv.attendDecode(qGrouped, startPos, pos + 1, scale)
+    def attnVec =
+        gpuKv.attendDecode(gDim, qRot, startPos, pos + 1, scale)
+        .reshape of (nHeads * hDim) ()
     var attnProj = lw.wo.matmul(attnVec)
     if lw.postAttnNorm != null then (
         attnProj = applyNorm(attnProj, lw.postAttnNorm, rmsEps, rmsAddsOne)
@@ -629,7 +640,8 @@ def runForwardLayerGpu = fn (
         tuple(xNext, xNormNext)
     ) else (
         def xNext = xMid + move(ffnOut)
-        tuple(xNext, xNormIn)
+        def xNormNext = applyNorm(xNext, model.outputNorm, rmsEps, rmsAddsOne)
+        tuple(xNext, xNormNext)
     )
 )
 
@@ -640,7 +652,7 @@ def runForwardStepCore = fn (
     kvCaches: mut list of (mut kv.LayerKvCache),
     computeLogits: bool,
     gpuLayers: int,
-): shared tensor? of (float, model.config.vocabSize) -> (
+): const unique tensor? of (float, model.config.vocabSize) -> (
     def cfg = model.config
     def dModel: dim = cfg.hiddenDim
     def nHeads: dim = cfg.numHeads
@@ -706,6 +718,9 @@ def runForwardStepCore = fn (
             x = xNext
             xNorm = xNormNext
         )
+        if not anyCpu and computeLogits then (
+            return model.outputWeight.matmul(xNorm)
+        )
     )
 
     if not computeLogits then (
@@ -731,7 +746,7 @@ export def runForwardStep = fn (
     kvCaches: mut list of (mut kv.LayerKvCache),
     computeLogits: bool = true,
     gpuLayers: int = -1,
-): shared tensor? of (float, model.config.vocabSize) -> (
+): const unique tensor? of (float, model.config.vocabSize) -> (
     if gpuLayers == 0 or not model.gpuActive then (
         if gpuLayers == 0 then (
             return literally (runForwardStepCore(model, tokenId, pos, kvCaches, computeLogits, 0))
@@ -747,8 +762,8 @@ export def runForwardStep = fn (
 def runPrefillLayer of (B: dim) = fn (
     model: TransformerModel,
     l: int,
-    xMatIn: shared tensor of (float, model.config.hiddenDim, B),
-    xNormIn: shared tensor of (float, model.config.hiddenDim, B),
+    xMatIn: tensor of (float, model.config.hiddenDim, B),
+    xNormIn: tensor of (float, model.config.hiddenDim, B),
     startPos: int,
     globalCos: shared array of float,
     globalSin: shared array of float,
@@ -898,7 +913,8 @@ def runPrefillLayer of (B: dim) = fn (
         tuple(xNext, xNormNext)
     ) else (
         def xNext = xMid + move(ffnOut)
-        tuple(xNext, xNormIn)
+        def xNormNext = applyNormBatch(xNext, model.outputNorm, eps, addsOne)
+        tuple(xNext, xNormNext)
     )
 )
 
@@ -907,14 +923,14 @@ def runPrefillLayer of (B: dim) = fn (
 def runPrefillLayerGpu of (B: dim) = fn (
     model: TransformerModel,
     l: int,
-    xMatIn: shared tensor of (float, model.config.hiddenDim, B),
-    xNormIn: shared tensor of (float, model.config.hiddenDim, B),
+    xMatIn: tensor of (float, model.config.hiddenDim, B),
+    xNormIn: tensor of (float, model.config.hiddenDim, B),
     startPos: int,
     endPos: dim,
     localKvStart: dim,
     trig: GpuTrig of (rows = B, headDim = model.config.headDim),
-    globalMask: shared tensor of (float, model.config.numKvHeads, B * model.config.groupSize, endPos),
-    localMask: shared tensor? of (float, model.config.numKvHeads, B * model.config.groupSize, endPos - localKvStart),
+    globalMask: tensor of (float, model.config.numKvHeads, B * model.config.groupSize, endPos),
+    localMask: tensor? of (float, model.config.numKvHeads, B * model.config.groupSize, endPos - localKvStart),
     kvCaches: mut list of (mut kv.LayerKvCache),
 ): tuple of (
     shared tensor of (float, model.config.hiddenDim, B),
@@ -930,78 +946,104 @@ def runPrefillLayerGpu of (B: dim) = fn (
     def addsOne = cfg.rmsAddsOne
     def lw = model.layers.at(l)
 
-    def (qRef, kRef, vRef) = if lw.bq != null and lw.bk != null and lw.bv != null then (
+    var qOpt: unique tensor? of (float, nHeads * hDim, B) = null
+    var kOpt: unique tensor? of (float, nKv * hDim, B) = null
+    var vOpt: unique tensor? of (float, nKv * hDim, B) = null
+    if lw.bq != null and lw.bk != null and lw.bv != null then (
         def bqB = lw.bq.unsqueeze(1).broadcast of (nHeads * hDim, B) ()
         def bkB = lw.bk.unsqueeze(1).broadcast of (nKv * hDim, B) ()
         def bvB = lw.bv.unsqueeze(1).broadcast of (nKv * hDim, B) ()
-        def q0: shared tensor of (float, nHeads * hDim, B) = lw.wq.matmul(xNormIn) + bqB
-        def k0: shared tensor of (float, nKv * hDim, B) = lw.wk.matmul(xNormIn) + bkB
-        def v0: shared tensor of (float, nKv * hDim, B) = lw.wv.matmul(xNormIn) + bvB
-        tuple(q0, k0, v0)
+        def q0 = lw.wq.matmul(xNormIn) + bqB
+        def k0 = lw.wk.matmul(xNormIn) + bkB
+        def v0 = lw.wv.matmul(xNormIn) + bvB
+        qOpt = move(q0)
+        kOpt = move(k0)
+        vOpt = move(v0)
     ) else (
-        var q0: shared tensor of (float, nHeads * hDim, B) = lw.wq.matmul(xNormIn)
-        var k0: shared tensor of (float, nKv * hDim, B) = lw.wk.matmul(xNormIn)
-        var v0: shared tensor of (float, nKv * hDim, B) = lw.wv.matmul(xNormIn)
-        if lw.bq != null then (q0 = q0 + lw.bq.unsqueeze(1).broadcast of (nHeads * hDim, B) ())
-        if lw.bk != null then (k0 = k0 + lw.bk.unsqueeze(1).broadcast of (nKv * hDim, B) ())
+        var q0: unique tensor of (float, nHeads * hDim, B) = lw.wq.matmul(xNormIn)
+        var k0: unique tensor of (float, nKv * hDim, B) = lw.wk.matmul(xNormIn)
+        var v0: unique tensor of (float, nKv * hDim, B) = lw.wv.matmul(xNormIn)
+        if lw.bq != null then (q0 = move(q0) + lw.bq.unsqueeze(1).broadcast of (nHeads * hDim, B) ())
+        if lw.bk != null then (k0 = move(k0) + lw.bk.unsqueeze(1).broadcast of (nKv * hDim, B) ())
         if lw.bv != null then (v0 = v0 + lw.bv.unsqueeze(1).broadcast of (nKv * hDim, B) ())
-        tuple(q0, k0, v0)
+        qOpt = move(q0)
+        kOpt = move(k0)
+        vOpt = move(v0)
     )
+    def qRef = move(qOpt) otherwise (throw exception("Missing Q projection"))
+    def kRef = move(kOpt) otherwise (throw exception("Missing K projection"))
+    def vRef = move(vOpt) otherwise (throw exception("Missing V projection"))
 
-    var qFlat: shared tensor of (float, B * nHeads, hDim) =
-        qRef.transpose(0, 1).contiguous().reshape of (B * nHeads, hDim) ()
     var kFlat: shared tensor of (float, B * nKv, hDim) =
         kRef.transpose(0, 1).contiguous().reshape of (B * nKv, hDim) ()
-    def vTok = vRef.transpose(0, 1).contiguous().reshape of (B, nKv, hDim) ()
-    if lw.qNorm != null then (
-        qFlat = gattn.applyHeadNorm(qFlat, lw.qNorm, eps, addsOne)
-    )
+    def vStep = vRef.reshape of (nKv, hDim, B) ().permute(2, 0, 1) as shared tensor of (float, B, nKv, hDim)
     if lw.kNorm != null then (
         kFlat = gattn.applyHeadNorm(kFlat, lw.kNorm, eps, addsOne)
     )
 
     def cosRows = if lw.isGlobal then (trig.globalCos) else (trig.localCos)
     def sinRows = if lw.isGlobal then (trig.globalSin) else (trig.localSin)
-    def qRot = gattn.applyRopePrefill(
-        qFlat.reshape of (B, nHeads, hDim) (), model.ropePerm, cosRows, sinRows,
-    )
     def kRot = gattn.applyRopePrefill(
         kFlat.reshape of (B, nKv, hDim) (), model.ropePerm, cosRows, sinRows,
     )
 
     def cache = kvCaches.at(l) as mut kv.LayerKvCache of (numKvHeads = model.config.numKvHeads, headDim = model.config.headDim)
-    cache.appendGpu(startPos, kRot, vTok)
+    cache.appendGpu(startPos, kRot, vStep)
 
     def gpuKv = cache.gpu otherwise (throw exception("Missing GPU KV cache"))
-    def qGrouped = qRot.reshape of (B, nKv, gDim, hDim) ()
-    def attnMat = if lw.isGlobal then (
-        gpuKv.attendPrefill(qGrouped, 0, endPos, globalMask, scale)
+    def attnRaw = if lw.qNorm != null then (
+        def qFlat = gattn.applyHeadNorm(
+            qRef.transpose(0, 1).contiguous().reshape of (B * nHeads, hDim) (),
+            lw.qNorm,
+            eps,
+            addsOne,
+        )
+        def qRot = gattn.applyRopePrefill(
+            qFlat.reshape of (B, nHeads, hDim) (), model.ropePerm, cosRows, sinRows,
+        )
+        if lw.isGlobal then (
+            gpuKv.attendPrefill(gDim, qRot, 0, endPos, globalMask, scale)
+        ) else (
+            gpuKv.attendPrefill(gDim, qRot, localKvStart, endPos, localMask!, scale)
+        )
     ) else (
-        gpuKv.attendPrefill(qGrouped, localKvStart, endPos, localMask!, scale)
+        def qG0 =
+            qRef.reshape of (nKv, gDim * hDim, B) ()
+            .transpose(1, 2)
+            .contiguous()
+            .reshape of (nKv, B, gDim, hDim) ()
+        def qG = gattn.applyRopeGqaPrefill(qG0, model.ropePerm, cosRows, sinRows)
+        if lw.isGlobal then (
+            gpuKv.attendPrefillReady(gDim, qG, 0, endPos, globalMask, scale)
+        ) else (
+            gpuKv.attendPrefillReady(gDim, qG, localKvStart, endPos, localMask!, scale)
+        )
     )
+    def attnMat = attnRaw.reshape of (nHeads * hDim, B) ()
     var attnProj = lw.wo.matmul(attnMat)
     if lw.postAttnNorm != null then (
-        attnProj = gattn.applyNormBatchGpu(attnProj, lw.postAttnNorm, eps, addsOne)
+        attnProj = applyNormBatch(attnProj, lw.postAttnNorm, eps, addsOne)
     )
     def ffnW = lw.ffnNorm
     def xMid = xMatIn + move(attnProj)
-    def ffnIn = gattn.applyNormBatchGpu(xMid, ffnW, eps, addsOne)
+    def ffnIn = applyNormBatch(xMid, ffnW, eps, addsOne)
 
     def gateRaw = lw.wGate.matmul(ffnIn)
     def upRaw = lw.wUp.matmul(ffnIn)
     def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
     var ffnOut = lw.wDown.matmul(gated)
     if lw.postFfnNorm != null then (
-        ffnOut = gattn.applyNormBatchGpu(ffnOut, lw.postFfnNorm, eps, addsOne)
+        ffnOut = applyNormBatch(ffnOut, lw.postFfnNorm, eps, addsOne)
     )
     if l + 1 < cfg.numLayers then (
         def nextAttnW = model.layers.at(l + 1).attnNorm
         def xNext = xMid + move(ffnOut)
-        def xNormNext = gattn.applyNormBatchGpu(xNext, nextAttnW, eps, addsOne)
+        def xNormNext = applyNormBatch(xNext, nextAttnW, eps, addsOne)
         tuple(xNext, xNormNext)
     ) else (
         def xNext = xMid + move(ffnOut)
-        tuple(xNext, xNormIn)
+        def xNormNext = applyNormBatch(xNext, model.outputNorm, eps, addsOne)
+        tuple(xNext, xNormNext)
     )
 )
 
@@ -1012,7 +1054,7 @@ def runPrefillBatchCore = fn (
     kvCaches: mut list of (mut kv.LayerKvCache),
     computeLastLogits: bool,
     gpuLayers: int,
-): shared tensor? of (float, model.config.vocabSize) -> (
+): const unique tensor? of (float, model.config.vocabSize) -> (
     def batch: dim = tokenIds.size() as dim
     if batch == 1 then (
         return runForwardStep(model, tokenIds.at(0), startPos, kvCaches, computeLastLogits, gpuLayers)
@@ -1106,11 +1148,8 @@ def runPrefillBatchCore = fn (
     def addsOne = cfg.rmsAddsOne
 
     if cfg.numLayers > 0 then (
-        var xNorm: shared tensor of (float, dModel, batch) = if anyGpu then (
-            gattn.applyNormBatchGpu(xMat, model.layers.at(0).attnNorm, eps, addsOne)
-        ) else (
+        var xNorm: shared tensor of (float, dModel, batch) =
             applyNormBatch(xMat, model.layers.at(0).attnNorm, eps, addsOne)
-        )
         for l in 0..<cfg.numLayers do (
             def (xNext, xNormNext) = if gpuLayers >= 0 and l >= gpuLayers then (
                 literally (
@@ -1128,6 +1167,10 @@ def runPrefillBatchCore = fn (
             xMat = xNext
             xNorm = xNormNext
         )
+        if not anyCpu and computeLastLogits then (
+            def normLast = xNorm.index(1, batch - 1).contiguous()
+            return model.outputWeight.matmul(normLast)
+        )
     )
 
     if not computeLastLogits then (
@@ -1137,8 +1180,10 @@ def runPrefillBatchCore = fn (
     # Extract final token column -> final RMSNorm -> LM head projection ONCE
     def lastCol = batch - 1
     if anyCpu then (
-        def xFinal = xMat
-        def lastBuf = array of float (dModel, fn (r: int): float -> (xFinal.get(r, lastCol)))
+        def lastBuf = array of float (dModel)
+        for r in 0..<dModel do (
+            lastBuf.at(r) = xMat.get(r, lastCol)
+        )
         def xLast = (tensor of (float, dModel)).fromUnique(move(lastBuf))
         literally (
             def finalNorm = applyNorm(xLast, model.outputNorm, cfg.rmsEps, cfg.rmsAddsOne)
@@ -1158,7 +1203,7 @@ export def runPrefillBatch = fn (
     kvCaches: mut list of (mut kv.LayerKvCache),
     computeLastLogits: bool,
     gpuLayers: int = -1,
-): shared tensor? of (float, model.config.vocabSize) -> (
+): const unique tensor? of (float, model.config.vocabSize) -> (
     if gpuLayers == 0 or not model.gpuActive then (
         if gpuLayers == 0 then (
             return literally (

@@ -34,7 +34,8 @@ final class HirSlotAllocator {
 
     private HirSlotAllocator() {}
 
-    static void allocate(HirFunction fn, MethodEmitContext ctx) {
+    static void allocate(
+            org.babblelang.ir.hir.HirModule module, HirFunction fn, MethodEmitContext ctx) {
         if (fn == null || fn.namespaceScope()) {
             return;
         }
@@ -44,7 +45,9 @@ final class HirSlotAllocator {
                 paramVars.add(p.var());
             }
         }
-        allocateCore(paramVars, fn.body(), HirLiveness.analyze(fn), ctx);
+        HirLiveness liveness = HirLiveness.analyze(fn);
+        allocateCore(paramVars, fn.body(), liveness, ctx);
+        ctx.deadTensorPlan = JvmDeadTensorDonator.analyze(module, fn, liveness);
     }
 
     static void allocateStatements(

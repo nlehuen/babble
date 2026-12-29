@@ -636,10 +636,6 @@ def run_llama_cpp_once(
     sampler.stop()
 
     full_err = "".join(stderr_lines)
-    if rc != 0:
-        tail = "".join(stderr_lines[-35:])
-        raise RuntimeError(f"llama.cpp {mode_key} failed (rc={rc}):\n{tail}")
-
     m_load = re.search(r"load time\s*=\s*([0-9.]+)\s*ms", full_err)
     m_pp = re.search(
         r"prompt eval time\s*=\s*([0-9.]+)\s*ms\s*/\s*(\d+)\s*tokens.*?\(\s*[0-9.]+\s*ms per token,\s*([0-9.]+)\s*tokens per second\)",
@@ -650,6 +646,12 @@ def run_llama_cpp_once(
         full_err,
     )
     m_tot = re.search(r"total time\s*=\s*([0-9.]+)\s*ms", full_err)
+
+    # Note: llama.cpp ggml-vulkan occasionally segfaults (rc=-11) during vkDestroyDevice
+    # teardown after printing the full common_perf_print block on 50 GiB hybrid MoE runs.
+    if rc != 0 and not (rc == -11 and m_load and m_pp and m_tg and m_tot):
+        tail = "".join(stderr_lines[-35:])
+        raise RuntimeError(f"llama.cpp {mode_key} failed (rc={rc}):\n{tail}")
 
     if not (m_load and m_pp and m_tg):
         tail = "".join(stderr_lines[-35:])
@@ -951,12 +953,14 @@ def render_markdown_report(
                 f"spends `{l_rp.startup_s:.2f} s` startup and `{fmt_gib(l_rp.max_anon_mib)}` anon RAM repacking weights."
             )
         if b_gpu and l_gpu and b_gpu.status == "OK" and l_gpu.status == "OK":
+            pct_pp = 100.0 * b_gpu.prefill_tok_s / max(0.01, l_gpu.prefill_tok_s)
             pct_dec = 100.0 * b_gpu.decode_tok_s / max(0.01, l_gpu.decode_tok_s)
             notes.append(
-                f"On Vulkan GPU, portable WGSL (`babble-gpu-wgpu`) achieves **`{pct_dec:.0f}%`** of "
-                f"`llama.cpp` hand-tuned `ggml-vulkan` decode throughput (`{b_gpu.decode_tok_s:.1f}` "
-                f"vs. `{l_gpu.decode_tok_s:.1f} tok/s`) with `{b_gpu.startup_s:.2f} s` vs. "
-                f"`{l_gpu.startup_s:.2f} s` cold startup."
+                f"On Vulkan GPU, portable WGSL (`babble-gpu-wgpu`) achieves **`{pct_pp:.0f}%`** of "
+                f"`llama.cpp` `ggml-vulkan` prefill throughput (`{b_gpu.prefill_tok_s:.1f}` vs. "
+                f"`{l_gpu.prefill_tok_s:.1f} tok/s`) and **`{pct_dec:.0f}%`** of decode throughput "
+                f"(`{b_gpu.decode_tok_s:.1f}` vs. `{l_gpu.decode_tok_s:.1f} tok/s`) with "
+                f"`{b_gpu.startup_s:.2f} s` vs. `{l_gpu.startup_s:.2f} s` cold startup."
             )
         if notes:
             for n in notes:
@@ -1012,6 +1016,11 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument("--download", action="store_true", help="Auto-download missing GGUF preset files")
     p.add_argument("--build", action="store_true", help="Force rebuild of babble-gpu-wgpu and babble-llm")
+    p.add_argument(
+        "--resume",
+        action="store_true",
+        help="Reload completed OK cells from --json-output before running remaining cells",
+    )
     p.add_argument("--skip-spotless", action="store_true", help="Skip mvn spotless:apply on generated Markdown")
     return p.parse_args()
 
@@ -1035,6 +1044,19 @@ def main() -> int:
     manifest = collect_host_manifest(root, llama_dir, args.gpu_index)
 
     results: dict[tuple[str, str], CellResult] = {}
+    if args.resume and args.json_output:
+        resume_path = Path(args.json_output).resolve()
+        if resume_path.is_file():
+            saved = json.loads(resume_path.read_text(encoding="utf-8"))
+            for row in saved.get("results", []):
+                cell = CellResult(**row)
+                if cell.status == "OK":
+                    results[(cell.model_key, cell.mode_key)] = cell
+            print(
+                f"[resume] Loaded {len(results)} completed cell(s) from {resume_path}",
+                file=sys.stderr,
+            )
+
     with tempfile.TemporaryDirectory(prefix="babble-llm-bench-") as tmp:
         work_dir = Path(tmp)
         for spec in selected_models:
@@ -1045,6 +1067,15 @@ def main() -> int:
             n_runs = args.runs if args.runs > 0 else spec.default_runs
 
             for mode_key, mode_label, _ in selected_modes:
+                if (spec.key, mode_key) in results and results[(spec.key, mode_key)].status == "OK":
+                    c = results[(spec.key, mode_key)]
+                    print(
+                        f"[resume] {spec.key} | {mode_key}: startup={c.startup_s:.2f}s  "
+                        f"prefill={c.prefill_tok_s:.1f}  decode={c.decode_tok_s:.1f}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    continue
                 if mode_key == "java-pure" and not spec.allow_pure_java:
                     print(
                         f"[skip] {spec.key} / {mode_key}: N/A (pure java.base skipped on 50 GiB 95B)",

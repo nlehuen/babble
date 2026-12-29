@@ -528,7 +528,14 @@ final class HirEmitter {
             case HirExpr.FieldSet fs
                     when !(fs.target() instanceof HirFieldTarget.DynamicMember) -> {
                 debugEmitter.emitExprLocation(fs, ctx);
-                assigns.emitFieldSet(fs, false);
+                int[] saved = JvmDeadTensorDonator.saveDyingBeforeStmt(ctx, fs, null);
+                if (saved != null) {
+                    assigns.emitFieldSet(fs, true);
+                    JvmDeadTensorDonator.donateAfterExprOnStack(ctx, saved);
+                    popOn(ctx.mv, ctx.stackKind);
+                } else {
+                    assigns.emitFieldSet(fs, false);
+                }
             }
             case HirExpr.Intrinsic in
                     when in.op() instanceof HirIntrinsic.ArrayOp op
@@ -546,8 +553,16 @@ final class HirEmitter {
                 debugEmitter.emitExprLocation(in, ctx);
                 JvmSliceEmitter.emit(this, in, op, false);
             }
-            case HirExpr.While w -> controlOps.loops.emitWhile(w, false);
-            case HirExpr.For f -> controlOps.loops.emitFor(f, false);
+            case HirExpr.While w -> {
+                int[] saved = JvmDeadTensorDonator.saveDyingBeforeStmt(ctx, w, null);
+                controlOps.loops.emitWhile(w, false);
+                JvmDeadTensorDonator.donateAfterVoidStmt(ctx, saved);
+            }
+            case HirExpr.For f -> {
+                int[] saved = JvmDeadTensorDonator.saveDyingBeforeStmt(ctx, f, null);
+                controlOps.loops.emitFor(f, false);
+                JvmDeadTensorDonator.donateAfterVoidStmt(ctx, saved);
+            }
             case HirExpr.Block b -> controlOps.emitBlock(b, false);
             case HirExpr.If i -> controlOps.emitIf(i, false);
             case HirExpr.Return r -> controlOps.tryCatch.emitReturn(r, false);
@@ -589,8 +604,20 @@ final class HirEmitter {
             ctx.activeLineOverride = 0;
         }
         try {
+            boolean hookDeadTensors =
+                    ctx.deadTensorPlan != null
+                            && !(expr instanceof HirExpr.Def)
+                            && !(expr instanceof HirExpr.VarAssign)
+                            && !(expr instanceof HirExpr.Return);
+            int[] savedDead =
+                    hookDeadTensors
+                            ? JvmDeadTensorDonator.saveDyingBeforeStmt(ctx, expr, null)
+                            : null;
             emitExprSwitch(expr);
             ctx.stackFlagSet = ctx.stackKind.isPrimitive() ? expr.meta().flagSet() : null;
+            if (savedDead != null) {
+                JvmDeadTensorDonator.donateAfterExprOnStack(ctx, savedDead);
+            }
         } finally {
             ctx.activeLineOverride = prevOverride;
         }

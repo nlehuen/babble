@@ -72,9 +72,12 @@ final class AssignAndMemberEmitter {
                     && emitter.controlOps.loops.isStaticallyNonNegative(d.value())) {
                 c.nonNegativeVars.add(d.var().id());
             }
+            int[] savedDead =
+                    !d.var().cell() ? JvmDeadTensorDonator.saveDyingBeforeStmt(c, d, null) : null;
             PrimitiveKind vk = d.var().primitiveKind();
             defValueAs(d, vk);
             emitter.storeVariable(d.var(), true, vk, d.meta().line(), valueNeeded);
+            JvmDeadTensorDonator.donateAfterVarWrite(c, d.var(), savedDead);
             return;
         }
         if (target.kind() == LoweringTargets.DefKind.MEMBER) {
@@ -346,10 +349,15 @@ final class AssignAndMemberEmitter {
         PrimitiveKind vk = variable.primitiveKind();
         int ln = a.meta().line();
         if (a.operator() == null) {
+            int[] savedDead =
+                    !variable.cell()
+                            ? JvmDeadTensorDonator.saveDyingBeforeStmt(c, a, variable)
+                            : null;
             emitter.emitAndWiden(a.value());
             emitter.widenStackRank(a.meta().wideningRank());
             emitter.convertStack(c.stackKind, vk);
             emitter.storeVariable(variable, false, vk, ln, valueNeeded);
+            JvmDeadTensorDonator.donateAfterVarWrite(c, variable, savedDead);
             return;
         }
         String op = a.operator();

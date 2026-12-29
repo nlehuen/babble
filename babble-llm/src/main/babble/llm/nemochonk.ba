@@ -135,12 +135,6 @@ export def NemoChonkModel = record (
     ))
 )
 
-def makeEmptyBuffers = fn (nHeads: int, bufLen: int): mut shared list of (shared array of float) -> (
-    list of (shared array of float) (nHeads, fn (_: int): shared array of float -> (
-        freeze(array of float (bufLen))
-    ))
-)
-
 export def GdpLayerState = class (channels: int, convHist: int, nHeads: int, vDim: int, dDim: int) (
     def nChannels: int = channels
     def histLen: int = convHist
@@ -148,14 +142,20 @@ export def GdpLayerState = class (channels: int, convHist: int, nHeads: int, vDi
     def perHeadChannels: int = channels // nHeads
     def vHeadDim: int = vDim
     def dState: int = dDim
-    def convStates: mut list of (shared array of float) = makeEmptyBuffers(nHeads, (channels // nHeads) * convHist)
-    def ssmStates: mut list of (shared array of float) = makeEmptyBuffers(nHeads, vDim * dDim)
+    def stateOff: int = vDim
+    def stateLen: int = vDim * dDim
+    def convOff: int = vDim + vDim * dDim
+    def convLen: int = (channels // nHeads) * convHist
+    def seqOff: int = vDim + vDim * dDim + (channels // nHeads) * convHist
+    def bufOff: int = vDim + vDim * dDim + (channels // nHeads) * (convHist + 1)
+    def headStride: int =
+        ((vDim + vDim * dDim + (channels // nHeads) * (convHist + 1) + 2 * dDim + 15) // 16) * 16
+    def work: mut array of float = array of float (
+        nHeads * (((vDim + vDim * dDim + (channels // nHeads) * (convHist + 1) + 2 * dDim + 15) // 16) * 16)
+    )
 
     def reset = fn mut (): void -> (
-        for h in 0..<this.numHeads do (
-            this.convStates.set(h, freeze(array of float (this.perHeadChannels * this.histLen)))
-            this.ssmStates.set(h, freeze(array of float (this.vHeadDim * this.dState)))
-        )
+        this.work.fill(0.0f)
     )
 )
 
@@ -611,7 +611,8 @@ def hcWrite1D of (S: dim, D: dim) = fn (
     weights: shared tensor of (float, S),
     update: shared tensor of (float, D)
 ): shared tensor of (float, S, D) -> (
-    mix.matmul(streams) + weights.unsqueeze(1).matmul(update.unsqueeze(0))
+    mix.matmul(streams) +
+        weights.unsqueeze(1).broadcast of (S, D) () * update.unsqueeze(0).broadcast of (S, D) ()
 )
 
 def hcReadBatch of (S: dim, D: dim, B: dim) = fn (
@@ -629,7 +630,9 @@ def hcWriteBatch of (S: dim, D: dim, B: dim) = fn (
     weights: shared tensor of (float, S),
     update: shared tensor of (float, D, B)
 ): shared tensor of (float, S, D * B) -> (
-    mix.matmul(streams) + weights.unsqueeze(1).matmul(update.reshape of (1, D * B) ())
+    mix.matmul(streams) +
+        weights.unsqueeze(1).broadcast of (S, D * B) () *
+        update.reshape of (1, D * B) ().broadcast of (S, D * B) ()
 )
 
 # ---- Gated DeltaProduct (GDP) Linear Attention ----
@@ -641,7 +644,7 @@ def conv1dChannelBatch of (C: dim, B: dim) = fn threadsafe (
     srcRow: int,
     convW: shared array of float,
     wOff: int,
-    prevConv: shared array of float,
+    prevConv: slice of float,
     lc: int,
     histLen: int,
     batch: int,
@@ -649,7 +652,7 @@ def conv1dChannelBatch of (C: dim, B: dim) = fn threadsafe (
     dstStride: int,
     dstCol: int,
     res: mut array of float,
-    convOutOff: int
+    convOutOff: int,
 ): void -> (
     def hOff = lc * histLen
     if histLen == 3 then (
@@ -692,44 +695,41 @@ def conv1dChannelBatch of (C: dim, B: dim) = fn threadsafe (
     )
 )
 
-# Runs causal depthwise conv1d + fastSiLU for one head channel on a single decode token.
-def conv1dChannelStep = fn threadsafe (
+# Runs causal depthwise conv1d + fastSiLU in-place on `mainWork[hBase .. hBase + histLen)` for one decode token.
+def conv1dChannelStepInPlace = fn threadsafe (
     xv: float,
     convW: shared array of float,
     wOff: int,
-    prevConv: shared array of float,
-    lc: int,
+    mainWork: mut slice of float,
+    hBase: int,
     histLen: int,
-    res: mut array of float,
-    convOutOff: int
 ): float -> (
-    def hOff = lc * histLen
     if histLen == 3 then (
-        def h0 = prevConv.at(hOff)
-        def h1 = prevConv.at(hOff + 1)
-        def h2 = prevConv.at(hOff + 2)
-        def sum = convW.at(wOff) * h0 + convW.at(wOff + 1) * h1 + convW.at(wOff + 2) * h2 + convW.at(wOff + 3) * xv
-        res.at(convOutOff + hOff) = h1
-        res.at(convOutOff + hOff + 1) = h2
-        res.at(convOutOff + hOff + 2) = xv
+        def h0 = mainWork.at(hBase)
+        def h1 = mainWork.at(hBase + 1)
+        def h2 = mainWork.at(hBase + 2)
+        def sum =
+            convW.at(wOff) * h0 + convW.at(wOff + 1) * h1 + convW.at(wOff + 2) * h2 + convW.at(wOff + 3) * xv
+        mainWork.at(hBase) = h1
+        mainWork.at(hBase + 1) = h2
+        mainWork.at(hBase + 2) = xv
         return siluScalar(sum)
     )
     var sum = convW.at(wOff + histLen) * xv
     for j in 0..<histLen do (
-        sum = sum + convW.at(wOff + j) * prevConv.at(hOff + j)
+        sum = sum + convW.at(wOff + j) * mainWork.at(hBase + j)
     )
     for j in 0..<(histLen - 1) do (
-        res.at(convOutOff + hOff + j) = prevConv.at(hOff + j + 1)
+        mainWork.at(hBase + j) = mainWork.at(hBase + j + 1)
     )
     if histLen > 0 then (
-        res.at(convOutOff + hOff + histLen - 1) = xv
+        mainWork.at(hBase + histLen - 1) = xv
     )
     siluScalar(sum)
 )
 
-# Runs `batch` tokens through one GDP head `ih` using per-head L2-resident qSeq/kSeq/vSeq,
-# with fused u==0 decay and 4-row-unrolled Householder updates and reads.
-def runGdpRecurrence = fn threadsafe (
+# Runs `batch` tokens through one GDP head `ih` using canonical 4-way BLAS-1 slice ops (`scale`, `dot`, `axpy`).
+def runGdpRecurrenceBatch = fn threadsafe (
     ih: int,
     res: mut array of float,
     outLen: int,
@@ -742,7 +742,7 @@ def runGdpRecurrence = fn threadsafe (
     h: int,
     d: int,
     v: int,
-    r: int
+    r: int,
 ): void -> (
     def qBuf = array of float (d)
     def kBuf = array of float (d)
@@ -751,7 +751,6 @@ def runGdpRecurrence = fn threadsafe (
     def rv = r * v
 
     for t in 0..<batch do (
-        # L2-normalize q[ih] with eps = 1e-6 (matches build_gdn_l2_norm)
         def qOff = t * d
         var qSq = 0.0f
         for i in 0..<d do (
@@ -760,11 +759,9 @@ def runGdpRecurrence = fn threadsafe (
             qSq = qSq + qv * qv
         )
         def qInv = float(math.rsqrt(double(qSq) + double(GDN_L2_EPS)))
-        for i in 0..<d do (
-            qBuf.at(i) = qBuf.at(i) * qInv
-        )
+        qBuf.sliceLenMut(0, d).scale(qInv)
+        def qSlice = qBuf.sliceLen(0, d)
 
-        # r Householder updates: fuse decay into u == 0, 4-row unroll j to share kBuf loads 4x
         def decay = math.fastExp(gArr.at(t * h + ih))
         for u in 0..<r do (
             def kOff = t * rd + u * d
@@ -775,213 +772,166 @@ def runGdpRecurrence = fn threadsafe (
                 kSq = kSq + kv * kv
             )
             def kInv = float(math.rsqrt(double(kSq) + double(GDN_L2_EPS)))
-            for i in 0..<d do (
-                kBuf.at(i) = kBuf.at(i) * kInv
-            )
+            kBuf.sliceLenMut(0, d).scale(kInv)
+            def kSlice = kBuf.sliceLen(0, d)
 
             def vOff = t * rv + u * v
             def bVal = betaArr.at((t * r + u) * h + ih)
-
-            var j = 0
             if u == 0 then (
-                while j + 3 < v do (
-                    def rb0 = outLen + j * d
-                    def rb1 = rb0 + d
-                    def rb2 = rb1 + d
-                    def rb3 = rb2 + d
-                    var p0 = 0.0f
-                    var p1 = 0.0f
-                    var p2 = 0.0f
-                    var p3 = 0.0f
-                    for i in 0..<d do (
-                        def kv = kBuf.at(i)
-                        def s0 = res.at(rb0 + i) * decay
-                        def s1 = res.at(rb1 + i) * decay
-                        def s2 = res.at(rb2 + i) * decay
-                        def s3 = res.at(rb3 + i) * decay
-                        res.at(rb0 + i) = s0
-                        res.at(rb1 + i) = s1
-                        res.at(rb2 + i) = s2
-                        res.at(rb3 + i) = s3
-                        p0 = p0 + s0 * kv
-                        p1 = p1 + s1 * kv
-                        p2 = p2 + s2 * kv
-                        p3 = p3 + s3 * kv
-                    )
-                    def d0 = (vSeq.at(vOff + j) - p0) * bVal
-                    def d1 = (vSeq.at(vOff + j + 1) - p1) * bVal
-                    def d2 = (vSeq.at(vOff + j + 2) - p2) * bVal
-                    def d3 = (vSeq.at(vOff + j + 3) - p3) * bVal
-                    for i in 0..<d do (
-                        def kv = kBuf.at(i)
-                        res.at(rb0 + i) = res.at(rb0 + i) + d0 * kv
-                        res.at(rb1 + i) = res.at(rb1 + i) + d1 * kv
-                        res.at(rb2 + i) = res.at(rb2 + i) + d2 * kv
-                        res.at(rb3 + i) = res.at(rb3 + i) + d3 * kv
-                    )
-                    j = j + 4
-                )
-                while j < v do (
-                    def rowBase = outLen + j * d
-                    var pred = 0.0f
-                    for i in 0..<d do (
-                        def sv = res.at(rowBase + i) * decay
-                        res.at(rowBase + i) = sv
-                        pred = pred + sv * kBuf.at(i)
-                    )
-                    def delta = (vSeq.at(vOff + j) - pred) * bVal
-                    for i in 0..<d do (
-                        res.at(rowBase + i) = res.at(rowBase + i) + delta * kBuf.at(i)
-                    )
-                    j = j + 1
+                for j in 0..<v do (
+                    def rowSlice = res.sliceLenMut(outLen + j * d, d)
+                    rowSlice.scale(decay)
+                    def pred = rowSlice.dot(kSlice)
+                    rowSlice.axpy((vSeq.at(vOff + j) - pred) * bVal, kSlice)
                 )
             ) else (
-                while j + 3 < v do (
-                    def rb0 = outLen + j * d
-                    def rb1 = rb0 + d
-                    def rb2 = rb1 + d
-                    def rb3 = rb2 + d
-                    var p0 = 0.0f
-                    var p1 = 0.0f
-                    var p2 = 0.0f
-                    var p3 = 0.0f
-                    for i in 0..<d do (
-                        def kv = kBuf.at(i)
-                        p0 = p0 + res.at(rb0 + i) * kv
-                        p1 = p1 + res.at(rb1 + i) * kv
-                        p2 = p2 + res.at(rb2 + i) * kv
-                        p3 = p3 + res.at(rb3 + i) * kv
-                    )
-                    def d0 = (vSeq.at(vOff + j) - p0) * bVal
-                    def d1 = (vSeq.at(vOff + j + 1) - p1) * bVal
-                    def d2 = (vSeq.at(vOff + j + 2) - p2) * bVal
-                    def d3 = (vSeq.at(vOff + j + 3) - p3) * bVal
-                    for i in 0..<d do (
-                        def kv = kBuf.at(i)
-                        res.at(rb0 + i) = res.at(rb0 + i) + d0 * kv
-                        res.at(rb1 + i) = res.at(rb1 + i) + d1 * kv
-                        res.at(rb2 + i) = res.at(rb2 + i) + d2 * kv
-                        res.at(rb3 + i) = res.at(rb3 + i) + d3 * kv
-                    )
-                    j = j + 4
-                )
-                while j < v do (
-                    def rowBase = outLen + j * d
-                    var pred = 0.0f
-                    for i in 0..<d do (
-                        pred = pred + res.at(rowBase + i) * kBuf.at(i)
-                    )
-                    def delta = (vSeq.at(vOff + j) - pred) * bVal
-                    for i in 0..<d do (
-                        res.at(rowBase + i) = res.at(rowBase + i) + delta * kBuf.at(i)
-                    )
-                    j = j + 1
+                for j in 0..<v do (
+                    def rowSlice = res.sliceLenMut(outLen + j * d, d)
+                    def pred = rowSlice.dot(kSlice)
+                    rowSlice.axpy((vSeq.at(vOff + j) - pred) * bVal, kSlice)
                 )
             )
         )
 
-        # Read output at u = r - 1 (4-row unrolled to share qBuf loads 4x)
         def oBase = t * v
-        var j = 0
-        while j + 3 < v do (
-            def rb0 = outLen + j * d
-            def rb1 = rb0 + d
-            def rb2 = rb1 + d
-            def rb3 = rb2 + d
-            var p0 = 0.0f
-            var p1 = 0.0f
-            var p2 = 0.0f
-            var p3 = 0.0f
-            for i in 0..<d do (
-                def qv = qBuf.at(i)
-                p0 = p0 + res.at(rb0 + i) * qv
-                p1 = p1 + res.at(rb1 + i) * qv
-                p2 = p2 + res.at(rb2 + i) * qv
-                p3 = p3 + res.at(rb3 + i) * qv
-            )
-            res.at(oBase + j) = p0 * qScale
-            res.at(oBase + j + 1) = p1 * qScale
-            res.at(oBase + j + 2) = p2 * qScale
-            res.at(oBase + j + 3) = p3 * qScale
-            j = j + 4
-        )
-        while j < v do (
-            def rowBase = outLen + j * d
-            var pred = 0.0f
-            for i in 0..<d do (
-                pred = pred + res.at(rowBase + i) * qBuf.at(i)
-            )
-            res.at(oBase + j) = pred * qScale
-            j = j + 1
+        for j in 0..<v do (
+            res.at(oBase + j) = res.sliceLen(outLen + j * d, d).dot(qSlice) * qScale
         )
     )
 )
 
-# Runs single-token conv1d + fastSiLU + GDP recurrence for head `ih` in one parallel task.
-def runGdpHeadStep of (Q: dim, K: dim, V: dim) = fn threadsafe (
+# Runs single-token conv1d + fastSiLU + GDP recurrence + Mamba2 gate + RMSNorm in-place on head `ih`'s
+# slice `hw` with zero heap allocations and zero state copies.
+def runGdpHeadStepInPlace = fn threadsafe (
     ih: int,
-    prevState: shared array of float,
-    prevConv: shared array of float,
-    qRaw: shared tensor of (float, Q),
-    kRaw: shared tensor of (float, K),
-    vRaw: shared tensor of (float, V),
+    hw: mut slice of float,
+    stateOff: int,
+    convOff: int,
+    seqOff: int,
+    bufOff: int,
+    packed: array of float,
+    kOff: int,
+    vOff: int,
+    gOff: int,
     convW: shared array of float,
-    gArr: shared array of float,
-    betaArr: shared array of float,
+    ssmNorm: shared array of float,
+    gArr: array of float,
+    bOff: int,
+    rmsEps: float,
     kConv: int,
     h: int,
     d: int,
     v: int,
-    r: int
-): shared array of float -> (
+    r: int,
+): void -> (
     def histLen = kConv - 1
-    def perHead = d + r * (d + v)
-    def stateLen = v * d
-    def convLen = perHead * histLen
-    def outLen = v
-    def convOutOff = outLen + stateLen
-    def res = array of float (outLen + stateLen + convLen)
-    prevState.copyTo(res, outLen)
+    def (mainWork, qkWork) = hw.splitAtMut(bufOff)
+    def (qBuf, kRest) = qkWork.splitAtMut(d)
+    def kBuf = kRest.sliceLenMut(0, d)
 
-    def qSeq = array of float (d)
-    def kSeq = array of float (r * d)
-    def vSeq = array of float (r * v)
+    def qSeqOff = seqOff
+    def kSeqOff = seqOff + d
+    def vSeqOff = kSeqOff + r * d
     def qLen = h * d
     def kLen = h * d * r
 
     def qRowBase = ih * d
+    var qSq = 0.0f
     for i in 0..<d do (
         def row = qRowBase + i
-        qSeq.at(i) = conv1dChannelStep(qRaw.get(row), convW, row * kConv, prevConv, i, histLen, res, convOutOff)
+        def qv = conv1dChannelStepInPlace(
+            packed.at(row), convW, row * kConv, mainWork, convOff + i * histLen, histLen
+        )
+        mainWork.at(qSeqOff + i) = qv
+        qBuf.at(i) = qv
+        qSq = qSq + qv * qv
     )
+    def qInv = float(math.rsqrt(double(qSq) + double(GDN_L2_EPS)))
+    qBuf.scale(qInv)
+
     for u in 0..<r do (
         def kRowBase = (u * h + ih) * d
         def kGlobBase = qLen + kRowBase
         def lcBase = d + u * d
         for i in 0..<d do (
-            kSeq.at(u * d + i) = conv1dChannelStep(
-                kRaw.get(kRowBase + i), convW, (kGlobBase + i) * kConv, prevConv, lcBase + i, histLen, res, convOutOff
+            mainWork.at(kSeqOff + u * d + i) = conv1dChannelStepInPlace(
+                packed.at(kOff + kRowBase + i),
+                convW,
+                (kGlobBase + i) * kConv,
+                mainWork,
+                convOff + (lcBase + i) * histLen,
+                histLen,
             )
         )
         def vRowBase = (u * h + ih) * v
         def vGlobBase = qLen + kLen + vRowBase
         def vLcBase = d * (1 + r) + u * v
         for j in 0..<v do (
-            vSeq.at(u * v + j) = conv1dChannelStep(
-                vRaw.get(vRowBase + j), convW, (vGlobBase + j) * kConv, prevConv, vLcBase + j, histLen, res, convOutOff
+            mainWork.at(vSeqOff + u * v + j) = conv1dChannelStepInPlace(
+                packed.at(vOff + vRowBase + j),
+                convW,
+                (vGlobBase + j) * kConv,
+                mainWork,
+                convOff + (vLcBase + j) * histLen,
+                histLen,
             )
         )
     )
 
-    runGdpRecurrence(ih, res, outLen, qSeq, kSeq, vSeq, gArr, betaArr, 1, h, d, v, r)
-    freeze(res)
+    def decay = math.fastExp(gArr.at(ih))
+    for u in 0..<r do (
+        def kBase = kSeqOff + u * d
+        var kSq = 0.0f
+        for i in 0..<d do (
+            def kv = mainWork.at(kBase + i)
+            kBuf.at(i) = kv
+            kSq = kSq + kv * kv
+        )
+        def kInv = float(math.rsqrt(double(kSq) + double(GDN_L2_EPS)))
+        kBuf.scale(kInv)
+        def kConst = kBuf.sliceLen(0, d)
+
+        def vBase = vSeqOff + u * v
+        def bVal = packed.at(bOff + u * h + ih)
+        if u == 0 then (
+            for j in 0..<v do (
+                def vVal = mainWork.at(vBase + j)
+                def rowSlice = mainWork.sliceLenMut(stateOff + j * d, d)
+                rowSlice.scale(decay)
+                def pred = rowSlice.dot(kConst)
+                rowSlice.axpy((vVal - pred) * bVal, kConst)
+            )
+        ) else (
+            for j in 0..<v do (
+                def vVal = mainWork.at(vBase + j)
+                def rowSlice = mainWork.sliceLenMut(stateOff + j * d, d)
+                def pred = rowSlice.dot(kConst)
+                rowSlice.axpy((vVal - pred) * bVal, kConst)
+            )
+        )
+    )
+
+    def qScale = float(math.rsqrt(double(d)))
+    def qConst = qBuf.sliceLen(0, d)
+    def hOff = ih * v
+    var sq = 0.0f
+    for j in 0..<v do (
+        def rawOut = mainWork.sliceLen(stateOff + j * d, d).dot(qConst) * qScale
+        def gated = rawOut * packed.at(gOff + hOff + j)
+        mainWork.at(j) = gated
+        sq = sq + gated * gated
+    )
+    def invRms = float(math.rsqrt(double(sq) / double(v) + double(rmsEps)))
+    for j in 0..<v do (
+        mainWork.at(j) = mainWork.at(j) * invRms * ssmNorm.at(hOff + j)
+    )
 )
 
 # Runs batched conv1d + fastSiLU + GDP recurrence for head `ih` in one parallel task (zero global mixedBuf).
 def runGdpHeadBatch of (Q: dim, K: dim, V: dim, B: dim) = fn threadsafe (
     ih: int,
-    prevState: shared array of float,
-    prevConv: shared array of float,
+    prevState: slice of float,
+    prevConv: slice of float,
     qMat: shared tensor of (float, Q, B),
     kMat: shared tensor of (float, K, B),
     vMat: shared tensor of (float, V, B),
@@ -993,7 +943,7 @@ def runGdpHeadBatch of (Q: dim, K: dim, V: dim, B: dim) = fn threadsafe (
     h: int,
     d: int,
     v: int,
-    r: int
+    r: int,
 ): shared array of float -> (
     def histLen = kConv - 1
     def perHead = d + r * (d + v)
@@ -1038,7 +988,7 @@ def runGdpHeadBatch of (Q: dim, K: dim, V: dim, B: dim) = fn threadsafe (
         )
     )
 
-    runGdpRecurrence(ih, res, outLen, qSeq, kSeq, vSeq, gArr, betaArr, batch, h, d, v, r)
+    runGdpRecurrenceBatch(ih, res, outLen, qSeq, kSeq, vSeq, gArr, betaArr, batch, h, d, v, r)
     freeze(res)
 )
 
@@ -1046,78 +996,101 @@ def runGdpStep = fn (
     lw: NemoChonkLayer,
     x: shared tensor of (float, lw.hiddenDim),
     st: mut GdpLayerState,
-    cfg: NemoChonkConfig
-): shared tensor of (float, lw.hiddenDim) -> (
+    cfg: NemoChonkConfig,
+    routerGpu: shared tensor? of (float, dyn),
+): tuple of (shared tensor of (float, lw.hiddenDim), shared array of float, int) -> (
     def h = cfg.ssmGroupCount
     def d = cfg.ssmStateSize
     def v = cfg.ssmInnerSize // h
     def r = cfg.ssmHouseholderCount
     def kConv = cfg.ssmConvKernel
-    def histLen = kConv - 1
 
-    # Sibling projections on x (auto-fused into OP_MATMUL_MULTI at -O2)
+    # Sibling projections on x (auto-fused into OP_MATMUL_MULTI at -O2) + optional MoE router
+    # projections on shortcut, downloaded together in 1 single GPU->CPU DMA sync per layer.
     def qRaw = lw.wq.matmul(x)
     def kRaw = lw.wk.matmul(x)
     def vRaw = lw.wv.matmul(x)
     def gGate = lw.wg!.matmul(x)
     def alphaRaw = lw.ssmAlpha!.matmul(x)
     def betaRaw = lw.ssmBeta!.matmul(x)
+    def gateSilu = gGate.silu()
+    def betaSig = betaRaw.sigmoid()
+    def packed: shared array of float = if routerGpu != null then (
+        freeze(tensor.concat(0, qRaw, kRaw, vRaw, gateSilu, alphaRaw, betaSig, routerGpu).toArray())
+    ) else (
+        freeze(tensor.concat(0, qRaw, kRaw, vRaw, gateSilu, alphaRaw, betaSig).toArray())
+    )
+
+    def kOff = int(lw.qDim)
+    def vOff = kOff + int(lw.kDim)
+    def gOff = vOff + int(lw.vDim)
+    def aOff = gOff + int(lw.mixDim)
+    def bOff = aOff + int(lw.ssmHeads)
+    def routerOff = bOff + int(lw.ssmBetaDim)
 
     def ssmA = lw.ssmA!
     def ssmDtBias = lw.ssmDtBias!
-    def gBuf = array of float (h)
+    def gArr = array of float (h)
     for ih in 0..<h do (
-        var gv = softplusScalar(alphaRaw.get(ih) + ssmDtBias.get(ih)) * ssmA.get(ih)
+        var gv = softplusScalar(packed.at(aOff + ih) + ssmDtBias.get(ih)) * ssmA.get(ih)
         if cfg.ssmDecayMin < 0.0f then (
             if gv < cfg.ssmDecayMin then (gv = cfg.ssmDecayMin)
             if gv > 0.0f then (gv = 0.0f)
         )
-        gBuf.set(ih, gv)
+        gArr.at(ih) = gv
     )
-    def gArr = freeze(gBuf)
 
-    def betaArr = freeze(betaRaw.sigmoid().toArray())
     def convW = lw.ssmConv1d!
-
-    # BIP078-D1: fused per-head conv1d + fastSiLU + GDP recurrence in ONE parallel barrier
-    def headResults = par.map(0..<h, fn threadsafe (ih: int): shared array of float -> (
-        runGdpHeadStep(
-            ih, st.ssmStates.at(ih), st.convStates.at(ih), qRaw, kRaw, vRaw, convW,
-            gArr, betaArr, kConv, h, d, v, r
-        )
-    ))
-
-    def gateSilu = gGate.silu()
     def ssmNorm = lw.ssmNorm!
-    def outArr = array of float (v * h)
-    def stateLen = v * d
-    def convLen = st.perHeadChannels * histLen
-    for ih in 0..<h do (
-        def hr = headResults.at(ih)
-        st.ssmStates.at(ih) = freeze(hr.sliceLen(v, stateLen).toArray())
-        st.convStates.at(ih) = freeze(hr.sliceLen(v + stateLen, convLen).toArray())
+    def stateOff = st.stateOff
+    def convOff = st.convOff
+    def seqOff = st.seqOff
+    def bufOff = st.bufOff
+    def rmsEps = cfg.rmsEps
 
-        def hOff = ih * v
-        var sq = 0.0f
-        for j in 0..<v do (
-            def gated = hr.at(j) * gateSilu.get(hOff + j)
-            outArr.at(hOff + j) = gated
-            sq = sq + gated * gated
-        )
-        def invRms = float(math.rsqrt(double(sq) / double(v) + double(cfg.rmsEps)))
-        for j in 0..<v do (
-            outArr.at(hOff + j) = outArr.at(hOff + j) * invRms * ssmNorm.get(hOff + j)
-        )
+    # Zero-allocation in-place parallel GDP update + Mamba2 gating + per-head RMSNorm
+    par.forEachChunkMut(
+        st.work,
+        st.headStride,
+        fn threadsafe (ih: int, hw: mut slice of float): void -> (
+            runGdpHeadStepInPlace(
+                ih,
+                hw,
+                stateOff,
+                convOff,
+                seqOff,
+                bufOff,
+                packed,
+                kOff,
+                vOff,
+                gOff,
+                convW,
+                ssmNorm,
+                gArr,
+                bOff,
+                rmsEps,
+                kConv,
+                h,
+                d,
+                v,
+                r,
+            )
+        ),
+    )
+
+    def outArr = array of float (v * h)
+    for ih in 0..<h do (
+        st.work.sliceLen(ih * st.headStride, v).copyTo(outArr, ih * v)
     )
     def outVec = (tensor of (float, lw.mixDim)).fromUnique(move(outArr))
-    lw.wo.matmul(outVec)
+    tuple(lw.wo.matmul(outVec), packed, routerOff)
 )
 
 def runGdpBatch of (B: dim) = fn (
     lw: NemoChonkLayer,
     xMat: shared tensor of (float, lw.hiddenDim, B),
     st: mut GdpLayerState,
-    cfg: NemoChonkConfig
+    cfg: NemoChonkConfig,
 ): shared tensor of (float, lw.hiddenDim, B) -> (
     def batch = xMat.dim(1)
     def h = cfg.ssmGroupCount
@@ -1125,7 +1098,6 @@ def runGdpBatch of (B: dim) = fn (
     def v = cfg.ssmInnerSize // h
     def r = cfg.ssmHouseholderCount
     def kConv = cfg.ssmConvKernel
-    def histLen = kConv - 1
 
     def qMat = lw.wq.matmul(xMat)
     def kMat = lw.wk.matmul(xMat)
@@ -1151,12 +1123,31 @@ def runGdpBatch of (B: dim) = fn (
 
     def betaArr = freeze(betaMat.sigmoid().transpose(0, 1).toArray())
     def convW = lw.ssmConv1d!
+    def headStride = st.headStride
+    def stateOff = st.stateOff
+    def stateLen = st.stateLen
+    def convOff = st.convOff
+    def convLen = st.convLen
 
     # BIP078-D1: fused per-head contiguous conv1d + fastSiLU + GDP recurrence in ONE parallel barrier
     def headResults = par.map(0..<h, fn threadsafe (ih: int): shared array of float -> (
+        def base = ih * headStride
         runGdpHeadBatch(
-            ih, st.ssmStates.at(ih), st.convStates.at(ih), qMat, kMat, vMat, convW,
-            gArr, betaArr, batch, kConv, h, d, v, r
+            ih,
+            st.work.sliceLen(base + stateOff, stateLen),
+            st.work.sliceLen(base + convOff, convLen),
+            qMat,
+            kMat,
+            vMat,
+            convW,
+            gArr,
+            betaArr,
+            batch,
+            kConv,
+            h,
+            d,
+            v,
+            r,
         )
     ))
 
@@ -1165,12 +1156,11 @@ def runGdpBatch of (B: dim) = fn (
     def innerDim = v * h
     def outBuf = array of float (innerDim * batch)
     def outLen = batch * v
-    def stateLen = v * d
-    def convLen = st.perHeadChannels * histLen
     for ih in 0..<h do (
         def hr = headResults.at(ih)
-        st.ssmStates.at(ih) = freeze(hr.sliceLen(outLen, stateLen).toArray())
-        st.convStates.at(ih) = freeze(hr.sliceLen(outLen + stateLen, convLen).toArray())
+        def base = ih * headStride
+        hr.sliceLen(outLen, stateLen).copyTo(st.work, base + stateOff)
+        hr.sliceLen(outLen + stateLen, convLen).copyTo(st.work, base + convOff)
 
         def hOff = ih * v
         for t in 0..<batch do (
@@ -1336,8 +1326,9 @@ def runMqaStep = fn (
     x: shared tensor of (float, lw.hiddenDim),
     mqaState: mut MqaLayerState,
     pos: int,
-    cfg: NemoChonkConfig
-): shared tensor of (float, lw.hiddenDim) -> (
+    cfg: NemoChonkConfig,
+    routerGpu: shared tensor? of (float, dyn),
+): tuple of (shared tensor of (float, lw.hiddenDim), shared array of float, int) -> (
     def kvCache = mqaState.kv
     def idxCache = mqaState.idxK
     def nHeads = cfg.numHeads
@@ -1350,38 +1341,51 @@ def runMqaStep = fn (
     def qFlat = lw.wq.matmul(x)
     def kFlat = lw.wk.matmul(x)
     def vFlat = lw.wv.matmul(x)
+    def idxKRaw = idxK.matmul(x)
+    def idxKNorm = applyLayerNorm1D(idxKRaw, lw.indexerKNorm!, lw.indexerKNormB!, cfg.layerNormEps)
+    def mqaPacked: shared array of float = if routerGpu != null then (
+        freeze(tensor.concat(0, kFlat, vFlat, idxKNorm, qFlat, routerGpu).toArray())
+    ) else (
+        freeze(tensor.concat(0, kFlat, vFlat, idxKNorm, qFlat).toArray())
+    )
+    def routerOff = 2 * hDim + idxDim + nHeads * hDim
 
     # Store K and V into paged KV cache (NoPE: no RoPE)
     def slot = pos % KV_PAGE_SIZE
     def dstBase = slot * hDim
-    kFlat.copyTo(kvCache.kTails.at(0), dstBase)
-    vFlat.copyTo(kvCache.vTails.at(0), dstBase)
+    def kt = kvCache.kTails.get(0)
+    def vt = kvCache.vTails.get(0)
+    for d in 0..<hDim do (
+        kt.set(dstBase + d, mqaPacked.get(d))
+        vt.set(dstBase + d, mqaPacked.get(hDim + d))
+    )
     kvCache.count = pos + 1
     if kvCache.count % KV_PAGE_SIZE == 0 then (
         kvCache.commitFullPage()
     )
 
-    # Always compute & cache lightning indexer key k = LayerNorm(indexer_attn_k @ x)
-    # (-O2 TensorO2Optimizer hoists idxK.matmul(x) across the KV-cache update into OP_MATMUL_MULTI)
-    def idxKRaw = idxK.matmul(x)
-    def idxKNorm = applyLayerNorm1D(idxKRaw, lw.indexerKNorm!, lw.indexerKNormB!, cfg.layerNormEps)
-    idxCache.append(idxKNorm.toArray(), 0)
-
-    def qArr = qFlat.toArray()
+    idxCache.append(mqaPacked, 2 * hDim)
+    def qArr = mqaPacked.sliceLen(2 * hDim + idxDim, nHeads * hDim).toArray()
 
     def attnOutArr = if pos + 1 <= cfg.indexerTopK then (
         mdl.computeLayerAttention(qArr, kvCache, 0, pos, nHeads, nHeads, hDim, scale)
     ) else (
         def qNormed = applyLayerNorm1D(x, lw.indexerQNorm!, lw.indexerQNormB!, cfg.layerNormEps)
-        def idxQArr = lw.indexerAttnQB!.matmul(qNormed).toArray()
+        def idxQRaw = lw.indexerAttnQB!.matmul(qNormed)
         def idxProjRaw = lw.indexerProj!.matmul(x)
-        def wScale = float(math.rsqrt(double(idxDim * idxHeads)))
-        def idxWArr = array of float (idxHeads, fn (h: int): float -> (idxProjRaw.get(h) * wScale))
+        def idxPacked = tensor.concat(0, idxQRaw, idxProjRaw).toArray()
+        def idxQLen = idxHeads * idxDim
+        def idxQArr = idxPacked.sliceLen(0, idxQLen).toArray()
+        def wScale = float(math.rsqrt(double(idxQLen)))
+        def idxWArr = array of float (idxHeads)
+        for h in 0..<idxHeads do (
+            idxWArr.set(h, idxPacked.get(idxQLen + h) * wScale)
+        )
         def selPos = selectIndexerTopK(idxQArr, idxWArr, idxCache, pos, idxHeads, idxDim, cfg.indexerTopK)
         computeSparseMqa(qArr, kvCache, selPos, nHeads, hDim, scale)
     )
     def attnVec = (tensor of (float, lw.mixDim)).fromUnique(move(attnOutArr))
-    lw.wo.matmul(attnVec)
+    tuple(lw.wo.matmul(attnVec), mqaPacked, routerOff)
 )
 
 def runMqaBatch of (B: dim) = fn (
@@ -1466,14 +1470,14 @@ def runMqaBatch of (B: dim) = fn (
 # ---- Latent Shortcut Mixture-of-Experts (MoE) ----
 
 # Selects top-K expert indices (sorted by descending selection score) and computes normalized,
-# scaled weights from unbiased sigmoid probs.
-def routeToken = fn (
-    selScores: array of float,
-    probs: array of float,
+# scaled weights from unbiased sigmoid probs within slices of a combined DMA buffer.
+def routeTokenSlice = fn (
+    selScores: slice of float,
+    probs: slice of float,
     nExperts: int,
     topK: int,
     normWeights: bool,
-    weightScale: float
+    weightScale: float,
 ): tuple of (shared array of int, shared array of float) -> (
     def topIdx = array of int (topK)
     def topSel = array of float (topK)
@@ -1482,12 +1486,12 @@ def routeToken = fn (
         topSel.set(k, MIN_SCORE)
     )
     for e in 0..<nExperts do (
-        def sc = selScores.get(e)
-        if sc > topSel.get(topK - 1) then (
+        def sc = selScores.at(e)
+        if sc > topSel.at(topK - 1) then (
             var pos = topK - 1
-            while pos > 0 and sc > topSel.get(pos - 1) do (
-                topSel.set(pos, topSel.get(pos - 1))
-                topIdx.set(pos, topIdx.get(pos - 1))
+            while pos > 0 and sc > topSel.at(pos - 1) do (
+                topSel.set(pos, topSel.at(pos - 1))
+                topIdx.set(pos, topIdx.at(pos - 1))
                 pos = pos - 1
             )
             topSel.set(pos, sc)
@@ -1497,7 +1501,7 @@ def routeToken = fn (
     def weights = array of float (topK)
     var wSum = 0.0f
     for k in 0..<topK do (
-        def w = probs.get(topIdx.get(k))
+        def w = probs.at(topIdx.at(k))
         weights.set(k, w)
         wSum = wSum + w
     )
@@ -1505,53 +1509,77 @@ def routeToken = fn (
         def denom = if wSum < NORM_WEIGHT_EPS then (NORM_WEIGHT_EPS) else (wSum)
         def inv = weightScale / denom
         for k in 0..<topK do (
-            weights.set(k, weights.get(k) * inv)
+            weights.set(k, weights.at(k) * inv)
         )
     ) else if weightScale != 1.0f then (
         for k in 0..<topK do (
-            weights.set(k, weights.get(k) * weightScale)
+            weights.set(k, weights.at(k) * weightScale)
         )
     )
     tuple(freeze(topIdx), freeze(weights))
 )
 
-def runMoeStep = fn (
-    lw: NemoChonkLayer,
-    x: shared tensor of (float, lw.hiddenDim),
-    routed: shared tensor of (float, lw.hiddenDim),
-    cfg: NemoChonkConfig
-): shared tensor of (float, lw.hiddenDim) -> (
-    def nExp = cfg.numExperts
-    def topK = cfg.numExpertsUsed
+def routeToken = fn (
+    selScores: array of float,
+    probs: array of float,
+    nExperts: int,
+    topK: int,
+    normWeights: bool,
+    weightScale: float,
+): tuple of (shared array of int, shared array of float) -> (
+    routeTokenSlice(selScores.asSlice(), probs.asSlice(), nExperts, topK, normWeights, weightScale)
+)
 
+def enqueueMoeRouter = fn (
+    lw: NemoChonkLayer,
+    routed: shared tensor of (float, lw.hiddenDim),
+    cfg: NemoChonkConfig,
+): shared tensor of (float, dyn) -> (
     def logits = lw.ffnGateInp!.matmul(routed)
     def probs = logits.sigmoid()
     def selTensor = if cfg.routerBiasOnLogits then (logits + lw.ffnExpProbsB!) else (probs + lw.ffnExpProbsB!)
-    def selArr = array of float (nExp)
-    def probArr = array of float (nExp)
-    for e in 0..<nExp do (
-        selArr.set(e, selTensor.get(e))
-        probArr.set(e, probs.get(e))
+    def latent = lw.ffnLatentDown!.matmul(routed)
+    tensor.concat(0, selTensor, probs, latent)
+)
+
+def runMoeStepFromPacked = fn (
+    lw: NemoChonkLayer,
+    x: shared tensor of (float, lw.hiddenDim),
+    packed: array of float,
+    routerOff: int,
+    cfg: NemoChonkConfig,
+): shared tensor of (float, lw.hiddenDim) -> (
+    def nExp = cfg.numExperts
+    def topK = cfg.numExpertsUsed
+    def latentDim = int(lw.moeLatentSize)
+
+    def (topIdx, topW) = routeTokenSlice(
+        packed.sliceLen(routerOff, nExp),
+        packed.sliceLen(routerOff + nExp, nExp),
+        nExp,
+        topK,
+        cfg.expertWeightsNorm,
+        cfg.expertWeightsScale,
     )
-    def routedRes = routeToken(selArr, probArr, nExp, topK, cfg.expertWeightsNorm, cfg.expertWeightsScale)
-    def topIdx = routedRes.get(0)
-    def topW = routedRes.get(1)
+    def latentArr = packed.sliceLen(routerOff + 2 * nExp, latentDim).toArray()
+
+    # Enqueue wo -> hcWrite1D -> ffnIn -> shared expert on GPU before CPU-overflow routed experts
+    # so GPU and CPU run concurrently without a mid-layer readback stall.
+    def shUp = lw.ffnUpShexp!.matmul(x)
+    def shAct = clampedReluSqr1D(shUp, cfg.reluClamp)
+    def shOut = lw.ffnDownShexp!.matmul(shAct)
 
     def topKDim: dim = topK as dim
     def topIdxT = (tensor of (int, topKDim)).fromArray(topIdx, topK)
     def topWT = (tensor of (float, topKDim)).fromArray(topW, topK)
-    def latent = lw.ffnLatentDown!.matmul(routed)
-    def eUp = lw.ffnUpExps!.matmulIndexed(topIdxT, latent)
+    def latentT = (tensor of (float, lw.moeLatentSize)).fromUnique(move(latentArr))
+    def eUp = lw.ffnUpExps!.matmulIndexed(topIdxT, latentT)
     def eAct = clampedReluSqrBatch(eUp, cfg.reluClamp)
     def eDown = lw.ffnDownExps!.matmulIndexed(topIdxT, eAct)
     def routedAcc = eDown.matmul(topWT)
     def routedNormed = applyRmsNorm1D(routedAcc, lw.ffnRoutedNorm!, cfg.rmsEps)
     def routedOut = lw.ffnLatentUp!.matmul(routedNormed)
 
-    # Shared expert receives post-attention x
-    def shUp = lw.ffnUpShexp!.matmul(x)
-    def shAct = clampedReluSqr1D(shUp, cfg.reluClamp)
-    def shOut = lw.ffnDownShexp!.matmul(shAct)
     shOut + routedOut
 )
 
@@ -1622,14 +1650,15 @@ def runForwardLayerNemo = fn (
     def cfg = model.config
     def lw = model.layers.get(l)
     def cur = hcRead1D(streamsIn, lw.hcAttnRead, lw.attnNorm, cfg.rmsEps)
-    def shortcut = if lw.hasMoe then (
-        hcRead1D(streamsIn, lw.hcMoeRead!, lw.ffnPreExpNorm!, cfg.rmsEps)
+    def routerGpu = if lw.hasMoe then (
+        def shortcut = hcRead1D(streamsIn, lw.hcMoeRead!, lw.ffnPreExpNorm!, cfg.rmsEps)
+        enqueueMoeRouter(lw, shortcut, cfg)
     ) else (null)
 
-    def mixerOut = if lw.isRecr then (
-        runGdpStep(lw, cur, state.gdpLayers.get(l)!, cfg)
+    def (mixerOut, packed, routerOff) = if lw.isRecr then (
+        runGdpStep(lw, cur, state.gdpLayers.get(l)!, cfg, routerGpu)
     ) else (
-        runMqaStep(lw, cur, state.mqaLayers.get(l)!, pos, cfg)
+        runMqaStep(lw, cur, state.mqaLayers.get(l)!, pos, cfg, routerGpu)
     )
     var streams = hcWrite1D(streamsIn, lw.hcAttnMix, lw.hcAttnWrite, mixerOut)
 
@@ -1639,7 +1668,7 @@ def runForwardLayerNemo = fn (
         streams = hcWrite1D(streams, lw.hcFfnMix!, lw.hcFfnWrite!, ffnOut)
     ) else if lw.hasMoe then (
         def ffnIn = hcRead1D(streams, lw.hcFfnRead!, lw.ffnNorm!, cfg.rmsEps)
-        def moeOut = runMoeStep(lw, ffnIn, shortcut!, cfg)
+        def moeOut = runMoeStepFromPacked(lw, ffnIn, packed, routerOff, cfg)
         streams = hcWrite1D(streams, lw.hcFfnMix!, lw.hcFfnWrite!, moeOut)
     )
     streams

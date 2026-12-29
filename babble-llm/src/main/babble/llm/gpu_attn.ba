@@ -121,12 +121,12 @@ export def applyRopePrefill of (B: dim, H: dim, D: dim) = fn (
     ropePerm: shared tensor of (float, D, D),
     cosRows: tensor of (float, B, D),
     sinRows: tensor of (float, B, D),
-): shared tensor of (float, B, H, D) -> (
+): const unique tensor of (float, B, H, D) -> (
     def headsFlat = heads.reshape of (B * H, D) ()
-    def swapped = headsFlat.matmul(ropePerm)
-    def cos3 = cosRows.unsqueeze(1).broadcast of (B, H, D) ().contiguous().reshape of (B * H, D) ()
-    def sin3 = sinRows.unsqueeze(1).broadcast of (B, H, D) ().contiguous().reshape of (B * H, D) ()
-    (headsFlat * cos3 + swapped * sin3).reshape of (B, H, D) ()
+    def swapped = headsFlat.matmul(ropePerm).reshape of (B, H, D) ()
+    def cos3 = cosRows.unsqueeze(1).broadcast of (B, H, D) ()
+    def sin3 = sinRows.unsqueeze(1).broadcast of (B, H, D) ()
+    heads * cos3 + swapped * sin3
 )
 
 # Single-token Grouped-Query Attention over device-resident `[cap, Hkv, D]` KV cache slices.
@@ -138,17 +138,18 @@ export def gqaFlashDecode of (Hkv: dim, G: dim, D: dim, Cap: dim) = fn (
     startPos: int,
     endPos: int,
     scale: float,
-): shared tensor of (float, Hkv * G * D) -> (
+): const unique tensor of (float, Hkv, G, D) -> (
     def kV = kCache.slice(0, startPos, endPos).transpose(0, 1)
     def vV = vCache.slice(0, startPos, endPos).transpose(0, 1)
     def scores = qG.matmul(kV.transpose(1, 2)) * scale
     def mx = scores.max(2, true)
     def exps = (scores - mx).exp()
     def probs = exps / exps.sum(2, true)
-    probs.matmul(vV).reshape of (Hkv * G * D) ()
+    probs.matmul(vV)
 )
 
-# Builds a `[nKv, B * groupSize, seqLen]` causal (and optional sliding-window) additive mask.
+# Builds a `[nKv, B * groupSize, seqLen]` causal (and optional sliding-window) additive mask
+# directly on the active tensor backend from 1-D query/key position vectors.
 export def buildPrefillMask = fn (
     startPos: int,
     batch: dim,
@@ -158,32 +159,93 @@ export def buildPrefillMask = fn (
     groupSize: dim,
     slidingWindow: int,
 ): shared tensor of (float, nKv, batch * groupSize, endPos - kvStart) -> (
+    def rows = batch * groupSize
     def seqLen = endPos - kvStart
-    def qRows = batch * groupSize
-    def planeElems = qRows * seqLen
-    def buf = array of float (nKv * planeElems)
+    def qArr = array of int (rows)
+    def minArr = array of int (rows)
     for m in 0..<batch do (
         def qPos = startPos + m
         def minKey = if slidingWindow > 0 and qPos - slidingWindow + 1 > 0 then (
             qPos - slidingWindow + 1
         ) else (0)
-        for s in 0..<seqLen do (
-            def kPos = kvStart + s
-            def maskVal = if kPos <= qPos and kPos >= minKey then (0.0f) else (MASK_NEG_INF)
-            for g in 0..<groupSize do (
-                buf.at((m * groupSize + g) * seqLen + s) = maskVal
-            )
+        def mBase = m * groupSize
+        for g in 0..<groupSize do (
+            qArr.at(mBase + g) = qPos
+            minArr.at(mBase + g) = minKey
         )
     )
-    def plane0 = buf.sliceLen(0, planeElems)
-    for kh in 1..<nKv do (
-        plane0.copyTo(buf, kh * planeElems)
+    def kArr = array of int (seqLen)
+    for s in 0..<seqLen do (
+        kArr.at(s) = kvStart + s
     )
-    (tensor of (float, nKv, batch * groupSize, endPos - kvStart)).fromUnique(move(buf), nKv, qRows, seqLen)
+    def qT =
+        (tensor of (int, batch * groupSize))
+        .fromUnique(move(qArr))
+        .unsqueeze(1)
+        .broadcast of (batch * groupSize, endPos - kvStart) ()
+    def kT =
+        (tensor of (int, endPos - kvStart))
+        .fromUnique(move(kArr))
+        .unsqueeze(0)
+        .broadcast of (batch * groupSize, endPos - kvStart) ()
+    def z = (tensor of (float, 1, 1)).zeros().broadcast of (batch * groupSize, endPos - kvStart) ()
+    def neg =
+        (tensor of (float, 1, 1))
+        .full(MASK_NEG_INF)
+        .broadcast of (batch * groupSize, endPos - kvStart) ()
+    var mask2d: shared tensor of (float, batch * groupSize, endPos - kvStart) =
+        tensor.where(kT.le(qT), z, neg)
+    if slidingWindow > 0 then (
+        def minT =
+            (tensor of (int, batch * groupSize))
+            .fromUnique(move(minArr))
+            .unsqueeze(1)
+            .broadcast of (batch * groupSize, endPos - kvStart) ()
+        mask2d = tensor.where(kT.ge(minT), mask2d, neg)
+    )
+    mask2d.unsqueeze(0).broadcast of (nKv, batch * groupSize, endPos - kvStart) ()
+)
+
+# Applies RoPE in VRAM directly to `[Hkv, B, G, D]` grouped-query prefill activations, producing
+# `[Hkv, B * G, D]` ready for `gqaFlashPrefillReady` with a single Q transpose.
+export def applyRopeGqaPrefill of (Hkv: dim, B: dim, G: dim, D: dim) = fn (
+    qG0: tensor of (float, Hkv, B, G, D),
+    ropePerm: shared tensor of (float, D, D),
+    cosRows: tensor of (float, B, D),
+    sinRows: tensor of (float, B, D),
+): const unique tensor of (float, Hkv, B, G, D) -> (
+    def qFlat = qG0.reshape of (Hkv * B * G, D) ()
+    def swapped = qFlat.matmul(ropePerm).reshape of (Hkv, B, G, D) ()
+    def cos4 = cosRows.reshape of (1, B, 1, D) ().broadcast of (Hkv, B, G, D) ()
+    def sin4 = sinRows.reshape of (1, B, 1, D) ().broadcast of (Hkv, B, G, D) ()
+    qG0 * cos4 + swapped * sin4
+)
+
+# Batched causal Grouped-Query Attention over pre-grouped `[Hkv, B, G, D]` query rows and
+# device-resident `[cap, Hkv, D]` KV cache slices, returning `[Hkv, G * D, B]`.
+export def gqaFlashPrefillReady of (B: dim, Hkv: dim, G: dim, D: dim, Cap: dim) = fn (
+    qG4: tensor of (float, Hkv, B, G, D),
+    kCache: tensor of (float, Cap, Hkv, D),
+    vCache: tensor of (float, Cap, Hkv, D),
+    kvStart: dim,
+    endPos: dim,
+    mask: tensor of (float, Hkv, B * G, endPos - kvStart),
+    scale: float,
+): const unique tensor of (float, Hkv, G * D, B) -> (
+    def qG = qG4.reshape of (Hkv, B * G, D) ()
+    def kV = kCache.slice(0, kvStart, endPos).transpose(0, 1)
+    def vV = vCache.slice(0, kvStart, endPos).transpose(0, 1)
+    def scores = qG.matmul(kV.transpose(1, 2)) * scale + mask
+    def mx = scores.max(2, true)
+    def exps = (scores - mx).exp()
+    def probs = exps / exps.sum(2, true)
+    def outG = probs.matmul(vV)
+    outG.reshape of (Hkv, B, G * D) ().transpose(1, 2).contiguous()
 )
 
 # Batched causal Grouped-Query Attention over device-resident `[cap, Hkv, D]` KV cache slices,
-# returning `[Hkv * G * D, B]` feature-major activations. Fuses at `-O2` into `OP_FLASH_ATTENTION`.
+# returning `[Hkv, G * D, B]` contiguous feature-major activations. Fuses at `-O2` into
+# `OP_FLASH_ATTENTION`.
 export def gqaFlashPrefill of (B: dim, Hkv: dim, G: dim, D: dim, Cap: dim) = fn (
     q: tensor of (float, B, Hkv, G, D),
     kCache: tensor of (float, Cap, Hkv, D),
@@ -192,15 +254,7 @@ export def gqaFlashPrefill of (B: dim, Hkv: dim, G: dim, D: dim, Cap: dim) = fn 
     endPos: dim,
     mask: tensor of (float, Hkv, B * G, endPos - kvStart),
     scale: float,
-): shared tensor of (float, Hkv * G * D, B) -> (
-    def qG = q.transpose(0, 1).contiguous().reshape of (Hkv, B * G, D) ()
-    def kV = kCache.slice(0, kvStart, endPos).transpose(0, 1)
-    def vV = vCache.slice(0, kvStart, endPos).transpose(0, 1)
-    def scores = qG.matmul(kV.transpose(1, 2)) * scale + mask
-    def mx = scores.max(2, true)
-    def exps = (scores - mx).exp()
-    def probs = exps / exps.sum(2, true)
-    def outG = probs.matmul(vV)
-    outG.reshape of (Hkv, B, G, D) ().transpose(0, 1).contiguous()
-        .reshape of (B, Hkv * G * D) ().transpose(0, 1).contiguous()
+): const unique tensor of (float, Hkv, G * D, B) -> (
+    def qG4 = q.transpose(0, 1).contiguous()
+    gqaFlashPrefillReady(qG4, kCache, vCache, kvStart, endPos, mask, scale)
 )
