@@ -151,7 +151,8 @@ def delegatesTo = fn (ci: ast.InitExpr, inits: list of ast.InitExpr): int -> (
             var hit = -1
             for i in 0..<inits.size() do (
                 def ps = inits.get(i).params otherwise list of ast.ParamAst ()
-                var fits = ps.size() == e.args.size()
+                var fits = ps.size() >= e.args.size()
+                for j in e.args.size()..<ps.size() do (if ps.get(j).defaultValue == null then (fits = false))
                 for a in e.args do (if a.spread or a.label != null then (fits = false))
                 for p in ps do (if p.restKind != ast.RestKind.NONE then (fits = false))
                 if fits and hit >= 0 then (return -1)

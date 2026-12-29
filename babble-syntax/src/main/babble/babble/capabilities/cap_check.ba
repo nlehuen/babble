@@ -61,9 +61,9 @@ export def CapChecker = class (
     private var heap: mut shared ah.AliasHeap = ah.AliasHeap()
     # Values already computed for the call or operator around the current expression.
     private def inFlight: mut list of ah.ValueRef = list()
-    # The function that each method of a class of this file runs, by type and name.
     # Classes that capture a mutable or borrowed value: their objects do too.
     private def classCaps: mut map of (string, cm.Capability) = map()
+    # The function that each method of a class of this file runs, by type and name.
     private def methodBodies: mut map of (string, ast.FnExpr) = map()
     private var currentLiveAfter: set of string = set()
     # Names that a function or a type mentions before the file defines them.
