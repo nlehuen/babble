@@ -496,3 +496,72 @@ error[E0201]: Type error: expected int(> 0), got string
  2 | f("a")
    |   ^^^
 ```
+
+## A default argument outside its parameter's bounds is rejected
+
+```babble
+# skip interpreter-lean: expects a front-end error
+def build = fn (gridRadius: int(0..10) = 11): int -> (gridRadius)
+build(3)
+```
+
+```diagnostic
+error[E0201]: Type error: expected int(0..10), got int
+  --> <input>:1:42
+   |
+ 1 | def build = fn (gridRadius: int(0..10) = 11): int -> (gridRadius)
+   |                                          ^^
+```
+
+## A constructor default outside its parameter's bounds is rejected
+
+```babble
+# skip interpreter-lean: expects a front-end error
+def Grid = class (radius: int(0..10)? = -1) ()
+Grid(3)
+```
+
+```diagnostic
+error[E0201]: Type error: expected int(0..10)?, got int
+  --> <input>:1:41
+   |
+ 1 | def Grid = class (radius: int(0..10)? = -1) ()
+   |                                         ^^
+```
+
+## A default argument of another type is rejected
+
+```babble
+# skip interpreter-lean: expects a front-end error
+def twice = fn (n: int = "2"): int -> (n * 2)
+twice(3)
+```
+
+```diagnostic
+error[E0201]: Type error: expected int, got string
+  --> <input>:1:26
+   |
+ 1 | def twice = fn (n: int = "2"): int -> (n * 2)
+   |                          ^^^
+```
+
+## Bounded default arguments that fit their parameter are accepted
+
+```babble
+# skip verifier-lean: outside the fragment: named arguments
+def LIMIT: int(0..10) = 10
+def f = fn (a: int(0..10) = 10, b: int(0..10)? = null, c: int(0..10) = LIMIT, d: int(0..10) = 5 + 4): int -> (a + (b otherwise 0) + c + d)
+def Box = class (def size: int(> 0) = 1, def name: string? = null) ()
+assert(f() == 29 and f(b: 1) == 30)
+assert(Box().size == 1 and Box().name == null)
+```
+
+## Default arguments that widen or take their parameter's type are accepted
+
+```babble
+# skip interpreter-lean: unsupported: type byte
+def g = fn (a: byte = 1, b: byte = 0xFF, c: long = 2, d: double = 3): double -> (a + b + c + d)
+def h = fn of T (x: T, orElse: T? = null, xs: list of int = list(), k: fn (int): int = fn (n) -> (n + 1)): int -> (k(xs.size()))
+assert(g() == 5.0)
+assert(h("a") == 1)
+```
