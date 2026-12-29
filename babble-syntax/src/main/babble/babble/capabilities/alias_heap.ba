@@ -348,6 +348,17 @@ export def AliasHeap = class () (
         false
     )
 
+    # The parameter that `key` is a part of, or null.
+    def paramOf = fn (key: string): string? -> (
+        var cur: string? = key
+        while cur != null do (
+            def id = this.nodes.get(cur)?.id
+            if id is ParamNode then (return id.name)
+            cur = if id is FieldProj then (id.baseKey) else (null)
+        )
+        null
+    )
+
     # Whether a node of `from` is a field of a node of `whole`, at any depth.
     private def isUnder = fn (from: set of string, whole: set of string): bool -> (
         for k in from do (

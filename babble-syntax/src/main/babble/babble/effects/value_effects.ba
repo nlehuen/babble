@@ -1,0 +1,85 @@
+# What reading a value as text or asking for its hash depends on, and the rules for axioms about Babble names (BIP019,
+# BIP052, BIP095-I4).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+
+# Whether `toString` or `hashCode` of a value of type `t` may show the identity of an object, which differs in each run.
+export def showsIdentity = fn (t: shared m.TType, h: sub.NominalHierarchy, method: string = "toString", depth: int = 0): bool -> (
+    if depth > 8 then (return false)
+    match t
+        case is m.TUnion then (
+            for part in t.members do (if showsIdentity(part, h, method, depth + 1) then (return true))
+            false
+        )
+        case is m.TGeneric then (
+            if t.base == "tensor" or t.base == "Iterator" then (return false)
+            for part in t.args do (if showsIdentity(part, h, method, depth + 1) then (return true))
+            false
+        )
+        case is m.TNominal then (
+            if t.kind != m.NominalKind.CLASS and t.kind != m.NominalKind.RECORD then (return false)
+            def info = h.lookup(t.id)
+            if info == null or h.lookupMember(t.id, method) != null then (return false)
+            for base in list("list", "set", "map") do (if h.projectToOpenGeneric(t, base) != null then (return false))
+            if t.kind == m.NominalKind.CLASS then (return true)
+            for sig in info.members.values() do (
+                if not sig.isMethod and not sig.isStatic and showsIdentity(sig.ty, h, method, depth + 1) then (return true)
+            )
+            false
+        )
+        else (false)
+)
+
+# The name that a chain such as `a.b.c` starts from.
+export def rootOf = fn (e: ast.Expr): ast.IdentExpr? -> (
+    var cur = e
+    while true do (
+        match cur
+            case is ast.IdentExpr then (return cur)
+            case is ast.MemberExpr | ast.NonNullExpr then (cur = cur.target)
+            else (return null)
+    )
+    null
+)
+
+export def isMutType = fn (t: ast.TypeAst?): bool -> (t is ast.QualTypeAst and t.mutability == ast.CapMut.MUT)
+
+# `idempotent` promises something about calling a function twice, so its result must fit its parameter.
+def idempotentError = fn (t: ast.FnTypeAst): bool -> (
+    def eff = t.effects
+    if eff == null or not eff.words.contains("idempotent") then (return false)
+    for w in eff.words do (if w == "mut" or w == "io" or w == "axiom" then (return false))
+    if t.params.size() != 1 or t.returnType == null then (return true)
+    def p = t.params.get(0).paramType
+    def r = t.returnType
+    p is ast.SimpleTypeAst and r is ast.SimpleTypeAst and p.typeArgs.isEmpty() and r.typeArgs.isEmpty() and p.name != r.name
+)
+
+export def checkFnType = fn (t: ast.TypeAst?, diags: mut shared list of env.TypeDiag): void -> (
+    match t
+        case is ast.QualTypeAst | ast.ParenTypeAst then (checkFnType(t.inner, diags))
+        case is ast.FnTypeAst then (
+            if idempotentError(t) then (
+                diags.add(env.TypeDiag("E0501", false, "idempotent without mut requires a pure unary (T): T signature or an effectful axiom", t.span))
+            )
+        )
+        else ()
+    null
+)
+
+# An axiom about a Babble name, such as `axiom xs: list of int`, says its type and nothing else.
+export def checkValueAxiom = fn (ax: ast.AxiomExpr, diags: mut shared list of env.TypeDiag): void -> (
+    if ax.target.contains(".") then (return)
+    if not ax.typeParams.isEmpty() then (
+        diags.add(env.TypeDiag("E0501", false, "Value axiom cannot declare type parameters: " + ax.target, ax.typeParams.get(0).span))
+    )
+    for t in ax.axiomTypes do (
+        if t is ast.FnTypeAst and t.effects != null and t.effects.words.contains("...") then (
+            diags.add(env.TypeDiag("E0501", false, "... is only valid on Java axioms: " + ax.target, t.effects.span))
+        )
+    )
+)
