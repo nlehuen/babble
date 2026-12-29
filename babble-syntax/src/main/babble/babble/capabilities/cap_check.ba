@@ -862,7 +862,7 @@ export def CapChecker = class (
                 this.recordExprCap(expr.span, cm.Capability.CONST_SHARED)
             )
             case is ast.BinaryExpr then (
-                def leftCap = this.checkExpr(expr.left, scope, false)
+                def leftCap = this.checkBefore(expr.left, expr.right, scope)
                 def leftRef = this.lastExprRef
                 def rightCap = this.checkExpr(expr.right, scope, false)
                 def rightRef = this.lastExprRef
@@ -1336,6 +1336,18 @@ export def CapChecker = class (
         )
     )
 
+    # `e` runs before `later`, so what `later` names is still in use.
+    private def checkBefore = fn mut shared io (e: ast.Expr, later: ast.Expr, scope: mut shared CapScope): cm.Capability? -> (
+        def around = this.currentLiveAfter
+        def live = set of string ()
+        bl.collectIdents(later, live)
+        for name in around do (live.add(name))
+        this.currentLiveAfter = freeze(live.copy())
+        def cap = this.checkExpr(e, scope, false)
+        this.currentLiveAfter = around
+        cap
+    )
+
     private def checkOperands = fn mut shared (
         e: ast.BinaryExpr,
         leftCap: cm.Capability?,
@@ -1583,8 +1595,14 @@ export def CapChecker = class (
             if ch.isCollectionViewMethod(recT, e.callee.member, this.hierarchy) then (
                 this.lastExprRef = ah.ValueRef(recvRef.nodes, null, false)
                 def isCursor = e.callee.member == "iterator" or e.callee.member == "listIterator"
-                # An element belongs to its collection, which is unknown here.
-                if e.callee.member == "next" then (return this.recordExprCap(e.span, null))
+                if e.callee.member == "next" then (
+                    # `setValue` on an entry writes to its map. Of other elements, only the collection knows who owns them.
+                    def elemT = m.stripNullable(resT)
+                    if not (elemT is m.TGeneric and elemT.base == "entry") then (return this.recordExprCap(e.span, null))
+                    this.lastExprRef = this.heap.readElem(recvRef, null)
+                    this.heap.addAlias(this.lastExprRef, false, false)
+                    return this.recordExprCap(e.span, cm.Capability.MUT_SHARED)
+                )
                 def viewCap = if isCursor or (recvCap != null and cm.isMut(recvCap)) then (
                     cm.Capability.MUT_BORROWED
                 ) else if recvCap == cm.Capability.CONST_SHARED then (
