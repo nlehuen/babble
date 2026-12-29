@@ -322,7 +322,8 @@ public final class LoweringTargets {
             String[] parameterJvmDescriptors,
             String returnJvmDescriptor,
             boolean[] optionalParams,
-            String jvmMethodName) {
+            String jvmMethodName,
+            Type.FlagSet[] flagSets) {
         public static final int MAX_TYPED_SLOTS = 240;
         public static final int MAX_OPTIONAL_MASK_PARAMS = 64;
 
@@ -347,6 +348,50 @@ public final class LoweringTargets {
             }
         }
 
+        /**
+         * The unboxed {@code flagset of E} parameters and result ({@code BIP082}), whose kinds do
+         * not tell them from an {@code int} or {@code long}: one entry per parameter plus a last
+         * one for the result, or {@code null} without any.
+         */
+        public FunctionSignature withFlagSets(Type[] parameterTypes, Type result) {
+            Type.FlagSet[] found = null;
+            for (int i = 0; i <= parameterKinds.length; i++) {
+                boolean isResult = i == parameterKinds.length;
+                PrimitiveKind kind = isResult ? returnKind : parameterKinds[i];
+                Type type = isResult ? result : parameterTypes[i];
+                if (kind.isPrimitive()
+                        && type != null
+                        && Type.unrefined(type) instanceof Type.FlagSet fs) {
+                    if (found == null) {
+                        found = new Type.FlagSet[parameterKinds.length + 1];
+                    }
+                    found[i] = fs;
+                }
+            }
+            return found == null
+                    ? this
+                    : new FunctionSignature(
+                            parameterKinds,
+                            returnKind,
+                            optionalParamBits,
+                            restIndex,
+                            parameterJvmDescriptors,
+                            returnJvmDescriptor,
+                            optionalParams,
+                            jvmMethodName,
+                            found);
+        }
+
+        /** The flagset type of parameter {@code index} when it is passed unboxed, else null. */
+        public Type.FlagSet flagSet(int index) {
+            return flagSets != null ? flagSets[index] : null;
+        }
+
+        /** The flagset type of the result when it is returned unboxed, else null. */
+        public Type.FlagSet returnFlagSet() {
+            return flagSet(parameterKinds.length);
+        }
+
         public FunctionSignature(
                 PrimitiveKind[] parameterKinds,
                 PrimitiveKind returnKind,
@@ -363,6 +408,7 @@ public final class LoweringTargets {
                     parameterJvmDescriptors,
                     returnJvmDescriptor,
                     optionalParams,
+                    null,
                     null);
         }
 
@@ -381,6 +427,7 @@ public final class LoweringTargets {
                     parameterJvmDescriptors,
                     returnJvmDescriptor,
                     null,
+                    null,
                     null);
         }
 
@@ -395,7 +442,8 @@ public final class LoweringTargets {
                             parameterJvmDescriptors,
                             returnJvmDescriptor,
                             optionalParams,
-                            name);
+                            name,
+                            flagSets);
         }
 
         public FunctionSignature(PrimitiveKind[] parameterKinds, PrimitiveKind returnKind) {
@@ -419,6 +467,7 @@ public final class LoweringTargets {
                     restIndex,
                     NominalRefTypes.defaultRefDescs(parameterKinds),
                     NominalRefTypes.primitiveDesc(returnKind),
+                    null,
                     null,
                     null);
         }

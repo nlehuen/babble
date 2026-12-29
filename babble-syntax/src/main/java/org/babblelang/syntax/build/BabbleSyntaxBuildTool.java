@@ -94,7 +94,7 @@ public final class BabbleSyntaxBuildTool {
     private static String hashTree(Path dir, List<String> roots) throws IOException {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            md.update(("v1:" + String.join(",", roots) + "\n").getBytes(StandardCharsets.UTF_8));
+            md.update(("v2:" + String.join(",", roots) + "\n").getBytes(StandardCharsets.UTF_8));
             if (Files.isDirectory(dir)) {
                 try (Stream<Path> walk = Files.walk(dir)) {
                     List<Path> files =

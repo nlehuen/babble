@@ -35,6 +35,11 @@ public final class CallableHandles {
     private static final MethodHandle ADAPT_CHAR;
     private static final MethodHandle BOX_FLOAT16;
     private static final MethodHandle BOX_BFLOAT16;
+    private static final MethodHandle ADAPT_FLAGSET;
+    private static final MethodHandle BOX_FLAGSET32;
+    private static final MethodHandle BOX_FLAGSET64;
+    private static final MethodHandle UNBOX_FLAGSET32;
+    private static final MethodHandle UNBOX_FLAGSET64;
 
     static {
         try {
@@ -131,6 +136,50 @@ public final class CallableHandles {
                             BFloat16.class,
                             "fromBits",
                             MethodType.methodType(BFloat16.class, short.class));
+            ADAPT_FLAGSET =
+                    LOOKUP.findStatic(
+                            CallableHandles.class,
+                            "adaptFlagSet",
+                            MethodType.methodType(
+                                    Object.class,
+                                    FlagSetSpec.class,
+                                    String.class,
+                                    Class.class,
+                                    Object.class));
+            BOX_FLAGSET32 =
+                    LOOKUP.findStatic(
+                            BabbleFlagSet.class,
+                            "box32",
+                            MethodType.methodType(
+                                    BabbleFlagSet.class,
+                                    Class.class,
+                                    String.class,
+                                    String.class,
+                                    boolean.class,
+                                    int.class));
+            BOX_FLAGSET64 =
+                    LOOKUP.findStatic(
+                            BabbleFlagSet.class,
+                            "box64",
+                            MethodType.methodType(
+                                    BabbleFlagSet.class,
+                                    Class.class,
+                                    String.class,
+                                    String.class,
+                                    boolean.class,
+                                    long.class));
+            UNBOX_FLAGSET32 =
+                    LOOKUP.findStatic(
+                            BabbleFlagSet.class,
+                            "unbox32",
+                            MethodType.methodType(
+                                    int.class, Object.class, String.class, String.class));
+            UNBOX_FLAGSET64 =
+                    LOOKUP.findStatic(
+                            BabbleFlagSet.class,
+                            "unbox64",
+                            MethodType.methodType(
+                                    long.class, Object.class, String.class, String.class));
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -179,6 +228,85 @@ public final class CallableHandles {
     }
 
     /**
+     * Schema of an unboxed {@code flagset of E} parameter or return ({@code BIP082}): the typed JVM
+     * entry holds a raw {@code int}/{@code long}, dynamic callers hold a {@link BabbleFlagSet}.
+     */
+    record FlagSetSpec(
+            MethodHandles.Lookup lookup,
+            String enumJvmName,
+            String enumTypeId,
+            String enumName,
+            boolean sparse) {
+
+        MethodHandle boxer(Class<?> storage) {
+            Class<?> enumClass;
+            try {
+                enumClass =
+                        Class.forName(
+                                enumJvmName.replace('/', '.'),
+                                false,
+                                lookup.lookupClass().getClassLoader());
+            } catch (ClassNotFoundException e) {
+                throw new IllegalStateException(e);
+            }
+            return MethodHandles.insertArguments(
+                    storage == long.class ? BOX_FLAGSET64 : BOX_FLAGSET32,
+                    0,
+                    enumClass,
+                    enumTypeId,
+                    enumName,
+                    sparse);
+        }
+
+        MethodHandle unboxer(Class<?> storage) {
+            return MethodHandles.insertArguments(
+                    storage == long.class ? UNBOX_FLAGSET64 : UNBOX_FLAGSET32,
+                    1,
+                    enumTypeId,
+                    display());
+        }
+
+        String display() {
+            return "flagset of " + enumName;
+        }
+
+        Object unbox(Object raw, Class<?> storage) {
+            if (storage == long.class) {
+                return BabbleFlagSet.unbox64(raw, enumTypeId, display());
+            }
+            return BabbleFlagSet.unbox32(raw, enumTypeId, display());
+        }
+
+        MethodHandle requiredArgFilter(String paramName, Class<?> storage) {
+            return MethodHandles.insertArguments(ADAPT_FLAGSET, 0, this, paramName, storage)
+                    .asType(MethodType.methodType(storage, Object.class));
+        }
+    }
+
+    /**
+     * Decodes {@code ConstantPool.packFlagSets}: one entry per parameter plus a last one for the
+     * return, or {@code null} when the callable has no unboxed flagset.
+     */
+    static FlagSetSpec[] unpackFlagSets(
+            MethodHandles.Lookup lookup, String packed, int paramCount) {
+        String[] parts = BabbleConstants.unpackStrings(packed);
+        if (parts.length == 0) {
+            return null;
+        }
+        FlagSetSpec[] out = new FlagSetSpec[paramCount + 1];
+        for (int i = 0; i < parts.length; i += 5) {
+            out[Integer.parseInt(parts[i])] =
+                    new FlagSetSpec(
+                            lookup,
+                            parts[i + 1],
+                            parts[i + 2],
+                            parts[i + 3],
+                            !parts[i + 4].isEmpty());
+        }
+        return out;
+    }
+
+    /**
      * Immutable per-declaration callable metadata shared across all closure instances of a compiled
      * function or class method.
      */
@@ -197,6 +325,7 @@ public final class CallableHandles {
         private final String[] paramChecks;
         private final String name;
         private final byte retHalfKind; // 0 = normal, 1 = float16, 2 = bfloat16
+        private final FlagSetSpec[] flagSets; // null, or one per parameter plus the return
 
         private volatile MethodHandle spreader;
         private volatile MethodHandle arrayTarget;
@@ -228,10 +357,11 @@ public final class CallableHandles {
                     widenRanks,
                     paramChecks,
                     name,
-                    (byte) 0);
+                    (byte) 0,
+                    null);
         }
 
-        public Meta(
+        Meta(
                 MethodHandle target,
                 boolean hasSpec,
                 int prefixCount,
@@ -244,7 +374,8 @@ public final class CallableHandles {
                 byte[] widenRanks,
                 String[] paramChecks,
                 String name,
-                byte retHalfKind) {
+                byte retHalfKind,
+                FlagSetSpec[] flagSets) {
             this.target = target;
             this.hasSpec = hasSpec;
             this.prefixCount = prefixCount;
@@ -266,6 +397,7 @@ public final class CallableHandles {
             this.paramChecks = paramChecks != null && paramChecks.length > 0 ? paramChecks : null;
             this.name = name;
             this.retHalfKind = retHalfKind;
+            this.flagSets = flagSets;
         }
 
         public MethodHandle target() {
@@ -328,8 +460,22 @@ public final class CallableHandles {
             return retHalfKind;
         }
 
+        /** Unboxed flagset schema of parameter {@code index}, or {@code null}. */
+        FlagSetSpec flagSet(int index) {
+            return flagSets != null ? flagSets[index] : null;
+        }
+
+        /** Unboxed flagset schema of the return value, or {@code null}. */
+        FlagSetSpec returnFlagSet() {
+            return flagSet(params.length);
+        }
+
         MethodHandle boxReturn(MethodHandle h) {
-            if (retHalfKind == 1 && h.type().returnType() == short.class) {
+            Class<?> ret = h.type().returnType();
+            FlagSetSpec fs = returnFlagSet();
+            if (fs != null && ret.isPrimitive()) {
+                h = MethodHandles.filterReturnValue(h, fs.boxer(ret));
+            } else if (retHalfKind == 1 && h.type().returnType() == short.class) {
                 h = MethodHandles.filterReturnValue(h, BOX_FLOAT16);
             } else if (retHalfKind == 2 && h.type().returnType() == short.class) {
                 h = MethodHandles.filterReturnValue(h, BOX_BFLOAT16);
@@ -410,7 +556,11 @@ public final class CallableHandles {
                     MethodHandle[] filters = new MethodHandle[arity];
                     for (int i = 0; i < arity; i++) {
                         Class<?> pType = mt.parameterType(prefixCount + i);
-                        filters[i] = buildRequiredArgFilter(params[i], pType, widenRank(i));
+                        FlagSetSpec fs = flagSet(i);
+                        filters[i] =
+                                fs != null && pType.isPrimitive()
+                                        ? fs.requiredArgFilter(params[i], pType)
+                                        : buildRequiredArgFilter(params[i], pType, widenRank(i));
                     }
                     h = MethodHandles.filterArguments(h, prefixCount, filters);
                 }
@@ -560,7 +710,7 @@ public final class CallableHandles {
                     optMask |= (1L << optBit);
                     fullArgs[prefix + i] = defaultValue(pType);
                 } else {
-                    raw = adaptAndCheckPresent(raw, pType, meta.widenRank(i), checks, i);
+                    raw = adaptAndCheckPresent(meta, raw, pType, checks, i);
                     fullArgs[prefix + i] = raw;
                 }
                 optBit++;
@@ -568,7 +718,7 @@ public final class CallableHandles {
                 if (raw == Arguments.MISSING) {
                     throw Arguments.missing(params[i]);
                 }
-                raw = adaptAndCheckPresent(raw, pType, meta.widenRank(i), checks, i);
+                raw = adaptAndCheckPresent(meta, raw, pType, checks, i);
                 fullArgs[prefix + i] = raw;
             }
         }
@@ -586,7 +736,12 @@ public final class CallableHandles {
     }
 
     private static Object adaptAndCheckPresent(
-            Object raw, Class<?> pType, byte widenRank, String[] checks, int index) {
+            Meta meta, Object raw, Class<?> pType, String[] checks, int index) {
+        FlagSetSpec fs = meta.flagSet(index);
+        if (fs != null && pType.isPrimitive()) {
+            return fs.unbox(raw, pType);
+        }
+        byte widenRank = meta.widenRank(index);
         if (widenRank == WIDEN_FLOAT16 || widenRank == WIDEN_BFLOAT16) {
             if (checks != null && index < checks.length) {
                 String desc = checks[index];
@@ -659,14 +814,14 @@ public final class CallableHandles {
                     optMask |= (1L << optBit);
                     fullArgs[prefix + i] = defaultValue(pType);
                 } else {
-                    fullArgs[prefix + i] = adaptPresent(raw, pType, meta.widenRank(i));
+                    fullArgs[prefix + i] = adaptPresent(meta, i, raw, pType);
                 }
                 optBit++;
             } else {
                 if (raw == Arguments.MISSING) {
                     throw Arguments.missing(params[i]);
                 }
-                fullArgs[prefix + i] = adaptPresent(raw, pType, meta.widenRank(i));
+                fullArgs[prefix + i] = adaptPresent(meta, i, raw, pType);
             }
         }
         if (hasMask) {
@@ -679,6 +834,22 @@ public final class CallableHandles {
         } catch (Throwable t) {
             throw new BabbleException(t.getMessage(), t);
         }
+    }
+
+    private static Object adaptPresent(Meta meta, int index, Object raw, Class<?> pType) {
+        FlagSetSpec fs = meta.flagSet(index);
+        return fs != null && pType.isPrimitive()
+                ? fs.unbox(raw, pType)
+                : adaptPresent(raw, pType, meta.widenRank(index));
+    }
+
+    @SuppressWarnings("UnusedMethod") // Invoked via MethodHandle
+    private static Object adaptFlagSet(
+            FlagSetSpec fs, String paramName, Class<?> storage, Object raw) {
+        if (raw == Arguments.MISSING) {
+            throw Arguments.missing(paramName);
+        }
+        return fs.unbox(raw, storage);
     }
 
     private static Object adaptPresent(Object raw, Class<?> pType, byte widenRank) {

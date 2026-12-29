@@ -3,6 +3,7 @@ package org.babblelang.backend.wasm;
 import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallArg;
 import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
@@ -686,12 +687,7 @@ public final class WasmMemberEmitter {
                         dtm.classTypeId(),
                         dtm.externalClassJvmName());
         if (ci == null) {
-            emitDynamicMethodCall(
-                    call.receiver(),
-                    dtm.memberName(),
-                    call.args(),
-                    call.meta().kind(),
-                    call.meta().line());
+            emitDynamicMethodCall(call.receiver(), dtm.memberName(), call.args(), call.meta());
             return;
         }
         int fnId = dtm.targetFunctionId();
@@ -722,12 +718,7 @@ public final class WasmMemberEmitter {
                             dtm.externalSignature());
         }
         if (mfi == null || mfi.hir.packRestIndex() >= 0) {
-            emitDynamicMethodCall(
-                    call.receiver(),
-                    dtm.memberName(),
-                    call.args(),
-                    call.meta().kind(),
-                    call.meta().line());
+            emitDynamicMethodCall(call.receiver(), dtm.memberName(), call.args(), call.meta());
             return;
         }
 
@@ -771,7 +762,7 @@ public final class WasmMemberEmitter {
                 mfi.paramRefTypes,
                 ct.linMask());
         c.call(ct.funcIdx());
-        ctx.stackKind = mfi.hir.returnKind();
+        fe.callResult(mfi.hir, call.meta());
     }
 
     /**
@@ -785,11 +776,7 @@ public final class WasmMemberEmitter {
         WasmObjectSystem.IfaceInfo ii = objects.ifaceByTypeId(ic.interfaceTypeId());
         if (ii == null) {
             emitDynamicMethodCallExprs(
-                    call.receiver(),
-                    ic.memberName(),
-                    call.argExprs(),
-                    call.meta().kind(),
-                    call.meta().line());
+                    call.receiver(), ic.memberName(), call.argExprs(), call.meta());
             return;
         }
         WasmObjectSystem.ITableSlot slot = ii.slotByName.get(ic.memberName());
@@ -807,11 +794,7 @@ public final class WasmMemberEmitter {
         }
         if (slot == null) {
             emitDynamicMethodCallExprs(
-                    call.receiver(),
-                    ic.memberName(),
-                    call.argExprs(),
-                    call.meta().kind(),
-                    call.meta().line());
+                    call.receiver(), ic.memberName(), call.argExprs(), call.meta());
             return;
         }
 
@@ -853,7 +836,7 @@ public final class WasmMemberEmitter {
                         mfi.paramRefTypes,
                         ct.linMask());
                 c.call(ct.funcIdx());
-                ctx.stackKind = mfi.hir.returnKind();
+                fe.callResult(mfi.hir, call.meta());
                 return;
             }
         }
@@ -1022,7 +1005,7 @@ public final class WasmMemberEmitter {
                             dfi.paramRefTypes,
                             0);
                     c.call(dfi.directFuncIdx);
-                    ctx.stackKind = dfi.hir.returnKind();
+                    fe.callResult(dfi.hir, call.meta());
                     return;
                 }
             }
@@ -1674,32 +1657,27 @@ public final class WasmMemberEmitter {
     }
 
     private void emitDynamicMethodCall(
-            HirExpr receiver,
-            String memberName,
-            List<HirCallArg> args,
-            PrimitiveKind expectedKind,
-            int line) {
+            HirExpr receiver, String memberName, List<HirCallArg> args, ExprMeta expected) {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         fe.emitBoxed(receiver);
         int recv = ctx.newLocal("$dmRecv", ts.anyRef());
         c.localSet(recv);
-        calls.emitDynamicMethodOnReceiverLocal(recv, memberName, args, null, line);
+        calls.emitDynamicMethodOnReceiverLocal(recv, memberName, args, null, expected.line());
         ctx.stackKind = PrimitiveKind.NONE;
-        if (expectedKind.isPrimitive()) fe.convertStack(PrimitiveKind.NONE, expectedKind, line);
+        if (expected.kind().isPrimitive()) {
+            fe.convertStack(
+                    PrimitiveKind.NONE, expected.kind(), expected.line(), expected.flagSet());
+        }
     }
 
     private void emitDynamicMethodCallExprs(
-            HirExpr receiver,
-            String memberName,
-            List<HirExpr> args,
-            PrimitiveKind expectedKind,
-            int line) {
+            HirExpr receiver, String memberName, List<HirExpr> args, ExprMeta expected) {
         List<HirCallArg> callArgs = new java.util.ArrayList<>(args.size());
         for (HirExpr a : args) {
             callArgs.add(new HirCallArg(null, a));
         }
-        emitDynamicMethodCall(receiver, memberName, callArgs, expectedKind, line);
+        emitDynamicMethodCall(receiver, memberName, callArgs, expected);
     }
 
     /**
@@ -1811,7 +1789,7 @@ public final class WasmMemberEmitter {
                     } else if (boxedOpt) {
                         fe.emitBoxed(argExpr);
                     } else {
-                        fe.emitAs(argExpr, hp.kind());
+                        fe.emitAs(argExpr, hp.kind(), hp.flagSet());
                         castToParam(c, refTypes, p);
                     }
                 } else if (boxedOpt) {
@@ -1840,6 +1818,7 @@ public final class WasmMemberEmitter {
         for (int a = 0; a < srcCount; a++) {
             HirExpr argExpr = plainArgs != null ? plainArgs.get(a) : callArgs.get(a).value();
             PrimitiveKind tk = PrimitiveKind.NONE;
+            org.babblelang.ir.hir.HirFlagSetMeta tfs = null;
             for (int p = 0; p < binding.paramToArg().length && p < paramCount; p++) {
                 if (p != binding.restParam() && binding.paramToArg()[p] == a) {
                     HirParam hp = params.get(p);
@@ -1847,10 +1826,11 @@ public final class WasmMemberEmitter {
                             (hasBoxedMissingOpt && hp.defaultValue() != null)
                                     ? PrimitiveKind.NONE
                                     : hp.kind();
+                    tfs = hp.flagSet();
                     break;
                 }
             }
-            fe.emitAs(argExpr, tk);
+            fe.emitAs(argExpr, tk, tfs);
             argKinds[a] = tk;
             argLocals[a] = ctx.newLocal("$bp" + a, ts.valTypeFor(tk));
             c.localSet(argLocals[a]);

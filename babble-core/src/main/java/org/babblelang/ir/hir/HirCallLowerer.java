@@ -130,6 +130,16 @@ final class HirCallLowerer {
 
         // 1. Safe call recv?.m(args)
         if (sel != null && sel.safeNull()) {
+            LoweringTargets.FunctionSignature typedSig =
+                    binding != null || (!hasNamedArgs && !hasTupleSpread(args))
+                            ? builder.lowering.babbleCallSignature(nodeId)
+                            : null;
+            if (typedSig != null
+                    && typedSig.returnKind().isPrimitive()
+                    && FlagSetHirBuilder.metaFor(builder, Type.withoutNull(call.type())) != null) {
+                // The result may be null, and a typed call gives the raw bits of a flagset.
+                typedSig = null;
+            }
             return HirExpr.Call.safe(
                     builder.lowerExpr(sel.receiver()),
                     sel.receiverText(),
@@ -138,9 +148,7 @@ final class HirCallLowerer {
                     sel.checkedType(),
                     lowerCallArgs(args, spreadAdapts),
                     binding,
-                    (binding != null || (!hasNamedArgs && !hasTupleSpread(args)))
-                            ? builder.lowering.babbleCallSignature(nodeId)
-                            : null,
+                    typedSig,
                     callSite(line, calleeText, args),
                     meta);
         }

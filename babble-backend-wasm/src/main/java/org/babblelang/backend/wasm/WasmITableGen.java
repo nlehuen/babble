@@ -7,7 +7,9 @@ import java.util.Locale;
 import java.util.Map;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.common.ClassShape;
+import org.babblelang.ir.hir.HirFlagSetMeta;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;
@@ -614,12 +616,26 @@ final class WasmITableGen {
                     if (slotOpt) {
                         emitTestSlotOptBit(c, slot.sig(), 1 + slotParams.length, slotOptBit);
                         c.if_(ts.anyRef()).globalGet(rt.gMissing).else_().localGet(1 + p);
-                        emitConvertValue(c, slotParams[p], PrimitiveKind.NONE, ci.hir.line());
+                        emitConvertValue(
+                                c,
+                                thunk,
+                                slot,
+                                slotParams[p],
+                                PrimitiveKind.NONE,
+                                flagSet(null, slot.sig().flagSet(p)),
+                                ci.hir.line());
                         c.end();
                         slotOptBit++;
                     } else {
                         c.localGet(1 + p);
-                        emitConvertValue(c, slotParams[p], PrimitiveKind.NONE, ci.hir.line());
+                        emitConvertValue(
+                                c,
+                                thunk,
+                                slot,
+                                slotParams[p],
+                                PrimitiveKind.NONE,
+                                flagSet(null, slot.sig().flagSet(p)),
+                                ci.hir.line());
                     }
                 }
                 c.arrayNewFixed(ts.anyArrType, slotParams.length)
@@ -628,7 +644,14 @@ final class WasmITableGen {
                         .refAsNonNull()
                         .structGet(ts.fnBaseType, 0)
                         .callRef(ts.genericCallSigType);
-                emitConvertValue(c, PrimitiveKind.NONE, slot.sig().returnKind(), ci.hir.line());
+                emitConvertValue(
+                        c,
+                        thunk,
+                        slot,
+                        PrimitiveKind.NONE,
+                        slot.sig().returnKind(),
+                        flagSet(null, slot.sig().returnFlagSet()),
+                        ci.hir.line());
                 return thunk.funcIndex();
             }
             rt.emitStringLit(
@@ -667,7 +690,14 @@ final class WasmITableGen {
                             .localTee(restLocal);
                     for (int k = implRest; k < slotParams.length; k++) {
                         c.localGet(restLocal).localGet(1 + k);
-                        emitConvertValue(c, slotParams[k], PrimitiveKind.NONE, ci.hir.line());
+                        emitConvertValue(
+                                c,
+                                thunk,
+                                slot,
+                                slotParams[k],
+                                PrimitiveKind.NONE,
+                                flagSet(null, slot.sig().flagSet(k)),
+                                ci.hir.line());
                         c.call(linker.collections().fnListAdd).drop();
                     }
                 } else if (p < slotParams.length) {
@@ -675,14 +705,24 @@ final class WasmITableGen {
                     if (boxedOpt && slotOpt) {
                         emitTestSlotOptBit(c, slot.sig(), 1 + slotParams.length, slotOptBit);
                         c.if_(ts.anyRef()).globalGet(rt.gMissing).else_().localGet(1 + p);
-                        emitConvertValue(c, slotParams[p], PrimitiveKind.NONE, ci.hir.line());
+                        emitConvertValue(
+                                c,
+                                thunk,
+                                slot,
+                                slotParams[p],
+                                PrimitiveKind.NONE,
+                                flagSet(null, slot.sig().flagSet(p)),
+                                ci.hir.line());
                         c.end();
                     } else {
                         c.localGet(1 + p);
                         emitConvertValue(
                                 c,
+                                thunk,
+                                slot,
                                 slotParams[p],
                                 boxedOpt ? PrimitiveKind.NONE : implPk,
+                                flagSet(hp.flagSet(), slot.sig().flagSet(p)),
                                 ci.hir.line());
                         if (!boxedOpt) {
                             impl.castArg(c, p);
@@ -708,14 +748,24 @@ final class WasmITableGen {
                     if (boxedOpt && slotOpt) {
                         emitTestSlotOptBit(c, slot.sig(), 1 + slotParams.length, slotOptBit);
                         c.if_(ts.anyRef()).globalGet(rt.gMissing).else_().localGet(1 + p);
-                        emitConvertValue(c, slotParams[p], PrimitiveKind.NONE, ci.hir.line());
+                        emitConvertValue(
+                                c,
+                                thunk,
+                                slot,
+                                slotParams[p],
+                                PrimitiveKind.NONE,
+                                flagSet(null, slot.sig().flagSet(p)),
+                                ci.hir.line());
                         c.end();
                     } else {
                         c.localGet(1 + p);
                         emitConvertValue(
                                 c,
+                                thunk,
+                                slot,
                                 slotParams[p],
                                 boxedOpt ? PrimitiveKind.NONE : implPk,
+                                flagSet(hp.flagSet(), slot.sig().flagSet(p)),
                                 ci.hir.line());
                         if (!boxedOpt) {
                             impl.castArg(c, p);
@@ -768,7 +818,14 @@ final class WasmITableGen {
             }
         }
         c.call(impl.directFuncIdx);
-        emitConvertValue(c, impl.hir.returnKind(), slot.sig().returnKind(), ci.hir.line());
+        emitConvertValue(
+                c,
+                thunk,
+                slot,
+                impl.hir.returnKind(),
+                slot.sig().returnKind(),
+                flagSet(impl.hir.returnFlagSet(), slot.sig().returnFlagSet()),
+                ci.hir.line());
         return thunk.funcIndex();
     }
 
@@ -800,11 +857,25 @@ final class WasmITableGen {
             c.localGet(0).refCast(ci.structTypeIdx);
             for (int p = 0; p < slotParams.length; p++) {
                 c.localGet(1 + p);
-                emitConvertValue(c, slotParams[p], ufi.hir.params().get(p).kind(), ci.hir.line());
+                emitConvertValue(
+                        c,
+                        thunk,
+                        slot,
+                        slotParams[p],
+                        ufi.hir.params().get(p).kind(),
+                        flagSet(ufi.hir.params().get(p).flagSet(), slot.sig().flagSet(p)),
+                        ci.hir.line());
                 ufi.castArg(c, p);
             }
             c.call(ufi.directFuncIdx);
-            emitConvertValue(c, ufi.hir.returnKind(), slot.sig().returnKind(), ci.hir.line());
+            emitConvertValue(
+                    c,
+                    thunk,
+                    slot,
+                    ufi.hir.returnKind(),
+                    slot.sig().returnKind(),
+                    flagSet(ufi.hir.returnFlagSet(), slot.sig().returnFlagSet()),
+                    ci.hir.line());
             return thunk.funcIndex();
         }
 
@@ -817,7 +888,14 @@ final class WasmITableGen {
             LoweringTargets.UnboxParamLayout up = layouts[i];
             if (up == null) {
                 c.localGet(1 + flatIdx);
-                emitConvertValue(c, slotParams[flatIdx], boxedParamKinds[i], ci.hir.line());
+                emitConvertValue(
+                        c,
+                        thunk,
+                        slot,
+                        slotParams[flatIdx],
+                        boxedParamKinds[i],
+                        flagSet(null, boxedSlot.sig().flagSet(i)),
+                        ci.hir.line());
                 flatIdx++;
             } else {
                 WasmObjectSystem.ClassInfo rci = objects.classByTypeId(up.recordTypeId());
@@ -828,14 +906,27 @@ final class WasmITableGen {
                 for (int f = 0; f < up.fieldCount(); f++) {
                     c.localGet(1 + flatIdx);
                     emitConvertValue(
-                            c, slotParams[flatIdx], rctor.params.get(f).kind(), ci.hir.line());
+                            c,
+                            thunk,
+                            slot,
+                            slotParams[flatIdx],
+                            rctor.params.get(f).kind(),
+                            rctor.params.get(f).flagSet(),
+                            ci.hir.line());
                     flatIdx++;
                 }
                 if (rci.ctorHasOptMask) {
                     c.i32Const(0);
                 }
                 c.call(rci.directCtorIdx);
-                emitConvertValue(c, PrimitiveKind.NONE, boxedParamKinds[i], ci.hir.line());
+                emitConvertValue(
+                        c,
+                        thunk,
+                        slot,
+                        PrimitiveKind.NONE,
+                        boxedParamKinds[i],
+                        null,
+                        ci.hir.line());
             }
         }
         if (boxedSlot.hasOptMask()) {
@@ -853,21 +944,47 @@ final class WasmITableGen {
         } else {
             c.call(boxedEntry);
             emitConvertValue(
-                    c, boxedSlot.sig().returnKind(), slot.sig().returnKind(), ci.hir.line());
+                    c,
+                    thunk,
+                    slot,
+                    boxedSlot.sig().returnKind(),
+                    slot.sig().returnKind(),
+                    flagSet(null, slot.sig().returnFlagSet()),
+                    ci.hir.line());
         }
         return thunk.funcIndex();
     }
 
+    /**
+     * Converts the value on the stack of {@code thunk}. The raw bits of a {@code flagset of E}
+     * ({@code BIP082}) box to a {@code $BoxFlagSet}: {@code flagSet} is null for other values.
+     */
     private void emitConvertValue(
-            WasmCodeBuilder c, PrimitiveKind from, PrimitiveKind to, int line) {
+            WasmCodeBuilder c,
+            WasmModule.FuncDef thunk,
+            WasmObjectSystem.ITableSlot slot,
+            PrimitiveKind from,
+            PrimitiveKind to,
+            HirFlagSetMeta flagSet,
+            int line) {
         if (from == to) return;
-        if (to == PrimitiveKind.NONE) {
+        if (flagSet != null && to == PrimitiveKind.NONE) {
+            int paramCount = 1 + slot.sig().parameterKinds().length + (slot.hasOptMask() ? 1 : 0);
+            linker.flagSets().emitBoxOnStackInFunc(c, thunk, paramCount, flagSet);
+        } else if (flagSet != null && from == PrimitiveKind.NONE) {
+            linker.flagSets().emitUnboxOnStack(c, flagSet, line);
+        } else if (to == PrimitiveKind.NONE) {
             c.call(rt.boxFuncFor(from));
         } else if (from == PrimitiveKind.NONE) {
             c.i32Const(line).call(rt.unboxFuncFor(to));
         } else if (!WasmFuncEmitter.emitPrimitiveWidening(c, from, to)) {
             c.call(rt.boxFuncFor(from)).i32Const(line).call(rt.unboxFuncFor(to));
         }
+    }
+
+    /** The first flagset that is not null: the kinds of either side may be the unboxed one. */
+    private static HirFlagSetMeta flagSet(HirFlagSetMeta impl, Type.FlagSet declared) {
+        return impl != null ? impl : HirFlagSetMeta.from(declared, -1);
     }
 
     WasmProgramLinker.FuncInfo findClassOrDefaultImpl(

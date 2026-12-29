@@ -395,6 +395,7 @@ public class CallableHandlesAndNamesTestCase {
                         "",
                         "",
                         "",
+                        "",
                         "");
         Assertions.assertNull(metaArrayFn.positionalHandle(0));
         CompiledFunction cf = new CompiledFunction(metaArrayFn, null, null);
@@ -424,6 +425,7 @@ public class CallableHandlesAndNamesTestCase {
                         "",
                         "",
                         "",
+                        "",
                         "");
         Assertions.assertNull(cm.spec());
         Assertions.assertSame(mhArrayMethod, cm.target());
@@ -441,8 +443,7 @@ public class CallableHandlesAndNamesTestCase {
                         -1,
                         new String[0],
                         "Ljava/lang/String;",
-                        new boolean[0],
-                        null);
+                        new boolean[0]);
         LoweringTargets.FunctionSignature arrayFallbackSig =
                 new LoweringTargets.FunctionSignature(
                         new PrimitiveKind[245],
@@ -451,8 +452,7 @@ public class CallableHandlesAndNamesTestCase {
                         -1,
                         new String[245],
                         "I",
-                        new boolean[245],
-                        null);
+                        new boolean[245]);
         Arrays.fill(arrayFallbackSig.parameterKinds(), PrimitiveKind.INT);
 
         Assertions.assertEquals("m$", JvmMethodNames.interfaceBaseMethodName(null, emptyStrSig));

@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.JvmMethodNames;
 import org.babblelang.analysis.model.LoweringTargets;
-import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.ClassShape;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirInterface;
@@ -215,14 +214,7 @@ final class InterfaceGen {
                         m.aload(0);
                         for (int i = 0; i < anc.signature().parameterKinds().length; i++) {
                             emitter.nominalTypes.emitAdaptBridgeArgAndRef(
-                                    m,
-                                    anc.signature(),
-                                    paramSlots,
-                                    i,
-                                    ownSig.parameterKinds()[i],
-                                    ownSig.parameterJvmDescriptor(i),
-                                    -1,
-                                    writer);
+                                    m, anc.signature(), paramSlots, i, ownSig, writer);
                         }
                         emitRemapSignatureMask(
                                 m,
@@ -234,13 +226,7 @@ final class InterfaceGen {
                                 name,
                                 JvmMethodNames.interfaceBaseMethodName(anc.memberName(), ownSig),
                                 emitter.nominalTypes.bridgeDescriptor(ownSig));
-                        JvmNominalTypes.emitAdaptKindAndRef(
-                                m,
-                                ownSig.returnKind(),
-                                emitter.nominalTypes.resolvedReturnDesc(ownSig),
-                                anc.signature().returnKind(),
-                                emitter.nominalTypes.resolvedReturnDesc(anc.signature()),
-                                writer);
+                        emitter.nominalTypes.emitAdaptReturn(m, ownSig, anc.signature(), writer);
                         m.insn(returnInsn(anc.signature().returnKind()));
                     } else {
                         emitOwnDefaultInvoke(
@@ -364,28 +350,14 @@ final class InterfaceGen {
             m.aload(0);
             for (int i = 0; i < ifaceCount; i++) {
                 HirParam param = params.get(i);
-                emitter.nominalTypes.emitAdaptBridgeArgAndRef(
-                        m,
-                        sig,
-                        paramSlots,
-                        i,
-                        param.kind(),
-                        param.nominalDescriptor(),
-                        param.wideningRank(),
-                        writer);
+                emitter.nominalTypes.emitAdaptBridgeArgAndRef(m, sig, paramSlots, i, param, writer);
             }
             for (int i = ifaceCount; i < fnCount; i++) {
                 emitDefaultValueOn(m, params.get(i).kind());
             }
             emitRemapBridgeMask(m, emitter.constantPool, sig, fn, ifaceCount);
             m.invokeinterface(name, inlineDef.jvmMethodName(), inlineDef.descriptor());
-            JvmNominalTypes.emitAdaptKindAndRef(
-                    m,
-                    fn.returnKind(),
-                    emitter.nominalTypes.resolvedReturnDesc(fn),
-                    sig.returnKind(),
-                    emitter.nominalTypes.resolvedReturnDesc(sig),
-                    writer);
+            emitter.nominalTypes.emitAdaptReturn(m, fn, sig, writer);
             m.insn(returnInsn(sig.returnKind()));
             return;
         }
@@ -420,15 +392,7 @@ final class InterfaceGen {
             m.aload(0);
             for (int i = 0; i < ifaceCount; i++) {
                 HirParam param = params.get(i);
-                emitter.nominalTypes.emitAdaptBridgeArgAndRef(
-                        m,
-                        sig,
-                        paramSlots,
-                        i,
-                        param.kind(),
-                        param.nominalDescriptor(),
-                        param.wideningRank(),
-                        writer);
+                emitter.nominalTypes.emitAdaptBridgeArgAndRef(m, sig, paramSlots, i, param, writer);
             }
             for (int i = ifaceCount; i < fnCount; i++) {
                 emitDefaultValueOn(m, params.get(i).kind());
@@ -440,18 +404,12 @@ final class InterfaceGen {
                     emitter.nominalTypes.functionSpecDescriptor(
                             fn, emitter.captureFreeFunctions.contains(fn.id())),
                     emitter.functionOwnerIsInterface(fn));
-            JvmNominalTypes.emitAdaptKindAndRef(
-                    m,
-                    fn.returnKind(),
-                    emitter.nominalTypes.resolvedReturnDesc(fn),
-                    sig.returnKind(),
-                    emitter.nominalTypes.resolvedReturnDesc(sig),
-                    writer);
+            emitter.nominalTypes.emitAdaptReturn(m, fn, sig, writer);
             m.insn(returnInsn(sig.returnKind()));
             return;
         }
         m.aload(0);
-        packBridgeArgsArray(m, sig, paramSlots);
+        emitter.nominalTypes.packBridgeArgsArray(m, sig, paramSlots);
         m.aconst_null();
         emitter.constantPool.emitSyntheticCallSite(m, shape.name() + "." + memberName, ifaceCount);
         m.invokeinterface(
@@ -460,13 +418,7 @@ final class InterfaceGen {
                 "(Ljava/lang/Object;[Ljava/lang/Object;[Ljava/lang/String;L"
                         + CALL_SITE
                         + ";)Ljava/lang/Object;");
-        JvmNominalTypes.emitAdaptKindAndRef(
-                m,
-                PrimitiveKind.NONE,
-                "Ljava/lang/Object;",
-                sig.returnKind(),
-                emitter.nominalTypes.resolvedReturnDesc(sig),
-                writer);
+        emitter.nominalTypes.emitAdaptObjectReturn(m, sig, writer);
         m.insn(returnInsn(sig.returnKind()));
     }
 }

@@ -802,7 +802,8 @@ final class HirDeclLowerer {
                                 builder.lowering.paramOwnership(p.binding()),
                                 p.isVar(),
                                 p.span().line(),
-                                nominalDesc));
+                                nominalDesc,
+                                FlagSetHirBuilder.metaFor(builder, p.type())));
             }
             TypedExpr.Block fnBlock = HirBuilder.unwrapBlock(fn.body());
             List<HirExpr> body = new ArrayList<>(fnBlock.statements().size());
@@ -998,7 +999,8 @@ final class HirDeclLowerer {
                                 LoweringTargets.ParamOwnership.DEFAULT,
                                 false,
                                 p.span().line(),
-                                nominalDesc));
+                                nominalDesc,
+                                FlagSetHirBuilder.metaFor(builder, p.type())));
             }
 
             List<HirExpr> body = new ArrayList<>(decl.bodyStatements().size());
@@ -1190,7 +1192,8 @@ final class HirDeclLowerer {
                                     builder.lowering.paramOwnership(p.binding()),
                                     p.isVar(),
                                     p.span().line(),
-                                    nominalDesc));
+                                    nominalDesc,
+                                    FlagSetHirBuilder.metaFor(builder, p.type())));
                 }
                 List<TypedExpr> exprs =
                         initC.body() instanceof TypedExpr.Block blk ? blk.statements() : List.of();

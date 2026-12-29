@@ -379,14 +379,14 @@ class JvmBytecodeEstimatorTestCase {
 
         LoweringTargets.FunctionSignature oneIntSig =
                 new LoweringTargets.FunctionSignature(
-                        new PrimitiveKind[] {PrimitiveKind.INT},
-                        PrimitiveKind.INT,
-                        0,
-                        -1,
-                        new String[] {"I"},
-                        "I",
-                        new boolean[] {false},
-                        "mk");
+                                new PrimitiveKind[] {PrimitiveKind.INT},
+                                PrimitiveKind.INT,
+                                0,
+                                -1,
+                                new String[] {"I"},
+                                "I",
+                                new boolean[] {false})
+                        .withJvmMethodName("mk");
         LoweringTargets.ExportedFunctionTarget cfExt =
                 new LoweringTargets.ExportedFunctionTarget(
                         "m",
@@ -553,14 +553,14 @@ class JvmBytecodeEstimatorTestCase {
                         "I#1",
                         "f",
                         new LoweringTargets.FunctionSignature(
-                                new PrimitiveKind[] {PrimitiveKind.INT},
-                                PrimitiveKind.INT,
-                                0,
-                                -1,
-                                new String[] {"I"},
-                                "I",
-                                new boolean[] {false},
-                                "f"),
+                                        new PrimitiveKind[] {PrimitiveKind.INT},
+                                        PrimitiveKind.INT,
+                                        0,
+                                        -1,
+                                        new String[] {"I"},
+                                        "I",
+                                        new boolean[] {false})
+                                .withJvmMethodName("f"),
                         List.of(new HirExpr.Const(3, INT_META)),
                         null,
                         INT_META);

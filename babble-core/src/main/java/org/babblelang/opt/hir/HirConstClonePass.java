@@ -415,7 +415,8 @@ public final class HirConstClonePass implements HirPass {
                             p.ownership(),
                             p.mutable(),
                             p.line(),
-                            p.nominalDescriptor()));
+                            p.nominalDescriptor(),
+                            p.flagSet()));
         }
 
         for (HirVar v : orig.declaredVars()) {

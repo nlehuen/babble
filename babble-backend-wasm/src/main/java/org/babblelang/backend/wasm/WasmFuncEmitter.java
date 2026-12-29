@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.ExprMeta;
 import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFieldTarget;
@@ -958,6 +959,30 @@ public final class WasmFuncEmitter {
         org.babblelang.ir.hir.HirFlagSetMeta fs =
                 desired.isPrimitive() ? expr.meta().flagSet() : null;
         convertStack(ctx.stackKind, desired, expr.meta().line(), fs);
+    }
+
+    /**
+     * {@link #emitAs(HirExpr, PrimitiveKind)} for a target that may be a {@code flagset of E}: an
+     * argument of type {@code T} holds it boxed and does not know its type ({@code BIP082}).
+     */
+    public void emitAs(
+            HirExpr expr,
+            PrimitiveKind desired,
+            org.babblelang.ir.hir.HirFlagSetMeta targetFlagSet) {
+        emitAndWiden(expr);
+        convertStack(ctx.stackKind, desired, expr.meta().line(), targetFlagSet);
+    }
+
+    /**
+     * Sets the kind of the result that a direct call of {@code callee} left on the stack. The raw
+     * bits of a flagset are boxed when the call has another type, such as {@code T} or {@code any}.
+     */
+    public void callResult(org.babblelang.ir.hir.HirFunction callee, ExprMeta call) {
+        ctx.stackKind = callee.returnKind();
+        if (callee.returnFlagSet() != null && call.flagSet() == null) {
+            ctx.stackFlagSet = callee.returnFlagSet();
+            convertStack(ctx.stackKind, PrimitiveKind.NONE, call.line());
+        }
     }
 
     public void emitBoxed(HirExpr expr) {

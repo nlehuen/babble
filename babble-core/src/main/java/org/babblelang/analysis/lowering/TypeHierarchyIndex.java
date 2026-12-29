@@ -815,6 +815,7 @@ public final class TypeHierarchyIndex {
         }
         PrimitiveKind[] flatKinds = new PrimitiveKind[flatCount];
         String[] flatDescs = new String[flatCount];
+        Type[] flatTypes = new Type[flatCount];
         int slots = 1; // this
         int cursor = 0;
         for (int i = 0; i < params.size(); i++) {
@@ -832,6 +833,7 @@ public final class TypeHierarchyIndex {
                 PrimitiveKind pk = sig.parameterKinds()[i];
                 flatKinds[cursor] = pk;
                 flatDescs[cursor] = sig.parameterJvmDescriptor(i);
+                flatTypes[cursor] = params.get(i).type();
                 slots += pk.slots();
                 cursor++;
             }
@@ -841,7 +843,13 @@ public final class TypeHierarchyIndex {
         }
         LoweringTargets.FunctionSignature flatSig =
                 new LoweringTargets.FunctionSignature(
-                        flatKinds, sig.returnKind(), 0, -1, flatDescs, sig.returnJvmDescriptor());
+                                flatKinds,
+                                sig.returnKind(),
+                                0,
+                                -1,
+                                flatDescs,
+                                sig.returnJvmDescriptor())
+                        .withFlagSets(flatTypes, fn.result());
         return new LoweringTargets.UnboxedCompanionSpec(layouts, flatSig);
     }
 
@@ -953,13 +961,14 @@ public final class TypeHierarchyIndex {
                         ? org.babblelang.analysis.model.NominalRefTypes.OBJECT_DESC
                         : org.babblelang.analysis.model.NominalRefTypes.encodeParamOrReturn(rt, rk);
         return new LoweringTargets.FunctionSignature(
-                paramKinds,
-                rk,
-                optionalParamBits,
-                fn.restIndex(),
-                paramDescs,
-                retDesc,
-                optionalParams);
+                        paramKinds,
+                        rk,
+                        optionalParamBits,
+                        fn.restIndex(),
+                        paramDescs,
+                        retDesc,
+                        optionalParams)
+                .withFlagSets(params.stream().map(CallableParam::type).toArray(Type[]::new), rt);
     }
 
     private record FoundInterfaceWithType(OwnerMember found, Type substitutedType) {}

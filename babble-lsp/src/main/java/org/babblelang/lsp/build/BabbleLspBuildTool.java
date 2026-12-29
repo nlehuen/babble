@@ -147,7 +147,7 @@ public final class BabbleLspBuildTool {
     private static String hashDirs(Path... dirs) throws IOException {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            md.update("babble-lsp-v1\n".getBytes(StandardCharsets.UTF_8));
+            md.update("babble-lsp-v2\n".getBytes(StandardCharsets.UTF_8));
             for (Path dir : dirs) {
                 if (dir == null || !Files.isDirectory(dir)) {
                     continue;

@@ -12,6 +12,7 @@ import java.lang.reflect.Method;
 import java.util.List;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.ir.hir.HirFlagSetMeta;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.runtime.jvm.Arguments;
@@ -233,6 +234,11 @@ final class JvmPrimitives {
                     BOOTSTRAP,
                     "typedCallTagged",
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;ILjava/lang/String;)Ljava/lang/invoke/CallSite;");
+    static final DirectMethodHandleDesc TYPED_CALL_FLAG_SETS_BOOTSTRAP =
+            staticHandle(
+                    BOOTSTRAP,
+                    "typedCallFlagSets",
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;ILjava/lang/String;Ljava/lang/String;)Ljava/lang/invoke/CallSite;");
 
     /**
      * Returns the {@code typedCallTagged} tag string when any parameter or return is {@code
@@ -594,7 +600,7 @@ final class JvmPrimitives {
         return true;
     }
 
-    private static void emitJumpIfBridgeArgPresent(
+    static void emitJumpIfBridgeArgPresent(
             JvmCodeWriter m,
             LoweringTargets.FunctionSignature sig,
             int maskSlot,
@@ -613,27 +619,6 @@ final class JvmPrimitives {
             m.insn(Opcode.IAND);
             m.ifeq(present);
         }
-    }
-
-    static void emitLoadBridgeArgBoxed(
-            JvmCodeWriter m, LoweringTargets.FunctionSignature sig, int[] paramSlots, int index) {
-        PrimitiveKind pk = sig.parameterKinds()[index];
-        int optBit = sig.optionalOrdinal(index);
-        if (optBit < 0) {
-            loadKindOn(m, pk, paramSlots[index]);
-            boxOn(m, pk);
-            return;
-        }
-        int maskSlot = bridgeMaskSlot(sig);
-        JvmLabel present = new JvmLabel();
-        JvmLabel done = new JvmLabel();
-        emitJumpIfBridgeArgPresent(m, sig, maskSlot, optBit, present);
-        m.getstatic(ARGUMENTS, "MISSING", "Ljava/lang/Object;");
-        m.goto_(done);
-        m.labelBinding(present);
-        loadKindOn(m, pk, paramSlots[index]);
-        boxOn(m, pk);
-        m.labelBinding(done);
     }
 
     static void emitRemapBridgeMask(
@@ -725,59 +710,6 @@ final class JvmPrimitives {
         }
     }
 
-    static void emitAdaptBridgeArg(
-            JvmCodeWriter m,
-            LoweringTargets.FunctionSignature sig,
-            int[] paramSlots,
-            int index,
-            PrimitiveKind toK,
-            int widenRank) {
-        PrimitiveKind fromK = sig.parameterKinds()[index];
-        int optBit = sig.optionalOrdinal(index);
-        boolean needsNullGuard =
-                optBit >= 0
-                        && fromK == PrimitiveKind.NONE
-                        && (toK != PrimitiveKind.NONE || widenRank >= 0);
-        if (!needsNullGuard) {
-            loadKindOn(m, fromK, paramSlots[index]);
-            emitAdaptKind(m, fromK, toK);
-            if (toK == PrimitiveKind.NONE && widenRank >= 0) {
-                emitWidenBoxed(m, widenRank);
-            }
-            return;
-        }
-        int maskSlot = bridgeMaskSlot(sig);
-        JvmLabel present = new JvmLabel();
-        JvmLabel done = new JvmLabel();
-        emitJumpIfBridgeArgPresent(m, sig, maskSlot, optBit, present);
-        emitDefaultValueOn(m, toK);
-        m.goto_(done);
-        m.labelBinding(present);
-        loadKindOn(m, fromK, paramSlots[index]);
-        emitAdaptKind(m, fromK, toK);
-        if (toK == PrimitiveKind.NONE && widenRank >= 0) {
-            emitWidenBoxed(m, widenRank);
-        }
-        m.labelBinding(done);
-    }
-
-    static void packBridgeArgsArray(
-            JvmCodeWriter m, LoweringTargets.FunctionSignature sig, int[] paramSlots) {
-        PrimitiveKind[] kinds = sig.parameterKinds();
-        if (kinds.length == 0) {
-            m.getstatic(ARGUMENTS, "NONE", "[Ljava/lang/Object;");
-            return;
-        }
-        ConstantPool.pushInt(m, kinds.length);
-        m.anewarray(OBJECT);
-        for (int i = 0; i < kinds.length; i++) {
-            m.dup();
-            ConstantPool.pushInt(m, i);
-            emitLoadBridgeArgBoxed(m, sig, paramSlots, i);
-            m.aastore();
-        }
-    }
-
     private static void emitLoadPrimitiveBridgeArg(
             JvmCodeWriter m,
             PrimitiveKind fromKind,
@@ -799,7 +731,9 @@ final class JvmPrimitives {
             int slot,
             PrimitiveKind targetKind,
             int widenRank,
-            String checkedDesc) {
+            String checkedDesc,
+            HirFlagSetMeta flagSet,
+            JvmNominalTypes nominalTypes) {
         PrimitiveKind pk = javaPrimitiveKind(pType);
         if (pk != PrimitiveKind.NONE) {
             emitLoadPrimitiveBridgeArg(m, pk, slot, targetKind, widenRank);
@@ -825,12 +759,16 @@ final class JvmPrimitives {
         if (targetKind == PrimitiveKind.NONE && widenRank >= 0) {
             emitWidenBoxed(m, widenRank);
         } else {
-            emitAdaptKind(m, PrimitiveKind.NONE, targetKind);
+            nominalTypes.emitAdaptKind(m, PrimitiveKind.NONE, targetKind, flagSet);
         }
     }
 
     static void emitPackJavaBridgeArgs(
-            JvmCodeWriter m, Class<?>[] paramTypes, int[] javaParamSlots, String[] checkedDescs) {
+            JvmCodeWriter m,
+            Class<?>[] paramTypes,
+            int[] javaParamSlots,
+            String[] checkedDescs,
+            JvmNominalTypes nominalTypes) {
         if (paramTypes.length == 0) {
             m.getstatic(ARGUMENTS, "NONE", "[Ljava/lang/Object;");
             return;
@@ -843,7 +781,14 @@ final class JvmPrimitives {
             String checked =
                     checkedDescs != null && i < checkedDescs.length ? checkedDescs[i] : null;
             emitLoadJavaBridgeArg(
-                    m, paramTypes[i], javaParamSlots[i], PrimitiveKind.NONE, -1, checked);
+                    m,
+                    paramTypes[i],
+                    javaParamSlots[i],
+                    PrimitiveKind.NONE,
+                    -1,
+                    checked,
+                    null,
+                    nominalTypes);
             m.aastore();
         }
     }

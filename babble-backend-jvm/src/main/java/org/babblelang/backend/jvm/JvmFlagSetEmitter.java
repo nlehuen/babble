@@ -76,6 +76,19 @@ final class JvmFlagSetEmitter {
                 fs.isWide() ? BOX64_DESC : BOX32_DESC);
     }
 
+    /** Boxes the raw bits of a flagset on top of the stack, without a scratch local slot. */
+    static void emitBoxBits(JvmCodeWriter mv, String enumJvm, HirFlagSetMeta fs) {
+        pushSchemaArgs(mv, enumJvm, fs);
+        mv.invokestatic(
+                BABBLE_FLAG_SET,
+                "boxBits",
+                "("
+                        + (fs.isWide() ? "J" : "I")
+                        + "Ljava/lang/Class;Ljava/lang/String;Ljava/lang/String;Z)L"
+                        + BABBLE_FLAG_SET
+                        + ";");
+    }
+
     /** Unboxes a {@code BabbleFlagSet} {@code Object} already on top of the JVM operand stack. */
     static void emitUnboxOnStack(JvmCodeWriter mv, HirFlagSetMeta fs) {
         mv.ldc(fs.enumTypeId());

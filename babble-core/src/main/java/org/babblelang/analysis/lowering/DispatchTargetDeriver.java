@@ -991,7 +991,12 @@ final class DispatchTargetDeriver {
             LoweringTargets.FunctionSignature sig =
                     canUseTypedIndy
                             ? new LoweringTargets.FunctionSignature(
-                                    paramKinds, returnKind, optionalParamBits)
+                                            paramKinds, returnKind, optionalParamBits)
+                                    .withFlagSets(
+                                            params.stream()
+                                                    .map(CallableParam::type)
+                                                    .toArray(Type[]::new),
+                                            function.result())
                             : null;
             if (targetCallableId > 0 || sig != null) {
                 lowering.setBabbleCallTarget(nodeId, targetCallableId, sig);

@@ -18,10 +18,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.common.CallSite;
 import org.babblelang.common.ClassShape;
+import org.babblelang.ir.hir.HirFlagSetMeta;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 import org.babblelang.runtime.jvm.CallableHandles;
@@ -103,21 +105,21 @@ final class ConstantPool {
             staticHandle(
                     SITE_CONSTANTS,
                     "functionMeta",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
                             + CALLABLE_META
                             + ";");
     private static final DirectMethodHandleDesc COMPILED_METHOD_BSM =
             staticHandle(
                     SITE_CONSTANTS,
                     "compiledMethod",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
                             + COMPILED_METHOD
                             + ";");
     private static final DirectMethodHandleDesc INTERFACE_DEFAULT_METHOD_BSM =
             staticHandle(
                     SITE_CONSTANTS,
                     "interfaceDefaultMethod",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;Ljava/lang/Class;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;Ljava/lang/Class;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
                             + COMPILED_METHOD
                             + ";");
     private static final DirectMethodHandleDesc OVERLOAD_SET_BSM =
@@ -131,7 +133,7 @@ final class ConstantPool {
             staticHandle(
                     SITE_CONSTANTS,
                     "constructorBody",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
+                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;Ljava/lang/invoke/MethodHandle;IIIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)L"
                             + CLASS_BODY
                             + ";");
     private static final DirectMethodHandleDesc CLASS_BODY_BSM =
@@ -163,9 +165,13 @@ final class ConstantPool {
     private final List<Entry> entries = new ArrayList<>();
     private final Map<List<String>, String> stringArrays = new HashMap<>();
 
-    ConstantPool(String className, String sourceName) {
+    /** Resolves the JVM internal name of an enum class from its type id. */
+    private final UnaryOperator<String> enumJvmNames;
+
+    ConstantPool(String className, String sourceName, UnaryOperator<String> enumJvmNames) {
         this.className = className;
         this.sourceName = sourceName;
+        this.enumJvmNames = enumJvmNames;
     }
 
     private static DynamicConstantDesc<?> condy(
@@ -401,6 +407,53 @@ final class ConstantPool {
         return packWidenRanks(fn.params());
     }
 
+    /**
+     * Describes the unboxed {@code flagset of E} parameters and return ({@code BIP082}) for {@code
+     * CallableHandles.unpackFlagSets}: dynamic calls box and unbox them as {@code BabbleFlagSet}.
+     */
+    private String packFlagSets(
+            List<HirParam> params, PrimitiveKind returnKind, HirFlagSetMeta returnFlagSet) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < params.size(); i++) {
+            HirParam p = params.get(i);
+            addFlagSet(out, i, p.kind(), p.flagSet());
+        }
+        addFlagSet(out, params.size(), returnKind, returnFlagSet);
+        return packStrings(out.toArray(new String[0]));
+    }
+
+    private String packFlagSets(HirFunction fn) {
+        return packFlagSets(fn.params(), fn.returnKind(), fn.returnFlagSet());
+    }
+
+    /** Describes the flagset arguments and result of a typed call for {@code typedCallFlagSets}. */
+    String packFlagSets(LoweringTargets.FunctionSignature sig) {
+        if (sig.flagSets() == null) {
+            return "";
+        }
+        List<String> out = new ArrayList<>();
+        PrimitiveKind[] kinds = sig.parameterKinds();
+        for (int i = 0; i <= kinds.length; i++) {
+            addFlagSet(
+                    out,
+                    i,
+                    i < kinds.length ? kinds[i] : sig.returnKind(),
+                    HirFlagSetMeta.from(sig.flagSet(i), -1));
+        }
+        return packStrings(out.toArray(new String[0]));
+    }
+
+    private void addFlagSet(List<String> out, int index, PrimitiveKind kind, HirFlagSetMeta fs) {
+        if (fs == null || kind != fs.storageKind()) {
+            return;
+        }
+        out.add(Integer.toString(index));
+        out.add(enumJvmNames.apply(fs.enumTypeId()));
+        out.add(fs.enumTypeId());
+        out.add(fs.enumName());
+        out.add(fs.isSparse() ? "sparse" : "");
+    }
+
     DynamicConstantDesc<?> functionMetaCondy(
             HirFunction fn,
             String ownerClass,
@@ -433,7 +486,8 @@ final class ConstantPool {
                 packStrings(fn.paramNames()),
                 packBooleans(fn.optionalFlags()),
                 packWidenRanks(fn),
-                paramChecks != null ? packStrings(paramChecks) : "");
+                paramChecks != null ? packStrings(paramChecks) : "",
+                packFlagSets(fn));
     }
 
     void emitFunctionMeta(
@@ -473,7 +527,8 @@ final class ConstantPool {
                         packStrings(fn.paramNames()),
                         packBooleans(fn.optionalFlags()),
                         packWidenRanks(fn),
-                        paramChecks != null ? packStrings(paramChecks) : ""));
+                        paramChecks != null ? packStrings(paramChecks) : "",
+                        packFlagSets(fn)));
     }
 
     DynamicConstantDesc<?> compiledMethodCondy(
@@ -501,7 +556,8 @@ final class ConstantPool {
                 packStrings(fn.paramNames()),
                 packBooleans(fn.optionalFlags()),
                 packWidenRanks(fn),
-                paramChecks != null ? packStrings(paramChecks) : "");
+                paramChecks != null ? packStrings(paramChecks) : "",
+                packFlagSets(fn));
     }
 
     void emitCompiledMethod(
@@ -576,7 +632,8 @@ final class ConstantPool {
                         packStrings(paramNames),
                         packBooleans(optFlags),
                         packWidenRanks(params),
-                        paramChecks != null ? packStrings(paramChecks) : ""));
+                        paramChecks != null ? packStrings(paramChecks) : "",
+                        packFlagSets(params, PrimitiveKind.NONE, null)));
     }
 
     void emitClassBody(JvmCodeWriter mv, DirectMethodHandleDesc clsMethodHandle) {

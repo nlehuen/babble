@@ -4,10 +4,12 @@ import static org.babblelang.backend.jvm.JvmPrimitives.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.NominalRefTypes;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirExpr;
+import org.babblelang.ir.hir.HirFlagSetMeta;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirParam;
 
@@ -24,8 +26,13 @@ final class JvmNominalTypes {
     private final Map<String, String> allClassJvmNames;
     private final Map<String, String> allInterfaceJvmNames;
 
+    private final UnaryOperator<String> enumJvmNames;
+
     JvmNominalTypes(
-            Map<String, String> allClassJvmNames, Map<String, String> allInterfaceJvmNames) {
+            Map<String, String> allClassJvmNames,
+            Map<String, String> allInterfaceJvmNames,
+            UnaryOperator<String> enumJvmNames) {
+        this.enumJvmNames = enumJvmNames;
         this.allClassJvmNames = allClassJvmNames != null ? allClassJvmNames : Map.of();
         this.allInterfaceJvmNames = allInterfaceJvmNames != null ? allInterfaceJvmNames : Map.of();
     }
@@ -251,14 +258,15 @@ final class JvmNominalTypes {
         }
     }
 
-    static void emitAdaptKindAndRef(
+    void emitAdaptKindAndRef(
             JvmCodeWriter mv,
             PrimitiveKind fromKind,
             String fromResolvedDesc,
             PrimitiveKind toKind,
             String toResolvedDesc,
+            HirFlagSetMeta flagSet,
             JvmClassBuilder writer) {
-        emitAdaptKind(mv, fromKind, toKind);
+        emitAdaptKind(mv, fromKind, toKind, flagSet);
         if (toKind != PrimitiveKind.NONE) {
             return;
         }
@@ -281,7 +289,206 @@ final class JvmNominalTypes {
         mv.checkcast(targetInternal);
     }
 
+    /**
+     * {@link JvmPrimitives#emitAdaptKind} for a value that may be a {@code flagset of E} ({@code
+     * BIP082}): its raw bits box to a {@code BabbleFlagSet}, not to an {@code Integer}/{@code
+     * Long}.
+     */
+    void emitAdaptKind(
+            JvmCodeWriter m, PrimitiveKind from, PrimitiveKind to, HirFlagSetMeta flagSet) {
+        if (flagSet != null && from != to) {
+            if (to == PrimitiveKind.NONE) {
+                boxFlagSet(m, from, flagSet);
+                return;
+            }
+            if (from == PrimitiveKind.NONE) {
+                JvmFlagSetEmitter.emitUnboxOnStack(m, flagSet);
+                return;
+            }
+        }
+        JvmPrimitives.emitAdaptKind(m, from, to);
+    }
+
+    /**
+     * Boxes the raw bits of a flagset on top of the stack and returns the kind that the stack then
+     * has: {@code kind} itself when there is no flagset to box.
+     */
+    PrimitiveKind boxFlagSet(JvmCodeWriter m, PrimitiveKind kind, HirFlagSetMeta flagSet) {
+        if (flagSet == null || !kind.isPrimitive()) {
+            return kind;
+        }
+        JvmFlagSetEmitter.emitBoxBits(m, enumJvmNames.apply(flagSet.enumTypeId()), flagSet);
+        return PrimitiveKind.NONE;
+    }
+
+    /**
+     * Adapts the result of {@code fn} on top of the stack to the return of a {@code sig} bridge.
+     */
+    void emitAdaptReturn(
+            JvmCodeWriter m,
+            HirFunction fn,
+            LoweringTargets.FunctionSignature sig,
+            JvmClassBuilder writer) {
+        emitAdaptKindAndRef(
+                m,
+                fn.returnKind(),
+                resolvedReturnDesc(fn),
+                sig.returnKind(),
+                resolvedReturnDesc(sig),
+                fn.returnFlagSet() != null ? fn.returnFlagSet() : returnFlagSet(sig),
+                writer);
+    }
+
+    /** Adapts the result of a {@code from} method to the return of a {@code to} bridge. */
+    void emitAdaptReturn(
+            JvmCodeWriter m,
+            LoweringTargets.FunctionSignature from,
+            LoweringTargets.FunctionSignature to,
+            JvmClassBuilder writer) {
+        emitAdaptKindAndRef(
+                m,
+                from.returnKind(),
+                resolvedReturnDesc(from),
+                to.returnKind(),
+                resolvedReturnDesc(to),
+                from.returnFlagSet() != null ? returnFlagSet(from) : returnFlagSet(to),
+                writer);
+    }
+
+    /** Adapts the {@code Object} result of a dynamic call to the return of a {@code sig} bridge. */
+    void emitAdaptObjectReturn(
+            JvmCodeWriter m, LoweringTargets.FunctionSignature sig, JvmClassBuilder writer) {
+        emitAdaptKindAndRef(
+                m,
+                PrimitiveKind.NONE,
+                NominalRefTypes.OBJECT_DESC,
+                sig.returnKind(),
+                resolvedReturnDesc(sig),
+                returnFlagSet(sig),
+                writer);
+    }
+
+    private static HirFlagSetMeta returnFlagSet(LoweringTargets.FunctionSignature sig) {
+        return HirFlagSetMeta.from(sig.returnFlagSet(), -1);
+    }
+
+    void packBridgeArgsArray(
+            JvmCodeWriter m, LoweringTargets.FunctionSignature sig, int[] paramSlots) {
+        PrimitiveKind[] kinds = sig.parameterKinds();
+        if (kinds.length == 0) {
+            m.getstatic(ARGUMENTS, "NONE", "[Ljava/lang/Object;");
+            return;
+        }
+        ConstantPool.pushInt(m, kinds.length);
+        m.anewarray(OBJECT);
+        for (int i = 0; i < kinds.length; i++) {
+            m.dup();
+            ConstantPool.pushInt(m, i);
+            emitLoadBridgeArgBoxed(m, sig, paramSlots, i);
+            m.aastore();
+        }
+    }
+
+    private void emitLoadBridgeArgBoxed(
+            JvmCodeWriter m, LoweringTargets.FunctionSignature sig, int[] paramSlots, int index) {
+        PrimitiveKind pk = sig.parameterKinds()[index];
+        HirFlagSetMeta flagSet = HirFlagSetMeta.from(sig.flagSet(index), -1);
+        int optBit = sig.optionalOrdinal(index);
+        if (optBit < 0) {
+            loadKindOn(m, pk, paramSlots[index]);
+            emitAdaptKind(m, pk, PrimitiveKind.NONE, flagSet);
+            return;
+        }
+        int maskSlot = bridgeMaskSlot(sig);
+        JvmLabel present = new JvmLabel();
+        JvmLabel done = new JvmLabel();
+        emitJumpIfBridgeArgPresent(m, sig, maskSlot, optBit, present);
+        m.getstatic(ARGUMENTS, "MISSING", "Ljava/lang/Object;");
+        m.goto_(done);
+        m.labelBinding(present);
+        loadKindOn(m, pk, paramSlots[index]);
+        emitAdaptKind(m, pk, PrimitiveKind.NONE, flagSet);
+        m.labelBinding(done);
+    }
+
+    private void emitAdaptBridgeArg(
+            JvmCodeWriter m,
+            LoweringTargets.FunctionSignature sig,
+            int[] paramSlots,
+            int index,
+            PrimitiveKind toK,
+            int widenRank,
+            HirFlagSetMeta flagSet) {
+        PrimitiveKind fromK = sig.parameterKinds()[index];
+        int optBit = sig.optionalOrdinal(index);
+        boolean needsNullGuard =
+                optBit >= 0
+                        && fromK == PrimitiveKind.NONE
+                        && (toK != PrimitiveKind.NONE || widenRank >= 0);
+        if (!needsNullGuard) {
+            loadKindOn(m, fromK, paramSlots[index]);
+            emitAdaptKind(m, fromK, toK, flagSet);
+            if (toK == PrimitiveKind.NONE && widenRank >= 0) {
+                emitWidenBoxed(m, widenRank);
+            }
+            return;
+        }
+        int maskSlot = bridgeMaskSlot(sig);
+        JvmLabel present = new JvmLabel();
+        JvmLabel done = new JvmLabel();
+        emitJumpIfBridgeArgPresent(m, sig, maskSlot, optBit, present);
+        emitDefaultValueOn(m, toK);
+        m.goto_(done);
+        m.labelBinding(present);
+        loadKindOn(m, fromK, paramSlots[index]);
+        emitAdaptKind(m, fromK, toK, flagSet);
+        if (toK == PrimitiveKind.NONE && widenRank >= 0) {
+            emitWidenBoxed(m, widenRank);
+        }
+        m.labelBinding(done);
+    }
+
+    /** Adapts bridge argument {@code index} of {@code sig} to parameter {@code param}. */
     void emitAdaptBridgeArgAndRef(
+            JvmCodeWriter m,
+            LoweringTargets.FunctionSignature sig,
+            int[] paramSlots,
+            int index,
+            HirParam param,
+            JvmClassBuilder writer) {
+        emitAdaptBridgeArgAndRef(
+                m,
+                sig,
+                paramSlots,
+                index,
+                param.kind(),
+                param.nominalDescriptor(),
+                param.wideningRank(),
+                param.flagSet(),
+                writer);
+    }
+
+    /** Adapts bridge argument {@code index} of {@code sig} to the same parameter of {@code to}. */
+    void emitAdaptBridgeArgAndRef(
+            JvmCodeWriter m,
+            LoweringTargets.FunctionSignature sig,
+            int[] paramSlots,
+            int index,
+            LoweringTargets.FunctionSignature to,
+            JvmClassBuilder writer) {
+        emitAdaptBridgeArgAndRef(
+                m,
+                sig,
+                paramSlots,
+                index,
+                to.parameterKinds()[index],
+                to.parameterJvmDescriptor(index),
+                -1,
+                HirFlagSetMeta.from(to.flagSet(index), -1),
+                writer);
+    }
+
+    private void emitAdaptBridgeArgAndRef(
             JvmCodeWriter m,
             LoweringTargets.FunctionSignature sig,
             int[] paramSlots,
@@ -289,8 +496,11 @@ final class JvmNominalTypes {
             PrimitiveKind toKind,
             String toRawDesc,
             int widenRank,
+            HirFlagSetMeta toFlagSet,
             JvmClassBuilder writer) {
-        emitAdaptBridgeArg(m, sig, paramSlots, index, toKind, widenRank);
+        HirFlagSetMeta flagSet =
+                toFlagSet != null ? toFlagSet : HirFlagSetMeta.from(sig.flagSet(index), -1);
+        emitAdaptBridgeArg(m, sig, paramSlots, index, toKind, widenRank, flagSet);
         if (toKind == PrimitiveKind.NONE) {
             String fromDesc =
                     sig.parameterKinds()[index] == PrimitiveKind.NONE && widenRank < 0
@@ -299,7 +509,7 @@ final class JvmNominalTypes {
                             : NominalRefTypes.OBJECT_DESC;
             String toDesc = resolveParamOrReturnDesc(toKind, toRawDesc);
             emitAdaptKindAndRef(
-                    m, PrimitiveKind.NONE, fromDesc, PrimitiveKind.NONE, toDesc, writer);
+                    m, PrimitiveKind.NONE, fromDesc, PrimitiveKind.NONE, toDesc, null, writer);
         }
     }
 }
