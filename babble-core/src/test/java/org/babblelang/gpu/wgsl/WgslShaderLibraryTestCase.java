@@ -364,6 +364,7 @@ public class WgslShaderLibraryTestCase {
                         }
                       } catch (e) {
                         out.ok = false;
+                        out.fatal = true;
                         out.errors.push('fatal: ' + String(e?.message ?? e));
                       }
                       await fetch('/report', { method: 'POST', body: JSON.stringify(out) });
@@ -424,6 +425,8 @@ public class WgslShaderLibraryTestCase {
                       let res;
                       try {
                         res = await runAttempt(1);
+                        // The GPU process died before judging every shader: a browser failure.
+                        if (res.fatal) res = await runAttempt(2);
                       } catch (e1) {
                         res = await runAttempt(2);
                       }
