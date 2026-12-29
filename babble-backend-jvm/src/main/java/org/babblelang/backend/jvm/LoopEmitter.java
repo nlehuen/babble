@@ -100,13 +100,15 @@ final class LoopEmitter {
         }
         if ((kind == LoweringTargets.ForKind.ARRAY || kind == LoweringTargets.ForKind.SLICE)
                 && target.arrayClass() != null) {
-            emitArrayFor(
-                    f,
-                    target.arrayClass(),
-                    kind == LoweringTargets.ForKind.SLICE,
-                    result,
-                    head,
-                    end);
+            if (kind == LoweringTargets.ForKind.SLICE) {
+                emitSliceFor(f, target.arrayClass(), result, head, end);
+            } else {
+                emitArrayFor(f, target.arrayClass(), result, head, end);
+            }
+            return;
+        }
+        if (kind == LoweringTargets.ForKind.ND_SEQ) {
+            emitNdSeqFor(f, result, head, end);
             return;
         }
         if (kind == LoweringTargets.ForKind.FLAGSET
@@ -379,6 +381,18 @@ final class LoopEmitter {
                             || op.kind() == LoweringTargets.SliceOpKind.GET_U8
                             || op.kind() == LoweringTargets.SliceOpKind.GET_U16_LE
                             || op.kind() == LoweringTargets.SliceOpKind.GET_U16_BE;
+            case HirExpr.Intrinsic in when in.op() instanceof HirIntrinsic.NdSeqOp ns ->
+                    ns.plan() != null
+                            && (ns.plan().kind()
+                                            == org.babblelang.analysis.model.SeqCallPlan.OpKind
+                                                    .META_RANK
+                                    || ns.plan().kind()
+                                            == org.babblelang.analysis.model.SeqCallPlan.OpKind
+                                                    .META_SIZE
+                                    || (ns.plan().kind()
+                                                    == org.babblelang.analysis.model.SeqCallPlan
+                                                            .OpKind.META_DIM
+                                            && ns.plan().nothrow()));
             case HirExpr.Call c when c.target() instanceof HirCallTarget.CoreMethod cm ->
                     "size".equals(cm.memberName()) || "length".equals(cm.memberName());
             case HirExpr.Binary b ->
@@ -417,12 +431,7 @@ final class LoopEmitter {
     }
 
     private void emitArrayFor(
-            HirExpr.For f,
-            Class<?> arrClass,
-            boolean isSlice,
-            int result,
-            JvmLabel head,
-            JvmLabel end) {
+            HirExpr.For f, Class<?> arrClass, int result, JvmLabel head, JvmLabel end) {
         MethodEmitContext c = ctx();
         JvmCodeWriter mv = c.mv;
         Class<?> comp = arrClass.getComponentType();
@@ -432,34 +441,15 @@ final class LoopEmitter {
         int idxLocal = c.newLocal(PrimitiveKind.INT);
         JvmLabel step = new JvmLabel();
 
-        if (isSlice) {
-            int slLocal = c.newLocal();
-            emitter.emitBoxed(f.iterable());
-            mv.checkcast(RUNTIME + "Slice");
-            mv.astore(slLocal);
-            mv.aload(slLocal);
-            mv.getfield(RUNTIME + "Slice", "backing", "Ljava/lang/Object;");
-            mv.checkcast(arrDesc);
-            mv.astore(arrLocal);
-            mv.aload(slLocal);
-            mv.getfield(RUNTIME + "Slice", "offset", "I");
-            mv.dup();
-            mv.istore(idxLocal);
-            mv.aload(slLocal);
-            mv.getfield(RUNTIME + "Slice", "length", "I");
-            mv.insn(Opcode.IADD);
-            mv.istore(lenLocal);
-        } else {
-            emitter.emitBoxed(f.iterable());
-            mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
-            mv.checkcast(arrDesc);
-            mv.dup();
-            mv.astore(arrLocal);
-            mv.arraylength();
-            mv.istore(lenLocal);
-            mv.iconst_0();
-            mv.istore(idxLocal);
-        }
+        emitter.emitBoxed(f.iterable());
+        mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        mv.checkcast(arrDesc);
+        mv.dup();
+        mv.astore(arrLocal);
+        mv.arraylength();
+        mv.istore(lenLocal);
+        mv.iconst_0();
+        mv.istore(idxLocal);
 
         mv.labelBinding(head);
         c.line(f.meta().line());
@@ -488,6 +478,152 @@ final class LoopEmitter {
             mv.invokestatic(VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
         }
         emitForIterationBody(f, result, end, step, elemStackKind);
+        mv.labelBinding(step);
+        c.line(f.meta().line());
+        mv.iinc(idxLocal, 1);
+        mv.goto_(head);
+        mv.labelBinding(end);
+        c.line(f.meta().line());
+        if (result >= 0) {
+            mv.aload(result);
+        }
+        c.stackKind = PrimitiveKind.NONE;
+    }
+
+    private void emitSliceFor(
+            HirExpr.For f, Class<?> arrClass, int result, JvmLabel head, JvmLabel end) {
+        MethodEmitContext c = ctx();
+        JvmCodeWriter mv = c.mv;
+        Class<?> comp = arrClass.getComponentType();
+        int slLocal = c.newLocal();
+        int lenLocal = c.newLocal(PrimitiveKind.INT);
+        int countLocal = c.newLocal(PrimitiveKind.INT);
+        JvmLabel step = new JvmLabel();
+
+        emitter.emitBoxed(f.iterable());
+        mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        mv.checkcast(RUNTIME + "Slice");
+        mv.dup();
+        mv.astore(slLocal);
+        mv.getfield(RUNTIME + "Slice", "length", "I");
+        mv.istore(lenLocal);
+        mv.iconst_0();
+        mv.istore(countLocal);
+
+        boolean halfFloat =
+                comp == org.babblelang.runtime.jvm.Float16.class
+                        || comp == org.babblelang.runtime.jvm.BFloat16.class;
+        if (halfFloat) {
+            mv.labelBinding(head);
+            c.line(f.meta().line());
+            mv.iload(countLocal);
+            mv.iload(lenLocal);
+            mv.if_icmpge(end);
+            mv.aload(slLocal);
+            mv.iload(countLocal);
+            mv.invokevirtual(RUNTIME + "Slice", "getObject", "(I)Ljava/lang/Object;");
+            emitForIterationBody(f, result, end, step, PrimitiveKind.NONE);
+            mv.labelBinding(step);
+            c.line(f.meta().line());
+            mv.iinc(countLocal, 1);
+            mv.goto_(head);
+            mv.labelBinding(end);
+            c.line(f.meta().line());
+            if (result >= 0) {
+                mv.aload(result);
+            }
+            c.stackKind = PrimitiveKind.NONE;
+            return;
+        }
+
+        String arrDesc = descriptor(arrClass);
+        int arrLocal = c.newLocal();
+        int posLocal = c.newLocal(PrimitiveKind.INT);
+        int strideLocal = c.newLocal(PrimitiveKind.INT);
+        mv.aload(slLocal);
+        mv.getfield(RUNTIME + "Slice", "backing", "Ljava/lang/Object;");
+        mv.checkcast(arrDesc);
+        mv.astore(arrLocal);
+        mv.aload(slLocal);
+        mv.getfield(RUNTIME + "Slice", "offset", "I");
+        mv.istore(posLocal);
+        mv.aload(slLocal);
+        mv.getfield(RUNTIME + "Slice", "stride", "I");
+        mv.istore(strideLocal);
+
+        mv.labelBinding(head);
+        c.line(f.meta().line());
+        mv.iload(countLocal);
+        mv.iload(lenLocal);
+        mv.if_icmpge(end);
+
+        mv.aload(arrLocal);
+        mv.iload(posLocal);
+        PrimitiveKind elemStackKind = javaPrimitiveKind(comp);
+        if (elemStackKind != PrimitiveKind.NONE) {
+            Opcode aload =
+                    switch (elemStackKind) {
+                        case BYTE, BOOL -> Opcode.BALOAD;
+                        case SHORT -> Opcode.SALOAD;
+                        case INT -> Opcode.IALOAD;
+                        case LONG -> Opcode.LALOAD;
+                        case FLOAT -> Opcode.FALOAD;
+                        case DOUBLE -> Opcode.DALOAD;
+                        case CHAR -> Opcode.CALOAD;
+                        case FLOAT16, BFLOAT16, NONE -> Opcode.AALOAD;
+                    };
+            mv.insn(aload);
+        } else {
+            mv.aaload();
+            mv.invokestatic(VALUES, "fromJava", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        }
+        emitForIterationBody(f, result, end, step, elemStackKind);
+        mv.labelBinding(step);
+        c.line(f.meta().line());
+        mv.iinc(countLocal, 1);
+        mv.iload(posLocal);
+        mv.iload(strideLocal);
+        mv.insn(Opcode.IADD);
+        mv.istore(posLocal);
+        mv.goto_(head);
+        mv.labelBinding(end);
+        c.line(f.meta().line());
+        if (result >= 0) {
+            mv.aload(result);
+        }
+        c.stackKind = PrimitiveKind.NONE;
+    }
+
+    private void emitNdSeqFor(HirExpr.For f, int result, JvmLabel head, JvmLabel end) {
+        MethodEmitContext c = ctx();
+        JvmCodeWriter mv = c.mv;
+        int seqLocal = c.newLocal();
+        int lenLocal = c.newLocal(PrimitiveKind.INT);
+        int idxLocal = c.newLocal(PrimitiveKind.INT);
+        JvmLabel step = new JvmLabel();
+
+        emitter.emitBoxed(f.iterable());
+        mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
+        mv.dup();
+        mv.astore(seqLocal);
+        mv.iconst_0();
+        mv.invokestatic(RUNTIME + "NdSeqRuntime", "dim", "(Ljava/lang/Object;I)I");
+        mv.istore(lenLocal);
+        mv.iconst_0();
+        mv.istore(idxLocal);
+
+        mv.labelBinding(head);
+        c.line(f.meta().line());
+        mv.iload(idxLocal);
+        mv.iload(lenLocal);
+        mv.if_icmpge(end);
+
+        mv.aload(seqLocal);
+        mv.iconst_0();
+        mv.iload(idxLocal);
+        mv.invokestatic(
+                RUNTIME + "NdSeqRuntime", "select", "(Ljava/lang/Object;II)Ljava/lang/Object;");
+        emitForIterationBody(f, result, end, step, PrimitiveKind.NONE);
         mv.labelBinding(step);
         c.line(f.meta().line());
         mv.iinc(idxLocal, 1);

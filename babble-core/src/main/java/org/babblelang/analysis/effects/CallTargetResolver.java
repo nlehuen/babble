@@ -656,10 +656,12 @@ final class CallTargetResolver {
                 TypedExpr.CallArg arg = args.get(i);
                 argExprs[i] = arg.expr();
                 argLabels[i] = w.tree.textOf(arg.argSpan(), w.tree.exprLabel(arg.expr()));
-                argRefs[i] = w.eval(argExprs[i]).ref();
-                w.flow.pushOperand(argRefs[i]);
-                pushed++;
+                EvalResult argEval = w.eval(argExprs[i]);
+                argRefs[i] = argEval.ref();
                 Type argType = w.effectiveType(argExprs[i]);
+                w.flow.pushOperand(
+                        argRefs[i], SeqEffectAnalyzer.isBorrowedTensor(argEval.cap(), argType));
+                pushed++;
                 for (Type m : Type.membersOf(argType)) {
                     if (m instanceof FunctionType fn) {
                         int cid = w.tree.typingFacts().functionLiteralId(fn);

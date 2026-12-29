@@ -330,6 +330,7 @@ final class EffectEscapeRules {
         if (state.activeParallelBranch != null && !state.activeThreadsafeCall) {
             ParallelEffectAnalyzer.onBranchTargetMutation(state, target, null, port);
         }
+        port.checkNoLiveTensorBorrow(target, reason, atKey);
         port.checkCaseTargetMutation(target, reason, atKey, shallow);
         if (!state.flow.activeForIterables.isEmpty()) {
             boolean reported = false;

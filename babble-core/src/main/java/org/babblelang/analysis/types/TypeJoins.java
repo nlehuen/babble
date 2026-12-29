@@ -11,6 +11,8 @@ import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
+import org.babblelang.analysis.model.TupleElem;
+import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.effects.Effect;
 
@@ -42,6 +44,32 @@ final class TypeJoins {
             InstanceType joinedInst = TensorTypeAlgebra.joinInstanceRefinements(algebra, ia, ib);
             if (joinedInst != null) {
                 return joinedInst;
+            }
+        }
+        if (a instanceof Type.Array aa
+                && b instanceof Type.Array ab
+                && aa.element().equals(ab.element())
+                && aa.elementCapability() == ab.elementCapability()) {
+            return new Type.Array(
+                    aa.element(),
+                    TensorTypeAlgebra.joinSeqShapes(
+                            aa.shape(), ab.shape(), algebra.activeDimConstraints()),
+                    aa.elementCapability());
+        }
+        if (a instanceof Type.Slice sa
+                && b instanceof Type.Slice sb
+                && sa.element().equals(sb.element())
+                && sa.elementCapability() == sb.elementCapability()) {
+            return new Type.Slice(
+                    sa.element(),
+                    TensorTypeAlgebra.joinSeqShapes(
+                            sa.shape(), sb.shape(), algebra.activeDimConstraints()),
+                    sa.elementCapability());
+        }
+        if (a instanceof TupleType ta && b instanceof TupleType tb) {
+            TupleType joinedTup = joinConcreteTuples(algebra, ta, tb);
+            if (joinedTup != null) {
+                return joinedTup;
             }
         }
         Type numJoined = PureOperatorRules.numericWideningJoin(a, b);
@@ -87,13 +115,70 @@ final class TypeJoins {
         if (current instanceof Type.Tensor ta && value instanceof Type.Tensor tb) {
             return TensorTypeAlgebra.joinTensors(ta, tb, algebra.activeDimConstraints());
         }
+        if (current instanceof Type.Array aa
+                && value instanceof Type.Array ab
+                && aa.element().equals(ab.element())
+                && aa.elementCapability() == ab.elementCapability()) {
+            return new Type.Array(
+                    aa.element(),
+                    TensorTypeAlgebra.joinSeqShapes(
+                            aa.shape(), ab.shape(), algebra.activeDimConstraints()),
+                    aa.elementCapability());
+        }
+        if (current instanceof Type.Slice sa
+                && value instanceof Type.Slice sb
+                && sa.element().equals(sb.element())
+                && sa.elementCapability() == sb.elementCapability()) {
+            return new Type.Slice(
+                    sa.element(),
+                    TensorTypeAlgebra.joinSeqShapes(
+                            sa.shape(), sb.shape(), algebra.activeDimConstraints()),
+                    sa.elementCapability());
+        }
         if (current instanceof InstanceType ia && value instanceof InstanceType ib) {
             InstanceType joinedInst = TensorTypeAlgebra.joinInstanceRefinements(algebra, ia, ib);
             if (joinedInst != null) {
                 return joinedInst;
             }
         }
+        if (current instanceof TupleType ta && value instanceof TupleType tb) {
+            TupleType joinedTup = joinConcreteTuples(algebra, ta, tb);
+            if (joinedTup != null) {
+                return joinedTup;
+            }
+        }
         return PureOperatorRules.numericWideningJoin(current, value);
+    }
+
+    private static TupleType joinConcreteTuples(TypeAlgebra algebra, TupleType ta, TupleType tb) {
+        if (!ta.isConcrete() || !tb.isConcrete() || ta.size() != tb.size()) {
+            return null;
+        }
+        List<TupleElem> elems = new ArrayList<>(ta.size());
+        for (int i = 0; i < ta.size(); i++) {
+            TupleElem ea = ta.elements().get(i);
+            TupleElem eb = tb.elements().get(i);
+            if (ea.capability() != eb.capability()) {
+                return null;
+            }
+            if (ea.capability().isMut()) {
+                if (!ea.type().equals(eb.type())) {
+                    return null;
+                }
+                elems.add(ea);
+                continue;
+            }
+            Type ej = join(algebra, ea.type(), eb.type());
+            if (ej == null || !algebra.subtype(ea.type(), ej) || !algebra.subtype(eb.type(), ej)) {
+                ej = Type.union(ea.type(), eb.type());
+                if (!algebra.subtype(ea.type(), ej) || !algebra.subtype(eb.type(), ej)) {
+                    return null;
+                }
+            }
+            elems.add(new TupleElem(ej, ea.capability(), false));
+        }
+        TupleType out = new TupleType(elems);
+        return algebra.assignable(ta, out) && algebra.assignable(tb, out) ? out : null;
     }
 
     private static boolean sameParameters(FunctionType fa, FunctionType fb) {

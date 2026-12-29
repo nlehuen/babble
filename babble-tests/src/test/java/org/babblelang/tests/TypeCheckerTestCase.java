@@ -724,10 +724,10 @@ public class TypeCheckerTestCase {
                         + "def badIfaceArg: tests.JavaClassDemo.ArrayTransformer? of int = null";
         assertDiagnostics(
                 source,
-                "8:37 Type error: expected array of string?, got array of string",
+                "8:37 Type error: expected array of string?, got array of (string, 1)",
                 "13:38 Type error: expected array of Shape, got array of (Shape & Named)",
-                "15:34 Type error: expected array of any, got array of (int | string)",
-                "21:22 Type error: expected array of int, got array of string",
+                "15:34 Type error: expected array of any, got array of (int | string, 2)",
+                "21:22 Type error: expected array of int, got array of (string, 1)",
                 "26:59 Type error: type argument int cannot be a primitive in array of E");
         assertWarnings(
                 source,

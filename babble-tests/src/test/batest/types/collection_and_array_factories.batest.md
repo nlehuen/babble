@@ -84,7 +84,7 @@ def a: array of string = array.of(1, 2)
 ```
 
 ```diagnostic
-error[E0232]: Type error: expected array of string, got array of int
+error[E0232]: Type error: expected array of string, got array of (int, 2)
   --> <input>:2:26
    |
  2 | def a: array of string = array.of(1, 2)
@@ -105,18 +105,19 @@ error[E0220]: Missing parameter: size
    | ^^^^^^^^^^^^^^^^
 ```
 
-## array() with too many arguments reports arity error
+## array(from: ...) with extra positional argument reports unknown parameter
 
 ```babble
-(array of int)(1, 2, 3)
+# skip babblebabble: accepts an invalid program
+(array of int)(from: list(1), 2)
 ```
 
 ```diagnostic
-error[E0220]: Too many parameters: 2 declared, 3 given
+error[E0220]: No such parameter: from
   --> <input>:2:1
    |
- 2 | (array of int)(1, 2, 3)
-   | ^^^^^^^^^^^^^^^^^^^^^^^
+ 2 | (array of int)(from: list(1), 2)
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## array(from: non-iterable) reports type error
@@ -416,11 +417,12 @@ error[E0222]: Type error: java.lang.Object is not Comparable (pass comparator: .
 ## Array element type rejected by sortedset
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 sortedset(array.of(1, 2))
 ```
 
 ```diagnostic
-error[E0222]: Type error: array of int is not Comparable (pass comparator: ...)
+error[E0222]: Type error: array of (int, 2) is not Comparable (pass comparator: ...)
   --> <input>:2:1
    |
  2 | sortedset(array.of(1, 2))

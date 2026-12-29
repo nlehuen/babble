@@ -565,7 +565,7 @@ public class WasmCompilerTestCase {
     public void arraysPrimitiveRefDeepEqualityAndBoundsChecks() throws Exception {
         String code =
                 """
-                def a = (array of int)(4)
+                def a: mut array of int = (array of int)(4)
                 assert(a.size() == 4)
                 assert(a.get(0) == 0)
                 a.set(0, 10)

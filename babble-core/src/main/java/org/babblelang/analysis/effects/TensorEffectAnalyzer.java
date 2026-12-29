@@ -82,7 +82,11 @@ final class TensorEffectAnalyzer {
         EvalResult recvEval =
                 op.receiver() != null ? w.eval(op.receiver()) : EvalResult.EMPTY_CONST_SHARED;
         ValueRef recvRef = recvEval.ref();
-        w.flow.pushOperand(recvRef);
+        w.flow.pushOperand(
+                recvRef,
+                op.receiver() != null
+                        && SeqEffectAnalyzer.isBorrowedTensor(
+                                recvEval.cap(), w.effectiveType(op.receiver())));
         int nArgs = op.args().size();
         TypedExpr[] argExprs = new TypedExpr[nArgs];
         EvalResult[] argEvals = new EvalResult[nArgs];
@@ -91,7 +95,10 @@ final class TensorEffectAnalyzer {
             argExprs[i] = op.args().get(i).expr();
             argEvals[i] = w.eval(argExprs[i]);
             argRefs[i] = argEvals[i].ref();
-            w.flow.pushOperand(argRefs[i]);
+            w.flow.pushOperand(
+                    argRefs[i],
+                    SeqEffectAnalyzer.isBorrowedTensor(
+                            argEvals[i].cap(), w.effectiveType(argExprs[i])));
         }
         try {
             TensorCallPlan plan = op.plan();
@@ -122,7 +129,8 @@ final class TensorEffectAnalyzer {
                 Type argType = w.effectiveType(argExprs[i]);
                 if (i == 0 && plan.requiresUniqueArg0()) {
                     paramModes[i] = CallContract.SlotMode.UNIQUE_CONSUME;
-                } else if (i == 0 && kind == OpKind.OP_COPY_TO) {
+                } else if (i == 0
+                        && (kind == OpKind.OP_COPY_TO || kind == OpKind.OP_COPY_TO_SLICE)) {
                     paramModes[i] = new CallContract.SlotMode(true, true, true, false, true, false);
                 } else if (i == 0 && kind == OpKind.OP_WITH_DIMS) {
                     paramModes[i] = CallContract.SlotMode.CONST_BORROW;
@@ -175,9 +183,19 @@ final class TensorEffectAnalyzer {
             } else if (kind == OpKind.BUILDER_SET || kind == OpKind.BUILDER_FILL) {
                 recipe = new CallContract.ReturnRecipe.Projection(true, new BitSet(0), null, false);
                 outCap = Capability.MUT_BORROWED;
+            } else if (kind == OpKind.OP_AS_SLICE) {
+                recipe = CallContract.ReturnRecipe.BORROW_VIEW;
+                outCap = Capability.CONST_BORROWED;
             } else if (plan.isView()) {
-                recipe = new CallContract.ReturnRecipe.Projection(true, new BitSet(0), null, false);
-                outCap = Capability.CONST_SHARED;
+                if (recvEval.cap() == Capability.CONST_BORROWED) {
+                    recipe = CallContract.ReturnRecipe.BORROW_VIEW;
+                    outCap = Capability.CONST_BORROWED;
+                } else {
+                    recipe =
+                            new CallContract.ReturnRecipe.Projection(
+                                    true, new BitSet(0), null, false);
+                    outCap = Capability.CONST_SHARED;
+                }
             } else if (plan.producesUnique()) {
                 recipe = new CallContract.ReturnRecipe.Fresh(new BitSet(0), false, false);
                 outCap = Capability.CONST_UNIQUE;

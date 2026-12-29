@@ -216,8 +216,16 @@ final class TypeWalk {
         return switch (type) {
             case Type.Union u -> anyMatchList(u.members(), predicate);
             case IntersectionType i -> anyMatchList(i.members(), predicate);
-            case Type.Array a -> anyMatch(a.element(), predicate);
-            case Type.Slice s -> anyMatch(s.element(), predicate);
+            case Type.Array a ->
+                    anyMatch(a.element(), predicate) || anyMatchShape(a.shape(), predicate);
+            case Type.Slice s ->
+                    anyMatch(s.element(), predicate) || anyMatchShape(s.shape(), predicate);
+            case Type.CoreArray ca ->
+                    anyMatch(ca.element(), predicate) || anyMatchShape(ca.shape(), predicate);
+            case Type.SeqMethod sm ->
+                    anyMatch(sm.receiver(), predicate)
+                            || (sm.explicitShape() != null
+                                    && anyMatchShape(sm.explicitShape(), predicate));
             case Type.FlagSet fs -> anyMatch(fs.enumType(), predicate);
             case Type.CoreFlagSet cf -> cf.enumType() != null && anyMatch(cf.enumType(), predicate);
             case Type.Tensor t ->
@@ -274,7 +282,8 @@ final class TypeWalk {
             case Type.CoreCollection cc -> anyMatchList(cc.typeArguments(), predicate);
             case JavaMethodType jm -> anyMatchList(jm.typeArguments(), predicate);
             case Type.ArrayOfFactory af ->
-                    af.element() != null && anyMatch(af.element(), predicate);
+                    (af.element() != null && anyMatch(af.element(), predicate))
+                            || anyMatchShape(af.shape(), predicate);
             case Type.Simple ignored -> false;
             case BoundedScalarType ignored -> false;
             case TypeVar ignored -> false;
@@ -339,11 +348,32 @@ final class TypeWalk {
             }
             case Type.Array a -> {
                 Type elem = mapTypes(a.element(), mapper);
-                yield elem != a.element() ? new Type.Array(elem, a.elementCapability()) : a;
+                TensorShape shape = mapShape(a.shape(), mapper);
+                yield (elem != a.element() || shape != a.shape())
+                        ? new Type.Array(elem, shape, a.elementCapability())
+                        : a;
             }
             case Type.Slice s -> {
                 Type elem = mapTypes(s.element(), mapper);
-                yield elem != s.element() ? new Type.Slice(elem, s.elementCapability()) : s;
+                TensorShape shape = mapShape(s.shape(), mapper);
+                yield (elem != s.element() || shape != s.shape())
+                        ? new Type.Slice(elem, shape, s.elementCapability())
+                        : s;
+            }
+            case Type.CoreArray ca -> {
+                Type elem = mapTypes(ca.element(), mapper);
+                TensorShape shape = mapShape(ca.shape(), mapper);
+                yield (elem != ca.element() || shape != ca.shape())
+                        ? new Type.CoreArray(elem, shape, ca.elementCapability())
+                        : ca;
+            }
+            case Type.SeqMethod sm -> {
+                Type recv = mapTypes(sm.receiver(), mapper);
+                TensorShape sh =
+                        sm.explicitShape() != null ? mapShape(sm.explicitShape(), mapper) : null;
+                yield (recv != sm.receiver() || sh != sm.explicitShape())
+                        ? new Type.SeqMethod(recv, sm.name(), sh)
+                        : sm;
             }
             case Type.FlagSet fs -> {
                 Type mapped = mapTypes(fs.enumType(), mapper);
@@ -472,12 +502,10 @@ final class TypeWalk {
                         : jm;
             }
             case Type.ArrayOfFactory af -> {
-                if (af.element() == null) {
-                    yield af;
-                }
-                Type mapped = mapTypes(af.element(), mapper);
-                yield mapped != af.element()
-                        ? new Type.ArrayOfFactory(mapped, af.elementCapability())
+                Type mapped = af.element() != null ? mapTypes(af.element(), mapper) : null;
+                TensorShape shape = mapShape(af.shape(), mapper);
+                yield (mapped != af.element() || shape != af.shape())
+                        ? new Type.ArrayOfFactory(mapped, shape, af.elementCapability())
                         : af;
             }
             default -> type;
@@ -710,9 +738,21 @@ final class TypeWalk {
         }
         if (a instanceof Type.Array aa
                 && b instanceof Type.Array ab
-                && aa.element().equals(ab.element())) {
+                && aa.element().equals(ab.element())
+                && aa.shape().equals(ab.shape())) {
             return new Type.Array(
-                    aa.element(), Capability.join(aa.elementCapability(), ab.elementCapability()));
+                    aa.element(),
+                    aa.shape(),
+                    Capability.join(aa.elementCapability(), ab.elementCapability()));
+        }
+        if (a instanceof Type.Slice sa
+                && b instanceof Type.Slice sb
+                && sa.element().equals(sb.element())
+                && sa.shape().equals(sb.shape())) {
+            return new Type.Slice(
+                    sa.element(),
+                    sa.shape(),
+                    Capability.join(sa.elementCapability(), sb.elementCapability()));
         }
         if (a instanceof InstanceType ia
                 && b instanceof InstanceType ib

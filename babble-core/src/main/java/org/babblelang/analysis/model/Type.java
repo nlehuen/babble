@@ -21,6 +21,8 @@ public sealed interface Type
                 Type.Union,
                 Type.Array,
                 Type.Slice,
+                Type.CoreArray,
+                Type.SeqMethod,
                 Type.FlagSet,
                 Type.CoreFlagSet,
                 Type.Tensor,
@@ -203,56 +205,115 @@ public sealed interface Type
         return TypeWalk.normalizeCaps(args, caps);
     }
 
-    /** A JVM array {@code array of T} (BIP020-D1) with stored/view element capability (BIP053). */
-    record Array(Type element, Capability elementCapability) implements Type {
+    /**
+     * A Babble array {@code array of T} or {@code array of (T, D0, ...)} ({@code BIP020-D1}, {@code
+     * BIP108-D1}) with stored/view element capability ({@code BIP053}).
+     */
+    record Array(Type element, TensorShape shape, Capability elementCapability) implements Type {
         public Array {
+            shape = shape != null ? shape : TensorShape.DYN_1D;
             elementCapability =
                     elementCapability != null ? elementCapability : Capability.CONST_SHARED;
         }
 
         public Array(Type element) {
-            this(element, Capability.CONST_SHARED);
+            this(element, TensorShape.DYN_1D, Capability.CONST_SHARED);
+        }
+
+        public Array(Type element, Capability elementCapability) {
+            this(element, TensorShape.DYN_1D, elementCapability);
+        }
+
+        public Array(Type element, TensorShape shape) {
+            this(element, shape, Capability.CONST_SHARED);
+        }
+
+        public boolean isRank1() {
+            return shape.isFixedRank() && shape.fixedRank() == 1;
         }
 
         public Array withCapability(Capability cap) {
-            return cap == elementCapability ? this : new Array(element, cap);
+            return cap == elementCapability ? this : new Array(element, shape, cap);
+        }
+
+        public Array withShape(TensorShape newShape) {
+            TensorShape norm = newShape != null ? newShape : TensorShape.DYN_1D;
+            return shape.equals(norm) ? this : new Array(element, norm, elementCapability);
         }
 
         @Override
         public String toString() {
-            String prefix =
-                    elementCapability == Capability.CONST_SHARED
-                            ? ""
-                            : elementCapability.surfacePrefixStored();
-            return "array of " + prefix + TypeWalk.formatArrayElement(element);
+            return TensorShape.formatArrayOrSlice("array", element, elementCapability, shape);
         }
     }
 
     /**
-     * Zero-copy borrowed 1-D sub-view {@code slice of T} ({@code BIP078-D2}) with stored/view
-     * element capability. Always {@code borrowed} (non-escaping).
+     * Zero-copy borrowed strided view {@code slice of T} or {@code slice of (T, D0, ...)} ({@code
+     * BIP078-D2}, {@code BIP108-D1}) with stored/view element capability. Always {@code borrowed}
+     * (non-escaping).
      */
-    record Slice(Type element, Capability elementCapability) implements Type {
+    record Slice(Type element, TensorShape shape, Capability elementCapability) implements Type {
         public Slice {
+            shape = shape != null ? shape : TensorShape.DYN_1D;
             elementCapability =
                     elementCapability != null ? elementCapability : Capability.CONST_SHARED;
         }
 
         public Slice(Type element) {
-            this(element, Capability.CONST_SHARED);
+            this(element, TensorShape.DYN_1D, Capability.CONST_SHARED);
+        }
+
+        public Slice(Type element, Capability elementCapability) {
+            this(element, TensorShape.DYN_1D, elementCapability);
+        }
+
+        public Slice(Type element, TensorShape shape) {
+            this(element, shape, Capability.CONST_SHARED);
+        }
+
+        public boolean isRank1() {
+            return shape.isFixedRank() && shape.fixedRank() == 1;
         }
 
         public Slice withCapability(Capability cap) {
-            return cap == elementCapability ? this : new Slice(element, cap);
+            return cap == elementCapability ? this : new Slice(element, shape, cap);
+        }
+
+        public Slice withShape(TensorShape newShape) {
+            TensorShape norm = newShape != null ? newShape : TensorShape.DYN_1D;
+            return shape.equals(norm) ? this : new Slice(element, norm, elementCapability);
         }
 
         @Override
         public String toString() {
-            String prefix =
-                    elementCapability == Capability.CONST_SHARED
-                            ? ""
-                            : elementCapability.surfacePrefixStored();
-            return "slice of " + prefix + TypeWalk.formatArrayElement(element);
+            return TensorShape.formatArrayOrSlice("slice", element, elementCapability, shape);
+        }
+    }
+
+    /** Core N-D array factory value {@code array of (T, D0, ...)} ({@code BIP108-D4}). */
+    record CoreArray(Type element, TensorShape shape, Capability elementCapability)
+            implements Type {
+        public CoreArray {
+            shape = shape != null ? shape : TensorShape.DYN_1D;
+            elementCapability =
+                    elementCapability != null ? elementCapability : Capability.CONST_SHARED;
+        }
+
+        @Override
+        public String toString() {
+            return TensorShape.formatArrayOrSlice("array", element, elementCapability, shape);
+        }
+    }
+
+    /**
+     * Uninvoked method/factory reference on {@code array}, {@code array of (...)}, or an {@code
+     * array}/{@code slice} value ({@code BIP108}). Resolved at call sites by {@code
+     * ArraySliceCallTyping}.
+     */
+    record SeqMethod(Type receiver, String name, TensorShape explicitShape) implements Type {
+        @Override
+        public String toString() {
+            return receiver + "." + name;
         }
     }
 
@@ -442,24 +503,30 @@ public sealed interface Type
     }
 
     /**
-     * The {@code of} factory of an array type ({@code array.of} or {@code (array of T).of}, BIP020
-     * §2.3).
+     * The {@code of} factory of an array type ({@code array.of}, {@code (array of T).of}, or {@code
+     * (array of (T, D0, ...)).of}, {@code BIP020} §2.3, {@code BIP108-D4}).
      */
-    record ArrayOfFactory(Type element, Capability elementCapability) implements Type {
+    record ArrayOfFactory(Type element, TensorShape shape, Capability elementCapability)
+            implements Type {
         public ArrayOfFactory {
+            shape = shape != null ? shape : TensorShape.DYN_1D;
             elementCapability =
                     elementCapability != null ? elementCapability : Capability.CONST_SHARED;
         }
 
         public ArrayOfFactory(Type element) {
-            this(element, Capability.CONST_SHARED);
+            this(element, TensorShape.DYN_1D, Capability.CONST_SHARED);
+        }
+
+        public ArrayOfFactory(Type element, Capability elementCapability) {
+            this(element, TensorShape.DYN_1D, elementCapability);
         }
 
         @Override
         public String toString() {
             return element == null
                     ? "array.of"
-                    : "(" + new Array(element, elementCapability) + ").of";
+                    : "(" + new Array(element, shape, elementCapability) + ").of";
         }
     }
 

@@ -34,9 +34,11 @@ public final class TypeDisplay {
                                             : display(m))
                             .collect(Collectors.joining(" & "));
             case Type.Array array ->
-                    "array" + of(List.of(array.element()), List.of(array.elementCapability()));
+                    "array" + seqOf(array.element(), array.shape(), array.elementCapability());
             case Type.Slice slice ->
-                    "slice" + of(List.of(slice.element()), List.of(slice.elementCapability()));
+                    "slice" + seqOf(slice.element(), slice.shape(), slice.elementCapability());
+            case Type.CoreArray ca ->
+                    "array" + seqOf(ca.element(), ca.shape(), ca.elementCapability());
             case Type.FlagSet fs -> "flagset of " + display(fs.enumType());
             case Type.CoreFlagSet cf ->
                     cf.enumType() == null ? "flagset" : "flagset of " + display(cf.enumType());
@@ -45,7 +47,7 @@ public final class TypeDisplay {
                     af.element() == null
                             ? "array.of"
                             : "(array"
-                                    + of(List.of(af.element()), List.of(af.elementCapability()))
+                                    + seqOf(af.element(), af.shape(), af.elementCapability())
                                     + ").of";
             case FunctionType function -> function(function);
             case Type.Overloaded overloaded ->
@@ -81,9 +83,9 @@ public final class TypeDisplay {
             Type base = members.get(0);
             return switch (base) {
                 case Type.Array array ->
-                        "array?" + of(List.of(array.element()), List.of(array.elementCapability()));
+                        "array?" + seqOf(array.element(), array.shape(), array.elementCapability());
                 case Type.Slice slice ->
-                        "slice?" + of(List.of(slice.element()), List.of(slice.elementCapability()));
+                        "slice?" + seqOf(slice.element(), slice.shape(), slice.elementCapability());
                 case Type.FlagSet fs -> "flagset? of " + display(fs.enumType());
                 case TupleType tuple -> "tuple?" + tuple(tuple).substring("tuple".length());
                 case InstanceType instance when !instance.typeArguments().isEmpty() ->
@@ -209,6 +211,37 @@ public final class TypeDisplay {
             }
         }
         return parameter.name() + typeStr + (parameter.optional() ? " = ..." : "");
+    }
+
+    private static String seqOf(
+            Type elem,
+            org.babblelang.analysis.model.TensorShape shape,
+            org.babblelang.analysis.model.Capability cap) {
+        if (shape == null || shape.isDefault1D()) {
+            return of(List.of(elem), List.of(cap));
+        }
+        String prefix =
+                cap == org.babblelang.analysis.model.Capability.CONST_SHARED
+                        ? ""
+                        : cap.surfacePrefixStored();
+        return " of (" + prefix + display(elem) + ", " + shape.format() + ")";
+    }
+
+    private static String formatExplicitSeq(
+            String keyword,
+            Type elem,
+            org.babblelang.analysis.model.TensorShape shape,
+            org.babblelang.analysis.model.Capability cap,
+            java.util.function.Predicate<Type> isDeeplyImmutable) {
+        if (shape == null || shape.isDefault1D()) {
+            return keyword + " of " + formatExplicitSeqElem(elem, cap, isDeeplyImmutable);
+        }
+        return keyword
+                + " of ("
+                + formatExplicitTypeArg(elem, cap, isDeeplyImmutable)
+                + ", "
+                + shape.format()
+                + ")";
     }
 
     /** {@code of int}, {@code of (string, int)}, or nothing without type arguments. */
@@ -342,13 +375,19 @@ public final class TypeDisplay {
                             .map(m -> formatWithExplicitCapabilities(m, isDeeplyImmutable))
                             .collect(Collectors.joining(" & "));
             case Type.Array arr ->
-                    "array of "
-                            + formatExplicitSeqElem(
-                                    arr.element(), arr.elementCapability(), isDeeplyImmutable);
+                    formatExplicitSeq(
+                            "array",
+                            arr.element(),
+                            arr.shape(),
+                            arr.elementCapability(),
+                            isDeeplyImmutable);
             case Type.Slice sl ->
-                    "slice of "
-                            + formatExplicitSeqElem(
-                                    sl.element(), sl.elementCapability(), isDeeplyImmutable);
+                    formatExplicitSeq(
+                            "slice",
+                            sl.element(),
+                            sl.shape(),
+                            sl.elementCapability(),
+                            isDeeplyImmutable);
             case Type.CoreCollection cc ->
                     cc.kind()
                             + formatExplicitTypeArgs(

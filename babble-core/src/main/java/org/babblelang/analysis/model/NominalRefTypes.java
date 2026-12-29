@@ -34,8 +34,13 @@ public final class NominalRefTypes {
         if (base instanceof Type.TensorBuilder) {
             return "Lorg/babblelang/runtime/tensor/TensorBuilder;";
         }
-        if (base instanceof Type.Slice) {
-            return "Lorg/babblelang/runtime/jvm/Slice;";
+        if (base instanceof Type.Slice sl) {
+            if (!sl.shape().isFixedRank()) {
+                return OBJECT_DESC;
+            }
+            return sl.shape().fixedRank() == 1
+                    ? "Lorg/babblelang/runtime/jvm/Slice;"
+                    : "Lorg/babblelang/runtime/jvm/NdSlice;";
         }
         if (base instanceof Type.FlagSet) {
             return "Lorg/babblelang/runtime/jvm/BabbleFlagSet;";
@@ -53,6 +58,12 @@ public final class NominalRefTypes {
             return OBJECT_DESC;
         }
         if (base instanceof Type.Array arr) {
+            if (!arr.shape().isFixedRank()) {
+                return OBJECT_DESC;
+            }
+            if (arr.shape().fixedRank() >= 2) {
+                return "Lorg/babblelang/runtime/jvm/NdArray;";
+            }
             if (unwrapAliasesAndNull(arr.element()) instanceof TypeVar) {
                 return OBJECT_DESC;
             }

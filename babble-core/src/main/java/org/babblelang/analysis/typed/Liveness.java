@@ -248,6 +248,7 @@ public final class Liveness {
             case TypedExpr.ArrayNew ignored -> true;
             case TypedExpr.CollectionNew ignored -> true;
             case TypedExpr.TensorOp ignored -> true;
+            case TypedExpr.SeqOp so -> so.plan() == null || !so.plan().nothrow();
             case TypedExpr.FlagSetOp ignored -> true;
             case TypedExpr.FieldRead ignored -> true;
             case TypedExpr.JavaFieldRead ignored -> true;
@@ -337,9 +338,12 @@ public final class Liveness {
                 yield transfer(fw.receiver(), beforeRhs);
             }
             case TypedExpr.IndexWrite iw -> {
-                BitSet beforeRhs = transfer(iw.rhs(), out);
-                BitSet beforeIdx = transfer(iw.index(), beforeRhs);
-                yield transfer(iw.receiver(), beforeIdx);
+                BitSet cur = transfer(iw.rhs(), out);
+                List<TypedExpr> idxs = iw.indices();
+                for (int i = idxs.size() - 1; i >= 0; i--) {
+                    cur = transfer(idxs.get(i), cur);
+                }
+                yield transfer(iw.receiver(), cur);
             }
             case TypedExpr.JavaFieldWrite jfw -> {
                 BitSet beforeRhs = transfer(jfw.rhs(), out);
@@ -444,6 +448,10 @@ public final class Liveness {
             case TypedExpr.TensorOp to -> {
                 BitSet beforeArgs = transferArgsReverse(to.args(), out);
                 yield to.receiver() != null ? transfer(to.receiver(), beforeArgs) : beforeArgs;
+            }
+            case TypedExpr.SeqOp so -> {
+                BitSet beforeArgs = transferArgsReverse(so.args(), out);
+                yield so.receiver() != null ? transfer(so.receiver(), beforeArgs) : beforeArgs;
             }
             case TypedExpr.FlagSetOp fs -> {
                 BitSet beforeArgs = transferArgsReverse(fs.args(), out);

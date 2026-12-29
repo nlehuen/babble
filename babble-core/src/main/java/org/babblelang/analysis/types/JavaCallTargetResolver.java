@@ -129,7 +129,7 @@ public final class JavaCallTargetResolver {
             member =
                     JavaTypeBridge.javaMember(
                             instance.type(), instance.typeArguments(), name, false, algebra);
-        } else if (receiver instanceof Type.Array array) {
+        } else if (receiver instanceof Type.Array array && array.isRank1()) {
             member =
                     JavaTypeBridge.javaMember(
                             JavaTypeBridge.checkedArrayClass(array),
@@ -205,7 +205,10 @@ public final class JavaCallTargetResolver {
             boolean hasSpread,
             boolean hasNamed,
             int argc) {
-        if (isSuperReceiver || hasSpread || !(rawRecv instanceof Type.Array arr)) {
+        if (isSuperReceiver
+                || hasSpread
+                || !(rawRecv instanceof Type.Array arr)
+                || !arr.isRank1()) {
             return null;
         }
         CoreOpSpec spec = CoreMemberRegistry.lookup(arr, name);
@@ -240,7 +243,8 @@ public final class JavaCallTargetResolver {
             int argc) {
         if (isSuperReceiver
                 || hasSpread
-                || (!(rawRecv instanceof Type.Array) && !(rawRecv instanceof Type.Slice))) {
+                || (!(rawRecv instanceof Type.Array arr0 && arr0.isRank1())
+                        && !(rawRecv instanceof Type.Slice sl0 && sl0.isRank1()))) {
             return null;
         }
         CoreOpSpec spec = CoreMemberRegistry.lookup(rawRecv, name);

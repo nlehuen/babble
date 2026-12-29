@@ -60,7 +60,13 @@ final class TensorO2Optimizer {
                 }
             }
             HirExpr cur = stmts.get(i);
-            HirExpr opt = optEGraphInsideExpr(cur, lifter, ownerId, nextVarId, rewrites);
+            boolean layoutObservedDef =
+                    cur instanceof HirExpr.Def ld
+                            && HirTensorLifter.hasLayoutObserverUse(stmts, i + 1, ld);
+            HirExpr opt =
+                    layoutObservedDef
+                            ? cur
+                            : optEGraphInsideExpr(cur, lifter, ownerId, nextVarId, rewrites);
             if (opt != cur) {
                 if (out == null) {
                     out = new ArrayList<>(stmts.size());
@@ -84,6 +90,12 @@ final class TensorO2Optimizer {
                 || expr instanceof HirExpr.Block
                 || expr instanceof HirExpr.For
                 || expr instanceof HirExpr.Try) {
+            return expr;
+        }
+        if (expr instanceof HirExpr.Intrinsic in
+                && in.op() instanceof HirIntrinsic.TensorOp to
+                && (to.plan().kind() == OpKind.OP_AS_SLICE
+                        || to.plan().kind() == OpKind.META_IS_CONTIGUOUS)) {
             return expr;
         }
         if (lifter.isLiftable(expr)) {

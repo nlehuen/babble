@@ -477,13 +477,14 @@ final class ArraySliceCoreSpecs {
         return (r, ctx) -> fixed;
     }
 
+    private static TensorShape shapeOf(Type r) {
+        return r instanceof Type.Array a ? a.shape() : ((Type.Slice) r).shape();
+    }
+
     private static Type copyToSig(Type r) {
         Type elem = elemOf(r);
         Capability cap = elemCapOf(r);
-        Type dstUnion =
-                r instanceof Type.Array
-                        ? Type.union(List.of(r, new Type.Slice(elem, cap)))
-                        : Type.union(List.of(new Type.Array(elem, cap), r));
+        Type dstUnion = Type.union(List.of(new Type.Array(elem, cap), new Type.Slice(elem, cap)));
         return new FunctionType(
                 List.of(
                         new CallableParam(
@@ -501,14 +502,14 @@ final class ArraySliceCoreSpecs {
                 BORROW_COPY_TO_EFFECTS);
     }
 
-    private static Type sliceCreationSig(Type elem, Capability elemCap, String name) {
+    private static Type sliceCreationSig(Type r, Type elem, Capability elemCap, String name) {
         Type.Slice sliceType = new Type.Slice(elem, elemCap);
         return switch (name) {
             case "asSlice" ->
                     new FunctionType(
                             List.of(),
                             List.of(),
-                            sliceType,
+                            new Type.Slice(elem, shapeOf(r), elemCap),
                             Capability.CONST_BORROWED,
                             BORROW_PURE_NOTHROW,
                             Set.of(),
@@ -636,7 +637,7 @@ final class ArraySliceCoreSpecs {
                                 new FunctionType(
                                         List.of(),
                                         List.of(),
-                                        new Type.Array(elemOf(r), elemCapOf(r)),
+                                        new Type.Array(elemOf(r), shapeOf(r), elemCapOf(r)),
                                         Capability.MUT_UNIQUE,
                                         BORROW_ALLOC_UNIQUE,
                                         Set.of(),
@@ -665,7 +666,7 @@ final class ArraySliceCoreSpecs {
                                     List.of(
                                             new CallableParam(
                                                     "other",
-                                                    r,
+                                                    new Type.Slice(elemOf(r), elemCapOf(r)),
                                                     false,
                                                     false,
                                                     false,
@@ -727,7 +728,7 @@ final class ArraySliceCoreSpecs {
                                                     "alpha", base, false, false, true, false),
                                             new CallableParam(
                                                     "x",
-                                                    r,
+                                                    new Type.Slice(elemOf(r), elemCapOf(r)),
                                                     false,
                                                     false,
                                                     false,
@@ -767,7 +768,7 @@ final class ArraySliceCoreSpecs {
                             false,
                             true);
             SignatureTemplate sig =
-                    (r, ctx) -> sliceCreationSig(elemOf(r), elemCapOf(r), row.name());
+                    (r, ctx) -> sliceCreationSig(r, elemOf(r), elemCapOf(r), row.name());
             out.add(
                     new CoreOpSpec(
                             row.arrayId(),
@@ -999,7 +1000,11 @@ final class ArraySliceCoreSpecs {
                                         List.of(
                                                 new CallableParam(
                                                         "other",
-                                                        r,
+                                                        sl
+                                                                ? new Type.Slice(
+                                                                        elemOf(r), elemCapOf(r))
+                                                                : new Type.Array(
+                                                                        elemOf(r), elemCapOf(r)),
                                                         false,
                                                         false,
                                                         false,

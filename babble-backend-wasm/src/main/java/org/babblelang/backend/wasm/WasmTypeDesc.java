@@ -23,6 +23,23 @@ public record WasmTypeDesc(
         String kind = descriptor.substring(0, first);
         String display = descriptor.substring(first + 1, last);
         String payload = descriptor.substring(last + 1);
+        if ("ndarray".equals(kind) || ("slice".equals(kind) && payload.startsWith("#"))) {
+            String spec = "slice".equals(kind) ? payload.substring(1) : payload;
+            int c1 = spec.indexOf(':');
+            int c2 = c1 >= 0 ? spec.indexOf(':', c1 + 1) : -1;
+            int c3 = c2 >= 0 ? spec.indexOf(':', c2 + 1) : -1;
+            List<WasmTypeDesc> ms = List.of();
+            if (c3 >= 0 && c3 + 1 < spec.length()) {
+                String enc1D = spec.substring(c3 + 1);
+                if (!enc1D.isEmpty()) {
+                    WasmTypeDesc elem1D = parse(decode(enc1D));
+                    if (elem1D != null) {
+                        ms = List.of(elem1D);
+                    }
+                }
+            }
+            return new WasmTypeDesc(kind, display, payload, ms);
+        }
         if ("union".equals(kind)
                 || "inter".equals(kind)
                 || "tuple".equals(kind)

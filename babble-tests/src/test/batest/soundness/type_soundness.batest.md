@@ -332,7 +332,7 @@ println(s.length())
 ```
 
 ```diagnostic
-error[E0232]: Type error: expected array of any, got array of (list(string))
+error[E0232]: Type error: expected array of any, got array of (list(string), 1)
   --> <input>:16:27
    |
 16 | def b: mut array of any = a
@@ -349,7 +349,7 @@ def b: mut array of any = a
 ```
 
 ```diagnostic
-error[E0232]: Type error: expected array of any, got array of (Cell(string))
+error[E0232]: Type error: expected array of any, got array of (Cell(string), 1)
   --> <input>:16:27
    |
 16 | def b: mut array of any = a
@@ -577,7 +577,7 @@ println(s.length())
 ```
 
 ```diagnostic
-error[E0232]: Type error: expected array of any, got array of (array of string)
+error[E0232]: Type error: expected array of any, got array of (array of (string, 1), 1)
   --> <input>:16:27
    |
 16 | def b: mut array of any = a
@@ -603,7 +603,7 @@ if v is string then (println(v.length())) else (println(v + 1))
 ```
 
 ```diagnostic
-error[E0232]: Type error: expected array of any, got array of (array of (string | int))
+error[E0232]: Type error: expected array of any, got array of (array of (string | int, 1), 1)
   --> <input>:16:27
    |
 16 | def b: mut array of any = a
@@ -1069,7 +1069,7 @@ println(nonNull.get(0).length())
 ```
 
 ```diagnostic
-error[E0232]: Type error: expected array of any, got array of (array of string?)
+error[E0232]: Type error: expected array of any, got array of (array of (string?, 1), 1)
   --> <input>:16:27
    |
 16 | def b: mut array of any = a

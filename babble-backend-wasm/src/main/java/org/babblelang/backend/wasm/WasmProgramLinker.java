@@ -271,6 +271,9 @@ public final class WasmProgramLinker {
     private final org.babblelang.runtime.wasm.WasmTensorCoreGen tensorCore;
     private final org.babblelang.runtime.wasm.WasmTensorViewGen tensorViews;
     private final org.babblelang.runtime.wasm.WasmTensorOpsGen tensorOps;
+    private final org.babblelang.runtime.wasm.WasmNdSeqBlasGen ndSeqBlas;
+    private final org.babblelang.runtime.wasm.WasmNdSeqOpsGen ndSeqOps;
+    private final org.babblelang.runtime.wasm.WasmNdSeqBridgeGen ndSeqBridge;
     private final org.babblelang.runtime.wasm.WasmGpuTensorGen gpuTensor;
     private final org.babblelang.runtime.wasm.WasmGpuMatmulGen gpuMatmul;
     private final WasmObjectSystem objects;
@@ -351,6 +354,21 @@ public final class WasmProgramLinker {
         this.tensorOps =
                 new org.babblelang.runtime.wasm.WasmTensorOpsGen(
                         mod, ts, rt, tensorCore, tensorViews, simdKernels);
+        this.ndSeqBlas =
+                new org.babblelang.runtime.wasm.WasmNdSeqBlasGen(mod, ts, rt, sliceOps, tensorCore);
+        this.sliceOps.setNdBlas(ndSeqBlas);
+        this.ndSeqOps =
+                new org.babblelang.runtime.wasm.WasmNdSeqOpsGen(
+                        mod, ts, rt, arrOps, colOps, sliceOps, tensorCore, ndSeqBlas);
+        this.ndSeqBridge =
+                new org.babblelang.runtime.wasm.WasmNdSeqBridgeGen(
+                        mod, ts, rt, arrOps, tensorCore, tensorViews, ndSeqOps, ndSeqBlas);
+        this.sliceOps.emitPolymorphicBodies(
+                ndSeqBridge.fnNdEq,
+                ndSeqBridge.fnNdHash,
+                ndSeqBridge.fnNdFmt,
+                ndSeqOps.fnSameBackingDomain);
+        this.ops.emitDescribeTypeBody(ndSeqBridge.fnDescribeSeqType);
         this.gpuTensor =
                 this.gpuRuntime != null
                         ? new org.babblelang.runtime.wasm.WasmGpuTensorGen(
@@ -633,6 +651,18 @@ public final class WasmProgramLinker {
 
     public org.babblelang.runtime.wasm.WasmSliceOpsGen slices() {
         return sliceOps;
+    }
+
+    public org.babblelang.runtime.wasm.WasmNdSeqBlasGen ndSeqBlas() {
+        return ndSeqBlas;
+    }
+
+    public org.babblelang.runtime.wasm.WasmNdSeqOpsGen ndSeqOps() {
+        return ndSeqOps;
+    }
+
+    public org.babblelang.runtime.wasm.WasmNdSeqBridgeGen ndSeqBridge() {
+        return ndSeqBridge;
     }
 
     public org.babblelang.runtime.wasm.WasmTensorCoreGen tensorCore() {

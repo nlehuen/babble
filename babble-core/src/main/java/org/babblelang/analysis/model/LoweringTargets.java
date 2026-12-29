@@ -1024,6 +1024,7 @@ public final class LoweringTargets {
     public enum ForKind {
         ARRAY,
         SLICE,
+        ND_SEQ,
         FLAGSET,
         COUNTED_RANGE,
         JAVA_ITERABLE,

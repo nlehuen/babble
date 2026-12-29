@@ -226,7 +226,10 @@ final class WasmModulePruner {
             if (!hasTuples && constructedTypes.contains(ts.tupleType)) {
                 hasTuples = true;
             }
-            if (!hasSlices && constructedTypes.contains(ts.sliceType)) {
+            if (!hasSlices
+                    && (constructedTypes.contains(ts.sliceType)
+                            || constructedTypes.contains(ts.ndArrayType)
+                            || constructedTypes.contains(ts.ndSliceType))) {
                 hasSlices = true;
             }
             if (!hasTensors && constructedTypes.contains(ts.tensorType)) {

@@ -162,11 +162,11 @@ def x: array of (int, string) = null
 ```
 
 ```diagnostic
-error[E0204]: Wrong number of type arguments: expected 1, got 2
-  --> <input>:10:8
+error[E0243]: Unknown dimension in tensor shape: string
+  --> <input>:10:23
    |
 10 | def x: array of (int, string) = null
-   |        ^^^^^^^^^^^^^^^^^^^^^^
+   |                       ^^^^^^
 ```
 
 ## Unknown local type annotation is rejected

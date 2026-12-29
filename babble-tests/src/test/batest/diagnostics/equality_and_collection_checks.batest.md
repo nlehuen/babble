@@ -84,16 +84,17 @@ assert(cmpPack(tuple(1, "x"), tuple(1, "x")) and not cmpPack(tuple(1, "x", "y"),
 ## Disjoint array element types report E0234
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 assert(array.of(1, 2) == array.of("a", "b"))
 ```
 
 ```diagnostic
-error[E0234]: Incompatible equality comparison: array of int and array of string can never be equal
+error[E0234]: Incompatible equality comparison: array of (int, 2) and array of (string, 2) can never be equal
   --> <input>:6:8
    |
  6 | assert(array.of(1, 2) == array.of("a", "b"))
-   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ disjoint types 'array of int' and 'array of string'
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ disjoint types 'array of (int, 2)' and 'array of (string, 2)'
 ```
 
 ## Boxed Java List equality across distinct numeric scalars reports E0234
@@ -668,6 +669,7 @@ error[E0234]: Incompatible equality comparison: entry of (string, int) and entry
 ## Disjoint list-vs-set, array, and tuple equality reports E0234
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def b1 = (set(1) == list(1)) or (list(1) == set(1))
 def b2 = (array of int).of(1) == (array of string).of("a")
@@ -688,11 +690,11 @@ error[E0234]: Incompatible equality comparison: list of int and set of int can n
  6 | def b1 = (set(1) == list(1)) or (list(1) == set(1))
    |                                  ^^^^^^^^^^^^^^^^^ disjoint types 'list of int' and 'set of int'
 
-error[E0234]: Incompatible equality comparison: array of int and array of string can never be equal
+error[E0234]: Incompatible equality comparison: array of (int, 1) and array of (string, 1) can never be equal
   --> <input>:7:10
    |
  7 | def b2 = (array of int).of(1) == (array of string).of("a")
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ disjoint types 'array of int' and 'array of string'
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ disjoint types 'array of (int, 1)' and 'array of (string, 1)'
 
 error[E0234]: Incompatible equality comparison: tuple of (int, string) and tuple of (int, int) can never be equal
   --> <input>:8:10

@@ -99,7 +99,7 @@ assert(((long(r32(x, 1)) & 4294967295L) | (long(r32(x, 5)) << 32)) == v)
 
 ```babble
 def partialLeWrite = fn (): int -> (
-    def b = (array of byte).of(byte(0), byte(0), byte(0))
+    def b: mut array of byte = (array of byte).of(byte(0), byte(0), byte(0))
     def c = try (
         b.set(1, byte(11)); b.set(2, byte(22)); b.set(3, byte(33)); b.set(4, byte(44))
         0
@@ -112,7 +112,7 @@ assert(partialLeWrite() == 133)
 ## Out-of-order byte lanes, live loop counter, and literally barrier
 
 ```babble
-def empty = array of byte (0)
+def empty: array of byte = array of byte (0)
 def badIdx = try (
     ((int(empty.get(1)) & 255) << 8) | (int(empty.get(0)) & 255)
 ) catch e (
@@ -130,7 +130,7 @@ assert(badIdx == 1 and liveCounter((array of int).of(0, 0)) == 2)
 
 ```babble
 def oobReads = fn (): int -> (
-    def b = array of byte (5)
+    def b: array of byte = array of byte (5)
     def a = try ((int(b.get(4)) & 255) | ((int(b.get(5)) & 255) << 8)) catch _ (1)
     def c = try (r32(b, 3)) catch _ (1)
     def d = try ((long(r32(b, 0)) & 4294967295L) | (long(r32(b, 4)) << 32); 0) catch _ (1)
@@ -143,7 +143,7 @@ assert(oobReads() == 3)
 
 ```babble
 def oobWrites = fn (): int -> (
-    def b = array of byte (5)
+    def b: mut array of byte = array of byte (5)
     def f = try (b.set(4, u8(7)); b.set(5, u8(8)); 0) catch _ (1)
     def g = try (b.set(3, u8(1)); b.set(4, u8(2)); b.set(5, u8(3)); b.set(6, u8(4)); 0) catch _ (1)
     f + g + int(b.get(3)) + int(b.get(4))
@@ -155,7 +155,7 @@ assert(oobWrites() == 5)
 
 ```babble
 def w64Catch = fn (v: long): int -> (
-    def b = array of byte (6)
+    def b: mut array of byte = array of byte (6)
     try (
         b.set(0, b64(v, 0)); b.set(1, b64(v, 8)); b.set(2, b64(v, 16)); b.set(3, b64(v, 24))
         b.set(4, b64(v, 32)); b.set(5, b64(v, 40)); b.set(6, b64(v, 48)); b.set(7, b64(v, 56))

@@ -297,7 +297,7 @@ f(...array.of(1, 2))
 ```
 
 ```diagnostic
-error[E0232]: Type error: expected set(int), got array of int
+error[E0232]: Type error: expected set(int), got array of (int, 2)
   --> <input>:9:6
    |
  9 | f(...array.of(1, 2))

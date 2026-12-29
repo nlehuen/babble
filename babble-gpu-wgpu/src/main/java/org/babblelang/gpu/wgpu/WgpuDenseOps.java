@@ -498,7 +498,7 @@ final class WgpuDenseOps {
             int[] idxArr =
                     indices.isContiguous() && indices.offset() == 0L
                             ? indices.storage().intArray()
-                            : (int[]) indices.toArray();
+                            : (int[]) indices.toFlatArray();
             for (int i = 0; i < (int) idxLen; i++) {
                 int v = idxArr[i];
                 if (v < 0 || v >= axisLen) {
@@ -1077,7 +1077,7 @@ final class WgpuDenseOps {
             int[] idArr =
                     ids.isContiguous() && ids.offset() == 0L
                             ? ids.storage().intArray()
-                            : (int[]) ids.toArray();
+                            : (int[]) ids.toFlatArray();
             for (int i = 0; i < totalSlots; i++) {
                 int eid = idArr[i];
                 if (eid < 0 || eid >= e) {

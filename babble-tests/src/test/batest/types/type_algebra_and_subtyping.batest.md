@@ -283,7 +283,7 @@ def b: mut array of string? = a
 ```
 
 ```diagnostic
-error[E0232]: Type error: expected array of string?, got array of string
+error[E0232]: Type error: expected array of string?, got array of (string, 1)
   --> <input>:19:31
    |
 19 | def b: mut array of string? = a
@@ -313,7 +313,7 @@ def b: array of (java.lang.Comparable of int) = a
 ```
 
 ```diagnostic
-error[E0306]: Type error: expected array of borrowed (java.lang.Comparable(int)), got array of shared (array of int)
+error[E0306]: Type error: expected array of borrowed (java.lang.Comparable(int)), got array of (shared array of int, 1)
   --> <input>:19:49
    |
 19 | def b: array of (java.lang.Comparable of int) = a
@@ -328,7 +328,7 @@ def b: array of java.lang.Runnable = a
 ```
 
 ```diagnostic
-error[E0306]: Type error: expected array of borrowed java.lang.Runnable, got array of Other
+error[E0306]: Type error: expected array of borrowed java.lang.Runnable, got array of (Other, 1)
   --> <input>:19:38
    |
 19 | def b: array of java.lang.Runnable = a

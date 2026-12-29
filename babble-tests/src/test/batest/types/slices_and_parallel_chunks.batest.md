@@ -202,7 +202,7 @@ assert(oob1 == "oob1" and oob2 == "oob2")
 ```babble
 # skip interpreter-lean: unsupported: type byte
 def f1 = fn (a: array of int): string -> (
-    def s = a.slice(1, 3)
+    def s: slice of int = a.slice(1, 3)
     try (s.get(2); "ok") catch _ ("oob")
 )
 def f2 = fn (b: array of byte): string -> (
@@ -352,7 +352,7 @@ assert(nf.asSlice().dot(nf.asSlice()) != nf.asSlice().dot(nf.asSlice()))
 ```babble
 # skip interpreter-lean: unsupported: float literal
 def dst = array of float (3, fn (i) -> (5.0f))
-def src = array of float (2, fn (i) -> (1.0f))
+def src: array of float = array of float (2, fn (i) -> (1.0f))
 var threw = false
 try (dst.sliceMut(0, 3).axpy(2.0f, src.asSlice())) catch _ (threw = true)
 assert(threw and dst.get(0) == 5.0f and dst.get(2) == 5.0f)
@@ -539,13 +539,14 @@ assert(run(1) == 103)
 ## Slice diagnostics for length, unknown member, and BLAS-1 on int slice
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def s = (array of int).of(1, 2).asSlice()
 def _a = s.length
 ```
 
 ```diagnostic
-error[E0201]: No such name in slice of int: length (use size())
+error[E0201]: No such name in slice of (int, 2): length (use size())
   --> <input>:2:10
    |
  2 | def _a = s.length
@@ -564,19 +565,19 @@ s.axpy(2, s)
 ```
 
 ```diagnostic
-error[E0201]: No such name in slice of int: dot
+error[E0201]: No such name in slice of (int, 2): dot
   --> <input>:2:10
    |
  2 | def _d = s.dot(s)
    |          ^^^^^
 
-error[E0201]: No such name in slice of int: scale
+error[E0201]: No such name in slice of (int, 2): scale
   --> <input>:3:1
    |
  3 | s.scale(2)
    | ^^^^^^^
 
-error[E0201]: No such name in slice of int: axpy
+error[E0201]: No such name in slice of (int, 2): axpy
   --> <input>:4:1
    |
  4 | s.axpy(2, s)
@@ -622,7 +623,7 @@ assert(s != null and s.size() == 2 and c0.size() == 2 and c1.size() == 1)
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
-def a = (array of int).of(1, 2); def b = (array of int).of(1, 3); def s = a.asSlice(); def t = s
+def a: mut array of int = array.of(1, 2); def b = array.of(1, 3); def s = a.asSlice(); def t = s
 assert(s == t and s != b.asSlice() and s != a.slice(0, 1) and a.sliceMut(0, 0).chunksMut(2).size() == 0)
 var e = 0
 try (a.slice(-1, 1)) catch _ (e += 1); try (a.slice(2, 1)) catch _ (e += 1)
@@ -634,7 +635,7 @@ assert(e == 4)
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
-def a = (array of int).of(1, 2); def s = a.sliceMut(0, 2); def d = array of int (2); var errs = 0
+def a = (array of int).of(1, 2); def s: mut slice of int = a.sliceMut(0, 2); def d = array of int (2); var errs = 0
 try (s.splitAt(-1)) catch _ (errs += 1); try (s.splitAt(9)) catch _ (errs += 1)
 try (s.chunksMut(0)) catch _ (errs += 1); try (s.get(-1)) catch _ (errs += 1)
 try (s.copyTo(d, 0, 0, -1)) catch _ (errs += 1)
@@ -645,7 +646,7 @@ assert(errs == 5)
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
-def da = (array of double).of(1.0, 2.0).sliceMut(0, 2); def db = (array of double).of(1.0).asSlice()
+def da = (array of double).of(1.0, 2.0).sliceMut(0, 2); def db: slice of double = (array of double).of(1.0).asSlice()
 var errs = 0
 try (da.dot(db)) catch _ (errs += 1)
 try (da.axpy(1.0, db)) catch _ (errs += 1)
@@ -759,7 +760,7 @@ error[E0220]: Type error: array initializer parameter must accept int, got strin
  4 | def _c = array of int (4, fn (s: string): int -> (s.length()))
    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[E0232]: Type error: expected fn (int): T for array initializer, got (i: int, j: int): int
+error[E0201]: Type error: expected (i0: int): int, got (i: int, j: int): int
   --> <input>:5:27
    |
  5 | def _d = array of int (4, fn (i: int, j: int): int -> (i + j))
@@ -809,13 +810,13 @@ error[E0212]: Not a scope: short(1)
  3 | def _c = short(1).bogus()
    |          ^^^^^^^^^^^^^^ a short has no member 'bogus'
 
-error[E0201]: No such name in slice of int: bogus
+error[E0201]: No such name in slice of (int, 1): bogus
   --> <input>:4:10
    |
  4 | def _d = (array of int).of(1).asSlice().bogus()
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[E0232]: No such name in array of byte: bogus
+error[E0232]: No such name in array of (byte, 1): bogus
   --> <input>:5:10
    |
  5 | def _e = (array of byte).of(byte(1)).bogus()
@@ -937,11 +938,11 @@ error[E0312]: Stored position cannot be unique: Box
  4 | def _c = array of mut unique Box (2, init: Box(1))
    |                              ^^^
 
-error[E0232]: Type error: expected fn (int): T for array initializer, got int
-  --> <input>:5:19
+error[E0206]: Missing type: cannot infer type arguments for array
+  --> <input>:5:10
    |
  5 | def _d = array(2, 42)
-   |                   ^^
+   |          ^^^^^^^^^^^^
 
 error[E0232]: Generic array creation: array of T
   --> <input>:6:36

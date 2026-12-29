@@ -76,6 +76,7 @@ final class LoopTyper {
                         checker.walk.forElemSamTargets.put(ctx, valid.toTarget());
                     }
                 }
+                checker.callableTyper.coerceTensor(ctx, elemType, declared);
                 loopVarType = declared;
             } else {
                 loopVarType = Type.ERROR;

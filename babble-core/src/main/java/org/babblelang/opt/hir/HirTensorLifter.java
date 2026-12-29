@@ -138,6 +138,40 @@ final class HirTensorLifter {
         return isLiftableExpr(expr, module);
     }
 
+    static boolean hasLayoutObserverUse(List<HirExpr> stmts, int fromIdx, HirExpr.Def def) {
+        int varId = def.var() != null ? def.var().id() : -1;
+        String defName = def.name();
+        boolean[] found = {false};
+        for (int i = fromIdx; i < stmts.size() && !found[0]; i++) {
+            scanLayoutObserver(stmts.get(i), varId, defName, found);
+        }
+        return found[0];
+    }
+
+    private static void scanLayoutObserver(
+            HirExpr expr, int varId, String defName, boolean[] found) {
+        if (expr == null || found[0]) {
+            return;
+        }
+        if (expr instanceof HirExpr.Intrinsic in
+                && in.op() instanceof HirIntrinsic.TensorOp to
+                && (to.plan().kind() == OpKind.OP_AS_SLICE
+                        || to.plan().kind() == OpKind.META_IS_CONTIGUOUS)) {
+            HirExpr recv = in.receiver();
+            if ((varId >= 0
+                            && recv instanceof HirExpr.VarRead vr
+                            && vr.var() != null
+                            && vr.var().id() == varId)
+                    || (defName != null
+                            && recv instanceof HirExpr.NameRead nr
+                            && defName.equals(nr.name()))) {
+                found[0] = true;
+                return;
+            }
+        }
+        expr.forEachChild(c -> scanLayoutObserver(c, varId, defName, found));
+    }
+
     /**
      * Attempts to lift a maximal straight-line tensor segment starting at {@code stmts.get(start)}.
      */
@@ -183,7 +217,8 @@ final class HirTensorLifter {
                                 && !d.var().cell()
                                 && !d.var().isCaptured()
                                 && isLiftableExpr(d.value(), module)
-                                && !isMultiUseHeavyProducer(d.value(), uses);
+                                && !isMultiUseHeavyProducer(d.value(), uses)
+                                && !hasLayoutObserverUse(stmts, idx + 1, d);
                 if (inlineable) {
                     // Do not inline MATMUL/MATMUL_ACCUM across intervening defs to preserve
                     // exact exception order on sibling matmuls.

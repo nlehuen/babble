@@ -421,9 +421,15 @@ final class ScpTerminationExtractor {
                             iw.compoundOp(), iw.elemType(), iw.rhs().type(), iw.type())) {
                         yield false;
                     }
-                    yield walkExpr(iw.receiver(), env)
-                            && walkExpr(iw.index(), env)
-                            && walkExpr(iw.rhs(), env);
+                    if (!walkExpr(iw.receiver(), env)) {
+                        yield false;
+                    }
+                    for (TypedExpr idx : iw.indices()) {
+                        if (!walkExpr(idx, env)) {
+                            yield false;
+                        }
+                    }
+                    yield walkExpr(iw.rhs(), env);
                 }
                 case TypedExpr.BinaryOp bin -> {
                     if (!walkExpr(bin.left(), env) || !walkExpr(bin.right(), env)) {

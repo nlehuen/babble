@@ -111,7 +111,7 @@ final class InterpreterArrayOps {
         return ArraySupport.newArray(arrCreate.componentClass(), len);
     }
 
-    /** Element read for {@code recv.at(idx) op= rhs} ({@code BIP077-D4}). */
+    /** Element read for {@code recv.at(idx...) op= rhs} ({@code BIP077-D4}, {@code BIP108}). */
     static Object atGet(Object target, int idx, ScriptRuntime runtime) {
         Object unwrapped = org.babblelang.runtime.jvm.Values.unwrap(target);
         if (unwrapped instanceof org.babblelang.runtime.jvm.Slice sl) {
@@ -124,8 +124,20 @@ final class InterpreterArrayOps {
         return ArraySupport.get(unwrapped, idx);
     }
 
+    static Object atGetMulti(Object target, int[] indices, ScriptRuntime runtime) {
+        if (indices.length == 1) {
+            Object unwrapped = org.babblelang.runtime.jvm.Values.unwrap(target);
+            if (!(unwrapped instanceof org.babblelang.runtime.jvm.NdArray
+                    || unwrapped instanceof org.babblelang.runtime.jvm.NdSlice)) {
+                return atGet(target, indices[0], runtime);
+            }
+        }
+        return org.babblelang.runtime.jvm.NdSeqRuntime.at(target, indices);
+    }
+
     /**
-     * Element write for {@code recv.at(idx) =/op= rhs} ({@code BIP077-D4}); returns {@code val}.
+     * Element write for {@code recv.at(idx...) =/op= rhs} ({@code BIP077-D4}, {@code BIP108});
+     * returns {@code val}.
      */
     @SuppressWarnings("unchecked")
     static Object atSet(Object target, int idx, Object value, ScriptRuntime runtime) {
@@ -140,6 +152,18 @@ final class InterpreterArrayOps {
             return value;
         }
         ArraySupport.set(unwrapped, idx, value, runtime);
+        return value;
+    }
+
+    static Object atSetMulti(Object target, int[] indices, Object value, ScriptRuntime runtime) {
+        if (indices.length == 1) {
+            Object unwrapped = org.babblelang.runtime.jvm.Values.unwrap(target);
+            if (!(unwrapped instanceof org.babblelang.runtime.jvm.NdArray
+                    || unwrapped instanceof org.babblelang.runtime.jvm.NdSlice)) {
+                return atSet(target, indices[0], value, runtime);
+            }
+        }
+        org.babblelang.runtime.jvm.NdSeqRuntime.set(target, indices, value);
         return value;
     }
 }

@@ -23,6 +23,7 @@ public sealed interface HirIntrinsic
                 HirIntrinsic.ArrayOp,
                 HirIntrinsic.SliceOp,
                 HirIntrinsic.TensorOp,
+                HirIntrinsic.NdSeqOp,
                 HirIntrinsic.EnumOp,
                 HirIntrinsic.FlagSetOp,
                 HirIntrinsic.Range {
@@ -613,6 +614,101 @@ public sealed interface HirIntrinsic
                 Predicate<HirExpr> isNonNullReceiver,
                 Predicate<HirExpr> isNonNegativeInt) {
             return hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
+        }
+    }
+
+    /**
+     * Multi-dimensional {@code array} / strided {@code slice} operation or zero-copy {@code array}/
+     * {@code slice -> tensor} coercion ({@code BIP108}).
+     *
+     * <p>Operands are packed into {@link HirExpr.Intrinsic#args()} as {@code [dims...,
+     * callArgs...]} with {@code dimCount == dims.size()}.
+     */
+    record NdSeqOp(
+            org.babblelang.analysis.model.SeqCallPlan plan,
+            PrimitiveKind elemKind,
+            HirArrayElementType elementType,
+            LoweringTargets.ArrayCreationTarget creationTarget,
+            int dimCount,
+            boolean uniqueSource)
+            implements HirIntrinsic {
+        public NdSeqOp {
+            elemKind = elemKind != null ? elemKind : PrimitiveKind.NONE;
+            elementType =
+                    elementType != null
+                            ? elementType
+                            : HirArrayElementType.from(elemKind, null, false, 0, null);
+        }
+
+        public List<HirExpr> dims(List<HirExpr> packedArgs) {
+            return dimCount == 0 ? List.of() : packedArgs.subList(0, dimCount);
+        }
+
+        public List<HirExpr> callArgs(List<HirExpr> packedArgs) {
+            return dimCount == 0 ? packedArgs : packedArgs.subList(dimCount, packedArgs.size());
+        }
+
+        @Override
+        public boolean alwaysNonNull() {
+            if (plan == null) {
+                return false;
+            }
+            return switch (plan.kind()) {
+                case OP_AT,
+                        OP_SET,
+                        OP_FILL,
+                        OP_COPY_TO,
+                        BLAS_SCALE,
+                        BLAS_AXPY,
+                        BLAS_GEMV,
+                        BLAS_GER,
+                        BLAS_GEMM,
+                        OP_WITH_DIMS,
+                        COERCE_TO_TENSOR ->
+                        false;
+                default -> true;
+            };
+        }
+
+        @Override
+        public IrEffect shallowEffect(
+                HirExpr receiver,
+                List<HirExpr> args,
+                boolean hasCheck,
+                Function<HirExpr, IrEffect.AliasClass> aliasOf,
+                Predicate<HirExpr> isNonNull,
+                Predicate<HirExpr> isNonNullReceiver,
+                Predicate<HirExpr> isNonNegativeInt) {
+            if (plan == null) {
+                return IrEffect.IMPURE_THROW;
+            }
+            return switch (plan.kind()) {
+                case COERCE_TO_TENSOR -> hasCheck ? IrEffect.PURE_MAY_THROW : IrEffect.PURE_NOTHROW;
+                case META_RANK, META_SIZE, META_IS_CONTIGUOUS ->
+                        IrEffect.read(
+                                IrEffect.AliasClass.FROZEN,
+                                isNonNull.test(receiver) && !hasCheck,
+                                true,
+                                true);
+                case META_DIM ->
+                        IrEffect.read(
+                                IrEffect.AliasClass.FROZEN,
+                                plan.nothrow() && isNonNull.test(receiver) && !hasCheck,
+                                true,
+                                true);
+                case OP_AT, BLAS_DOT ->
+                        IrEffect.read(IrEffect.AliasClass.SHARED, false, true, true);
+                case OP_SET,
+                        OP_FILL,
+                        OP_COPY_TO,
+                        BLAS_SCALE,
+                        BLAS_AXPY,
+                        BLAS_GEMV,
+                        BLAS_GER,
+                        BLAS_GEMM ->
+                        IrEffect.write(IrEffect.AliasClass.SHARED, false);
+                default -> IrEffect.IMPURE_THROW;
+            };
         }
     }
 }

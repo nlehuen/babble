@@ -594,6 +594,56 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     }
 
     @Override
+    public void checkNoLiveTensorBorrow(ValueRef target, String reason, Object siteKey) {
+        if (flow.tensorLoanedNodes.isEmpty()
+                || target == null
+                || target.moved()
+                || target.nodes().isEmpty()) {
+            return;
+        }
+        for (Object b : liveBindingsAt(siteKey)) {
+            Capability cap = flow.bindingCap(b);
+            if (cap != Capability.CONST_BORROWED) {
+                continue;
+            }
+            if (!(b instanceof BindingId bid)) {
+                continue;
+            }
+            BindingInfo bi = tree.bindingInfo(bid);
+            if (bi == null
+                    || bi.type() == null
+                    || !Type.anyMatch(bi.type(), Type.Tensor.class::isInstance)) {
+                continue;
+            }
+            ValueRef bRef = flow.env.get(b);
+            if (flow.overlapsTensorLoan(bRef, target)) {
+                reportOnce(
+                        "Cannot mutate buffer ("
+                                + reason
+                                + ") while borrowed as immutable tensor '"
+                                + bindingDisplayName(b)
+                                + "'",
+                        siteKey);
+                return;
+            }
+        }
+        var opIt = flow.inFlightOperands.iterator();
+        var flagIt = flow.inFlightTensorFlags.iterator();
+        while (opIt.hasNext() && flagIt.hasNext()) {
+            ValueRef opRef = opIt.next();
+            boolean isLoan = flagIt.next();
+            if (isLoan && flow.overlapsTensorLoan(opRef, target)) {
+                reportOnce(
+                        "Cannot mutate buffer ("
+                                + reason
+                                + ") while borrowed by an in-flight tensor operand",
+                        siteKey);
+                return;
+            }
+        }
+    }
+
+    @Override
     public Set<?> liveBindingsAt(Object siteKey) {
         int nodeId = siteKey instanceof TypedExpr te ? te.nodeId() : currentExprNodeId;
         return nodeId > 0 && liveness.hasNode(nodeId)
@@ -1175,6 +1225,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             case TypedExpr.ArrayNew an -> evalTrackedCallOrMember(an);
             case TypedExpr.CollectionNew cn -> evalTrackedCallOrMember(cn);
             case TypedExpr.TensorOp to -> TensorEffectAnalyzer.evalTensorOp(ec, this, to);
+            case TypedExpr.SeqOp so -> SeqEffectAnalyzer.evalSeqOp(ec, this, so);
             case TypedExpr.FlagSetOp fs -> {
                 if (fs.receiver() != null) {
                     eval(fs.receiver());

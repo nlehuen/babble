@@ -1435,7 +1435,7 @@ final class AssignAndMemberEmitter {
         }
     }
 
-    private static void pushPrimitiveClass(JvmCodeWriter mv, PrimitiveKind elemKind) {
+    static void pushPrimitiveClass(JvmCodeWriter mv, PrimitiveKind elemKind) {
         String wrapper =
                 switch (elemKind) {
                     case BYTE -> "java/lang/Byte";

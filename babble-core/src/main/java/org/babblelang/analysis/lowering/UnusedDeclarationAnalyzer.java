@@ -834,7 +834,9 @@ public final class UnusedDeclarationAnalyzer {
             case TypedExpr.IndexWrite iw -> {
                 recordOperatorTargets(iw.compoundMethod());
                 walkExpr(iw.receiver(), false, null);
-                walkExpr(iw.index(), false, null);
+                for (TypedExpr idx : iw.indices()) {
+                    walkExpr(idx, false, null);
+                }
                 walkExpr(iw.rhs(), false, null);
                 return;
             }
@@ -940,6 +942,24 @@ public final class UnusedDeclarationAnalyzer {
             case TypedExpr.ArrayNew an -> recordTypeMentions(an.elementType());
             case TypedExpr.CollectionNew cn -> recordTypeList(cn.typeArgs());
             case TypedExpr.TensorOp to -> recordTypeMentions(to.type());
+            case TypedExpr.SeqOp so -> {
+                if (so.receiver() != null) {
+                    boolean mutOnly =
+                            discarded
+                                    && tryWithCatchDepth == 0
+                                    && so.plan() != null
+                                    && so.plan().mutatesReceiver()
+                                    && tryRecordFreshContainerMutation(so.receiver());
+                    if (mutOnly) {
+                        visitedNodes.add(so.receiver().nodeId());
+                    } else {
+                        walkExpr(so.receiver(), false, null);
+                    }
+                }
+                recordTypeMentions(so.type());
+                walkArgs(so.args());
+                return;
+            }
             case TypedExpr.FlagSetOp fs -> {
                 recordTypeMentions(fs.flagSetType());
                 recordTypeMentions(fs.type());

@@ -42,38 +42,68 @@ final class AssignTyper {
         ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(ctx);
         if (idxTarget != null) {
             Type receiver = checker.synth(idxTarget.receiver(), TypeChecker.Role.SELECTOR_RECEIVER);
-            Type idxType = checker.check(idxTarget.index(), Type.INT);
-            checker.subsumes(idxTarget.index(), idxType, Type.INT);
             if (Type.isUnresolved(receiver)) {
+                for (AstExpr ix : idxTarget.indices()) {
+                    checker.check(ix, Type.INT);
+                }
                 return new LValue.Implicit(Type.ERROR);
             }
             OpenCollectionCapRules.MissingMutConversion roSet =
                     OpenCollectionCapRules.checkDirectChangingCall(receiver, "set");
             if (roSet != null) {
+                for (AstExpr ix : idxTarget.indices()) {
+                    checker.check(ix, Type.INT);
+                }
                 checker.warn(roSet.formatMethodCallError("set"), ctx.lhs());
                 return new LValue.Implicit(Type.ERROR);
             }
             if (receiver instanceof Type.Array arr) {
+                if (!ArraySliceCallTyping.checkIndexedLValue(
+                        checker, true, arr.shape(), idxTarget.indices(), ctx.lhs())) {
+                    return new LValue.Implicit(Type.ERROR);
+                }
                 return new LValue.Indexed(arr.element());
             }
             if (receiver instanceof Type.Slice sl) {
+                if (!ArraySliceCallTyping.checkIndexedLValue(
+                        checker, false, sl.shape(), idxTarget.indices(), ctx.lhs())) {
+                    return new LValue.Implicit(Type.ERROR);
+                }
                 return new LValue.Indexed(sl.element());
             }
-            if (receiver instanceof JavaInstanceType ji && List.class.isAssignableFrom(ji.type())) {
-                Type elem =
-                        ji.typeArguments().isEmpty()
-                                ? Type.NULLABLE_ANY
-                                : ji.typeArguments().get(0);
-                return new LValue.Indexed(elem);
+            if (receiver instanceof Type.Tensor) {
+                for (AstExpr ix : idxTarget.indices()) {
+                    checker.check(ix, Type.INT);
+                }
+                checker.warn(
+                        "Cannot assign to .at() on immutable "
+                                + receiver
+                                + " (use mut array or mut slice)",
+                        ctx.lhs());
+                return new LValue.Implicit(Type.ERROR);
             }
-            if (receiver instanceof InstanceType
-                    && checker.algebra.projectToJava(receiver, List.class)
-                            instanceof JavaInstanceType projList) {
-                Type elem =
-                        projList.typeArguments().isEmpty()
-                                ? Type.NULLABLE_ANY
-                                : projList.typeArguments().get(0);
-                return new LValue.Indexed(elem);
+            for (AstExpr ix : idxTarget.indices()) {
+                Type idxType = checker.check(ix, Type.INT);
+                checker.subsumes(ix, idxType, Type.INT);
+            }
+            if (idxTarget.indices().size() == 1) {
+                if (receiver instanceof JavaInstanceType ji
+                        && List.class.isAssignableFrom(ji.type())) {
+                    Type elem =
+                            ji.typeArguments().isEmpty()
+                                    ? Type.NULLABLE_ANY
+                                    : ji.typeArguments().get(0);
+                    return new LValue.Indexed(elem);
+                }
+                if (receiver instanceof InstanceType
+                        && checker.algebra.projectToJava(receiver, List.class)
+                                instanceof JavaInstanceType projList) {
+                    Type elem =
+                            projList.typeArguments().isEmpty()
+                                    ? Type.NULLABLE_ANY
+                                    : projList.typeArguments().get(0);
+                    return new LValue.Indexed(elem);
+                }
             }
             checker.warn("Cannot assign to .at() on " + receiver, ctx.lhs());
             return new LValue.Implicit(Type.ERROR);

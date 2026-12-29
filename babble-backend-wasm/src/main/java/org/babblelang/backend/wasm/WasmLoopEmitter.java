@@ -180,6 +180,13 @@ public final class WasmLoopEmitter {
             emitForOverArray(f, srcLocal, breakDepth, resKind, resLocal, line);
         } else if (kind == LoweringTargets.ForKind.SLICE) {
             emitForOverSlice(f, srcLocal, breakDepth, resKind, resLocal, line);
+        } else if (kind == LoweringTargets.ForKind.ND_SEQ) {
+            int itLocal = ctx.newLocal("$forNdIt", ts.anyRef());
+            c.localGet(srcLocal)
+                    .i32Const(line)
+                    .call(fe.linker().ndSeqOps().fnIter)
+                    .localSet(itLocal);
+            emitForOverIterator(f, itLocal, breakDepth, resKind, resLocal, line);
         } else if (kind == LoweringTargets.ForKind.JAVA_ITERATOR
                 || kind == LoweringTargets.ForKind.BABBLE_ITERATOR) {
             emitForOverIterator(f, srcLocal, breakDepth, resKind, resLocal, line);
@@ -238,6 +245,21 @@ public final class WasmLoopEmitter {
             }
             c.br(ctx.relDepth(breakDepth));
             c.else_();
+            c.localGet(srcLocal)
+                    .refTest(ts.sliceType)
+                    .localGet(srcLocal)
+                    .refTest(ts.ndArrayType)
+                    .op(WasmInstr.SimpleOp.I32_OR)
+                    .localGet(srcLocal)
+                    .refTest(ts.ndSliceType)
+                    .op(WasmInstr.SimpleOp.I32_OR)
+                    .if_();
+            ctx.pushBlock("for_is_ndseq");
+            c.localGet(srcLocal)
+                    .i32Const(line)
+                    .call(fe.linker().ndSeqOps().fnIter)
+                    .localSet(itLocal);
+            c.else_();
             if (kind == LoweringTargets.ForKind.DYNAMIC_UNION) {
                 // A union can hold Babble iterables and iterators: call iterator() only on an
                 // object that has one, and iterate over any other directly (Members.hasMember on
@@ -256,7 +278,7 @@ public final class WasmLoopEmitter {
                 emitCallZeroArgMember(srcLocal, "iterator", line);
                 c.localSet(itLocal);
             }
-            for (int i = 0; i < 7; i++) {
+            for (int i = 0; i < 8; i++) {
                 ctx.popBlock();
                 c.end();
             }
@@ -543,16 +565,23 @@ public final class WasmLoopEmitter {
         WasmFuncEmitter.EmitCtx ctx = fe.ctx();
         WasmCodeBuilder c = ctx.code;
         int slLocal = ctx.newLocal("$forSl", WasmValType.ref(ts.sliceType));
+        int offLocal = ctx.newLocal("$forSlOff", WasmValType.I32);
+        int stLocal = ctx.newLocal("$forSlSt", WasmValType.I32);
         int idxLocal = ctx.newLocal("$forIdx", WasmValType.I32);
         int endLocal = ctx.newLocal("$forEnd", WasmValType.I32);
         c.localGet(slAnyLocal).refCast(ts.sliceType).localTee(slLocal);
         c.structGet(ts.sliceType, org.babblelang.runtime.wasm.WasmSliceOpsGen.SLICE_OFFSET_FIELD)
-                .localTee(idxLocal);
+                .localSet(offLocal);
+        c.localGet(slLocal)
+                .structGet(
+                        ts.sliceType,
+                        org.babblelang.runtime.wasm.WasmSliceOpsGen.SLICE_STRIDE_FIELD)
+                .localSet(stLocal);
+        c.i32Const(0).localSet(idxLocal);
         c.localGet(slLocal)
                 .structGet(
                         ts.sliceType,
                         org.babblelang.runtime.wasm.WasmSliceOpsGen.SLICE_LENGTH_FIELD)
-                .op(WasmInstr.SimpleOp.I32_ADD)
                 .localSet(endLocal);
         PrimitiveKind staticElemKind = staticArrayElemKind(f);
         if (staticElemKind != null) {
@@ -575,7 +604,12 @@ public final class WasmLoopEmitter {
                     endLocal,
                     line,
                     () -> {
-                        c.localGet(rawArr).localGet(idxLocal);
+                        c.localGet(rawArr)
+                                .localGet(offLocal)
+                                .localGet(idxLocal)
+                                .localGet(stLocal)
+                                .op(WasmInstr.SimpleOp.I32_MUL)
+                                .op(WasmInstr.SimpleOp.I32_ADD);
                         emitRawArrayGet(c, staticElemKind, bt);
                         ctx.stackKind = staticElemKind;
                     });
@@ -598,7 +632,11 @@ public final class WasmLoopEmitter {
                 line,
                 () -> {
                     c.localGet(backing)
+                            .localGet(offLocal)
                             .localGet(idxLocal)
+                            .localGet(stLocal)
+                            .op(WasmInstr.SimpleOp.I32_MUL)
+                            .op(WasmInstr.SimpleOp.I32_ADD)
                             .i32Const(line)
                             .call(arrays.fnArrayGetBoxed);
                     if (f.loopVar().flagSet() != null) {

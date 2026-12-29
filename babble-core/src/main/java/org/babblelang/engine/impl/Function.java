@@ -131,6 +131,11 @@ public class Function implements BabbleFunction {
         if (blockSam != null) {
             result = Faces.toJavaSam(result, blockSam.samInterface(), blockSam.markers(), rt);
         }
+        org.babblelang.analysis.model.Type.Tensor blockCoerce =
+                interpreter.scopes().lowering().tensorCoercion(definition.body());
+        if (blockCoerce != null) {
+            result = InterpreterNdSeqOps.coerceToTensor(blockCoerce, result);
+        }
         return result;
     }
 

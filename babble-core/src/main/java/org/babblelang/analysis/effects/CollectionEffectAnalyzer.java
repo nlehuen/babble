@@ -259,7 +259,9 @@ final class CollectionEffectAnalyzer {
                                     : Capability.CONST_SHARED;
                     expectedType = arrElemType;
                 }
-            } else if (i == 1 && name == null) {
+            } else if (i == paramsList.size() - 1
+                    && name == null
+                    && !Type.isIntegralScalar(rawType)) {
                 modes[i] = CallContract.SlotMode.CONST_BORROW;
                 candidates = w.calls.contracts.buildBabbleCallbackCandidates(rawType, argRefs[i]);
                 callbacks.add(

@@ -221,6 +221,12 @@ final class MemberTypes {
                                     ? org.babblelang.analysis.model.Capability.CONST_SHARED
                                     : cc.typeArgCapabilities().get(0));
                 }
+                if ("rows".equals(name)) {
+                    if (cc.typeArguments().size() > 1) {
+                        return Type.ERROR;
+                    }
+                    return new Type.SeqMethod(cc, "rows", null);
+                }
                 checker.warn("No such name in " + receiver + ": " + name, at);
                 return Type.ERROR;
             }
@@ -339,17 +345,33 @@ final class MemberTypes {
             checker.warn("No such member in " + tb + ": " + name, at);
             return Type.ERROR;
         }
+        if (receiver instanceof Type.CoreArray ca) {
+            Type m = ArraySliceCallTyping.coreArrayMember(ca, name);
+            if (m != null) {
+                return m;
+            }
+            checker.warn("No such name in " + ca + ": " + name, at);
+            return Type.ERROR;
+        }
         if (receiver instanceof Type.Array array) {
             if ("length".equals(name)) {
                 checker.warn("No such name in " + array + ": length (use size())", at);
                 return Type.ERROR;
             }
-            Type core = org.babblelang.analysis.model.CoreMemberRegistry.memberType(array, name);
-            if (core != null) {
-                return core;
+            Type seqMem = ArraySliceCallTyping.seqMember(array, name);
+            if (seqMem != null) {
+                return seqMem;
             }
-            if (JavaTypeBridge.hasJavaMethod(Object.class, name)) {
-                return new JavaMethodType(JavaTypeBridge.checkedArrayClass(array), List.of(), name);
+            if (array.isRank1()) {
+                Type core =
+                        org.babblelang.analysis.model.CoreMemberRegistry.memberType(array, name);
+                if (core != null) {
+                    return core;
+                }
+                if (JavaTypeBridge.hasJavaMethod(Object.class, name)) {
+                    return new JavaMethodType(
+                            JavaTypeBridge.checkedArrayClass(array), List.of(), name);
+                }
             }
             checker.warn("No such name in " + array + ": " + name, at);
             return Type.ERROR;
@@ -359,9 +381,15 @@ final class MemberTypes {
                 checker.warn("No such name in " + slice + ": length (use size())", at);
                 return Type.ERROR;
             }
-            Type m = org.babblelang.analysis.model.CoreMemberRegistry.memberType(slice, name);
-            if (m != null) {
-                return m;
+            Type seqMem = ArraySliceCallTyping.seqMember(slice, name);
+            if (seqMem != null) {
+                return seqMem;
+            }
+            if (slice.isRank1()) {
+                Type m = org.babblelang.analysis.model.CoreMemberRegistry.memberType(slice, name);
+                if (m != null) {
+                    return m;
+                }
             }
             checker.warn("No such name in " + slice + ": " + name, at);
             return Type.ERROR;
@@ -506,11 +534,17 @@ final class MemberTypes {
             return JavaTypeBridge.hasJavaMethod(String.class, name);
         }
         if (operand instanceof Type.Array arr) {
-            return org.babblelang.analysis.model.CoreMemberRegistry.lookup(arr, name) != null
-                    || JavaTypeBridge.hasJavaMethod(Object.class, name);
+            return ArraySliceCallTyping.seqMember(arr, name) != null
+                    || (arr.isRank1()
+                            && (org.babblelang.analysis.model.CoreMemberRegistry.lookup(arr, name)
+                                            != null
+                                    || JavaTypeBridge.hasJavaMethod(Object.class, name)));
         }
         if (operand instanceof Type.Slice slice) {
-            return org.babblelang.analysis.model.CoreMemberRegistry.lookup(slice, name) != null;
+            return ArraySliceCallTyping.seqMember(slice, name) != null
+                    || (slice.isRank1()
+                            && org.babblelang.analysis.model.CoreMemberRegistry.lookup(slice, name)
+                                    != null);
         }
         if (operand instanceof Type.FlagSet fs) {
             return org.babblelang.analysis.model.CoreMemberRegistry.lookup(fs, name) != null;
@@ -577,6 +611,7 @@ final class MemberTypes {
                 || receiver instanceof Type.Slice
                 || receiver instanceof Type.Tensor
                 || receiver instanceof Type.CoreTensor
+                || receiver instanceof Type.CoreArray
                 || Type.isUnresolved(receiver))) {
             String receiverText =
                     at instanceof AstExpr.Assign assign
@@ -1473,6 +1508,18 @@ final class MemberTypes {
                     null);
         }
         if (iterType instanceof Type.Array arr) {
+            if (!arr.isRank1()) {
+                return new ForIterableInfo(
+                        LoweringTargets.ForKind.ND_SEQ,
+                        null,
+                        ArraySliceCallTyping.crossSectionElementType(
+                                arr.element(), arr.elementCapability(), arr.shape()),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null);
+            }
             return new ForIterableInfo(
                     LoweringTargets.ForKind.ARRAY,
                     JavaTypeBridge.checkedArrayClass(arr),
@@ -1484,6 +1531,18 @@ final class MemberTypes {
                     null);
         }
         if (iterType instanceof Type.Slice sl) {
+            if (!sl.isRank1()) {
+                return new ForIterableInfo(
+                        LoweringTargets.ForKind.ND_SEQ,
+                        null,
+                        ArraySliceCallTyping.crossSectionElementType(
+                                sl.element(), sl.elementCapability(), sl.shape()),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null);
+            }
             return new ForIterableInfo(
                     LoweringTargets.ForKind.SLICE,
                     JavaTypeBridge.checkedArrayClass(new Type.Array(sl.element())),

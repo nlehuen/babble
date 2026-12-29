@@ -44,6 +44,85 @@ public final class TensorTypeAlgebra {
         return null;
     }
 
+    /**
+     * Whether {@code elem} (after stripping scalar bounds) is one of the 9 concrete tensor DTypes.
+     */
+    public static boolean isConcreteTensorDType(Type elem) {
+        return dtypeNameOf(elem) != null;
+    }
+
+    /** Checks shape subtyping for {@code array} or {@code slice} ({@code BIP108-D1}). */
+    public static ShapeCheck checkSeqShapeSubtype(
+            String kind, TensorShape sub, TensorShape sup, List<DimConstraint> constraints) {
+        ShapeCheck check = checkShapeSubtype(sub, sup, constraints);
+        if (check.ok()) {
+            return check;
+        }
+        String msg = check.reason();
+        if (msg != null && msg.startsWith("Tensor ")) {
+            msg = kind + msg.substring("Tensor".length());
+        }
+        return ShapeCheck.fail(msg);
+    }
+
+    /** Joins two {@code array} or {@code slice} shapes across control-flow branches. */
+    public static TensorShape joinSeqShapes(
+            TensorShape sa, TensorShape sb, List<DimConstraint> constraints) {
+        if (sa.equals(sb)) {
+            return sa;
+        }
+        if (sa.isDynRank()
+                || sb.isDynRank()
+                || !sa.isFixedRank()
+                || !sb.isFixedRank()
+                || sa.fixedRank() != sb.fixedRank()) {
+            return TensorShape.DYN_RANK;
+        }
+        List<ShapeItem> items = new ArrayList<>(sa.fixedRank());
+        for (int i = 0; i < sa.fixedRank(); i++) {
+            ShapeItem.Axis aa = (ShapeItem.Axis) sa.items().get(i);
+            ShapeItem.Axis ba = (ShapeItem.Axis) sb.items().get(i);
+            String label = Objects.equals(aa.label(), ba.label()) ? aa.label() : null;
+            DimExpr dim =
+                    (!aa.dim().hasDyn()
+                                    && !ba.dim().hasDyn()
+                                    && DimAlgebra.areEquivalent(aa.dim(), ba.dim(), constraints))
+                            ? aa.dim()
+                            : TensorShape.DYN_DIM;
+            items.add(new ShapeItem.Axis(label, dim));
+        }
+        return new TensorShape(items);
+    }
+
+    /** Whether two sequence shapes have disjoint fixed ranks or disjoint static axis extents. */
+    public static boolean areSeqShapesDisjoint(TensorShape sa, TensorShape sb) {
+        if (sa.isFixedRank() && sb.isFixedRank()) {
+            if (sa.fixedRank() != sb.fixedRank()) {
+                return true;
+            }
+            for (int i = 0; i < sa.fixedRank(); i++) {
+                DimExpr da = ((ShapeItem.Axis) sa.items().get(i)).dim();
+                DimExpr db = ((ShapeItem.Axis) sb.items().get(i)).dim();
+                var ca = DimAlgebra.tryConstEval(da);
+                var cb = DimAlgebra.tryConstEval(db);
+                if (ca.isPresent() && cb.isPresent() && ca.getAsLong() != cb.getAsLong()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Relates or unifies two {@code array}/{@code slice} shapes ({@code BIP108-D1}). */
+    public static boolean relateSeqShape(
+            TypeAlgebra algebra, ConstraintStore store, TensorShape sub, TensorShape target) {
+        List<DimConstraint> constraints = algebra.activeDimConstraints();
+        if (store == null) {
+            return checkShapeSubtype(sub, target, constraints).ok();
+        }
+        return unifyShapes(store, sub, target, constraints);
+    }
+
     public static boolean isTensorSubtype(
             Type.Tensor sub, Type.Tensor sup, List<DimConstraint> constraints) {
         if (!sub.element().equals(sup.element())) {
@@ -674,6 +753,51 @@ public final class TensorTypeAlgebra {
         if (type instanceof InstanceType inst && !inst.dimRefinements().isEmpty()) {
             return inst.withoutDimRefinements();
         }
+        if (type instanceof Type.Array arr) {
+            return arr.withShape(widenAxesToDyn(arr.shape()));
+        }
+        if (type instanceof Type.Slice sl) {
+            return sl.withShape(widenAxesToDyn(sl.shape()));
+        }
+        if (type instanceof Type.Union u) {
+            List<Type> out = null;
+            for (int i = 0; i < u.members().size(); i++) {
+                Type m = u.members().get(i);
+                Type stripped = stripRefinementsForMutableVar(m);
+                if (stripped != m && out == null) {
+                    out = new ArrayList<>(u.members().subList(0, i));
+                }
+                if (out != null) {
+                    out.add(stripped);
+                }
+            }
+            if (out != null) {
+                return Type.union(out);
+            }
+        }
         return type;
+    }
+
+    /** Widens constant/path/variable axes of {@code shape} to {@code dyn} while keeping rank. */
+    public static TensorShape widenAxesToDyn(TensorShape shape) {
+        if (shape == null || shape.isDefault1D() || shape.isDynRank()) {
+            return shape;
+        }
+        List<ShapeItem> out = null;
+        for (int i = 0; i < shape.items().size(); i++) {
+            ShapeItem it = shape.items().get(i);
+            ShapeItem next = it;
+            if (it instanceof ShapeItem.Axis ax
+                    && (ax.label() != null || !(ax.dim() instanceof DimExpr.Dyn))) {
+                next = new ShapeItem.Axis(null, TensorShape.DYN_DIM);
+            }
+            if (next != it && out == null) {
+                out = new ArrayList<>(shape.items().subList(0, i));
+            }
+            if (out != null) {
+                out.add(next);
+            }
+        }
+        return out != null ? new TensorShape(out) : shape;
     }
 }

@@ -491,6 +491,27 @@ final class ExpressionTyper {
             checker.warn("A type alias is not a value: " + AstText.compact(ctx), ctx);
             return Type.ERROR;
         }
+        if (result instanceof Type.SeqMethod sm && !role.isCallee()) {
+            if ((sm.receiver() instanceof Type.Array a && a.isRank1())
+                    || (sm.receiver() instanceof Type.Slice s && s.isRank1())) {
+                Type core =
+                        org.babblelang.analysis.model.CoreMemberRegistry.memberType(
+                                sm.receiver(), sm.name());
+                if (core != null) {
+                    result = core;
+                }
+            }
+            if (result instanceof Type.SeqMethod) {
+                checker.warn(
+                        "Method '"
+                                + sm.name()
+                                + "' on "
+                                + sm.receiver()
+                                + " must be called directly",
+                        ctx);
+                return Type.ERROR;
+            }
+        }
         checker.callableTyper.checkSelectorEscape(ctx, result, role);
         if (result instanceof FunctionType fn
                 && !fn.typeParameters().isEmpty()
@@ -719,6 +740,7 @@ final class ExpressionTyper {
                 }
             }
         }
+        result = ArraySliceCallTyping.postCheckRank1CoreCall(checker, ctx, result);
         return StaticScalarBounds.refineRangeStepCall(checker, ctx, result);
     }
 
@@ -1240,6 +1262,12 @@ final class ExpressionTyper {
         } else if (targetBase instanceof Type.Tensor ten
                 && PathDimTransforms.shapeHasPath(ten.shape())) {
             checker.pass.analysis.lowering().setTensorCheckShape(ctx, ten.shape());
+        } else if (targetBase instanceof Type.Array arr
+                && PathDimTransforms.shapeHasPath(arr.shape())) {
+            checker.pass.analysis.lowering().setTensorCheckShape(ctx, arr.shape());
+        } else if (targetBase instanceof Type.Slice sl
+                && PathDimTransforms.shapeHasPath(sl.shape())) {
+            checker.pass.analysis.lowering().setTensorCheckShape(ctx, sl.shape());
         }
         return target;
     }
@@ -1603,6 +1631,15 @@ final class ExpressionTyper {
                         TensorTypes.applyTensorMethodTypes(
                                 checker, tensor, sel.member(), c.typeArgs(), c);
                 if (applied != null) {
+                    return applied;
+                }
+            }
+            if (recv instanceof Type.Array || recv instanceof Type.Slice) {
+                Type applied =
+                        ArraySliceCallTyping.applySeqMethodTypes(
+                                checker, recv, sel.member(), c.typeArgs(), c);
+                if (applied != null) {
+                    checker.walk.types.put(sel, applied);
                     return applied;
                 }
             }

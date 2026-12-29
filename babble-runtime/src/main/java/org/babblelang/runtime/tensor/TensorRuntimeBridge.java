@@ -326,6 +326,32 @@ public final class TensorRuntimeBridge {
     }
 
     /**
+     * Zero-copy forward coercion from {@code array} or {@code slice} (nullable-safe) into {@link
+     * Tensor} ({@code BIP108-D2}).
+     */
+    public static Tensor coerceSeqToTensor(String dtypeName, Object seqValue) {
+        if (seqValue == null) {
+            return null;
+        }
+        if (seqValue instanceof Tensor t) {
+            return t;
+        }
+        Object raw = org.babblelang.runtime.jvm.Values.unwrap(seqValue);
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof Tensor t) {
+            return t;
+        }
+        DType dt = DType.fromBabbleName(dtypeName);
+        if (raw instanceof org.babblelang.runtime.jvm.Slice
+                || raw instanceof org.babblelang.runtime.jvm.NdSlice) {
+            return Tensor.fromSliceCoerce(dt, raw);
+        }
+        return Tensor.fromArrayCoerce(dt, raw);
+    }
+
+    /**
      * Range callback target for compile-time specialized {@code $fused$N} float loops ({@code
      * BIP090-I2}).
      */

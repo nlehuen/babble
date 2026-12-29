@@ -292,7 +292,7 @@ println(a.get(0).get(0).length())
 ```
 
 ```diagnostic
-error[E0221]: No applicable overload of java.util.Arrays.fill for (...array of (list(string)), list(int))
+error[E0221]: No applicable overload of java.util.Arrays.fill for (...array of (list(string), 1), list(int))
   --> <input>:2:1
    |
  2 | java.util.Arrays.fill(...a, list of int (42))
@@ -715,7 +715,7 @@ println(f())
 ```
 
 ```diagnostic
-error[E0220]: Cannot pass array of (Box(string)?) to a Java parameter that stores elements unchecked
+error[E0220]: Cannot pass array of (Box(string)?, 1) to a Java parameter that stores elements unchecked
   --> <input>:7:17
    |
  7 |     src.toArray(dst)
@@ -803,7 +803,7 @@ println(f())
 ```
 
 ```diagnostic
-error[E0220]: Cannot pass array of (Box(string)) to a Java parameter that stores elements unchecked
+error[E0220]: Cannot pass array of (Box(string), 1) to a Java parameter that stores elements unchecked
   --> <input>:5:40
    |
  5 |     java.lang.System.arraycopy(src, 0, dst, 0, 1)
@@ -824,7 +824,7 @@ println(f())
 ```
 
 ```diagnostic
-error[E0220]: Cannot pass array of string to a Java parameter that stores elements unchecked
+error[E0220]: Cannot pass array of (string, 2) to a Java parameter that stores elements unchecked
   --> <input>:4:40
    |
  4 |     java.lang.System.arraycopy(src, 0, dst, 0, 2)

@@ -28,6 +28,12 @@ public sealed interface Coercion {
     record ToSam(Type sam) implements Coercion {}
 
     /**
+     * Zero-copy coercion from a dense {@code array} or positive-strided {@code slice} of a valid
+     * tensor {@code DType} into an immutable {@code tensor} ({@code BIP108-D2}).
+     */
+    record ToTensor(Type.Tensor target) implements Coercion {}
+
+    /**
      * A union source: the coercion of each member, selected at run time by the value's own class
      * (built by {@link #perMember}, so at least one is not {@link #IDENTITY}).
      */
@@ -61,6 +67,7 @@ public sealed interface Coercion {
             }
             case Identity i -> from;
             case ToSam s -> from;
+            case ToTensor tt -> tt.target();
         };
     }
 
@@ -88,6 +95,7 @@ public sealed interface Coercion {
             }
             case Identity i -> -1;
             case ToSam s -> -1;
+            case ToTensor ignored -> -1;
         };
     }
 }

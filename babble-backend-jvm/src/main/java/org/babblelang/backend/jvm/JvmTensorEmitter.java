@@ -245,11 +245,38 @@ final class JvmTensorEmitter {
                 }
                 mv.invokevirtual(TENSOR, "slice", "(IIII)" + TENSOR_DESC);
             }
+            case VIEW_SLICE_MULTI -> {
+                emitTensor(target);
+                emitObjectArray(args);
+                mv.invokevirtual(TENSOR, "sliceMulti", "([Ljava/lang/Object;)" + TENSOR_DESC);
+            }
+            case VIEW_SLICE_AXIS -> {
+                emitTensor(target);
+                if (plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0) {
+                    emitter.emitStmt(args.get(0));
+                    mv.loadConstant(plan.resolvedAxes()[0]);
+                } else {
+                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
+                }
+                emitter.emitBoxed(args.get(1));
+                mv.invokevirtual(TENSOR, "sliceRangeStrict", "(ILjava/lang/Object;)" + TENSOR_DESC);
+            }
             case VIEW_INDEX -> {
                 emitTensor(target);
                 mv.loadConstant(plan.resolvedAxes()[0]);
                 emitter.emitAs(args.get(1), PrimitiveKind.INT);
                 mv.invokevirtual(TENSOR, "index", "(II)" + TENSOR_DESC);
+            }
+            case VIEW_SELECT -> {
+                emitTensor(target);
+                if (plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0) {
+                    emitter.emitStmt(args.get(0));
+                    mv.loadConstant(plan.resolvedAxes()[0]);
+                } else {
+                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
+                }
+                emitter.emitAs(args.get(1), PrimitiveKind.INT);
+                mv.invokevirtual(TENSOR, "selectStrict", "(II)" + TENSOR_DESC);
             }
             case VIEW_UNFOLD -> {
                 emitTensor(target);
@@ -288,6 +315,12 @@ final class JvmTensorEmitter {
                     unboxIfNeeded(k);
                 }
             }
+            case OP_AT -> {
+                emitTensor(target);
+                emitIntArray(args);
+                mv.invokevirtual(TENSOR, "at", "([I)Ljava/lang/Object;");
+                unboxIfNeeded(in.meta().kind());
+            }
             case OP_ITEM -> {
                 emitTensor(target);
                 mv.invokevirtual(TENSOR, "item", "()Ljava/lang/Object;");
@@ -297,12 +330,28 @@ final class JvmTensorEmitter {
                 emitTensor(target);
                 mv.invokevirtual(TENSOR, "contiguous", "()" + TENSOR_DESC);
             }
+            case OP_AS_SLICE -> {
+                emitTensor(target);
+                mv.invokevirtual(TENSOR, "asSlice", "()Ljava/lang/Object;");
+                if (plan.targetShape() != null && plan.targetShape().isFixedRank()) {
+                    mv.checkcast(
+                            plan.targetShape().fixedRank() == 1
+                                    ? RUNTIME + "Slice"
+                                    : RUNTIME + "NdSlice");
+                }
+            }
             case OP_TO_ARRAY -> {
                 emitTensor(target);
                 mv.invokevirtual(TENSOR, "toArray", "()Ljava/lang/Object;");
-                String arrDesc = tensorArrayDescriptor(plan.dtypeName());
-                if (arrDesc != null) {
-                    mv.checkcast(arrDesc);
+                if (plan.targetShape() != null && plan.targetShape().isFixedRank()) {
+                    if (plan.targetShape().fixedRank() == 1) {
+                        String arrDesc = tensorArrayDescriptor(plan.dtypeName());
+                        if (arrDesc != null) {
+                            mv.checkcast(arrDesc);
+                        }
+                    } else {
+                        mv.checkcast(RUNTIME + "NdArray");
+                    }
                 }
             }
             case OP_TO_LIST -> {
@@ -318,6 +367,12 @@ final class JvmTensorEmitter {
                     mv.iconst_0();
                 }
                 mv.invokevirtual(TENSOR, "copyTo", "(Ljava/lang/Object;I)V");
+                mv.aconst_null();
+            }
+            case OP_COPY_TO_SLICE -> {
+                emitTensor(target);
+                emitter.emitBoxed(args.get(0));
+                mv.invokevirtual(TENSOR, "copyToSlice", "(Ljava/lang/Object;)V");
                 mv.aconst_null();
             }
             case OP_REPEAT_INTERLEAVE -> {

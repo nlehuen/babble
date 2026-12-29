@@ -9,6 +9,7 @@ import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.ThrowSite;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.common.ClassShape;
 
 /**
@@ -122,6 +123,10 @@ public final class TypedLoweringData {
             new HashMap<>();
     private final Map<Integer, org.babblelang.analysis.model.TensorCallPlan> tensorPlans =
             new HashMap<>();
+    private final Map<Integer, org.babblelang.analysis.model.SeqCallPlan> seqPlans =
+            new HashMap<>();
+    private final Map<Integer, Type.Tensor> forElemTensorCoercions = new HashMap<>();
+    private final Set<Integer> uniqueTensorCoercions = new HashSet<>();
     private final Map<Integer, LoweringTargets.FunctionSignature> babbleCallSignatures =
             new HashMap<>();
     private final Map<Integer, Integer> babbleCallTargets = new HashMap<>();
@@ -829,5 +834,29 @@ public final class TypedLoweringData {
 
     public org.babblelang.analysis.model.TensorCallPlan tensorPlan(int nodeId) {
         return tensorPlans.get(nodeId);
+    }
+
+    public void setSeqPlan(int nodeId, org.babblelang.analysis.model.SeqCallPlan plan) {
+        putNonNull(seqPlans, nodeId, plan);
+    }
+
+    public org.babblelang.analysis.model.SeqCallPlan seqPlan(int nodeId) {
+        return seqPlans.get(nodeId);
+    }
+
+    public void setForElemTensorCoerce(int nodeId, Type.Tensor target) {
+        putNonNull(forElemTensorCoercions, nodeId, target);
+    }
+
+    public Type.Tensor forElemTensorCoerce(int nodeId) {
+        return forElemTensorCoercions.get(nodeId);
+    }
+
+    public void markUniqueTensorCoerce(int nodeId) {
+        uniqueTensorCoercions.add(nodeId);
+    }
+
+    public boolean isUniqueTensorCoerce(int nodeId) {
+        return uniqueTensorCoercions.contains(nodeId);
     }
 }

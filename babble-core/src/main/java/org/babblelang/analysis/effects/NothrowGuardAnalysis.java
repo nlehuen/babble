@@ -578,6 +578,26 @@ final class NothrowGuardAnalysis {
                 return vr.name();
             }
         }
+        if (expr instanceof TypedExpr.SeqOp so && so.plan() != null) {
+            return switch (so.plan().kind()) {
+                case OP_AT -> "at";
+                case OP_SET -> "set";
+                case META_SIZE -> "size";
+                case META_RANK -> "rank";
+                case META_DIM -> "dim";
+                case META_SHAPE -> "shape";
+                case META_IS_CONTIGUOUS -> "isContiguous";
+                case VIEW_SLICE, VIEW_LEGACY_SLICE_1D -> "slice";
+                case VIEW_SLICE_MUT, VIEW_LEGACY_SLICE_1D_MUT -> "sliceMut";
+                case VIEW_AS_SLICE -> "asSlice";
+                case VIEW_AS_SLICE_MUT -> "asSliceMut";
+                case OP_COPY_TO -> "copyTo";
+                case OP_COPY_OF -> "copyOf";
+                case OP_TO_ARRAY -> "toArray";
+                case OP_FILL -> "fill";
+                default -> so.plan().kind().name().toLowerCase(java.util.Locale.ROOT);
+            };
+        }
         if (expr instanceof TypedExpr.NewBabble nb && nb.typeDescriptor() != null) {
             return nb.typeDescriptor().name;
         }
@@ -741,6 +761,16 @@ final class NothrowGuardAnalysis {
                 && cj.checkedType() == null
                 && Type.withoutNull(w.effectiveType(cj.receiver())) == Type.STRING) {
             return trackableContainerBinding(w, cj.receiver());
+        }
+        if (e instanceof TypedExpr.SeqOp so
+                && so.plan() != null
+                && so.plan().kind() == org.babblelang.analysis.model.SeqCallPlan.OpKind.META_SIZE
+                && so.receiver() != null) {
+            Type rt = Type.withoutNull(w.effectiveType(so.receiver()));
+            if ((rt instanceof Type.Array a && a.isRank1())
+                    || (rt instanceof Type.Slice s && s.isRank1())) {
+                return trackableContainerBinding(w, so.receiver());
+            }
         }
         if (e instanceof TypedExpr.CallMethod cm
                 && cm.receiver() != null

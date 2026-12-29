@@ -401,12 +401,14 @@ final class EffectFlowState {
         Set<BindingId> coreListBindings = new HashSet<>();
         final StructuredFlow<FlowSnapshot> structured = new StructuredFlow<>(SNAPSHOT_DOMAIN);
         final Deque<ValueRef> inFlightOperands = new ArrayDeque<>();
+        final Deque<Boolean> inFlightTensorFlags = new ArrayDeque<>();
         final List<ActiveForLoop> activeForIterables = new ArrayList<>();
         final Deque<LoopBreakAcc> loopBreaks = new ArrayDeque<>();
         final Map<ValueRef, AliasHeap> uniqueBranchHeaps = new IdentityHashMap<>();
         final Deque<TryFrame> activeTryStack = new ArrayDeque<>();
         final Map<Object, Integer> syntheticSiteIds = new IdentityHashMap<>();
         final Map<Integer, Capability> constBackedCursors = new HashMap<>();
+        final Set<NodeId> tensorLoanedNodes = new HashSet<>();
 
         /** Allocation sites whose recent node this flow folded into its summary, in order. */
         final List<Integer> recencyMerges = new ArrayList<>();
@@ -571,21 +573,68 @@ final class EffectFlowState {
                     }
                 }
             }
+            if (tensorLoanedNodes.remove(from)) {
+                tensorLoanedNodes.add(to);
+            }
+        }
+
+        void markTensorLoanNodes(ValueRef ref) {
+            if (ref != null && !ref.isEmpty()) {
+                tensorLoanedNodes.addAll(heap.reachable(ref.nodes(), false));
+            }
+        }
+
+        boolean isTensorLoanRef(ValueRef ref) {
+            if (ref == null || ref.isEmpty() || tensorLoanedNodes.isEmpty()) {
+                return false;
+            }
+            for (NodeId id : heap.reachable(ref.nodes(), false)) {
+                if (tensorLoanedNodes.contains(id)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        boolean overlapsTensorLoan(ValueRef loanRef, ValueRef targetRef) {
+            if (loanRef == null
+                    || loanRef.isEmpty()
+                    || targetRef == null
+                    || targetRef.isEmpty()
+                    || tensorLoanedNodes.isEmpty()) {
+                return false;
+            }
+            Set<NodeId> loanReach = heap.reachable(loanRef.nodes(), false);
+            Set<NodeId> tgtReach = heap.reachable(targetRef.nodes(), false);
+            for (NodeId id : loanReach) {
+                if (tensorLoanedNodes.contains(id) && tgtReach.contains(id)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         void pushOperand(ValueRef ref) {
-            inFlightOperands.push(ref != null ? ref : ValueRef.EMPTY);
+            pushOperand(ref, false);
+        }
+
+        void pushOperand(ValueRef ref, boolean tensorLoan) {
+            ValueRef norm = ref != null ? ref : ValueRef.EMPTY;
+            inFlightOperands.push(norm);
+            inFlightTensorFlags.push(tensorLoan && isTensorLoanRef(norm));
         }
 
         void popOperand() {
             if (!inFlightOperands.isEmpty()) {
                 inFlightOperands.pop();
+                inFlightTensorFlags.pop();
             }
         }
 
         void popOperands(int count) {
             for (int i = 0; i < count && !inFlightOperands.isEmpty(); i++) {
                 inFlightOperands.pop();
+                inFlightTensorFlags.pop();
             }
         }
 

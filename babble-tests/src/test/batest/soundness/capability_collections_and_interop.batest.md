@@ -139,13 +139,13 @@ println("ESCAPE:" + fb.v)
 ```
 
 ```diagnostic
-error[E0220]: Cannot pass array of Box? to a Java parameter that stores elements unchecked
+error[E0220]: Cannot pass array of (Box?, 1) to a Java parameter that stores elements unchecked
   --> <input>:6:20
    |
  6 | def _ = xs.toArray(arr)
    |                    ^^^
 
-error[E0312]: Type error: expected array of mut Box?, got array of shared Box?
+error[E0312]: Type error: expected array of mut Box?, got array of (shared Box?, 1)
   --> <input>:6:20
    |
  6 | def _ = xs.toArray(arr)

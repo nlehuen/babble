@@ -53,6 +53,16 @@ public record IntRange<T extends Number>(
     }
 
     @Override
+    public boolean isIntProgression() {
+        return true;
+    }
+
+    @Override
+    public int intStep() {
+        return step;
+    }
+
+    @Override
     public T start() {
         return box(startInt);
     }

@@ -28,6 +28,7 @@ final class WasmTensorEmitter {
     private final WasmTensorCoreGen core;
     private final WasmTensorViewGen views;
     private final WasmTensorOpsGen ops;
+    private final org.babblelang.runtime.wasm.WasmNdSeqBridgeGen ndBridge;
     private final WasmGpuTensorGen gpuTensor;
     private final WasmGpuMatmulGen gpuMatmul;
 
@@ -39,6 +40,7 @@ final class WasmTensorEmitter {
         this.core = linker.tensorCore();
         this.views = linker.tensorViews();
         this.ops = linker.tensorOps();
+        this.ndBridge = linker.ndSeqBridge();
         this.gpuTensor = linker.gpuTensor();
         this.gpuMatmul = linker.gpuMatmul();
     }
@@ -238,6 +240,33 @@ final class WasmTensorEmitter {
                 }
                 c.call(views.fnSlice);
             }
+            case VIEW_SLICE_MULTI -> {
+                emitTensor(target);
+                emitBoxedArray(args);
+                c.i32Const(line).call(ndBridge.fnTensorSliceMulti);
+            }
+            case VIEW_SLICE_AXIS -> {
+                emitTensor(target);
+                if (plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0) {
+                    fn.emitVoid(args.get(0));
+                    c.i32Const(plan.resolvedAxes()[0]);
+                } else {
+                    fn.emitAs(args.get(0), PrimitiveKind.INT);
+                }
+                fn.emitBoxed(args.get(1));
+                c.i32Const(line).call(ndBridge.fnTensorSliceAxis);
+            }
+            case VIEW_SELECT -> {
+                emitTensor(target);
+                if (plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0) {
+                    fn.emitVoid(args.get(0));
+                    c.i32Const(plan.resolvedAxes()[0]);
+                } else {
+                    fn.emitAs(args.get(0), PrimitiveKind.INT);
+                }
+                fn.emitAs(args.get(1), PrimitiveKind.INT);
+                c.i32Const(line).call(ndBridge.fnTensorSelect);
+            }
             case VIEW_INDEX -> {
                 emitTensor(target);
                 c.i32Const(plan.resolvedAxes()[0]);
@@ -259,6 +288,13 @@ final class WasmTensorEmitter {
                 unboxIfNeeded(in.meta().kind(), line);
                 return;
             }
+            case OP_AT -> {
+                emitTensor(target);
+                emitIntArray(args);
+                c.i32Const(line).call(ndBridge.fnTensorAt);
+                unboxIfNeeded(in.meta().kind(), line);
+                return;
+            }
             case OP_ITEM -> {
                 emitTensor(target);
                 c.call(core.fnItem);
@@ -273,9 +309,21 @@ final class WasmTensorEmitter {
                                 ? gpuTensor.ensureGpuContiguousOrCpu()
                                 : views.fnContiguous);
             }
+            case OP_AS_SLICE -> {
+                emitTensor(target);
+                c.call(ndBridge.fnTensorAsSlice);
+            }
             case OP_TO_ARRAY -> emitTensorToArray(target, plan);
             case OP_TO_LIST -> emitTensorToList(target);
             case OP_COPY_TO -> emitTensorCopyTo(target, args, plan, line);
+            case OP_COPY_TO_SLICE -> {
+                emitTensor(target);
+                fn.emitBoxed(args.get(0));
+                c.i32Const(line).call(ndBridge.fnTensorCopyToSlice);
+                c.refNull(ts.anyType);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return;
+            }
             case OP_REPEAT_INTERLEAVE -> {
                 emitTensor(target);
                 c.i32Const(plan.resolvedAxes()[0]);
@@ -1169,17 +1217,12 @@ final class WasmTensorEmitter {
     private void emitTensorToArray(HirExpr target, TensorCallPlan plan) {
         WasmFuncEmitter.EmitCtx ctx = fn.ctx();
         WasmCodeBuilder c = ctx.code;
-        PrimitiveKind pk = primitiveKindOfDtype(plan.dtypeName());
-        int wt = arrOps.wrapperTypeFor(pk);
-        int bt = arrOps.backingArrTypeFor(pk);
-        int rawArr = ctx.newLocal("$ttaRaw", WasmValType.ref(bt));
+        int dt = WasmTensorCoreGen.dtypeCode(plan.dtypeName());
         emitTensor(target);
-        c.call(views.fnContiguous).structGet(ts.tensorType, 5).refCast(bt).localSet(rawArr);
-        c.globalGet(arrOps.primTypeDescGlobal(pk))
-                .refAsNonNull()
-                .i32Const(0)
-                .localGet(rawArr)
-                .structNew(wt);
+        if (gpuTensor != null) {
+            c.call(gpuTensor.ensureGpuContiguousOrCpu());
+        }
+        c.i32Const(dt).call(ndBridge.fnTensorToArrayShaped);
         ctx.stackKind = PrimitiveKind.NONE;
     }
 

@@ -121,6 +121,8 @@ final class OperatorAndLoopEffectAnalyzer {
         ValueRef elemRef;
         if (loopVarType == null || ec.javaResolver.isDeeplyImmutable(loopVarType)) {
             elemRef = ValueRef.EMPTY;
+        } else if (Type.withoutNull(loopVarType) instanceof Type.Slice) {
+            elemRef = iterRef.withoutSourceBinding();
         } else {
             ReadResult er = w.flow.heap.readElement(iterRef, null, Set.of());
             w.flow.heap = er.heap();
@@ -305,6 +307,9 @@ final class OperatorAndLoopEffectAnalyzer {
                 || ec.javaResolver.isDeeplyImmutable(elemType)) {
             return Capability.CONST_SHARED;
         }
+        if (Type.withoutNull(elemType) instanceof Type.Slice) {
+            return Capability.CONST_BORROWED;
+        }
         Capability joined = null;
         for (Type m : Type.membersOf(Type.withoutNull(iterType))) {
             Capability c = null;
@@ -447,7 +452,8 @@ final class OperatorAndLoopEffectAnalyzer {
     static EvalResult evalBinaryOp(CoreEffectAnalyzer w, TypedExpr.BinaryOp bin) {
         EvalResult leftEval = w.eval(bin.left());
         ValueRef leftRef = leftEval.ref();
-        w.flow.pushOperand(leftRef);
+        Type lt0 = w.effectiveType(bin.left());
+        w.flow.pushOperand(leftRef, SeqEffectAnalyzer.isBorrowedTensor(leftEval.cap(), lt0));
         EvalResult rightEval;
         try {
             rightEval = w.eval(bin.right());
@@ -1097,7 +1103,7 @@ final class OperatorAndLoopEffectAnalyzer {
             boolean[] flags) {
         EffectChecker ec = w.ec;
         switch (kind) {
-            case ARRAY, SLICE, FLAGSET, COUNTED_RANGE -> flags[0] = true;
+            case ARRAY, SLICE, ND_SEQ, FLAGSET, COUNTED_RANGE -> flags[0] = true;
             case JAVA_ITERABLE -> {
                 boolean curatedFinite = false;
                 boolean curatedNothrow = false;

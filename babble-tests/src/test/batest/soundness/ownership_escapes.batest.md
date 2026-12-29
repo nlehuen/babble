@@ -728,7 +728,7 @@ def exploit = fn io (): bool -> (
 ```
 
 ```diagnostic
-error[E0303]: No applicable overload of java.util.Arrays.fill for (array of mut Box?, Box)
+error[E0303]: No applicable overload of java.util.Arrays.fill for (array of (mut Box?, 2), Box)
   --> <input>:5:5
    |
  5 |     java.util.Arrays.fill(arr, Box(1))

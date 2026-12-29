@@ -265,8 +265,7 @@ public class Bip020P3ArrayOpsTestCase {
                 def a4 = array(10)
                 def a5 = array.of()
                 def a6 = (array of int)()
-                def a7 = (array of int)(1, 2)
-                def a7b = (array of int)(1, 2, 3)
+                def a7 = (array of int)(1, "bad")
                 def a8 = (array of int)(fill: 0)
                 def a9 = (array of int)(capacity: 5)
                 def a10 = array.of(x: 1)
@@ -281,13 +280,12 @@ public class Bip020P3ArrayOpsTestCase {
                 "Missing type: cannot infer type arguments for array",
                 "Missing type: cannot infer type arguments for array",
                 "Missing parameter: size",
-                "Type error: expected fn (int): T for array initializer, got int",
-                "Too many parameters: 2 declared, 3 given",
+                "Type error: expected fn (int): T for array initializer, got string",
                 "No such parameter: fill",
                 "No such parameter: capacity",
                 "No such parameter: x",
-                "No such name in array of int: length (use size())",
-                "No such field in array of int: length (use size())",
+                "No such name in array of (int, 2): length (use size())",
+                "No such field in array of (int, 2): length (use size())",
                 "No such name in array(int): nope");
 
         assertDiagnostics(
@@ -343,9 +341,11 @@ public class Bip020P3ArrayOpsTestCase {
 
         assertAllModesThrow("(array of int)(-3)", "java.lang.NegativeArraySizeException");
         assertAllModesThrow(
-                "def a = array.of(1, 2); a.get(5)", "java.lang.ArrayIndexOutOfBoundsException");
+                "def a: array of int = array.of(1, 2); a.get(5)",
+                "java.lang.ArrayIndexOutOfBoundsException");
         assertAllModesThrow(
-                "def a = array.of(1, 2); a.set(-1, 9)", "java.lang.ArrayIndexOutOfBoundsException");
+                "def a: mut array of int = array.of(1, 2); a.set(-1, 9)",
+                "java.lang.ArrayIndexOutOfBoundsException");
 
         // Exact runtime ArrayStoreException parity: Java String[], Babble Circle[], nested
         // Circle[][]

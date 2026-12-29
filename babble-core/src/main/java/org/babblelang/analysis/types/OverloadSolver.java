@@ -699,8 +699,12 @@ public final class OverloadSolver {
         if (a instanceof FunctionType || b instanceof FunctionType) {
             return false;
         }
-        // Arrays: primitive elements must be equal; reference elements must statically overlap.
+        // Arrays: shapes must overlap; primitive elements must be equal; reference elements must
+        // statically overlap.
         if (a instanceof Type.Array aa && b instanceof Type.Array ba) {
+            if (TensorTypeAlgebra.areSeqShapesDisjoint(aa.shape(), ba.shape())) {
+                return false;
+            }
             Type ae = aa.element();
             Type be = ba.element();
             if (Type.isPrimitiveScalar(ae) || Type.isPrimitiveScalar(be)) {
@@ -711,8 +715,11 @@ public final class OverloadSolver {
         if (a instanceof Type.Array || b instanceof Type.Array) {
             return algebra.assignable(a, b) || algebra.assignable(b, a);
         }
-        // Slices: mirror array element overlap rules.
+        // Slices: mirror array shape and element overlap rules.
         if (a instanceof Type.Slice sa && b instanceof Type.Slice sb) {
+            if (TensorTypeAlgebra.areSeqShapesDisjoint(sa.shape(), sb.shape())) {
+                return false;
+            }
             Type ae = sa.element();
             Type be = sb.element();
             if (Type.isPrimitiveScalar(ae) || Type.isPrimitiveScalar(be)) {

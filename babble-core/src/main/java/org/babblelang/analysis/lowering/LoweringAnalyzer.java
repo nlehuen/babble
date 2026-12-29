@@ -564,7 +564,9 @@ public final class LoweringAnalyzer {
                 && JavaTypeBridge.isBytecodeAccessible(ji.type())) {
             return new LoweringTargets.IsTarget(null, null, ji.type().getName().replace('.', '/'));
         }
-        if (target instanceof Type.Array array && !Type.containsBoundedScalar(array)) {
+        if (target instanceof Type.Array array
+                && array.shape().isDefault1D()
+                && !Type.containsBoundedScalar(array)) {
             BabbleArrayTarget babbleArr = babbleArrayTarget(array);
             if (babbleArr != null) {
                 if (babbleArr.inst().descriptor().isStaticTopLevel()) {
@@ -590,7 +592,7 @@ public final class LoweringAnalyzer {
     private static BabbleArrayTarget babbleArrayTarget(Type.Array array) {
         int dims = 0;
         Type cur = array;
-        while (cur instanceof Type.Array a) {
+        while (cur instanceof Type.Array a && a.shape().isDefault1D()) {
             dims++;
             cur = Type.withoutNull(a.element());
         }

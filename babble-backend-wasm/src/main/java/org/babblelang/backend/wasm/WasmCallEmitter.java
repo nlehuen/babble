@@ -697,6 +697,12 @@ public final class WasmCallEmitter {
                 .localGet(r)
                 .refTest(ts.tensorBuilderType)
                 .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(r)
+                .refTest(ts.ndArrayType)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(r)
+                .refTest(ts.ndSliceType)
+                .op(WasmInstr.SimpleOp.I32_OR)
                 .if_(ts.anyRef());
         ctx.pushBlock("dyn_ten_obj");
         if ("equals".equals(dm.memberName())) {

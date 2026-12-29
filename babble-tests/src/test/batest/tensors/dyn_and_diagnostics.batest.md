@@ -373,7 +373,7 @@ t.slice(0, 1)
 ```
 
 ```diagnostic
-error[E0220]: Wrong number of arguments for tensor.slice: expected 3..4, got 2
+error[E0240]: Tensor rank mismatch: .slice() expects 1 selector(s) for (4), got 2
   --> <input>:2:1
    |
  2 | t.slice(0, 1)

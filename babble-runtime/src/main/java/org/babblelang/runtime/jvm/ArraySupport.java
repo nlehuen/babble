@@ -60,6 +60,9 @@ public final class ArraySupport {
      */
     public static boolean matchesBabbleArray(Object value, String typeId, int dims) {
         Object raw = Values.unwrap(value);
+        if (raw instanceof NdArray nd) {
+            return nd.halfKind == Slice.HALF_NONE && matchesBabbleArray(nd.backing, typeId, dims);
+        }
         if (raw == null || !raw.getClass().isArray() || dims <= 0 || typeId == null) {
             return false;
         }
@@ -78,6 +81,16 @@ public final class ArraySupport {
             comp = comp.getComponentType();
         }
         return !comp.isArray() && COMPILED_BABBLE_CONFORMS.get(comp).contains(typeId);
+    }
+
+    static String describeBabbleElement(Object backing) {
+        synchronized (ELEMENT_TAGS) {
+            BabbleElementTag tag = ELEMENT_TAGS.get(backing);
+            if (tag == null) {
+                return null;
+            }
+            return "array of ".repeat(tag.nestedDims()) + tag.displayName();
+        }
     }
 
     private ArraySupport() {}
@@ -1057,17 +1070,21 @@ public final class ArraySupport {
         Object rawSrc = Values.unwrap(src);
         Object rawDst = Values.unwrap(dst);
         if (rawDst instanceof Slice ds) {
-            copyRange(
-                    rawSrc,
-                    0,
-                    Array.getLength(rawSrc),
-                    srcOff,
-                    ds.backing,
-                    ds.offset,
-                    ds.length,
-                    dstOff,
-                    len,
-                    rt);
+            if (ds.stride == 1 && ds.halfKind == Slice.HALF_NONE) {
+                copyRange(
+                        rawSrc,
+                        0,
+                        Array.getLength(rawSrc),
+                        srcOff,
+                        ds.backing,
+                        ds.offset,
+                        ds.length,
+                        dstOff,
+                        len,
+                        rt);
+            } else {
+                Slice.ofArray(rawSrc).copyTo(ds, dstOff, srcOff, len);
+            }
             return;
         }
         copyRange(

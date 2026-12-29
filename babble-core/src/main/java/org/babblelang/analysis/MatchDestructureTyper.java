@@ -643,6 +643,11 @@ final class MatchDestructureTyper {
         int concreteArrCount = 0;
         for (Type m : Type.membersOf(matched)) {
             if (m instanceof Type.Array a) {
+                if (a.shape().isFixedRank() && a.shape().fixedRank() != 1) {
+                    checker.warn(
+                            "Sequence pattern destructuring requires a 1-D array, got " + a, owner);
+                    return new MatchTyper.PatternTyping(Type.ERROR, remaining);
+                }
                 elemTypes.add(a.element());
                 Class<?> checked = JavaTypeBridge.checkedArrayClass(a);
                 if (JavaTypeBridge.isBytecodeAccessible(checked)) {

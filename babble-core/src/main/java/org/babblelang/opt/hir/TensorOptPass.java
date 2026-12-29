@@ -926,6 +926,14 @@ public final class TensorOptPass implements HirPass {
         if (e instanceof HirExpr.TensorFusedKernel) {
             return true;
         }
+        if (e instanceof HirExpr.Intrinsic in
+                && in.op() instanceof HirIntrinsic.NdSeqOp ns
+                && ns.plan() != null
+                && ns.plan().kind()
+                        == org.babblelang.analysis.model.SeqCallPlan.OpKind.COERCE_TO_TENSOR
+                && ns.uniqueSource()) {
+            return true;
+        }
         if (!(e instanceof HirExpr.Intrinsic in && in.op() instanceof HirIntrinsic.TensorOp to)) {
             return false;
         }

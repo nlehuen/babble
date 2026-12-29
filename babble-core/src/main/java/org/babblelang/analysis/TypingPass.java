@@ -65,6 +65,9 @@ final class TypingPass {
     final Map<AstNode, Type> literalContexts = new IdentityHashMap<>();
     final Map<AstExpr.Axiom, Type> babbleAxiomTypes = new IdentityHashMap<>();
     final Map<AstNode, TensorCallPlan> tensorPlans = new IdentityHashMap<>();
+    final Map<AstNode, org.babblelang.analysis.model.SeqCallPlan> seqPlans =
+            new IdentityHashMap<>();
+    final Map<AstNode, Type.Tensor> tensorCoercions = new IdentityHashMap<>();
     final Map<AstPattern.DefDestrPattern.DefRecord, DefDestructureTyper.RecordDestructureInfo>
             defRecordInfos = new IdentityHashMap<>();
     final Set<AstNode> listInitFnCalls = Collections.newSetFromMap(new IdentityHashMap<>());

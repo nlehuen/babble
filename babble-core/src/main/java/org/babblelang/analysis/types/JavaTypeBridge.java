@@ -1590,7 +1590,20 @@ public final class JavaTypeBridge {
             return Array.newInstance(ji.type(), 0).getClass();
         }
         if (base instanceof Type.Array inner) {
+            if (!inner.isRank1()) {
+                return inner.shape().isFixedRank()
+                        ? org.babblelang.runtime.jvm.NdArray[].class
+                        : Object[].class;
+            }
             return Array.newInstance(checkedArrayClass(inner), 0).getClass();
+        }
+        if (base instanceof Type.Slice innerSlice) {
+            if (innerSlice.isRank1()) {
+                return org.babblelang.runtime.jvm.Slice[].class;
+            }
+            return innerSlice.shape().isFixedRank()
+                    ? org.babblelang.runtime.jvm.NdSlice[].class
+                    : Object[].class;
         }
         if (base instanceof Type.FlagSet) {
             return org.babblelang.runtime.jvm.BabbleFlagSet[].class;
@@ -1604,10 +1617,16 @@ public final class JavaTypeBridge {
             return simple.javaClass();
         }
         if (type instanceof Type.Array array) {
-            return checkedArrayClass(array);
+            if (array.isRank1()) {
+                return checkedArrayClass(array);
+            }
+            return array.shape().isFixedRank() ? org.babblelang.runtime.jvm.NdArray.class : null;
         }
-        if (type instanceof Type.Slice) {
-            return org.babblelang.runtime.jvm.Slice.class;
+        if (type instanceof Type.Slice sl) {
+            if (sl.isRank1()) {
+                return org.babblelang.runtime.jvm.Slice.class;
+            }
+            return sl.shape().isFixedRank() ? org.babblelang.runtime.jvm.NdSlice.class : null;
         }
         if (type instanceof Type.FlagSet) {
             return org.babblelang.runtime.jvm.BabbleFlagSet.class;
@@ -1685,9 +1704,11 @@ public final class JavaTypeBridge {
         }
         if (tBase instanceof Type.Array tInner) {
             return sBase instanceof Type.Array sInner
+                    && tInner.isRank1()
+                    && sInner.isRank1()
                     && jvmArrayAssignable(algebra, sInner.element(), tInner.element());
         }
-        if (sBase instanceof Type.Array) {
+        if (sBase instanceof Type.Array sInner && sInner.isRank1()) {
             return tBase instanceof JavaInstanceType tj
                     && (tj.type() == Cloneable.class || tj.type() == java.io.Serializable.class);
         }
