@@ -126,6 +126,17 @@ def memberSpan = fn (ce: ast.ClassExpr, name: string): Span -> (
     ce.span
 )
 
+# Whether one of `supers`, or an interface that it extends, promises the marker `name`.
+def extendsMarker = fn (supers: list of m.TType, name: string, h: sub.NominalHierarchy, depth: int): bool -> (
+    if depth > 16 then (return false)
+    for s in supers do (
+        if s is m.TGeneric and s.base == name then (return true)
+        def info = if s is m.TNominal then (h.lookup(s.id)) else (null)
+        if info != null and info.kind == m.NominalKind.INTERFACE and extendsMarker(info.supers, name, h, depth + 1) then (return true)
+    )
+    false
+)
+
 # The default that a class inherits from one interface must fit what the other interfaces ask for.
 def checkInheritedDefault = fn io (host: mut shared env.CheckerHost, info: sub.NominalInfo, name: string, at: Span, h: sub.NominalHierarchy): void -> (
     var given: shared m.TType? = null
@@ -222,6 +233,15 @@ export def checkClassHierarchy = fn io (
                 for rm in sub.openRequiredReadMembers(sup.base) do (
                     if not required.containsKey(rm) then (required.put(rm, sup.base))
                 )
+            )
+        )
+    )
+    if extendsMarker(info.supers, "Sync", h, 0) then (
+        for ent in info.members.entrySet() do (
+            def ms = ent.getValue()
+            if not ms.isMethod and (ms.isVar or (ms.cap.startsWith("mut") and not sub.isSyncType(ms.ty, h))) then (
+                host.addErr("E0205", clsName + " does not satisfy Sync: member '" + ent.getKey() + "' is not Sync", ce.span)
+                break
             )
         )
     )

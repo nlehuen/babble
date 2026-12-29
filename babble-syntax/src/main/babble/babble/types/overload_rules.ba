@@ -1,4 +1,4 @@
-# Two alternatives of an overload that a call fits equally well (BIP021, BIP095-I6): `Ambiguous overloads of f`.
+# Two alternatives of an overload that a call fits equally well (BIP021, BIP095-I1): `Ambiguous overloads of f`.
 # Generic alternatives are left to the calls.
 # Pure portable Babble (WASM_BARE-clean).
 

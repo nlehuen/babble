@@ -364,7 +364,7 @@ export def Checker = class (
                     )
                 ) else if val is ast.FnExpr then (
                     def fnSig = tr.extractFnHeader(e.typeParams, val, scope, this.hierarchy, this.diags, this.resilient)
-                    def b = env.Binding(e.name, fnSig, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "function")
+                    def b = env.Binding(e.name, fnSig, e.isVar, e.visibility == ast.Visibility.EXPORT, e.visibility == ast.Visibility.PRIVATE, nSpan, "function", true, false, false, false, e.typeAnn != null)
                     if not this.define(scope, b) then (
                         this.addErr("E0102", "Name already defined: " + e.name, nSpan, "already defined in this scope")
                     )

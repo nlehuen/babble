@@ -1,4 +1,4 @@
-# Parameters, defs and results that nothing in the file gives a type to (BIP095-I6): `Missing type: x`.
+# Parameters, defs and results that nothing in the file gives a type to (BIP095-I1): `Missing type: x`.
 # It only looks at the calls and the names of a file, so it stays silent when a type may come from elsewhere.
 # Pure portable Babble (WASM_BARE-clean).
 

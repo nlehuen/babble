@@ -63,24 +63,26 @@ flowchart TB
         RES["type_resolve.ba / call_check.ba / narrowing.ba"]
         SUB["subtyping.ba / bounds.ba / slot_infer.ba"]
         SPEC["hierarchy.ba / init_check.ba / match_check.ba / hygiene.ba"]
+        RULES["scope_rules.ba / decl_rules.ba / missing_types.ba / exposed_types.ba / type_args.ba / factory_check.ba / operand_rules.ba / overload_rules.ba / pattern_rules.ba / destructure.ba (BIP095-I1)"]
         TENS["dims.ba / tensors.ba (BIP095-I6)"]
         BI["builtins.ba / members.ba / api.ba"]
     end
 
     subgraph Caps["babble/capabilities/"]
-        CMOD["cap_model.ba / modal_kind.ba / cap_check.ba (BIP095-I3)"]
-        HEAP["alias_heap.ba / closure_refs.ba / borrow_liveness.ba / call_transfer.ba / parallel_drf.ba (BIP095-I5)"]
+        CMOD["cap_model.ba / modal_kind.ba / cap_scope.ba / cap_hints.ba / cap_check.ba (BIP095-I3)"]
+        HEAP["alias_heap.ba / closure_refs.ba / ownership.ba / pattern_caps.ba / borrow_liveness.ba / call_transfer.ba / parallel_drf.ba (BIP095-I5)"]
     end
 
     subgraph Effs["babble/effects/"]
         EMOD["effect_model.ba (flagset of E) / effect_modifiers.ba / effect_builtins.ba (BIP095-I4)"]
-        EFIX["case_purity.ba / calling_rules.ba / effect_fixpoint.ba / effect_scope.ba / effect_syntax.ba / effect_subtyping.ba / effect_checker.ba (BIP095-I4)"]
+        EFIX["case_purity.ba / calling_rules.ba / effect_fixpoint.ba / effect_scope.ba / effect_syntax.ba / effect_subtyping.ba / fn_values.ba / value_effects.ba / effect_checker.ba (BIP095-I4)"]
     end
 
     PAR --> CHK
     CHK --> RES
     CHK --> SUB
     CHK --> SPEC
+    CHK --> RULES
     CHK --> TENS
     CHK --> CMOD
     CMOD --> EFIX
@@ -113,6 +115,15 @@ flowchart TB
 - **Pattern matching (`match_check.ba`):** Maranget exhaustiveness/reachability over closed domains (`bool`, `enum`, `Union`, `T?`, `record`, sequences) with exact counterexample witnesses (`E0410`, `E0411`), positional record/tuple destructuring & `...rest`, `ValuePattern` type validation, `OrPattern` binding consistency, and `def` destructure validation (`E0412`).
 - **Complete `BIP066` (`hygiene.ba`):** `E0234`–`E0236` plus the `10` remaining warnings (`W0001`, `W0003`, `W0009`–`W0010`, `W0012`, `W0017`, `W0020`–`W0023`), all matched character-for-character to `babble-core` goldens.
 
+Follow-up after `BIP095-I1` landed, to reject the invalid programs that the checker accepted:
+
+- `scope_rules.ba` checks declarations and scopes before types: duplicate names, misplaced `return`, `this`, `recurse` and `break`, and type aliases.
+- `decl_rules.ba`, `missing_types.ba` and `exposed_types.ba` check what a declaration may refer to, what needs a type, and which private types an exported name shows.
+- `type_args.ba`, `factory_check.ba`, `operand_rules.ba`, `overload_rules.ba`, `pattern_rules.ba` and `destructure.ba` check type arguments, collection factories, operands and lookups, ambiguous overloads, and patterns.
+- `subtyping.ba` compares two function types by the calls that they allow (count, names, defaults, rest), and lets a type argument vary only where the class gives it out (`BIP011-D8`).
+- `init_check.ba` follows `this` as a whole through an `init`, the default values of parameters, and cycles of delegation.
+- `diag_codes.ba` derives the code of a message in the same order as `babble-core`.
+
 ### `BIP095-I2` — Bounded Scalar Algebra (`BIP047`)
 
 - Add `babble/types/bounds.ba`: sorted disjoint closed interval sets (`IntBounds`) + `IntBoundsArithmetic` (`+`, `-`, `*`, `/`, `//`, `mod`, bitwise, shifts).
@@ -137,6 +148,8 @@ Follow-up after `BIP095-I4` landed:
 - `effect_fixpoint.ba` solves callees before callers, so a forward reference sees a solved summary.
 - `effect_subtyping.ba` reports a callback or an override that does more than its contract (`E0307`, `E0311`).
 - `effect_syntax.ba` holds the syntactic questions (loop exits, proven non-zero divisors, names bound by patterns).
+- `fn_values.ba` finds the functions that a value can stand for, so a call through a variable, a field or a branch has their effects, and a function given to a place that allows fewer effects is an error.
+- `value_effects.ba` checks axioms about values, idempotent function types, and text or hash codes that show the identity of an object.
 
 ### `BIP095-I5` — `AliasHeap`, `BorrowLiveness`, `CallTransfer` & `parallel` DRF (`BIP053` Part 2 + `BIP043` / `BIP078`)
 
@@ -145,7 +158,7 @@ Follow-up after `BIP095-I4` landed:
 - Add `babble/capabilities/call_transfer.ba`: unified `CallContract` (`SlotMode`, `ReturnRecipe`, `CallbackClause`) and 8-step `CallTransfer.apply` (shallow call-site `mut` disjointness `E0306`, havoc with `mayWriteRef`, callback capture-vs-arg exclusivity).
 - Add `babble/capabilities/parallel_drf.ba`: `fn threadsafe` capture verification, `parallel (...)` branch read/write DRF, `BIP078-D1` scoped `const borrowed` parallel captures, and rejecting `return`/`break`/`continue` escape from `parallel`.
 
-Follow-up after `BIP095-I5` landed: `cap_check.ba` keys moved bindings by scope, checks a loop body a second time for moves of outer bindings, and matches named arguments to their parameters; `parallel_drf.ba` treats `fn mut` methods and `mut` parameters of user functions as branch writes.
+Follow-up after `BIP095-I5` landed: `cap_check.ba` keys moved bindings by scope, checks a loop body a second time for moves of outer bindings, and matches named arguments to their parameters; `parallel_drf.ba` treats `fn mut` methods and `mut` parameters of user functions as branch writes. `ownership.ba` words the transfers and says which names a function returns; `pattern_caps.ba` gives the names of a pattern the capability and the alias of the part that they name. `cap_check.ba` keeps the capability of a local class that captures values, treats a slice as an alias of its array, and rejects a change to a collection that a `for` loop of a pure function walks.
 
 ### `BIP095-I6` — Tensor & Dimension Algebra and Dependent Records (`BIP033` / `BIP079`)
 
@@ -164,6 +177,6 @@ Follow-up after `BIP095-I5` landed: `cap_check.ba` keys moved bindings by scope,
 ### Known gaps against `babble-core`
 
 - **Rejected although valid:** some tensor dimension equalities (`E0240`), members of some Java-typed values, including `putIfAbsent` (`E0210`), and a few narrowings.
-- **Accepted although invalid:** exclusivity that depends on what a function returns or writes into its arguments (`id(xs)` and `xs`), on an earlier turn of a loop, or on a default value that is not a plain name; a parameter in a `calling` clause that escapes through an interface method; a narrowing invalidated by a later loop iteration or a closure, `io` in a constructor called from a pure function, and unconditional `case` bindings (`E0222`).
+- **Accepted although invalid:** about 280 specs outside tensors. The largest groups are exclusivity and escapes that depend on what a function returns or writes into its arguments, on an earlier turn of a loop, or on a closure that runs later; elements that a callback, `addAll` or `from:` copies between containers of different capabilities; types that a later assignment widens; type arguments that no argument gives (`E0206`); and calls of Java methods. Tensors add 136 specs.
 - **How to list them:** the skip reasons of the `babblebabble` engines name the cause (`accepts an invalid program`, `reports a different diagnostic`), and `BatestEngineGate` checks it (`BIP067-D3`).
 - **Static types at run time (`BIP095-D1`):** `babblebabble` evaluates without the checker's types, so it does not widen an inferred `int` to `double`, picks an overload by run-time class, and words a failed `!` without the static type.

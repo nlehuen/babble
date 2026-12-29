@@ -1,4 +1,4 @@
-# What operators, literals, casts and lookups accept (BIP095-I6): `Not a number`, `Not comparable`, literal ranges,
+# What operators, literals, casts and lookups accept (BIP095-I1): `Not a number`, `Not comparable`, literal ranges,
 # erased casts and tests, and lookups that can never find anything.
 # Pure portable Babble (WASM_BARE-clean).
 

@@ -1,4 +1,4 @@
-# Which patterns can match a value of a given type, and how many parts a destructuring pattern has (BIP038, BIP095-I6).
+# Which patterns can match a value of a given type, and how many parts a destructuring pattern has (BIP038, BIP095-I1).
 # Pure portable Babble (WASM_BARE-clean).
 
 def tok = import("babble/syntax/token.ba")
