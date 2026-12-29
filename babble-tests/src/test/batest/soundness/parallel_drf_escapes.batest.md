@@ -105,7 +105,6 @@ error[E0201]: Parallel branch must be threadsafe: writes outer variable 'n'
 ## Reject mut shared collection capture across parallel branches
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def a = list(1, 2)
 def b: mut shared list of int = a
 parallel (
@@ -131,7 +130,7 @@ error[E0201]: Parallel branch must be threadsafe: captures non-Sync variable 'b'
 ## Reject aliased elements in std/parallel.forEachMut
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def par = import("std/parallel")
 def Cell = class (var n: int) (
     def inc = fn mut (): null -> (this.n += 1; null)
@@ -335,7 +334,7 @@ error[E0306]: Cannot return scoped-borrowed outer variable 'xs' from parallel br
 ## Reject transitive element aliasing in std/parallel.forEachMut
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def par = import("std/parallel")
 def Cell = class (var n: int) (
     def inc = fn mut (): null -> (this.n += 1; null)
@@ -419,7 +418,6 @@ error[E0205]: Type error: type argument int | NonSend does not satisfy bound Sen
 ## Reject return out of parallel branch
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def f = fn (): int -> (
     parallel (
         def a = (return 1)

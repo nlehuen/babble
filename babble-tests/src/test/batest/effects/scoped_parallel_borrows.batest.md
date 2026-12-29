@@ -363,7 +363,7 @@ error[E0303]: Parallel branch must be threadsafe: mutates outer variable 'f' wit
 ## Escaping fn threadsafe closure still cannot capture local mut array
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad = fn (): fn threadsafe (int): int -> (
     def q: mut array of int = array of int (4)
     fn threadsafe (i: int): int -> (q.at(i))

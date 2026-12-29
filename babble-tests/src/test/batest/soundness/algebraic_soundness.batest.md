@@ -298,7 +298,6 @@ error[E0309]: Function bad declared injective violates injective guarantee
 ## Record inline field initializer must not escape this via closure (BIP032 round 20)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Loop = record (n: int) (
     def self: Loop = (fn (): Loop -> ( this ))()

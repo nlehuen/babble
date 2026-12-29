@@ -9,7 +9,6 @@ interpreter-lean: expects a front-end error; unsupported: 'list'; stuck: No such
 ## A function defined before a module def keeps it from being frozen
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Box = class (var n: int)
 def poke = fn io () -> ( b.n = 999 )
 def b = Box(1)
@@ -29,7 +28,6 @@ error[E0312]: Cannot freeze mut shared value: value must be mut unique
 ## A function defined before a module def keeps it from being moved
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Box = class (var n: int)
 def owner = list of mut Box ()
 def take = fn io (u: mut unique Box) -> ( owner.add(u) )
@@ -57,7 +55,6 @@ error[E0312]: Cannot move b: variable is not unique (mut shared)
 ## A def its own initializer hands to a closure cannot be frozen
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Box = class (var n: int)
 def hooks = list of shared fn io () ()
 def make = fn io (cb: shared fn io ()): mut unique Box -> ( hooks.add(cb); Box(1) )
@@ -78,7 +75,7 @@ error[E0312]: Cannot freeze mut shared value: value must be mut unique
 ## A module def an enum method names cannot be frozen
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Box = class (var n: int)
 def b = Box(1)
 def E = enum (

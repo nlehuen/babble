@@ -45,7 +45,6 @@ error[E0125]: Exported declaration 'PublicAlias' exposes non-exported type 'Hidd
 ## Exported class public field exposing unexported type reports E0125 while private field is clean
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Internal = record (n: int)
 export def Service = class () (
@@ -455,7 +454,7 @@ error[E0125]: Exported declaration 'BadObj' exposes non-exported type 'PrivI' in
 ## Exported immediately-invoked anonymous class reports E0125
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 export def leaked = (class () (def k = 1))()
 ```
@@ -617,7 +616,6 @@ assert(bodyCtrl of (int, string, bool, int)(1) == 1)
 ## Exported generic function bound exposing unexported interface reports E0125
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def PrivI = interface (def tag: fn (): int)
 export def badBound of (T: PrivI) = fn (x: T): int -> (x.tag())
@@ -638,7 +636,6 @@ error[E0125]: Exported declaration 'badBound' exposes non-exported type 'PrivI' 
 ## Exported class constructor parameter exposing unexported record reports E0125
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def PrivR = record (n: int)
 export def BadCtor = class (_: PrivR, def ok: int)
@@ -659,7 +656,6 @@ error[E0125]: Exported declaration 'BadCtor' exposes non-exported type 'PrivR' i
 ## Exported class static field exposing unexported record reports E0125
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def PrivR = record (n: int)
 export def BadStatic = class (def x: int) static (def s: PrivR? = null)
@@ -767,7 +763,6 @@ warning[W0023]: Arguments 'height' and 'width' appear swapped for parameters 'wi
 ## Exported class value, type alias bound, and class bound exposing private types report E0125
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def PrivI = interface (def m: fn (): int)
 def PrivR = record (x: int)
@@ -883,7 +878,6 @@ assert(checkOr(list(1, 9)) + checkOr("a") == 3)
 ## Named rest binding inside OR-pattern is rejected
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def bad = match list(1, 2)
 case is list(1, ...def xs) or is list(2) then (xs.size())
@@ -904,7 +898,6 @@ error[E0412]: Pattern binding not allowed in OR-pattern: xs
 ## Duplicate named pattern variable in destructuring is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = match tuple(1, 2)
 case is tuple(def x, def x) then (x)
@@ -925,7 +918,6 @@ error[E0102]: Duplicate pattern variable: x
 ## Unparenthesized parallel in value pattern is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = match 1
 case parallel (1) then (2) then (1)
@@ -946,7 +938,6 @@ error[E0412]: Not a value pattern: parallel. Parenthesize it or bind it with def
 ## Unparenthesized enum in value pattern is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = match 1
 case enum (def A) then (1)

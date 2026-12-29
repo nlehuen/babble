@@ -226,7 +226,6 @@ assert(cloneRef is array of int)
 ## Error: No such name in array of int: length (use size())
 
 ```babble
-# skip babblebabble: accepts an invalid program
 array.of(1, 2).length
 ```
 
@@ -241,7 +240,6 @@ error[E0232]: No such name in array of int: length (use size())
 ## Error: No default element: array of string has non-null elements
 
 ```babble
-# skip babblebabble: accepts an invalid program
 (array of string)(2)
 ```
 

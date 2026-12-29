@@ -99,7 +99,6 @@ error[E0234]: Incompatible equality comparison: array of int and array of string
 ## Boxed Java List equality across distinct numeric scalars reports E0234
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 assert(list(1, 2) == list(1L, 2L))
 ```
@@ -145,7 +144,6 @@ error[E0234]: Incompatible equality comparison: set of string and list of string
 ## Disjoint Map key types report E0234
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 assert(map(entry("k", 1)) == map(entry(1, 1)))
 ```
@@ -161,7 +159,6 @@ error[E0234]: Incompatible equality comparison: map of (string, int) and map of 
 ## Disjoint Map value types report E0234
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 assert(map(entry("k", 1)) == map(entry("k", "v")))
 ```
@@ -195,7 +192,6 @@ error[E0234]: Incompatible equality comparison: entry of (string, int) and entry
 ## Disjoint Optional and Range container equality report E0234
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 assert((1..5) == ('a'..'e'))
 ```
@@ -326,7 +322,7 @@ warning[W0004]: Impossible type test: FinalTag can never be Color
 ## Collection contains with incompatible element type reports E0235
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def xs = list(1, 2, 3)
 assert(not xs.contains("x"))
@@ -378,7 +374,7 @@ error[E0235]: Incompatible element type for 'removeAll': container holds int, go
 ## Map get with incompatible key type reports E0235
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def m = map(entry("a", 1))
 assert(m.get(99) == null)
@@ -395,7 +391,7 @@ error[E0235]: Incompatible key type for 'get': container holds string, got int
 ## Map containsValue with incompatible value type reports E0235
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def m = map(entry("a", 1))
 assert(not m.containsValue("one"))

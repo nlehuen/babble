@@ -77,7 +77,6 @@ assert(z == 3)
 ## Unannotated empty block cannot infer a concrete type
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def e = ()
 ```

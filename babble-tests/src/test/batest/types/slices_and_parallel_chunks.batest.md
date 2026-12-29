@@ -276,7 +276,6 @@ error[E0306]: slice of T is always borrowed and cannot be stored in a collection
 ## Reject mutating a `const slice of float`
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def bad = fn (s: slice of float): void -> (
     s.set(0, 1.0f)
@@ -540,7 +539,6 @@ assert(run(1) == 103)
 ## Slice diagnostics for length, unknown member, and BLAS-1 on int slice
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def s = (array of int).of(1, 2).asSlice()
 def _a = s.length
@@ -732,7 +730,7 @@ assert(zc.at(0) and h.at(1) == float16(0.0) and bf.at(1) == bfloat16(0.0))
 ## Array creation diagnostics for named size, invalid init fn, and unique element
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def Box = class (var v: int) ()
 def _a = array of int (size: 4)
@@ -909,7 +907,7 @@ assert(opt.at(1) == 1 and aov.at(1) == 2)
 ## Array factory diagnostics for named size, unknown param, unique init, generic, and bad fn
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def Box = class (var v: int) ()
 def _a = array(size: 2, init: 0)

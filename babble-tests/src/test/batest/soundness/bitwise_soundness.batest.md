@@ -93,7 +93,7 @@ error[E0201]: Not an integer: 2.0
 ## Reject mut bitwise operator method on frozen receiver
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def MutBits = class (var v: int) (
     def bitOr = fn mut (n: int): int -> (this.v |= n; this.v)
 )
@@ -223,7 +223,7 @@ error[E0301]: Function f violates pure guarantee (performs I/O or external mutat
 ## Reject frozen argument to unique operator parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def Consumer = class () (
     def bitAnd = fn (b: mut unique Box): int -> (b.v)
@@ -242,7 +242,7 @@ error[E0124]: Argument for unique parameter of operator method bitAnd cannot be 
 ## Reject moving borrowed parameter into unique operator parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def Consumer = class () (
     def bitOr = fn (b: mut unique Box): int -> (b.v)
@@ -267,7 +267,7 @@ error[E0124]: Argument for unique parameter of operator method bitOr must be uni
 ## Reject frozen argument to mut operator parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def Mutator = class () (
     def bitXor = fn (b: mut Box): int -> (b.v += 1; b.v)
@@ -292,7 +292,6 @@ error[E0124]: Cannot pass const shared value to mut parameter of operator method
 ## Reject io callback passed to calling operator method in pure function
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Runner = class (def base: int) (
     def plus = fn calling f (f: fn io (): int): int -> (this.base + f())
 )

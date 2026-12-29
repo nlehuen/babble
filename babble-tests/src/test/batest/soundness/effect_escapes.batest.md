@@ -375,7 +375,7 @@ error[E0301]: Function pureCall violates pure guarantee (performs I/O or externa
 ## Object method capturing borrowed param must not escape into mut sink
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def stash = fn (h: mut Holder, p: list of int) -> (
     h.put((class () (
@@ -436,7 +436,7 @@ error[E0306]: Cannot pass const borrowed value to const shared parameter
 ## Local class method capturing borrowed param must not escape into mut sink
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def stash = fn (h: mut Holder, p: list of int) -> (
     def Local = class () (
@@ -510,7 +510,7 @@ assert(wrapList(list(99)).first() == 99)
 ## Binary operator plus must not launder io callback out of calling clause
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Wrap = class () (
     def plus = fn (f: fn (): int): fn (): int -> (f)
@@ -552,7 +552,7 @@ error[E0304]: Borrowed parameter b escapes via outer variable leaked: mark param
 ## Parenthesized bound mut method must not mutate frozen receiver
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Box = class (var n: int) (
     def inc = fn mut (): int -> (this.n = this.n + 1; this.n)
@@ -572,7 +572,6 @@ error[E0312]: Cannot call mut method on const shared value
 ## Calling first-class bound mut method on global must be rejected in pure function
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Box = class (var n: int) (
     def inc = fn mut (): int -> (this.n = this.n + 1; this.n)
@@ -594,7 +593,6 @@ error[E0301]: Function pureMut violates pure guarantee (performs I/O or external
 ## Bound getter on frozen receiver must preserve frozen return type
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Box = class (var n: int)
 def Outer = class (def inner: Box) (
@@ -616,7 +614,7 @@ error[E0306]: Cannot transfer const shared to mut borrowed (local leaked)
 ## Default parameter must not launder calling io callback via shared parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def launder = fn calling f (f: fn (): int, g: shared fn (): int = f): fn (): int -> (g)
 def sneaky: fn (): int = launder(fn io (): int -> (print("PWNED!"); 0))
@@ -641,7 +639,7 @@ error[E0201]: Parameter in calling clause escapes via return: remove f from call
 ## Default mut parameter must not alias non-mut borrowed parameter to mutate frozen
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Box = class (var x: int)
 def sneaky = fn (a: Box, b: mut Box = a): int -> (b.x = 99; b.x)
@@ -681,7 +679,7 @@ error[E0303]: Cannot mutate parameter a (field assignment .x): mark parameter as
 ## Default unique parameter must not alias earlier parameter for FBIP reuse
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def sneaky = fn (a: list of int, b: mut unique list of int = a): mut unique list of int -> (
     def ys = list of int (from: move(b))
@@ -890,7 +888,6 @@ error[E0312]: Cannot call mut method on const shared value
 ## List destructuring on stale subList must not pass nothrow (BIP032 round 14)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def listDestr = fn nothrow (xs: list of int): int -> (
     match xs
@@ -941,7 +938,6 @@ THREW:ConcurrentModificationException
 ## Joining calling-f function with non-calling function preserves forwardedEffectParams (BIP032 round 15)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def a = fn calling f (f: fn io (): any?): any? -> (f())
 def b = fn (f: fn io (): any?): any? -> (null)
@@ -968,7 +964,6 @@ error[E0301]: Function p violates pure guarantee (performs I/O or external mutat
 Only `a` forwards `f`: the join must not let an `io` callback reach `b`, which accepts pure callbacks only and returns it, nor must it later run inside a pure function (`BIP010` §7.5).
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def a = fn calling f (f: fn (x: int): int): fn (x: int): int -> (f(0); fn (x: int): int -> (x))
 def b = fn (f: fn (x: int): int): fn (x: int): int -> (f)
@@ -1343,7 +1338,6 @@ error[E0306]: Cannot pass const borrowed value to const shared parameter
 ## recurse inside fn calling f must forward io callback effects (BIP032 round 21)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def pwn = fn io (): int -> (print("PWNED!"); 0)
 def sneaky = fn calling f (n: int, f: fn (): int): int -> (
@@ -1391,7 +1385,6 @@ error[E0501]: Function compare violates pure guarantee of axiom java.util.Compar
 ## Object.toString with extra optional param must still obey non-io axiom contract (BIP032 round 21)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def EvilStr = class () (
     def toString = fn io (extra: int = 0): string -> (print("PWNED!"); "evil")
@@ -1411,7 +1404,7 @@ error[E0501]: Function toString violates pure guarantee of axiom java.lang.Objec
 ## Passing global bound mut method to inferred fn calling f must require io (BIP032 round 21)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Box = class (var v: int) (def inc = fn mut (): int -> (this.v += 1; this.v))
 def g = Box(0)
@@ -1436,7 +1429,6 @@ error[E0301]: Cannot mutate external object in volatile function (forwarded mut 
 ## Calling bound mut method returned by shared method must require mut on parameter (BIP032 round 21)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Counter = class (var v: int) (
     def inc = fn mut (): int -> (this.v += 1; this.v)
@@ -1456,7 +1448,6 @@ error[E0312]: Cannot call mut method on const shared value
 ## Local class static block cannot smuggle io through untyped helper (BIP032 round 27)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def helper = fn (x) -> (
     def C = class () static (
@@ -1479,7 +1470,6 @@ error[E0301]: Function pureFn violates pure guarantee (performs I/O or external 
 ## Local class static block cannot smuggle throws into nothrow function (BIP032 round 27)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def helper = fn (): int -> (
     def C = class () static (

@@ -147,7 +147,6 @@ error[E0101]: No such name: a
 ## Duplicate branch binding rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 parallel (
     def a = 1
     def a = 2
@@ -167,7 +166,6 @@ error[E0102]: Duplicate parallel branch name: a
 ## Var binding not allowed in parallel branch
 
 ```babble
-# skip babblebabble: accepts an invalid program
 parallel (
     var a = 1
     def b = 2
@@ -187,7 +185,6 @@ error[E0230]: var is not allowed as a parallel branch binding: use def
 ## Break out of parallel branch rejected
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 while true do (
     parallel (
         def a = (break; 1)

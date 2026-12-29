@@ -115,7 +115,7 @@ assert(smallest(Box(7), Box(3)).n == 3)
 ## BIP016-D10 soundness: returning a unique local through id demotes uniqueness so freeze fails
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def bad = fn (): shared Box -> (
     def u = Box(1)
@@ -151,7 +151,7 @@ assert(run() == 3)
 ## Operator method with unique parameter rejects non-unique parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut unique B): int -> (this.v + o.v)
@@ -170,7 +170,7 @@ error[E0124]: Argument for unique parameter of operator method plus must be uniq
 ## Operator method with unique parameter rejects borrowed parameter escape
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     def plus = fn (o: mut unique B): int -> (this.v + o.v)
@@ -216,7 +216,6 @@ error[E0305]: Use of moved variable b
 ## Mut operator method storing unique local demotes uniqueness
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def B = class (var v: int) (
     var peer: mut B? = null

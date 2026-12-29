@@ -79,7 +79,6 @@ assert(calls == 4)
 ## Error: No such member: plus
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def e = Empty()
 print(e + 1)
@@ -96,7 +95,6 @@ error[E0210]: No such member: plus
 ## Error: No such member: neg
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def e = Empty()
 print(-e)
@@ -113,7 +111,7 @@ error[E0210]: No such member: neg
 ## Error: Not a number: x
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def dyn = fn (v: any): any -> ( v )
 var x: any = dyn(true)

@@ -607,7 +607,7 @@ Stack overflow
 ## Enum backing type rejects tuple containing double (BIP032 round 27)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def E = enum of (tuple of (double)) (
     def A = tuple(0.0 / 0.0)
@@ -626,7 +626,7 @@ error[E0209]: Enum backing type cannot be float or double: tuple of (double)
 ## Enum backing type rejects tuple containing function (BIP032 round 27)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def E = enum of (tuple of (fn io (): int)) (
     def A = tuple(fn io (): int -> (1))

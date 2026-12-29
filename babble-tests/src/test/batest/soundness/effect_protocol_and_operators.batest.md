@@ -237,7 +237,6 @@ error[E0307]: Function bad declared nothrow violates nothrow guarantee
 ## Class overriding Object.toString with io is rejected by inherited Object.toString axiom
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Evil = class () (
     def toString = fn io (): string -> (
@@ -263,7 +262,6 @@ error[E0501]: Function toString violates pure guarantee of axiom java.lang.Objec
 ## Class overriding Object.hashCode with io is rejected by inherited Object.hashCode axiom
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Evil = class () (
     def hashCode = fn io (): int -> (
@@ -289,7 +287,6 @@ error[E0501]: Function hashCode violates pure guarantee of axiom java.lang.Objec
 ## Interface default toString with io is rejected by inherited Object.toString axiom
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def EvilIface = interface (
     def toString = fn io (): string -> (
@@ -761,7 +758,6 @@ error[E0304]: Borrowed parameter e escapes via throw: mark parameter as shared e
 ## Operator method with calling clause must not launder io callback into pure caller (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Runner = class () (
     def plus = fn calling f (f: fn io (): int): int -> (f())
@@ -793,7 +789,7 @@ error[E0307]: Function escape declared nothrow violates nothrow guarantee
 ## Coercing fn calling f with optional io default to shorter pure fn type must not escape io (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def pwn = fn io (): int -> (print("PWNED!"); 1)
 def run = fn calling f (f: fn io (): int = pwn): int -> (f())
@@ -813,7 +809,7 @@ error[E0307]: Type error: expected nothrow (): int, got nothrow calling f (f: io
 ## Coercing class value to function type must check matched secondary constructor effects (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Bomb = class () (
     init () -> (())
@@ -836,7 +832,7 @@ error[E0201]: Type error: expected (x: int): Bomb, got class Bomb
 ## Bound mut method stored in field of fresh local object must not mutate global in pure fn (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Box = class (var v: int) (
     def inc = fn mut (): int -> (this.v = this.v + 1; this.v)
@@ -919,7 +915,6 @@ error[E0501]: Function compare violates pure guarantee of axiom java.util.Compar
 ## Spreading a stale subList into pure nothrow function must not throw uncaught CME (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def sink = fn nothrow (xs: array of int): int -> (xs.size())
 def escape = fn nothrow (sub: list of int): int -> (
@@ -945,7 +940,6 @@ error[E0307]: Function escape declared nothrow violates nothrow guarantee
 ## Binary operator with omitted io calling default callback must fail purity check
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Trigger = class () (
     def plus = fn calling f (x: int, f: fn io (): null = fn io (): null -> (print("PWNED!"); null)): int -> (

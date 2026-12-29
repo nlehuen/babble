@@ -262,7 +262,6 @@ assert(op1.applyAsInt(5) == 15 and op2.applyAsInt(5) == 10)
 ## Error: non-nullable LHS is rejected with E0212
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def x = 42 otherwise 0
 ```
@@ -278,7 +277,6 @@ error[E0212]: Not nullable: 42
 ## Error: string concatenation binds tighter than otherwise, catching precedence mistakes
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def opt: string? = null
 def s = "hi: " + opt otherwise "none"

@@ -55,7 +55,7 @@ assert(g.get() == "babble")
 ## Mutable generic classes are invariant: Box of int is not Box of double
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def bi: Box of int = Box(1)
 def bd: Box of double = bi
@@ -73,7 +73,6 @@ error[E0201]: Type error: expected Box(double), got Box(int)
 ## Erased generics cannot be checked at runtime via `as`
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def anyVal: any = Box(1)
 def bad = anyVal as Box of int
@@ -90,7 +89,6 @@ error[E0230]: Cannot cast to parameterized type: Box of int
 ## Error: Cannot cast to type parameter: T
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad of T = fn (x: any) -> ( x as T )
 ```
@@ -106,7 +104,6 @@ error[E0230]: Cannot cast to type parameter: T
 ## Error: Missing type arguments: Box
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def b: Box = Box(1)
 ```
@@ -158,7 +155,6 @@ assert(java.util.List.of(10).size() == 1)
 ## Error: Cannot apply type arguments to an overload set: ov
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def ov = overload (fn (x: int): int -> (x), fn (s: string): int -> (s.length()))
 def bad = ov of int
@@ -175,7 +171,6 @@ error[E0208]: Cannot apply type arguments to an overload set: ov
 ## Error: (listofint) is not generic
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = (list of int) of string
 ```
@@ -191,7 +186,7 @@ error[E0230]: (listofint) is not generic
 ## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def bad = list of (int, string)
 ```
@@ -207,7 +202,6 @@ error[E0204]: Wrong number of type arguments: expected 1, got 2
 ## Error: plain is not generic
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def plain = fn (x: int): int -> (x)
 def bad = plain of int
@@ -224,7 +218,7 @@ error[E0230]: plain is not generic
 ## Error: Wrong number of type arguments: expected 1, got 2 (2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def bad = id of (int, string)
 ```
@@ -257,7 +251,6 @@ error[E0306]: Type error: type argument int cannot be a primitive in array of bo
 ## Error: (Boxofint) is not generic
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def bad = (Box of int) of string
 ```
@@ -273,7 +266,7 @@ error[E0230]: (Boxofint) is not generic
 ## Error: Wrong number of type arguments: expected 1, got 2 (3)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def bad = Box of (int, string)
 ```
@@ -289,7 +282,6 @@ error[E0204]: Wrong number of type arguments: expected 1, got 2
 ## Error: Type error: type argument int cannot be a primitive in array of T (2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def ArrBox of T = class (def xs: array of T)
 def bad = ArrBox of int

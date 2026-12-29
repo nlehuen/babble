@@ -115,7 +115,6 @@ error[E0220]: BadBiFn.apply takes 1 arguments, but BiFunction.apply(Object, Obje
 ## Error: I1.m has no default
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def C = class () implements I1 (
     def m = fn (): int -> ( super.m() )
@@ -133,7 +132,6 @@ error[E0122]: I1.m has no default
 ## Error: No default missing to call
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def C = class () implements I1 (
     def m = fn (): int -> ( super.missing() )
@@ -151,7 +149,6 @@ error[E0122]: No default missing to call
 ## Error: ID2 is not implemented directly by C
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def ID1 = interface ( def m = fn (): int -> ( 1 ) )
 def ID2 = interface ( def m = fn (): int -> ( 2 ) )
@@ -208,7 +205,7 @@ error[E0201]: Type error: expected (): int, got (): string
 ## Error: Type error: expected (): int, got (): string (2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def GetInt = interface ( def get: fn (): int )
 def DefStr = interface ( def get = fn (): string -> ( "hi" ) )
@@ -515,7 +512,7 @@ assert(pickDiff(true)(3) == 3 and pickDiff(false)(3) == 4)
 ## Escaping this from a class constructor disables call-site parameter inference
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def holder = (class () ( var c: any? = null ))()
 def Esc = class (x) (
@@ -594,7 +591,6 @@ assert(f() == 2 and f(4) == 5)
 ## Error: Missing type: x
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def g = fn (x = null) -> ( x )
 ```
@@ -610,7 +606,6 @@ error[E0202]: Missing type: x
 ## Error: Missing type: x (2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 var x = null
 ```
@@ -626,7 +621,6 @@ error[E0202]: Missing type: x
 ## Error: Missing type: x (3)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def f = fn (x) -> ( 1 )
 ```
@@ -674,7 +668,6 @@ error[E0202]: Missing type: function (recursive)
 ## Error: Missing type: a (recursive)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def a = fn () -> ( b() )
 def b = fn () -> ( a() )
@@ -698,7 +691,6 @@ error[E0202]: Missing type: b (recursive)
 ## Error: Missing type: rec (recursive)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def rec = rec
 ```
@@ -714,7 +706,6 @@ error[E0202]: Missing type: rec (recursive)
 ## Error: Missing type: x (recursive)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 var x = x + 1
 ```
@@ -773,7 +764,7 @@ assert(polyB(Impl(3)).x == 3 and mono(Impl(4)).x == 4)
 ## Non-polymorphic function cannot satisfy polymorphic function type
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def mono = fn (x: int): int -> ( x )
 def bad: fn of T (T): T = mono
@@ -791,7 +782,7 @@ error[E0201]: Type error: expected fn of T (p0: T): T, got fn (x: int): int
 ## Polymorphic function type parameter arity mismatch
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def f1 of T = fn (x: T): T -> ( x )
 def bad: fn of (A, B) (A): A = f1
@@ -836,7 +827,7 @@ assert(sub1(1, 2, 3, k: 4) == 5 and sub2(2, 3) == 2)
 ## Rest-parameter subtyping rejects non-variadic source or missing keyword-only param
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def fixed = fn (a: int, b: int): int -> ( a + b )
 def bad: fn (a: int, xs: int...): int = fixed

@@ -415,7 +415,6 @@ assert(findFirst(list(0, -1, 15)) == -99)
 ## Error: top-level wildcard rejected in favor of else
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def x = 1
 match x
 case 1 then ("one")
@@ -435,7 +434,6 @@ error[E0222]: Wildcard _ is not allowed as a top-level case: use else (...)
 ## Error: unguarded top-level binding rejected in favor of else def
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def x = 1
 match x
 case 1 then ("one")
@@ -455,7 +453,6 @@ error[E0222]: Unconditional binding in case: use else def y (...) or add a type 
 ## Error: binding inside OR pattern rejected
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def x: int | string = 1
 match x
 case def a: int or def b: string then ("bad")
@@ -496,7 +493,6 @@ error[E0412]: Cannot assign to pattern variable: n
 ## Error: ambiguous range pattern on any scrutinee
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def x: any = 5
 match x
 case 1..10 then ("hit")

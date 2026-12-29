@@ -156,7 +156,6 @@ error[E0207]: A type alias is not a value: T
 ## Error: A type alias is the value of a def: type int
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn () -> ( type int )
 ```
 
@@ -171,7 +170,6 @@ error[E0207]: A type alias is the value of a def: type int
 ## Error: A type alias takes no annotation: T
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def T: int = type int
 ```
 
@@ -201,7 +199,6 @@ error[E0207]: Recursive type alias: L
 ## Error: Missing type arguments: Box
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Box of A = type list of A
 def x: Box = list.of(1)
 ```
@@ -217,7 +214,6 @@ error[E0202]: Missing type arguments: Box
 ## Error: Wrong number of type arguments: expected 1, got 2
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Box of A = type list of A
 def x: Box of (int, string) = list.of(1)
 ```
@@ -233,7 +229,6 @@ error[E0204]: Wrong number of type arguments: expected 1, got 2
 ## Error: Wrong number of type arguments: expected 0, got 1
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def T = type int
 def x: T of int = 1
 ```

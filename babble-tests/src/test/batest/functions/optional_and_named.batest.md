@@ -79,7 +79,6 @@ assert(i.m(y: 9, x: 2) == 29)
 ## Error: Required parameter after an optional one: b
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def f = fn (a: int = 1, b: int): int -> ( a + b )
 ```
@@ -97,7 +96,6 @@ error[E0220]: Required parameter after an optional one: b
 ## Error: Required parameter after an optional one: b (2)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def C = class (a: int = 1, b: int)
 ```
@@ -115,7 +113,6 @@ error[E0220]: Required parameter after an optional one: b
 ## Error: Required parameter after an optional one: b (3)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def f: fn (a: int = ..., b: int): int = fn (a: int = 1, b: int = 2): int -> ( a + b )
 ```
@@ -210,7 +207,7 @@ error[E0220]: Too many parameters: 1 declared, 2 given
 ## Error: Type error: expected (a: int, b: int): int, got (a: int, ..., b ...
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def f: fn (a: int, b: int): int = fn (a: int, ..., b: int): int -> ( a + b )
 ```

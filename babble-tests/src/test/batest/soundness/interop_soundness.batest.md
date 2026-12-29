@@ -82,7 +82,6 @@ world
 ## No-argument toUpperCase reads the default locale and is not deterministic
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def up = fn (s: string): string -> (s.toUpperCase())
 ```
 
@@ -97,7 +96,6 @@ error[E0302]: Function up violates deterministic guarantee: mark function as vol
 ## No-argument toLowerCase reads the default locale and is not deterministic
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def down = fn (s: string): string -> (s.toLowerCase())
 ```
 
@@ -223,7 +221,6 @@ error[E0201]: Type error: expected int, got int?
 ## Map.Entry must not be immutable when live map mutations update its value
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def m = map of (string, int) (entry("a", 1))
 def e = m.entrySet().iterator().next()
 def fr = freeze(e)
@@ -361,7 +358,6 @@ assert(f(list(1, 2)) == f(list(1, 2)) and string(java.util.Map.entry("a", 2)) ==
 ## A live iterator over a unique list keeps it from being consumed
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def take = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); r.add(9); move(r))
 def t = fn (): string -> (
     def a = list(1, 2)
@@ -404,7 +400,6 @@ error[E0306]: Cannot move a: value is borrowed by it
 ## A live entry set iterator over a unique map keeps it from being consumed
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def take = fn (m: mut unique map of (string, int)): int -> (def r = map(from: move(m)); r.size())
 def t = fn (): string -> (
     def m = map of (string, int) ()
@@ -425,7 +420,6 @@ error[E0306]: Cannot move m: value is borrowed by it
 ## Live iterators over a view, a key set or a set keep their unique owner from being consumed
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def takeL = fn (xs: mut unique list of int): int -> (def r = list(from: move(xs)); r.size())
 def takeS = fn (s: mut unique set of int): int -> (def r = set(from: move(s)); r.size())
 def t = fn (): int -> (
@@ -454,7 +448,6 @@ error[E0306]: Cannot move s: value is borrowed by i2
 ## A live key set iterator over a unique map keeps it from being consumed
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def take = fn (m: mut unique map of (string, int)): int -> (def r = map(from: move(m)); r.size())
 def t = fn (): string -> (
     def m = map of (string, int) ()
@@ -475,7 +468,7 @@ error[E0306]: Cannot move m: value is borrowed by it
 ## A list whose iterator escaped into a mut sink is not a unique result
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def take = fn (xs: mut unique list of int): mut unique list of int -> (def r = list(from: move(xs)); move(r))
 def mk = fn (s: mut list of (mut Iterator of int)): mut unique list of int -> (
     def a = list(1, 2)
@@ -780,7 +773,7 @@ Type error: expected string, got null
 ## Collection.addAll must reject frozen list argument so frozen elements cannot be mutated
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def bad = fn io (fr: shared list of Box): int -> (
     def dst = list of mut Box ()
@@ -801,7 +794,7 @@ error[E0312]: Type error: expected java.util.Collection(mut Box), got list(share
 ## List.addAll at index must reject frozen list argument
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def bad = fn io (fr: shared list of Box): int -> (
     def dst = list of mut Box ()

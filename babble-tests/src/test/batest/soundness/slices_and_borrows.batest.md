@@ -145,7 +145,7 @@ error[E0306]: slice of T is always borrowed and cannot be stored in a field or c
 ## Slice cannot escape via returned closure
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error; unsupported: 'array'
 def leak = fn (a: array of int): fn (): int -> (
     def s = a.slice(0, 2)

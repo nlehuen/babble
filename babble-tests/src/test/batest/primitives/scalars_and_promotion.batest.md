@@ -150,7 +150,6 @@ error[E0238]: Out of short range: 32768
 ## Explicit double suffix cannot contextually narrow to float
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f: float = 1.5d
 ```
 
@@ -335,7 +334,7 @@ assert(cs.length() == 5 and cmp.compareTo("hello") == 0)
 ## Memberless primitives: long has no members
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def x = (1L).toString()
 ```
 

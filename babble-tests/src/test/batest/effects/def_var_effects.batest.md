@@ -76,7 +76,7 @@ assert(f() == 42)
 ## Escaped closure reading captured local var requires volatile
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def makeBad = fn (): fn (): int -> (
     var n = 0

@@ -62,7 +62,6 @@ assert(string(classof(res)) == "java.lang.Double")
 ## Error: Missing type: x
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def unused = fn (x) -> ( x + 1 )
 ```
 

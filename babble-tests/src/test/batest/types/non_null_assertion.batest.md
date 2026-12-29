@@ -30,7 +30,6 @@ Type error: expected string, got null
 ## Compile-time error: null literal cannot be asserted non-null
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def x = null!
 ```
 

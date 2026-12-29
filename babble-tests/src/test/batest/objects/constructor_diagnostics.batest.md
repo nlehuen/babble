@@ -17,7 +17,6 @@ interpreter-lean: expects a front-end error; virtual modules; expects a compile-
 ## Init outside a class, record, or object body
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 init (1)
 ```
 
@@ -34,7 +33,6 @@ error[E0403]: init is only allowed in a class, record, or object body
 ## Bare executable statement in a class body
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class (x: int) (
     assert(x > 0)
 )
@@ -53,7 +51,6 @@ error[E0403]: Executable statements in a class body must be inside an init block
 ## Bare executable statement in a record body
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def R = record (x: int) (
     assert(x > 0)
 )
@@ -72,7 +69,6 @@ error[E0403]: Executable statements in a record body must be inside an init bloc
 ## Bare executable statement in an anonymous class body
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def O = (class () (
     assert(true)
 ))()
@@ -89,7 +85,6 @@ error[E0403]: Executable statements in a class body must be inside an init block
 ## Uninitialized field requires a type annotation
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () (
     def x
     init (this.x = 1)
@@ -109,7 +104,6 @@ error[E0201]: Uninitialized field requires a type annotation: x
 ## Uninitialized field in a class with no init
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def C = class () (
     def x: int
 )
@@ -128,7 +122,6 @@ error[E0403]: Field requires an initializer or an init constructor: x
 ## Duplicate parameterless init initializer
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () (
     init (assert(true))
     init (assert(true))
@@ -148,7 +141,6 @@ error[E0102]: Duplicate init initializer
 ## Mixing parameterless init with explicit init on empty class header
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def C = class () (
     def x: int
     init (this.x = 1)
@@ -169,7 +161,6 @@ error[E0403]: Cannot mix parameterless init block with explicit init constructor
 ## Duplicate parameterless init in anonymous class
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def O = (class () (
     init (assert(true))
     init (assert(true))
@@ -187,7 +178,6 @@ error[E0102]: Duplicate init initializer
 ## Uninitialized field in anonymous class with no init
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def O = (class () (
     def x: int
 ))()
@@ -204,7 +194,6 @@ error[E0403]: Field requires an initializer or an init constructor: x
 ## Init in interface
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def I = interface (
     init (assert(true))
 )
@@ -223,7 +212,6 @@ error[E0403]: An interface cannot declare an init constructor
 ## Calling private init from outside its class
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () (
     def x: int
     private init (x: int) -> (this.x = x)
@@ -242,7 +230,6 @@ error[E0211]: Constructor is private: C
 ## Calling cross-module private init from outside its class
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def m = import("priv_ctor.ba")
 def s = m.Secret(1)
 ```
@@ -383,7 +370,6 @@ error[E0201]: Delegating constructor call cannot appear inside a loop or closure
 ## Cyclic constructor delegation
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () (
     def x: int
     init (a: int) -> (this(a, 1))
@@ -511,7 +497,7 @@ error[E0201]: Cannot assign to def member: x
 ## Calling method on this before all fields are initialized
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def C = class () (
     def x: int
     init (
@@ -533,7 +519,6 @@ error[E0201]: Cannot use this before all fields are initialized
 ## Escaping this in record init
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def R = record (x: int) (
     def m = fn (): int -> (this.x)
     init (
@@ -574,7 +559,6 @@ error[E0403]: Record delegating init cannot have statements after this(...)
 ## Return inside init
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () (
     init (
         return 1
@@ -593,7 +577,6 @@ error[E0104]: return in an init constructor
 ## Recurse inside init
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () (
     init (
         recurse()
@@ -680,7 +663,6 @@ error[E0403]: Record init cannot be volatile
 ## Cannot move this inside init
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class (def x: int) (
     init (
         def y = move(this)
@@ -700,7 +682,6 @@ error[E0201]: Cannot move or consume this inside init
 ## Cannot freeze this inside init
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class (def x: int) (
     init (
         def y = freeze(this)

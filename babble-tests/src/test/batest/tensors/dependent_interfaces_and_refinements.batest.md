@@ -200,7 +200,7 @@ error[E0244]: Positional type arguments must come before named dim refinements
 ## Wrong positional type argument count with named dim refinement rejected
 
 ```babble
-# skip babblebabble: reports a different diagnostic
+# skip babblebabble: accepts an invalid program
 # skip lean: unsupported: tensor
 def Box of T = record (D: dim, item: T)
 def f = fn (b: Box of (string, int, D = 4)): int -> (b.D)
@@ -374,7 +374,6 @@ true,false,1
 ## Generic record is check with erased type arg plus dim refinement rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip lean: unsupported: tensor
 def Box of T = record (D: dim, item: T)
 def check = fn (x: any): bool -> (x is Box of (string, D = 4))

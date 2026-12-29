@@ -106,7 +106,7 @@ assert(mkFn(Pair(2, 5))() == 25)
 ## Def destructuring rejects nullable tuple without otherwise
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def f = fn (p: tuple? of (int, int)): int -> (
     def (a, b) = p
@@ -180,7 +180,6 @@ assert(xs.at(0) == 9 and xs.at(1) == 10 and xs.at(2) == 3)
 ## Assignable .at(idx) rejects const array
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def f = fn (a: array of int): void -> (
     a.at(0) = 1
@@ -269,7 +268,6 @@ assert(a == 7L and px == 10 and pz == 30 and rx == 1 and rz == 3 and b == 9)
 ## `def` destructuring rejects tuple arity mismatch
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def (a, b) = tuple(1, 2, 3)
 ```
@@ -285,7 +283,6 @@ error[E0209]: Tuple pattern has 2 element(s), but tuple of (int, int, int) has 3
 ## `def` destructuring rejects non-tuple initializer
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def (a, b) = 42
 ```
@@ -301,7 +298,6 @@ error[E0209]: Cannot destructure non-tuple type int with tuple pattern
 ## `def` destructuring rejects unknown record field and arity mismatch
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def Pt = record (x: int, y: int)
 def Pt(x, nope: v) = Pt(1, 2)
@@ -318,7 +314,6 @@ error[E0201]: Cannot mix positional and named fields in record destructuring
 ## `def` destructuring rejects non-record type
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def Box = class (def x: int) ()
 def Box(x) = Box(1)
@@ -403,7 +398,6 @@ assert(a == 1.0 and b == 2L and x == 3 and p == 4 and q == 5)
 ## `def` destructuring rejects duplicate bindings in tuple and record patterns
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def Pt = record (x: int, y: int)
 def (d, d) = tuple(1, 2)
@@ -427,7 +421,6 @@ error[E0102]: Duplicate binding in destructuring: r
 ## `def` destructuring type errors for record arity, wrong type, unknown target, and bad fields
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def Pt = record (x: int, y: int)
 def Pt(a1) = Pt(1, 2)
@@ -494,7 +487,6 @@ error[E0222]: Record destructuring of Pt omits field 'y' (add ', ...' to ignore 
 ## `def` destructuring type errors for tuple element mismatch and `nothing` RHS
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def (s1: string, i1: int) = tuple(1, 2)
 def (n1, n2) = throw exception("boom")
@@ -592,7 +584,6 @@ error[E0201]: No such name in java.lang.String: copy
 ## `def` destructuring rejects class body member and while-test positions
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def Bad = class () (def (a, b) = tuple(1, 2))
 while (def (x, y) = tuple(1, 2); false) do ()

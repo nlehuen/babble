@@ -37,7 +37,6 @@ error[E0306]: Cannot transfer const borrowed to const shared (variable s)
 ## Frame-local closure rejects storing mut unique into shared outer var without freeze
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (): shared Box -> (
     var s: shared Box = freeze(Box(0))
     def m = Box(1)
@@ -105,7 +104,6 @@ error[E0312]: Cannot transfer const shared to mut shared (variable ms)
 ## Catching a thrown local shared object does not allow mutation
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def s: shared Box = freeze(Box(1))
 def r = try (
     throw s
@@ -152,7 +150,6 @@ error[E0306]: Cannot assign to field .v through const borrowed reference
 ## Sequence rest destructuring on frozen list does not grant mutability
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def xs = list of mut Box (Box(1), Box(2))
 def fxs = freeze(xs)
 def r = match fxs
@@ -281,7 +278,6 @@ error[E0306]: Stored position cannot be borrowed: Box
 ## Plain constructor parameter shadowing a stored body field preserves field capability
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def A = class (b: mut Box) (
     def b: Box = freeze(Box(1))
 )

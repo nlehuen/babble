@@ -178,7 +178,7 @@ error[E0201]: Cannot assign to def member: x
 ## Error: Cannot assign to def member via this inside class body
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def C = class (def x: int) (
     def m = fn mut () -> ( this.x = 2 )
@@ -250,7 +250,6 @@ error[E0201]: Cannot assign to def member: v
 ## Error: Declaration requires an initializer on def
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def x: int?
 ```
@@ -268,7 +267,6 @@ error[E0201]: Declaration requires an initializer: x
 ## Error: Declaration requires an initializer on var
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 var x: int?
 ```
@@ -301,7 +299,6 @@ error[E0109]: Cannot export a var: count
 ## Error: Value class members cannot be var (header)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def P = record (var x: int)
 ```
@@ -319,7 +316,6 @@ error[E0201]: Value class members cannot be var: x
 ## Error: Value class members cannot be var (body)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def P = record (x: int) ( var y = 1 )
 ```
@@ -337,7 +333,6 @@ error[E0201]: Value class members cannot be var: y
 ## Error: Interface members cannot be var
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def I = interface ( var x: int )
 ```
@@ -355,7 +350,6 @@ error[E0201]: Interface members cannot be var: x
 ## Error: Public static members cannot be var
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def C = class () static ( var s = 1 )
 ```
@@ -388,7 +382,6 @@ error[E0010]: Syntax error: unexpected 'of'
 ## Error: Type alias must be declared with def
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 var Num = type int | double
 ```

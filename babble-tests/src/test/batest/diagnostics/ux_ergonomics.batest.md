@@ -24,7 +24,7 @@ error[E0234]: Impossible null comparison: non-nullable list of long? cannot be n
 ## Hint: otherwise on list of long? suggests list? of long
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def f = fn (xs: list of long?): list of long? -> (xs otherwise list of long? ())
 ```
 
@@ -56,7 +56,7 @@ error[E0101]: No such name: missingMin
 ## Hint: safe member access on `array`, `slice`, and generic `record` of nullable elements
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Box of T = record (v: T)
 def f = fn (a: array of int?, s: slice of int?, b: Box of int?): int -> (
     (a?.size() otherwise 0) + (s?.size() otherwise 0) + (b?.v otherwise 0)

@@ -219,7 +219,6 @@ V(x: 5)
 ## A missing operator method
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a compile-time diagnostic
 def E = class ()
 print(E() + 1)

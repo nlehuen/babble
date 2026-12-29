@@ -101,7 +101,6 @@ assert(useJavaStr(pt) == "p=java.awt.Point[x=1,y=2]")
 ## Error: Function badRegDet violates deterministic guarantee: mark function a...
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def badRegDet = fn (r: Reg): string -> ( "r=" + r )
 ```
@@ -483,7 +482,6 @@ error[E0309]: mut commutative requires a value parameter on the mutated target
 ## Error: idempotent without mut requires a pure unary (T): T signature or an ...
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def badIdemRet = fn (f: fn idempotent (a: int): string): int -> ( 1 )
 ```
@@ -599,7 +597,6 @@ error[E0312]: Type error: expected (): (): int, got shared (): (): int
 ## Error: static block inside hermetic function violates hermetic guarantee
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def SBox = class (var v: int) (
     def fHerm = fn mut volatile () -> (
@@ -621,7 +618,6 @@ error[E0201]: static block inside hermetic function violates hermetic guarantee
 ## Error: static block inside pure function violates pure guarantee
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def fPure = fn () -> (
     def C = class () static ( println("side") )
@@ -736,7 +732,6 @@ assert(l.size() == 1)
 ## Calling mut method on non-mut parameter is rejected
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def bad = fn (b: MutBox) -> ( b.addTo(1) )
 ```

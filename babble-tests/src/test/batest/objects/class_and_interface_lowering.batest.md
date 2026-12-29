@@ -167,7 +167,6 @@ assert(C1().tag() == "a" and C2().tag() == "b" and not C3().isDestroyed())
 ## implements rejects union type
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI | OvBase
 ```
 
@@ -184,7 +183,6 @@ error[E0122]: implements needs a statically known interface
 ## implements rejects nullable interface type
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI?
 ```
 
@@ -201,7 +199,6 @@ error[E0122]: implements needs a statically known interface
 ## implements rejects parenthesized nullable interface type
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () implements (BaseI)?
 ```
 
@@ -218,7 +215,6 @@ error[E0122]: implements needs a statically known interface
 ## implements rejects function type
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () implements fn (): int
 ```
 
@@ -235,7 +231,6 @@ error[E0122]: implements needs a statically known interface
 ## implements rejects reassigned interface variable
 
 ```babble
-# skip babblebabble: accepts an invalid program
 var I = BaseI
 I = OvBase
 def C = class () implements I
@@ -337,7 +332,6 @@ error[E0220]: R.run takes 1 to 2 arguments, but Runnable.run() passes 0
 ## Qualified super call to undeclared member reports No default
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI (
     def tag = fn (): string -> ( super(BaseI).missing() )
 )
@@ -354,7 +348,6 @@ error[E0122]: No default missing to call
 ## Safe navigation on super is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI (
     def tag = fn (): string -> ( super?.greet() )
 )
@@ -371,7 +364,6 @@ error[E0106]: super must be called directly
 ## super inside a class field initializer is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI (
     def tag = fn (): string -> ( "ok" )
     def x = super.greet()
@@ -389,7 +381,6 @@ error[E0106]: super outside of a method
 ## super inside a static method is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () implements BaseI (
     def tag = fn (): string -> ( "ok" )
 ) static (
@@ -422,7 +413,6 @@ assert(R().doubled == 20 and C(b: 3).a == 1 and C.selfCls.tag == "C")
 ## Calling method on this during record construction rejects escape
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def R = record (x: int) (
     def helper = fn (): int -> ( this.x )
     def y = this.helper()
@@ -442,7 +432,6 @@ error[E0106]: this cannot escape a value class under construction
 ## Required class parameter after optional positional parameter is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Bad = class (def a: int = 1, def b: int)
 ```
 
@@ -468,7 +457,6 @@ assert(C().f(2) == 3 and C().f("hi") == 2)
 ## Interface default with nested non-literal overload is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def g = fn (x: int): int -> ( x )
 def BadI = interface (
     def f = overload(overload(g), fn (s: string): int -> ( 0 ))

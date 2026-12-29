@@ -157,7 +157,6 @@ error[E0212]: Not a scope: x
 ## Secondary init default parameter must not read uninitialized field
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def C = class () (
     def s: string
     init (x: string = this.s) -> (this.s = x)
@@ -175,7 +174,6 @@ error[E0401]: Field used before initialization: s
 ## Record primary header default parameter must not read later field
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def R = record (a: string = this.b, b: string = "ok")
 ```
 
@@ -190,7 +188,6 @@ error[E0401]: Field used before initialization: b
 ## Secondary init constructor must reject primitive array for generic array of T
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Box of T = class () (
     def first: T
     init (a: array of shared T) -> (this.first = a.get(0))
@@ -230,7 +227,6 @@ error[E0306]: Type error: type argument int cannot be a primitive in array of bo
 ## Array subtype sequence pattern must not make match exhaustive on supertype array
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def boom = fn nothrow (x: array of any?): int -> (
     match x
     case is array of string? (...) then (1)
@@ -270,7 +266,6 @@ error[E0201]: Type error: expected T, got int
 ## is array of string? must not allow writing null into non-null array of string (BIP032 round 22)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def a = array.of("hi")
 def x: any = a
 if x is array of string? then (
@@ -387,7 +382,7 @@ Type error: expected string, got int
 ## Erased narrowed array must not escape if expression into mutable binding (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def leak = fn (x: mut shared any): mut array? of string? -> (
     if x is array of string? then (x) else (null)
 )
@@ -404,7 +399,6 @@ error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
 ## Match pattern is array of nullable must reject mutation of erased narrowed array (BIP032 round 22)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def a = (array of string).of("hi")
 def dyn: any = a
 match dyn
@@ -443,7 +437,6 @@ error[E0201]: Type error: expected T, got int
 ## Aliasing erased narrowed array into local binding must remain read-only (BIP032 round 22)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def f = fn (x: any) -> (
     if x is array of string? and x.size() > 0 then (
         def y = x
@@ -463,7 +456,7 @@ error[E0306]: Cannot call mut method set on const borrowed value
 ## Erased narrowed array must not escape via explicit return or field store (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def leak = fn (x: mut shared any): mut array? of string? -> (
     if x is array of string? then (return x)
     null
@@ -481,7 +474,7 @@ error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
 ## Erased narrowed array must not escape match arm into mutable binding (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def leak = fn (x: mut shared any): mut array? of string? -> (
     def r = match x
     case is array of string? then (x)
@@ -506,7 +499,6 @@ error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
 ## Match binding pattern on erased nullable array must reject mutation (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (x: any) -> (
     match x
     case def a: array of string? then (a.set(0, null))
@@ -525,7 +517,6 @@ error[E0306]: Cannot call mut method set on const borrowed value
 ## Erased narrowed array must not escape via field assignment (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def H = class (var a: array? of string? = null)
 def f = fn (h: mut H, x: shared any) -> (
     if x is array of string? then (h.a = x; ())

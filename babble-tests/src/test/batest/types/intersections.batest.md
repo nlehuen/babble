@@ -220,7 +220,6 @@ assert(f(AB()) == "ab:1:2")
 ## Error: Conflicting member m in A & B
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def A = interface ( def m: fn (): int )
 def B = interface ( def m: fn (): string )

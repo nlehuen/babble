@@ -113,7 +113,6 @@ Type error: expected Named, got null
 ## `int?` and `string` share no value, so the cast is rejected statically
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def i: int? = null
 def s = i as string

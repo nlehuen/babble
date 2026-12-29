@@ -152,7 +152,6 @@ error[E0306]: Cannot assign to field .v through const borrowed reference
 ## Widened loop traversing linked path chain converges and catches param mutation
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def walkAndMut = fn (head: Node): int -> (
     var cur: Node? = head

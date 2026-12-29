@@ -910,7 +910,6 @@ error[E0243]: Unknown dimension in tensor shape: BadDim
 ## Error: TensorTypes invalid type arg on non-parameterized tensor method
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def t = (tensor of (float, 2, 2)).ones()
 t.sum of float ()
 ```
@@ -926,7 +925,6 @@ error[E0230]: t.sum is not generic
 ## Error: HalfFloatTypes negated f16 and bf16 suffixed literal overflow
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def x = -70000.0f16
 ```
 
@@ -941,7 +939,6 @@ error[E0242]: Float16 literal overflows finite range (-65504..65504): -70000.0f1
 ## Error: HalfFloatTypes negated bf16 suffixed literal overflow
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def x = -1e40bf16
 ```
 

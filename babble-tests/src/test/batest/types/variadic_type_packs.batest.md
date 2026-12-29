@@ -64,7 +64,6 @@ assert(r0 == 9 and r2 == 9)
 ## Non-tuple type argument for variadic type parameter is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 apply of (int, int) (add2, 1, 2)
 ```
 
@@ -79,7 +78,6 @@ error[E0209]: Type error: variadic type parameter Args requires a tuple type arg
 ## Bare variadic type parameter without ellipsis is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad of (Args...) = fn (x: Args): int -> (0)
 ```
 
@@ -101,7 +99,6 @@ assert(firstInt() == 0 and firstInt(1, 2, 3) == 3)
 ## Bounded variadic type pack rejects non-conforming argument
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def allInts of (Ns...: int) = fn (xs: Ns...): int -> (xs.size())
 allInts(1, "nope")
 ```
@@ -117,7 +114,6 @@ error[E0209]: Type error: type argument tuple of (int, string) does not satisfy 
 ## Non-trailing pack rest parameter is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad of (Args...) = fn (xs: Args..., y: int): int -> (y)
 ```
 
@@ -141,7 +137,6 @@ assert(tagged(...p) == "def:30" and tagged(...p, tag: "sum") == "sum:30")
 ## Spreading concrete tuple into fixed-arity function with wrong arity is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def p = tuple(1, 2, 3)
 add2(...p)
 ```
@@ -166,7 +161,7 @@ assert(apply(optKw, 6) == 12)
 ## BIP021 rejects function with required keyword-only parameter for pack parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def reqKw = fn (a: int, ..., scale: int): int -> (a * scale)
 apply of (tuple of (int), int) (reqKw, 5)
 ```
@@ -346,7 +341,7 @@ error[E0222]: Named argument out of position: ...p
 ## Spreading variadic pack into fixed-arity function is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad of (Args...) = fn (args: Args...): int -> (add2(...args))
 ```
 
@@ -361,7 +356,7 @@ error[E0222]: Type error: cannot spread variadic tuple into fixed-arity function
 ## Spreading non-tuple into pack rest parameter is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 apply(add2, ...list(1, 2))
 ```
 
@@ -407,7 +402,6 @@ error[E0201]: Parameter given twice: tag
 ## Spreading tuple with missing required parameter is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 add3(...tuple(1, 2))
 ```
 
@@ -422,7 +416,6 @@ error[E0220]: Missing parameter: c
 ## Pack type parameter rejects self-referential bound
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad of (Args...: Args) = fn (xs: Args...): int -> (0)
 ```
 
@@ -437,7 +430,7 @@ error[E0209]: Type error: variadic type parameter Args must be expanded with ...
 ## Non-variadic type cannot use ellipsis in tuple type
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad = fn (t: tuple of (int...)): int -> (t.size())
 ```
 
@@ -452,7 +445,6 @@ error[E0222]: Type error: pack expansion ... requires a variadic type parameter 
 ## Optional variadic pack parameter ?... is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad of (Args...) = fn (xs: Args?...): int -> (0)
 ```
 
@@ -467,7 +459,6 @@ error[E0222]: Type error: variadic pack parameter cannot use ?...
 ## Multiple variadic pack parameters in one function are rejected
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def bad of (A..., B...) = fn (a: A..., b: B...): int -> (0)
 ```
 
@@ -484,7 +475,6 @@ error[E0209]: More than one variadic parameter: b
 ## Expanding pack into non-variadic generic class parameter is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Box of T = class (def v: T)
 def bad of (Args...) = fn (b: Box of (Args...)): int -> (0)
 ```
@@ -500,7 +490,6 @@ error[E0209]: Type error: cannot expand pack into non-variadic type parameter T
 ## Non-tuple type argument for variadic class parameter in annotation is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn (m: func.Memo of (int, int)): int -> (0)
 ```
 
@@ -515,7 +504,6 @@ error[E0209]: Type error: variadic type parameter Args requires a tuple type arg
 ## Variadic class type annotation rejects elements violating pack bound
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Bnd of (Ns...: int) = class ()
 def bad = fn (b: Bnd of (tuple of (int, string))): int -> (0)
 ```
@@ -531,7 +519,6 @@ error[E0209]: Type error: type argument tuple of (int, string) does not satisfy 
 ## Bare variadic type parameter in nullable, union, paren, and fn-type positions is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def b1 of (Args...) = fn (x: Args?): int -> (0)
 ```
 
@@ -546,7 +533,6 @@ error[E0209]: Type error: variadic type parameter Args must be expanded with ...
 ## Bare variadic type parameter in union type is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def b2 of (Args...) = fn (x: Args | int): int -> (0)
 ```
 
@@ -561,7 +547,6 @@ error[E0209]: Type error: variadic type parameter Args must be expanded with ...
 ## Bare variadic type parameter in parenthesized type is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def b3 of (Args...) = fn (x: (Args)): int -> (0)
 ```
 
@@ -576,7 +561,6 @@ error[E0209]: Type error: variadic type parameter Args must be expanded with ...
 ## Bare variadic type parameter in single-arg generic type is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def b4 of (Args...) = fn (x: list of Args): int -> (0)
 ```
 
@@ -591,7 +575,7 @@ error[E0209]: Type error: variadic type parameter Args must be expanded with ...
 ## Pack expansion of non-variadic type variable in generic class arg is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def PackHolder of (Args...) = class ()
 def b5 of (T) = fn (h: PackHolder of (T...)): int -> (0)
 ```
@@ -607,7 +591,6 @@ error[E0222]: Type error: pack expansion ... requires a variadic type parameter 
 ## Bare variadic type parameter in function type without ellipsis is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def b4 of (Args...) = fn (f: fn (Args): int): int -> (0)
 ```
 
@@ -622,7 +605,6 @@ error[E0209]: Type error: variadic type parameter Args must be expanded with ...
 ## Pack rest function call rejects named args
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad of (Args...) = fn (f: fn (int, Args...): int, args: Args...): int -> (
     f(1, ...args, x: 2)
 )
@@ -639,7 +621,7 @@ error[E0220]: No such parameter: x
 ## Pack rest function call rejects missing fixed prefix before spread
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad of (Args...) = fn (f: fn (int, Args...): int, args: Args...): int -> (f(...args))
 ```
 
@@ -654,7 +636,7 @@ error[E0220]: Missing parameter: p0
 ## Pack rest function call rejects concrete tail mismatching abstract pack
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad of (Args...) = fn (f: fn (int, Args...): int): int -> (f(1, 2))
 ```
 
@@ -686,7 +668,7 @@ assert(mk(1, "a") == tuple(1, "a"))
 ## Explicit tuple factory rejects ellipsis on non-variadic non-tuple type
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 tuple of (int...) (1)
 ```
 
@@ -710,7 +692,6 @@ assert(b.xs.size() == 2 and b.xs.get(1) == 4)
 ## Bare variadic type parameter inside list and array type is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad of (Args...) = fn (xs: list of Args): int -> (0)
 ```
 
@@ -725,7 +706,6 @@ error[E0209]: Type error: variadic type parameter Args must be expanded with ...
 ## Bare variadic type parameter inside array type is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad of (Args...) = fn (xs: array of Args): int -> (0)
 ```
 
@@ -774,7 +754,7 @@ assert(b.v == 7 and t.get(1) == 1)
 ## Explicit tuple factory rejects mismatch against abstract pack type
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad of (Args...) = fn (): tuple of (Args...) -> (tuple of (Args...) (1, 2))
 ```
 
@@ -789,7 +769,6 @@ error[E0209]: Type error: expected tuple of (Args...), got tuple of (int, int)
 ## Variadic class wrong type argument count is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Bnd of (Ns...: int, R) = class ()
 def bad = fn (b: Bnd of (tuple of (int))): int -> (0)
 ```
@@ -822,7 +801,6 @@ assert(optPack() == 10 and prefPack(...tuple(5, "a", true)) == 7)
 ## Missing required prefix argument in packRest call is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def reqPack of (Args...) = fn (a: int, xs: Args...): int -> (a)
 reqPack()
 ```
@@ -838,7 +816,7 @@ error[E0220]: Missing parameter: a
 ## Spreading non-tuple into packRest call is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def reqPack of (Args...) = fn (a: int, xs: Args...): int -> (a)
 reqPack(1, ...list(2))
 ```
@@ -854,7 +832,6 @@ error[E0222]: Type error: cannot spread non-tuple value of type list(int) into v
 ## Spreading tuple with extra positional argument and duplicate named parameter
 
 ```babble
-# skip babblebabble: accepts an invalid program
 add2(...tuple(1, 2), 3)
 ```
 
@@ -884,7 +861,6 @@ error[E0201]: Parameter given twice: a
 ## Spreading tuple into rest function rejects naming the rest parameter
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def r = fn (xs: int..., tag: string = "x"): string -> (tag)
 r(...tuple(1, 2), xs: 3)
 ```
@@ -935,7 +911,6 @@ error[E0206]: Missing type: cannot infer type arguments for uninf
 ## Bare variadic type parameter inside tuple type without ellipsis is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad of (Args...) = fn (t: tuple of (Args)): int -> (0)
 ```
 
@@ -988,7 +963,7 @@ error[E0203]: Unknown type: NoSuchBound
 ## Non-generic packRest function type rejects non-tuple spread and missing required prefix
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad of (Args...) = fn (f: fn (int, Args...): int): int -> (f(1, ...list(2)))
 ```
 
@@ -1009,7 +984,7 @@ error[E0222]: Type error: expected tuple for pack spread, got list(int)
 ## Non-generic packRest function type rejects omitted optional prefix with empty abstract pack
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def okOpt of (Args...) = fn (f: fn (a: int = ..., xs: Args...): int): int -> (f())
 ```
 
@@ -1024,7 +999,7 @@ error[E0209]: Type error: expected tuple of (Args...), got tuple of ()
 ## Non-generic packRest function type rejects missing required prefix
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def badReq of (Args...) = fn (f: fn (int, Args...): int): int -> (f())
 ```
 
@@ -1045,7 +1020,7 @@ error[E0220]: Missing parameter: p0
 ## Non-variadic type parameter with ellipsis in tuple type is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def bad of T = fn (t: tuple of (T...)): int -> (0)
 ```
 

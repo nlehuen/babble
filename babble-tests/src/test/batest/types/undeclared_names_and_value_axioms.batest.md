@@ -149,7 +149,6 @@ error[E0501]: Cannot assign to axiom: hostFn
 ## Value axiom enforces its static type at compile time
 
 ```babble
-# skip babblebabble: accepts an invalid program
 axiom start: int
 if false then (
     start + "bad"
@@ -277,7 +276,6 @@ error[E0101]: No such name: innerOnly
 ## Value axiom cannot be exported
 
 ```babble
-# skip babblebabble: accepts an invalid program
 export axiom badExport: int
 ```
 
@@ -292,7 +290,6 @@ error[E0111]: Axiom about a Babble name cannot be exported: badExport
 ## Value axiom cannot declare type parameters
 
 ```babble
-# skip babblebabble: accepts an invalid program
 axiom badGeneric of T: int
 ```
 
@@ -370,7 +367,6 @@ error[E0302]: Function readFirst violates deterministic guarantee: mark function
 ## Mutable value axiom cannot be mutated in a pure function
 
 ```babble
-# skip babblebabble: accepts an invalid program
 axiom xs: mut list of int
 def push = fn (): bool -> ( xs.add(1) )
 discard(push)
@@ -422,7 +418,6 @@ assert(true)
 ## Value axiom read cannot satisfy nothrow due to boundary check
 
 ```babble
-# skip babblebabble: accepts an invalid program
 axiom n: int
 def f = fn nothrow (): int -> ( n )
 discard(f)

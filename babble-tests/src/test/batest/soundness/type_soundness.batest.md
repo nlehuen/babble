@@ -41,7 +41,7 @@ error[E0312]: Cannot call mut method add on const shared value
 ## Generic record holding mutable generic class field must not be covariant
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def MutCellRec of T = class (def c: mut Cell of T)
 def widen = fn (r: mut MutCellRec of any): mut MutCellRec of any -> (r)
@@ -60,7 +60,7 @@ error[E0201]: Type error: expected MutCellRec(any), got MutCellRec(string)
 ## Generic record holding contravariant callback field must not be covariant
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def widen = fn (r: CbRec of any): CbRec of any -> (r)
 def r = CbRec of string (fn (s: string): int -> (s.length()))
@@ -78,7 +78,7 @@ error[E0201]: Type error: expected CbRec(any), got CbRec(string)
 ## Borrowed generic class with contravariant method parameter must not be covariant
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def feed = fn (s: Sink of any): int -> (s.accept(42))
 def strSink = Sink of string ()
@@ -96,7 +96,7 @@ error[E0201]: Type error: expected Sink(any), got Sink(string)
 ## Frozen generic class with contravariant method parameter must not be covariant
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def feed = fn (s: shared Sink of any): int -> (s.accept(42))
 def f = freeze(Sink of string ())
@@ -401,7 +401,7 @@ error[E0220]: Too many parameters: 1 declared, 2 given
 ## Type alias to parameterized class must not bypass erased generic is check
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def StrCell = type (Cell of string)
 def x: any = Cell of int (42)
@@ -427,7 +427,7 @@ error[E0212]: Not a scope: x
 ## Type alias to parameterized class must not bypass erased generic match check
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def StrCell = type (Cell of string)
 def x: any = Cell of int (42)
@@ -503,7 +503,6 @@ error[E0401]: Field may not be initialized by init: x
 ## Type alias to parameterized record must not bypass erased generic match destructuring
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def Wrap of T = record (v: T)
 def StrWrap = type (Wrap of string)
@@ -877,7 +876,6 @@ assert(subRet(4) == 4 and cmp(1))
 Its result would contain its own type, one level deeper on every convergence round (Babble has no recursive types): it is reported rather than nested until the stack overflows.
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def esc = fn (x: int) -> ( if x > 0 then ( return recurse ); fn (v: int): int -> ( v ) )
 ```
@@ -895,7 +893,6 @@ error[E0202]: Missing type: esc (recursive)
 `g` returns `a`, which is initialized by calling `g`: the result depends only on itself, so it is reported, rather than typed `<error>` with no diagnostic.
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def g = fn () -> ( a )
 def a = g()
@@ -914,7 +911,6 @@ error[E0202]: Missing type: g (recursive)
 The two branches have the same type on the first round, so `join` keeps the inner lambda's copy and only the next round shows the result containing itself (`SlotInference.grows`); the final walk must not start from that first round's result.
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def E = class ()
 def esc = fn (x: int) -> (
@@ -1095,7 +1091,6 @@ error[E0312]: Cannot call mut method set on const shared value
 ## Safe call ?. argument must not count as definite initialization of def field (BIP032 round 20)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def InitBox = class () (
     def x: string
@@ -1130,7 +1125,6 @@ Member used before definition: b
 ## as cast through type alias must reject parameterized target without silent erasure (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def StrList = type list of string
 def xs: any = list of int (42)
@@ -1194,7 +1188,7 @@ error[E0212]: Not a scope: x
 ## Destructuring union of generic records must not merge invariant type arguments into mutable field (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Wrap of T = record (xs: list of T)
 def s = freeze(list of string ("hi"))

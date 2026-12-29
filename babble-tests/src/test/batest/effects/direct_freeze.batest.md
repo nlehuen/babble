@@ -155,7 +155,6 @@ warning[W0004]: Redundant move(...) inside freeze(...): use freeze(b) directly
 ## Move rejects double-moved deeply immutable scalar
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (): int -> (
     def n = 42
     def a = move(n)

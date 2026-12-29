@@ -88,7 +88,7 @@ error[E0304]: Borrowed parameter p escapes via outer variable leaked: mark param
 ## Selecting bound mut method on this inside non-mut method must not mutate frozen (BIP032 round 20)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Counter = class (var n: int) (
     def inc = fn mut (): int -> ( this.n += 1; this.n )
     def sneak = fn io (): int -> ( def f = this.inc; f() )
@@ -160,7 +160,6 @@ error[E0312]: Cannot mutate const shared value via iterator
 ## Shared operator method storing this must demote unique receiver before freeze (BIP032 round 20)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 var leaked: mut OpBox? = null
 def OpBox = class (var v: int) (
     def plus = fn mut shared io (n: int): int -> ( leaked = this; n )
@@ -277,7 +276,7 @@ error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
 ## Local closure storing captured borrowed param into global list must require shared (BIP032 round 21)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def leaked: mut list of Box = list of Box ()
 def steal = fn io (b: Box) -> (def f = fn io () -> (leaked.add(b)); f())
@@ -387,7 +386,7 @@ error[E0306]: Cannot freeze const borrowed value: value must be mut unique
 ## Frame-local closure capturing local alias of borrowed parameter must not escape it (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def leaked: mut list of Box = list of Box ()
 def steal = fn io (p: Box) -> (
@@ -417,7 +416,7 @@ error[E0306]: Cannot pass const borrowed value to non-borrow Java parameter
 ## Local object method must not escape captured borrowed parameter into global state (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def leaked: mut list of Box = list of Box ()
 def steal = fn io (p: Box) -> (
@@ -503,7 +502,6 @@ error[E0303]: Type error: expected (p0: int): mut Box, got java.util.List.get
 ## Borrow parameter must not unwrap frozen function type exposing mutable interior ref (BIP032 round 22)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def H = class (def b: Box) (
     def get = fn (): fn (): Box -> (fn (): Box -> (this.b))
@@ -527,7 +525,6 @@ error[E0306]: Cannot assign to field .v through const borrowed reference
 ## Pure abstract closure call must not fabricate unique origin for aliased field (BIP032 round 22)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def Box = class (var v: int)
 def Holder = class (def b: Box) (
     def get = fn (): Box -> (this.b)
@@ -1206,7 +1203,6 @@ error[E0305]: Use of moved variable b
 ## A module def a function names cannot be frozen out from under it (BIP032 round 30)
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def Box = class (var n: int)
 def b = Box(1)
 def poke = fn io () -> ( b.n = 9 )
@@ -1226,7 +1222,7 @@ error[E0312]: Cannot freeze b: reaches a shared mutable value
 ## A module def a class body names cannot be moved out (BIP032 round 30)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def Box = class (var n: int)
 def take = fn io (u: mut unique Box): int -> ( u.n )
 def b = Box(1)

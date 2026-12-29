@@ -209,7 +209,7 @@ error[E0410]: Non-exhaustive match: missing Rect
 ## Error: non-exhaustive nested record names missing tuple
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def f = fn (p: Pair of (bool, bool)): int -> (
     match p
     case is Pair(true, _) then (1)
@@ -232,7 +232,7 @@ error[E0410]: Non-exhaustive match: missing Pair(false, true)
 ## Error: non-exhaustive list names shortest uncovered length
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def f = fn (xs: list of int): int -> (
     match xs
     case is list() then (0)
@@ -255,7 +255,6 @@ error[E0410]: Non-exhaustive match: missing list(_, _)
 ## Error: non-exhaustive open domain asks for else
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (n: int): string -> (
     match n
     case 0 then ("z")
@@ -414,7 +413,6 @@ assert(f(5.0) == 1 and f(10.0) == 2 and f(11.0) == 0)
 ## Error: unreachable scalar inside exclusive double range
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn (d: double): int -> (
     match d
     case 0.0..<10.0 then (1)
@@ -434,7 +432,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable exclusive double range subsumed by earlier inclusive range
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn (d: double): int -> (
     match d
     case 0.0..10.0 then (1)
@@ -546,7 +543,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable union type arm after earlier match
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (x: int | string): int -> (
     match x
     case is int then (1)
@@ -566,7 +562,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable sequence pattern shadowed by earlier rest
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (xs: list of bool): int -> (
     match xs
     case is list(true, ...) then (1)
@@ -605,7 +600,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: impossible pattern on incompatible scrutinee type
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (n: int): int -> (
     match n
     case is string then (1)
@@ -657,7 +651,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable is bool case after true and false
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def bad = fn (b: bool): int -> (
     match b
     case true then (1)
@@ -677,7 +670,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable Or-pattern when every alternative is already covered
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (n: int): int -> (
     match n
     case 1 then (1)
@@ -765,7 +757,6 @@ error[E0411]: Unreachable case: already matched by earlier case
 ## Error: unreachable double scalar inside earlier double range
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn (d: double): int -> (
     match d
     case 0.0..10.0 then (1)
@@ -797,7 +788,7 @@ assert(sz(list()) == 0 and sz(list(1)) == 1 and sz(list(1, 2, 3)) == 2)
 ## Error: missing exact length in sequence match reports witness
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 def sz = fn (xs: list of int): int -> (
     match xs
     case is list() then (0)

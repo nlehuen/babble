@@ -151,7 +151,6 @@ error[E0312]: Cannot transfer to unique: reaches a non-unique value
 ## A value aliased by a container is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def leak = fn (s: mut Slot): int -> (
     def b = Box(1)
     def xs = list of mut Box (b)
@@ -246,7 +245,6 @@ error[E0306]: Cannot freeze bag: value is borrowed by b
 ## A header field consumes its argument
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def R = record (private b: mut unique Box) (def v = fn (): int -> (this.b.v))
 def f = fn (): int -> (
     def b = Box(1)

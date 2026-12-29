@@ -65,7 +65,6 @@ java.lang.NumberFormatException: For input string: "notanumber"
 ## Error: Not comparable: dyn(C()) and dyn(C())
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def C = class ()
 dyn(C()) < dyn(C())
@@ -97,7 +96,6 @@ error[E0208]: Not a number: dyn("abc")
 ## Error: Not comparable: dyn(1) and dyn(2)
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 dyn(1) < dyn(2)
 ```
@@ -487,7 +485,6 @@ warning[W0004]: Redundant type test: C is always java.lang.Runnable
 ## Error: Cannot cast to a function type
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 def fnAny: any = fn (x: int): int -> ( x + 1 )
 def fnCast = fnAny as fn (x: int): int

@@ -35,7 +35,6 @@ error[E0305]: Use of moved variable b
 ## Direct freeze of mixed-branch expression with named binding is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn io (flag: bool): int -> (
     def b = Box(1)
     def fb: shared Box = freeze(if flag then (b) else (Box(2)))
@@ -102,7 +101,6 @@ error[E0305]: Use of moved variable a
 ## Direct freeze of captured outer variable inside closure is rejected
 
 ```babble
-# skip babblebabble: accepts an invalid program
 def f = fn io (): int -> (
     def b = Box(1)
     def g = fn (): shared Box -> (freeze(b))
