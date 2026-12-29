@@ -1229,7 +1229,10 @@ export def CapChecker = class (
     ): void -> (
         def classT = this.exprTypeOf(ce.span)
         def made = if this.hasThis then (null) else (this.closureCap(ce, scope))
-        if made != null and classT is m.TTypeValue and classT.target is m.TNominal then (this.classCaps.put(classT.target.id, made))
+        if made != null and classT is m.TTypeValue and classT.target is m.TNominal then (
+            def isMut = cm.isMut(made) or not mk.isDeeplyImmutable(classT.target, this.hierarchy)
+            this.classCaps.put(classT.target.id, cm.ofAxes(isMut, if cm.isBorrowed(made) then (2) else (1)))
+        )
         this.shareFileNames(ce, true, scope)
         def cScope = CapScope(scope)
         for cp in ce.params do (
@@ -1578,8 +1581,10 @@ export def CapChecker = class (
                 return this.recordExprCap(e.span, cm.Capability.CONST_SHARED)
             )
             if ch.isCollectionViewMethod(recT, e.callee.member, this.hierarchy) then (
-                this.lastExprRef = recvRef
-                def isCursor = e.callee.member == "iterator" or e.callee.member == "listIterator" or e.callee.member == "next"
+                this.lastExprRef = ah.ValueRef(recvRef.nodes, null, false)
+                def isCursor = e.callee.member == "iterator" or e.callee.member == "listIterator"
+                # An element belongs to its collection, which is unknown here.
+                if e.callee.member == "next" then (return this.recordExprCap(e.span, null))
                 def viewCap = if isCursor or (recvCap != null and cm.isMut(recvCap)) then (
                     cm.Capability.MUT_BORROWED
                 ) else if recvCap == cm.Capability.CONST_SHARED then (
@@ -1801,7 +1806,7 @@ export def CapChecker = class (
             def t = this.exprTypeOf(a.value.span)
             if not this.isImmutable(t) and not m.isUnknown(t) then (this.inFlight.add(this.lastExprRef))
         )
-        while this.inFlight.size() > held do (this.inFlight.removeLast())
+        while this.inFlight.size() > held do (this.inFlight.remove(this.inFlight.size() - 1))
         Evaluated(freeze(caps), freeze(refs))
     )
 

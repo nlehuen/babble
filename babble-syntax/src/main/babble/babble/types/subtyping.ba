@@ -601,11 +601,13 @@ export def holdsOther = fn (got: shared m.TType, want: shared m.TType, isMut: bo
     def mine: list of m.TType = if a is m.TGeneric and b is m.TGeneric and a.base == b.base and a.base != "tensor" then (a.args) else if a is m.TNominal and b is m.TNominal and a.id == b.id then (a.typeArgs) else (list())
     def theirs: list of m.TType = if b is m.TGeneric then (b.args) else if b is m.TNominal then (b.typeArgs) else (list())
     if mine.size() != theirs.size() then (return false)
+    # An array knows its element type when the program runs, and checks what is stored.
+    def isChecked = a is m.TGeneric and a.base == "array"
     for i in 0..<mine.size() do (
         def x = mine.get(i)
         def y = theirs.get(i)
         if x is m.TPrim and y is m.TPrim and x.name != y.name and m.isNumericName(x.name) and m.isNumericName(y.name) then (return true)
-        if isMut and differ(x, y, h, 0) and not (x is m.TPrim and y is m.TPrim and x.name == y.name) then (return true)
+        if isMut and not isChecked and differ(x, y, h, 0) and not (x is m.TPrim and y is m.TPrim and x.name == y.name) then (return true)
     )
     false
 )
