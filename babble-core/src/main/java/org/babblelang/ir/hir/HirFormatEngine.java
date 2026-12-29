@@ -802,6 +802,16 @@ final class HirFormatEngine {
                 printArgs(sb, in.args(), policy, indent + 1);
                 sb.append(')');
             }
+            case HirIntrinsic.NdSeqOp ns -> {
+                sb.append("(nd-seq-op ").append(ns.plan().kind());
+                if (ns.uniqueSource()) sb.append(" :unique");
+                if (in.receiver() != null) {
+                    sb.append(' ');
+                    printExpr(sb, in.receiver(), policy, indent + 1);
+                }
+                printArgs(sb, in.args(), policy, indent + 1);
+                sb.append(')');
+            }
             case HirIntrinsic.Range r -> {
                 sb.append("(range ").append(r.inclusive() ? ".. " : "..< ");
                 printExpr(sb, r.start(in.args()), policy, indent + 1);

@@ -156,6 +156,7 @@ public final class WasmFuncEmitter {
     private final WasmVarAndDefEmitter varDefs;
     private final WasmControlAndTypeEmitter controlTypes;
     private final WasmTensorEmitter tensors;
+    private final WasmNdSeqEmitter ndSeqs;
     private final WasmOperatorEmitter operators;
     private EmitCtx ctx;
 
@@ -173,6 +174,7 @@ public final class WasmFuncEmitter {
         this.varDefs = new WasmVarAndDefEmitter(linker, this);
         this.controlTypes = new WasmControlAndTypeEmitter(linker, this);
         this.tensors = new WasmTensorEmitter(linker, this);
+        this.ndSeqs = new WasmNdSeqEmitter(linker, this);
         this.operators = new WasmOperatorEmitter(linker, this);
     }
 
@@ -850,6 +852,7 @@ public final class WasmFuncEmitter {
                     case HirIntrinsic.ArrayOp ao -> arrOps.emitArrayOp(this, in, ao);
                     case HirIntrinsic.SliceOp so -> linker.slices().emitSliceOp(this, in, so);
                     case HirIntrinsic.TensorOp to -> tensors.emitTensorOp(in, to);
+                    case HirIntrinsic.NdSeqOp ns -> ndSeqs.emit(in, ns);
                     case HirIntrinsic.Range r -> core.emitRange(in, r);
                     case HirIntrinsic.EnumOp e -> linker.enums().emitEnumOp(this, in, e);
                     case HirIntrinsic.FlagSetOp fo -> linker.flagSets().emitFlagSetOp(this, in, fo);

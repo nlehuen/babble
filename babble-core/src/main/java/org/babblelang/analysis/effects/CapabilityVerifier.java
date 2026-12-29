@@ -454,7 +454,9 @@ public final class CapabilityVerifier {
             }
             case TypedExpr.IndexWrite iw -> {
                 verifyExpr(iw.receiver(), owner, inCtor, requireCap);
-                verifyExpr(iw.index(), owner, inCtor, requireCap);
+                for (TypedExpr idx : iw.indices()) {
+                    verifyExpr(idx, owner, inCtor, requireCap);
+                }
                 verifyExpr(iw.rhs(), owner, inCtor, requireCap);
                 Capability recvCap = nodeCaps.get(iw.receiver().nodeId());
                 if (recvCap != null && !recvCap.isMut()) {
@@ -688,6 +690,38 @@ public final class CapabilityVerifier {
                     verifyExpr(to.receiver(), owner, inCtor, requireCap);
                 }
                 verifyCallArgs(to.args(), owner, inCtor, requireCap);
+            }
+            case TypedExpr.SeqOp so -> {
+                if (so.receiver() != null) {
+                    verifyExpr(so.receiver(), owner, inCtor, requireCap);
+                    if (so.plan() != null
+                            && (so.plan().mutatesReceiver() || so.plan().requiresMutReceiver())) {
+                        Capability recvCap = nodeCaps.get(so.receiver().nodeId());
+                        if (recvCap != null && !recvCap.isMut()) {
+                            fail(
+                                    "SeqOp "
+                                            + so.plan().kind()
+                                            + " through non-mut receiver ("
+                                            + recvCap.display()
+                                            + ")",
+                                    so.span());
+                        }
+                    }
+                }
+                verifyCallArgs(so.args(), owner, inCtor, requireCap);
+                if (so.plan() != null
+                        && so.plan().kind()
+                                == org.babblelang.analysis.model.SeqCallPlan.OpKind.OP_COPY_TO
+                        && !so.args().isEmpty()) {
+                    Capability dstCap = nodeCaps.get(so.args().get(0).expr().nodeId());
+                    if (dstCap != null && !dstCap.isMut()) {
+                        fail(
+                                "SeqOp OP_COPY_TO destination is non-mut ("
+                                        + dstCap.display()
+                                        + ")",
+                                so.span());
+                    }
+                }
             }
             case TypedExpr.FlagSetOp fs -> {
                 if (fs.receiver() != null) {

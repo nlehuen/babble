@@ -1092,6 +1092,13 @@ public final class DiagnosticHints {
                 "Tensor rank mismatch:",
                 "Tensor shape mismatch:",
                 "Tensor reshape element-count mismatch:",
+                "Array rank mismatch:",
+                "Array shape mismatch:",
+                "Slice rank mismatch:",
+                "Slice shape mismatch",
+                "reshapeView element-count mismatch:",
+                "reshapeView target shape must have rank >= 1",
+                "Sequence pattern destructuring requires a 1-D array",
                 "Cannot broadcast tensor shape",
                 "Invalid relabel:",
                 "Negative tensor dimension:",
@@ -1126,7 +1133,13 @@ public final class DiagnosticHints {
                 "Empty scalar bound:",
                 "Empty discrete range:",
                 "Invalid scalar bound:",
-                "Scalar bounds ")) {
+                "Scalar bounds ",
+                "Array index out of bounds:",
+                "Slice index out of bounds:",
+                "Tensor index out of bounds:",
+                "Slice range out of bounds:",
+                "Slice range step must be > 0",
+                "Reversed range is not allowed in slice")) {
             return DiagnosticCode.E0239;
         }
         if (containsAny(message, "bound", "does not satisfy")) {

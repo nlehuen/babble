@@ -16,6 +16,10 @@ public record TensorShape(List<ShapeItem> items) {
     /** 0-D scalar tensor shape ({@code tensor of float}). */
     public static final TensorShape SCALAR = new TensorShape(List.of());
 
+    /** Default 1-D dynamic sequence shape ({@code array of T} / {@code slice of T}). */
+    public static final TensorShape DYN_1D =
+            new TensorShape(List.of(new ShapeItem.Axis(null, new DimExpr.Dyn())));
+
     /** Arbitrary-rank dynamic tensor shape ({@code tensor of (float, dyn...)}). */
     public static final TensorShape DYN_RANK = new TensorShape(List.of(new ShapeItem.Spread(null)));
 
@@ -467,6 +471,14 @@ public record TensorShape(List<ShapeItem> items) {
         return items.isEmpty();
     }
 
+    /** True when this shape is the default 1-D dynamic shape {@code (dyn)} ({@code BIP108-D1}). */
+    public boolean isDefault1D() {
+        return items.size() == 1
+                && items.getFirst() instanceof ShapeItem.Axis a
+                && a.label() == null
+                && a.dim() instanceof DimExpr.Dyn;
+    }
+
     public int spreadIndex() {
         for (int i = 0; i < items.size(); i++) {
             if (items.get(i) instanceof ShapeItem.Spread) {
@@ -598,6 +610,16 @@ public record TensorShape(List<ShapeItem> items) {
             return "tensor of " + element;
         }
         return "tensor of (" + element + ", " + shape.format() + ")";
+    }
+
+    public static String formatArrayOrSlice(
+            String keyword, Type element, Capability cap, TensorShape shape) {
+        String prefix =
+                cap == null || cap == Capability.CONST_SHARED ? "" : cap.surfacePrefixStored();
+        if (shape == null || shape.isDefault1D()) {
+            return keyword + " of " + prefix + TypeWalk.formatArrayElement(element);
+        }
+        return keyword + " of (" + prefix + element + ", " + shape.format() + ")";
     }
 
     public static boolean isValidTensorDType(Type t) {

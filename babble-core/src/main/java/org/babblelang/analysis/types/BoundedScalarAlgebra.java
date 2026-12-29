@@ -73,8 +73,26 @@ public final class BoundedScalarAlgebra {
                 }
             } else if (algebra.overlapsErased(member, target)) {
                 // An interface tested against an interface keeps what it was: Shape is Named gives
-                // Shape & Named (BIP022-D5).
+                // Shape & Named (BIP022-D5). Arrays/slices keep known axis extents and element
+                // capabilities when narrowing dynamic dimensions.
                 Type learned = PureOperatorRules.rigidRawArguments(target);
+                if (member instanceof Type.Array ma
+                        && learned instanceof Type.Array ta
+                        && ma.element().equals(ta.element())) {
+                    learned =
+                            new Type.Array(
+                                    ma.element(),
+                                    intersectSeqShapes(ma.shape(), ta.shape()),
+                                    ma.elementCapability());
+                } else if (member instanceof Type.Slice ms
+                        && learned instanceof Type.Slice ts
+                        && ms.element().equals(ts.element())) {
+                    learned =
+                            new Type.Slice(
+                                    ms.element(),
+                                    intersectSeqShapes(ms.shape(), ts.shape()),
+                                    ms.elementCapability());
+                }
                 narrowed.add(
                         TypeAlgebra.isInterfaceLike(member) && TypeAlgebra.isInterfaceLike(target)
                                 ? Type.intersection(member, learned)
@@ -84,6 +102,27 @@ public final class BoundedScalarAlgebra {
         return narrowed.isEmpty()
                 ? PureOperatorRules.rigidRawArguments(target)
                 : Type.union(narrowed);
+    }
+
+    private static org.babblelang.analysis.model.TensorShape intersectSeqShapes(
+            org.babblelang.analysis.model.TensorShape cur,
+            org.babblelang.analysis.model.TensorShape tgt) {
+        if (!cur.isFixedRank() || !tgt.isFixedRank() || cur.fixedRank() != tgt.fixedRank()) {
+            return tgt.isFixedRank() ? tgt : cur;
+        }
+        List<org.babblelang.analysis.model.TensorShape.ShapeItem> out =
+                new ArrayList<>(tgt.fixedRank());
+        for (int i = 0; i < tgt.fixedRank(); i++) {
+            var ca = (org.babblelang.analysis.model.TensorShape.ShapeItem.Axis) cur.items().get(i);
+            var ta = (org.babblelang.analysis.model.TensorShape.ShapeItem.Axis) tgt.items().get(i);
+            String label = ta.label() != null ? ta.label() : ca.label();
+            var dim =
+                    ta.dim() instanceof org.babblelang.analysis.model.TensorShape.DimExpr.Dyn
+                            ? ca.dim()
+                            : ta.dim();
+            out.add(new org.babblelang.analysis.model.TensorShape.ShapeItem.Axis(label, dim));
+        }
+        return new org.babblelang.analysis.model.TensorShape(out);
     }
 
     public static Type subtractType(TypeAlgebra algebra, Type current, Type target) {

@@ -567,6 +567,8 @@ final class CallableTyper {
         }
         checker.walk.widened.remove(tree);
         checker.walk.samTargets.remove(tree);
+        checker.walk.seqPlans.remove(tree);
+        checker.walk.tensorCoercions.remove(tree);
         if (tree instanceof AstExpr.For forCtx) {
             checker.walk.forElemSamTargets.remove(forCtx);
         }
@@ -748,6 +750,42 @@ final class CallableTyper {
             }
         }
         coerceSam(site, actual, target);
+        coerceTensor(site, actual, target);
+    }
+
+    void coerceTensor(AstNode site, Type actual, Type target) {
+        if (site == null
+                || actual == null
+                || target == null
+                || actual == Type.ERROR
+                || target == Type.ERROR) {
+            return;
+        }
+        Type nonNullTarget = Type.withoutNull(target);
+        if (!(nonNullTarget instanceof Type.Tensor targetTensor)) {
+            return;
+        }
+        boolean hasSeqMember = false;
+        for (Type m : TypeAlgebra.alternatives(actual)) {
+            if (m instanceof Type.Array || m instanceof Type.Slice) {
+                hasSeqMember = true;
+                break;
+            }
+        }
+        if (!hasSeqMember) {
+            return;
+        }
+        if (checker.algebra.assignable(actual, target)) {
+            AstNode exprSite =
+                    site instanceof AstExpr.Def def && def.value() != null
+                            ? def.value()
+                            : site instanceof AstExpr.Assign assign && assign.value() != null
+                                    ? assign.value()
+                                    : site instanceof AstExpr.Return ret && ret.value() != null
+                                            ? ret.value()
+                                            : site;
+            checker.walk.tensorCoercions.put(exprSite, targetTensor);
+        }
     }
 
     void coerceSam(AstNode site, Type actual, Type target) {
@@ -1209,10 +1247,12 @@ final class CallableTyper {
     }
 
     void recordInferredDef(AstNode decl, Type valueType, AstNode at) {
-        // BIP047-D10: zero-friction widening on unannotated `var` / reassigned bindings.
+        // BIP047-D10 & BIP108-D5: zero-friction widening on unannotated `var` / reassigned
+        // bindings.
         Type slotValue =
                 (ScopeAnalysis.isVar(decl) || checker.isReassigned(decl))
-                        ? Type.unrefined(valueType)
+                        ? DimRefinementAlgebra.stripRefinementsForMutableVar(
+                                Type.unrefined(valueType))
                         : valueType;
         checker.slots.contribute(SlotInference.DEFS, decl, slotValue, at);
     }
@@ -1220,13 +1260,14 @@ final class CallableTyper {
     void recordInferredMember(AstNode decl, Type valueType, AstNode at) {
         Type slotValue =
                 (ScopeAnalysis.isVar(decl) || checker.isReassigned(decl))
-                        ? Type.unrefined(valueType)
+                        ? DimRefinementAlgebra.stripRefinementsForMutableVar(
+                                Type.unrefined(valueType))
                         : valueType;
         checker.slots.contribute(SlotInference.MEMBERS, decl, slotValue, at);
     }
 
     void recordInferredParam(AstNode decl, Type valueType, AstNode at) {
-        valueType = Type.unrefined(valueType);
+        valueType = DimRefinementAlgebra.stripRefinementsForMutableVar(Type.unrefined(valueType));
         if (Type.isUnresolved(valueType) || containsUnresolved(valueType)) {
             return;
         }

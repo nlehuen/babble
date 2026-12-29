@@ -57,7 +57,7 @@ assert(msg == "disk full")
 ```babble
 # skip interpreter-lean: unsupported: 'array'
 # skip wasm: not portable: java.lang.ArrayIndexOutOfBoundsException
-def a = (array of int).of(1, 2)
+def a: array of int = (array of int).of(1, 2)
 def oob = try (a.get(5)) catch: java.lang.ArrayIndexOutOfBoundsException (-1)
 assert(oob == -1)
 def s: string? = null

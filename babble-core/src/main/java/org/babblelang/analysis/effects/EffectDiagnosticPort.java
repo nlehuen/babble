@@ -28,6 +28,9 @@ interface EffectDiagnosticPort {
 
     default void recordPrivateFieldEscape(AliasHeapModel.ValueRef ref) {}
 
+    default void checkNoLiveTensorBorrow(
+            AliasHeapModel.ValueRef target, String reason, Object siteKey) {}
+
     /**
      * Returns the set of {@link AliasHeapModel.NodeId}s pinned by live closures or in-flight
      * operands at {@code siteKey} ({@code BIP053} §5.3 rule 9).

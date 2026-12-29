@@ -562,11 +562,14 @@ public sealed interface TypedExpr {
         }
     }
 
-    /** Indexed assignment {@code recv.at(index) = rhs} or {@code op= rhs} ({@code BIP077-D4}). */
+    /**
+     * Indexed assignment {@code recv.at(i0, ...) = rhs} or {@code op= rhs} ({@code BIP077-D4},
+     * {@code BIP108-D6}).
+     */
     record IndexWrite(
             int nodeId,
             TypedExpr receiver,
-            TypedExpr index,
+            List<TypedExpr> indices,
             Type elemType,
             String compoundOp,
             ResolvedOperator compoundMethod,
@@ -577,7 +580,45 @@ public sealed interface TypedExpr {
             Type type,
             SourceSpan span,
             Object astOrigin)
-            implements TypedExpr {}
+            implements TypedExpr {
+        public IndexWrite {
+            indices = TypedTreeWalk.copyList(indices);
+        }
+
+        public IndexWrite(
+                int nodeId,
+                TypedExpr receiver,
+                TypedExpr index,
+                Type elemType,
+                String compoundOp,
+                ResolvedOperator compoundMethod,
+                TypedExpr rhs,
+                SourceSpan receiverSpan,
+                SourceSpan indexSpan,
+                SourceSpan valueSpan,
+                Type type,
+                SourceSpan span,
+                Object astOrigin) {
+            this(
+                    nodeId,
+                    receiver,
+                    List.of(index),
+                    elemType,
+                    compoundOp,
+                    compoundMethod,
+                    rhs,
+                    receiverSpan,
+                    indexSpan,
+                    valueSpan,
+                    type,
+                    span,
+                    astOrigin);
+        }
+
+        public TypedExpr index() {
+            return indices.getFirst();
+        }
+    }
 
     record JavaFieldWrite(
             int nodeId,
@@ -1335,6 +1376,24 @@ public sealed interface TypedExpr {
             Object astOrigin)
             implements TypedExpr {
         public TensorOp {
+            args = TypedTreeWalk.copyList(args);
+        }
+    }
+
+    /**
+     * Structured N-D {@code array} / strided {@code slice} factory, view, readout, mutation, BLAS
+     * call, or zero-copy {@code -> tensor} slot coercion ({@code BIP108}).
+     */
+    record SeqOp(
+            int nodeId,
+            TypedExpr receiver,
+            org.babblelang.analysis.model.SeqCallPlan plan,
+            List<CallArg> args,
+            Type type,
+            SourceSpan span,
+            Object astOrigin)
+            implements TypedExpr {
+        public SeqOp {
             args = TypedTreeWalk.copyList(args);
         }
     }

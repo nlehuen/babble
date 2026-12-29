@@ -920,7 +920,7 @@ public final class FieldInitAnalysis {
                             thisUsedBeforeAll,
                             defFinalSafe);
             case TypedExpr.IndexWrite iw -> {
-                InitState afterRecv =
+                InitState cur =
                         walkExpr(
                                 decl,
                                 fm,
@@ -930,21 +930,23 @@ public final class FieldInitAnalysis {
                                 inClosure,
                                 thisUsedBeforeAll,
                                 defFinalSafe);
-                InitState afterIdx =
-                        walkExpr(
-                                decl,
-                                fm,
-                                iw.index(),
-                                afterRecv,
-                                loopDepth,
-                                inClosure,
-                                thisUsedBeforeAll,
-                                defFinalSafe);
+                for (TypedExpr idx : iw.indices()) {
+                    cur =
+                            walkExpr(
+                                    decl,
+                                    fm,
+                                    idx,
+                                    cur,
+                                    loopDepth,
+                                    inClosure,
+                                    thisUsedBeforeAll,
+                                    defFinalSafe);
+                }
                 yield walkExpr(
                         decl,
                         fm,
                         iw.rhs(),
-                        afterIdx,
+                        cur,
                         loopDepth,
                         inClosure,
                         thisUsedBeforeAll,

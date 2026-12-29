@@ -311,6 +311,10 @@ public class Interpreter {
                             : org.babblelang.runtime.jvm.OverloadSet.selectFrom(
                                     value, sel.signatureKey());
         }
+        org.babblelang.analysis.model.Type.Tensor coerced = scopes.lowering().tensorCoercion(expr);
+        if (coerced != null) {
+            value = InterpreterNdSeqOps.coerceToTensor(coerced, value);
+        }
         return value;
     }
 
@@ -1358,6 +1362,11 @@ public class Interpreter {
         if (elemRank >= 0) {
             elem = Values.widenNumeric(elem, elemRank);
         }
+        org.babblelang.analysis.model.Type.Tensor elemCoerce =
+                scopes.lowering().tensorCoercion(ctx);
+        if (elemCoerce != null) {
+            elem = InterpreterNdSeqOps.coerceToTensor(elemCoerce, elem);
+        }
         Namespace before = namespace();
         setNamespace(namespace().child(blockDeclared, scopes.declaredFinals(ctx.body())));
         if (!"_".equals(loopVar)) {
@@ -1376,9 +1385,15 @@ public class Interpreter {
         ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(ctx);
         if (idxTarget != null) {
             Object target = eval(idxTarget.receiver());
-            int idx = ((Number) eval(idxTarget.index())).intValue();
+            List<AstExpr> idxExprs = idxTarget.indices();
+            int[] indices = new int[idxExprs.size()];
+            for (int i = 0; i < indices.length; i++) {
+                indices[i] = ((Number) eval(idxExprs.get(i))).intValue();
+            }
             Object current =
-                    operator == null ? null : InterpreterArrayOps.atGet(target, idx, runtime);
+                    operator == null
+                            ? null
+                            : InterpreterArrayOps.atGetMulti(target, indices, runtime);
             Object value = eval(ctx.value());
             if (operator != null) {
                 org.babblelang.analysis.model.TensorCallPlan tp = scopes.lowering().tensorPlan(ctx);
@@ -1389,7 +1404,7 @@ public class Interpreter {
             }
             setLast(ctx);
             value = widen(ctx, value);
-            return InterpreterArrayOps.atSet(target, idx, value, runtime);
+            return InterpreterArrayOps.atSetMulti(target, indices, value, runtime);
         }
         String name = ScopeAnalysis.assignName(ctx);
         AstExpr receiver = ScopeAnalysis.assignReceiver(ctx);
@@ -1507,6 +1522,11 @@ public class Interpreter {
         org.babblelang.analysis.model.TensorCallPlan tPlan = scopes.lowering().tensorPlan(ctx);
         if (tPlan != null) {
             Object res = InterpreterTensorOps.executeCall(this, ctx, tPlan);
+            return Types.check(res, scopes.lowering().checkedType(ctx));
+        }
+        org.babblelang.analysis.model.SeqCallPlan sPlan = scopes.lowering().seqPlan(ctx);
+        if (sPlan != null) {
+            Object res = InterpreterNdSeqOps.executeCall(this, ctx, sPlan);
             return Types.check(res, scopes.lowering().checkedType(ctx));
         }
         Object special = InterpreterArrayOps.tryExecuteSpecialCall(this, ctx, scopes, runtime);
@@ -1825,6 +1845,10 @@ public class Interpreter {
         int rank = scopes.lowering().numericWideningRank(ctx);
         if (rank >= 0) {
             value = Values.widenNumeric(value, rank);
+        }
+        org.babblelang.analysis.model.Type.Tensor coerced = scopes.lowering().tensorCoercion(ctx);
+        if (coerced != null) {
+            value = InterpreterNdSeqOps.coerceToTensor(coerced, value);
         }
         return adaptJavaSam(ctx, value);
     }

@@ -273,7 +273,7 @@ f(array.of(1, 2))
 ```
 
 ```diagnostic
-error[E0306]: No applicable overload of f for (array of int): candidates are (xs: array of borrowed T), (x: string)
+error[E0306]: No applicable overload of f for (array of (int, 2)): candidates are (xs: array of borrowed T), (x: string)
   --> <input>:15:1
    |
 15 | f(array.of(1, 2))

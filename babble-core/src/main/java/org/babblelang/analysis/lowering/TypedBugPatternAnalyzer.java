@@ -253,7 +253,9 @@ public final class TypedBugPatternAnalyzer {
             }
             case TypedExpr.IndexWrite iw -> {
                 visitExpr(iw.receiver(), false);
-                visitExpr(iw.index(), false);
+                for (TypedExpr idx : iw.indices()) {
+                    visitExpr(idx, false);
+                }
                 visitExpr(iw.rhs(), false);
             }
             case TypedExpr.JavaFieldWrite jfw -> {
@@ -340,6 +342,12 @@ public final class TypedBugPatternAnalyzer {
                     visitExpr(to.receiver(), false);
                 }
                 visitArgs(to.args());
+            }
+            case TypedExpr.SeqOp so -> {
+                if (so.receiver() != null) {
+                    visitExpr(so.receiver(), false);
+                }
+                visitArgs(so.args());
             }
             case TypedExpr.FlagSetOp fs -> {
                 if (fs.receiver() != null) {
@@ -845,8 +853,11 @@ public final class TypedBugPatternAnalyzer {
             case TypedExpr.IndexWrite iw -> {
                 TypedExpr.Throw t = findUncaughtThrow(iw.receiver());
                 if (t != null) yield t;
-                t = findUncaughtThrow(iw.index());
-                yield t != null ? t : findUncaughtThrow(iw.rhs());
+                for (TypedExpr idx : iw.indices()) {
+                    t = findUncaughtThrow(idx);
+                    if (t != null) yield t;
+                }
+                yield findUncaughtThrow(iw.rhs());
             }
             case TypedExpr.JavaFieldWrite jfw -> {
                 TypedExpr.Throw t = findUncaughtThrow(jfw.receiver());
@@ -1052,10 +1063,18 @@ public final class TypedBugPatternAnalyzer {
             }
             case TypedExpr.IndexWrite iwa -> {
                 TypedExpr.IndexWrite iwb = (TypedExpr.IndexWrite) ub;
-                yield Objects.equals(iwa.compoundOp(), iwb.compoundOp())
-                        && areEquivalentBranches(iwa.receiver(), iwb.receiver(), localBindings)
-                        && areEquivalentBranches(iwa.index(), iwb.index(), localBindings)
-                        && areEquivalentBranches(iwa.rhs(), iwb.rhs(), localBindings);
+                if (!Objects.equals(iwa.compoundOp(), iwb.compoundOp())
+                        || !areEquivalentBranches(iwa.receiver(), iwb.receiver(), localBindings)
+                        || iwa.indices().size() != iwb.indices().size()) {
+                    yield false;
+                }
+                for (int i = 0; i < iwa.indices().size(); i++) {
+                    if (!areEquivalentBranches(
+                            iwa.indices().get(i), iwb.indices().get(i), localBindings)) {
+                        yield false;
+                    }
+                }
+                yield areEquivalentBranches(iwa.rhs(), iwb.rhs(), localBindings);
             }
             case TypedExpr.JavaFieldRead jfa -> {
                 TypedExpr.JavaFieldRead jfb = (TypedExpr.JavaFieldRead) ub;

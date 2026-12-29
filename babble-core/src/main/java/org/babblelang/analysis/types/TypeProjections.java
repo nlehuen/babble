@@ -232,7 +232,7 @@ final class TypeProjections {
         if (source instanceof TupleType tup) {
             return TuplePackAlgebra.projectToJava(algebra, tup, targetClass);
         }
-        if (source instanceof Type.Array) {
+        if (source instanceof Type.Array arr && arr.isRank1()) {
             return (targetClass == Cloneable.class || targetClass == java.io.Serializable.class)
                     ? JavaTypeBridge.fromJava(targetClass)
                     : null;

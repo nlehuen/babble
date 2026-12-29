@@ -89,21 +89,27 @@ final class WasmControlAndTypeEmitter {
             case "any" -> c.localGet(valLocal).refIsNull().op(WasmInstr.SimpleOp.I32_EQZ);
             case "nullable_any" -> c.i32Const(1);
             case "tuple" -> emitTupleDescCheck(c, valLocal, desc);
+            case "ndarray" -> emitNdSeqDescCheck(c, valLocal, desc, false, forAsCast);
             case "slice" -> {
-                c.localGet(valLocal).refTest(ts.sliceType).if_(WasmValType.I32);
-                if (desc.members().isEmpty()) {
-                    c.i32Const(1);
+                if (desc.payload() != null && desc.payload().startsWith("#")) {
+                    emitNdSeqDescCheck(c, valLocal, desc, true, forAsCast);
                 } else {
-                    int bLocal = ctx.newLocal("$slBack", ts.anyRef());
-                    c.localGet(valLocal)
-                            .refCast(ts.sliceType)
-                            .structGet(
-                                    ts.sliceType,
-                                    org.babblelang.runtime.wasm.WasmSliceOpsGen.SLICE_BACKING_FIELD)
-                            .localSet(bLocal);
-                    emitDescCheck(c, bLocal, desc.members().get(0), forAsCast);
+                    c.localGet(valLocal).refTest(ts.sliceType).if_(WasmValType.I32);
+                    if (desc.members().isEmpty()) {
+                        c.i32Const(1);
+                    } else {
+                        int bLocal = ctx.newLocal("$slBack", ts.anyRef());
+                        c.localGet(valLocal)
+                                .refCast(ts.sliceType)
+                                .structGet(
+                                        ts.sliceType,
+                                        org.babblelang.runtime.wasm.WasmSliceOpsGen
+                                                .SLICE_BACKING_FIELD)
+                                .localSet(bLocal);
+                        emitDescCheck(c, bLocal, desc.members().get(0), forAsCast);
+                    }
+                    c.else_().i32Const(0).end();
                 }
-                c.else_().i32Const(0).end();
             }
             case "tensor" -> emitTensorDescCheck(c, valLocal, desc);
             case "flagset" -> {
@@ -191,6 +197,10 @@ final class WasmControlAndTypeEmitter {
                             c.localGet(valLocal).refTest(ts.tupleType);
                     case "org.babblelang.runtime.jvm.Slice" ->
                             c.localGet(valLocal).refTest(ts.sliceType);
+                    case "org.babblelang.runtime.jvm.NdArray" ->
+                            c.localGet(valLocal).refTest(ts.ndArrayType);
+                    case "org.babblelang.runtime.jvm.NdSlice" ->
+                            c.localGet(valLocal).refTest(ts.ndSliceType);
                     case "java.util.List" -> fn.linker().openCollections().emitIsList(c, valLocal);
                     case "java.util.Set" -> fn.linker().openCollections().emitIsSet(c, valLocal);
                     case "java.util.Collection" ->
@@ -409,6 +419,70 @@ final class WasmControlAndTypeEmitter {
         c.else_().i32Const(0);
         ctx.popBlock();
         c.end();
+    }
+
+    private void emitNdSeqDescCheck(
+            WasmCodeBuilder c,
+            int valLocal,
+            WasmTypeDesc desc,
+            boolean isSlice,
+            boolean forAsCast) {
+        WasmFuncEmitter.EmitCtx ctx = fn.ctx();
+        String payload = desc.payload() == null ? "" : desc.payload();
+        String spec = isSlice && payload.startsWith("#") ? payload.substring(1) : payload;
+        int c1 = spec.indexOf(':');
+        int c2 = c1 >= 0 ? spec.indexOf(':', c1 + 1) : -1;
+        int expRank = c1 > 0 ? Integer.parseInt(spec.substring(0, c1)) : -1;
+        int[] expDims = new int[0];
+        if (expRank > 0 && c2 > c1 + 1) {
+            String[] ds = spec.substring(c1 + 1, c2).split(",", -1);
+            expDims = new int[ds.length];
+            for (int i = 0; i < ds.length; i++) {
+                expDims[i] = Integer.parseInt(ds[i]);
+            }
+        }
+        c.localGet(valLocal).i32Const(isSlice ? 1 : 0).i32Const(expRank);
+        for (int d : expDims) {
+            c.i32Const(d);
+        }
+        c.arrayNewFixed(ts.i32ArrType, expDims.length);
+        c.call(fn.linker().ndSeqBridge().fnSeqTypeCheck);
+        if (!desc.members().isEmpty()) {
+            c.if_(WasmValType.I32);
+            ctx.pushBlock("is_ndseq_el");
+            int bLocal = ctx.newLocal("$ndBack", ts.anyRef());
+            if (isSlice) {
+                c.localGet(valLocal)
+                        .refTest(ts.sliceType)
+                        .if_(ts.anyRef())
+                        .localGet(valLocal)
+                        .refCast(ts.sliceType)
+                        .structGet(
+                                ts.sliceType,
+                                org.babblelang.runtime.wasm.WasmSliceOpsGen.SLICE_BACKING_FIELD)
+                        .else_()
+                        .localGet(valLocal)
+                        .refCast(ts.ndSliceType)
+                        .structGet(ts.ndSliceType, 0)
+                        .end()
+                        .localSet(bLocal);
+            } else {
+                c.localGet(valLocal)
+                        .refTest(ts.arrayBaseType)
+                        .if_(ts.anyRef())
+                        .localGet(valLocal)
+                        .else_()
+                        .localGet(valLocal)
+                        .refCast(ts.ndArrayType)
+                        .structGet(ts.ndArrayType, 0)
+                        .end()
+                        .localSet(bLocal);
+            }
+            emitDescCheck(c, bLocal, desc.members().get(0), forAsCast);
+            c.else_().i32Const(0);
+            ctx.popBlock();
+            c.end();
+        }
     }
 
     private void emitTensorDescCheck(WasmCodeBuilder c, int valLocal, WasmTypeDesc desc) {

@@ -370,14 +370,17 @@ final class AssignEffectAnalyzer {
         Capability recvCap = recvEval.cap();
         Type recvType = w.effectiveType(iw.receiver());
         w.flow.pushOperand(recvRef);
-        EvalResult idxEval = w.eval(iw.index());
-        ValueRef idxRef = idxEval.ref();
-        boolean inBoundsBeforeRhs =
-                NothrowGuardAnalysis.isProvenInBounds(w, iw.receiver(), iw.index());
-        w.flow.pushOperand(idxRef);
+        int pushed = 1;
         EvalResult rhsEval;
         EvalResult assignedEval;
+        boolean inBoundsBeforeRhs;
         try {
+            for (TypedExpr idxExpr : iw.indices()) {
+                EvalResult idxEval = w.eval(idxExpr);
+                w.flow.pushOperand(idxEval.ref());
+                pushed++;
+            }
+            inBoundsBeforeRhs = isProvenMultiInBounds(w, iw, recvType);
             rhsEval = w.eval(iw.rhs());
             assignedEval = rhsEval;
             if (iw.compoundOp() != null) {
@@ -395,11 +398,9 @@ final class AssignEffectAnalyzer {
                                 iw.rhs());
             }
         } finally {
-            w.flow.popOperand();
-            w.flow.popOperand();
+            w.flow.popOperands(pushed);
         }
-        boolean inBoundsAfterRhs =
-                NothrowGuardAnalysis.isProvenInBounds(w, iw.receiver(), iw.index());
+        boolean inBoundsAfterRhs = isProvenMultiInBounds(w, iw, recvType);
         Type unwrappedRecv = Type.withoutNull(recvType);
         boolean isArrayOrSlice =
                 unwrappedRecv instanceof Type.Array || unwrappedRecv instanceof Type.Slice;
@@ -499,5 +500,42 @@ final class AssignEffectAnalyzer {
             TypedExpr rhsExpr) {
         return OperatorAndLoopEffectAnalyzer.checkCompoundAssignEffects(
                 w, op, lhsType, lhsRef, lhsCap, rhsEval, assign, recv, rhsExpr);
+    }
+
+    private static boolean isProvenMultiInBounds(
+            CoreEffectAnalyzer w, TypedExpr.IndexWrite iw, Type recvType) {
+        Type base = Type.withoutNull(recvType);
+        org.babblelang.analysis.model.TensorShape shape =
+                base instanceof Type.Array arr
+                        ? arr.shape()
+                        : base instanceof Type.Slice sl ? sl.shape() : null;
+        if (shape != null) {
+            if (iw.indices().size() == 1
+                    && shape.isFixedRank()
+                    && shape.fixedRank() == 1
+                    && NothrowGuardAnalysis.isProvenInBounds(w, iw.receiver(), iw.index())) {
+                return true;
+            }
+            if (shape.isFixedRank() && shape.fixedRank() == iw.indices().size()) {
+                for (int k = 0; k < iw.indices().size(); k++) {
+                    var ax =
+                            (org.babblelang.analysis.model.TensorShape.ShapeItem.Axis)
+                                    shape.items().get(k);
+                    var dc = org.babblelang.analysis.types.DimAlgebra.tryConstEval(ax.dim());
+                    if (dc.isEmpty() || dc.getAsLong() <= 0L) {
+                        return false;
+                    }
+                    org.babblelang.analysis.model.IntBounds ib =
+                            Type.effectiveIntBounds(w.effectiveType(iw.indices().get(k)));
+                    if (ib == null || ib.min() < 0L || ib.max() >= dc.getAsLong()) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+        return iw.indices().size() == 1
+                && NothrowGuardAnalysis.isProvenInBounds(w, iw.receiver(), iw.index());
     }
 }

@@ -51,7 +51,9 @@ public sealed interface HirArrayElementType
         PrimitiveKind boxedPrim = boxedPrimitiveKind(componentClass);
         if (babbleTypeId != null) {
             base = new BabbleType(babbleTypeId, babbleIsInterface);
-        } else if (componentClass == null || componentClass == Object.class) {
+        } else if (componentClass == null
+                || componentClass == Object.class
+                || isPortableBabbleRuntimeWrapper(componentClass)) {
             base = new Any();
         } else if (boxedPrim != null) {
             base = new BoxedPrimitive(boxedPrim);
@@ -72,7 +74,7 @@ public sealed interface HirArrayElementType
     }
 
     static HirArrayElementType fromJavaClass(Class<?> cls) {
-        if (cls == null || cls == Object.class) {
+        if (cls == null || cls == Object.class || isPortableBabbleRuntimeWrapper(cls)) {
             return new Any();
         }
         if (cls.isPrimitive()) {
@@ -129,5 +131,14 @@ public sealed interface HirArrayElementType
         if (org.babblelang.analysis.model.CoreRuntimeTypes.ofClass(cls)
                 == org.babblelang.analysis.model.CoreRuntimeTypes.Kind.RANGE) return "range";
         return null;
+    }
+
+    private static boolean isPortableBabbleRuntimeWrapper(Class<?> cls) {
+        return cls == org.babblelang.runtime.jvm.NdArray.class
+                || cls == org.babblelang.runtime.jvm.NdSlice.class
+                || cls == org.babblelang.runtime.jvm.Slice.class
+                || cls == org.babblelang.runtime.tensor.Tensor.class
+                || cls == org.babblelang.runtime.jvm.Tuple.class
+                || cls == org.babblelang.runtime.jvm.BabbleFlagSet.class;
     }
 }

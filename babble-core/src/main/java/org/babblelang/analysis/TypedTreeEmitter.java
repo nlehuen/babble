@@ -251,6 +251,24 @@ final class TypedTreeEmitter {
                 tree.lowering().setTensorPlan(nid, e.getValue());
             }
         }
+        for (Map.Entry<AstNode, org.babblelang.analysis.model.SeqCallPlan> e :
+                results.seqPlans.entrySet()) {
+            astLowering.setSeqPlan(e.getKey(), e.getValue());
+            TypedExpr ex = exprByCtx.get(e.getKey());
+            if (ex != null) {
+                int nid = ex instanceof TypedExpr.Widen w ? w.expr().nodeId() : ex.nodeId();
+                tree.lowering().setSeqPlan(nid, e.getValue());
+            }
+        }
+        for (Map.Entry<AstNode, Type.Tensor> e : results.tensorCoercions.entrySet()) {
+            astLowering.setTensorCoercion(e.getKey(), e.getValue());
+            if (e.getKey() instanceof AstExpr.For forAst) {
+                TypedExpr ex = exprByCtx.get(forAst);
+                if (ex != null) {
+                    tree.lowering().setForElemTensorCoerce(ex.nodeId(), e.getValue());
+                }
+            }
+        }
         for (AstNode listFnCtx : results.listInitFnCalls) {
             astLowering.markListInitFnCall(listFnCtx);
         }
@@ -300,9 +318,33 @@ final class TypedTreeEmitter {
                     built = maybeWrapWiden(built, rank, ctx);
                 }
             }
+            Type.Tensor coercedTensor = results.tensorCoercions.get(ctx);
+            if (coercedTensor != null) {
+                built = maybeWrapTensorCoerce(built, coercedTensor, ctx);
+            }
         }
         exprByCtx.put(ctx, built);
         return built;
+    }
+
+    TypedExpr maybeWrapTensorCoerce(TypedExpr inner, Type.Tensor targetTensor, AstNode originCtx) {
+        if (inner == null || targetTensor == null) {
+            return inner;
+        }
+        Type innerNonNull = Type.withoutNull(inner.type());
+        if (innerNonNull instanceof Type.Tensor) {
+            return inner;
+        }
+        Type outType = Type.containsNull(inner.type()) ? Type.nullable(targetTensor) : targetTensor;
+        return new TypedExpr.SeqOp(
+                nextNodeId++,
+                inner,
+                org.babblelang.analysis.model.SeqCallPlan.coerceToTensor(
+                        targetTensor.element(), targetTensor.shape()),
+                List.of(),
+                outType,
+                inner.span(),
+                origin(originCtx));
     }
 
     TypedExpr maybeWrapWiden(TypedExpr inner, int rank, AstNode originCtx) {
@@ -557,10 +599,12 @@ final class TypedTreeEmitter {
         Type t = typeOf(block);
         List<BindingId> frameBindings = bindings.resolveFrameBindings(block);
         boolean opensScope = pass.analysis.opensScope(block);
+        Type.Tensor blockCoerce = results.tensorCoercions.get(block);
         if (isExprBlock
                 && stmts.size() == 1
                 && !opensScope
                 && frameBindings.isEmpty()
+                && blockCoerce == null
                 && !results.samTargets.containsKey(block)
                 && !results.overloadSelections.containsKey(block)
                 && !results.callChecks.containsKey(block)) {
@@ -574,6 +618,10 @@ final class TypedTreeEmitter {
                     || inner instanceof TypedExpr.Return)) {
                 return inner;
             }
+        }
+        if (blockCoerce != null && !stmts.isEmpty()) {
+            int lastIdx = stmts.size() - 1;
+            stmts.set(lastIdx, maybeWrapTensorCoerce(stmts.get(lastIdx), blockCoerce, block));
         }
         TypedExpr.Block blk =
                 new TypedExpr.Block(
@@ -784,6 +832,9 @@ final class TypedTreeEmitter {
 
     private TypedExpr buildDef(AstExpr.Def ctx) {
         String name = ctx.name();
+        if ("_".equals(name) && typeOf(ctx) == Type.NULL) {
+            return literal(ctx, TypedExpr.LiteralKind.NULL, null, "_");
+        }
         boolean isVar = ctx.isVar();
         LoweringTargets.DefTarget defTarget = pass.analysis.lowering().defTarget(ctx);
         LoweringTargets.DefKind defKind = defTarget.kind();
@@ -813,6 +864,10 @@ final class TypedTreeEmitter {
         int defWiden = results.widened.getOrDefault(ctx, 0);
         if (defWiden > 0 && init != null) {
             init = maybeWrapWiden(init, defWiden, ctx);
+        }
+        Type.Tensor defCoerce = results.tensorCoercions.get(ctx);
+        if (defCoerce != null && init != null) {
+            init = maybeWrapTensorCoerce(init, defCoerce, ctx);
         }
         return new TypedExpr.LocalDecl(
                 nextNodeId++,
@@ -846,12 +901,19 @@ final class TypedTreeEmitter {
         ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(ctx);
         if (idxTarget != null) {
             TypedExpr recv = buildExpr(idxTarget.receiver());
-            TypedExpr idx = buildExpr(idxTarget.index());
+            List<TypedExpr> idxs = new ArrayList<>(idxTarget.indices().size());
+            for (AstExpr ix : idxTarget.indices()) {
+                idxs.add(buildExpr(ix));
+            }
             TypedExpr rhs = buildExpr(ctx.value());
             if (compoundOp == null) {
                 int assignWiden = results.widened.getOrDefault(ctx, 0);
                 if (assignWiden > 0) {
                     rhs = maybeWrapWiden(rhs, assignWiden, ctx);
+                }
+                Type.Tensor assignCoerce = results.tensorCoercions.get(ctx);
+                if (assignCoerce != null) {
+                    rhs = maybeWrapTensorCoerce(rhs, assignCoerce, ctx);
                 }
             }
             Type elemType;
@@ -877,7 +939,7 @@ final class TypedTreeEmitter {
             return new TypedExpr.IndexWrite(
                     nextNodeId++,
                     recv,
-                    idx,
+                    idxs,
                     elemType,
                     compoundOp,
                     resolvedOp,
@@ -898,6 +960,10 @@ final class TypedTreeEmitter {
             int assignWiden = results.widened.getOrDefault(ctx, 0);
             if (assignWiden > 0) {
                 rhs = maybeWrapWiden(rhs, assignWiden, ctx);
+            }
+            Type.Tensor assignCoerce = results.tensorCoercions.get(ctx);
+            if (assignCoerce != null) {
+                rhs = maybeWrapTensorCoerce(rhs, assignCoerce, ctx);
             }
         }
         String compoundMethodName = compoundOp != null ? Operators.method(compoundOp) : null;
@@ -1103,6 +1169,9 @@ final class TypedTreeEmitter {
 
     private TypedExpr buildIdent(AstExpr.Ident ctx) {
         String name = ctx.name();
+        if ("_".equals(name) && typeOf(ctx) == Type.NULL) {
+            return literal(ctx, TypedExpr.LiteralKind.NULL, null, "_");
+        }
         LoweringMetadata.BuiltinIdentKind builtinKind = pass.analysis.lowering().builtinIdent(ctx);
         if (builtinKind != null) {
             return switch (builtinKind) {
@@ -1574,7 +1643,7 @@ final class TypedTreeEmitter {
         }
         return switch (info.kind()) {
             case COUNTED_RANGE -> TypedExpr.ForProtocol.RANGE;
-            case ARRAY, SLICE -> TypedExpr.ForProtocol.ARRAY;
+            case ARRAY, SLICE, ND_SEQ -> TypedExpr.ForProtocol.ARRAY;
             case JAVA_ITERABLE, BABBLE_TO_JAVA_ITERABLE, BABBLE_ITERABLE, FLAGSET ->
                     TypedExpr.ForProtocol.ITERABLE;
             case JAVA_ITERATOR, BABBLE_ITERATOR -> TypedExpr.ForProtocol.ITERATOR;

@@ -553,6 +553,18 @@ final class HirEmitter {
                 debugEmitter.emitExprLocation(in, ctx);
                 JvmSliceEmitter.emit(this, in, op, false);
             }
+            case HirExpr.Intrinsic in
+                    when in.op() instanceof HirIntrinsic.NdSeqOp ns
+                            && ns.plan() != null
+                            && (ns.plan().mutatesReceiver()
+                                    || ns.plan().kind()
+                                            == org.babblelang.analysis.model.SeqCallPlan.OpKind
+                                                    .OP_COPY_TO)
+                            && in.meta().checkedType() == null
+                            && in.meta().wideningRank() < 0 -> {
+                debugEmitter.emitExprLocation(in, ctx);
+                JvmNdSeqEmitter.emit(this, in, ns, false);
+            }
             case HirExpr.While w -> {
                 int[] saved = JvmDeadTensorDonator.saveDyingBeforeStmt(ctx, w, null);
                 controlOps.loops.emitWhile(w, false);
@@ -719,6 +731,7 @@ final class HirEmitter {
             case HirIntrinsic.ArrayOp op -> assigns.emitArrayOp(in, op);
             case HirIntrinsic.SliceOp op -> JvmSliceEmitter.emit(this, in, op, true);
             case HirIntrinsic.TensorOp to -> tensors.emitTensorOp(in, to);
+            case HirIntrinsic.NdSeqOp ns -> JvmNdSeqEmitter.emit(this, in, ns, true);
             case HirIntrinsic.EnumOp e -> emitEnumOp(in, e);
             case HirIntrinsic.FlagSetOp fo -> JvmFlagSetEmitter.emitFlagSetOp(this, in, fo);
             case HirIntrinsic.Range r -> controlOps.emitRange(in, r);

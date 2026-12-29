@@ -120,6 +120,7 @@ final class DispatchTargetDeriver {
                 }
             }
             case TypedExpr.ArrayNew an -> publishArrayNew(an);
+            case TypedExpr.SeqOp so -> publishSeqOp(so);
             case TypedExpr.NewBabble nb -> publishNewBabble(nb);
             case TypedExpr.CallBabble cb -> publishCallBabble(cb);
             case TypedExpr.CallMethod cm -> publishCallMethod(cm);
@@ -250,6 +251,18 @@ final class DispatchTargetDeriver {
         sink.onArrayCreationTarget(an.astOrigin(), target);
     }
 
+    private void publishSeqOp(TypedExpr.SeqOp so) {
+        if (so.plan() == null || !so.plan().isFactory() || so.plan().elemType() == null) {
+            return;
+        }
+        LoweringTargets.ArrayCreationTarget target =
+                buildArrayCreationTarget(
+                        LoweringTargets.ArrayCreationKind.SIZE,
+                        new Type.Array(so.plan().elemType()));
+        lowering.setArrayCreationTarget(so.nodeId(), target);
+        sink.onArrayCreationTarget(so.astOrigin(), target);
+    }
+
     private LoweringTargets.ArrayCreationTarget buildArrayCreationTarget(
             LoweringTargets.ArrayCreationKind kind, Type.Array resultArr) {
         PrimitiveKind elemKind = PrimitiveKind.of(resultArr.element());
@@ -264,7 +277,7 @@ final class DispatchTargetDeriver {
         } else {
             Type cur = Type.withoutNull(resultArr.element());
             int dims = 0;
-            while (cur instanceof Type.Array nestedArr) {
+            while (cur instanceof Type.Array nestedArr && nestedArr.isRank1()) {
                 dims++;
                 cur = Type.withoutNull(nestedArr.element());
             }

@@ -127,6 +127,9 @@ public final class Values {
                             : value instanceof java.util.Map.Entry;
             case "tuple" -> value instanceof Tuple;
             case "range" -> value instanceof Range;
+            case "array" ->
+                    value != null && (value.getClass().isArray() || value instanceof NdArray);
+            case "slice" -> value instanceof Slice || value instanceof NdSlice;
             case "tensor" -> value instanceof org.babblelang.runtime.tensor.Tensor;
             case "flagset" -> value instanceof BabbleFlagSet;
             case "exception" -> value instanceof BabbleException;

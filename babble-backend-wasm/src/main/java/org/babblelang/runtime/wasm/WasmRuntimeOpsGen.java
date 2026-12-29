@@ -81,6 +81,7 @@ public final class WasmRuntimeOpsGen {
     public final int fnDescribeType;
 
     private final WasmModule.FuncDef dClassofDef;
+    private final WasmModule.FuncDef dDescTypeDef;
     private WasmCollectionOpsGen colOps;
 
     // Built-in generic call dispatchers (for first-class references to print, int, exception, etc.)
@@ -244,6 +245,7 @@ public final class WasmRuntimeOpsGen {
 
         this.fnIsBuiltin = dIsBuiltin.funcIndex();
         this.dClassofDef = dClassof;
+        this.dDescTypeDef = dDescType;
         this.fnClassof = dClassof.funcIndex();
         this.fnDescribeType = dDescType.funcIndex();
 
@@ -317,7 +319,6 @@ public final class WasmRuntimeOpsGen {
                 true);
         emitDynNeg(dNeg);
         WasmBitwiseOpsGen.emitDynBitNot(ts, rt, dBitNot);
-        emitDescribeType(dDescType);
 
         emitConvIntegral(dCByte, "byte", -128L, 127L, -129.0, 128.0);
         emitConvIntegral(dCShort, "short", -32768L, 32767L, -32769.0, 32768.0);
@@ -1865,7 +1866,11 @@ public final class WasmRuntimeOpsGen {
         this.tupleOps = tupleOps;
     }
 
-    private void emitDescribeType(WasmModule.FuncDef fn) {
+    public void emitDescribeTypeBody(int fnDescribeSeqType) {
+        emitDescribeType(dDescTypeDef, fnDescribeSeqType);
+    }
+
+    private void emitDescribeType(WasmModule.FuncDef fn, int fnDescribeSeqType) {
         WasmCodeBuilder c = fn.code();
         c.localGet(0).refIsNull().if_();
         rt.emitStringLit(c, "null");
@@ -1896,7 +1901,19 @@ public final class WasmRuntimeOpsGen {
         emitTypeNameCase(c, ts.entryType, "entry");
         emitTypeNameCase(c, ts.rangeBaseType, "range");
         emitTypeNameCase(c, ts.tupleType, "tuple");
-        emitTypeNameCase(c, ts.sliceType, "slice");
+        c.localGet(0)
+                .refTest(ts.sliceType)
+                .localGet(0)
+                .refTest(ts.ndSliceType)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .localGet(0)
+                .refTest(ts.ndArrayType)
+                .op(WasmInstr.SimpleOp.I32_OR)
+                .if_()
+                .localGet(0)
+                .call(fnDescribeSeqType)
+                .return_()
+                .end();
         emitTypeNameCase(c, ts.tensorType, "tensor");
         emitTypeNameCase(c, ts.tensorBuilderType, "tensor.Builder");
         c.localGet(0)

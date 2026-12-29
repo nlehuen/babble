@@ -259,6 +259,16 @@ public final class Tensor implements Iterable<Object> {
         return fromArray(dtype, array, effDims);
     }
 
+    /** Zero-copy forward coercion from {@code array of (DType, Shape...)} ({@code BIP108-D2}). */
+    public static Tensor fromArrayCoerce(DType dtype, Object arrOrNd) {
+        return TensorSliceBridge.fromArrayCoerce(dtype, arrOrNd);
+    }
+
+    /** Zero-copy forward coercion from {@code slice of (DType, Shape...)} ({@code BIP108-D2}). */
+    public static Tensor fromSliceCoerce(DType dtype, Object sliceOrNd) {
+        return TensorSliceBridge.fromSliceCoerce(dtype, sliceOrNd);
+    }
+
     /** Zero-copy memory-mapped / quantized tensor view over a {@link MappedRegion}. */
     public static Tensor fromMapped(
             MappedRegion region, long byteOffset, StorageFormat format, DType dtype, int... dims) {
@@ -685,13 +695,38 @@ public final class Tensor implements Iterable<Object> {
     }
 
     public void copyTo(Object dst) {
-        copyTo(dst, 0);
+        Object raw = Values.unwrap(dst);
+        if (raw instanceof org.babblelang.runtime.jvm.Slice
+                || raw instanceof org.babblelang.runtime.jvm.NdSlice
+                || raw instanceof org.babblelang.runtime.jvm.NdArray) {
+            TensorSliceBridge.copyToSlice(this, raw);
+            return;
+        }
+        copyTo(raw, 0);
+    }
+
+    public void copyToSlice(Object dst) {
+        TensorSliceBridge.copyToSlice(this, dst);
+    }
+
+    /** Zero-copy {@code t.asSlice(): slice? of (DType, Shape...)} ({@code BIP108-D2}). */
+    public Object asSlice() {
+        return TensorSliceBridge.asSlice(this);
     }
 
     /**
-     * Materializes all elements into a fresh typed primitive/half-float array ({@code BIP077-D4}).
+     * Materializes all elements into a shaped array ({@code T[]} for rank 1, {@link
+     * org.babblelang.runtime.jvm.NdArray} for rank {@code >= 2}, {@code BIP108-D3}).
      */
     public Object toArray() {
+        return TensorSliceBridge.toShapedArray(this);
+    }
+
+    /**
+     * Materializes all elements into a flat 1-D typed primitive/half-float array ({@code
+     * BIP077-D4}).
+     */
+    public Object toFlatArray() {
         long totalLong = size();
         if (totalLong > Integer.MAX_VALUE) {
             throw new TensorShapeException("Tensor size exceeds array capacity: " + totalLong);
@@ -947,6 +982,22 @@ public final class Tensor implements Iterable<Object> {
         }
         long newOff = offset + (long) idx * strides[ax];
         return new Tensor(storage, newOff, ns, nst, isContiguousLayout(ns, nst), true);
+    }
+
+    public Tensor sliceRangeStrict(int axis, Object rangeOrWildcard) {
+        return TensorSliceBridge.sliceRangeStrict(this, axis, rangeOrWildcard);
+    }
+
+    public Tensor selectStrict(int axis, int idx) {
+        return TensorSliceBridge.selectStrict(this, axis, idx);
+    }
+
+    public Tensor sliceMulti(Object... selectors) {
+        return TensorSliceBridge.sliceMulti(this, selectors);
+    }
+
+    public Object at(int... indices) {
+        return storage.getBoxed(TensorSliceBridge.strictFlatIndex(this, indices));
     }
 
     public Object get(int... indices) {
@@ -1685,6 +1736,10 @@ public final class Tensor implements Iterable<Object> {
             cur *= Math.max(dims[i], 1);
         }
         return s;
+    }
+
+    static boolean checkContiguousLayout(int[] dims, long[] strides) {
+        return isContiguousLayout(dims, strides);
     }
 
     private static boolean isContiguousLayout(int[] dims, long[] strides) {

@@ -337,6 +337,21 @@ final class TypedCallAndPatternEmitter {
             }
         }
 
+        if (b.results.seqPlans.containsKey(ctx)
+                || calleeType instanceof Type.CoreArray
+                || calleeType instanceof Type.SeqMethod) {
+            org.babblelang.analysis.model.SeqCallPlan plan = b.results.seqPlans.get(ctx);
+            TypedExpr recv = null;
+            AstExpr base = calleeExpr instanceof AstExpr.TypeApply ta ? ta.target() : calleeExpr;
+            if (base instanceof AstExpr.Select sel) {
+                Type rt = Type.withoutNull(b.typeOf(sel.target()));
+                if (rt instanceof Type.Array || rt instanceof Type.Slice) {
+                    recv = b.buildExpr(sel.target());
+                }
+            }
+            return new TypedExpr.SeqOp(
+                    b.nextNodeId++, recv, plan, args, callType, b.span(ctx), b.origin(ctx));
+        }
         if (calleeType instanceof Type.ArrayOfFactory aof) {
             int callNid = b.nextNodeId++;
             TypedExpr builtCallee = b.buildExpr(calleeExpr);

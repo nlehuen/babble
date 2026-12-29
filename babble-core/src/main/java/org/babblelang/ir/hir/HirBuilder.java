@@ -361,6 +361,9 @@ public final class HirBuilder {
         }
         Type t = Type.unrefined(Type.withoutNull(type));
         if (t instanceof Type.Array arr) {
+            if (!arr.isRank1()) {
+                return arr.shape().isFixedRank() ? "org/babblelang/runtime/jvm/NdArray" : null;
+            }
             PrimitiveKind ek = PrimitiveKind.of(arr.element());
             return switch (ek) {
                 case BYTE -> "[B";
@@ -373,6 +376,12 @@ public final class HirBuilder {
                 case CHAR -> "[C";
                 default -> null;
             };
+        }
+        if (t instanceof Type.Slice sl) {
+            if (sl.isRank1()) {
+                return "org/babblelang/runtime/jvm/Slice";
+            }
+            return sl.shape().isFixedRank() ? "org/babblelang/runtime/jvm/NdSlice" : null;
         }
         if (t == Type.STRING) {
             return "java/lang/String";
@@ -702,6 +711,7 @@ public final class HirBuilder {
             case TypedExpr.CollectionNew cn ->
                     callLowerer.lowerCall(cn, cn.args(), tree.textOf(cn.calleeSpan()), -1);
             case TypedExpr.TensorOp to -> TensorHirBuilder.lowerTensorOp(this, to);
+            case TypedExpr.SeqOp so -> NdSeqHirBuilder.lowerSeqOp(this, so);
             case TypedExpr.FlagSetOp fso -> FlagSetHirBuilder.lowerFlagSetOp(this, fso);
             case TypedExpr.Lambda lam ->
                     new HirExpr.FunctionRef(
@@ -1069,6 +1079,45 @@ public final class HirBuilder {
         LoweringTargets.ForLoopTarget target = lowering.forLoopTarget(f.nodeId());
         TypedExpr.TypedCountedRange crs = lowering.countedRangeSource(f.nodeId());
         int bodyWiden = normalizeWidenRank(outerWidenRank(f.body()));
+        HirVar loopVar = hirVar(f.binding());
+        List<HirVar> bodyDeclVars = hirVars(bodyBlock.declaredFrameBindings());
+        Type.Tensor elemTensorCoerce = lowering.forElemTensorCoerce(f.nodeId());
+        if (elemTensorCoerce != null && loopVar != null) {
+            int line = f.span().line();
+            HirVar rawElemVar = freshTempVar("$forSeq", PrimitiveKind.NONE);
+            ExprMeta objMeta = ExprMeta.of(line, PrimitiveKind.NONE);
+            org.babblelang.analysis.model.SeqCallPlan cPlan =
+                    org.babblelang.analysis.model.SeqCallPlan.coerceToTensor(
+                            elemTensorCoerce.element(), elemTensorCoerce.shape());
+            PrimitiveKind cKind = PrimitiveKind.of(elemTensorCoerce.element());
+            HirExpr coerceExpr =
+                    HirExpr.Intrinsic.ndSeqOp(
+                            cPlan,
+                            cKind,
+                            NdSeqHirBuilder.buildHirElementType(
+                                    elemTensorCoerce.element(), cKind, null),
+                            null,
+                            new HirExpr.VarRead(rawElemVar, objMeta),
+                            List.of(),
+                            List.of(),
+                            false,
+                            objMeta);
+            List<HirExpr> extBody = new ArrayList<>(body.size() + 1);
+            extBody.add(
+                    new HirExpr.Def(
+                            loopVar.name(),
+                            new LoweringTargets.DefTarget(LoweringTargets.DefKind.LEXICAL, -1),
+                            loopVar,
+                            coerceExpr,
+                            objMeta));
+            extBody.addAll(body);
+            body = extBody;
+            List<HirVar> extDecls = new ArrayList<>(bodyDeclVars.size() + 1);
+            extDecls.add(loopVar);
+            extDecls.addAll(bodyDeclVars);
+            bodyDeclVars = extDecls;
+            loopVar = rawElemVar;
+        }
         if (target != null
                 && target.kind() == LoweringTargets.ForKind.COUNTED_RANGE
                 && crs != null) {
@@ -1083,8 +1132,8 @@ public final class HirBuilder {
             return new HirExpr.For(
                     null,
                     target,
-                    hirVar(f.binding()),
-                    hirVars(bodyBlock.declaredFrameBindings()),
+                    loopVar,
+                    bodyDeclVars,
                     body,
                     bodyWiden,
                     lowering.forElemSamTarget(f.nodeId()),
@@ -1094,8 +1143,8 @@ public final class HirBuilder {
         return new HirExpr.For(
                 lowerExpr(f.iterable()),
                 target,
-                hirVar(f.binding()),
-                hirVars(bodyBlock.declaredFrameBindings()),
+                loopVar,
+                bodyDeclVars,
                 body,
                 bodyWiden,
                 lowering.forElemSamTarget(f.nodeId()),

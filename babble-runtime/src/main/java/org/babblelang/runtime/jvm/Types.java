@@ -37,6 +37,7 @@ public final class Types {
                     JavaClassType,
                     NominalType,
                     BabbleArrayType,
+                    NdArrayType,
                     SliceType,
                     TensorType,
                     FlagSetType,
@@ -244,18 +245,135 @@ public final class Types {
         }
     }
 
-    static final class SliceType extends Type {
+    static final class NdArrayType extends Type {
+        private final int expectedRank; // -1 => any rank >= 1
+        private final int[] expectedDims; // null if expectedRank < 0; -1 entries are dynamic
+        private final byte expectedHalfKind;
         private final Type backingArrayType;
 
-        SliceType(String display, Type backingArrayType) {
+        NdArrayType(
+                String display,
+                int expectedRank,
+                int[] expectedDims,
+                byte expectedHalfKind,
+                Type backingArrayType) {
             super(display);
+            this.expectedRank = expectedRank;
+            this.expectedDims = expectedDims;
+            this.expectedHalfKind = expectedHalfKind;
             this.backingArrayType = backingArrayType;
         }
 
         @Override
         boolean accepts(Object value) {
-            return value instanceof Slice sl
-                    && (backingArrayType == null || backingArrayType.accepts(sl.backing));
+            Object raw = Values.unwrap(value);
+            if (raw == null) {
+                return false;
+            }
+            if (raw.getClass().isArray()) {
+                if (expectedRank != -1 && expectedRank != 1) {
+                    return false;
+                }
+                if (expectedRank == 1
+                        && expectedDims != null
+                        && expectedDims[0] >= 0
+                        && java.lang.reflect.Array.getLength(raw) != expectedDims[0]) {
+                    return false;
+                }
+                return backingArrayType == null || backingArrayType.accepts(raw);
+            }
+            if (raw instanceof NdArray nd) {
+                if (expectedRank >= 0) {
+                    if (nd.rank() != expectedRank) {
+                        return false;
+                    }
+                    for (int i = 0; i < expectedRank; i++) {
+                        if (expectedDims[i] >= 0 && nd.dim(i) != expectedDims[i]) {
+                            return false;
+                        }
+                    }
+                }
+                if (expectedHalfKind != Slice.HALF_NONE) {
+                    return nd.halfKind == expectedHalfKind;
+                }
+                return nd.halfKind == Slice.HALF_NONE
+                        && (backingArrayType == null || backingArrayType.accepts(nd.backing));
+            }
+            return false;
+        }
+    }
+
+    static final class SliceType extends Type {
+        private final int expectedRank; // -1 => any rank >= 1
+        private final int[] expectedDims; // null if expectedRank < 0; -1 entries are dynamic
+        private final byte expectedHalfKind;
+        private final Type backingArrayType;
+
+        SliceType(String display, Type backingArrayType) {
+            this(display, 1, new int[] {-1}, detectHalfKind(backingArrayType), backingArrayType);
+        }
+
+        SliceType(
+                String display,
+                int expectedRank,
+                int[] expectedDims,
+                byte expectedHalfKind,
+                Type backingArrayType) {
+            super(display);
+            this.expectedRank = expectedRank;
+            this.expectedDims = expectedDims;
+            this.expectedHalfKind = expectedHalfKind;
+            this.backingArrayType = backingArrayType;
+        }
+
+        private static byte detectHalfKind(Type backingArrayType) {
+            if (backingArrayType instanceof JavaClassType jc) {
+                if (jc.javaClass == Float16[].class) return Slice.HALF_F16;
+                if (jc.javaClass == BFloat16[].class) return Slice.HALF_BF16;
+            }
+            return Slice.HALF_NONE;
+        }
+
+        private boolean matchesBacking(Object backing, byte actualHalfKind) {
+            if (expectedHalfKind == Slice.HALF_F16) {
+                return actualHalfKind == Slice.HALF_F16
+                        || (actualHalfKind == Slice.HALF_NONE && backing instanceof Float16[]);
+            }
+            if (expectedHalfKind == Slice.HALF_BF16) {
+                return actualHalfKind == Slice.HALF_BF16
+                        || (actualHalfKind == Slice.HALF_NONE && backing instanceof BFloat16[]);
+            }
+            return actualHalfKind == Slice.HALF_NONE
+                    && (backingArrayType == null || backingArrayType.accepts(backing));
+        }
+
+        @Override
+        boolean accepts(Object value) {
+            if (value instanceof Slice sl) {
+                if (expectedRank != -1 && expectedRank != 1) {
+                    return false;
+                }
+                if (expectedRank == 1 && expectedDims != null && expectedDims[0] >= 0) {
+                    if (sl.length != expectedDims[0]) {
+                        return false;
+                    }
+                }
+                return matchesBacking(sl.backing, sl.halfKind);
+            }
+            if (value instanceof NdSlice ns) {
+                if (expectedRank >= 0) {
+                    if (ns.rank() != expectedRank) {
+                        return false;
+                    }
+                    for (int i = 0; i < expectedRank; i++) {
+                        if (expectedDims[i] >= 0 && ns.dim(i) != expectedDims[i]) {
+                            return false;
+                        }
+                    }
+                }
+                return matchesBacking(ns.backing, ns.halfKind);
+            }
+            return false;
         }
     }
 
@@ -562,9 +680,13 @@ public final class Types {
                 int dims = Integer.parseInt(payload.substring(0, sep));
                 yield new BabbleArrayType(display, payload.substring(sep + 1), dims);
             }
+            case "ndarray" -> parseShapedSeq(display, payload, descriptor, false);
             case "slice" ->
-                    new SliceType(
-                            display, payload.isEmpty() ? null : parse(decodeComponent(payload)));
+                    payload.startsWith("#")
+                            ? parseShapedSeq(display, payload.substring(1), descriptor, true)
+                            : new SliceType(
+                                    display,
+                                    payload.isEmpty() ? null : parse(decodeComponent(payload)));
             case "tensor" -> parseTensor(display, payload, descriptor);
             case "flagset" -> new FlagSetType(display, payload);
             case "union" -> {
@@ -585,6 +707,38 @@ public final class Types {
             }
             default -> throw new IllegalArgumentException("Bad type descriptor: " + descriptor);
         };
+    }
+
+    private static Type parseShapedSeq(
+            String display, String payload, String descriptor, boolean isSlice) {
+        // Format: <rank>:<d0,d1,...>:<halfKind>:<encodedBacking1DDesc>
+        int c1 = payload.indexOf(':');
+        int c2 = c1 >= 0 ? payload.indexOf(':', c1 + 1) : -1;
+        int c3 = c2 >= 0 ? payload.indexOf(':', c2 + 1) : -1;
+        if (c1 <= 0 || c2 <= c1 || c3 <= c2) {
+            throw new IllegalArgumentException("Bad shaped seq descriptor: " + descriptor);
+        }
+        int rank = Integer.parseInt(payload.substring(0, c1));
+        int[] dims = null;
+        if (rank >= 0) {
+            dims = new int[rank];
+            String dimPart = payload.substring(c1 + 1, c2);
+            if (rank > 0) {
+                String[] parts = dimPart.split(",", -1);
+                if (parts.length != rank) {
+                    throw new IllegalArgumentException("Bad shaped seq descriptor: " + descriptor);
+                }
+                for (int i = 0; i < rank; i++) {
+                    dims[i] = Integer.parseInt(parts[i]);
+                }
+            }
+        }
+        byte halfKind = Byte.parseByte(payload.substring(c2 + 1, c3));
+        String backingEnc = payload.substring(c3 + 1);
+        Type backingType = backingEnc.isEmpty() ? null : parse(decodeComponent(backingEnc));
+        return isSlice
+                ? new SliceType(display, rank, dims, halfKind, backingType)
+                : new NdArrayType(display, rank, dims, halfKind, backingType);
     }
 
     private static TensorType parseTensor(String display, String payload, String descriptor) {
@@ -749,7 +903,28 @@ public final class Types {
             return sb.toString();
         }
         if (value instanceof Slice sl) {
-            return "slice of " + describeArrayComponent(sl.backing.getClass().getComponentType());
+            String elem =
+                    sl.halfKind == Slice.HALF_F16
+                            ? "float16"
+                            : sl.halfKind == Slice.HALF_BF16
+                                    ? "bfloat16"
+                                    : describeArrayComponent(
+                                            sl.backing.getClass().getComponentType());
+            return "slice of " + elem;
+        }
+        if (value instanceof NdSlice ns) {
+            StringBuilder sb = new StringBuilder("slice of (").append(ns.describeElement());
+            for (int i = 0; i < ns.rank(); i++) {
+                sb.append(", ").append(ns.dim(i));
+            }
+            return sb.append(')').toString();
+        }
+        if (value instanceof NdArray nd) {
+            StringBuilder sb = new StringBuilder("array of (").append(nd.describeElement());
+            for (int i = 0; i < nd.rank(); i++) {
+                sb.append(", ").append(nd.dim(i));
+            }
+            return sb.append(')').toString();
         }
         if (value instanceof BabbleFlagSet fs) {
             return "flagset of " + fs.schema().enumName();
@@ -792,6 +967,10 @@ public final class Types {
             return "array of (" + describeArray(comp) + ")";
         }
         return "array of " + describeArrayComponent(comp);
+    }
+
+    static String describeComponent(Class<?> comp) {
+        return describeArrayComponent(comp);
     }
 
     private static String describeArrayComponent(Class<?> comp) {
@@ -852,8 +1031,21 @@ public final class Types {
                     !javaParam.isPrimitive() && !javaParam.isArray() && boxed.isInterface();
             case BabbleArrayType ignored ->
                     boxed.isAssignableFrom(Object[].class) || boxed.isArray();
-            case SliceType ignored ->
-                    Slice.class.isAssignableFrom(boxed) || boxed.isAssignableFrom(Slice.class);
+            case NdArrayType nd ->
+                    nd.expectedRank == 1
+                            ? boxed.isAssignableFrom(Object[].class) || boxed.isArray()
+                            : NdArray.class.isAssignableFrom(boxed)
+                                    || boxed.isAssignableFrom(NdArray.class)
+                                    || (nd.expectedRank < 0 && boxed.isArray());
+            case SliceType sl ->
+                    sl.expectedRank == 1
+                            ? Slice.class.isAssignableFrom(boxed)
+                                    || boxed.isAssignableFrom(Slice.class)
+                            : NdSlice.class.isAssignableFrom(boxed)
+                                    || boxed.isAssignableFrom(NdSlice.class)
+                                    || (sl.expectedRank < 0
+                                            && (Slice.class.isAssignableFrom(boxed)
+                                                    || boxed.isAssignableFrom(Slice.class)));
             case TensorType ignored ->
                     Tensor.class.isAssignableFrom(boxed) || boxed.isAssignableFrom(Tensor.class);
             case FlagSetType ignored ->

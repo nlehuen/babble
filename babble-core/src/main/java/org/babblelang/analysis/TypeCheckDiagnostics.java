@@ -389,7 +389,9 @@ final class TypeCheckDiagnostics {
             ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(assign);
             if (idxTarget != null) {
                 walk(idxTarget.receiver());
-                walk(idxTarget.index());
+                for (AstExpr ix : idxTarget.indices()) {
+                    walk(ix);
+                }
             } else {
                 AstExpr receiver = ScopeAnalysis.assignReceiver(assign);
                 if (receiver != null) {
@@ -523,6 +525,12 @@ final class TypeCheckDiagnostics {
         } else if (targetBase instanceof Type.Tensor ten
                 && PathDimTransforms.shapeHasPath(ten.shape())) {
             checker.pass.analysis.lowering().setTensorCheckShape(ctx, ten.shape());
+        } else if (targetBase instanceof Type.Array arr
+                && PathDimTransforms.shapeHasPath(arr.shape())) {
+            checker.pass.analysis.lowering().setTensorCheckShape(ctx, arr.shape());
+        } else if (targetBase instanceof Type.Slice sl
+                && PathDimTransforms.shapeHasPath(sl.shape())) {
+            checker.pass.analysis.lowering().setTensorCheckShape(ctx, sl.shape());
         }
         checker.walk.isTargetTypes.put(ctx, target);
         return target;

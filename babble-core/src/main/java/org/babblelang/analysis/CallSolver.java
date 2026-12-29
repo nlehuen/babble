@@ -197,6 +197,12 @@ final class CallSolver {
         if (callee instanceof Type.TensorMethod tm) {
             return TensorCallTyping.call(checker, tm, ctx, expected);
         }
+        if (callee instanceof Type.CoreArray ca) {
+            return ArraySliceCallTyping.callCoreArray(checker, ca, ctx, expected);
+        }
+        if (callee instanceof Type.SeqMethod sm) {
+            return ArraySliceCallTyping.call(checker, sm, ctx, expected);
+        }
         if (callee instanceof Type.Overloaded overloaded) {
             return overloads.overloadedCall(overloaded, arguments, ctx, expected);
         }
@@ -1632,6 +1638,16 @@ final class CallSolver {
                 return Type.ERROR;
             }
             return TensorTypeAnnotations.applyTypesForTensor(checker, ctx);
+        }
+        if (target instanceof Type.CoreCollection cc
+                && "array".equals(cc.kind())
+                && ctx.typeArgs() != null
+                && ctx.typeArgs().args().size() >= 2) {
+            if (!cc.typeArguments().isEmpty()) {
+                checker.warn(AstText.compact(ctx.target()) + " is not generic", ctx.typeArgs());
+                return Type.ERROR;
+            }
+            return ArraySliceCallTyping.applyTypesForArray(checker, ctx);
         }
         if (target instanceof Type.CoreFlagSet cf) {
             if (cf.enumType() != null) {

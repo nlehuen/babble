@@ -54,7 +54,9 @@ public final class TypedTreeWalk {
             }
             case TypedExpr.IndexWrite iw -> {
                 acceptIfNonNull(iw.receiver(), visitor);
-                acceptIfNonNull(iw.index(), visitor);
+                for (TypedExpr idx : iw.indices()) {
+                    acceptIfNonNull(idx, visitor);
+                }
                 acceptIfNonNull(iw.rhs(), visitor);
             }
             case TypedExpr.JavaFieldWrite jfw -> {
@@ -172,6 +174,12 @@ public final class TypedTreeWalk {
             case TypedExpr.TensorOp to -> {
                 acceptIfNonNull(to.receiver(), visitor);
                 for (TypedExpr.CallArg arg : to.args()) {
+                    acceptIfNonNull(arg.expr(), visitor);
+                }
+            }
+            case TypedExpr.SeqOp so -> {
+                acceptIfNonNull(so.receiver(), visitor);
+                for (TypedExpr.CallArg arg : so.args()) {
                     acceptIfNonNull(arg.expr(), visitor);
                 }
             }

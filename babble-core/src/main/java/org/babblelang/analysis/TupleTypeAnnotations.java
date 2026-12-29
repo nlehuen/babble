@@ -163,6 +163,26 @@ final class TupleTypeAnnotations {
         return cap;
     }
 
+    static Capability resolveTypeArgCapability(
+            TypeAnnotations ann, AstType.TypeArg ta, ScopeNode scope) {
+        AstType tc = ScopeAnalysis.typeArgType(ta);
+        if (tc == null) {
+            return Capability.CONST_SHARED;
+        }
+        AstType inner = ScopeAnalysis.stripCapPrefix(tc);
+        Type elem = ann.annotation(inner, scope, false);
+        if (elem == Type.ERROR) {
+            return Capability.CONST_SHARED;
+        }
+        return resolveSingleStoredCap(
+                ann,
+                ScopeAnalysis.capPrefixOf(tc),
+                TypeAnnotations.singleSimpleType(inner),
+                tc,
+                elem,
+                scope);
+    }
+
     /**
      * Resolves parenthesized {@code typeArg}s on a non-tuple generic type (or {@code expr of
      * (...)}); pack arguments {@code Args...} wrap into {@code tuple of (Args...)}.

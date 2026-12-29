@@ -120,7 +120,7 @@ public class Bip020P2ArrayTypesTestCase {
                 def badCtor = Ints(10)
                 """,
                 "Missing type arguments: array",
-                "Wrong number of type arguments: expected 1, got 2",
+                "Unknown dimension in tensor shape: string",
                 "A type alias is not a value: Ints");
     }
 

@@ -1926,7 +1926,9 @@ public final class BlockScopes {
         ScopeAnalysis.IndexedAssignTarget idxTarget = ScopeAnalysis.assignIndexTarget(ctx);
         if (idxTarget != null) {
             visitExpr(idxTarget.receiver());
-            visitExpr(idxTarget.index());
+            for (AstExpr ix : idxTarget.indices()) {
+                visitExpr(ix);
+            }
             visitExpr(ctx.value());
             return;
         }

@@ -34,7 +34,9 @@ public final class RuntimeTypeOps {
             return fc != null && t.type().isAssignableFrom(fc);
         }
         if (to instanceof Type.Array t) {
-            return from instanceof Type.Array a
+            return t.shape().isDefault1D()
+                    && from instanceof Type.Array a
+                    && a.isRank1()
                     && SubtypingDerivation.jvmArrayAssignable(a.element(), t.element());
         }
         return false;
@@ -86,12 +88,18 @@ public final class RuntimeTypeOps {
             return scalarOverlap;
         }
         if (a instanceof Type.Slice sa && b instanceof Type.Slice sb) {
+            if (TensorTypeAlgebra.areSeqShapesDisjoint(sa.shape(), sb.shape())) {
+                return false;
+            }
             return overlapsErased(
                     algebra,
                     new Type.Array(sa.element(), sa.elementCapability()),
                     new Type.Array(sb.element(), sb.elementCapability()));
         }
         if (a instanceof Type.Array aa && b instanceof Type.Array ba) {
+            if (TensorTypeAlgebra.areSeqShapesDisjoint(aa.shape(), ba.shape())) {
+                return false;
+            }
             Type ae = aa.element();
             Type be = ba.element();
             if (Type.isPrimitiveScalar(ae) || Type.isPrimitiveScalar(be)) {
@@ -169,6 +177,12 @@ public final class RuntimeTypeOps {
         if (Type.isNumericScalar(from) && Type.isNumericScalar(to)) {
             return Type.isWideningNumeric(from, to);
         }
+        if (((from instanceof Type.Array || from instanceof Type.Slice)
+                        && to instanceof Type.Tensor)
+                || (from instanceof Type.Tensor
+                        && (to instanceof Type.Array || to instanceof Type.Slice))) {
+            return false;
+        }
         if (from instanceof JavaInstanceType fj
                 && to instanceof JavaInstanceType tj
                 && JavaInteropPort.current().violatesSupertypeEffects(fj.type(), tj.type())) {
@@ -220,12 +234,10 @@ public final class RuntimeTypeOps {
             return false;
         }
         if (base instanceof Type.Array arr) {
-            Type elem = arr.element();
-            if (Type.isPrimitiveScalar(elem)) {
-                return false;
-            }
-            Type elemBase = Type.withoutNull(elem);
-            return !(Type.containsNull(elem) && Type.isPrimitiveScalar(elemBase));
+            return isErasedSeqElement(arr.element());
+        }
+        if (base instanceof Type.Slice sl) {
+            return isErasedSeqElement(sl.element());
         }
         if (base instanceof InstanceType inst
                 && (!inst.typeArguments().isEmpty()
@@ -236,6 +248,14 @@ public final class RuntimeTypeOps {
             return true;
         }
         return false;
+    }
+
+    private static boolean isErasedSeqElement(Type elem) {
+        if (Type.isPrimitiveScalar(elem)) {
+            return false;
+        }
+        Type elemBase = Type.withoutNull(elem);
+        return !(Type.containsNull(elem) && Type.isPrimitiveScalar(elemBase));
     }
 
     public static boolean isArrayTypeErasedAtRuntime(Type.Array array) {

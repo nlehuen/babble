@@ -801,6 +801,10 @@ final class JvmBytecodeEstimator {
                                                         ? estimateExpr(in.receiver(), false, env)
                                                         : 0)
                                                 + sumExprs(in.args(), env);
+                                case org.babblelang.ir.hir.HirIntrinsic.NdSeqOp ignored ->
+                                        10
+                                                + estimateOpt(in.receiver(), false, env)
+                                                + sumExprs(in.args(), env);
                                 case org.babblelang.ir.hir.HirIntrinsic.Range r ->
                                         8
                                                 + estimateExpr(r.start(in.args()), false, env)

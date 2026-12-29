@@ -107,11 +107,13 @@ final class JvmDeadTensorOrigin {
                     META_DTYPE,
                     META_IS_CONTIGUOUS,
                     META_DIM,
+                    OP_AT,
                     OP_GET,
                     OP_ITEM,
                     OP_TO_ARRAY,
                     OP_TO_LIST,
                     OP_COPY_TO,
+                    OP_COPY_TO_SLICE,
                     OP_DOT_SCALAR ->
                     true;
             default -> false;
@@ -126,6 +128,7 @@ final class JvmDeadTensorOrigin {
                     BUILDER_SET,
                     BUILDER_SHAPE,
                     OP_WITH_DIMS,
+                    OP_AS_SLICE,
                     OP_HOIST_CONTIG_FLOAT,
                     OP_GET_HOISTED_FLOAT ->
                     true;
@@ -587,7 +590,8 @@ final class JvmDeadTensorOrigin {
                 boolean opaque) {
             TensorCallPlan plan = top.plan();
             OpKind k = plan.kind();
-            if (k == OpKind.OP_WITH_DIMS) {
+            // A slice aliases the tensor's storage and is not itself tracked here (BIP108-D7).
+            if (k == OpKind.OP_WITH_DIMS || k == OpKind.OP_AS_SLICE) {
                 in.forEachChild(this::unknown);
                 return;
             }

@@ -256,7 +256,7 @@ Demo.echoArrayWithSample(1, array.of(2))
 ```
 
 ```diagnostic
-error[E0221]: No applicable overload of org.babblelang.tests.JavaClassDemo.echoArrayWithSample for (int, array of int)
+error[E0221]: No applicable overload of org.babblelang.tests.JavaClassDemo.echoArrayWithSample for (int, array of (int, 1))
   --> <input>:8:1
    |
  8 | Demo.echoArrayWithSample(1, array.of(2))
@@ -376,7 +376,7 @@ a.length = 2
 ```
 
 ```diagnostic
-error[E0232]: No such field in array of int: length (use size())
+error[E0232]: No such field in array of (int, 1): length (use size())
   --> <input>:9:1
    |
  9 | a.length = 2
@@ -391,7 +391,7 @@ a.foo = 2
 ```
 
 ```diagnostic
-error[E0232]: No such field in array of int: foo
+error[E0232]: No such field in array of (int, 1): foo
   --> <input>:9:1
    |
  9 | a.foo = 2

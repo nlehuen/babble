@@ -292,24 +292,33 @@ public final class ScopeAnalysis {
     }
 
     /**
-     * Parsed components of an indexed assignment target {@code recv.at(idx)} ({@code BIP077-D4}).
+     * Parsed components of an indexed assignment target {@code recv.at(i0, ...)} ({@code
+     * BIP077-D4}, {@code BIP108-D6}).
      */
-    public record IndexedAssignTarget(AstExpr receiver, AstExpr index, AstExpr.Call call) {}
+    public record IndexedAssignTarget(AstExpr receiver, List<AstExpr> indices, AstExpr.Call call) {
+        public AstExpr index() {
+            return indices.getFirst();
+        }
+    }
 
     /**
-     * Extracts {@code recv.at(idx)} when the LHS of {@code ctx} is a single-argument positional
-     * {@code .at(idx)} call (not safe-navigated {@code ?.at}), or {@code null} otherwise.
+     * Extracts {@code recv.at(i0, ...)} when the LHS of {@code ctx} is a non-empty positional
+     * {@code .at(...)} call (not safe-navigated {@code ?.at}), or {@code null} otherwise.
      */
     public static IndexedAssignTarget assignIndexTarget(AstExpr.Assign ctx) {
         if (ctx.lhs() instanceof AstExpr.Call call
                 && call.callee() instanceof AstExpr.Select sel
                 && !sel.safe()
                 && "at".equals(sel.member())
-                && call.args().size() == 1) {
-            AstExpr.CallArg arg = call.args().getFirst();
-            if (!arg.spread() && arg.label() == null) {
-                return new IndexedAssignTarget(sel.target(), arg.value(), call);
+                && !call.args().isEmpty()) {
+            List<AstExpr> idxs = new ArrayList<>(call.args().size());
+            for (AstExpr.CallArg arg : call.args()) {
+                if (arg.spread() || arg.label() != null) {
+                    return null;
+                }
+                idxs.add(arg.value());
             }
+            return new IndexedAssignTarget(sel.target(), List.copyOf(idxs), call);
         }
         return null;
     }

@@ -242,6 +242,8 @@ final class SubtypingDerivation {
             case Type.Slice target ->
                     id(
                             sub instanceof Type.Slice sl
+                                    && TensorTypeAlgebra.relateSeqShape(
+                                            algebra, store, sl.shape(), target.shape())
                                     && toArray(
                                             new Type.Array(sl.element(), sl.elementCapability()),
                                             new Type.Array(
@@ -249,8 +251,7 @@ final class SubtypingDerivation {
                                             mode,
                                             borrow,
                                             waive));
-            case Type.Tensor target ->
-                    id(TensorTypeAlgebra.relateTensor(algebra, store, sub, target, mode));
+            case Type.Tensor target -> toTensor(sub, target, mode);
             case Type.DimArg target ->
                     id(TensorTypeAlgebra.relateDimArg(algebra, store, sub, target));
             case Type.ShapeArg target ->
@@ -306,9 +307,30 @@ final class SubtypingDerivation {
         return null;
     }
 
+    private Coercion toTensor(Type sub, Type.Tensor target, RelateMode mode) {
+        if (sub instanceof Type.Tensor) {
+            return id(TensorTypeAlgebra.relateTensor(algebra, store, sub, target, mode));
+        }
+        if (mode == RelateMode.ASSIGNABLE
+                && (sub instanceof Type.Array || sub instanceof Type.Slice)) {
+            Type seqElem = sub instanceof Type.Array a ? a.element() : ((Type.Slice) sub).element();
+            var seqShape = sub instanceof Type.Array a ? a.shape() : ((Type.Slice) sub).shape();
+            if (TensorTypeAlgebra.isConcreteTensorDType(seqElem)) {
+                Type.Tensor viewAsTensor = new Type.Tensor(Type.unrefined(seqElem), seqShape);
+                if (TensorTypeAlgebra.relateTensor(algebra, store, viewAsTensor, target, mode)) {
+                    return new Coercion.ToTensor(target);
+                }
+            }
+        }
+        return null;
+    }
+
     private boolean toArray(
             Type sub, Type.Array target, RelateMode mode, boolean borrow, boolean waive) {
         if (!(sub instanceof Type.Array array)) {
+            return false;
+        }
+        if (!TensorTypeAlgebra.relateSeqShape(algebra, store, array.shape(), target.shape())) {
             return false;
         }
         Type se = array.element();

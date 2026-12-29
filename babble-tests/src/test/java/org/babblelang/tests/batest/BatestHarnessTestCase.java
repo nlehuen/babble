@@ -141,7 +141,7 @@ public class BatestHarnessTestCase {
                 ## JDK error message regex
 
                 ```babble
-                def a = (array of int)(1)
+                def a: array of int = (array of int)(1)
                 a.get(5)
                 ```
 

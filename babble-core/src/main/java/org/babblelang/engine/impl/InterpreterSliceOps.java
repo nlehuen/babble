@@ -2,7 +2,6 @@ package org.babblelang.engine.impl;
 
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
-import org.babblelang.runtime.jvm.ArraySupport;
 import org.babblelang.runtime.jvm.ScriptRuntime;
 import org.babblelang.runtime.jvm.Slice;
 import org.babblelang.runtime.jvm.Values;
@@ -164,7 +163,7 @@ final class InterpreterSliceOps {
     }
 
     static Object getSliceElem(Slice sl, int idx) {
-        return ArraySupport.get(sl.backing, sl.offset + idx);
+        return Values.fromJava(sl.get(idx));
     }
 
     private static Object pickArg(

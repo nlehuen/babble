@@ -721,7 +721,7 @@ println(target.get(0).length())
 ```
 
 ```diagnostic
-error[E0221]: No applicable overload of java.util.List.toArray for (array of string)
+error[E0221]: No applicable overload of java.util.List.toArray for (array of (string, 1))
   --> <input>:2:9
    |
  2 | def _ = (list of string ()).toArray(target)
@@ -849,7 +849,7 @@ def bad = fn io (fr: shared list of Box): int -> (
 ```
 
 ```diagnostic
-error[E0303]: No applicable overload of java.util.List.toArray for (array of mut Box?)
+error[E0303]: No applicable overload of java.util.List.toArray for (array of (mut Box?, 1))
   --> <input>:4:5
    |
  4 |     fr.toArray(arr)

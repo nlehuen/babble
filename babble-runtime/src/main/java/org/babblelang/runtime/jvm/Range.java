@@ -30,6 +30,34 @@ public interface Range<T> {
     boolean contains(Object value);
 
     /**
+     * {@code true} when this range is a discrete 32-bit integer progression ({@code byte}/{@code
+     * short}/{@code int}).
+     */
+    default boolean isIntProgression() {
+        return false;
+    }
+
+    /** Unboxed lower bound for {@link #isIntProgression()} ranges. */
+    default int startInt() {
+        throw new UnsupportedOperationException();
+    }
+
+    /** Unboxed upper bound for {@link #isIntProgression()} ranges. */
+    default int endInt() {
+        throw new UnsupportedOperationException();
+    }
+
+    /** Progression step ({@code >= 1}) for {@link #isIntProgression()} ranges. */
+    default int intStep() {
+        return 1;
+    }
+
+    /** {@code true} when reversed ({@code .reversed()}) for {@link #isIntProgression()} ranges. */
+    default boolean descending() {
+        return false;
+    }
+
+    /**
      * Value-based identity for {@link Values#same}, matching {@code ==} except comparing object
      * bounds with {@link Values#same} so mutable {@link Comparable} bounds retain reference
      * identity.

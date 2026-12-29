@@ -269,9 +269,13 @@ final class TensorMethodTyping {
             case "unsqueeze" -> callUnsqueeze(checker, t, args, ctx);
             case "squeeze" -> callSqueeze(checker, t, args, ctx);
             case "slice" -> callSlice(checker, t, args, ctx);
+            case "sliceAxis" ->
+                    ArraySliceViewAndBlasTyping.callTensorSliceAxis(checker, t, args, ctx);
+            case "select" -> ArraySliceViewAndBlasTyping.callTensorSelect(checker, t, args, ctx);
             case "index" -> callIndex(checker, t, args, ctx);
             case "unfold" -> callUnfold(checker, t, args, ctx);
             // Element readout & updates
+            case "at" -> ArraySliceViewAndBlasTyping.callTensorAt(checker, t, args, ctx);
             case "get" -> callGet(checker, t, args, ctx);
             case "item" -> {
                 TensorCallTyping.requireArgCount(checker, "item", args, 0, 0, ctx);
@@ -288,11 +292,30 @@ final class TensorMethodTyping {
                         ctx, TensorCallPlan.simple(OpKind.OP_CONTIGUOUS, dt, false));
                 yield t;
             }
+            case "asSlice" -> {
+                TensorCallTyping.requireArgCount(checker, "asSlice", args, 0, 0, ctx);
+                if (t.shape().isFixedRank() && t.shape().fixedRank() == 0) {
+                    checker.warn(
+                            "Tensor rank mismatch: asSlice() requires rank >= 1, got " + t, ctx);
+                    yield Type.ERROR;
+                }
+                checker.walk.tensorPlans.put(
+                        ctx, TensorCallPlan.simple(OpKind.OP_AS_SLICE, dt, false));
+                yield Type.nullable(new Type.Slice(t.element(), t.shape()));
+            }
             case "toArray" -> {
                 TensorCallTyping.requireArgCount(checker, "toArray", args, 0, 0, ctx);
+                if (t.shape().isFixedRank() && t.shape().fixedRank() == 0) {
+                    checker.warn(
+                            "Tensor rank mismatch: toArray() requires rank >= 1, got "
+                                    + t
+                                    + " (use .item())",
+                            ctx);
+                    yield Type.ERROR;
+                }
                 checker.walk.tensorPlans.put(
                         ctx, TensorCallPlan.simple(OpKind.OP_TO_ARRAY, dt, false));
-                yield new Type.Array(t.element());
+                yield new Type.Array(t.element(), t.shape());
             }
             case "toList" -> {
                 TensorCallTyping.requireArgCount(checker, "toList", args, 0, 0, ctx);
@@ -304,9 +327,55 @@ final class TensorMethodTyping {
                 if (!TensorCallTyping.requireArgCount(checker, "copyTo", args, 1, 2, ctx)) {
                     yield Type.ERROR;
                 }
+                Type dstProbe = checker.synth(args.get(0).value());
+                if (dstProbe instanceof Type.Slice dstSlice) {
+                    if (args.size() != 1) {
+                        checker.synth(args.get(1).value());
+                        checker.warn(
+                                "Offset argument is not supported when copying into a slice;"
+                                        + " sub-slice the destination first",
+                                ctx);
+                        yield Type.ERROR;
+                    }
+                    if (!dstSlice.element().equals(t.element())) {
+                        checker.reportTypeMismatch(
+                                dstSlice,
+                                new Type.Slice(t.element(), t.shape()),
+                                args.get(0).value());
+                        yield Type.ERROR;
+                    }
+                    if (!ArraySliceCallTyping.checkCompatibleShapes(
+                            checker, t.shape(), dstSlice.shape(), ctx)) {
+                        yield Type.ERROR;
+                    }
+                    checker.walk.tensorPlans.put(
+                            ctx, TensorCallPlan.simple(OpKind.OP_COPY_TO_SLICE, dt, false));
+                    yield Type.NULL;
+                }
+                if (dstProbe instanceof Type.Array dstArr && !dstArr.isRank1()) {
+                    if (args.size() != 1) {
+                        checker.synth(args.get(1).value());
+                        checker.warn(
+                                "Offset argument is only supported on 1-D destination arrays", ctx);
+                        yield Type.ERROR;
+                    }
+                    if (!dstArr.element().equals(t.element())) {
+                        checker.reportTypeMismatch(
+                                dstArr,
+                                new Type.Array(t.element(), t.shape()),
+                                args.get(0).value());
+                        yield Type.ERROR;
+                    }
+                    if (!ArraySliceCallTyping.checkCompatibleShapes(
+                            checker, t.shape(), dstArr.shape(), ctx)) {
+                        yield Type.ERROR;
+                    }
+                    checker.walk.tensorPlans.put(
+                            ctx, TensorCallPlan.simple(OpKind.OP_COPY_TO, dt, false));
+                    yield Type.NULL;
+                }
                 Type expectedArr = new Type.Array(t.element());
-                Type dstType = checker.check(args.get(0).value(), expectedArr);
-                checker.subsumes(args.get(0).value(), dstType, expectedArr);
+                checker.subsumes(args.get(0).value(), dstProbe, expectedArr);
                 if (args.size() == 2) {
                     Type offType = checker.check(args.get(1).value(), Type.INT);
                     checker.subsumes(args.get(1).value(), offType, Type.INT);
@@ -371,7 +440,9 @@ final class TensorMethodTyping {
                 }
                 Type rhs = checker.check(args.getFirst().value(), t.element());
                 String opName = name.toUpperCase(Locale.ROOT);
-                if (rhs instanceof Type.Tensor rt) {
+                Type.Tensor rt =
+                        TensorCallTyping.asOrCoerceTensor(checker, args.getFirst().value(), rhs);
+                if (rt != null) {
                     yield TensorCallTyping.checkTensorTensorBinary(
                             checker, opName, t, rt, ctx, true);
                 }
@@ -401,7 +472,9 @@ final class TensorMethodTyping {
                     yield Type.ERROR;
                 }
                 Type rhs = checker.check(args.getFirst().value(), t.element());
-                if (rhs instanceof Type.Tensor rt) {
+                Type.Tensor rt =
+                        TensorCallTyping.asOrCoerceTensor(checker, args.getFirst().value(), rhs);
+                if (rt != null) {
                     yield TensorCallTyping.checkTensorTensorBinary(
                             checker, "POW", t, rt, ctx, false);
                 }
@@ -697,6 +770,9 @@ final class TensorMethodTyping {
 
     private static Type callSlice(
             TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (ArraySliceViewAndBlasTyping.isMultiAxisTensorSlice(checker, args)) {
+            return ArraySliceViewAndBlasTyping.callTensorMultiSlice(checker, t, args, ctx);
+        }
         if (!TensorCallTyping.requireArgCount(checker, "slice", args, 3, 4, ctx)) {
             return Type.ERROR;
         }
@@ -948,7 +1024,8 @@ final class TensorMethodTyping {
         Type st = checker.check(args.get(1).value(), Type.INT);
         checker.subsumes(args.get(1).value(), st, Type.INT);
         Type vt = checker.synth(args.get(2).value());
-        if (!(vt instanceof Type.Tensor val)) {
+        Type.Tensor val = TensorCallTyping.asOrCoerceTensor(checker, args.get(2).value(), vt);
+        if (val == null) {
             checker.warn("sliceUpdate expects a tensor value, got " + vt, args.get(2));
             return Type.ERROR;
         }
@@ -1098,7 +1175,9 @@ final class TensorMethodTyping {
                 && args.size() == 1
                 && args.getFirst().label() == null) {
             Type arg0 = checker.synth(args.getFirst().value());
-            if (arg0 instanceof Type.Tensor other) {
+            Type.Tensor other =
+                    TensorCallTyping.asOrCoerceTensor(checker, args.getFirst().value(), arg0);
+            if (other != null) {
                 return TensorCallTyping.checkTensorTensorBinary(
                         checker, name.toUpperCase(Locale.ROOT), t, other, ctx, false);
             }
@@ -1265,8 +1344,8 @@ final class TensorMethodTyping {
             return Type.ERROR;
         }
         Type it = checker.synth(args.get(1).value());
-        if (!(it instanceof Type.Tensor idx)
-                || (idx.element() != Type.INT && idx.element() != Type.LONG)) {
+        Type.Tensor idx = TensorCallTyping.asOrCoerceTensor(checker, args.get(1).value(), it);
+        if (idx == null || (idx.element() != Type.INT && idx.element() != Type.LONG)) {
             checker.warn("gather requires an int or long index tensor, got " + it, args.get(1));
             return Type.ERROR;
         }
@@ -1312,7 +1391,8 @@ final class TensorMethodTyping {
             return Type.ERROR;
         }
         Type rt = checker.synth(args.getFirst().value());
-        if (!(rt instanceof Type.Tensor right)) {
+        Type.Tensor right = TensorCallTyping.asOrCoerceTensor(checker, args.getFirst().value(), rt);
+        if (right == null) {
             checker.warn(tm.name() + " requires a tensor operand, got " + rt, args.getFirst());
             return Type.ERROR;
         }
@@ -1370,7 +1450,8 @@ final class TensorMethodTyping {
             return Type.ERROR;
         }
         Type idsT = checker.synth(args.get(0).value());
-        if (!(idsT instanceof Type.Tensor ids)) {
+        Type.Tensor ids = TensorCallTyping.asOrCoerceTensor(checker, args.get(0).value(), idsT);
+        if (ids == null) {
             checker.warn("matmulIndexed requires an integer ids tensor, got " + idsT, args.get(0));
             return Type.ERROR;
         }
@@ -1381,7 +1462,8 @@ final class TensorMethodTyping {
             return Type.ERROR;
         }
         Type xT = checker.synth(args.get(1).value());
-        if (!(xT instanceof Type.Tensor x)) {
+        Type.Tensor x = TensorCallTyping.asOrCoerceTensor(checker, args.get(1).value(), xT);
+        if (x == null) {
             checker.warn("matmulIndexed requires a tensor input, got " + xT, args.get(1));
             return Type.ERROR;
         }
@@ -1623,7 +1705,8 @@ final class TensorMethodTyping {
             return Type.ERROR;
         }
         Type rt = checker.synth(args.getFirst().value());
-        if (!(rt instanceof Type.Tensor right)) {
+        Type.Tensor right = TensorCallTyping.asOrCoerceTensor(checker, args.getFirst().value(), rt);
+        if (right == null) {
             checker.warn(name + " requires a 1-D tensor operand, got " + rt, args.getFirst());
             return Type.ERROR;
         }

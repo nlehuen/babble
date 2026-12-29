@@ -108,7 +108,9 @@ final class DependentDimLowering {
                             thisOverride != null
                                     ? new HirExpr.VarRead(thisOverride, objMeta)
                                     : new HirExpr.ThisRef(
-                                            null, b.currentEnclosingClassId(), objMeta);
+                                            b.lookupActiveVar("this"),
+                                            b.currentEnclosingClassId(),
+                                            objMeta);
                     case DimRoot.Param pr -> lowerParamRoot(b, pr, rootMeta);
                     case DimRoot.Local l -> lowerLocalRoot(b, l.name(), rootMeta);
                     case DimRoot.ModuleDef md -> {
@@ -210,8 +212,9 @@ final class DependentDimLowering {
         }
         boolean nullable = Type.containsNull(target);
         Type base = Type.withoutNull(target);
-        if (base instanceof Type.Tensor tensor && hasDynamicAxisDims(tensor)) {
-            return lowerTensorPathIs(b, tt, tensor, nullable);
+        var rankedShape = TensorHirBuilder.rankedShapeOf(base);
+        if (rankedShape != null && hasDynamicAxisDims(rankedShape)) {
+            return lowerRankedPathIs(b, tt, base, rankedShape, nullable);
         }
         if (!(base instanceof InstanceType inst) || inst.dimRefinements().isEmpty()) {
             return null;
@@ -293,8 +296,9 @@ final class DependentDimLowering {
         }
         boolean nullable = Type.containsNull(target);
         Type base = Type.withoutNull(target);
-        if (base instanceof Type.Tensor tensor && hasDynamicAxisDims(tensor)) {
-            return lowerTensorPathAs(b, tc, tensor, nullable);
+        var rankedShape = TensorHirBuilder.rankedShapeOf(base);
+        if (rankedShape != null && hasDynamicAxisDims(rankedShape)) {
+            return lowerRankedPathAs(b, tc, base, rankedShape, nullable);
         }
         if (!(base instanceof InstanceType inst) || inst.dimRefinements().isEmpty()) {
             return null;
@@ -352,11 +356,11 @@ final class DependentDimLowering {
         return wrapAsChecks(tmp, baseAs, checks, nullable, line, castMeta);
     }
 
-    private static boolean hasDynamicAxisDims(Type.Tensor tensor) {
-        if (!tensor.shape().isFixedRank()) {
+    private static boolean hasDynamicAxisDims(org.babblelang.analysis.model.TensorShape shape) {
+        if (!shape.isFixedRank()) {
             return false;
         }
-        for (var it : tensor.shape().items()) {
+        for (var it : shape.items()) {
             if (it instanceof org.babblelang.analysis.model.TensorShape.ShapeItem.Axis ax
                     && !(ax.dim() instanceof DimExpr.Dyn)
                     && org.babblelang.analysis.types.DimAlgebra.tryConstEval(ax.dim()).isEmpty()) {
@@ -366,31 +370,22 @@ final class DependentDimLowering {
         return false;
     }
 
-    private static HirExpr tensorDimRead(HirVar tmp, Type.Tensor tensor, int axis, int line) {
-        ExprMeta objMeta = ExprMeta.of(line, PrimitiveKind.NONE);
+    private static HirExpr rankedDimRead(
+            HirVar tmp,
+            Type baseType,
+            org.babblelang.analysis.model.TensorShape shape,
+            int axis,
+            int line) {
         ExprMeta intMeta = ExprMeta.of(line, PrimitiveKind.INT, true, false);
-        var plan =
-                new org.babblelang.analysis.model.TensorCallPlan(
-                        org.babblelang.analysis.model.TensorCallPlan.OpKind.META_DIM,
-                        null,
-                        null,
-                        null,
-                        tensor.shape(),
-                        new int[] {axis},
-                        null,
-                        null,
-                        false,
-                        false,
-                        false,
-                        false,
-                        false,
-                        false);
-        return HirExpr.Intrinsic.tensorOp(
-                plan, new HirExpr.VarRead(tmp, objMeta), List.of(), List.of(), false, intMeta);
+        return TensorHirBuilder.dimCall(tmp, baseType, shape, axis, line, intMeta);
     }
 
-    private static HirExpr lowerTensorPathIs(
-            HirBuilder b, TypedExpr.TypeTest tt, Type.Tensor tensor, boolean nullable) {
+    private static HirExpr lowerRankedPathIs(
+            HirBuilder b,
+            TypedExpr.TypeTest tt,
+            Type baseType,
+            org.babblelang.analysis.model.TensorShape shape,
+            boolean nullable) {
         int line = tt.span().line();
         ExprMeta objMeta = ExprMeta.of(line, PrimitiveKind.NONE);
         ExprMeta boolMeta = ExprMeta.of(line, PrimitiveKind.BOOL, true, false);
@@ -407,10 +402,9 @@ final class DependentDimLowering {
                         b.lowering.checkedType(tt.nodeId()),
                         boolMeta);
         HirExpr dimChecks = null;
-        for (int i = 0; i < tensor.shape().fixedRank(); i++) {
+        for (int i = 0; i < shape.fixedRank(); i++) {
             var ax =
-                    (org.babblelang.analysis.model.TensorShape.ShapeItem.Axis)
-                            tensor.shape().items().get(i);
+                    (org.babblelang.analysis.model.TensorShape.ShapeItem.Axis) shape.items().get(i);
             if (ax.dim() instanceof DimExpr.Dyn
                     || org.babblelang.analysis.types.DimAlgebra.tryConstEval(ax.dim())
                             .isPresent()) {
@@ -419,7 +413,7 @@ final class DependentDimLowering {
             HirExpr eq =
                     new HirExpr.Binary(
                             HirExpr.BinaryOp.EQ,
-                            tensorDimRead(tmp, tensor, i, line),
+                            rankedDimRead(tmp, baseType, shape, i, line),
                             lowerDimExpr(b, ax.dim(), tt.span(), null),
                             "dim(" + i + ")",
                             ax.dim().format(),
@@ -449,8 +443,12 @@ final class DependentDimLowering {
                 List.of(defStmt, cond), false, new String[0], List.of(tmp), -1, b.metaOf(tt));
     }
 
-    private static HirExpr lowerTensorPathAs(
-            HirBuilder b, TypedExpr.TypeCast tc, Type.Tensor tensor, boolean nullable) {
+    private static HirExpr lowerRankedPathAs(
+            HirBuilder b,
+            TypedExpr.TypeCast tc,
+            Type baseType,
+            org.babblelang.analysis.model.TensorShape shape,
+            boolean nullable) {
         int line = tc.span().line();
         ExprMeta objMeta = ExprMeta.of(line, PrimitiveKind.NONE);
         ExprMeta boolMeta = ExprMeta.of(line, PrimitiveKind.BOOL, true, false);
@@ -464,10 +462,9 @@ final class DependentDimLowering {
                         castMeta);
         HirVar tmp = b.freshTempVar("$asTen", PrimitiveKind.NONE);
         List<HirExpr> checks = new ArrayList<>();
-        for (int i = 0; i < tensor.shape().fixedRank(); i++) {
+        for (int i = 0; i < shape.fixedRank(); i++) {
             var ax =
-                    (org.babblelang.analysis.model.TensorShape.ShapeItem.Axis)
-                            tensor.shape().items().get(i);
+                    (org.babblelang.analysis.model.TensorShape.ShapeItem.Axis) shape.items().get(i);
             if (ax.dim() instanceof DimExpr.Dyn
                     || org.babblelang.analysis.types.DimAlgebra.tryConstEval(ax.dim())
                             .isPresent()) {
@@ -476,7 +473,7 @@ final class DependentDimLowering {
             HirExpr neq =
                     new HirExpr.Binary(
                             HirExpr.BinaryOp.NEQ,
-                            tensorDimRead(tmp, tensor, i, line),
+                            rankedDimRead(tmp, baseType, shape, i, line),
                             lowerDimExpr(b, ax.dim(), tc.span(), null),
                             "dim(" + i + ")",
                             ax.dim().format(),
@@ -484,7 +481,7 @@ final class DependentDimLowering {
             HirExpr fail =
                     throwBabbleException(
                             "Type error: expected "
-                                    + tensor
+                                    + baseType
                                     + " (axis "
                                     + i
                                     + " == "

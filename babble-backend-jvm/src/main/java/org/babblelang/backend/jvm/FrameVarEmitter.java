@@ -596,11 +596,19 @@ final class FrameVarEmitter {
             return;
         }
         MethodEmitContext ctx = emitter.ctx;
-        if ("this".equals(name) && (ctx.methodClass != null || ctx.methodInterface != null)) {
-            ctx.line(lineNumber);
-            ctx.mv.aload(0);
-            ctx.stackKind = PrimitiveKind.NONE;
-            return;
+        if ("this".equals(name)) {
+            if (ctx.methodClass != null || ctx.methodInterface != null) {
+                ctx.line(lineNumber);
+                ctx.mv.aload(0);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return;
+            }
+            if (ctx.constructorClass != null && ctx.thizLocal >= 0) {
+                ctx.line(lineNumber);
+                ctx.mv.aload(ctx.thizLocal);
+                ctx.stackKind = PrimitiveKind.NONE;
+                return;
+            }
         }
         JvmCodeWriter mv = ctx.mv;
         ctx.line(lineNumber);

@@ -1163,6 +1163,12 @@ final class HirBulkCallLowerer {
      * value.
      */
     static HirExpr lowerIndexWrite(HirBuilder builder, TypedExpr.IndexWrite iw) {
+        Type recvCheck = Type.withoutNull(iw.receiver().type());
+        if (iw.indices().size() > 1
+                || (recvCheck instanceof Type.Array a && !a.isRank1())
+                || (recvCheck instanceof Type.Slice s && !s.isRank1())) {
+            return NdSeqHirBuilder.lowerMultiIndexWrite(builder, iw);
+        }
         int line = iw.span().line();
         Type recvType = Type.withoutNull(iw.receiver().type());
         Type elemType = iw.elemType() != null ? iw.elemType() : iw.type();
@@ -1372,7 +1378,7 @@ final class HirBulkCallLowerer {
         return new HirExpr.Block(stmts, false, new String[0], decls, -1, resMeta);
     }
 
-    private static HirExpr.BinaryOp compoundBinaryOp(String op) {
+    static HirExpr.BinaryOp compoundBinaryOp(String op) {
         return switch (op) {
             case "+" -> HirExpr.BinaryOp.ADD;
             case "-" -> HirExpr.BinaryOp.SUB;

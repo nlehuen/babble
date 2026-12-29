@@ -10,6 +10,7 @@ import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
 import org.babblelang.analysis.model.TensorShape;
+import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.ResolvedTarget;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
@@ -64,6 +65,9 @@ public final class LoweringMetadata {
             sequenceDestructureTargets = new IdentityHashMap<>();
     private final Map<String, LoweringTargets.WasmImportSpec> wasmImports = new LinkedHashMap<>();
     private final Map<AstNode, TensorCallPlan> tensorPlans = new IdentityHashMap<>();
+    private final Map<AstNode, org.babblelang.analysis.model.SeqCallPlan> seqPlans =
+            new IdentityHashMap<>();
+    private final Map<AstNode, Type.Tensor> tensorCoercions = new IdentityHashMap<>();
     private final Map<AstExpr.Call, List<TensorShape.DimConstraint>> ctorWhereChecks =
             new IdentityHashMap<>();
     private final Map<AstNode, Map<String, TensorShape.DimExpr>> dimRefinements =
@@ -368,6 +372,26 @@ public final class LoweringMetadata {
 
     public TensorCallPlan tensorPlan(AstNode ctx) {
         return tensorPlans.get(ctx);
+    }
+
+    void setSeqPlan(AstNode ctx, org.babblelang.analysis.model.SeqCallPlan plan) {
+        if (plan != null) {
+            seqPlans.put(ctx, plan);
+        }
+    }
+
+    public org.babblelang.analysis.model.SeqCallPlan seqPlan(AstNode ctx) {
+        return seqPlans.get(ctx);
+    }
+
+    void setTensorCoercion(AstNode ctx, Type.Tensor target) {
+        if (target != null) {
+            tensorCoercions.put(ctx, target);
+        }
+    }
+
+    public Type.Tensor tensorCoercion(AstNode ctx) {
+        return tensorCoercions.get(ctx);
     }
 
     void setFlagSetTarget(AstNode ctx, LoweringTargets.FlagSetTarget target) {

@@ -77,6 +77,34 @@ final class TensorCallTyping {
         return t;
     }
 
+    /**
+     * Extracts {@code actual} as a {@link Type.Tensor}, or records an {@code array}/{@code slice}
+     * {@code -> tensor} slot coercion ({@code BIP108-D2}) at {@code site} when {@code actual} is a
+     * valid tensor {@code DType} sequence.
+     */
+    static Type.Tensor asOrCoerceTensor(TypeChecker checker, AstNode site, Type actual) {
+        if (actual instanceof Type.Tensor tt) {
+            return tt;
+        }
+        if (actual instanceof Type.Array arr
+                && TensorTypeAlgebra.isConcreteTensorDType(arr.element())) {
+            Type.Tensor coerced = new Type.Tensor(Type.unrefined(arr.element()), arr.shape());
+            if (site != null) {
+                checker.walk.tensorCoercions.put(site, coerced);
+            }
+            return coerced;
+        }
+        if (actual instanceof Type.Slice sl
+                && TensorTypeAlgebra.isConcreteTensorDType(sl.element())) {
+            Type.Tensor coerced = new Type.Tensor(Type.unrefined(sl.element()), sl.shape());
+            if (site != null) {
+                checker.walk.tensorCoercions.put(site, coerced);
+            }
+            return coerced;
+        }
+        return null;
+    }
+
     static Type binaryOp(
             TypeChecker checker,
             AstExpr.BinaryOp op,
@@ -103,9 +131,12 @@ final class TensorCallTyping {
             checker.warn("Unsupported tensor operator '" + opText + "'", ctx);
             return Type.ERROR;
         }
-        if (leftIsTensor && rightIsTensor) {
-            return checkTensorTensorBinary(
-                    checker, binKind, (Type.Tensor) left, (Type.Tensor) right, ctx, false);
+        Type.Tensor leftTen =
+                leftIsTensor ? (Type.Tensor) left : asOrCoerceTensor(checker, leftAt, left);
+        Type.Tensor rightTen =
+                rightIsTensor ? (Type.Tensor) right : asOrCoerceTensor(checker, rightAt, right);
+        if (leftTen != null && rightTen != null) {
+            return checkTensorTensorBinary(checker, binKind, leftTen, rightTen, ctx, false);
         }
         // Tensor op scalar or scalar op Tensor: contextual literal adaptation + matching scalar
         Type.Tensor tensor = leftIsTensor ? (Type.Tensor) left : (Type.Tensor) right;
@@ -603,7 +634,8 @@ final class TensorCallTyping {
         List<Type.Tensor> tensors = new ArrayList<>(args.size() - 1);
         for (int i = 1; i < args.size(); i++) {
             Type t = checker.synth(args.get(i).value());
-            if (!(t instanceof Type.Tensor tt)) {
+            Type.Tensor tt = asOrCoerceTensor(checker, args.get(i).value(), t);
+            if (tt == null) {
                 checker.warn("tensor." + name + " requires tensor operands, got " + t, args.get(i));
                 return Type.ERROR;
             }
@@ -711,11 +743,14 @@ final class TensorCallTyping {
         Type ct = checker.synth(args.get(0).value());
         Type xt = checker.synth(args.get(1).value());
         Type yt = checker.synth(args.get(2).value());
-        if (!(ct instanceof Type.Tensor cond) || cond.element() != Type.BOOL) {
+        Type.Tensor cond = asOrCoerceTensor(checker, args.get(0).value(), ct);
+        Type.Tensor x = asOrCoerceTensor(checker, args.get(1).value(), xt);
+        Type.Tensor y = asOrCoerceTensor(checker, args.get(2).value(), yt);
+        if (cond == null || cond.element() != Type.BOOL) {
             checker.warn("tensor.where expects a bool tensor condition, got " + ct, args.get(0));
             return Type.ERROR;
         }
-        if (!(xt instanceof Type.Tensor x) || !(yt instanceof Type.Tensor y)) {
+        if (x == null || y == null) {
             checker.warn("tensor.where expects tensor branches", ctx);
             return Type.ERROR;
         }
@@ -755,7 +790,8 @@ final class TensorCallTyping {
         List<Type.Tensor> inputs = new ArrayList<>(args.size() - 1);
         for (int i = 1; i < args.size(); i++) {
             Type t = checker.synth(args.get(i).value());
-            if (!(t instanceof Type.Tensor tt)) {
+            Type.Tensor tt = asOrCoerceTensor(checker, args.get(i).value(), t);
+            if (tt == null) {
                 checker.warn("tensor.einsum expects tensor operands, got " + t, args.get(i));
                 return Type.ERROR;
             }
@@ -823,7 +859,9 @@ final class TensorCallTyping {
             }
             labels.add(lbl);
         }
-        if (!(ta instanceof Type.Tensor a) || !(tb instanceof Type.Tensor b)) {
+        Type.Tensor a = asOrCoerceTensor(checker, args.get(0).value(), ta);
+        Type.Tensor b = asOrCoerceTensor(checker, args.get(1).value(), tb);
+        if (a == null || b == null) {
             checker.warn("tensor.contract requires tensor operands", ctx);
             return Type.ERROR;
         }

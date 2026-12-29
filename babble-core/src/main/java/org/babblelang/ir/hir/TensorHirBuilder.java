@@ -135,10 +135,11 @@ final class TensorHirBuilder {
         ExprMeta intMeta = ExprMeta.of(line, PrimitiveKind.INT, true, false);
         // Pass 1: linear axis inversion (direct Var, Const*Var, Var+Const, Var-Const)
         for (TypedParam p : callable.params()) {
-            if (!(Type.withoutNull(p.type()) instanceof Type.Tensor tensor)) {
+            Type basePt = Type.withoutNull(p.type());
+            TensorShape shape = rankedShapeOf(basePt);
+            if (shape == null) {
                 continue;
             }
-            TensorShape shape = tensor.shape();
             HirVar hv = shape.isFixedRank() ? b.hirVar(p.binding()) : null;
             if (hv == null) {
                 continue;
@@ -148,7 +149,7 @@ final class TensorHirBuilder {
                         TensorShape.invertAxis(((ShapeItem.Axis) shape.items().get(i)).dim());
                 if (inv instanceof TensorShape.AxisInversion.Linear lin
                         && lin.varName().equals(dimName)) {
-                    HirExpr expr = dimCall(hv, shape, i, line, intMeta);
+                    HirExpr expr = dimCall(hv, basePt, shape, i, line, intMeta);
                     if (lin.offset() != 0) {
                         expr =
                                 binInt(
@@ -171,10 +172,11 @@ final class TensorHirBuilder {
         }
         // Pass 2: binary products where the other factor is derivable
         for (TypedParam p : callable.params()) {
-            if (!(Type.withoutNull(p.type()) instanceof Type.Tensor tensor)) {
+            Type basePt = Type.withoutNull(p.type());
+            TensorShape shape = rankedShapeOf(basePt);
+            if (shape == null) {
                 continue;
             }
-            TensorShape shape = tensor.shape();
             HirVar hv = shape.isFixedRank() ? b.hirVar(p.binding()) : null;
             if (hv == null) {
                 continue;
@@ -192,7 +194,7 @@ final class TensorHirBuilder {
                         if (other != null) {
                             return binInt(
                                     HirExpr.BinaryOp.FLOOR_DIV,
-                                    dimCall(hv, shape, i, line, intMeta),
+                                    dimCall(hv, basePt, shape, i, line, intMeta),
                                     other,
                                     intMeta);
                         }
@@ -203,9 +205,42 @@ final class TensorHirBuilder {
         return null;
     }
 
-    private static HirExpr dimCall(
-            HirVar hv, TensorShape shape, int axis, int line, ExprMeta intMeta) {
+    static TensorShape rankedShapeOf(Type basePt) {
+        if (basePt instanceof Type.Tensor t) return t.shape();
+        if (basePt instanceof Type.Array a) return a.shape();
+        if (basePt instanceof Type.Slice s) return s.shape();
+        return null;
+    }
+
+    static HirExpr dimCall(
+            HirVar hv, Type basePt, TensorShape shape, int axis, int line, ExprMeta intMeta) {
         HirExpr read = new HirExpr.VarRead(hv, ExprMeta.of(line, PrimitiveKind.NONE, false, false));
+        if (basePt instanceof Type.Array || basePt instanceof Type.Slice) {
+            Type elem =
+                    basePt instanceof Type.Array a ? a.element() : ((Type.Slice) basePt).element();
+            PrimitiveKind ek = PrimitiveKind.of(elem);
+            org.babblelang.analysis.model.SeqCallPlan sPlan =
+                    new org.babblelang.analysis.model.SeqCallPlan(
+                            org.babblelang.analysis.model.SeqCallPlan.OpKind.META_DIM,
+                            elem,
+                            shape,
+                            new int[] {axis},
+                            null,
+                            false,
+                            false,
+                            false,
+                            true);
+            return HirExpr.Intrinsic.ndSeqOp(
+                    sPlan,
+                    ek,
+                    NdSeqHirBuilder.buildHirElementType(elem, ek, null),
+                    null,
+                    read,
+                    List.of(),
+                    List.of(),
+                    false,
+                    intMeta);
+        }
         TensorCallPlan dimPlan =
                 new TensorCallPlan(
                         OpKind.META_DIM,

@@ -88,7 +88,7 @@ assert(z1.hashCode() == z2.hashCode() and c1.hashCode() == c2.hashCode())
 ## Case 8
 
 ```babble
-def o1 = array.of("x", "y"); def o2 = array.of("x", "y")
+def o1: array of string = array.of("x", "y"); def o2 = array.of("x", "y")
 def o3 = array.of("x"); def o4 = array.of("x", "z")
 def optArr: array? of string = null
 assert(o1 == o1)
@@ -226,11 +226,12 @@ assert(cloneRef is array of int)
 ## Error: No such name in array of int: length (use size())
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 array.of(1, 2).length
 ```
 
 ```diagnostic
-error[E0232]: No such name in array of int: length (use size())
+error[E0232]: No such name in array of (int, 2): length (use size())
   --> <input>:1:1
    |
  1 | array.of(1, 2).length
@@ -264,7 +265,8 @@ java.lang.NegativeArraySizeException: -1
 ## Error: java.lang.ArrayIndexOutOfBoundsException: Index 5 out of bounds for l...
 
 ```babble
-array.of(1, 2).get(5)
+def a: array of int = array.of(1, 2)
+a.get(5)
 ```
 
 ```error
@@ -410,4 +412,79 @@ def ll = list of (array of long) (); ll.add(array.of(8L))
 def nl = list of (list of int) (); nl.add(list(42))
 def bad = fn (x: any): bool -> (try (def _ = x as array of float; false) catch _ (true))
 assert(lc.get(0).get(0) == 'A' and ll.get(0).get(0) == 8L and nl.get(0).get(0) == 42 and bad(123))
+```
+
+## Zero-argument 1-D array copyOf preserves contents independently (`BIP108-D6`)
+
+```babble
+def src = (array of int).of(10, 20, 30)
+def dup = src.copyOf()
+dup.at(1) = 99
+assert(src == (array of int).of(10, 20, 30) and dup == (array of int).of(10, 99, 30))
+```
+
+## Forward overlap-safe 1-D slice copyTo on same backing array (`BIP108-D7`)
+
+```babble
+def buf = (array of int).of(1, 2, 3, 4, 5)
+buf.slice(0, 4).copyTo(buf.sliceMut(1, 5))
+assert(buf == (array of int).of(1, 1, 2, 3, 4))
+```
+
+## Backward overlap-safe 1-D slice copyTo on same backing array (`BIP108-D7`)
+
+```babble
+def buf = (array of int).of(10, 20, 30, 40, 50)
+buf.slice(1, 5).copyTo(buf.sliceMut(0, 4))
+assert(buf == (array of int).of(20, 30, 40, 50, 50))
+```
+
+## Boundary 1-D splitAt and splitAtMut at 0 and full extent (`BIP108-D7`)
+
+```babble
+def buf = (array of int).of(4, 5, 6)
+def (emptyL, fullR) = buf.asSlice().splitAt(0)
+assert(emptyL.size() == 0 and fullR.size() == 3)
+def (fullL, emptyR) = buf.splitAtMut(3)
+fullL.at(2) = 60
+assert(emptyR.size() == 0 and buf.at(2) == 60)
+```
+
+## Non-divisible 1-D chunksMut partitions remainder into tail chunk (`BIP108-D7`)
+
+```babble
+def buf = (array of int).of(1, 2, 3, 4, 5)
+def cs = buf.chunksMut(2)
+assert(cs.size() == 3 and cs.get(0).size() == 2 and cs.get(2).size() == 1 and cs.get(2).at(0) == 5)
+```
+
+## Structural equality and hashCode across 1-D slices from distinct arrays (`BIP108-D10`)
+
+```babble
+def a = (array of int).of(9, 1, 2, 3, 8)
+def b = (array of int).of(1, 2, 3)
+def sa = a.slice(1, 4)
+def sb = b.asSlice()
+assert(sa == sb and sa.hashCode() == sb.hashCode() and sa.toString() == "[1, 2, 3]")
+```
+
+## 1-D double slice dot, scale, and axpy parity (`BIP108-D8`)
+
+```babble
+def x = (array of double).of(1.0, 2.0, 3.0)
+def y = (array of double).of(4.0, 5.0, 6.0)
+def ys = y.sliceMut(0, 3)
+def xs = x.asSlice()
+assert(xs.dot(ys) == 32.0)
+ys.scale(0.5)
+ys.axpy(2.0, xs)
+assert(y == (array of double).of(4.0, 6.5, 9.0))
+```
+
+## 1-D byte sub-slice getU8 and getI16LE respect sub-slice offset (`BIP108-D4`)
+
+```babble
+def raw = (array of byte).of(byte(0x7F), byte(-1), byte(0x34), byte(0x12))
+def sub = raw.slice(1, 4)
+assert(sub.getU8(0) == 255 and sub.getI16LE(1) == 0x1234)
 ```

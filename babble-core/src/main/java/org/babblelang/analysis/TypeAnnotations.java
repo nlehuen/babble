@@ -671,10 +671,10 @@ final class TypeAnnotations {
         if (simple == null || simple.typeArgs() == null) {
             return data;
         }
-        if (data instanceof Type.Array arr) {
+        if (data instanceof Type.Array || data instanceof Type.Slice) {
             AstType.CapPrefix argCap = simpleTypeArgCapPrefix(simple, 0);
             AstNode argNode = simpleTypeArgNode(simple, 0);
-            Type elem = arr.element();
+            Type elem = data instanceof Type.Array a ? a.element() : ((Type.Slice) data).element();
             rejectBorrowedStoredTypeArgs(argNode, elem);
             Capability argAliasCap =
                     argCap == null ? aliasCapability(simpleTypeArgSimple(simple, 0), scope) : null;
@@ -684,9 +684,11 @@ final class TypeAnnotations {
                                             || argAliasCap == Capability.CONST_BORROWED))
                             || (argCap != null && argCap.isBorrowed() && !argCap.isMut());
             if (bareOrBorrowed && !checker.isDeeplyImmutable(elem)) {
-                return arr.withCapability(Capability.CONST_BORROWED);
+                return data instanceof Type.Array a
+                        ? a.withCapability(Capability.CONST_BORROWED)
+                        : ((Type.Slice) data).withCapability(Capability.CONST_BORROWED);
             }
-            return arr;
+            return data;
         }
         if (data instanceof TupleType tup) {
             return TupleTypeAnnotations.applyBorrowedViewTuple(this, simple, tup, scope);
@@ -1301,9 +1303,28 @@ final class TypeAnnotations {
 
     private Type instantiateArrayOrSliceType(
             AstType.Simple simple, ScopeNode scope, boolean isSlice) {
-        if (simple.typeArgs() == null) {
+        if (simple.typeArgs() == null || simple.typeArgs().args().isEmpty()) {
             checker.warn("Missing type arguments: " + sourceText(simple), simple);
             return Type.ERROR;
+        }
+        List<AstType.TypeArg> rawArgs = simple.typeArgs().args();
+        if (rawArgs.size() >= 2) {
+            AstType.TypeArg first = rawArgs.getFirst();
+            Type elem = TupleTypeAnnotations.resolveTypeArg(this, first, scope);
+            if (elem == Type.ERROR) {
+                return Type.ERROR;
+            }
+            Capability cap = TupleTypeAnnotations.resolveTypeArgCapability(this, first, scope);
+            if (!isSlice) {
+                SliceTypeAnnotations.checkStoredTypeArg(this, elem, simple);
+            }
+            var shape =
+                    TensorTypeAnnotations.parseShapeArgs(
+                            this, rawArgs.subList(1, rawArgs.size()), scope, simple);
+            if (shape == null) {
+                return Type.ERROR;
+            }
+            return isSlice ? new Type.Slice(elem, shape, cap) : new Type.Array(elem, shape, cap);
         }
         List<Type> args = resolveTypeArguments(simple, scope);
         if (args == null) {

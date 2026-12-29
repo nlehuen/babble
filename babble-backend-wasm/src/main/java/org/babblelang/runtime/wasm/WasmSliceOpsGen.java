@@ -22,6 +22,7 @@ public final class WasmSliceOpsGen {
     public static final int SLICE_BACKING_FIELD = 0;
     public static final int SLICE_OFFSET_FIELD = 1;
     public static final int SLICE_LENGTH_FIELD = 2;
+    public static final int SLICE_STRIDE_FIELD = 3;
 
     private static final PrimitiveKind[] ARRAY_KINDS = {
         PrimitiveKind.BYTE,
@@ -65,12 +66,26 @@ public final class WasmSliceOpsGen {
     private int fnScaleDoubleRaw = -1;
     private int fnAxpyFloatRaw = -1;
     private int fnAxpyDoubleRaw = -1;
+    private final WasmModule.FuncDef defSliceEq;
+    private final WasmModule.FuncDef defSliceHash;
+    private final WasmModule.FuncDef defSliceFmt;
     private WasmLinearMemoryGen lin;
     private WasmSimdKernelsGen simdKernels;
+    private WasmNdSeqBlasGen ndBlas;
 
     public void setSimdKernels(WasmLinearMemoryGen lin, WasmSimdKernelsGen simdKernels) {
         this.lin = lin;
         this.simdKernels = simdKernels;
+    }
+
+    public void setNdBlas(WasmNdSeqBlasGen ndBlas) {
+        this.ndBlas = ndBlas;
+    }
+
+    public void emitPolymorphicBodies(int fnNdEq, int fnNdHash, int fnNdFmt, int fnSameDomain) {
+        emitEquals(defSliceEq, fnNdEq, fnSameDomain);
+        emitHashCode(defSliceHash, fnNdHash);
+        emitFormat(defSliceFmt, fnNdFmt);
     }
 
     public WasmSliceOpsGen(
@@ -231,6 +246,9 @@ public final class WasmSliceOpsGen {
         this.fnSliceEq = dEq.funcIndex();
         this.fnSliceHash = dHash.funcIndex();
         this.fnSliceFmt = dFmt.funcIndex();
+        this.defSliceEq = dEq;
+        this.defSliceHash = dHash;
+        this.defSliceFmt = dFmt;
 
         emitOfArray(dOfArray);
         emitOfRange(dOfRange);
@@ -243,9 +261,6 @@ public final class WasmSliceOpsGen {
         emitCopyTo(dCopyTo);
         emitCopyFromArray(dCopyFromArr);
         emitToArray(dToArray);
-        emitEquals(dEq);
-        emitHashCode(dHash);
-        emitFormat(dFmt);
     }
 
     // ---------------------------------------------------------------- runtime helpers
@@ -303,6 +318,7 @@ public final class WasmSliceOpsGen {
                 .localGet(arr)
                 .refAsNonNull()
                 .call(arrays.fnArraySize)
+                .i32Const(1)
                 .structNew(ts.sliceType);
     }
 
@@ -310,15 +326,20 @@ public final class WasmSliceOpsGen {
         WasmCodeBuilder c = fn.code();
         int arr = fn.addLocal("a", WasmValType.refNull(ts.arrayBaseType), 4);
         int bound = fn.addLocal("bound", WasmValType.I32, 4);
+        int newLen = fn.addLocal("newLen", WasmValType.I32, 4);
         emitRequireArray(c, 0, 3, arr);
         c.localGet(arr).refAsNonNull().call(arrays.fnArraySize).localSet(bound);
         emitCheckRange(c, 1, 2, bound, 3);
+        c.localGet(2).localGet(1).op(SimpleOp.I32_SUB).localSet(newLen);
         c.localGet(arr)
                 .refAsNonNull()
+                .i32Const(0)
                 .localGet(1)
-                .localGet(2)
-                .localGet(1)
-                .op(SimpleOp.I32_SUB)
+                .localGet(newLen)
+                .op(SimpleOp.I32_EQZ)
+                .select()
+                .localGet(newLen)
+                .i32Const(1)
                 .structNew(ts.sliceType);
     }
 
@@ -329,38 +350,65 @@ public final class WasmSliceOpsGen {
         emitRequireArray(c, 0, 3, arr);
         c.localGet(arr).refAsNonNull().call(arrays.fnArraySize).localSet(bound);
         emitCheckLen(c, 1, 2, bound, 3);
-        c.localGet(arr).refAsNonNull().localGet(1).localGet(2).structNew(ts.sliceType);
+        c.localGet(arr)
+                .refAsNonNull()
+                .i32Const(0)
+                .localGet(1)
+                .localGet(2)
+                .op(SimpleOp.I32_EQZ)
+                .select()
+                .localGet(2)
+                .i32Const(1)
+                .structNew(ts.sliceType);
     }
 
     private void emitSubRange(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         int bound = fn.addLocal("bound", WasmValType.I32, 4);
+        int st = fn.addLocal("st", WasmValType.I32, 4);
+        int newLen = fn.addLocal("newLen", WasmValType.I32, 4);
         c.localGet(0).structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(bound);
+        c.localGet(0).structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(st);
         emitCheckRange(c, 1, 2, bound, 3);
+        c.localGet(2).localGet(1).op(SimpleOp.I32_SUB).localSet(newLen);
         c.localGet(0)
                 .structGet(ts.sliceType, SLICE_BACKING_FIELD)
+                .i32Const(0)
                 .localGet(0)
                 .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
                 .localGet(1)
+                .localGet(st)
+                .op(SimpleOp.I32_MUL)
                 .op(SimpleOp.I32_ADD)
-                .localGet(2)
-                .localGet(1)
-                .op(SimpleOp.I32_SUB)
+                .localGet(newLen)
+                .op(SimpleOp.I32_EQZ)
+                .select()
+                .localGet(newLen)
+                .localGet(st)
                 .structNew(ts.sliceType);
     }
 
     private void emitSubLen(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         int bound = fn.addLocal("bound", WasmValType.I32, 4);
+        int st = fn.addLocal("st", WasmValType.I32, 4);
         c.localGet(0).structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(bound);
+        c.localGet(0).structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(st);
         emitCheckLen(c, 1, 2, bound, 3);
         c.localGet(0)
                 .structGet(ts.sliceType, SLICE_BACKING_FIELD)
+                .i32Const(0)
                 .localGet(0)
                 .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
                 .localGet(1)
+                .localGet(st)
+                .op(SimpleOp.I32_MUL)
                 .op(SimpleOp.I32_ADD)
                 .localGet(2)
+                .op(SimpleOp.I32_EQZ)
+                .select()
+                .localGet(2)
+                .localGet(st)
                 .structNew(ts.sliceType);
     }
 
@@ -368,6 +416,8 @@ public final class WasmSliceOpsGen {
         WasmCodeBuilder c = fn.code();
         int len = fn.addLocal("len", WasmValType.I32, 3);
         int off = fn.addLocal("off", WasmValType.I32, 3);
+        int st = fn.addLocal("st", WasmValType.I32, 3);
+        int rLen = fn.addLocal("rLen", WasmValType.I32, 3);
         int backing = fn.addLocal("b", WasmValType.refNull(ts.arrayBaseType), 3);
         c.localGet(0).structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(len);
         c.localGet(1)
@@ -381,21 +431,32 @@ public final class WasmSliceOpsGen {
         rt.emitStringLit(c, "Split index out of bounds");
         c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
         c.localGet(0).structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(off);
+        c.localGet(0).structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(st);
         c.localGet(0).structGet(ts.sliceType, SLICE_BACKING_FIELD).localSet(backing);
-        // left = Slice(b, off, mid), right = Slice(b, off + mid, len - mid)
+        c.localGet(len).localGet(1).op(SimpleOp.I32_SUB).localSet(rLen);
         c.localGet(backing)
                 .refAsNonNull()
+                .i32Const(0)
                 .localGet(off)
                 .localGet(1)
+                .op(SimpleOp.I32_EQZ)
+                .select()
+                .localGet(1)
+                .localGet(st)
                 .structNew(ts.sliceType)
                 .localGet(backing)
                 .refAsNonNull()
+                .i32Const(0)
                 .localGet(off)
                 .localGet(1)
+                .localGet(st)
+                .op(SimpleOp.I32_MUL)
                 .op(SimpleOp.I32_ADD)
-                .localGet(len)
-                .localGet(1)
-                .op(SimpleOp.I32_SUB)
+                .localGet(rLen)
+                .op(SimpleOp.I32_EQZ)
+                .select()
+                .localGet(rLen)
+                .localGet(st)
                 .structNew(ts.sliceType)
                 .arrayNewFixed(ts.anyArrType, 2)
                 .call(tuples.fnTupleFromArr);
@@ -405,6 +466,7 @@ public final class WasmSliceOpsGen {
         WasmCodeBuilder c = fn.code();
         int len = fn.addLocal("len", WasmValType.I32, 3);
         int off = fn.addLocal("off", WasmValType.I32, 3);
+        int st = fn.addLocal("st", WasmValType.I32, 3);
         int pos = fn.addLocal("pos", WasmValType.I32, 3);
         int end = fn.addLocal("end", WasmValType.I32, 3);
         int out = fn.addLocal("out", WasmValType.refNull(ts.listType), 3);
@@ -413,6 +475,7 @@ public final class WasmSliceOpsGen {
         c.localGet(2).call(rt.fnThrowMsg).unreachable().end();
         c.localGet(0).structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(len);
         c.localGet(0).structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(off);
+        c.localGet(0).structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(st);
         c.i32Const(4).call(cols.fnListNew).localSet(out);
         c.i32Const(0).localSet(pos);
         c.block().loop();
@@ -425,10 +488,13 @@ public final class WasmSliceOpsGen {
                 .structGet(ts.sliceType, SLICE_BACKING_FIELD)
                 .localGet(off)
                 .localGet(pos)
+                .localGet(st)
+                .op(SimpleOp.I32_MUL)
                 .op(SimpleOp.I32_ADD)
                 .localGet(end)
                 .localGet(pos)
                 .op(SimpleOp.I32_SUB)
+                .localGet(st)
                 .structNew(ts.sliceType)
                 .call(cols.fnListAdd)
                 .drop();
@@ -441,11 +507,13 @@ public final class WasmSliceOpsGen {
         WasmCodeBuilder c = fn.code();
         int len = fn.addLocal("len", WasmValType.I32, 5);
         int off = fn.addLocal("off", WasmValType.I32, 5);
+        int st = fn.addLocal("st", WasmValType.I32, 5);
         int i = fn.addLocal("i", WasmValType.I32, 5);
         int b = fn.addLocal("b", WasmValType.refNull(ts.arrayBaseType), 5);
         c.localGet(0).structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(len);
         emitCheckRange(c, 1, 2, len, 4);
         c.localGet(0).structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(off);
+        c.localGet(0).structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(st);
         c.localGet(0).structGet(ts.sliceType, SLICE_BACKING_FIELD).localSet(b);
         c.localGet(1).localSet(i);
         c.block().loop();
@@ -454,6 +522,8 @@ public final class WasmSliceOpsGen {
                 .refAsNonNull()
                 .localGet(off)
                 .localGet(i)
+                .localGet(st)
+                .op(SimpleOp.I32_MUL)
                 .op(SimpleOp.I32_ADD)
                 .localGet(3)
                 .localGet(4)
@@ -463,18 +533,55 @@ public final class WasmSliceOpsGen {
         c.br(0).end().end();
     }
 
+    private void emitStridedForwardLoop(
+            WasmCodeBuilder c,
+            int srcArr,
+            int srcBase,
+            int srcSt,
+            int dstArr,
+            int dstBase,
+            int dstSt,
+            int len,
+            int line,
+            int iLocal) {
+        c.i32Const(0).localSet(iLocal);
+        c.block().loop();
+        c.localGet(iLocal).localGet(len).op(SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(dstArr).refAsNonNull().localGet(dstBase).localGet(iLocal);
+        if (dstSt >= 0) c.localGet(dstSt).op(SimpleOp.I32_MUL);
+        c.op(SimpleOp.I32_ADD).localGet(srcArr).refAsNonNull().localGet(srcBase).localGet(iLocal);
+        if (srcSt >= 0) c.localGet(srcSt).op(SimpleOp.I32_MUL);
+        c.op(SimpleOp.I32_ADD)
+                .localGet(line)
+                .call(arrays.fnArrayGetBoxed)
+                .localGet(line)
+                .call(arrays.fnArraySetBoxed)
+                .drop();
+        c.localGet(iLocal).i32Const(1).op(SimpleOp.I32_ADD).localSet(iLocal);
+        c.br(0).end().end();
+    }
+
     private void emitCopyLoop(
             WasmCodeBuilder c,
             int srcArr,
             int srcBase,
+            int srcSt,
             int dstArr,
             int dstBase,
+            int dstSt,
             int len,
             int line,
-            int iLocal) {
+            int iLocal,
+            int tmpLocal) {
         c.localGet(len).i32Const(0).op(SimpleOp.I32_EQ).if_().return_().end();
-        // Overlap check: srcArr == dstArr && dstBase > srcBase && dstBase - srcBase < len ->
-        // backward
+        c.localGet(srcSt)
+                .i32Const(1)
+                .op(SimpleOp.I32_EQ)
+                .localGet(dstSt)
+                .i32Const(1)
+                .op(SimpleOp.I32_EQ)
+                .op(SimpleOp.I32_AND)
+                .if_();
         c.localGet(srcArr)
                 .localGet(dstArr)
                 .op(SimpleOp.REF_EQ)
@@ -510,6 +617,30 @@ public final class WasmSliceOpsGen {
         c.localGet(iLocal).i32Const(1).op(SimpleOp.I32_SUB).localSet(iLocal);
         c.br(0).end().end();
         c.else_();
+        emitStridedForwardLoop(c, srcArr, srcBase, -1, dstArr, dstBase, -1, len, line, iLocal);
+        c.end();
+        c.return_().end();
+
+        c.localGet(srcArr).localGet(dstArr).op(SimpleOp.REF_EQ).if_();
+        c.localGet(len).arrayNewDefault(ts.anyArrType).localSet(tmpLocal);
+        c.i32Const(0).localSet(iLocal);
+        c.block().loop();
+        c.localGet(iLocal).localGet(len).op(SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(tmpLocal)
+                .refAsNonNull()
+                .localGet(iLocal)
+                .localGet(srcArr)
+                .refAsNonNull()
+                .localGet(srcBase)
+                .localGet(iLocal)
+                .localGet(srcSt)
+                .op(SimpleOp.I32_MUL)
+                .op(SimpleOp.I32_ADD)
+                .localGet(line)
+                .call(arrays.fnArrayGetBoxed)
+                .arraySet(ts.anyArrType);
+        c.localGet(iLocal).i32Const(1).op(SimpleOp.I32_ADD).localSet(iLocal);
+        c.br(0).end().end();
         c.i32Const(0).localSet(iLocal);
         c.block().loop();
         c.localGet(iLocal).localGet(len).op(SimpleOp.I32_GE_S).brIf(1);
@@ -517,24 +648,32 @@ public final class WasmSliceOpsGen {
                 .refAsNonNull()
                 .localGet(dstBase)
                 .localGet(iLocal)
+                .localGet(dstSt)
+                .op(SimpleOp.I32_MUL)
                 .op(SimpleOp.I32_ADD)
-                .localGet(srcArr)
+                .localGet(tmpLocal)
                 .refAsNonNull()
-                .localGet(srcBase)
                 .localGet(iLocal)
-                .op(SimpleOp.I32_ADD)
-                .localGet(line)
-                .call(arrays.fnArrayGetBoxed)
+                .arrayGet(ts.anyArrType)
                 .localGet(line)
                 .call(arrays.fnArraySetBoxed)
                 .drop();
         c.localGet(iLocal).i32Const(1).op(SimpleOp.I32_ADD).localSet(iLocal);
         c.br(0).end().end();
+        c.else_();
+        emitStridedForwardLoop(
+                c, srcArr, srcBase, srcSt, dstArr, dstBase, dstSt, len, line, iLocal);
         c.end();
     }
 
     private void emitResolveDst(
-            WasmCodeBuilder c, int dstParam, int lineParam, int dstArr, int dstOff0, int dstLen) {
+            WasmCodeBuilder c,
+            int dstParam,
+            int lineParam,
+            int dstArr,
+            int dstOff0,
+            int dstLen,
+            int dstSt) {
         c.localGet(dstParam).refTest(ts.sliceType).if_();
         c.localGet(dstParam)
                 .refCast(ts.sliceType)
@@ -548,6 +687,10 @@ public final class WasmSliceOpsGen {
                 .refCast(ts.sliceType)
                 .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
                 .localSet(dstLen);
+        c.localGet(dstParam)
+                .refCast(ts.sliceType)
+                .structGet(ts.sliceType, SLICE_STRIDE_FIELD)
+                .localSet(dstSt);
         c.else_();
         c.localGet(dstParam).refIsNull().if_();
         rt.emitStringLit(c, "copyTo target cannot be null");
@@ -555,6 +698,7 @@ public final class WasmSliceOpsGen {
         c.localGet(dstParam).refCast(ts.arrayBaseType).localSet(dstArr);
         c.i32Const(0).localSet(dstOff0);
         c.localGet(dstArr).refAsNonNull().call(arrays.fnArraySize).localSet(dstLen);
+        c.i32Const(1).localSet(dstSt);
         c.end();
     }
 
@@ -563,25 +707,36 @@ public final class WasmSliceOpsGen {
         WasmCodeBuilder c = fn.code();
         int srcArr = fn.addLocal("srcArr", WasmValType.refNull(ts.arrayBaseType), 6);
         int srcLen = fn.addLocal("srcLen", WasmValType.I32, 6);
+        int srcSt = fn.addLocal("srcSt", WasmValType.I32, 6);
         int srcBase = fn.addLocal("srcBase", WasmValType.I32, 6);
         int dstArr = fn.addLocal("dstArr", WasmValType.refNull(ts.arrayBaseType), 6);
         int dstOff0 = fn.addLocal("dstOff0", WasmValType.I32, 6);
         int dstLen = fn.addLocal("dstLen", WasmValType.I32, 6);
+        int dstSt = fn.addLocal("dstSt", WasmValType.I32, 6);
         int dstBase = fn.addLocal("dstBase", WasmValType.I32, 6);
         int i = fn.addLocal("i", WasmValType.I32, 6);
+        int tmp = fn.addLocal("tmp", WasmValType.refNull(ts.anyArrType), 6);
 
         c.localGet(0).structGet(ts.sliceType, SLICE_BACKING_FIELD).localSet(srcArr);
         c.localGet(0).structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(srcLen);
-        emitResolveDst(c, 1, 5, dstArr, dstOff0, dstLen);
+        c.localGet(0).structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(srcSt);
+        emitResolveDst(c, 1, 5, dstArr, dstOff0, dstLen, dstSt);
         emitCheckLen(c, 3, 4, srcLen, 5);
         emitCheckLen(c, 2, 4, dstLen, 5);
         c.localGet(0)
                 .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
                 .localGet(3)
+                .localGet(srcSt)
+                .op(SimpleOp.I32_MUL)
                 .op(SimpleOp.I32_ADD)
                 .localSet(srcBase);
-        c.localGet(dstOff0).localGet(2).op(SimpleOp.I32_ADD).localSet(dstBase);
-        emitCopyLoop(c, srcArr, srcBase, dstArr, dstBase, 4, 5, i);
+        c.localGet(dstOff0)
+                .localGet(2)
+                .localGet(dstSt)
+                .op(SimpleOp.I32_MUL)
+                .op(SimpleOp.I32_ADD)
+                .localSet(dstBase);
+        emitCopyLoop(c, srcArr, srcBase, srcSt, dstArr, dstBase, dstSt, 4, 5, i, tmp);
     }
 
     private void emitCopyFromArray(WasmModule.FuncDef fn) {
@@ -589,19 +744,28 @@ public final class WasmSliceOpsGen {
         WasmCodeBuilder c = fn.code();
         int srcArr = fn.addLocal("srcArr", WasmValType.refNull(ts.arrayBaseType), 6);
         int srcLen = fn.addLocal("srcLen", WasmValType.I32, 6);
+        int oneSt = fn.addLocal("oneSt", WasmValType.I32, 6);
         int dstArr = fn.addLocal("dstArr", WasmValType.refNull(ts.arrayBaseType), 6);
         int dstOff0 = fn.addLocal("dstOff0", WasmValType.I32, 6);
         int dstLen = fn.addLocal("dstLen", WasmValType.I32, 6);
+        int dstSt = fn.addLocal("dstSt", WasmValType.I32, 6);
         int dstBase = fn.addLocal("dstBase", WasmValType.I32, 6);
         int i = fn.addLocal("i", WasmValType.I32, 6);
+        int tmp = fn.addLocal("tmp", WasmValType.refNull(ts.anyArrType), 6);
 
         emitRequireArray(c, 0, 5, srcArr);
         c.localGet(srcArr).refAsNonNull().call(arrays.fnArraySize).localSet(srcLen);
-        emitResolveDst(c, 1, 5, dstArr, dstOff0, dstLen);
+        c.i32Const(1).localSet(oneSt);
+        emitResolveDst(c, 1, 5, dstArr, dstOff0, dstLen, dstSt);
         emitCheckLen(c, 3, 4, srcLen, 5);
         emitCheckLen(c, 2, 4, dstLen, 5);
-        c.localGet(dstOff0).localGet(2).op(SimpleOp.I32_ADD).localSet(dstBase);
-        emitCopyLoop(c, srcArr, 3, dstArr, dstBase, 4, 5, i);
+        c.localGet(dstOff0)
+                .localGet(2)
+                .localGet(dstSt)
+                .op(SimpleOp.I32_MUL)
+                .op(SimpleOp.I32_ADD)
+                .localSet(dstBase);
+        emitCopyLoop(c, srcArr, 3, oneSt, dstArr, dstBase, dstSt, 4, 5, i, tmp);
     }
 
     private void emitToArray(WasmModule.FuncDef fn) {
@@ -609,9 +773,12 @@ public final class WasmSliceOpsGen {
         int b = fn.addLocal("b", WasmValType.refNull(ts.arrayBaseType), 1);
         int off = fn.addLocal("off", WasmValType.I32, 1);
         int len = fn.addLocal("len", WasmValType.I32, 1);
+        int st = fn.addLocal("st", WasmValType.I32, 1);
+        int i = fn.addLocal("i", WasmValType.I32, 1);
         c.localGet(0).structGet(ts.sliceType, SLICE_BACKING_FIELD).localSet(b);
         c.localGet(0).structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(off);
         c.localGet(0).structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(len);
+        c.localGet(0).structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(st);
         for (PrimitiveKind k : ARRAY_KINDS) {
             int wt = arrays.wrapperTypeFor(k);
             int bt = arrays.backingArrTypeFor(k);
@@ -629,12 +796,43 @@ public final class WasmSliceOpsGen {
                     .drop()
                     .localGet(len)
                     .if_()
+                    .localGet(st)
+                    .i32Const(1)
+                    .op(SimpleOp.I32_EQ)
+                    .if_()
                     .localGet(dst)
                     .i32Const(0)
                     .localGet(src)
                     .localGet(off)
                     .localGet(len)
                     .arrayCopy(bt, bt)
+                    .else_()
+                    .i32Const(0)
+                    .localSet(i)
+                    .block()
+                    .loop()
+                    .localGet(i)
+                    .localGet(len)
+                    .op(SimpleOp.I32_GE_S)
+                    .brIf(1)
+                    .localGet(dst)
+                    .localGet(i)
+                    .localGet(src)
+                    .localGet(off)
+                    .localGet(i)
+                    .localGet(st)
+                    .op(SimpleOp.I32_MUL)
+                    .op(SimpleOp.I32_ADD);
+            emitRawArrayGet(c, k, bt);
+            c.arraySet(bt)
+                    .localGet(i)
+                    .i32Const(1)
+                    .op(SimpleOp.I32_ADD)
+                    .localSet(i)
+                    .br(0)
+                    .end()
+                    .end()
+                    .end()
                     .end()
                     .localGet(b)
                     .refAsNonNull()
@@ -649,13 +847,15 @@ public final class WasmSliceOpsGen {
         c.localGet(b).refAsNonNull();
     }
 
-    private void emitEquals(WasmModule.FuncDef fn) {
+    private void emitEquals(WasmModule.FuncDef fn, int fnNdEq, int fnSameDomain) {
         WasmCodeBuilder c = fn.code();
         int sa = fn.addLocal("sa", WasmValType.refNull(ts.sliceType), 2);
         int sb = fn.addLocal("sb", WasmValType.refNull(ts.sliceType), 2);
         int len = fn.addLocal("len", WasmValType.I32, 2);
         int offA = fn.addLocal("offA", WasmValType.I32, 2);
         int offB = fn.addLocal("offB", WasmValType.I32, 2);
+        int stA = fn.addLocal("stA", WasmValType.I32, 2);
+        int stB = fn.addLocal("stB", WasmValType.I32, 2);
         int i = fn.addLocal("i", WasmValType.I32, 2);
         c.localGet(0).localGet(1).op(SimpleOp.REF_EQ).if_().i32Const(1).return_().end();
         c.localGet(0)
@@ -665,7 +865,9 @@ public final class WasmSliceOpsGen {
                 .op(SimpleOp.I32_AND)
                 .op(SimpleOp.I32_EQZ)
                 .if_()
-                .i32Const(0)
+                .localGet(0)
+                .localGet(1)
+                .call(fnNdEq)
                 .return_()
                 .end();
         c.localGet(0).refCast(ts.sliceType).localSet(sa);
@@ -678,12 +880,23 @@ public final class WasmSliceOpsGen {
                 .refAsNonNull()
                 .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
                 .op(SimpleOp.I32_NE)
+                .localGet(sa)
+                .refAsNonNull()
+                .structGet(ts.sliceType, SLICE_BACKING_FIELD)
+                .localGet(sb)
+                .refAsNonNull()
+                .structGet(ts.sliceType, SLICE_BACKING_FIELD)
+                .call(fnSameDomain)
+                .op(SimpleOp.I32_EQZ)
+                .op(SimpleOp.I32_OR)
                 .if_()
                 .i32Const(0)
                 .return_()
                 .end();
         c.localGet(sa).refAsNonNull().structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(offA);
         c.localGet(sb).refAsNonNull().structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(offB);
+        c.localGet(sa).refAsNonNull().structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(stA);
+        c.localGet(sb).refAsNonNull().structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(stB);
         c.i32Const(0).localSet(i);
         c.block().loop();
         c.localGet(i).localGet(len).op(SimpleOp.I32_GE_S).brIf(1);
@@ -692,6 +905,8 @@ public final class WasmSliceOpsGen {
                 .structGet(ts.sliceType, SLICE_BACKING_FIELD)
                 .localGet(offA)
                 .localGet(i)
+                .localGet(stA)
+                .op(SimpleOp.I32_MUL)
                 .op(SimpleOp.I32_ADD)
                 .i32Const(0)
                 .call(arrays.fnArrayGetBoxed)
@@ -700,6 +915,8 @@ public final class WasmSliceOpsGen {
                 .structGet(ts.sliceType, SLICE_BACKING_FIELD)
                 .localGet(offB)
                 .localGet(i)
+                .localGet(stB)
+                .op(SimpleOp.I32_MUL)
                 .op(SimpleOp.I32_ADD)
                 .i32Const(0)
                 .call(arrays.fnArrayGetBoxed)
@@ -714,16 +931,26 @@ public final class WasmSliceOpsGen {
         c.i32Const(1);
     }
 
-    private void emitHashCode(WasmModule.FuncDef fn) {
+    private void emitHashCode(WasmModule.FuncDef fn, int fnNdHash) {
         WasmCodeBuilder c = fn.code();
         int sl = fn.addLocal("sl", WasmValType.refNull(ts.sliceType), 1);
         int len = fn.addLocal("len", WasmValType.I32, 1);
         int off = fn.addLocal("off", WasmValType.I32, 1);
+        int st = fn.addLocal("st", WasmValType.I32, 1);
         int h = fn.addLocal("h", WasmValType.I32, 1);
         int i = fn.addLocal("i", WasmValType.I32, 1);
+        c.localGet(0)
+                .refTest(ts.sliceType)
+                .op(SimpleOp.I32_EQZ)
+                .if_()
+                .localGet(0)
+                .call(fnNdHash)
+                .return_()
+                .end();
         c.localGet(0).refCast(ts.sliceType).localSet(sl);
         c.localGet(sl).refAsNonNull().structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(len);
         c.localGet(sl).refAsNonNull().structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(off);
+        c.localGet(sl).refAsNonNull().structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(st);
         c.i32Const(1).localSet(h);
         c.i32Const(0).localSet(i);
         c.block().loop();
@@ -736,6 +963,8 @@ public final class WasmSliceOpsGen {
                 .structGet(ts.sliceType, SLICE_BACKING_FIELD)
                 .localGet(off)
                 .localGet(i)
+                .localGet(st)
+                .op(SimpleOp.I32_MUL)
                 .op(SimpleOp.I32_ADD)
                 .i32Const(0)
                 .call(arrays.fnArrayGetBoxed)
@@ -747,16 +976,26 @@ public final class WasmSliceOpsGen {
         c.localGet(h);
     }
 
-    private void emitFormat(WasmModule.FuncDef fn) {
+    private void emitFormat(WasmModule.FuncDef fn, int fnNdFmt) {
         WasmCodeBuilder c = fn.code();
         int sl = fn.addLocal("sl", WasmValType.refNull(ts.sliceType), 1);
         int len = fn.addLocal("len", WasmValType.I32, 1);
         int off = fn.addLocal("off", WasmValType.I32, 1);
+        int st = fn.addLocal("st", WasmValType.I32, 1);
         int i = fn.addLocal("i", WasmValType.I32, 1);
         int acc = fn.addLocal("acc", WasmValType.refNull(ts.stringType), 1);
+        c.localGet(0)
+                .refTest(ts.sliceType)
+                .op(SimpleOp.I32_EQZ)
+                .if_()
+                .localGet(0)
+                .call(fnNdFmt)
+                .return_()
+                .end();
         c.localGet(0).refCast(ts.sliceType).localSet(sl);
         c.localGet(sl).refAsNonNull().structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(len);
         c.localGet(sl).refAsNonNull().structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(off);
+        c.localGet(sl).refAsNonNull().structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(st);
         rt.emitStringLit(c, "[");
         c.localSet(acc);
         c.i32Const(0).localSet(i);
@@ -774,6 +1013,8 @@ public final class WasmSliceOpsGen {
                 .structGet(ts.sliceType, SLICE_BACKING_FIELD)
                 .localGet(off)
                 .localGet(i)
+                .localGet(st)
+                .op(SimpleOp.I32_MUL)
                 .op(SimpleOp.I32_ADD)
                 .i32Const(0)
                 .call(arrays.fnArrayGetBoxed)
@@ -789,7 +1030,7 @@ public final class WasmSliceOpsGen {
 
     // ---------------------------------------------------------------- lazy canonical 4-way BLAS-1
 
-    private int ensureDotRaw(boolean dbl) {
+    public int ensureDotRaw(boolean dbl) {
         if (dbl && fnDotDoubleRaw >= 0) return fnDotDoubleRaw;
         if (!dbl && fnDotFloatRaw >= 0) return fnDotFloatRaw;
         int bt = dbl ? ts.f64ArrType : ts.f32ArrType;
@@ -915,7 +1156,7 @@ public final class WasmSliceOpsGen {
         return fnDotFloatRaw;
     }
 
-    private int ensureScaleRaw(boolean dbl) {
+    public int ensureScaleRaw(boolean dbl) {
         if (dbl && fnScaleDoubleRaw >= 0) return fnScaleDoubleRaw;
         if (!dbl && fnScaleFloatRaw >= 0) return fnScaleFloatRaw;
         int bt = dbl ? ts.f64ArrType : ts.f32ArrType;
@@ -952,7 +1193,7 @@ public final class WasmSliceOpsGen {
         return fnScaleFloatRaw;
     }
 
-    private int ensureAxpyRaw(boolean dbl) {
+    public int ensureAxpyRaw(boolean dbl) {
         if (dbl && fnAxpyDoubleRaw >= 0) return fnAxpyDoubleRaw;
         if (!dbl && fnAxpyFloatRaw >= 0) return fnAxpyFloatRaw;
         int bt = dbl ? ts.f64ArrType : ts.f32ArrType;
@@ -1107,6 +1348,9 @@ public final class WasmSliceOpsGen {
                             .localGet(sl)
                             .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
                             .localGet(idx)
+                            .localGet(sl)
+                            .structGet(ts.sliceType, SLICE_STRIDE_FIELD)
+                            .op(SimpleOp.I32_MUL)
                             .op(SimpleOp.I32_ADD);
                     emitRawArrayGet(c, ek, bt);
                     ctx.stackKind = ek;
@@ -1116,6 +1360,9 @@ public final class WasmSliceOpsGen {
                             .localGet(sl)
                             .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
                             .localGet(idx)
+                            .localGet(sl)
+                            .structGet(ts.sliceType, SLICE_STRIDE_FIELD)
+                            .op(SimpleOp.I32_MUL)
                             .op(SimpleOp.I32_ADD)
                             .i32Const(line)
                             .call(arrays.fnArrayGetBoxed);
@@ -1147,6 +1394,9 @@ public final class WasmSliceOpsGen {
                             .localGet(sl)
                             .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
                             .localGet(idx)
+                            .localGet(sl)
+                            .structGet(ts.sliceType, SLICE_STRIDE_FIELD)
+                            .op(SimpleOp.I32_MUL)
                             .op(SimpleOp.I32_ADD)
                             .localGet(val)
                             .arraySet(bt);
@@ -1164,6 +1414,9 @@ public final class WasmSliceOpsGen {
                             .localGet(sl)
                             .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
                             .localGet(idx)
+                            .localGet(sl)
+                            .structGet(ts.sliceType, SLICE_STRIDE_FIELD)
+                            .op(SimpleOp.I32_MUL)
                             .op(SimpleOp.I32_ADD)
                             .localGet(val)
                             .i32Const(line)
@@ -1261,8 +1514,12 @@ public final class WasmSliceOpsGen {
                         .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
                         .refAsNonNull()
                         .localSet(bArr);
+                int aSt = ctx.newLocal("$smASt", WasmValType.I32);
+                int bSt = ctx.newLocal("$smBSt", WasmValType.I32);
                 c.localGet(sa).structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(aOff);
                 c.localGet(sb).structGet(ts.sliceType, SLICE_OFFSET_FIELD).localSet(bOff);
+                c.localGet(sa).structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(aSt);
+                c.localGet(sb).structGet(ts.sliceType, SLICE_STRIDE_FIELD).localSet(bSt);
                 c.localGet(sa).structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(aLen);
                 c.localGet(sb).structGet(ts.sliceType, SLICE_LENGTH_FIELD).localSet(bLen);
                 c.localGet(aLen)
@@ -1274,8 +1531,18 @@ public final class WasmSliceOpsGen {
                         .localSet(minLen);
                 c.i32Const(0).localSet(i);
                 c.block().block().loop().localGet(i).localGet(minLen).op(SimpleOp.I32_GE_S).brIf(1);
-                c.localGet(aOff).localGet(i).op(SimpleOp.I32_ADD).localSet(aIdx);
-                c.localGet(bOff).localGet(i).op(SimpleOp.I32_ADD).localSet(bIdx);
+                c.localGet(aOff)
+                        .localGet(i)
+                        .localGet(aSt)
+                        .op(SimpleOp.I32_MUL)
+                        .op(SimpleOp.I32_ADD)
+                        .localSet(aIdx);
+                c.localGet(bOff)
+                        .localGet(i)
+                        .localGet(bSt)
+                        .op(SimpleOp.I32_MUL)
+                        .op(SimpleOp.I32_ADD)
+                        .localSet(bIdx);
                 arrays.emitUnboxedElemNotEqualAt(c, ek, bt, aArr, aIdx, bArr, bIdx);
                 c.if_()
                         .localGet(i)
@@ -1338,83 +1605,30 @@ public final class WasmSliceOpsGen {
                     emitByteSliceWrite(fe, in, op);
             case DOT -> {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
-                int wt = dbl ? ts.doubleArrayType : ts.floatArrayType;
-                int s1 = ctx.newLocal("$dotA", WasmValType.ref(ts.sliceType));
-                int s2 = ctx.newLocal("$dotB", WasmValType.ref(ts.sliceType));
                 fe.emitBoxed(in.receiver());
-                c.refCast(ts.sliceType).localSet(s1);
+                c.refCast(ts.sliceType);
                 fe.emitBoxed(in.args().get(0));
-                c.refCast(ts.sliceType).localSet(s2);
-                c.localGet(s1)
-                        .structGet(ts.sliceType, SLICE_BACKING_FIELD)
-                        .refCast(wt)
-                        .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
-                        .localGet(s1)
-                        .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
-                        .localGet(s1)
-                        .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
-                        .localGet(s2)
-                        .structGet(ts.sliceType, SLICE_BACKING_FIELD)
-                        .refCast(wt)
-                        .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
-                        .localGet(s2)
-                        .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
-                        .localGet(s2)
-                        .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
-                        .i32Const(line)
-                        .call(ensureDotRaw(dbl));
+                c.refCast(ts.sliceType);
+                c.i32Const(line).call(ndBlas.ensureDotSlice(dbl));
                 ctx.stackKind = dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT;
             }
             case SCALE -> {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
-                int wt = dbl ? ts.doubleArrayType : ts.floatArrayType;
-                int s1 = ctx.newLocal("$scA", WasmValType.ref(ts.sliceType));
                 fe.emitBoxed(in.receiver());
-                c.refCast(ts.sliceType).localSet(s1);
-                c.localGet(s1)
-                        .structGet(ts.sliceType, SLICE_BACKING_FIELD)
-                        .refCast(wt)
-                        .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
-                        .localGet(s1)
-                        .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
-                        .localGet(s1)
-                        .structGet(ts.sliceType, SLICE_LENGTH_FIELD);
+                c.refCast(ts.sliceType);
                 fe.emitAs(in.args().get(0), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
-                c.call(ensureScaleRaw(dbl));
+                c.call(ndBlas.ensureScaleSlice(dbl));
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case AXPY -> {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
-                int wt = dbl ? ts.doubleArrayType : ts.floatArrayType;
-                int s1 = ctx.newLocal("$axD", WasmValType.ref(ts.sliceType));
-                int alpha = ctx.newLocal("$axAl", dbl ? WasmValType.F64 : WasmValType.F32);
-                int s2 = ctx.newLocal("$axX", WasmValType.ref(ts.sliceType));
                 fe.emitBoxed(in.receiver());
-                c.refCast(ts.sliceType).localSet(s1);
+                c.refCast(ts.sliceType);
                 fe.emitAs(in.args().get(0), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
-                c.localSet(alpha);
                 fe.emitBoxed(in.args().get(1));
-                c.refCast(ts.sliceType).localSet(s2);
-                c.localGet(s1)
-                        .structGet(ts.sliceType, SLICE_BACKING_FIELD)
-                        .refCast(wt)
-                        .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
-                        .localGet(s1)
-                        .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
-                        .localGet(s1)
-                        .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
-                        .localGet(alpha)
-                        .localGet(s2)
-                        .structGet(ts.sliceType, SLICE_BACKING_FIELD)
-                        .refCast(wt)
-                        .structGet(wt, WasmTypeSystem.ARRAY_DATA_FIELD)
-                        .localGet(s2)
-                        .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
-                        .localGet(s2)
-                        .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
-                        .i32Const(line)
-                        .call(ensureAxpyRaw(dbl));
+                c.refCast(ts.sliceType);
+                c.i32Const(line).call(ndBlas.ensureAxpySlice(dbl));
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
@@ -1463,21 +1677,19 @@ public final class WasmSliceOpsGen {
         }
     }
 
-    private void emitByteSliceRead(
-            WasmFuncEmitter fe, HirExpr.Intrinsic in, HirIntrinsic.SliceOp op) {
-        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
-        WasmCodeBuilder c = ctx.code;
-        int line = in.meta().line();
-        int width = byteWidth(op.kind());
-        int sl = ctx.newLocal("$bsSl", WasmValType.ref(ts.sliceType));
-        int off = ctx.newLocal("$bsOff", WasmValType.I32);
-        int arr = ctx.newLocal("$bsArr", WasmValType.ref(ts.i8ArrType));
-        int abs = ctx.newLocal("$bsAbs", WasmValType.I32);
-        fe.emitBoxed(in.receiver());
-        c.refCast(ts.sliceType).localSet(sl);
-        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
-        c.localSet(off);
-        // Check 0 <= off && width <= sl.length && off <= sl.length - width
+    private void emitByteSliceCheckAndAbs(
+            WasmCodeBuilder c, int sl, int off, int width, int arr, int abs, int line) {
+        if (width > 1) {
+            c.localGet(sl)
+                    .structGet(ts.sliceType, SLICE_STRIDE_FIELD)
+                    .i32Const(1)
+                    .op(SimpleOp.I32_NE)
+                    .if_();
+            rt.emitStringLit(
+                    c,
+                    "java.lang.IllegalArgumentException: requires a contiguous unit-stride byte slice");
+            c.i32Const(line).call(rt.fnThrowJavaRuntime).unreachable().end();
+        }
         c.localGet(off)
                 .i32Const(0)
                 .op(SimpleOp.I32_LT_S)
@@ -1501,11 +1713,28 @@ public final class WasmSliceOpsGen {
                 .refCast(ts.byteArrayType)
                 .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
                 .localSet(arr);
-        c.localGet(sl)
-                .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
-                .localGet(off)
-                .op(SimpleOp.I32_ADD)
-                .localSet(abs);
+        c.localGet(sl).structGet(ts.sliceType, SLICE_OFFSET_FIELD).localGet(off);
+        if (width == 1) {
+            c.localGet(sl).structGet(ts.sliceType, SLICE_STRIDE_FIELD).op(SimpleOp.I32_MUL);
+        }
+        c.op(SimpleOp.I32_ADD).localSet(abs);
+    }
+
+    private void emitByteSliceRead(
+            WasmFuncEmitter fe, HirExpr.Intrinsic in, HirIntrinsic.SliceOp op) {
+        WasmFuncEmitter.EmitCtx ctx = fe.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int line = in.meta().line();
+        int width = byteWidth(op.kind());
+        int sl = ctx.newLocal("$bsSl", WasmValType.ref(ts.sliceType));
+        int off = ctx.newLocal("$bsOff", WasmValType.I32);
+        int arr = ctx.newLocal("$bsArr", WasmValType.ref(ts.i8ArrType));
+        int abs = ctx.newLocal("$bsAbs", WasmValType.I32);
+        fe.emitBoxed(in.receiver());
+        c.refCast(ts.sliceType).localSet(sl);
+        fe.emitAs(in.args().get(0), PrimitiveKind.INT);
+        c.localSet(off);
+        emitByteSliceCheckAndAbs(c, sl, off, width, arr, abs, line);
         switch (op.kind()) {
             case GET_U8 -> {
                 c.localGet(arr).localGet(abs).arrayGetU(ts.i8ArrType);
@@ -1604,34 +1833,7 @@ public final class WasmSliceOpsGen {
                 c.localSet(val32);
             }
         }
-        c.localGet(off)
-                .i32Const(0)
-                .op(SimpleOp.I32_LT_S)
-                .localGet(sl)
-                .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
-                .i32Const(width)
-                .op(SimpleOp.I32_LT_S)
-                .op(SimpleOp.I32_OR)
-                .localGet(off)
-                .localGet(sl)
-                .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
-                .i32Const(width)
-                .op(SimpleOp.I32_SUB)
-                .op(SimpleOp.I32_GT_S)
-                .op(SimpleOp.I32_OR)
-                .if_();
-        rt.emitStringLit(c, "Slice index out of bounds");
-        c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
-        c.localGet(sl)
-                .structGet(ts.sliceType, SLICE_BACKING_FIELD)
-                .refCast(ts.byteArrayType)
-                .structGet(ts.byteArrayType, WasmTypeSystem.ARRAY_DATA_FIELD)
-                .localSet(arr);
-        c.localGet(sl)
-                .structGet(ts.sliceType, SLICE_OFFSET_FIELD)
-                .localGet(off)
-                .op(SimpleOp.I32_ADD)
-                .localSet(abs);
+        emitByteSliceCheckAndAbs(c, sl, off, width, arr, abs, line);
         boolean le =
                 switch (op.kind()) {
                     case SET_I16_LE, SET_I32_LE, SET_I64_LE, SET_F32_LE, SET_F64_LE -> true;

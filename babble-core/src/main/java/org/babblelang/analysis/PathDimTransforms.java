@@ -240,7 +240,46 @@ final class PathDimTransforms {
                                 Variance.INVARIANT,
                                 site,
                                 reportInvariantEscape);
-                yield ne != arr.element() ? new Type.Array(ne, arr.elementCapability()) : arr;
+                TensorShape ns =
+                        mapShapeDims(
+                                arr.shape(),
+                                d ->
+                                        widenDim(
+                                                checker,
+                                                d,
+                                                isEscaping,
+                                                var,
+                                                type,
+                                                site,
+                                                reportInvariantEscape));
+                yield (ne != arr.element() || ns != arr.shape())
+                        ? new Type.Array(ne, ns, arr.elementCapability())
+                        : arr;
+            }
+            case Type.Slice sl -> {
+                Type ne =
+                        widenRec(
+                                checker,
+                                sl.element(),
+                                isEscaping,
+                                Variance.INVARIANT,
+                                site,
+                                reportInvariantEscape);
+                TensorShape ns =
+                        mapShapeDims(
+                                sl.shape(),
+                                d ->
+                                        widenDim(
+                                                checker,
+                                                d,
+                                                isEscaping,
+                                                var,
+                                                type,
+                                                site,
+                                                reportInvariantEscape));
+                yield (ne != sl.element() || ns != sl.shape())
+                        ? new Type.Slice(ne, ns, sl.elementCapability())
+                        : sl;
             }
             case FunctionType fn -> {
                 boolean changed = false;
@@ -385,6 +424,20 @@ final class PathDimTransforms {
                     if (t instanceof Type.Tensor ten) {
                         return mapTensorDims(ten, mapper);
                     }
+                    if (t instanceof Type.Array arr && shapeHasPath(arr.shape())) {
+                        Type ne = mapDimsInType(arr.element(), mapper, functions);
+                        TensorShape ns = mapShapeDims(arr.shape(), mapper);
+                        return (ne != arr.element() || ns != arr.shape())
+                                ? new Type.Array(ne, ns, arr.elementCapability())
+                                : arr;
+                    }
+                    if (t instanceof Type.Slice sl && shapeHasPath(sl.shape())) {
+                        Type ne = mapDimsInType(sl.element(), mapper, functions);
+                        TensorShape ns = mapShapeDims(sl.shape(), mapper);
+                        return (ne != sl.element() || ns != sl.shape())
+                                ? new Type.Slice(ne, ns, sl.elementCapability())
+                                : sl;
+                    }
                     if (t instanceof InstanceType inst && !inst.dimRefinements().isEmpty()) {
                         return mapInstanceDims(inst, mapper, functions);
                     }
@@ -393,9 +446,14 @@ final class PathDimTransforms {
     }
 
     private static Type.Tensor mapTensorDims(Type.Tensor t, UnaryOperator<DimExpr> mapper) {
-        List<ShapeItem> items = new ArrayList<>(t.shape().items().size());
+        TensorShape ns = mapShapeDims(t.shape(), mapper);
+        return ns != t.shape() ? new Type.Tensor(t.element(), ns) : t;
+    }
+
+    private static TensorShape mapShapeDims(TensorShape shape, UnaryOperator<DimExpr> mapper) {
+        List<ShapeItem> items = new ArrayList<>(shape.items().size());
         boolean changed = false;
-        for (ShapeItem it : t.shape().items()) {
+        for (ShapeItem it : shape.items()) {
             if (it instanceof ShapeItem.Axis ax) {
                 DimExpr nd = mapper.apply(ax.dim());
                 if (nd != ax.dim()) {
@@ -408,7 +466,7 @@ final class PathDimTransforms {
                 items.add(it);
             }
         }
-        return changed ? new Type.Tensor(t.element(), new TensorShape(items)) : t;
+        return changed ? new TensorShape(items) : shape;
     }
 
     private static InstanceType mapInstanceDims(
@@ -458,6 +516,12 @@ final class PathDimTransforms {
         if (t instanceof Type.Tensor ten) {
             return shapeHasPath(ten.shape());
         }
+        if (t instanceof Type.Array arr) {
+            return shapeHasPath(arr.shape());
+        }
+        if (t instanceof Type.Slice sl) {
+            return shapeHasPath(sl.shape());
+        }
         if (t instanceof InstanceType inst) {
             for (DimExpr d : inst.dimRefinements().values()) {
                 if (dimHasPath(d)) {
@@ -487,14 +551,22 @@ final class PathDimTransforms {
 
     private static void collectDirectParamIndices(Type t, Set<Integer> out) {
         if (t instanceof Type.Tensor ten) {
-            for (ShapeItem it : ten.shape().items()) {
-                if (it instanceof ShapeItem.Axis ax) {
-                    collectDimParamIndices(ax.dim(), out);
-                }
-            }
+            collectShapeParamIndices(ten.shape(), out);
+        } else if (t instanceof Type.Array arr) {
+            collectShapeParamIndices(arr.shape(), out);
+        } else if (t instanceof Type.Slice sl) {
+            collectShapeParamIndices(sl.shape(), out);
         } else if (t instanceof InstanceType inst) {
             for (DimExpr d : inst.dimRefinements().values()) {
                 collectDimParamIndices(d, out);
+            }
+        }
+    }
+
+    private static void collectShapeParamIndices(TensorShape shape, Set<Integer> out) {
+        for (ShapeItem it : shape.items()) {
+            if (it instanceof ShapeItem.Axis ax) {
+                collectDimParamIndices(ax.dim(), out);
             }
         }
     }

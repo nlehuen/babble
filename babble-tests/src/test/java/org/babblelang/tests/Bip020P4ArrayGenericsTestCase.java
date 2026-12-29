@@ -203,7 +203,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 )
                 fill(1, array.of(1, 2))
                 """;
-        assertDiagnostics(badMultiParam, "Type error: expected array of T, got array of int");
+        assertDiagnostics(badMultiParam, "Type error: expected array of T, got array of (int, 2)");
 
         String badNullArrayWithPrimArg =
                 """
@@ -239,14 +239,14 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badSneakyUnionCollapse,
-                "Type error: expected array of borrowed (T | U), got array of int");
+                "Type error: expected array of borrowed (T | U), got array of (int, 2)");
 
         String badConstElem =
                 """
                 def headConst of T = fn io (a: array of (shared T), x: T): shared T -> (a.get(0))
                 headConst(array.of(1, 2), 1)
                 """;
-        assertDiagnostics(badConstElem, "Type error: expected array of T, got array of int");
+        assertDiagnostics(badConstElem, "Type error: expected array of T, got array of (int, 2)");
 
         String badGenericClass =
                 """
@@ -335,7 +335,7 @@ public class Bip020P4ArrayGenericsTestCase {
                 """;
         assertDiagnostics(
                 badToArrayPrim,
-                "No applicable overload of java.util.List.toArray for (array of int)");
+                "No applicable overload of java.util.List.toArray for (array of (int, 0))");
 
         String badToArrayTypeApply =
                 """

@@ -399,19 +399,19 @@ public final class PureOperatorRules {
             return "tuple|" + tup + "|" + payload;
         }
         if (type instanceof Type.Array array) {
-            int dims = 0;
-            Type cur = array;
-            while (cur instanceof Type.Array a) {
-                dims++;
-                cur = Type.withoutNull(a.element());
+            if (!array.shape().isDefault1D()) {
+                return "ndarray|"
+                        + array
+                        + "|"
+                        + encodeSeqShapePayload(array.element(), array.shape());
             }
-            if (cur instanceof InstanceType inst) {
-                return "babble_array|" + array + "|" + dims + ":" + inst.descriptor().id;
-            }
-            return "java|" + array + "|" + JavaTypeBridge.checkedArrayClass(array).getName();
+            return encodeRank1ArrayDescriptor(array);
         }
         if (type instanceof Type.Slice sl) {
-            String arrDesc = runtimeDescriptor(new Type.Array(sl.element()));
+            if (!sl.shape().isDefault1D()) {
+                return "slice|" + sl + "|#" + encodeSeqShapePayload(sl.element(), sl.shape());
+            }
+            String arrDesc = encodeRank1ArrayDescriptor(new Type.Array(sl.element()));
             return "slice|" + sl + "|" + (arrDesc == null ? "" : Types.encodeComponent(arrDesc));
         }
         if (type instanceof Type.Tensor tensor) {
@@ -434,6 +434,43 @@ public final class PureOperatorRules {
             return "flagset|" + fs + "|" + fs.enumDescriptor().id;
         }
         return null;
+    }
+
+    private static String encodeRank1ArrayDescriptor(Type.Array array) {
+        int dims = 0;
+        Type cur = array;
+        while (cur instanceof Type.Array a && a.isRank1()) {
+            dims++;
+            cur = Type.withoutNull(a.element());
+        }
+        if (cur instanceof InstanceType inst) {
+            return "babble_array|" + array + "|" + dims + ":" + inst.descriptor().id;
+        }
+        return "java|" + array + "|" + JavaTypeBridge.checkedArrayClass(array).getName();
+    }
+
+    private static String encodeSeqShapePayload(Type elem, TensorShape shape) {
+        Type base = Type.unrefined(elem);
+        int halfKind =
+                base == Type.FLOAT16
+                        ? org.babblelang.runtime.jvm.Slice.HALF_F16
+                        : base == Type.BFLOAT16
+                                ? org.babblelang.runtime.jvm.Slice.HALF_BF16
+                                : org.babblelang.runtime.jvm.Slice.HALF_NONE;
+        String arrDesc = encodeRank1ArrayDescriptor(new Type.Array(elem));
+        String enc1D = arrDesc == null ? "" : Types.encodeComponent(arrDesc);
+        if (!shape.isFixedRank()) {
+            return "-1::" + halfKind + ":" + enc1D;
+        }
+        StringBuilder dims = new StringBuilder();
+        int rank = shape.fixedRank();
+        for (int i = 0; i < rank; i++) {
+            if (i > 0) dims.append(',');
+            var ax = (TensorShape.ShapeItem.Axis) shape.items().get(i);
+            var c = DimAlgebra.tryConstEval(ax.dim());
+            dims.append(c.isPresent() ? c.getAsLong() : -1);
+        }
+        return rank + ":" + dims + ":" + halfKind + ":" + enc1D;
     }
 
     private static String encodeCompositeDescriptor(

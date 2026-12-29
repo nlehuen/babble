@@ -1,24 +1,24 @@
 # BIP077-I4: Tensor materialization (toArray, toList, copyTo)
 
 ```skip
-babblebabble: has no tensor runtime; accepts an invalid program; reports a different diagnostic
+babblebabble: has no tensor runtime; rejects a valid program; accepts an invalid program; reports a different diagnostic
 interpreter-lean: unsupported: 'tensor'; expects a compile-time diagnostic
 ```
 
-## tensor.toArray and tensor.toList on contiguous and transposed tensors (BIP077-D4)
+## tensor.toArray and tensor.toList on contiguous and transposed tensors (BIP077-D4, BIP108-D3)
 
 ```babble
 def tf = (tensor of (float, 2, 3)).of(1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f)
-def fa: mut unique array of float = tf.toArray()
-fa.at(0) = 99.0f
+def fa: mut unique array of (float, 2, 3) = tf.toArray()
+fa.at(0, 0) = 99.0f
 assert(tf.get(0, 0) == 1.0f)
 def ft = tf.transpose(0, 1)
 assert(not ft.isContiguous())
-println(fa.at(0), "|", ft.toArray(), "|", ft.toList())
+println(fa.at(0, 0), "|", ft.toArray(), "|", ft.toList())
 ```
 
 ```stdout
-99.0|[1.0, 4.0, 2.0, 5.0, 3.0, 6.0]|[1.0, 4.0, 2.0, 5.0, 3.0, 6.0]
+99.0|[[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]]|[1.0, 4.0, 2.0, 5.0, 3.0, 6.0]
 ```
 
 ## tensor.toArray across all scalar dtypes (BIP077-D4)

@@ -709,6 +709,11 @@ public final class PortabilityChecker {
                             ctx.add(line, "slice of " + op.componentClass().getName());
                         }
                     }
+                    case org.babblelang.ir.hir.HirIntrinsic.NdSeqOp op -> {
+                        if (containsNonPortableJava(op.elementType())) {
+                            ctx.add(line, "array/slice of " + op.plan().elemType());
+                        }
+                    }
                     case org.babblelang.ir.hir.HirIntrinsic.Range r -> {
                         if (!r.elemKind().isPrimitive() && !r.stringElement() && !r.isEnum()) {
                             ctx.add(line, "range of Comparable");

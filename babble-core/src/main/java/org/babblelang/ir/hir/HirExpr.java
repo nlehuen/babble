@@ -729,6 +729,25 @@ public sealed interface HirExpr
                     meta);
         }
 
+        public static Intrinsic ndSeqOp(
+                org.babblelang.analysis.model.SeqCallPlan plan,
+                PrimitiveKind elemKind,
+                HirArrayElementType elementType,
+                LoweringTargets.ArrayCreationTarget creationTarget,
+                HirExpr receiver,
+                List<HirExpr> dims,
+                List<HirExpr> callArgs,
+                boolean uniqueSource,
+                ExprMeta meta) {
+            int dimCount = dims == null ? 0 : dims.size();
+            return new Intrinsic(
+                    new HirIntrinsic.NdSeqOp(
+                            plan, elemKind, elementType, creationTarget, dimCount, uniqueSource),
+                    receiver,
+                    HirIntrinsic.TensorOp.packArgs(dims, callArgs),
+                    meta);
+        }
+
         public static Intrinsic enumOp(
                 EnumOpKind op,
                 HirExpr receiver,

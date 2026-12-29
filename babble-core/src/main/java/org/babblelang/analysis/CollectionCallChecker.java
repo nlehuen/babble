@@ -76,6 +76,9 @@ final class CollectionCallChecker {
     }
 
     Type arrayOfCall(Type.ArrayOfFactory factory, AstExpr.Call ctx, Type expected) {
+        if (!factory.shape().isDefault1D()) {
+            return ArraySliceCallTyping.callShapedArrayOf(checker, factory, ctx);
+        }
         List<AstExpr.CallArg> args = ctx.args();
         for (AstExpr.CallArg arg : args) {
             String name = arg.label();
@@ -102,9 +105,16 @@ final class CollectionCallChecker {
                 checker.warn("Generic array creation: " + new Type.Array(hintElem), ctx);
                 return Type.ERROR;
             }
+            org.babblelang.analysis.model.TensorShape zeroShape =
+                    new org.babblelang.analysis.model.TensorShape(
+                            List.of(
+                                    new org.babblelang.analysis.model.TensorShape.ShapeItem.Axis(
+                                            null,
+                                            new org.babblelang.analysis.model.TensorShape.DimExpr
+                                                    .Const(0))));
             return expectedElemCap != null
-                    ? new Type.Array(hintElem, expectedElemCap)
-                    : new Type.Array(hintElem);
+                    ? new Type.Array(hintElem, zeroShape, expectedElemCap)
+                    : new Type.Array(hintElem, zeroShape);
         }
 
         List<AstExpr> exprs = new ArrayList<>(args.size());
@@ -145,9 +155,28 @@ final class CollectionCallChecker {
             checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
             return Type.ERROR;
         }
+        org.babblelang.analysis.model.TensorShape ofShape =
+                new org.babblelang.analysis.model.TensorShape(
+                        List.of(
+                                new org.babblelang.analysis.model.TensorShape.ShapeItem.Axis(
+                                        null,
+                                        new org.babblelang.analysis.model.TensorShape.DimExpr.Const(
+                                                args.size()))));
         return expectedElemCap != null
-                ? new Type.Array(elem, expectedElemCap)
-                : new Type.Array(elem);
+                ? new Type.Array(elem, ofShape, expectedElemCap)
+                : new Type.Array(elem, ofShape);
+    }
+
+    private boolean isMultiDimSecondArg(AstExpr.CallArg arg1) {
+        if (arg1.label() != null || arg1.spread()) {
+            return false;
+        }
+        AstExpr expr = CallableTyper.unwrapSingleExprBlocks(arg1.value());
+        if (expr instanceof AstExpr.Fn fn) {
+            return fn.params().size() >= 2;
+        }
+        Type t = checker.synth(arg1.value());
+        return Type.isIntegralScalar(t);
     }
 
     private void synthAll(List<AstExpr.CallArg> args) {
@@ -255,10 +284,13 @@ final class CollectionCallChecker {
             checker.warn("Missing parameter: size", ctx);
             return Type.ERROR;
         }
-        if (args.size() > 2) {
-            checker.warn("Too many parameters: 2 declared, " + args.size() + " given", ctx);
-            synthAll(args);
-            return Type.ERROR;
+        if (args.size() > 2
+                || (args.size() == 2
+                        && !"init".equals(args.get(1).label())
+                        && !"from".equals(args.get(0).label())
+                        && isMultiDimSecondArg(args.get(1)))) {
+            return ArraySliceCallTyping.callMultiDimArrayFactory(
+                    checker, explicitElem, elemCap, ctx, expected);
         }
 
         AstExpr.CallArg arg0 = args.getFirst();
@@ -301,7 +333,17 @@ final class CollectionCallChecker {
                             arg1.value());
                     return Type.ERROR;
                 }
-                return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
+                org.babblelang.analysis.model.TensorShape s1 =
+                        new org.babblelang.analysis.model.TensorShape(
+                                List.of(
+                                        new org.babblelang.analysis.model.TensorShape.ShapeItem
+                                                .Axis(
+                                                null,
+                                                ArraySliceCallTyping.extractSeqDim(
+                                                        checker, arg0.value()))));
+                return elemCap != null
+                        ? new Type.Array(elem, s1, elemCap)
+                        : new Type.Array(elem, s1);
             }
             if (name1 == null) {
                 Type expectedFn =
@@ -333,7 +375,17 @@ final class CollectionCallChecker {
                     checker.warn("Generic array creation: " + new Type.Array(elem), ctx);
                     return Type.ERROR;
                 }
-                return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
+                org.babblelang.analysis.model.TensorShape s1 =
+                        new org.babblelang.analysis.model.TensorShape(
+                                List.of(
+                                        new org.babblelang.analysis.model.TensorShape.ShapeItem
+                                                .Axis(
+                                                null,
+                                                ArraySliceCallTyping.extractSeqDim(
+                                                        checker, arg0.value()))));
+                return elemCap != null
+                        ? new Type.Array(elem, s1, elemCap)
+                        : new Type.Array(elem, s1);
             }
             synthAll(args);
             checker.warn("No such parameter: " + name1, ctx);
@@ -416,7 +468,14 @@ final class CollectionCallChecker {
                 checker.warn("No default element: " + new Type.Array(elem) + " " + reason, ctx);
                 return Type.ERROR;
             }
-            return elemCap != null ? new Type.Array(elem, elemCap) : new Type.Array(elem);
+            org.babblelang.analysis.model.TensorShape s1 =
+                    new org.babblelang.analysis.model.TensorShape(
+                            List.of(
+                                    new org.babblelang.analysis.model.TensorShape.ShapeItem.Axis(
+                                            null,
+                                            ArraySliceCallTyping.extractSeqDim(
+                                                    checker, arg0.value()))));
+            return elemCap != null ? new Type.Array(elem, s1, elemCap) : new Type.Array(elem, s1);
         }
 
         synthAll(args);

@@ -1647,7 +1647,7 @@ public final class WasmArrayOpsGen {
         }
     }
 
-    private void emitTypeDesc(
+    public void emitTypeDesc(
             WasmFuncEmitter fe, WasmCodeBuilder c, PrimitiveKind ek, HirArrayElementType elemType) {
         typeDescs.emitTypeDesc(fe, c, ek, elemType);
     }

@@ -331,6 +331,12 @@ final class WasmValueRuntimeGen {
         if (fnSliceEq >= 0) {
             c.localGet(0)
                     .refTest(ts.sliceType)
+                    .localGet(0)
+                    .refTest(ts.ndArrayType)
+                    .op(WasmInstr.SimpleOp.I32_OR)
+                    .localGet(0)
+                    .refTest(ts.ndSliceType)
+                    .op(WasmInstr.SimpleOp.I32_OR)
                     .if_()
                     .localGet(0)
                     .localGet(1)
@@ -761,7 +767,19 @@ final class WasmValueRuntimeGen {
             c.localGet(0).refTest(ts.tupleType).if_().localGet(0).call(fnTupleHash).return_().end();
         }
         if (fnSliceHash >= 0) {
-            c.localGet(0).refTest(ts.sliceType).if_().localGet(0).call(fnSliceHash).return_().end();
+            c.localGet(0)
+                    .refTest(ts.sliceType)
+                    .localGet(0)
+                    .refTest(ts.ndArrayType)
+                    .op(WasmInstr.SimpleOp.I32_OR)
+                    .localGet(0)
+                    .refTest(ts.ndSliceType)
+                    .op(WasmInstr.SimpleOp.I32_OR)
+                    .if_()
+                    .localGet(0)
+                    .call(fnSliceHash)
+                    .return_()
+                    .end();
         }
         if (fnTensorHash >= 0) {
             c.localGet(0)
@@ -1153,7 +1171,19 @@ final class WasmValueRuntimeGen {
             c.localGet(0).refTest(ts.tupleType).if_().localGet(0).call(fnTupleFmt).return_().end();
         }
         if (fnSliceFmt >= 0) {
-            c.localGet(0).refTest(ts.sliceType).if_().localGet(0).call(fnSliceFmt).return_().end();
+            c.localGet(0)
+                    .refTest(ts.sliceType)
+                    .localGet(0)
+                    .refTest(ts.ndArrayType)
+                    .op(WasmInstr.SimpleOp.I32_OR)
+                    .localGet(0)
+                    .refTest(ts.ndSliceType)
+                    .op(WasmInstr.SimpleOp.I32_OR)
+                    .if_()
+                    .localGet(0)
+                    .call(fnSliceFmt)
+                    .return_()
+                    .end();
         }
         if (fnTensorFmt >= 0) {
             c.localGet(0)

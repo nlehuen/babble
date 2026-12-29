@@ -188,6 +188,16 @@ public final class HirTryNormalize {
                             }
                             yield in;
                         }
+                        case org.babblelang.ir.hir.HirIntrinsic.NdSeqOp ignored -> {
+                            int lastTry = lastTryIndex(in.args());
+                            if (lastTry >= 0) {
+                                Spill s = new Spill(ownerId, nextVarId);
+                                HirExpr nr = in.receiver() != null ? s.hoist(in.receiver()) : null;
+                                List<HirExpr> na = s.hoistPrefix(in.args(), lastTry);
+                                yield s.wrap(in.withReceiverAndArgs(nr, na), in.meta());
+                            }
+                            yield in;
+                        }
                         case org.babblelang.ir.hir.HirIntrinsic.EnumOp eo -> {
                             HirExpr arg = eo.arg(in.args());
                             if (arg != null && containsTryOrLoop(arg)) {

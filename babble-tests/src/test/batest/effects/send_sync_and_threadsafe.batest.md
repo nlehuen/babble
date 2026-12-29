@@ -358,7 +358,7 @@ acceptSync(arr)
 ```
 
 ```diagnostic
-error[E0205]: Type error: type argument array of int does not satisfy bound Sync
+error[E0205]: Type error: type argument array of (int, 2) does not satisfy bound Sync
   --> <input>:3:1
    |
  3 | acceptSync(arr)

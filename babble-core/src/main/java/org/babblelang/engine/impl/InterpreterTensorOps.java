@@ -69,7 +69,12 @@ final class InterpreterTensorOps {
         List<AstExpr.CallArg> params = ctx.args();
         Object[] out = new Object[params.size()];
         for (int i = 0; i < params.size(); i++) {
-            out[i] = interp.eval(params.get(i).value());
+            AstExpr valExpr = params.get(i).value();
+            if (InterpreterNdSeqOps.isWildcardUnderscore(interp.namespace(), valExpr)) {
+                out[i] = null;
+            } else {
+                out[i] = interp.widen(valExpr, interp.eval(valExpr));
+            }
         }
         return out;
     }
@@ -177,8 +182,23 @@ final class InterpreterTensorOps {
                                     ((Number) args[1]).intValue(),
                                     ((Number) args[2]).intValue(),
                                     args.length >= 4 ? ((Number) args[3]).intValue() : 1);
+            case VIEW_SLICE_MULTI -> ((Tensor) recv).sliceMulti(args);
+            case VIEW_SLICE_AXIS -> {
+                int ax =
+                        plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0
+                                ? plan.resolvedAxes()[0]
+                                : ((Number) args[0]).intValue();
+                yield ((Tensor) recv).sliceRangeStrict(ax, args[1]);
+            }
             case VIEW_INDEX ->
                     ((Tensor) recv).index(plan.resolvedAxes()[0], ((Number) args[1]).intValue());
+            case VIEW_SELECT -> {
+                int ax =
+                        plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0
+                                ? plan.resolvedAxes()[0]
+                                : ((Number) args[0]).intValue();
+                yield ((Tensor) recv).selectStrict(ax, ((Number) args[1]).intValue());
+            }
             case VIEW_UNFOLD ->
                     ((Tensor) recv)
                             .unfold(
@@ -191,13 +211,23 @@ final class InterpreterTensorOps {
                 for (int i = 0; i < args.length; i++) idx[i] = ((Number) args[i]).intValue();
                 yield ((Tensor) recv).get(idx);
             }
+            case OP_AT -> {
+                int[] idx = new int[args.length];
+                for (int i = 0; i < args.length; i++) idx[i] = ((Number) args[i]).intValue();
+                yield ((Tensor) recv).at(idx);
+            }
             case OP_ITEM -> ((Tensor) recv).item();
             case OP_CONTIGUOUS -> ((Tensor) recv).contiguous();
+            case OP_AS_SLICE -> ((Tensor) recv).asSlice();
             case OP_TO_ARRAY -> ((Tensor) recv).toArray();
             case OP_TO_LIST -> ((Tensor) recv).toList();
             case OP_COPY_TO -> {
                 int dstOff = args.length >= 2 ? ((Number) args[1]).intValue() : 0;
                 ((Tensor) recv).copyTo(args[0], dstOff);
+                yield null;
+            }
+            case OP_COPY_TO_SLICE -> {
+                ((Tensor) recv).copyToSlice(args[0]);
                 yield null;
             }
             case OP_REPEAT_INTERLEAVE ->
@@ -351,7 +381,7 @@ final class InterpreterTensorOps {
             return false;
         }
         var tenShape = lowering.tensorCheckShape(ctx);
-        return tenShape == null || matchesTensorShape(ns, (Tensor) value, tenShape);
+        return tenShape == null || matchesRankedShape(ns, value, tenShape);
     }
 
     static Object checkDependentChecks(
@@ -368,7 +398,7 @@ final class InterpreterTensorOps {
             }
             var tenShape = lowering.tensorCheckShape(ctx);
             if (tenShape != null) {
-                checkTensorShape(ns, (Tensor) checked, tenShape, targetDesc);
+                checkRankedShape(ns, checked, tenShape, targetDesc);
             }
         }
         return checked;
@@ -405,20 +435,29 @@ final class InterpreterTensorOps {
         }
     }
 
-    static boolean matchesTensorShape(Namespace ns, Tensor t, TensorShape shape) {
+    private static int rankedDimAt(Object val, int axis) {
+        if (val instanceof Tensor t) {
+            return t.dim(axis);
+        }
+        return org.babblelang.runtime.jvm.NdSeqRuntime.dim(val, axis);
+    }
+
+    static boolean matchesRankedShape(Namespace ns, Object val, TensorShape shape) {
         for (int i = 0; i < shape.fixedRank(); i++) {
             DimExpr d = ((ShapeItem.Axis) shape.items().get(i)).dim();
-            if (!(d instanceof DimExpr.Dyn) && t.dim(i) != evalDimWithThis(ns, d, null)) {
+            if (!(d instanceof DimExpr.Dyn)
+                    && rankedDimAt(val, i) != evalDimWithThis(ns, d, null)) {
                 return false;
             }
         }
         return true;
     }
 
-    static void checkTensorShape(Namespace ns, Tensor t, TensorShape shape, String targetDesc) {
+    static void checkRankedShape(Namespace ns, Object val, TensorShape shape, String targetDesc) {
         for (int i = 0; i < shape.fixedRank(); i++) {
             DimExpr d = ((ShapeItem.Axis) shape.items().get(i)).dim();
-            if (!(d instanceof DimExpr.Dyn) && t.dim(i) != evalDimWithThis(ns, d, null)) {
+            if (!(d instanceof DimExpr.Dyn)
+                    && rankedDimAt(val, i) != evalDimWithThis(ns, d, null)) {
                 throw new org.babblelang.runtime.jvm.BabbleException(
                         "Type error: expected "
                                 + targetDesc
@@ -433,7 +472,7 @@ final class InterpreterTensorOps {
 
     /**
      * Binds runtime {@code int} values for parameter-derivable {@code dim} type variables of a
-     * generic function activation ({@code BIP033} §9.3).
+     * generic function activation ({@code BIP033} §9.3, {@code BIP108}).
      */
     static void bindDerivedDims(
             Namespace ns, ScopeAnalysis scopes, AstExpr.Fn definition, Object[] boundValues) {
@@ -449,11 +488,20 @@ final class InterpreterTensorOps {
             List<int[]> actuals = new ArrayList<>();
             int count = Math.min(c.params().size(), boundValues.length);
             for (int i = 0; i < count; i++) {
-                if (boundValues[i] instanceof Tensor t
-                        && Type.withoutNull(c.params().get(i).type())
-                                instanceof Type.Tensor tensor) {
+                Object bv = boundValues[i];
+                if (bv == null) {
+                    continue;
+                }
+                Type pt = Type.withoutNull(c.params().get(i).type());
+                if (bv instanceof Tensor t && pt instanceof Type.Tensor tensor) {
                     shapes.add(tensor.shape());
                     actuals.add(t.shape());
+                } else if (pt instanceof Type.Array arr) {
+                    shapes.add(arr.shape());
+                    actuals.add(org.babblelang.runtime.jvm.NdSeqRuntime.shape(bv));
+                } else if (pt instanceof Type.Slice sl) {
+                    shapes.add(sl.shape());
+                    actuals.add(org.babblelang.runtime.jvm.NdSeqRuntime.shape(bv));
                 }
             }
             for (Map.Entry<String, Integer> e :

@@ -404,6 +404,7 @@ public final class WasmLinearCompareAndSliceEmitter {
         int srcArr = ctx.newLocal("$gscArr", WasmValType.ref(bt));
         int slOff = ctx.newLocal("$gscSlOff", WasmValType.I32);
         int slLen = ctx.newLocal("$gscSlLen", WasmValType.I32);
+        int slSt = ctx.newLocal("$gscSlSt", WasmValType.I32);
         int dstOff = ctx.newLocal("$gscDOff", WasmValType.I32);
         int srcOff = ctx.newLocal("$gscSOff", WasmValType.I32);
         int len = ctx.newLocal("$gscLen", WasmValType.I32);
@@ -418,6 +419,7 @@ public final class WasmLinearCompareAndSliceEmitter {
                 .localSet(srcArr);
         c.localGet(sl).structGet(ts.sliceType, WasmSliceOpsGen.SLICE_OFFSET_FIELD).localSet(slOff);
         c.localGet(sl).structGet(ts.sliceType, WasmSliceOpsGen.SLICE_LENGTH_FIELD).localSet(slLen);
+        c.localGet(sl).structGet(ts.sliceType, WasmSliceOpsGen.SLICE_STRIDE_FIELD).localSet(slSt);
 
         // SliceOp COPY_TO args: [dst, dstOff, srcOff, len] (len may be omitted -> slLen - srcOff)
         fe.emitAs(in.args().get(1), PrimitiveKind.INT);
@@ -476,6 +478,7 @@ public final class WasmLinearCompareAndSliceEmitter {
 
         c.localGet(len).i32Const(0).op(SimpleOp.I32_GT_S).if_();
         if (ek == PrimitiveKind.BYTE) {
+            c.localGet(slSt).i32Const(1).op(SimpleOp.I32_EQ).if_();
             int fCopy = lin.ensureBytesCopyToMem();
             c.localGet(srcArr)
                     .localGet(slOff)
@@ -486,6 +489,29 @@ public final class WasmLinearCompareAndSliceEmitter {
                     .op(SimpleOp.I32_ADD)
                     .localGet(len)
                     .call(fCopy);
+            c.else_();
+            int i = ctx.newLocal("$gscBI", WasmValType.I32);
+            c.i32Const(0).localSet(i);
+            c.block().loop();
+            c.localGet(i).localGet(len).op(SimpleOp.I32_GE_S).brIf(1);
+            c.localGet(dstSlot.ptrLocal())
+                    .localGet(dstOff)
+                    .localGet(i)
+                    .op(SimpleOp.I32_ADD)
+                    .op(SimpleOp.I32_ADD);
+            c.localGet(srcArr)
+                    .localGet(slOff)
+                    .localGet(srcOff)
+                    .localGet(i)
+                    .op(SimpleOp.I32_ADD)
+                    .localGet(slSt)
+                    .op(SimpleOp.I32_MUL)
+                    .op(SimpleOp.I32_ADD);
+            WasmLinearArrayEmitter.emitGcArrayGetPublic(c, ek, bt);
+            WasmLinearArrayEmitter.emitStoreElemPublic(c, ek, mem);
+            c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+            c.end().end();
+            c.end();
         } else {
             int i = ctx.newLocal("$gscI", WasmValType.I32);
             c.i32Const(0).localSet(i);
@@ -497,8 +523,10 @@ public final class WasmLinearCompareAndSliceEmitter {
             c.localGet(srcArr)
                     .localGet(slOff)
                     .localGet(srcOff)
-                    .op(SimpleOp.I32_ADD)
                     .localGet(i)
+                    .op(SimpleOp.I32_ADD)
+                    .localGet(slSt)
+                    .op(SimpleOp.I32_MUL)
                     .op(SimpleOp.I32_ADD);
             WasmLinearArrayEmitter.emitGcArrayGetPublic(c, ek, bt);
             WasmLinearArrayEmitter.emitStoreElemPublic(c, ek, mem);

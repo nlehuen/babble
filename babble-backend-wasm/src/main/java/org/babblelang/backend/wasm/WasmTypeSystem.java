@@ -102,6 +102,8 @@ public final class WasmTypeSystem {
     public final int mapType;
     public final int tupleType;
     public final int sliceType;
+    public final int ndArrayType;
+    public final int ndSliceType;
     public final int tensorType;
     public final int tensorBuilderType;
     public final int collectionIterType;
@@ -291,6 +293,8 @@ public final class WasmTypeSystem {
         this.rangeIterType = module.reserveTypeIndex();
         this.tupleType = module.reserveTypeIndex();
         this.sliceType = module.reserveTypeIndex();
+        this.ndArrayType = module.reserveTypeIndex();
+        this.ndSliceType = module.reserveTypeIndex();
         this.tensorType = module.reserveTypeIndex();
         this.tensorBuilderType = module.reserveTypeIndex();
 
@@ -821,7 +825,32 @@ public final class WasmTypeSystem {
                                 List.of(
                                         field("backing", WasmValType.ref(arrayBaseType), false),
                                         field("offset", WasmValType.I32, false),
-                                        field("length", WasmValType.I32, false)))));
+                                        field("length", WasmValType.I32, false),
+                                        field("stride", WasmValType.I32, false)))));
+        rec.add(
+                new WasmTypeDef.SubType(
+                        ndArrayType,
+                        "NdArray",
+                        true,
+                        anyType,
+                        new WasmTypeDef.StructType(
+                                List.of(
+                                        field("backing", WasmValType.ref(arrayBaseType), false),
+                                        field("shape", WasmValType.ref(i32ArrType), false),
+                                        field("strides", WasmValType.ref(i32ArrType), false)))));
+        rec.add(
+                new WasmTypeDef.SubType(
+                        ndSliceType,
+                        "NdSlice",
+                        true,
+                        anyType,
+                        new WasmTypeDef.StructType(
+                                List.of(
+                                        field("backing", WasmValType.ref(arrayBaseType), false),
+                                        field("offset", WasmValType.I32, false),
+                                        field("shape", WasmValType.ref(i32ArrType), false),
+                                        field("strides", WasmValType.ref(i32ArrType), false),
+                                        field("contig", WasmValType.I32, false)))));
         WasmValType refAnyNonNull = new WasmValType.Ref(WasmValType.HeapType.Abstract.ANY, false);
         rec.add(
                 new WasmTypeDef.SubType(
