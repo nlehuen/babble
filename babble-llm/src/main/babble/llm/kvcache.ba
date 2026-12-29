@@ -53,6 +53,17 @@ export def GpuKvBuffers = class (
         this.v = move(v).sliceUpdate(0, startPos, vStep)
     )
 
+    def writeStep = fn mut (
+        pos: int,
+        kRot: tensor of (float, this.numKvHeads, this.headDim),
+        vFlat: tensor of (float, this.numKvHeads * this.headDim),
+    ): void -> (
+        def k = move(this.k) otherwise (throw exception("GPU KV buffers are in use"))
+        def v = move(this.v) otherwise (throw exception("GPU KV buffers are in use"))
+        this.k = move(k).sliceUpdate(0, pos, kRot.unsqueeze(0))
+        this.v = move(v).sliceUpdate(0, pos, vFlat.reshape of (1, this.numKvHeads, this.headDim) ())
+    )
+
     # A copy of the first `len` tokens in buffers with room for `newCap`.
     def grown = fn mut (newCap: dim, len: int): mut unique GpuKvBuffers of (cap = newCap, numKvHeads = this.numKvHeads, headDim = this.headDim) -> (
         def nextK = (tensor of (float, newCap, this.numKvHeads, this.headDim)).zeros()
@@ -67,29 +78,49 @@ export def GpuKvBuffers = class (
         GpuKvBuffers(newCap, this.numKvHeads, this.headDim, move(outK), move(outV))
     )
 
-    def attendDecode of (G: dim) = fn mut (
-        qG: tensor of (float, this.numKvHeads, G, this.headDim),
+    def attendDecode = fn mut (
+        groupSize: dim,
+        qRot: tensor of (float, this.numKvHeads * groupSize, this.headDim),
         startPos: int,
         endPos: int,
         scale: float,
-    ): shared tensor of (float, this.numKvHeads * G * this.headDim) -> (
+    ): const unique tensor of (float, this.numKvHeads, groupSize, this.headDim) -> (
         def k = move(this.k) otherwise (throw exception("GPU KV buffers are in use"))
         def v = move(this.v) otherwise (throw exception("GPU KV buffers are in use"))
+        def qG = qRot.reshape of (this.numKvHeads, groupSize, this.headDim) ()
         def out = gattn.gqaFlashDecode(qG, k, v, startPos, endPos, scale)
         this.k = move(k)
         this.v = move(v)
         out
     )
 
-    def attendPrefill of (B: dim, G: dim) = fn mut (
-        q: tensor of (float, B, this.numKvHeads, G, this.headDim),
+    def attendPrefillReady of (B: dim) = fn mut (
+        groupSize: dim,
+        qG4: tensor of (float, this.numKvHeads, B, groupSize, this.headDim),
         kvStart: dim,
         endPos: dim,
-        mask: tensor of (float, this.numKvHeads, B * G, endPos - kvStart),
+        mask: tensor of (float, this.numKvHeads, B * groupSize, endPos - kvStart),
         scale: float,
-    ): shared tensor of (float, this.numKvHeads * G * this.headDim, B) -> (
+    ): const unique tensor of (float, this.numKvHeads, groupSize * this.headDim, B) -> (
         def k = move(this.k) otherwise (throw exception("GPU KV buffers are in use"))
         def v = move(this.v) otherwise (throw exception("GPU KV buffers are in use"))
+        def out = gattn.gqaFlashPrefillReady(qG4, k, v, kvStart, endPos, mask, scale)
+        this.k = move(k)
+        this.v = move(v)
+        out
+    )
+
+    def attendPrefill of (B: dim) = fn mut (
+        groupSize: dim,
+        qRot: tensor of (float, B, this.numKvHeads * groupSize, this.headDim),
+        kvStart: dim,
+        endPos: dim,
+        mask: tensor of (float, this.numKvHeads, B * groupSize, endPos - kvStart),
+        scale: float,
+    ): const unique tensor of (float, this.numKvHeads, groupSize * this.headDim, B) -> (
+        def k = move(this.k) otherwise (throw exception("GPU KV buffers are in use"))
+        def v = move(this.v) otherwise (throw exception("GPU KV buffers are in use"))
+        def q = qRot.reshape of (B, this.numKvHeads, groupSize, this.headDim) ()
         def out = gattn.gqaFlashPrefill(q, k, v, kvStart, endPos, mask, scale)
         this.k = move(k)
         this.v = move(v)
@@ -113,7 +144,6 @@ export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
             this.kPages.at(kh).clear()
             this.vPages.at(kh).clear()
         )
-        this.gpu = null
         this.count = 0
     )
 
@@ -126,45 +156,62 @@ export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
         )
     )
 
+    def ensureGpuCap = fn mut (needed: int, startPos: int): mut GpuKvBuffers of (numKvHeads = this.numKvHeads, headDim = this.headDim) -> (
+        def cur = this.gpu
+        if cur != null and needed <= cur.cap then (
+            return cur
+        )
+        var newCap = if cur != null then (
+            int(cur.cap)
+        ) else (
+            math.min(this.maxSeqCap, math.max(needed, 2048))
+        )
+        while newCap < needed do (
+            newCap = newCap * 2
+        )
+        if this.maxSeqCap >= needed and newCap > this.maxSeqCap then (
+            newCap = this.maxSeqCap
+        )
+        def cap: dim = newCap as dim
+        def copyLen = math.min(startPos, this.count)
+        def next = if cur != null then (
+            cur.grown(cap, copyLen)
+        ) else (
+            GpuKvBuffers(
+                cap,
+                this.numKvHeads,
+                this.headDim,
+                (tensor of (float, cap, this.numKvHeads, this.headDim)).zeros(),
+                (tensor of (float, cap, this.numKvHeads, this.headDim)).zeros(),
+            )
+        )
+        this.gpu = next
+        next
+    )
+
+    def appendStepGpu = fn mut (
+        pos: int,
+        kRot: tensor of (float, this.numKvHeads, this.headDim),
+        vFlat: tensor of (float, this.numKvHeads * this.headDim),
+    ): void -> (
+        def needed = pos + 1
+        def buf = this.ensureGpuCap(needed, pos)
+        buf.writeStep(pos, kRot, vFlat)
+        if needed > this.count then (
+            this.count = needed
+        )
+    )
+
     # Appends `[tokens, numKvHeads, headDim]` K/V slices at `startPos` directly in VRAM,
     # growing the device-resident buffer geometrically when capacity is exceeded.
     def appendGpu of (S: dim) = fn mut (
         startPos: int,
-        kStep: shared tensor of (float, S, this.numKvHeads, this.headDim),
-        vStep: shared tensor of (float, S, this.numKvHeads, this.headDim),
+        kStep: tensor of (float, S, this.numKvHeads, this.headDim),
+        vStep: tensor of (float, S, this.numKvHeads, this.headDim),
     ): void -> (
         def needed = startPos + S
-        def cur = this.gpu
-        if cur == null or needed > cur.cap then (
-            var newCap = if cur != null then (
-                int(cur.cap)
-            ) else (
-                math.min(KV_PAGE_SIZE, math.max(S, this.maxSeqCap))
-            )
-            while newCap < needed do (
-                newCap = newCap * 2
-            )
-            if this.maxSeqCap >= needed and newCap > this.maxSeqCap then (
-                newCap = this.maxSeqCap
-            )
-            def cap: dim = newCap as dim
-            def copyLen = math.min(startPos, this.count)
-            def next = if cur != null then (
-                cur.grown(cap, copyLen)
-            ) else (
-                GpuKvBuffers(
-                    cap,
-                    this.numKvHeads,
-                    this.headDim,
-                    (tensor of (float, cap, this.numKvHeads, this.headDim)).zeros(),
-                    (tensor of (float, cap, this.numKvHeads, this.headDim)).zeros(),
-                )
-            )
-            next.write(startPos, kStep, vStep)
-            this.gpu = next
-        ) else (
-            cur.write(startPos, kStep, vStep)
-        )
+        def buf = this.ensureGpuCap(needed, startPos)
+        buf.write(startPos, kStep, vStep)
         if needed > this.count then (
             this.count = needed
         )

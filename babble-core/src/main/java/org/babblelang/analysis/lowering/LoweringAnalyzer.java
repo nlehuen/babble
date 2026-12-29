@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.Capability;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.IntersectionType;
@@ -266,13 +267,15 @@ public final class LoweringAnalyzer {
             if (isBabbleEnumOrNullableEnum(type)) {
                 lowering.markExprEnum(nid);
             }
-            org.babblelang.analysis.model.Capability cap = ctx.exprCapability(nid);
+            Capability cap = ctx.exprCapability(nid);
             if (cap != null && cap.guaranteesDeepImmutability()) {
                 lowering.markExprFrozen(nid);
                 sink.onExpressionFrozen(origin);
             }
+            if (cap != null && cap.isUnique()) {
+                lowering.markExprUnique(nid);
+            }
         }
-
         if (expr instanceof TypedExpr.Literal lit && lit.contextResolved() && lit.value() != null) {
             lowering.setResolvedLiteral(nid, lit.value());
             sink.onResolvedLiteral(origin, lit.value());

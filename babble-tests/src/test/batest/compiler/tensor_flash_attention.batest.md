@@ -17,6 +17,9 @@ def v2 = (tensor of (float, 3, 4)).full(3.0f)
 def m2 = (tensor of (float, 2, 3)).zeros()
 def zq = (tensor of (float, 2, 4)).zeros()
 def zk = (tensor of (float, 3, 4)).zeros()
+def kc5 = (tensor of (float, 5, 2, 4)).full(0.25f)
+def vc5 = (tensor of (float, 5, 2, 4)).full(2.0f)
+def TDyn = type tensor of (float, dyn, 2, 4)
 ```
 
 ```skip
@@ -146,4 +149,115 @@ fn keepProbs (q:obj, k:obj, v:obj) -> float {pure unique}
   (def sc (tensor-op OP_MATMUL_NT var(q) var(k)))
   (def probs (tensor-op OP_SOFTMAX var(sc)))
   (+:float (tensor-op OP_GET (tensor-op OP_MATMUL var(probs) var(v)) 0:int 0:int) (tensor-op OP_GET var(probs) 0:int 0:int))
+```
+
+## Paged KV-cache slice-and-transpose GQA view chain fuses into OP_FLASH_ATTENTION at -O2
+
+```babble
+def pagedGqa = fn (q, kc, vc, endPos: int) -> (
+    def kV = kc.slice(0, 1, endPos).transpose(0, 1)
+    def vV = vc.slice(0, 1, endPos).transpose(0, 1)
+    def sc = q.matmul(kV.transpose(1, 2)) * 0.5f
+    def ex = (sc - sc.max(2, true)).exp()
+    (ex / ex.sum(2, true)).matmul(vV)
+)
+assert(int(pagedGqa(q3, kc5, vc5, 4).get(1, 1, 3) * 10.0f) == 20)
+```
+
+```hir
+;; hir -O0 fn=pagedGqa
+fn pagedGqa (q:obj, kc:obj, vc:obj, endPos:int) -> obj {pure unique}
+  (def kV (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(kc) 0:int 1:int var(endPos)) 0:int 1:int))
+  (def vV (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(vc) 0:int 1:int var(endPos)) 0:int 1:int))
+  (def sc (tensor-op OP_BINARY:MUL (tensor-op OP_MATMUL var(q) (tensor-op VIEW_TRANSPOSE var(kV) 1:int 2:int)) 0.5:float))
+  (def ex (tensor-op OP_UNARY:EXP (tensor-op OP_BINARY:SUB var(sc) (tensor-op OP_REDUCE:MAX var(sc) 2:int true:bool))))
+  (tensor-op OP_MATMUL (tensor-op OP_BINARY:DIV var(ex) (tensor-op OP_REDUCE:SUM var(ex) 2:int true:bool)) var(vV))
+```
+
+```hir
+;; hir -O1 fn=pagedGqa
+fn pagedGqa (q:obj, kc:obj, vc:obj, endPos:int) -> obj {pure unique}
+  (def kV (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(kc) 0:int 1:int var(endPos)) 0:int 1:int))
+  (def vV (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(vc) 0:int 1:int var(endPos)) 0:int 1:int))
+  (def sc (tensor-op OP_BINARY:MUL :reuse (tensor-op OP_MATMUL var(q) (tensor-op VIEW_TRANSPOSE var(kV) 1:int 2:int)) 0.5:float))
+  (def ex (tensor-fused float steps=2 var(sc) (tensor-op OP_REDUCE:MAX var(sc) 2:int true:bool)))
+  (tensor-op OP_MATMUL (tensor-op OP_BINARY:DIV var(ex) (tensor-op OP_REDUCE:SUM var(ex) 2:int true:bool)) var(vV))
+```
+
+```hir
+;; hir -O2 fn=pagedGqa
+fn pagedGqa (q:obj, kc:obj, vc:obj, endPos:int) -> obj {pure unique}
+  (tensor-op OP_FLASH_ATTENTION:postScale var(q) (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(kc) 0:int 1:int var(endPos)) 0:int 1:int) (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(vc) 0:int 1:int var(endPos)) 0:int 1:int) null 0.5:float)
+```
+
+## Dynamic-length KV-cache dim-arithmetic slice fuses into OP_FLASH_ATTENTION at -O2
+
+```babble
+def dynDimGqa = fn (q, kc: TDyn, vc: TDyn) -> (
+    def kV = kc.slice(0, 1, kc.dim(0) - 1).transpose(0, 1)
+    def vV = vc.slice(0, 1, vc.dim(0) - 1).transpose(0, 1).contiguous()
+    def sc = q.matmul(kV.transpose(1, 2)) * 0.5f
+    def ex = (sc - sc.max(2, true)).exp()
+    return (ex / ex.sum(2, true)).matmul(vV)
+)
+assert(int(dynDimGqa(q3, kc5, vc5).get(1, 1, 3) * 10.0f) == 20)
+```
+
+```hir
+;; hir -O0 fn=dynDimGqa
+fn dynDimGqa (q:obj, kc:obj, vc:obj) -> obj {pure unique}
+  (def kV (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(kc) 0:int 1:int (-:int (tensor-op META_DIM var(kc) 0:int) 1:int)) 0:int 1:int))
+  (def vV (tensor-op OP_CONTIGUOUS (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(vc) 0:int 1:int (-:int (tensor-op META_DIM var(vc) 0:int) 1:int)) 0:int 1:int)))
+  (def sc (tensor-op OP_BINARY:MUL (tensor-op OP_MATMUL var(q) (tensor-op VIEW_TRANSPOSE var(kV) 1:int 2:int)) 0.5:float))
+  (def ex (tensor-op OP_UNARY:EXP (tensor-op OP_BINARY:SUB var(sc) (tensor-op OP_REDUCE:MAX var(sc) 2:int true:bool))))
+  (return (tensor-op OP_MATMUL (tensor-op OP_BINARY:DIV var(ex) (tensor-op OP_REDUCE:SUM var(ex) 2:int true:bool)) var(vV)))
+```
+
+```hir
+;; hir -O1 fn=dynDimGqa
+fn dynDimGqa (q:obj, kc:obj, vc:obj) -> obj {pure unique}
+  (def kV (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(kc) 0:int 1:int (-:int (tensor-op META_DIM var(kc) 0:int) 1:int)) 0:int 1:int))
+  (def vV (tensor-op OP_CONTIGUOUS (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(vc) 0:int 1:int (-:int (tensor-op META_DIM var(vc) 0:int) 1:int)) 0:int 1:int)))
+  (def sc (tensor-op OP_BINARY:MUL :reuse (tensor-op OP_MATMUL var(q) (tensor-op VIEW_TRANSPOSE var(kV) 1:int 2:int)) 0.5:float))
+  (def ex (tensor-fused float steps=2 var(sc) (tensor-op OP_REDUCE:MAX var(sc) 2:int true:bool)))
+  (return (tensor-op OP_MATMUL (tensor-op OP_BINARY:DIV var(ex) (tensor-op OP_REDUCE:SUM var(ex) 2:int true:bool)) var(vV)))
+```
+
+```hir
+;; hir -O2 fn=dynDimGqa
+fn dynDimGqa (q:obj, kc:obj, vc:obj) -> obj {pure unique}
+  (return (tensor-op OP_FLASH_ATTENTION:postScale var(q) (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(kc) 0:int 1:int (-:int (tensor-op META_DIM var(kc) 0:int) 1:int)) 0:int 1:int) (tensor-op OP_CONTIGUOUS (tensor-op VIEW_TRANSPOSE (tensor-op VIEW_SLICE var(vc) 0:int 1:int (-:int (tensor-op META_DIM var(vc) 0:int) 1:int)) 0:int 1:int)) null 0.5:float))
+```
+
+## Left-hand additive mask and left-scalar pre-scaled Q fuse into OP_FLASH_ATTENTION:preScaleQ at -O2
+
+```babble
+def leftMaskPre = fn (q, k, v, m, s: float) -> (
+    def sc = m + (s * q).matmul(k.transpose(0, 1))
+    def ex = (sc - sc.max(1, true).broadcast of (2, 3) ()).exp()
+    (ex / ex.sum(1, true).broadcast of (2, 3) ()).matmul(v)
+)
+assert(int(leftMaskPre(q2, k2, v2, m2, 0.5f).get(1, 2) * 10.0f) == 30)
+```
+
+```hir
+;; hir -O0 fn=leftMaskPre
+fn leftMaskPre (q:obj, k:obj, v:obj, m:obj, s:float) -> obj {pure unique}
+  (def sc (tensor-op OP_BINARY:ADD var(m) (tensor-op OP_MATMUL (tensor-op OP_BINARY:MUL var(s) var(q)) (tensor-op VIEW_TRANSPOSE var(k) 0:int 1:int))))
+  (def ex (tensor-op OP_UNARY:EXP (tensor-op OP_BINARY:SUB var(sc) (tensor-op VIEW_BROADCAST (tensor-op OP_REDUCE:MAX var(sc) 1:int true:bool) 2:int 3:int))))
+  (tensor-op OP_MATMUL (tensor-op OP_BINARY:DIV var(ex) (tensor-op VIEW_BROADCAST (tensor-op OP_REDUCE:SUM var(ex) 1:int true:bool) 2:int 3:int)) var(v))
+```
+
+```hir
+;; hir -O1 fn=leftMaskPre
+fn leftMaskPre (q:obj, k:obj, v:obj, m:obj, s:float) -> obj {pure unique}
+  (def sc (tensor-op OP_BINARY:ADD var(m) (tensor-op OP_MATMUL (tensor-op OP_BINARY:MUL var(s) var(q)) (tensor-op VIEW_TRANSPOSE var(k) 0:int 1:int))))
+  (def ex (tensor-fused float steps=2 var(sc) (tensor-op VIEW_BROADCAST (tensor-op OP_REDUCE:MAX var(sc) 1:int true:bool) 2:int 3:int)))
+  (tensor-op OP_MATMUL (tensor-op OP_BINARY:DIV var(ex) (tensor-op VIEW_BROADCAST (tensor-op OP_REDUCE:SUM var(ex) 1:int true:bool) 2:int 3:int)) var(v))
+```
+
+```hir
+;; hir -O2 fn=leftMaskPre
+fn leftMaskPre (q:obj, k:obj, v:obj, m:obj, s:float) -> obj {pure unique}
+  (tensor-op OP_FLASH_ATTENTION:preScaleQ var(q) var(k) var(v) var(m) var(s))
 ```

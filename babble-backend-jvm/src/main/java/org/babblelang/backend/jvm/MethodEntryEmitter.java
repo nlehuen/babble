@@ -405,7 +405,7 @@ final class MethodEntryEmitter {
                 ctx.frameNs = -1;
             }
             if (emitter.cacheNameReadsInBodies) {
-                HirSlotAllocator.allocate(fn, ctx);
+                HirSlotAllocator.allocate(emitter.module, fn, ctx);
             }
             for (HirVar variable : fn.declaredVars()) {
                 if (variable.kind() == VariableKind.THIS

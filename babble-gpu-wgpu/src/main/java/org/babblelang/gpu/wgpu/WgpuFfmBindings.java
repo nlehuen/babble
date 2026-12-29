@@ -27,6 +27,9 @@ import java.util.Locale;
  */
 public final class WgpuFfmBindings {
 
+    /** Cache directory name of locally built cooperative-matrix wgpu-native libraries. */
+    public static final String COOP_CACHE_VERSION = "v29.0.1.1-coop";
+
     // --- webgpu.h constants & enums ---
     public static final int WGPU_FALSE = 0;
     public static final int WGPU_TRUE = 1;
@@ -53,9 +56,20 @@ public final class WgpuFfmBindings {
     public static final long WGPU_INSTANCE_FLAG_ALLOW_NONCOMPLIANT_ADAPTER = 1L << 3;
     public static final long WGPU_INSTANCE_FLAG_WITH_ENV = 1L << 27;
 
+    public static final int WGPU_FEATURE_TIMESTAMP_QUERY = 0x0000_0009;
     public static final int WGPU_FEATURE_SHADER_F16 = 0x0000_000B;
     public static final int WGPU_FEATURE_SUBGROUPS = 0x0000_0012;
     public static final int WGPU_NATIVE_FEATURE_SUBGROUP = 0x0003_0021;
+
+    /**
+     * {@code WGPUNativeFeature_CooperativeMatrix} ({@code wgpu.h}): experimental tensor-core {@code
+     * coop_mat16x16} WGSL support, only grantable by wgpu-native builds that enable experimental
+     * features.
+     */
+    public static final int WGPU_NATIVE_FEATURE_COOPERATIVE_MATRIX = 0x0003_003B;
+
+    public static final int WGPU_QUERY_TYPE_TIMESTAMP = 0x0000_0002;
+    public static final long WGPU_BUFFER_USAGE_QUERY_RESOLVE = 0x0000_0200L;
 
     public static final long WGPU_BUFFER_USAGE_MAP_READ = 0x0000_0001L;
     public static final long WGPU_BUFFER_USAGE_COPY_SRC = 0x0000_0004L;
@@ -70,6 +84,10 @@ public final class WgpuFfmBindings {
             WGPU_BUFFER_USAGE_UNIFORM | WGPU_BUFFER_USAGE_COPY_DST;
 
     public static final long WGPU_MAP_MODE_READ = 0x0000_0001L;
+    public static final long WGPU_SHADER_STAGE_COMPUTE = 0x0000_0004L;
+    public static final int WGPU_BUFFER_BINDING_TYPE_UNIFORM = 0x0000_0002;
+    public static final int WGPU_BUFFER_BINDING_TYPE_STORAGE = 0x0000_0003;
+    public static final int WGPU_BUFFER_BINDING_TYPE_READ_ONLY_STORAGE = 0x0000_0004;
 
     // --- 64-bit webgpu.h struct layouts (verified byte-for-byte against webgpu.h v29.0.1.1) ---
 
@@ -180,6 +198,26 @@ public final class WgpuFfmBindings {
     /** {@code sizeof(WGPUBindGroupDescriptor) == 48}. */
     public static final int BIND_GROUP_DESCRIPTOR_BYTES = 48;
 
+    /** {@code sizeof(WGPUBindGroupLayoutEntry) == 120}. */
+    public static final int BIND_GROUP_LAYOUT_ENTRY_BYTES = 120;
+
+    /** {@code sizeof(WGPUBindGroupLayoutDescriptor) == 40}. */
+    public static final int BIND_GROUP_LAYOUT_DESCRIPTOR_BYTES = 40;
+
+    /** {@code sizeof(WGPUPipelineLayoutDescriptor) == 48}. */
+    public static final int PIPELINE_LAYOUT_DESCRIPTOR_BYTES = 48;
+
+    /** {@code sizeof(WGPUQuerySetDescriptor) == 32}: {@code type @ 24, count @ 28}. */
+    public static final int QUERY_SET_DESCRIPTOR_BYTES = 32;
+
+    /** {@code sizeof(WGPUComputePassDescriptor) == 32}: {@code timestampWrites @ 24}. */
+    public static final int COMPUTE_PASS_DESCRIPTOR_BYTES = 32;
+
+    /**
+     * {@code sizeof(WGPUPassTimestampWrites) == 24}: {@code querySet @ 8, begin @ 16, end @ 20}.
+     */
+    public static final int PASS_TIMESTAMP_WRITES_BYTES = 24;
+
     // --- Downcall MethodHandles ---
     public final Path libraryPath;
     public final MethodHandle createInstance;
@@ -201,6 +239,8 @@ public final class WgpuFfmBindings {
     public final MethodHandle deviceCreateBuffer;
     public final MethodHandle deviceCreateShaderModule;
     public final MethodHandle deviceCreateComputePipeline;
+    public final MethodHandle deviceCreateBindGroupLayout;
+    public final MethodHandle deviceCreatePipelineLayout;
     public final MethodHandle deviceCreateBindGroup;
     public final MethodHandle deviceCreateCommandEncoder;
     public final MethodHandle deviceDestroy;
@@ -212,6 +252,7 @@ public final class WgpuFfmBindings {
     public final MethodHandle shaderModuleRelease;
     public final MethodHandle computePipelineGetBindGroupLayout;
     public final MethodHandle computePipelineRelease;
+    public final MethodHandle pipelineLayoutRelease;
     public final MethodHandle bindGroupLayoutRelease;
     public final MethodHandle bindGroupRelease;
 
@@ -238,6 +279,12 @@ public final class WgpuFfmBindings {
     public final MethodHandle bufferUnmap;
     public final MethodHandle bufferDestroy;
     public final MethodHandle bufferRelease;
+
+    /** Optional timestamp-query entry points (profiling only); {@code null} when absent. */
+    public final MethodHandle deviceCreateQuerySet;
+
+    public final MethodHandle commandEncoderResolveQuerySet;
+    public final MethodHandle querySetRelease;
 
     private WgpuFfmBindings(Path libraryPath, SymbolLookup lookup) {
         this.libraryPath = libraryPath;
@@ -327,6 +374,16 @@ public final class WgpuFfmBindings {
                         lookup,
                         "wgpuDeviceCreateComputePipeline",
                         FunctionDescriptor.of(ptr, ptr, ptr));
+        this.deviceCreateBindGroupLayout =
+                lookup.find("wgpuDeviceCreateBindGroupLayout")
+                        .map(sym ->
+                                linker.downcallHandle(sym, FunctionDescriptor.of(ptr, ptr, ptr)))
+                        .orElse(null);
+        this.deviceCreatePipelineLayout =
+                lookup.find("wgpuDeviceCreatePipelineLayout")
+                        .map(sym ->
+                                linker.downcallHandle(sym, FunctionDescriptor.of(ptr, ptr, ptr)))
+                        .orElse(null);
         this.deviceCreateBindGroup =
                 downcall(
                         linker,
@@ -364,6 +421,10 @@ public final class WgpuFfmBindings {
                         lookup,
                         "wgpuComputePipelineRelease",
                         FunctionDescriptor.ofVoid(ptr));
+        this.pipelineLayoutRelease =
+                lookup.find("wgpuPipelineLayoutRelease")
+                        .map(sym -> linker.downcallHandle(sym, FunctionDescriptor.ofVoid(ptr)))
+                        .orElse(null);
         this.bindGroupLayoutRelease =
                 downcall(
                         linker,
@@ -478,6 +539,26 @@ public final class WgpuFfmBindings {
                 downcall(linker, lookup, "wgpuBufferDestroy", FunctionDescriptor.ofVoid(ptr));
         this.bufferRelease =
                 downcall(linker, lookup, "wgpuBufferRelease", FunctionDescriptor.ofVoid(ptr));
+        this.deviceCreateQuerySet =
+                optionalDowncall(
+                        linker,
+                        lookup,
+                        "wgpuDeviceCreateQuerySet",
+                        FunctionDescriptor.of(ptr, ptr, ptr));
+        this.commandEncoderResolveQuerySet =
+                optionalDowncall(
+                        linker,
+                        lookup,
+                        "wgpuCommandEncoderResolveQuerySet",
+                        FunctionDescriptor.ofVoid(ptr, ptr, i32, i32, ptr, i64));
+        this.querySetRelease =
+                optionalDowncall(
+                        linker, lookup, "wgpuQuerySetRelease", FunctionDescriptor.ofVoid(ptr));
+    }
+
+    private static MethodHandle optionalDowncall(
+            Linker linker, SymbolLookup lookup, String symbol, FunctionDescriptor desc) {
+        return lookup.find(symbol).map(sym -> linker.downcallHandle(sym, desc)).orElse(null);
     }
 
     private static MethodHandle downcall(
@@ -538,6 +619,20 @@ public final class WgpuFfmBindings {
             return null;
         }
         String resource = "/META-INF/native/" + platform + "/" + fileName;
+        // A locally built cooperative-matrix wgpu-native (build_wgpu_native_coop.sh) takes
+        // precedence over the bundled stock release so tensor-core GEMM kernels can activate.
+        Path coopCached =
+                Path.of(
+                        System.getProperty("user.home", "/tmp"),
+                        ".cache",
+                        "babble-wgpu",
+                        COOP_CACHE_VERSION,
+                        platform,
+                        fileName);
+        if (!"false".equalsIgnoreCase(System.getProperty("babble.wgpu.coop", "auto"))
+                && Files.isRegularFile(coopCached)) {
+            return coopCached;
+        }
         try (InputStream in = WgpuFfmBindings.class.getResourceAsStream(resource)) {
             if (in != null) {
                 Path tempDir = Path.of(System.getProperty("java.io.tmpdir"), "babble-wgpu-native");

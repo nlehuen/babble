@@ -37,6 +37,9 @@ def f3 = fn (a: int, b: int, c: int, v: float): shared ah.T3 -> (
 def q22 = (tensor of (float, 2, 2)).of(1f, 0f, 0f, 1f)
 def v22 = (tensor of (float, 2, 2)).of(2f, 4f, 6f, 8f)
 def m22 = (tensor of (float, 2, 2)).zeros()
+def q8: tensor of (float, 2, 2, dyn) = (tensor of (float, 2, 2, 8)).ones()
+def k3: tensor of (float, 2, dyn, 4) = (tensor of (float, 2, 3, 4)).ones()
+def bad7: tensor of (float, dyn) = (tensor of (float, 7)).ones()
 ```
 
 ```skip
@@ -213,4 +216,84 @@ def nf3 = fn (a) -> (
     (e / e.sum(2, true).broadcast of (2, 2, 2) ()).matmul(a)
 )
 assert(nf3(q3).get(0, 0, 0) == 1f and qd.matmul(qd.transpose(0, 1)).get(0, 0) == 2.0)
+```
+
+## E-graph lifter does not sink throwing score matmul past intervening throwing reshape
+
+```babble
+def ordSeg = fn (qBad, k, vBad: tensor of (float, dyn)) -> (
+    def sc = qBad.matmul(k.transpose(1, 2)) * 0.5f
+    def vV = vBad.reshape of (2, 3, 4) ()
+    def ex = (sc - sc.max(2, true)).exp()
+    (ex / ex.sum(2, true)).matmul(vV)
+)
+discard(ordSeg(q8, k3, bad7))
+```
+
+```error
+matmul inner dimension mismatch: [2, 2, 8] x [2, 4, 3]
+```
+
+## FlashAttention fusion does not hoist throwing inline V reshape ahead of Q @ K^T
+
+```babble
+def ordV = fn (qBad, k, vBad: tensor of (float, dyn)) -> (
+    def sc = qBad.matmul(k.transpose(1, 2)) * 0.5f
+    def ex = (sc - sc.max(2, true)).exp()
+    (ex / ex.sum(2, true)).matmul(vBad.reshape of (2, 3, 4) ())
+)
+discard(ordV(q8, k3, bad7))
+```
+
+```error
+matmul inner dimension mismatch: [2, 2, 8] x [2, 4, 3]
+```
+
+## FlashAttention fusion does not sink throwing attention chain past unrelated throwing matmul
+
+```babble
+def ordMid = fn (qBad: ah.T3, k: ah.T3, v: ah.T3, aBad: ah.T3): float -> (
+    def sc = qBad.matmul(k.transpose(1, 2)) * 0.5f
+    def ex = (sc - sc.max(2, true)).exp()
+    def probs = ex / ex.sum(2, true)
+    def other = aBad.matmul(k.transpose(1, 2))
+    other.get(0, 0, 0) + probs.matmul(v).get(0, 0, 0)
+)
+discard(ordMid(f3(2, 2, 8, 1f), f3(2, 3, 4, 1f), f3(2, 3, 4, 1f), f3(2, 2, 6, 1f)))
+```
+
+```error
+matmul inner dimension mismatch: [2, 2, 8] x [2, 4, 3]
+```
+
+## FlashAttention fusion does not hoist throwing slice divisor ahead of Q @ K^T
+
+```babble
+def ordDiv = fn (qBad: ah.T3, kc: ah.T3, vc: ah.T3, endK: int, z: int) -> (
+    def kV = kc.slice(0, 1, endK).transpose(0, 1)
+    def sc = qBad.matmul(kV.transpose(1, 2)) * 0.5f
+    def ex = (sc - sc.max(2, true)).exp()
+    (ex / ex.sum(2, true)).matmul(vc.slice(0, 1, vc.dim(0) // z).transpose(0, 1))
+)
+discard(ordDiv(f3(2, 2, 8, 1f), f3(5, 2, 4, 1f), f3(5, 2, 4, 1f), 3, 0))
+```
+
+```error
+matmul inner dimension mismatch: [2, 2, 8] x [2, 4, 2]
+```
+
+## E-graph lifter does not sink throwing def into right operand of throwing expression
+
+```babble
+def ordRhs = fn (v1: tensor of (float, dyn), v2: tensor of (float, dyn)) -> (
+    def a = v1.reshape of (2, 2) ()
+    v2.reshape of (2, 2) ().transpose(0, 1).transpose(0, 1) + a
+)
+def t3: tensor of (float, dyn) = (tensor of (float, 3)).ones()
+def t5: tensor of (float, dyn) = (tensor of (float, 5)).ones()
+discard(ordRhs(t3, t5))
+```
+
+```error
+Cannot reshape [3] to [2, 2]
 ```

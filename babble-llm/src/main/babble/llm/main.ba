@@ -96,8 +96,9 @@ def prefillPrompt = fn (
     var pos = startPos
     var logits: shared tensor? of (float, model.config.vocabSize) = null
     var idx = 0
+    def maxBatch = if gpuLayers != 0 and model.gpuActive then (512) else (mdl.PREFILL_BATCH_SIZE)
     while idx < total do (
-        def chunkLen = math.min(total - idx, mdl.PREFILL_BATCH_SIZE)
+        def chunkLen = math.min(total - idx, maxBatch)
         def chunk = list of int ()
         for j in 0..<chunkLen do (
             chunk.add(promptIds.get(idx + j))
@@ -434,7 +435,8 @@ def runBenchTurn = fn io (
     gpuLayers: int,
 ): void -> (
     def rng = sys.Lcg32(seed)
-    def warmCount = math.min(5, math.min(promptIds.size(), kvLen - 1))
+    def warmCap = if gpuLayers != 0 and model.gpuActive then (512) else (5)
+    def warmCount = math.min(warmCap, math.min(promptIds.size(), kvLen - 1))
     def warmChunk = list of int ()
     for i in 0..<warmCount do (warmChunk.add(promptIds.at(i)))
 

@@ -26,6 +26,9 @@ public final class WgpuTensorBackend implements TensorBackend {
 
     public static final int WG_STRIDE_1D = 65_535 * WgslCoreShaders.WORKGROUP_SIZE;
 
+    /** Largest host array (elements) uploaded whole and cached when only a view is bound. */
+    static final long VIEW_UPLOAD_CACHE_MAX_ELEMS = 16L << 20;
+
     /** Resolved contiguous GPU storage buffer slice ready for shader binding. */
     record DeviceView(
             MemorySegment buffer,
@@ -58,8 +61,10 @@ public final class WgpuTensorBackend implements TensorBackend {
     final GpuBufferPool pool;
     final GpuWeightCache weightCache;
     final WgslShaderRegistry shaderRegistry = new WgslShaderRegistry();
-    private final WgpuDenseOps denseOps;
-    private final WgpuQuantOps quantOps;
+    final WgpuDenseOps denseOps;
+    final WgpuRopeKvOps ropeKvOps;
+    final WgpuNormGemvOps normGemvOps;
+    final WgpuQuantOps quantOps;
     private final WgpuAttentionOps attentionOps;
 
     public WgpuTensorBackend() {
@@ -70,12 +75,27 @@ public final class WgpuTensorBackend implements TensorBackend {
             this.pool = new GpuBufferPool(created);
             this.weightCache = new GpuWeightCache(created, this.pool);
             this.denseOps = new WgpuDenseOps(this);
+            this.ropeKvOps = new WgpuRopeKvOps(this);
+            this.normGemvOps = new WgpuNormGemvOps(this);
+            this.pool.setBeforeReadbackHook(() -> {
+                this.normGemvOps.flushPending();
+                this.ropeKvOps.flushPendingK();
+            });
             this.quantOps = new WgpuQuantOps(this);
             this.attentionOps = new WgpuAttentionOps(this);
+            created.setBeforeDestroyHook(() -> {
+                this.normGemvOps.flushPending();
+                this.ropeKvOps.flushPendingK();
+                this.ropeKvOps.destroyScratch();
+                this.weightCache.clearAll();
+                this.pool.destroyAll();
+            });
         } else {
             this.pool = null;
             this.weightCache = null;
             this.denseOps = null;
+            this.ropeKvOps = null;
+            this.normGemvOps = null;
             this.quantOps = null;
             this.attentionOps = null;
         }
@@ -133,7 +153,10 @@ public final class WgpuTensorBackend implements TensorBackend {
     @Override
     public void gpuSync() {
         if (ctx != null && ctx.isAvailable()) {
+            normGemvOps.flushPending();
+            ropeKvOps.flushPendingK();
             ctx.flushAndSync();
+            pool.onDeviceSync();
         }
     }
 
@@ -157,16 +180,21 @@ public final class WgpuTensorBackend implements TensorBackend {
 
     WgpuContext.PipelineEntry pipelineFor(WgslKernelId id) {
         WgslCompiledShader compiled = shaderRegistry.requireBuiltin(id);
-        return ctx.getOrCompileBuiltin(id.id(), compiled.wgslSource());
+        return ctx.getOrCompileBuiltin(id.id(), id.name(), compiled.wgslSource());
     }
 
-    int remElemOffset(long rawByteOffset, int elemBytes) {
-        int remBytes = (int) (rawByteOffset & (ctx.storageOffsetAlignment() - 1L));
+    WgpuContext.PipelineEntry pipelineFor(WgpuFastKernels.Kernel k) {
+        return ctx.getOrCompileNamed("fast:" + k.name(), k.name(), k.wgsl);
+    }
+
+    int remElemOffset(long rawByteOffset, int elemBytes, long totalBufferBytes) {
+        int remBytes =
+                (int) (rawByteOffset - ctx.bindingBaseOffset(rawByteOffset, totalBufferBytes));
         return remBytes / elemBytes;
     }
 
-    int remByteOffset(long rawByteOffset) {
-        return (int) (rawByteOffset & (ctx.storageOffsetAlignment() - 1L));
+    int remByteOffset(long rawByteOffset, long totalBufferBytes) {
+        return (int) (rawByteOffset - ctx.bindingBaseOffset(rawByteOffset, totalBufferBytes));
     }
 
     Tensor wrapGpuTensor(DType dtype, int[] shape, GpuBufferPool.WgpuBufferHandle handle) {
@@ -182,7 +210,7 @@ public final class WgpuTensorBackend implements TensorBackend {
         if (reuseFirstUnique && input != null && input.canReuseGpuInPlace()) {
             GpuBufferHandle h = input.storage().gpuHandle();
             if (h != null) {
-                h.donateToPool();
+                h.tryDonateConsumed();
             }
         }
     }
@@ -192,10 +220,116 @@ public final class WgpuTensorBackend implements TensorBackend {
      * views or dequantizing contiguous mmap slices directly in VRAM when possible.
      */
     DeviceView ensureContigDeviceView(Tensor t) {
+        normGemvOps.flushPending();
+        ropeKvOps.flushPendingK();
         DType dt = t.dtype();
         int elemBytes = dt.byteWidth();
         long count = t.size();
         TensorStorage st = t.storage();
+
+        if (st.gpuHandle() instanceof WgpuNormGemvOps.NormHHandle nh && nh.isLive()) {
+            GpuBufferPool.WgpuBufferHandle wh = nh.materializeBuffer();
+            if (t.isContiguous()) {
+                long rawByteOff = t.offset() * elemBytes;
+                return new DeviceView(
+                        wh.buffer(),
+                        rawByteOff,
+                        wh.bucketBytes(),
+                        remElemOffset(rawByteOff, elemBytes, wh.bucketBytes()),
+                        wh);
+            }
+        }
+
+        if (st.gpuHandle() instanceof WgpuNormGemvOps.NormYHandle ny && ny.isLive()) {
+            GpuBufferPool.WgpuBufferHandle wh = ny.materializeBuffer();
+            if (t.isContiguous()) {
+                long rawByteOff = t.offset() * elemBytes;
+                return new DeviceView(
+                        wh.buffer(),
+                        rawByteOff,
+                        wh.bucketBytes(),
+                        remElemOffset(rawByteOff, elemBytes, wh.bucketBytes()),
+                        wh);
+            }
+        }
+
+        if (st.gpuHandle() instanceof WgpuDualGemvOps.PreHalfActivationHandle phh && phh.isLive()) {
+            GpuBufferPool.WgpuBufferHandle wh = phh.materializeF32();
+            if (t.isContiguous()) {
+                long rawByteOff = t.offset() * elemBytes;
+                return new DeviceView(
+                        wh.buffer(),
+                        rawByteOff,
+                        wh.bucketBytes(),
+                        remElemOffset(rawByteOff, elemBytes, wh.bucketBytes()),
+                        wh);
+            }
+        }
+
+        if (st.gpuHandle() instanceof WgpuRopeKvOps.LazyRopeHandle lrh && lrh.isLive()) {
+            GpuBufferPool.WgpuBufferHandle wh = lrh.materializeGpu();
+            if (t.isContiguous()) {
+                long rawByteOff = t.offset() * elemBytes;
+                return new DeviceView(
+                        wh.buffer(),
+                        rawByteOff,
+                        wh.bucketBytes(),
+                        remElemOffset(rawByteOff, elemBytes, wh.bucketBytes()),
+                        wh);
+            }
+            if (t.rank() <= 8 && (elemBytes == 4 || elemBytes == 2) && count <= Integer.MAX_VALUE) {
+                GpuBufferPool.WgpuBufferHandle compacted =
+                        compactStridedGpuView(t, wh, elemBytes, (int) count);
+                return new DeviceView(
+                        compacted.buffer(), 0L, compacted.bucketBytes(), 0, compacted, true);
+            }
+        }
+
+        if (st.gpuHandle() instanceof WgpuDualGemvOps.DualGemvSliceHandle dgh && dgh.isLive()) {
+            GpuBufferPool.WgpuBufferHandle wh = dgh.materializeBuffer();
+            if (t.isContiguous()) {
+                long rawByteOff = dgh.rawByteOffset() + t.offset() * elemBytes;
+                return new DeviceView(
+                        wh.buffer(),
+                        rawByteOff,
+                        wh.bucketBytes(),
+                        remElemOffset(rawByteOff, elemBytes, wh.bucketBytes()),
+                        wh);
+            }
+        }
+
+        if (st.gpuHandle() instanceof WgpuDualGemvOps.PrefillDualGemmSliceHandle pgh
+                && pgh.isLive()) {
+            GpuBufferPool.WgpuBufferHandle wh = pgh.materializeBuffer();
+            if (t.isContiguous()) {
+                long rawByteOff = t.offset() * elemBytes;
+                return new DeviceView(
+                        wh.buffer(),
+                        rawByteOff,
+                        wh.bucketBytes(),
+                        remElemOffset(rawByteOff, elemBytes, wh.bucketBytes()),
+                        wh);
+            }
+        }
+
+        if (st.gpuHandle() instanceof WgpuBatchOps.PairSwapHandle psh && psh.isLive()) {
+            GpuBufferPool.WgpuBufferHandle wh = psh.materializeGpu();
+            if (t.isContiguous()) {
+                long rawByteOff = t.offset() * elemBytes;
+                return new DeviceView(
+                        wh.buffer(),
+                        rawByteOff,
+                        wh.bucketBytes(),
+                        remElemOffset(rawByteOff, elemBytes, wh.bucketBytes()),
+                        wh);
+            }
+            if (t.rank() <= 8 && (elemBytes == 4 || elemBytes == 2) && count <= Integer.MAX_VALUE) {
+                GpuBufferPool.WgpuBufferHandle compacted =
+                        compactStridedGpuView(t, wh, elemBytes, (int) count);
+                return new DeviceView(
+                        compacted.buffer(), 0L, compacted.bucketBytes(), 0, compacted, true);
+            }
+        }
 
         if (st.gpuHandle() instanceof GpuBufferPool.WgpuBufferHandle wh && wh.isLive()) {
             if (t.isContiguous()) {
@@ -204,7 +338,7 @@ public final class WgpuTensorBackend implements TensorBackend {
                         wh.buffer(),
                         rawByteOff,
                         wh.bucketBytes(),
-                        remElemOffset(rawByteOff, elemBytes),
+                        remElemOffset(rawByteOff, elemBytes, wh.bucketBytes()),
                         wh);
             }
             if (t.rank() <= 8 && (elemBytes == 4 || elemBytes == 2) && count <= Integer.MAX_VALUE) {
@@ -224,7 +358,11 @@ public final class WgpuTensorBackend implements TensorBackend {
                 if (cw != null) {
                     long rawOff = cw.rawByteOffset() + t.offset() * 4L;
                     return new DeviceView(
-                            cw.buffer(), rawOff, cw.allocBytes(), remElemOffset(rawOff, 4), null);
+                            cw.buffer(),
+                            rawOff,
+                            cw.allocBytes(),
+                            remElemOffset(rawOff, 4, cw.allocBytes()),
+                            null);
                 }
             } else {
                 GpuBufferPool.WgpuBufferHandle deq = quantOps.tryDequantizeToHandle(t);
@@ -232,6 +370,48 @@ public final class WgpuTensorBackend implements TensorBackend {
                     return new DeviceView(deq.buffer(), 0L, deq.bucketBytes(), 0, deq, true);
                 }
             }
+        }
+
+        // Views of host dense arrays (RoPE table rows, broadcast cos/sin, masks, embedding slices):
+        // upload the whole backing array once, cache it on the storage, and bind contiguous views
+        // by
+        // offset (or compact strided/broadcast views on the GPU) so repeated per-token views never
+        // re-upload or break the batched encoder.
+        if (st.format() == StorageFormat.DENSE_ARRAY
+                && st.hasHostArray()
+                && t.isView()
+                && (t.isContiguous()
+                        || (t.rank() <= 8
+                                && (elemBytes == 4 || elemBytes == 2)
+                                && count <= Integer.MAX_VALUE))
+                && st.elementCount() <= VIEW_UPLOAD_CACHE_MAX_ELEMS) {
+            GpuBufferHandle cachedH = st.gpuHandle();
+            GpuBufferPool.WgpuBufferHandle base =
+                    cachedH instanceof GpuBufferPool.WgpuBufferHandle wh && wh.isLive() ? wh : null;
+            if (base == null) {
+                GpuBufferPool.WgpuBufferHandle up =
+                        pool.uploadJavaArray(dt, st.backingArray(), 0, (int) st.elementCount());
+                GpuBufferHandle winner = st.cacheOrGetGpuHandle(up);
+                if (winner instanceof GpuBufferPool.WgpuBufferHandle wh && wh != up) {
+                    up.donateToPool();
+                    base = wh;
+                } else {
+                    base = up;
+                }
+            }
+            if (!t.isContiguous()) {
+                GpuBufferPool.WgpuBufferHandle compacted =
+                        compactStridedGpuView(t, base, elemBytes, (int) count);
+                return new DeviceView(
+                        compacted.buffer(), 0L, compacted.bucketBytes(), 0, compacted, true);
+            }
+            long rawByteOff = t.offset() * elemBytes;
+            return new DeviceView(
+                    base.buffer(),
+                    rawByteOff,
+                    base.bucketBytes(),
+                    remElemOffset(rawByteOff, elemBytes, base.bucketBytes()),
+                    base);
         }
 
         Tensor contigCpu =
@@ -261,6 +441,14 @@ public final class WgpuTensorBackend implements TensorBackend {
                 pool.allocateHandle(Math.max(4L, outBytes), false);
         if (len == 0) {
             return outHandle;
+        }
+        if (elemBytes == 4 && t.offset() >= 0L) {
+            int[] tr = denseOps.batchOps.matchTiledTranspose32(shape, strides);
+            if (tr != null) {
+                denseOps.batchOps.dispatchTiledTranspose32(
+                        srcHandle, t.offset(), outHandle, 0, tr[0], tr[1], tr[2]);
+                return outHandle;
+            }
         }
         boolean is16 = elemBytes == 2;
         int workItems = is16 ? ((len + 1) >>> 1) : len;
@@ -381,6 +569,89 @@ public final class WgpuTensorBackend implements TensorBackend {
     }
 
     @Override
+    public Tensor zeros(DType dtype, int[] dims) {
+        if (!isGpuAvailable()
+                || (dtype != DType.FLOAT
+                        && dtype != DType.INT
+                        && dtype != DType.FLOAT16
+                        && dtype != DType.BFLOAT16)) {
+            return null;
+        }
+        long total = 1L;
+        for (int d : dims) {
+            total = Math.multiplyExact(total, d);
+        }
+        if (total < 4_096L || total > Integer.MAX_VALUE) {
+            return null;
+        }
+        GpuBufferPool.WgpuBufferHandle h =
+                pool.allocateHandle(total * dtype.byteWidth(), /* zeroInit= */ true);
+        return wrapGpuTensor(dtype, dims, h);
+    }
+
+    @Override
+    public Tensor concat(DType dtype, int axis, int[] outShape, Tensor[] tensors) {
+        if (!isGpuAvailable()
+                || axis != 0
+                || dtype.byteWidth() != 4
+                || tensors == null
+                || tensors.length < 2) {
+            return null;
+        }
+        boolean anyDevice = false;
+        long totalElems = 0L;
+        for (Tensor t : tensors) {
+            if (t.storage().hasGpuHandle() || t.storage().format().isMmap()) {
+                anyDevice = true;
+            }
+            totalElems += t.size();
+        }
+        long totalBytes = totalElems * 4L;
+        if (!anyDevice
+                || totalElems <= 0L
+                || totalElems > Integer.MAX_VALUE
+                || totalBytes > ctx.maxBufferSize()
+                || totalBytes > ctx.maxStorageBindingSize()) {
+            return null;
+        }
+        normGemvOps.flushPending();
+        ropeKvOps.flushPendingK();
+        DeviceView[] views = new DeviceView[tensors.length];
+        try {
+            for (int i = 0; i < tensors.length; i++) {
+                if (tensors[i].size() == 0L) {
+                    continue;
+                }
+                views[i] = ensureContigDeviceView(tensors[i]);
+                if ((views[i].rawByteOffset() & 3L) != 0L) {
+                    return null;
+                }
+            }
+            GpuBufferPool.WgpuBufferHandle outH = pool.allocateHandle(totalBytes, false);
+            long dstOff = 0L;
+            for (int i = 0; i < tensors.length; i++) {
+                long byteLen = tensors[i].size() * 4L;
+                if (byteLen > 0L) {
+                    ctx.copyBufferToBuffer(
+                            views[i].buffer(),
+                            views[i].rawByteOffset(),
+                            outH.buffer(),
+                            dstOff,
+                            byteLen);
+                    dstOff += byteLen;
+                }
+            }
+            return wrapGpuTensor(dtype, outShape, outH);
+        } finally {
+            for (DeviceView dv : views) {
+                if (dv != null) {
+                    dv.releaseIfTemporary();
+                }
+            }
+        }
+    }
+
+    @Override
     public Tensor elementwiseUnary(UnaryOp op, Tensor x, boolean reuseFirstUnique) {
         if (isGpuAvailable()) {
             Tensor r = denseOps.tryUnary(op, x, reuseFirstUnique);
@@ -439,7 +710,7 @@ public final class WgpuTensorBackend implements TensorBackend {
     @Override
     public Tensor reduce(ReduceOp op, Tensor x, int[] axes, boolean keepDims) {
         if (isGpuAvailable()) {
-            Tensor r = denseOps.tryReduce(op, x, axes, keepDims);
+            Tensor r = denseOps.normOps.tryReduce(op, x, axes, keepDims);
             if (r != null) {
                 return r;
             }
@@ -450,12 +721,18 @@ public final class WgpuTensorBackend implements TensorBackend {
     @Override
     public Tensor[] topk(Tensor x, int axis, int k) {
         if (isGpuAvailable()) {
-            Tensor[] r = denseOps.tryTopk(x, axis, k);
+            Tensor[] r = denseOps.normOps.tryTopk(x, axis, k);
             if (r != null) {
                 return r;
             }
         }
         return cpu().topk(x, axis, k);
+    }
+
+    private void submitBeforeCpuOverflow() {
+        normGemvOps.flushPending();
+        ropeKvOps.flushPendingK();
+        ctx.submitOpenEncoder();
     }
 
     @Override
@@ -466,6 +743,7 @@ public final class WgpuTensorBackend implements TensorBackend {
                 if (q != null) {
                     return q;
                 }
+                submitBeforeCpuOverflow();
                 return cpu().matmul(a, b, accumDType);
             }
             Tensor r = denseOps.tryMatmul(a, b, null, 1.0f, accumDType, 0);
@@ -501,6 +779,7 @@ public final class WgpuTensorBackend implements TensorBackend {
                 if (q != null) {
                     return q;
                 }
+                submitBeforeCpuOverflow();
                 return cpu().matmulIndexed(weights3D, ids, x, accumDType);
             }
             Tensor r = denseOps.tryMatmulIndexed(weights3D, ids, x, accumDType);
@@ -584,7 +863,8 @@ public final class WgpuTensorBackend implements TensorBackend {
             boolean addsOne,
             boolean divMode) {
         if (isGpuAvailable()) {
-            Tensor r = denseOps.tryRmsNorm(x, weight, eps, axes, keepDims, addsOne, divMode);
+            Tensor r =
+                    denseOps.normOps.tryRmsNorm(x, weight, eps, axes, keepDims, addsOne, divMode);
             if (r != null) {
                 return r;
             }
@@ -605,7 +885,7 @@ public final class WgpuTensorBackend implements TensorBackend {
             boolean reuseX) {
         if (isGpuAvailable()) {
             Tensor out =
-                    denseOps.tryAddRmsNorm(
+                    denseOps.normOps.tryAddRmsNorm(
                             x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX);
             if (out != null) {
                 return out;
@@ -628,7 +908,7 @@ public final class WgpuTensorBackend implements TensorBackend {
             boolean reuseR) {
         if (isGpuAvailable()) {
             Tensor[] out =
-                    denseOps.tryAddRmsNormPair(
+                    denseOps.normOps.tryAddRmsNormPair(
                             x, r, weight, eps, axes, keepDims, addsOne, divMode, reuseX, reuseR);
             if (out != null) {
                 return out;
@@ -648,7 +928,8 @@ public final class WgpuTensorBackend implements TensorBackend {
             boolean keepDims,
             boolean divMode) {
         if (isGpuAvailable()) {
-            Tensor out = denseOps.tryLayerNorm(x, weight, bias, eps, axes, keepDims, divMode);
+            Tensor out =
+                    denseOps.normOps.tryLayerNorm(x, weight, bias, eps, axes, keepDims, divMode);
             if (out != null) {
                 return out;
             }
@@ -669,7 +950,7 @@ public final class WgpuTensorBackend implements TensorBackend {
             boolean reuseX) {
         if (isGpuAvailable()) {
             Tensor out =
-                    denseOps.tryAddLayerNorm(
+                    denseOps.normOps.tryAddLayerNorm(
                             x, r, weight, bias, eps, axes, keepDims, divMode, reuseX);
             if (out != null) {
                 return out;
@@ -691,7 +972,7 @@ public final class WgpuTensorBackend implements TensorBackend {
             boolean reuseX) {
         if (isGpuAvailable()) {
             Tensor[] out =
-                    denseOps.tryAddLayerNormPair(
+                    denseOps.normOps.tryAddLayerNormPair(
                             x, r, weight, bias, eps, axes, keepDims, divMode, reuseX);
             if (out != null) {
                 return out;
@@ -703,7 +984,7 @@ public final class WgpuTensorBackend implements TensorBackend {
     @Override
     public Tensor softmax(Tensor x, int[] axes, boolean keepDims) {
         if (isGpuAvailable()) {
-            Tensor out = denseOps.trySoftmax(x, axes, keepDims, false, false);
+            Tensor out = denseOps.normOps.trySoftmax(x, axes, keepDims, false, false);
             if (out != null) {
                 return out;
             }
@@ -714,7 +995,7 @@ public final class WgpuTensorBackend implements TensorBackend {
     @Override
     public Tensor logSoftmax(Tensor x, int[] axes, boolean keepDims, boolean logOfSoftmaxMode) {
         if (isGpuAvailable()) {
-            Tensor out = denseOps.trySoftmax(x, axes, keepDims, true, logOfSoftmaxMode);
+            Tensor out = denseOps.normOps.trySoftmax(x, axes, keepDims, true, logOfSoftmaxMode);
             if (out != null) {
                 return out;
             }
@@ -735,7 +1016,7 @@ public final class WgpuTensorBackend implements TensorBackend {
             int len,
             boolean reuseFirstUnique) {
         if (isGpuAvailable()) {
-            return denseOps.tryEvalFusedKernel(
+            return denseOps.normOps.tryEvalFusedKernel(
                     dtype,
                     ops,
                     leftRefs,

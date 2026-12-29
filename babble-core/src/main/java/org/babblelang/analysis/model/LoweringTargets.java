@@ -348,7 +348,8 @@ public final class LoweringTargets {
             String returnJvmDescriptor,
             boolean[] optionalParams,
             String jvmMethodName,
-            Type.FlagSet[] flagSets) {
+            Type.FlagSet[] flagSets,
+            long constBorrowedParamBits) {
         public static final int MAX_TYPED_SLOTS = 240;
         public static final int MAX_OPTIONAL_MASK_PARAMS = 64;
 
@@ -404,7 +405,24 @@ public final class LoweringTargets {
                             returnJvmDescriptor,
                             optionalParams,
                             jvmMethodName,
-                            found);
+                            found,
+                            constBorrowedParamBits);
+        }
+
+        public FunctionSignature withConstBorrowedParamBits(long bits) {
+            return constBorrowedParamBits == bits
+                    ? this
+                    : new FunctionSignature(
+                            parameterKinds,
+                            returnKind,
+                            optionalParamBits,
+                            restIndex,
+                            parameterJvmDescriptors,
+                            returnJvmDescriptor,
+                            optionalParams,
+                            jvmMethodName,
+                            flagSets,
+                            bits);
         }
 
         /** The flagset type of parameter {@code index} when it is passed unboxed, else null. */
@@ -424,6 +442,50 @@ public final class LoweringTargets {
                 int restIndex,
                 String[] parameterJvmDescriptors,
                 String returnJvmDescriptor,
+                boolean[] optionalParams,
+                String jvmMethodName) {
+            this(
+                    parameterKinds,
+                    returnKind,
+                    optionalParamBits,
+                    restIndex,
+                    parameterJvmDescriptors,
+                    returnJvmDescriptor,
+                    optionalParams,
+                    jvmMethodName,
+                    null,
+                    0L);
+        }
+
+        public FunctionSignature(
+                PrimitiveKind[] parameterKinds,
+                PrimitiveKind returnKind,
+                int optionalParamBits,
+                int restIndex,
+                String[] parameterJvmDescriptors,
+                String returnJvmDescriptor,
+                boolean[] optionalParams,
+                long constBorrowedParamBits) {
+            this(
+                    parameterKinds,
+                    returnKind,
+                    optionalParamBits,
+                    restIndex,
+                    parameterJvmDescriptors,
+                    returnJvmDescriptor,
+                    optionalParams,
+                    null,
+                    null,
+                    constBorrowedParamBits);
+        }
+
+        public FunctionSignature(
+                PrimitiveKind[] parameterKinds,
+                PrimitiveKind returnKind,
+                int optionalParamBits,
+                int restIndex,
+                String[] parameterJvmDescriptors,
+                String returnJvmDescriptor,
                 boolean[] optionalParams) {
             this(
                     parameterKinds,
@@ -434,7 +496,8 @@ public final class LoweringTargets {
                     returnJvmDescriptor,
                     optionalParams,
                     null,
-                    null);
+                    null,
+                    0L);
         }
 
         public FunctionSignature(
@@ -453,7 +516,8 @@ public final class LoweringTargets {
                     returnJvmDescriptor,
                     null,
                     null,
-                    null);
+                    null,
+                    0L);
         }
 
         public FunctionSignature withJvmMethodName(String name) {
@@ -468,7 +532,12 @@ public final class LoweringTargets {
                             returnJvmDescriptor,
                             optionalParams,
                             name,
-                            flagSets);
+                            flagSets,
+                            constBorrowedParamBits);
+        }
+
+        public boolean isConstBorrowedParam(int index) {
+            return index >= 0 && index < 64 && (constBorrowedParamBits & (1L << index)) != 0L;
         }
 
         public FunctionSignature(PrimitiveKind[] parameterKinds, PrimitiveKind returnKind) {
@@ -494,7 +563,8 @@ public final class LoweringTargets {
                     NominalRefTypes.primitiveDesc(returnKind),
                     null,
                     null,
-                    null);
+                    null,
+                    0L);
         }
 
         public String parameterJvmDescriptor(int index) {

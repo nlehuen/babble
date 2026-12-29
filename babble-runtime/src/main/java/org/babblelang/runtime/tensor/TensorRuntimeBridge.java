@@ -68,6 +68,52 @@ public final class TensorRuntimeBridge {
         return Tensor.builder(DType.fromBabbleName(dtypeName), dims);
     }
 
+    /**
+     * Deterministic post-statement GPU buffer recycling hook emitted by {@code
+     * JvmDeadTensorDonator} when a locally-owned, non-escaping {@link Tensor} binding dies after
+     * {@code result} has been computed.
+     */
+    public static void donateDeadGpuOperand(Object result, Object candidate) {
+        if (!(candidate instanceof Tensor t)) {
+            return;
+        }
+        TensorStorage st = t.storage();
+        if (st.hasHostArray() || st.format().isMmap()) {
+            return;
+        }
+        GpuBufferHandle h = st.gpuHandle();
+        if (h == null || !h.isLive() || sharesStorage(result, st)) {
+            return;
+        }
+        h.tryDonateConsumed();
+    }
+
+    private static boolean sharesStorage(Object result, TensorStorage st) {
+        if (result == null) {
+            return false;
+        }
+        if (result instanceof Tensor rt) {
+            return rt.storage() == st;
+        }
+        if (result instanceof Tensor[] arr) {
+            for (Tensor rt : arr) {
+                if (rt != null && rt.storage() == st) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (result instanceof org.babblelang.runtime.jvm.Tuple tup) {
+            int n = tup.size();
+            for (int i = 0; i < n; i++) {
+                if (sharesStorage(tup.get(i), st)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public static Tensor unary(Tensor t, String opName, boolean reuse) {
         TensorBackend.UnaryOp op = TensorBackend.UnaryOp.valueOf(opName);
         return TensorBackend.current().elementwiseUnary(op, t, reuse);

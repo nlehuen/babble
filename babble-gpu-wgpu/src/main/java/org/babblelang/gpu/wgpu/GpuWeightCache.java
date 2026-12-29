@@ -90,6 +90,7 @@ public final class GpuWeightCache {
     private final GpuBufferPool pool;
     private final LinkedHashMap<RegionKey, Entry> lru = new LinkedHashMap<>(128, 0.75f, true);
     private volatile int maxGpuLayers = -1; // -1 = unlimited (up to VRAM budget)
+    private volatile boolean rejectedAnyUpload = false;
 
     public GpuWeightCache(WgpuContext ctx, GpuBufferPool pool) {
         this.ctx = ctx;
@@ -125,12 +126,26 @@ public final class GpuWeightCache {
                 new RegionKey(region, storage.mappedByteOffset(), storage.mappedByteLength()));
     }
 
+    public boolean hasRejectedUpload() {
+        return rejectedAnyUpload;
+    }
+
     /**
      * Resolves or uploads {@code storage}'s mapped bytes into VRAM, returning {@code null} when
      * {@code maxGpuLayers == 0} or when the weight exceeds device/budget limits (triggering CPU
      * fallback).
      */
     public synchronized CachedWeight getOrUpload(TensorStorage storage) {
+        return getOrUpload(storage, false);
+    }
+
+    /**
+     * Resolves or uploads {@code storage}'s mapped bytes into VRAM. When {@code sparseExpertBank}
+     * is {@code true} (e.g. 3D {@code [E, M, K]} MoE expert banks touching {@code < 5%} of bytes
+     * per token), reserves headroom within {@code weightCap} so 100%-active dense 2D projections,
+     * shared experts, routers, and vocabulary heads across later layers remain VRAM-resident.
+     */
+    public synchronized CachedWeight getOrUpload(TensorStorage storage, boolean sparseExpertBank) {
         if (maxGpuLayers == 0 || !ctx.isAvailable()) {
             return null;
         }
@@ -142,6 +157,7 @@ public final class GpuWeightCache {
         long byteLen = storage.mappedByteLength();
         long allocBytes = WgpuContext.align4(byteLen);
         if (allocBytes > ctx.maxBufferSize() || allocBytes > ctx.maxStorageBindingSize()) {
+            rejectedAnyUpload = true;
             return null;
         }
 
@@ -154,19 +170,24 @@ public final class GpuWeightCache {
         reapDeadRegionsLocked();
 
         long budget = pool.vramBudgetBytes();
-        // Reserve 16% headroom for activations & KV cache within the advisory VRAM budget
-        long weightCap = Math.max(32L << 20, budget - (budget >>> 3));
-        if (allocBytes > weightCap) {
+        // Reserve up to 640 MiB (or 12.5% on smaller budgets) for activations & KV cache
+        long actHeadroom = Math.min(budget >>> 3, 640L << 20);
+        long weightCap = Math.max(32L << 20, budget - actHeadroom);
+        long denseReserve = sparseExpertBank ? Math.min(weightCap / 3L, 4224L << 20) : 0L;
+        long effectiveCap = Math.max(32L << 20, weightCap - denseReserve);
+        if (allocBytes > effectiveCap) {
+            rejectedAnyUpload = true;
             return null;
         }
-        if (pool.vramUsedBytes() + allocBytes > weightCap) {
+        if (pool.vramUsedBytes() + allocBytes > effectiveCap) {
             ctx.submitOpenEncoder();
             // Evict dead regions and weights belonging to OTHER MappedRegions (previously loaded
             // models), never live weights of the currently active MappedRegion — evicting same-
             // model prefix weights would thrash PCIe on every token of an oversized model instead
             // of running overflow layers zero-copy on CPU (BIP092-D6 / BIP092-Q6).
-            evictOtherRegionsLocked(region, pool.vramUsedBytes() + allocBytes - weightCap);
-            if (pool.vramUsedBytes() + allocBytes > weightCap) {
+            evictOtherRegionsLocked(region, pool.vramUsedBytes() + allocBytes - effectiveCap);
+            if (pool.vramUsedBytes() + allocBytes > effectiveCap) {
+                rejectedAnyUpload = true;
                 return null;
             }
         }
@@ -307,5 +328,6 @@ public final class GpuWeightCache {
             pool.recordExternalBytes(-e.allocBytes);
         }
         lru.clear();
+        rejectedAnyUpload = false;
     }
 }

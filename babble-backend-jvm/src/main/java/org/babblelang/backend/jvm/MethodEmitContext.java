@@ -88,6 +88,7 @@ final class MethodEmitContext {
     Map<Integer, Integer> slots;
     Map<Integer, Integer> definedSlots;
     Map<Integer, Integer> preallocatedSlots;
+    JvmDeadTensorDonator.Plan deadTensorPlan;
     final Set<Integer> initializedSlots = new HashSet<>();
     static final String NULL_REF = "\0null";
 
@@ -192,6 +193,7 @@ final class MethodEmitContext {
         this.slots = new HashMap<>();
         this.definedSlots = new HashMap<>();
         this.preallocatedSlots = null;
+        this.deadTensorPlan = null;
         this.initializedSlots.clear();
         this.stackKind = PrimitiveKind.NONE;
         this.stackFlagSet = null;

@@ -1,14 +1,9 @@
 package org.babblelang.gpu.wgpu;
 
 import java.lang.foreign.Arena;
-import java.lang.foreign.FunctionDescriptor;
-import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SegmentAllocator;
 import java.lang.foreign.ValueLayout;
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -24,17 +19,55 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class WgpuContext {
 
     private static final int BATCH_FLUSH_PASSES = 2048;
-    private static volatile String lastInitError = "";
+
+    /**
+     * Dispatches recorded before the first early submit after a host sync/readback wakes an idle
+     * GPU queue, and before subsequent pipelined submits while the GPU is already busy ({@code
+     * -Dbabble.wgpu.submitEvery}, default 32).
+     */
+    private static final int FIRST_SUBMIT_PASSES = 14;
+
+    private static final int SUBMIT_EVERY =
+            Math.max(
+                    1,
+                    Math.min(
+                            BATCH_FLUSH_PASSES, Integer.getInteger("babble.wgpu.submitEvery", 16)));
+    private static final ThreadLocal<MemorySegment> UNIFORM_SCRATCH =
+            ThreadLocal.withInitial(() -> Arena.global().allocate(256L, 8L));
+
+    /**
+     * Returns a zeroed thread-local {@code byteLen}-byte uniform parameter buffer so hot-path
+     * dispatches avoid allocating and freeing a native {@link Arena#ofConfined()} per kernel.
+     */
+    static MemorySegment uniformScratch(int byteLen) {
+        MemorySegment seg = UNIFORM_SCRATCH.get().asSlice(0L, byteLen);
+        seg.fill((byte) 0);
+        return seg;
+    }
+
+    private static final boolean EXPLICIT_SUBMIT_EVERY =
+            System.getProperty("babble.wgpu.submitEvery") != null;
+    static volatile String lastInitError = "";
 
     public static String lastInitError() {
         return lastInitError;
     }
 
-    public record PipelineEntry(MemorySegment pipeline, MemorySegment bindGroupLayout) {}
+    public record PipelineEntry(
+            MemorySegment pipeline,
+            MemorySegment bindGroupLayout,
+            String label,
+            boolean dynamicUniform) {
+        public PipelineEntry(MemorySegment pipeline, MemorySegment bindGroupLayout) {
+            this(pipeline, bindGroupLayout, "pipeline", false);
+        }
+
+        public PipelineEntry(MemorySegment pipeline, MemorySegment bindGroupLayout, String label) {
+            this(pipeline, bindGroupLayout, label, false);
+        }
+    }
 
     public record BindingSlice(MemorySegment buffer, long rawByteOffset, long totalBufferBytes) {}
-
-    private record UniformBuffer(MemorySegment buffer, long byteSize) {}
 
     private final WgpuFfmBindings b;
     private final MemorySegment instance;
@@ -48,37 +81,51 @@ public final class WgpuContext {
     private final int maxWorkgroupsPerDim;
     private final boolean hasShaderF16;
     private final boolean hasSubgroups;
+    private final boolean hasCooperativeMatrix;
     private final boolean stripEnableSubgroupsDirective;
     private final boolean hasTimedWaitAny;
+    WgpuProfiler profiler;
 
-    private final AtomicBoolean deviceLost = new AtomicBoolean(false);
-    private final AtomicReference<String> lostMessage = new AtomicReference<>("");
-    private final AtomicReference<String> lastUncapturedError = new AtomicReference<>("");
+    final AtomicBoolean deviceLost = new AtomicBoolean(false);
+    final AtomicReference<String> lostMessage = new AtomicReference<>("");
+    final AtomicReference<String> lastUncapturedError = new AtomicReference<>("");
 
     private final Map<Integer, PipelineEntry> builtinPipelines = new ConcurrentHashMap<>();
     private final Map<String, PipelineEntry> fusedPipelines = new ConcurrentHashMap<>();
+    private final WgpuBindGroupCache bindGroupCache;
+    private volatile Runnable beforeDestroyHook;
+    private volatile Runnable afterSubmitHook;
 
     // Guarded by `this`
     private MemorySegment openEncoder = MemorySegment.NULL;
     private MemorySegment openPass = MemorySegment.NULL;
+    private MemorySegment openPassPipeline = MemorySegment.NULL;
     private int pendingPasses = 0;
-    private final List<UniformBuffer> freeUniforms64 = new ArrayList<>();
-    private final List<UniformBuffer> freeUniforms256 = new ArrayList<>();
-    private final List<UniformBuffer> pendingUniforms = new ArrayList<>();
+    private boolean gpuBusySinceSync = false;
     private final List<Runnable> onSubmitCallbacks = new ArrayList<>();
     private final MemorySegment dispatchEntriesScratch =
             Arena.global().allocate(32L * WgpuFfmBindings.BIND_GROUP_ENTRY_BYTES, 8L);
     private final MemorySegment dispatchBgDescScratch =
             Arena.global().allocate(WgpuFfmBindings.BIND_GROUP_DESCRIPTOR_BYTES, 8L);
-    private final MemorySegment dispatchUniAlignScratch = Arena.global().allocate(512L, 8L);
+    private final MemorySegment dynOffsetScratch = Arena.global().allocate(4L, 4L);
+    private final MemorySegment submitCmdBufScratch =
+            Arena.global().allocate(ValueLayout.ADDRESS, 1L);
+    private final MemorySegment mapCbInfoScratch =
+            Arena.global().allocate(WgpuFfmBindings.CALLBACK_INFO_LAYOUT);
+    private final MemorySegment mapFutureScratch = Arena.global().allocate(16L, 8L);
+    private final MemorySegment mapWaitInfoScratch =
+            Arena.global().allocate(WgpuFfmBindings.FUTURE_WAIT_INFO_LAYOUT);
+    private final SegmentAllocator mapFutureAllocator =
+            (byteSize, byteAlignment) -> mapFutureScratch.asSlice(0L, byteSize);
+    final AtomicInteger lockedMapStatus = new AtomicInteger(0);
 
     // Long-lived upcall stubs allocated in Arena.global()
     private final MemorySegment mapCallbackStub;
     private final MemorySegment workDoneCallbackStub;
-    private final ConcurrentHashMap<Long, AtomicInteger> callbackSlots = new ConcurrentHashMap<>();
+    final ConcurrentHashMap<Long, AtomicInteger> callbackSlots = new ConcurrentHashMap<>();
     private final AtomicInteger nextCallbackId = new AtomicInteger(1);
 
-    private WgpuContext(
+    WgpuContext(
             WgpuFfmBindings b,
             MemorySegment instance,
             MemorySegment device,
@@ -91,6 +138,7 @@ public final class WgpuContext {
             int maxWorkgroupsPerDim,
             boolean hasShaderF16,
             boolean hasSubgroups,
+            boolean hasCooperativeMatrix,
             boolean stripEnableSubgroupsDirective,
             boolean hasTimedWaitAny,
             MemorySegment mapCallbackStub,
@@ -107,10 +155,20 @@ public final class WgpuContext {
         this.maxWorkgroupsPerDim = maxWorkgroupsPerDim;
         this.hasShaderF16 = hasShaderF16;
         this.hasSubgroups = hasSubgroups;
+        this.hasCooperativeMatrix = hasCooperativeMatrix;
         this.stripEnableSubgroupsDirective = stripEnableSubgroupsDirective;
         this.hasTimedWaitAny = hasTimedWaitAny;
         this.mapCallbackStub = mapCallbackStub;
         this.workDoneCallbackStub = workDoneCallbackStub;
+        this.bindGroupCache = new WgpuBindGroupCache(b);
+    }
+
+    void setBeforeDestroyHook(Runnable hook) {
+        this.beforeDestroyHook = hook;
+    }
+
+    void setAfterSubmitHook(Runnable hook) {
+        this.afterSubmitHook = hook;
     }
 
     /**
@@ -118,203 +176,7 @@ public final class WgpuContext {
      * failure.
      */
     public static WgpuContext tryCreate(WgpuFfmBindings b) {
-        if (b == null) {
-            return null;
-        }
-        try (Arena initArena = Arena.ofConfined()) {
-            boolean timedWait =
-                    b.devicePoll == null
-                            && ((int)
-                                            b.hasInstanceFeature.invokeExact(
-                                                    WgpuFfmBindings
-                                                            .WGPU_INSTANCE_FEATURE_TIMED_WAIT_ANY))
-                                    != 0;
-            MemorySegment instDesc =
-                    initArena.allocate(WgpuFfmBindings.INSTANCE_DESCRIPTOR_BYTES, 8L);
-            instDesc.fill((byte) 0);
-            if (b.devicePoll != null) {
-                // wgpu-native: target primary compute backends (Vulkan / Metal / DX12, skipping
-                // GLES 3.0 which lacks runtime-sized storage buffers) and allow software Vulkan
-                // adapters such as Mesa Lavapipe in headless CI containers.
-                MemorySegment extras =
-                        initArena.allocate(WgpuFfmBindings.INSTANCE_EXTRAS_BYTES, 8L);
-                extras.fill((byte) 0);
-                extras.set(ValueLayout.JAVA_INT, 8L, WgpuFfmBindings.WGPU_STYPE_INSTANCE_EXTRAS);
-                extras.set(
-                        ValueLayout.JAVA_LONG, 16L, (1L << 0) | (1L << 2) | (1L << 3) | (1L << 5));
-                extras.set(
-                        ValueLayout.JAVA_LONG,
-                        24L,
-                        WgpuFfmBindings.WGPU_INSTANCE_FLAG_ALLOW_NONCOMPLIANT_ADAPTER
-                                | WgpuFfmBindings.WGPU_INSTANCE_FLAG_WITH_ENV);
-                instDesc.set(ValueLayout.ADDRESS, 0L, extras);
-            }
-            if (timedWait) {
-                MemorySegment featArr = initArena.allocate(ValueLayout.JAVA_INT, 1L);
-                featArr.set(
-                        ValueLayout.JAVA_INT,
-                        0L,
-                        WgpuFfmBindings.WGPU_INSTANCE_FEATURE_TIMED_WAIT_ANY);
-                instDesc.set(ValueLayout.JAVA_LONG, 8L, 1L);
-                instDesc.set(ValueLayout.ADDRESS, 16L, featArr);
-            }
-
-            MemorySegment instance = (MemorySegment) b.createInstance.invokeExact(instDesc);
-            if (isNull(instance)) {
-                return null;
-            }
-
-            MemorySegment adapter = requestAdapter(b, initArena, instance, timedWait, true);
-            if (isNull(adapter)) {
-                adapter = requestAdapter(b, initArena, instance, timedWait, false);
-            }
-            if (isNull(adapter)) {
-                b.instanceRelease.invokeExact(instance);
-                return null;
-            }
-
-            // Query adapter info & limits
-            String name = queryAdapterName(b, initArena, adapter);
-            MemorySegment adapterLimits = initArena.allocate(WgpuFfmBindings.LIMITS_BYTES, 8L);
-            WgpuFfmBindings.initUndefinedLimits(adapterLimits);
-            int limStatus = (int) b.adapterGetLimits.invokeExact(adapter, adapterLimits);
-            if (limStatus != WgpuFfmBindings.WGPU_STATUS_SUCCESS) {
-                b.adapterRelease.invokeExact(adapter);
-                b.instanceRelease.invokeExact(instance);
-                return null;
-            }
-
-            boolean shaderF16 =
-                    ((int)
-                                    b.adapterHasFeature.invokeExact(
-                                            adapter, WgpuFfmBindings.WGPU_FEATURE_SHADER_F16))
-                            != 0;
-            boolean stdSubgroups =
-                    ((int)
-                                    b.adapterHasFeature.invokeExact(
-                                            adapter, WgpuFfmBindings.WGPU_FEATURE_SUBGROUPS))
-                            != 0;
-            boolean nativeSubgroups =
-                    !stdSubgroups
-                            && b.devicePoll != null
-                            && ((int)
-                                            b.adapterHasFeature.invokeExact(
-                                                    adapter,
-                                                    WgpuFfmBindings.WGPU_NATIVE_FEATURE_SUBGROUP))
-                                    != 0;
-            int subgroupFeature =
-                    stdSubgroups
-                            ? WgpuFfmBindings.WGPU_FEATURE_SUBGROUPS
-                            : (nativeSubgroups ? WgpuFfmBindings.WGPU_NATIVE_FEATURE_SUBGROUP : 0);
-            boolean subgroups = subgroupFeature != 0;
-
-            // Prepare long-lived upcall stubs in Arena.global()
-            Linker linker = Linker.nativeLinker();
-            WgpuContext[] holder = new WgpuContext[1];
-            MemorySegment lostStub = createDeviceLostUpcall(linker, holder);
-            MemorySegment errStub = createUncapturedErrorUpcall(linker, holder);
-
-            MemorySegment device =
-                    requestDevice(
-                            b,
-                            initArena,
-                            instance,
-                            adapter,
-                            adapterLimits,
-                            shaderF16,
-                            subgroupFeature,
-                            timedWait,
-                            lostStub,
-                            errStub);
-            b.adapterRelease.invokeExact(adapter);
-            if (isNull(device)) {
-                b.instanceRelease.invokeExact(instance);
-                return null;
-            }
-
-            MemorySegment devLimits = initArena.allocate(WgpuFfmBindings.LIMITS_BYTES, 8L);
-            WgpuFfmBindings.initUndefinedLimits(devLimits);
-            int dLimStatus = (int) b.deviceGetLimits.invokeExact(device, devLimits);
-            long maxBuf =
-                    dLimStatus == WgpuFfmBindings.WGPU_STATUS_SUCCESS
-                            ? devLimits.get(
-                                    ValueLayout.JAVA_LONG,
-                                    WgpuFfmBindings.LIMITS_OFF_MAX_BUFFER_SIZE)
-                            : (256L << 20);
-            long maxStorageBind =
-                    dLimStatus == WgpuFfmBindings.WGPU_STATUS_SUCCESS
-                            ? devLimits.get(
-                                    ValueLayout.JAVA_LONG,
-                                    WgpuFfmBindings.LIMITS_OFF_MAX_STORAGE_BINDING_SIZE)
-                            : (128L << 20);
-            int maxStoragePerStage =
-                    dLimStatus == WgpuFfmBindings.WGPU_STATUS_SUCCESS
-                            ? devLimits.get(
-                                    ValueLayout.JAVA_INT,
-                                    WgpuFfmBindings.LIMITS_OFF_MAX_STORAGE_BUFFERS_PER_STAGE)
-                            : 8;
-            int minOffAlign =
-                    dLimStatus == WgpuFfmBindings.WGPU_STATUS_SUCCESS
-                            ? devLimits.get(
-                                    ValueLayout.JAVA_INT,
-                                    WgpuFfmBindings.LIMITS_OFF_MIN_STORAGE_OFFSET_ALIGN)
-                            : 256;
-            int maxWg =
-                    dLimStatus == WgpuFfmBindings.WGPU_STATUS_SUCCESS
-                            ? devLimits.get(
-                                    ValueLayout.JAVA_INT,
-                                    WgpuFfmBindings.LIMITS_OFF_MAX_WORKGROUPS_PER_DIM)
-                            : 65_535;
-            if (maxBuf <= 0L) {
-                maxBuf = 256L << 20;
-            }
-            if (maxStorageBind <= 0L) {
-                maxStorageBind = Math.min(maxBuf, 128L << 20);
-            }
-            if (minOffAlign <= 0) {
-                minOffAlign = 256;
-            }
-            if (maxWg <= 0) {
-                maxWg = 65_535;
-            }
-
-            MemorySegment queue = (MemorySegment) b.deviceGetQueue.invokeExact(device);
-            if (isNull(queue)) {
-                b.deviceRelease.invokeExact(device);
-                b.instanceRelease.invokeExact(instance);
-                return null;
-            }
-
-            MemorySegment mapStub = createMapCallbackUpcall(linker, holder);
-            MemorySegment workStub = createWorkDoneUpcall(linker, holder);
-
-            WgpuContext ctx =
-                    new WgpuContext(
-                            b,
-                            instance,
-                            device,
-                            queue,
-                            name,
-                            maxBuf,
-                            maxStorageBind,
-                            maxStoragePerStage,
-                            minOffAlign,
-                            maxWg,
-                            shaderF16,
-                            subgroups,
-                            nativeSubgroups,
-                            timedWait,
-                            mapStub,
-                            workStub);
-            holder[0] = ctx;
-            Runtime.getRuntime()
-                    .addShutdownHook(new Thread(ctx::shutdownQuietly, "babble-wgpu-shutdown"));
-            lastInitError = "";
-            return ctx;
-        } catch (Throwable t) {
-            lastInitError = t.getClass().getName() + ": " + t.getMessage();
-            return null;
-        }
+        return WgpuDeviceInit.tryCreate(b);
     }
 
     public WgpuFfmBindings bindings() {
@@ -350,6 +212,22 @@ public final class WgpuContext {
         return Math.max(256, Integer.highestOneBit(Math.max(1, minStorageOffsetAlign)));
     }
 
+    /**
+     * Base storage-binding byte offset for {@code (rawByteOffset, totalBufferBytes)}: binds buffers
+     * up to {@code min(maxStorageBindingSize, 1 GiB)} at offset {@code 0} so sliding views reuse a
+     * single cached {@link WgpuBindGroupCache} entry across all dynamic uniform sub-offsets.
+     */
+    public long bindingBaseOffset(long rawByteOffset, long totalBufferBytes) {
+        long fullBindCap = Math.min(maxStorageBindingSize, 1L << 30);
+        if (totalBufferBytes > 0L
+                && totalBufferBytes <= fullBindCap
+                && rawByteOffset >= 0L
+                && rawByteOffset <= fullBindCap) {
+            return 0L;
+        }
+        return rawByteOffset & ~((long) storageOffsetAlignment() - 1L);
+    }
+
     public int maxWorkgroupsPerDim() {
         return maxWorkgroupsPerDim;
     }
@@ -360,6 +238,29 @@ public final class WgpuContext {
 
     public boolean hasSubgroups() {
         return hasSubgroups;
+    }
+
+    volatile boolean coopProbeFailed = false;
+
+    /**
+     * Whether the device granted experimental tensor-core cooperative matrices and a {@code
+     * coop_mat16x16<f16>} x {@code f32}-accumulator probe compiled and computed correctly.
+     */
+    public boolean hasCooperativeMatrix() {
+        return hasCooperativeMatrix && hasShaderF16 && !coopProbeFailed;
+    }
+
+    /** Returns the active GPU timestamp profiler report, or an empty string when disabled. */
+    public synchronized String profileReport() {
+        return profiler != null ? profiler.report() : "";
+    }
+
+    /** Clears accumulated GPU timestamp profiler statistics (no-op when disabled). */
+    public synchronized void profileReset() {
+        if (profiler != null) {
+            submitOpenEncoderLocked();
+            profiler.reset();
+        }
     }
 
     /** Simulates or marks device loss for {@code BIP032} adversarial resilience testing. */
@@ -398,10 +299,11 @@ public final class WgpuContext {
         }
     }
 
-    public void destroyRawBuffer(MemorySegment buffer) {
+    public synchronized void destroyRawBuffer(MemorySegment buffer) {
         if (isNull(buffer)) {
             return;
         }
+        bindGroupCache.evictBuffer(buffer.address());
         try {
             b.bufferDestroy.invokeExact(buffer);
             b.bufferRelease.invokeExact(buffer);
@@ -420,13 +322,74 @@ public final class WgpuContext {
         if (size == 0L) {
             return;
         }
-        // Flush any open encoder so queue.writeBuffer never overtakes earlier recorded passes!
-        submitOpenEncoderLocked();
         try {
+            if (!isNull(openEncoder)
+                    && size <= STAGED_UPLOAD_MAX_BYTES
+                    && (size & 3L) == 0L
+                    && (dstOffset & 3L) == 0L) {
+                // Stage through a per-encoder upload arena and record an ordered copy, so small
+                // uploads never force a mid-batch submit (queue writes would otherwise overtake
+                // earlier passes still recorded in the open encoder).
+                if (isNull(uploadArena) || uploadArenaOffset + size > uploadArenaBytes) {
+                    if (!isNull(uploadArena) && uploadArenaOffset > 0L) {
+                        submitOpenEncoderLocked();
+                        uploadArenaOffset = 0L;
+                    }
+                    if (isNull(uploadArena)) {
+                        uploadArena =
+                                createRawBuffer(
+                                        uploadArenaBytes,
+                                        WgpuFfmBindings.WGPU_BUFFER_USAGE_COPY_SRC
+                                                | WgpuFfmBindings.WGPU_BUFFER_USAGE_COPY_DST);
+                    }
+                }
+                if (!isNull(openEncoder)) {
+                    long off = uploadArenaOffset;
+                    b.queueWriteBuffer.invokeExact(queue, uploadArena, off, srcSlice, size);
+                    uploadArenaOffset = off + size;
+                    endPassLocked();
+                    passBreakReason = "upload";
+                    b.commandEncoderCopyBufferToBuffer.invokeExact(
+                            openEncoder, uploadArena, off, dstBuffer, dstOffset, size);
+                    return;
+                }
+            }
+            // Flush any open encoder so queue.writeBuffer never overtakes earlier recorded passes!
+            submitOpenEncoderLocked();
             b.queueWriteBuffer.invokeExact(queue, dstBuffer, dstOffset, srcSlice, size);
+        } catch (RuntimeException e) {
+            throw e;
         } catch (Throwable t) {
             throw new IllegalStateException("wgpuQueueWriteBuffer failed", t);
         }
+    }
+
+    private static final long STAGED_UPLOAD_MAX_BYTES = 8L << 20;
+    private static final int UNIFORM_RING_SLOTS = 16;
+    private String passBreakReason = "start";
+    private static final long UNIFORM_SLOT_BYTES = 256L;
+    private static final long UNIFORM_ARENA_BYTES = (BATCH_FLUSH_PASSES + 64L) * UNIFORM_SLOT_BYTES;
+    private final MemorySegment uniformHost = Arena.global().allocate(UNIFORM_ARENA_BYTES, 256L);
+    private final MemorySegment[] uniformArenas = new MemorySegment[UNIFORM_RING_SLOTS];
+    private int uniformRingSlot = 0;
+    private long uniformCursor = 0L;
+    private long uniformUploadCursor = 0L;
+    private final long uploadArenaBytes = 32L << 20;
+    private MemorySegment uploadArena = MemorySegment.NULL;
+    private long uploadArenaOffset = 0L;
+
+    private MemorySegment activeUniformArenaLocked() {
+        MemorySegment arena = uniformArenas[uniformRingSlot];
+        if (arena == null || isNull(arena)) {
+            arena =
+                    createRawBuffer(
+                            UNIFORM_ARENA_BYTES, WgpuFfmBindings.WGPU_BUFFER_USAGE_UNIFORM_DST);
+            if (isNull(arena)) {
+                throw new OutOfMemoryError("Failed to allocate WebGPU uniform arena");
+            }
+            uniformArenas[uniformRingSlot] = arena;
+        }
+        return arena;
     }
 
     /**
@@ -443,6 +406,7 @@ public final class WgpuContext {
     public synchronized void clearBuffer(MemorySegment dstBuffer, long offset, long byteLen) {
         checkAlive();
         endPassLocked();
+        passBreakReason = "clear";
         ensureEncoderLocked();
         try {
             b.commandEncoderClearBuffer.invokeExact(openEncoder, dstBuffer, offset, byteLen);
@@ -459,6 +423,7 @@ public final class WgpuContext {
             long alignedByteLen) {
         checkAlive();
         endPassLocked();
+        passBreakReason = "copy";
         ensureEncoderLocked();
         try {
             b.commandEncoderCopyBufferToBuffer.invokeExact(
@@ -469,8 +434,11 @@ public final class WgpuContext {
     }
 
     public PipelineEntry getOrCompileBuiltin(int kernelId, String wgslSource) {
-        return builtinPipelines.computeIfAbsent(
-                kernelId, id -> compilePipeline("babble_k" + id, wgslSource));
+        return getOrCompileBuiltin(kernelId, "babble_k" + kernelId, wgslSource);
+    }
+
+    public PipelineEntry getOrCompileBuiltin(int kernelId, String label, String wgslSource) {
+        return builtinPipelines.computeIfAbsent(kernelId, id -> compilePipeline(label, wgslSource));
     }
 
     public PipelineEntry getOrCompileFused(String cacheKey, String wgslSource) {
@@ -478,7 +446,22 @@ public final class WgpuContext {
                 cacheKey, k -> compilePipeline("babble_fused", wgslSource));
     }
 
-    private synchronized PipelineEntry compilePipeline(String label, String wgslSource) {
+    /** Compiles (once) and caches a named pipeline keyed by {@code cacheKey}. */
+    public PipelineEntry getOrCompileNamed(String cacheKey, String label, String wgslSource) {
+        return fusedPipelines.computeIfAbsent(cacheKey, k -> compilePipeline(label, wgslSource));
+    }
+
+    volatile boolean uniformSubgroup32 = false;
+
+    /**
+     * Whether subgroups are enabled and every probed subgroup has at least 32 lanes (required by
+     * {@link WgpuFastKernels} logical-lane butterflies).
+     */
+    public boolean hasUniformSubgroup32() {
+        return hasSubgroups && uniformSubgroup32;
+    }
+
+    synchronized PipelineEntry compilePipeline(String label, String wgslSource) {
         checkAlive();
         String effectiveWgsl =
                 stripEnableSubgroupsDirective && wgslSource.startsWith("enable subgroups;")
@@ -508,10 +491,16 @@ public final class WgpuContext {
                         "wgpuDeviceCreateShaderModule failed for " + label + ": " + shaderErr);
             }
 
+            WgpuBindGroupCache.DynamicLayout dynLayout =
+                    bindGroupCache.tryCreateDynamicLayout(device, effectiveWgsl);
+
             MemorySegment cpDesc =
                     arena.allocate(WgpuFfmBindings.COMPUTE_PIPELINE_DESCRIPTOR_BYTES, 8L);
             cpDesc.fill((byte) 0);
             WgpuFfmBindings.writeStringView(arena, cpDesc, 8L, label);
+            if (dynLayout != null) {
+                cpDesc.set(ValueLayout.ADDRESS, 24L, dynLayout.pipelineLayout());
+            }
             // compute @ offset 32: nextInChain(32), module(40), entryPoint(48..64)
             cpDesc.set(ValueLayout.ADDRESS, 40L, shaderMod);
             WgpuFfmBindings.writeStringView(arena, cpDesc, 48L, "main");
@@ -519,17 +508,26 @@ public final class WgpuContext {
             MemorySegment pipeline =
                     (MemorySegment) b.deviceCreateComputePipeline.invokeExact(device, cpDesc);
             b.shaderModuleRelease.invokeExact(shaderMod);
+            if (dynLayout != null) {
+                b.pipelineLayoutRelease.invokeExact(dynLayout.pipelineLayout());
+            }
             String err = lastUncapturedError.get();
             if (isNull(pipeline) || !err.isEmpty()) {
+                if (dynLayout != null) {
+                    b.bindGroupLayoutRelease.invokeExact(dynLayout.bindGroupLayout());
+                }
                 if (!isNull(pipeline)) {
                     b.computePipelineRelease.invokeExact(pipeline);
                 }
                 throw new IllegalStateException(
                         "WGSL compute pipeline compilation failed for " + label + ": " + err);
             }
+            if (dynLayout != null) {
+                return new PipelineEntry(pipeline, dynLayout.bindGroupLayout(), label, true);
+            }
             MemorySegment bgl =
                     (MemorySegment) b.computePipelineGetBindGroupLayout.invokeExact(pipeline, 0);
-            return new PipelineEntry(pipeline, bgl);
+            return new PipelineEntry(pipeline, bgl, label, false);
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
@@ -549,57 +547,124 @@ public final class WgpuContext {
         if (wgX <= 0 || wgY <= 0 || wgZ <= 0) {
             return;
         }
+        long encodeStart = profiler != null ? System.nanoTime() : 0L;
         long uLen = align4(uniformData.byteSize());
-        UniformBuffer uBuf = acquireUniformLocked(uLen);
+        if (uLen > UNIFORM_SLOT_BYTES) {
+            throw new IllegalArgumentException("Uniform block too large: " + uLen + " B");
+        }
+        if (uniformCursor + UNIFORM_SLOT_BYTES > UNIFORM_ARENA_BYTES
+                || (profiler != null && profiler.slotsFull())) {
+            submitOpenEncoderLocked();
+            if (uniformCursor + UNIFORM_SLOT_BYTES > UNIFORM_ARENA_BYTES) {
+                uniformRingSlot = (uniformRingSlot + 1) & (UNIFORM_RING_SLOTS - 1);
+                uniformCursor = 0L;
+                uniformUploadCursor = 0L;
+            }
+        }
         int entryCount = 1 + storageBindings.length;
         try {
-            MemorySegment uSrc = uniformData;
-            if (uniformData.byteSize() != uLen && uLen <= dispatchUniAlignScratch.byteSize()) {
-                uSrc = dispatchUniAlignScratch.asSlice(0L, uLen);
-                uSrc.set(ValueLayout.JAVA_INT, uLen - 4L, 0);
-                MemorySegment.copy(uniformData, 0L, uSrc, 0L, uniformData.byteSize());
+            MemorySegment uniformArena = activeUniformArenaLocked();
+            // Stage uniforms host-side; submitOpenEncoderLocked uploads the active ring slot with
+            // one queue write right before the command buffer that reads it is submitted.
+            long uOff = uniformCursor;
+            uniformCursor += UNIFORM_SLOT_BYTES;
+            MemorySegment.copy(uniformData, 0L, uniformHost, uOff, uniformData.byteSize());
+            if (uLen > uniformData.byteSize()) {
+                uniformHost.set(ValueLayout.JAVA_INT, uOff + uLen - 4L, 0);
             }
-            // Fresh/unreferenced uniform buffer per pass: writeBuffer safely runs before submit!
-            b.queueWriteBuffer.invokeExact(queue, uBuf.buffer(), 0L, uSrc, uLen);
 
-            long entriesBytes = (long) entryCount * WgpuFfmBindings.BIND_GROUP_ENTRY_BYTES;
-            MemorySegment entries =
-                    entryCount <= 32
-                            ? dispatchEntriesScratch.asSlice(0L, entriesBytes)
-                            : Arena.ofAuto().allocate(entriesBytes, 8L);
-            entries.fill((byte) 0);
-
-            // Binding 0: uniform buffer
-            writeBindGroupEntry(entries, 0, 0, uBuf.buffer(), 0L, uLen);
-
+            long fullBindCap = Math.min(maxStorageBindingSize, 1L << 30);
             long alignMask = ~((long) storageOffsetAlignment() - 1L);
-            for (int i = 0; i < storageBindings.length; i++) {
-                BindingSlice sl = storageBindings[i];
-                long alignedOff = sl.rawByteOffset() & alignMask;
-                long bindSize = Math.max(4L, sl.totalBufferBytes() - alignedOff);
-                writeBindGroupEntry(entries, i + 1, i + 1, sl.buffer(), alignedOff, bindSize);
+            MemorySegment bg = MemorySegment.NULL;
+            boolean cachedBg = false;
+            if (pipe.dynamicUniform()) {
+                bg =
+                        bindGroupCache.getOrCreate(
+                                device,
+                                pipe.bindGroupLayout(),
+                                uniformArena,
+                                UNIFORM_SLOT_BYTES,
+                                storageBindings,
+                                alignMask,
+                                fullBindCap,
+                                dispatchEntriesScratch,
+                                dispatchBgDescScratch);
+                cachedBg = !isNull(bg);
+            }
+            if (!cachedBg) {
+                long entriesBytes = (long) entryCount * WgpuFfmBindings.BIND_GROUP_ENTRY_BYTES;
+                MemorySegment entries =
+                        entryCount <= 32
+                                ? dispatchEntriesScratch.asSlice(0L, entriesBytes)
+                                : Arena.ofAuto().allocate(entriesBytes, 8L);
+                entries.fill((byte) 0);
+                writeBindGroupEntry(
+                        entries,
+                        0,
+                        0,
+                        uniformArena,
+                        pipe.dynamicUniform() ? 0L : uOff,
+                        pipe.dynamicUniform() ? UNIFORM_SLOT_BYTES : uLen);
+                for (int i = 0; i < storageBindings.length; i++) {
+                    BindingSlice sl = storageBindings[i];
+                    long alignedOff = bindingBaseOffset(sl.rawByteOffset(), sl.totalBufferBytes());
+                    long bindSize = Math.max(4L, sl.totalBufferBytes() - alignedOff);
+                    writeBindGroupEntry(entries, i + 1, i + 1, sl.buffer(), alignedOff, bindSize);
+                }
+                MemorySegment bgDesc = dispatchBgDescScratch;
+                bgDesc.fill((byte) 0);
+                bgDesc.set(ValueLayout.ADDRESS, 24L, pipe.bindGroupLayout());
+                bgDesc.set(ValueLayout.JAVA_LONG, 32L, entryCount);
+                bgDesc.set(ValueLayout.ADDRESS, 40L, entries);
+                bg = (MemorySegment) b.deviceCreateBindGroup.invokeExact(device, bgDesc);
+                if (isNull(bg)) {
+                    throw new IllegalStateException(
+                            "wgpuDeviceCreateBindGroup failed: " + lastUncapturedError.get());
+                }
             }
 
-            MemorySegment bgDesc = dispatchBgDescScratch;
-            bgDesc.fill((byte) 0);
-            bgDesc.set(ValueLayout.ADDRESS, 24L, pipe.bindGroupLayout());
-            bgDesc.set(ValueLayout.JAVA_LONG, 32L, entryCount);
-            bgDesc.set(ValueLayout.ADDRESS, 40L, entries);
-
-            MemorySegment bg = (MemorySegment) b.deviceCreateBindGroup.invokeExact(device, bgDesc);
-            if (isNull(bg)) {
-                throw new IllegalStateException(
-                        "wgpuDeviceCreateBindGroup failed: " + lastUncapturedError.get());
+            if (profiler == null) {
+                ensurePassLocked();
+            } else if (profiler.coarse()) {
+                ensureEncoderLocked();
+                if (isNull(openPass)) {
+                    openPass =
+                            profiler.beginTimedPass(openEncoder, "pass after " + passBreakReason);
+                    openPassPipeline = MemorySegment.NULL;
+                }
+            } else {
+                endPassLocked();
+                ensureEncoderLocked();
+                openPass =
+                        profiler.beginTimedPass(
+                                openEncoder, pipe.label() + " @" + wgX + "x" + wgY + "x" + wgZ);
+                openPassPipeline = MemorySegment.NULL;
             }
-
-            ensurePassLocked();
-            b.computePassSetPipeline.invokeExact(openPass, pipe.pipeline());
-            b.computePassSetBindGroup.invokeExact(openPass, 0, bg, 0L, MemorySegment.NULL);
+            if (openPassPipeline.address() != pipe.pipeline().address()) {
+                b.computePassSetPipeline.invokeExact(openPass, pipe.pipeline());
+                openPassPipeline = pipe.pipeline();
+            }
+            if (pipe.dynamicUniform()) {
+                dynOffsetScratch.set(ValueLayout.JAVA_INT, 0L, (int) uOff);
+                b.computePassSetBindGroup.invokeExact(openPass, 0, bg, 1L, dynOffsetScratch);
+            } else {
+                b.computePassSetBindGroup.invokeExact(openPass, 0, bg, 0L, MemorySegment.NULL);
+            }
             b.computePassDispatchWorkgroups.invokeExact(openPass, wgX, wgY, wgZ);
-            b.bindGroupRelease.invokeExact(bg);
+            if (!cachedBg) {
+                b.bindGroupRelease.invokeExact(bg);
+            }
+            if (profiler != null) {
+                if (!profiler.coarse()) {
+                    endPassLocked();
+                }
+                profiler.addEncodeNs(System.nanoTime() - encodeStart);
+            }
 
             pendingPasses++;
-            if (pendingPasses >= BATCH_FLUSH_PASSES) {
+            int submitThreshold =
+                    gpuBusySinceSync ? SUBMIT_EVERY : Math.min(FIRST_SUBMIT_PASSES, SUBMIT_EVERY);
+            if (pendingPasses >= submitThreshold) {
                 submitOpenEncoderLocked();
             }
         } catch (RuntimeException e) {
@@ -616,12 +681,78 @@ public final class WgpuContext {
         } catch (Throwable ignored) {
             // Best-effort GPU queue drain before native C atexit teardown.
         }
+        if (profiler != null) {
+            System.err.print(profiler.report());
+        }
+        // Release every pipeline, bind group, and buffer holding an Arc<Device> in wgpu-core so
+        // vkDestroyDevice runs synchronously here rather than racing C atexit library unloading.
+        if (!deviceLost.getAndSet(true)) {
+            lostMessage.set("WebGPU context shut down");
+            bindGroupCache.clear();
+            Runnable hook = beforeDestroyHook;
+            if (hook != null) {
+                try {
+                    hook.run();
+                } catch (Throwable ignored) {
+                    // Best-effort pool/cache teardown.
+                }
+            }
+            for (int i = 0; i < uniformArenas.length; i++) {
+                if (uniformArenas[i] != null) {
+                    destroyRawBuffer(uniformArenas[i]);
+                    uniformArenas[i] = null;
+                }
+            }
+            destroyRawBuffer(uploadArena);
+            uploadArena = MemorySegment.NULL;
+            if (profiler != null) {
+                profiler.destroy(this);
+            }
+            releasePipelines(builtinPipelines.values());
+            builtinPipelines.clear();
+            releasePipelines(fusedPipelines.values());
+            fusedPipelines.clear();
+            try {
+                b.deviceDestroy.invokeExact(device);
+                b.queueRelease.invokeExact(queue);
+                b.deviceRelease.invokeExact(device);
+                b.instanceRelease.invokeExact(instance);
+            } catch (Throwable ignored) {
+                // Best-effort native teardown during JVM shutdown.
+            }
+        }
+    }
+
+    private void releasePipelines(Iterable<PipelineEntry> entries) {
+        for (PipelineEntry e : entries) {
+            try {
+                if (!isNull(e.pipeline())) {
+                    b.computePipelineRelease.invokeExact(e.pipeline());
+                }
+                if (!isNull(e.bindGroupLayout())) {
+                    b.bindGroupLayoutRelease.invokeExact(e.bindGroupLayout());
+                }
+            } catch (Throwable ignored) {
+                // Best-effort shutdown cleanup.
+            }
+        }
     }
 
     public synchronized void flushAndSync() {
         if (deviceLost.get()) {
             return;
         }
+        long waitStart = profiler != null ? System.nanoTime() : 0L;
+        try {
+            flushAndSyncLocked();
+        } finally {
+            if (profiler != null) {
+                profiler.addWaitNs(System.nanoTime() - waitStart);
+            }
+        }
+    }
+
+    private void flushAndSyncLocked() {
         submitOpenEncoderLocked();
         try {
             if (b.devicePoll != null) {
@@ -630,6 +761,11 @@ public final class WgpuContext {
                                 b.devicePoll.invokeExact(
                                         device, WgpuFfmBindings.WGPU_TRUE, MemorySegment.NULL);
                 b.instanceProcessEvents.invokeExact(instance);
+                gpuBusySinceSync = false;
+                uniformRingSlot = 0;
+                uniformCursor = 0L;
+                uniformUploadCursor = 0L;
+                uploadArenaOffset = 0L;
                 return;
             }
             try (Arena arena = Arena.ofConfined()) {
@@ -650,6 +786,11 @@ public final class WgpuContext {
                                     b.queueOnSubmittedWorkDone.invokeExact(
                                             (SegmentAllocator) arena, queue, cbInfo);
                     waitFuture(arena, future, statusBox);
+                    gpuBusySinceSync = false;
+                    uniformRingSlot = 0;
+                    uniformCursor = 0L;
+                    uniformUploadCursor = 0L;
+                    uploadArenaOffset = 0L;
                 } finally {
                     callbackSlots.remove(slotId);
                 }
@@ -670,15 +811,38 @@ public final class WgpuContext {
         if (byteLen <= 0L) {
             return;
         }
+        long waitStart = profiler != null ? System.nanoTime() : 0L;
         long copyLen = align4(byteLen);
         copyBufferToBuffer(srcBuffer, srcOff, stagingBuffer, 0L, copyLen);
         submitOpenEncoderLocked();
+        try {
+            mapCopyUnmapLocked(stagingBuffer, dstSeg, byteLen);
+            gpuBusySinceSync = false;
+            uniformRingSlot = 0;
+            uniformCursor = 0L;
+            uniformUploadCursor = 0L;
+            uploadArenaOffset = 0L;
+        } finally {
+            if (profiler != null) {
+                profiler.addWaitNs(System.nanoTime() - waitStart);
+            }
+        }
+    }
 
-        long slotId = nextCallbackId.getAndIncrement();
-        AtomicInteger statusBox = new AtomicInteger(0);
-        callbackSlots.put(slotId, statusBox);
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment cbInfo = arena.allocate(WgpuFfmBindings.CALLBACK_INFO_LAYOUT);
+    /**
+     * Maps an already-populated {@code MAP_READ} staging buffer, copies {@code byteLen} bytes into
+     * {@code dstSeg}, and unmaps it (used by {@link WgpuProfiler} after submit).
+     */
+    void readbackStagingDirect(MemorySegment stagingBuffer, MemorySegment dstSeg, long byteLen) {
+        mapCopyUnmapLocked(stagingBuffer, dstSeg, byteLen);
+    }
+
+    private void mapCopyUnmapLocked(
+            MemorySegment stagingBuffer, MemorySegment dstSeg, long byteLen) {
+        long copyLen = align4(byteLen);
+        lockedMapStatus.set(0);
+        try {
+            MemorySegment cbInfo = mapCbInfoScratch;
             cbInfo.fill((byte) 0);
             cbInfo.set(
                     ValueLayout.JAVA_INT,
@@ -687,12 +851,12 @@ public final class WgpuContext {
                             ? WgpuFfmBindings.WGPU_CALLBACK_MODE_ALLOW_PROCESS_EVENTS
                             : WgpuFfmBindings.WGPU_CALLBACK_MODE_WAIT_ANY_ONLY);
             cbInfo.set(ValueLayout.ADDRESS, 16L, mapCallbackStub);
-            cbInfo.set(ValueLayout.ADDRESS, 24L, MemorySegment.ofAddress(slotId));
+            cbInfo.set(ValueLayout.ADDRESS, 24L, MemorySegment.NULL);
 
             MemorySegment future =
                     (MemorySegment)
                             b.bufferMapAsync.invokeExact(
-                                    (SegmentAllocator) arena,
+                                    mapFutureAllocator,
                                     stagingBuffer,
                                     WgpuFfmBindings.WGPU_MAP_MODE_READ,
                                     0L,
@@ -705,13 +869,13 @@ public final class WgpuContext {
                                         device, WgpuFfmBindings.WGPU_TRUE, MemorySegment.NULL);
                 b.instanceProcessEvents.invokeExact(instance);
             }
-            if (statusBox.get() == 0) {
-                waitFuture(arena, future, statusBox);
+            if (lockedMapStatus.get() == 0) {
+                waitFutureLocked(future, lockedMapStatus);
             }
-            if (statusBox.get() != WgpuFfmBindings.WGPU_MAP_ASYNC_STATUS_SUCCESS) {
+            if (lockedMapStatus.get() != WgpuFfmBindings.WGPU_MAP_ASYNC_STATUS_SUCCESS) {
                 checkAlive();
                 throw new IllegalStateException(
-                        "wgpuBufferMapAsync failed with status " + statusBox.get());
+                        "wgpuBufferMapAsync failed with status " + lockedMapStatus.get());
             }
             MemorySegment mappedPtr =
                     (MemorySegment)
@@ -729,8 +893,6 @@ public final class WgpuContext {
             throw e;
         } catch (Throwable t) {
             throw new IllegalStateException("WebGPU buffer readback failed", t);
-        } finally {
-            callbackSlots.remove(slotId);
         }
     }
 
@@ -785,14 +947,39 @@ public final class WgpuContext {
                 // Best-effort pass close before finish/cleanup.
             } finally {
                 openPass = MemorySegment.NULL;
+                openPassPipeline = MemorySegment.NULL;
             }
         }
     }
 
     private void submitOpenEncoderLocked() {
         endPassLocked();
+        passBreakReason = "submit";
+        long uniformDelta = uniformCursor - uniformUploadCursor;
+        if (uniformDelta > 0L) {
+            long base = uniformUploadCursor;
+            uniformUploadCursor = uniformCursor;
+            if (!isNull(openEncoder) && !deviceLost.get()) {
+                try {
+                    MemorySegment activeUniform = activeUniformArenaLocked();
+                    b.queueWriteBuffer.invokeExact(
+                            queue,
+                            activeUniform,
+                            base,
+                            uniformHost.asSlice(base, uniformDelta),
+                            uniformDelta);
+                } catch (Throwable t) {
+                    throw new IllegalStateException("Uniform arena upload failed", t);
+                }
+            }
+        }
+        boolean profiled = false;
         if (!isNull(openEncoder) && !deviceLost.get()) {
-            try (Arena arena = Arena.ofConfined()) {
+            try {
+                if (profiler != null && profiler.pendingSlots() > 0) {
+                    profiler.recordResolve(openEncoder);
+                    profiled = true;
+                }
                 MemorySegment cmdBuf =
                         (MemorySegment)
                                 b.commandEncoderFinish.invokeExact(openEncoder, MemorySegment.NULL);
@@ -800,23 +987,18 @@ public final class WgpuContext {
                 openEncoder = MemorySegment.NULL;
                 pendingPasses = 0;
                 if (!isNull(cmdBuf)) {
-                    MemorySegment arr = arena.allocate(ValueLayout.ADDRESS, 1L);
-                    arr.set(ValueLayout.ADDRESS, 0L, cmdBuf);
-                    b.queueSubmit.invokeExact(queue, 1L, arr);
+                    submitCmdBufScratch.set(ValueLayout.ADDRESS, 0L, cmdBuf);
+                    b.queueSubmit.invokeExact(queue, 1L, submitCmdBufScratch);
                     b.commandBufferRelease.invokeExact(cmdBuf);
+                    gpuBusySinceSync = true;
+                }
+                if (profiler != null) {
+                    profiler.countSubmit();
                 }
             } catch (Throwable t) {
                 openEncoder = MemorySegment.NULL;
                 pendingPasses = 0;
                 throw new IllegalStateException("wgpuQueueSubmit failed", t);
-            }
-        }
-        for (int i = pendingUniforms.size() - 1; i >= 0; i--) {
-            UniformBuffer u = pendingUniforms.remove(i);
-            if (u.byteSize() <= 64L) {
-                freeUniforms64.add(u);
-            } else {
-                freeUniforms256.add(u);
             }
         }
         if (!onSubmitCallbacks.isEmpty()) {
@@ -826,30 +1008,17 @@ public final class WgpuContext {
                 cb.run();
             }
         }
+        bindGroupCache.flushPendingReleases();
+        Runnable submitHook = afterSubmitHook;
+        if (submitHook != null && !deviceLost.get()) {
+            submitHook.run();
+        }
+        if (profiled) {
+            profiler.collect(this);
+        }
     }
 
-    private UniformBuffer acquireUniformLocked(long uLen) {
-        long bucket = uLen <= 64L ? 64L : Math.max(256L, ((uLen + 255L) & ~255L));
-        List<UniformBuffer> free = bucket == 64L ? freeUniforms64 : null;
-        UniformBuffer u = null;
-        if (free != null && !free.isEmpty()) {
-            u = free.remove(free.size() - 1);
-        } else if (bucket == 256L && !freeUniforms256.isEmpty()) {
-            u = freeUniforms256.remove(freeUniforms256.size() - 1);
-        }
-        if (u == null) {
-            MemorySegment raw =
-                    createRawBuffer(bucket, WgpuFfmBindings.WGPU_BUFFER_USAGE_UNIFORM_DST);
-            if (isNull(raw)) {
-                throw new OutOfMemoryError("Failed to allocate WebGPU uniform buffer");
-            }
-            u = new UniformBuffer(raw, bucket);
-        }
-        pendingUniforms.add(u);
-        return u;
-    }
-
-    private static void writeBindGroupEntry(
+    static void writeBindGroupEntry(
             MemorySegment entries,
             int index,
             int binding,
@@ -861,6 +1030,24 @@ public final class WgpuContext {
         entries.set(ValueLayout.ADDRESS, base + 16L, buffer);
         entries.set(ValueLayout.JAVA_LONG, base + 24L, offset);
         entries.set(ValueLayout.JAVA_LONG, base + 32L, size);
+    }
+
+    private void waitFutureLocked(MemorySegment future, AtomicInteger statusBox) throws Throwable {
+        long futureId = future.get(ValueLayout.JAVA_LONG, 0L);
+        MemorySegment waitInfo = mapWaitInfoScratch;
+        long timeoutNs = hasTimedWaitAny ? 5_000_000_000L : 0L;
+        for (int spin = 0; statusBox.get() == 0 && !deviceLost.get() && spin < 10_000; spin++) {
+            waitInfo.fill((byte) 0);
+            waitInfo.set(ValueLayout.JAVA_LONG, 0L, futureId);
+            int ws = (int) b.instanceWaitAny.invokeExact(instance, 1L, waitInfo, timeoutNs);
+            if (ws == WgpuFfmBindings.WGPU_WAIT_STATUS_SUCCESS && statusBox.get() != 0) {
+                return;
+            }
+            b.instanceProcessEvents.invokeExact(instance);
+            if (statusBox.get() == 0 && !hasTimedWaitAny) {
+                Thread.onSpinWait();
+            }
+        }
     }
 
     private void waitFuture(Arena arena, MemorySegment future, AtomicInteger statusBox)
@@ -879,393 +1066,6 @@ public final class WgpuContext {
             if (statusBox.get() == 0 && !hasTimedWaitAny) {
                 Thread.onSpinWait();
             }
-        }
-    }
-
-    // --- Initialization & upcall helpers ---
-
-    private static MemorySegment requestAdapter(
-            WgpuFfmBindings b,
-            Arena arena,
-            MemorySegment instance,
-            boolean timedWait,
-            boolean highPerf)
-            throws Throwable {
-        MemorySegment opts = arena.allocate(WgpuFfmBindings.REQUEST_ADAPTER_OPTIONS_BYTES, 8L);
-        opts.fill((byte) 0);
-        if (highPerf) {
-            opts.set(
-                    ValueLayout.JAVA_INT,
-                    12L,
-                    WgpuFfmBindings.WGPU_POWER_PREFERENCE_HIGH_PERFORMANCE);
-        }
-        MemorySegment outBox = arena.allocate(16L, 8L);
-        outBox.fill((byte) 0);
-
-        MethodHandle cbTarget =
-                MethodHandles.lookup()
-                        .findStatic(
-                                WgpuContext.class,
-                                "onRequestAdapter",
-                                MethodType.methodType(
-                                        void.class,
-                                        int.class,
-                                        MemorySegment.class,
-                                        MemorySegment.class,
-                                        MemorySegment.class,
-                                        MemorySegment.class));
-        MemorySegment stub =
-                Linker.nativeLinker()
-                        .upcallStub(
-                                cbTarget,
-                                FunctionDescriptor.ofVoid(
-                                        ValueLayout.JAVA_INT,
-                                        ValueLayout.ADDRESS,
-                                        WgpuFfmBindings.STRING_VIEW_LAYOUT,
-                                        ValueLayout.ADDRESS,
-                                        ValueLayout.ADDRESS),
-                                arena);
-
-        MemorySegment cbInfo = arena.allocate(WgpuFfmBindings.CALLBACK_INFO_LAYOUT);
-        cbInfo.fill((byte) 0);
-        cbInfo.set(
-                ValueLayout.JAVA_INT, 8L, WgpuFfmBindings.WGPU_CALLBACK_MODE_ALLOW_PROCESS_EVENTS);
-        cbInfo.set(ValueLayout.ADDRESS, 16L, stub);
-        cbInfo.set(ValueLayout.ADDRESS, 24L, outBox);
-
-        MemorySegment future =
-                (MemorySegment)
-                        b.instanceRequestAdapter.invokeExact(
-                                (SegmentAllocator) arena, instance, opts, cbInfo);
-        b.instanceProcessEvents.invokeExact(instance);
-        if (outBox.get(ValueLayout.JAVA_INT, 0L) == 0) {
-            MemorySegment waitInfo = arena.allocate(WgpuFfmBindings.FUTURE_WAIT_INFO_LAYOUT);
-            waitInfo.fill((byte) 0);
-            waitInfo.set(ValueLayout.JAVA_LONG, 0L, future.get(ValueLayout.JAVA_LONG, 0L));
-            int ignored =
-                    (int)
-                            b.instanceWaitAny.invokeExact(
-                                    instance, 1L, waitInfo, timedWait ? 5_000_000_000L : 0L);
-        }
-        int status = outBox.get(ValueLayout.JAVA_INT, 0L);
-        return status == WgpuFfmBindings.WGPU_REQUEST_ADAPTER_STATUS_SUCCESS
-                ? outBox.get(ValueLayout.ADDRESS, 8L)
-                : MemorySegment.NULL;
-    }
-
-    private static MemorySegment requestDevice(
-            WgpuFfmBindings b,
-            Arena arena,
-            MemorySegment instance,
-            MemorySegment adapter,
-            MemorySegment adapterLimits,
-            boolean shaderF16,
-            int subgroupFeature,
-            boolean timedWait,
-            MemorySegment lostStub,
-            MemorySegment errStub)
-            throws Throwable {
-        MemorySegment devDesc = arena.allocate(WgpuFfmBindings.DEVICE_DESCRIPTOR_BYTES, 8L);
-        devDesc.fill((byte) 0);
-        WgpuFfmBindings.writeStringView(arena, devDesc, 8L, "babble-gpu-wgpu");
-
-        int featCount = (shaderF16 ? 1 : 0) + (subgroupFeature != 0 ? 1 : 0);
-        if (featCount > 0) {
-            MemorySegment feats = arena.allocate(ValueLayout.JAVA_INT, featCount);
-            int idx = 0;
-            if (shaderF16) {
-                feats.setAtIndex(
-                        ValueLayout.JAVA_INT, idx++, WgpuFfmBindings.WGPU_FEATURE_SHADER_F16);
-            }
-            if (subgroupFeature != 0) {
-                feats.setAtIndex(ValueLayout.JAVA_INT, idx, subgroupFeature);
-            }
-            devDesc.set(ValueLayout.JAVA_LONG, 24L, featCount);
-            devDesc.set(ValueLayout.ADDRESS, 32L, feats);
-        }
-
-        MemorySegment reqLimits = arena.allocate(WgpuFfmBindings.LIMITS_BYTES, 8L);
-        WgpuFfmBindings.initUndefinedLimits(reqLimits);
-        int maxStoragePerStage =
-                adapterLimits.get(
-                        ValueLayout.JAVA_INT,
-                        WgpuFfmBindings.LIMITS_OFF_MAX_STORAGE_BUFFERS_PER_STAGE);
-        if (maxStoragePerStage > 8) {
-            reqLimits.set(
-                    ValueLayout.JAVA_INT,
-                    WgpuFfmBindings.LIMITS_OFF_MAX_STORAGE_BUFFERS_PER_STAGE,
-                    Math.min(maxStoragePerStage, 16));
-        }
-        long maxBuf =
-                adapterLimits.get(
-                        ValueLayout.JAVA_LONG, WgpuFfmBindings.LIMITS_OFF_MAX_BUFFER_SIZE);
-        if (maxBuf > (256L << 20)) {
-            reqLimits.set(
-                    ValueLayout.JAVA_LONG, WgpuFfmBindings.LIMITS_OFF_MAX_BUFFER_SIZE, maxBuf);
-        }
-        long maxBind =
-                adapterLimits.get(
-                        ValueLayout.JAVA_LONG, WgpuFfmBindings.LIMITS_OFF_MAX_STORAGE_BINDING_SIZE);
-        if (maxBind > (128L << 20)) {
-            reqLimits.set(
-                    ValueLayout.JAVA_LONG,
-                    WgpuFfmBindings.LIMITS_OFF_MAX_STORAGE_BINDING_SIZE,
-                    maxBind);
-        }
-        devDesc.set(ValueLayout.ADDRESS, 40L, reqLimits);
-
-        // deviceLostCallbackInfo @ offset 72 (40 bytes)
-        devDesc.set(
-                ValueLayout.JAVA_INT,
-                72L + 8L,
-                WgpuFfmBindings.WGPU_CALLBACK_MODE_ALLOW_SPONTANEOUS);
-        devDesc.set(ValueLayout.ADDRESS, 72L + 16L, lostStub);
-
-        // uncapturedErrorCallbackInfo @ offset 112 (32 bytes)
-        devDesc.set(ValueLayout.ADDRESS, 112L + 8L, errStub);
-
-        MemorySegment outBox = arena.allocate(16L, 8L);
-        outBox.fill((byte) 0);
-        MethodHandle cbTarget =
-                MethodHandles.lookup()
-                        .findStatic(
-                                WgpuContext.class,
-                                "onRequestDevice",
-                                MethodType.methodType(
-                                        void.class,
-                                        int.class,
-                                        MemorySegment.class,
-                                        MemorySegment.class,
-                                        MemorySegment.class,
-                                        MemorySegment.class));
-        MemorySegment stub =
-                Linker.nativeLinker()
-                        .upcallStub(
-                                cbTarget,
-                                FunctionDescriptor.ofVoid(
-                                        ValueLayout.JAVA_INT,
-                                        ValueLayout.ADDRESS,
-                                        WgpuFfmBindings.STRING_VIEW_LAYOUT,
-                                        ValueLayout.ADDRESS,
-                                        ValueLayout.ADDRESS),
-                                arena);
-
-        MemorySegment cbInfo = arena.allocate(WgpuFfmBindings.CALLBACK_INFO_LAYOUT);
-        cbInfo.fill((byte) 0);
-        cbInfo.set(
-                ValueLayout.JAVA_INT, 8L, WgpuFfmBindings.WGPU_CALLBACK_MODE_ALLOW_PROCESS_EVENTS);
-        cbInfo.set(ValueLayout.ADDRESS, 16L, stub);
-        cbInfo.set(ValueLayout.ADDRESS, 24L, outBox);
-
-        MemorySegment future =
-                (MemorySegment)
-                        b.adapterRequestDevice.invokeExact(
-                                (SegmentAllocator) arena, adapter, devDesc, cbInfo);
-        b.instanceProcessEvents.invokeExact(instance);
-        if (outBox.get(ValueLayout.JAVA_INT, 0L) == 0) {
-            MemorySegment waitInfo = arena.allocate(WgpuFfmBindings.FUTURE_WAIT_INFO_LAYOUT);
-            waitInfo.fill((byte) 0);
-            waitInfo.set(ValueLayout.JAVA_LONG, 0L, future.get(ValueLayout.JAVA_LONG, 0L));
-            int ignored =
-                    (int)
-                            b.instanceWaitAny.invokeExact(
-                                    instance, 1L, waitInfo, timedWait ? 5_000_000_000L : 0L);
-        }
-        int status = outBox.get(ValueLayout.JAVA_INT, 0L);
-        return status == WgpuFfmBindings.WGPU_REQUEST_DEVICE_STATUS_SUCCESS
-                ? outBox.get(ValueLayout.ADDRESS, 8L)
-                : MemorySegment.NULL;
-    }
-
-    private static String queryAdapterName(WgpuFfmBindings b, Arena arena, MemorySegment adapter)
-            throws Throwable {
-        MemorySegment info = arena.allocate(WgpuFfmBindings.ADAPTER_INFO_LAYOUT);
-        info.fill((byte) 0);
-        int st = (int) b.adapterGetInfo.invokeExact(adapter, info);
-        if (st != WgpuFfmBindings.WGPU_STATUS_SUCCESS) {
-            return "WebGPU Native Adapter";
-        }
-        try {
-            String device = WgpuFfmBindings.readStringView(info, 40L);
-            String desc = WgpuFfmBindings.readStringView(info, 56L);
-            String vendor = WgpuFfmBindings.readStringView(info, 8L);
-            int backend = info.get(ValueLayout.JAVA_INT, 72L);
-            String backendName =
-                    switch (backend) {
-                        case 4 -> "D3D12";
-                        case 5 -> "Metal";
-                        case 6 -> "Vulkan";
-                        case 7 -> "OpenGL";
-                        case 8 -> "OpenGLES";
-                        default -> "WebGPU";
-                    };
-            String primary = !device.isEmpty() ? device : (!desc.isEmpty() ? desc : vendor);
-            if (primary.isEmpty()) {
-                primary = "wgpu-native";
-            }
-            return primary + " (" + backendName + ")";
-        } finally {
-            b.adapterInfoFreeMembers.invokeExact(info);
-        }
-    }
-
-    @SuppressWarnings("unused")
-    private static void onRequestAdapter(
-            int status,
-            MemorySegment adapter,
-            MemorySegment msgView,
-            MemorySegment userdata1,
-            MemorySegment userdata2) {
-        MemorySegment box = userdata1.reinterpret(16L);
-        box.set(ValueLayout.JAVA_INT, 0L, status);
-        box.set(ValueLayout.ADDRESS, 8L, adapter);
-    }
-
-    @SuppressWarnings("unused")
-    private static void onRequestDevice(
-            int status,
-            MemorySegment device,
-            MemorySegment msgView,
-            MemorySegment userdata1,
-            MemorySegment userdata2) {
-        MemorySegment box = userdata1.reinterpret(16L);
-        box.set(ValueLayout.JAVA_INT, 0L, status);
-        box.set(ValueLayout.ADDRESS, 8L, device);
-    }
-
-    private static MemorySegment createMapCallbackUpcall(Linker linker, WgpuContext[] holder)
-            throws Exception {
-        MethodHandle mh =
-                MethodHandles.insertArguments(
-                        MethodHandles.lookup()
-                                .findStatic(
-                                        WgpuContext.class,
-                                        "onBufferMapped",
-                                        MethodType.methodType(
-                                                void.class,
-                                                WgpuContext[].class,
-                                                int.class,
-                                                MemorySegment.class,
-                                                MemorySegment.class,
-                                                MemorySegment.class)),
-                        0,
-                        (Object) holder);
-        return linker.upcallStub(
-                mh,
-                FunctionDescriptor.ofVoid(
-                        ValueLayout.JAVA_INT,
-                        WgpuFfmBindings.STRING_VIEW_LAYOUT,
-                        ValueLayout.ADDRESS,
-                        ValueLayout.ADDRESS),
-                Arena.global());
-    }
-
-    private static MemorySegment createWorkDoneUpcall(Linker linker, WgpuContext[] holder)
-            throws Exception {
-        return createMapCallbackUpcall(linker, holder);
-    }
-
-    private static MemorySegment createDeviceLostUpcall(Linker linker, WgpuContext[] holder)
-            throws Exception {
-        MethodHandle mh =
-                MethodHandles.insertArguments(
-                        MethodHandles.lookup()
-                                .findStatic(
-                                        WgpuContext.class,
-                                        "onDeviceLost",
-                                        MethodType.methodType(
-                                                void.class,
-                                                WgpuContext[].class,
-                                                MemorySegment.class,
-                                                int.class,
-                                                MemorySegment.class,
-                                                MemorySegment.class,
-                                                MemorySegment.class)),
-                        0,
-                        (Object) holder);
-        return linker.upcallStub(
-                mh,
-                FunctionDescriptor.ofVoid(
-                        ValueLayout.ADDRESS,
-                        ValueLayout.JAVA_INT,
-                        WgpuFfmBindings.STRING_VIEW_LAYOUT,
-                        ValueLayout.ADDRESS,
-                        ValueLayout.ADDRESS),
-                Arena.global());
-    }
-
-    private static MemorySegment createUncapturedErrorUpcall(Linker linker, WgpuContext[] holder)
-            throws Exception {
-        MethodHandle mh =
-                MethodHandles.insertArguments(
-                        MethodHandles.lookup()
-                                .findStatic(
-                                        WgpuContext.class,
-                                        "onUncapturedError",
-                                        MethodType.methodType(
-                                                void.class,
-                                                WgpuContext[].class,
-                                                MemorySegment.class,
-                                                int.class,
-                                                MemorySegment.class,
-                                                MemorySegment.class,
-                                                MemorySegment.class)),
-                        0,
-                        (Object) holder);
-        return linker.upcallStub(
-                mh,
-                FunctionDescriptor.ofVoid(
-                        ValueLayout.ADDRESS,
-                        ValueLayout.JAVA_INT,
-                        WgpuFfmBindings.STRING_VIEW_LAYOUT,
-                        ValueLayout.ADDRESS,
-                        ValueLayout.ADDRESS),
-                Arena.global());
-    }
-
-    @SuppressWarnings("unused")
-    private static void onBufferMapped(
-            WgpuContext[] holder,
-            int status,
-            MemorySegment msgView,
-            MemorySegment userdata1,
-            MemorySegment userdata2) {
-        WgpuContext ctx = holder[0];
-        if (ctx != null) {
-            AtomicInteger box = ctx.callbackSlots.get(userdata1.address());
-            if (box != null) {
-                box.set(status);
-            }
-        }
-    }
-
-    @SuppressWarnings("unused")
-    private static void onDeviceLost(
-            WgpuContext[] holder,
-            MemorySegment devicePtr,
-            int reason,
-            MemorySegment msgView,
-            MemorySegment userdata1,
-            MemorySegment userdata2) {
-        WgpuContext ctx = holder[0];
-        if (ctx != null && reason != 2 && reason != 3) { // ignore Destroyed / CallbackCancelled
-            String msg = WgpuFfmBindings.readStringView(msgView, 0L);
-            ctx.lostMessage.set(msg.isEmpty() ? ("reason=" + reason) : msg);
-            ctx.deviceLost.set(true);
-        }
-    }
-
-    @SuppressWarnings("unused")
-    private static void onUncapturedError(
-            WgpuContext[] holder,
-            MemorySegment devicePtr,
-            int errorType,
-            MemorySegment msgView,
-            MemorySegment userdata1,
-            MemorySegment userdata2) {
-        WgpuContext ctx = holder[0];
-        if (ctx != null) {
-            ctx.lastUncapturedError.set(WgpuFfmBindings.readStringView(msgView, 0L));
         }
     }
 

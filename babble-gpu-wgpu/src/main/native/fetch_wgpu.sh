@@ -59,7 +59,15 @@ if [ -f "$OUT_LIB" ] && [ -s "$OUT_LIB" ]; then
     exit 0
 fi
 
-CACHE_DIR="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/babble-wgpu/${WGPU_VERSION}/${OS}-${ARCH}"
+CACHE_ROOT="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/babble-wgpu"
+COOP_LIB="$CACHE_ROOT/${WGPU_VERSION}-coop/${OS}-${ARCH}/$LIB_NAME"
+if [ -f "$COOP_LIB" ] && [ -s "$COOP_LIB" ]; then
+    cp -f "$COOP_LIB" "$OUT_LIB"
+    echo "[babble-gpu-wgpu] Staged cooperative-matrix wgpu-native (${WGPU_VERSION}-coop) -> $OUT_LIB"
+    exit 0
+fi
+
+CACHE_DIR="$CACHE_ROOT/${WGPU_VERSION}/${OS}-${ARCH}"
 CACHE_LIB="$CACHE_DIR/$LIB_NAME"
 mkdir -p "$CACHE_DIR"
 
