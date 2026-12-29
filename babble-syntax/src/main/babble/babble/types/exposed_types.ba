@@ -1,0 +1,154 @@
+# Exported declarations whose types nobody else can name (E0125, BIP095-I1).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def tok = import("babble/syntax/token.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def Span = tok.Span
+
+def Found = record (ty: m.TNominal, at: Span)
+
+def Finder = class (
+    # What the ids of this file's types start with, and the ids of the ones that it exports.
+    private def prefix: string,
+    private def exported: shared set of string,
+    private def h: mut shared sub.NominalHierarchy,
+    # The types of the expressions, by where they start.
+    private def exprTypes: shared map of (int, m.TType)
+) (
+    private def first = fn (types: list of m.TType, depth: int): m.TNominal? -> (
+        for t in types do (
+            def hit = this.find(t, depth + 1)
+            if hit != null then (return hit)
+        )
+        null
+    )
+
+    private def bounds = fn (params: list of m.TTypeParam, depth: int): m.TNominal? -> (
+        for p in params do (
+            def b = p.bound
+            def hit = if b == null then (null) else (this.find(b, depth + 1))
+            if hit != null then (return hit)
+        )
+        null
+    )
+
+    # The first type of this file in `ty` that is not exported.
+    def find = fn (ty: shared m.TType, depth: int = 0): m.TNominal? -> (
+        if depth > 16 then (return null)
+        match ty
+            case is m.TNominal then (
+                if ty.id.startsWith(this.prefix) and not this.exported.contains(ty.id) then (ty) else (this.first(ty.typeArgs, depth))
+            )
+            case is m.TNullable then (this.find(ty.inner, depth + 1))
+            case is m.TGeneric then (this.first(ty.args, depth))
+            case is m.TUnion then (this.first(ty.members, depth))
+            case is m.TIntersection then (this.first(ty.members, depth))
+            case is m.TFn then (
+                for p in ty.params do (
+                    def hit = this.find(p.paramType, depth + 1)
+                    if hit != null then (return hit)
+                )
+                def back = this.find(ty.ret, depth + 1)
+                if back != null then (back) else (this.bounds(ty.typeParams, depth))
+            )
+            case is m.TOverload then (
+                for alt in ty.alts do (
+                    def hit = this.find(alt, depth + 1)
+                    if hit != null then (return hit)
+                )
+                null
+            )
+            case is m.TTypeValue then (this.find(ty.target, depth + 1))
+            else (null)
+    )
+
+    private def members = fn (body: ast.BlockExpr?, sigs: map of (string, m.MemberSig)): Found? -> (
+        if body == null then (return null)
+        for st in body.exprs do (
+            if not (st is ast.DefExpr) or st.visibility == ast.Visibility.PRIVATE then (continue)
+            def known = sigs.get(st.name)?.ty otherwise m.T_UNKNOWN
+            def v = st.value
+            def t = if m.isUnknown(known) and v != null then (this.exprTypes.get(v.span.start) otherwise known) else (known)
+            def hit = this.find(t)
+            if hit != null then (return Found(hit, st.span))
+        )
+        null
+    )
+
+    private def constructor = fn (c: ast.ClassExpr, ctor: shared m.TType?): Found? -> (
+        def f = if ctor is m.TOverload then (ctor.alts.get(0)) else (ctor)
+        if not (f is m.TFn) then (return null)
+        for i in 0..<c.params.size() do (
+            def hit = if i < f.params.size() then (this.find(f.params.get(i).paramType)) else (null)
+            if hit != null then (return Found(hit, c.params.get(i).span))
+        )
+        null
+    )
+
+    # What the exported type `t` that `d` declares shows.
+    def ofType = fn (d: ast.DefExpr, t: m.TNominal): Found? -> (
+        def info = this.h.lookup(t.id)
+        if info == null or not t.id.startsWith(this.prefix) then (return null)
+        def bound = this.bounds(info.typeParams, 0)
+        if bound != null then (return Found(bound, d.span))
+        def v = d.value
+        if v is ast.ClassExpr then (
+            return this.constructor(v, info.ctor) otherwise this.members(v.body, info.members) otherwise this.members(v.staticBody, info.staticMembers)
+        )
+        for ms in info.members.values() do (
+            def hit = if ms.isPrivate then (null) else (this.find(ms.ty))
+            if hit != null then (return Found(hit, d.span))
+        )
+        null
+    )
+
+    def ofAlias = fn (d: ast.DefExpr, scope: env.TypeScope): Found? -> (
+        def hit = this.bounds(scope.aliasParams.get(d.name) otherwise list of m.TTypeParam (), 0) otherwise this.find(scope.types.get(d.name) otherwise m.T_UNKNOWN)
+        if hit == null then (null) else (Found(hit, d.span))
+    )
+)
+
+export def check = fn (
+    host: mut shared env.CheckerHost,
+    file: ast.FileAst,
+    rootScope: env.TypeScope,
+    exprTypes: map of (int, m.TType)
+): void -> (
+    def declared = map of (string, Span) ()
+    def exported = set of string ()
+    for e in file.exprs do (
+        def t = if e is ast.DefExpr then (rootScope.bindings.get(e.name)?.ty) else (null)
+        if e is ast.DefExpr and t is m.TTypeValue and t.target is m.TNominal then (
+            if e.visibility == ast.Visibility.EXPORT then (exported.add(t.target.id)) else (declared.put(t.target.id, (e.value otherwise e).span))
+        )
+    )
+    def finder = Finder(host.getSourcePath() + "#", freeze(exported.copy()), host.getHierarchy(), freeze(exprTypes.copy()))
+    for e in file.exprs do (
+        if not (e is ast.DefExpr) or e.visibility != ast.Visibility.EXPORT then (continue)
+        def t = rootScope.bindings.get(e.name)?.ty otherwise m.T_UNKNOWN
+        def found = if e.value is ast.TypeAliasExpr then (
+            finder.ofAlias(e, rootScope)
+        ) else if t is m.TTypeValue and t.target is m.TNominal and exported.contains(t.target.id) and not (e.value is ast.IdentExpr) then (
+            finder.ofType(e, t.target)
+        ) else (
+            def hit = finder.find(t)
+            if hit == null then (null) else (Found(hit, e.span))
+        )
+        if found == null then (continue)
+        def name = if found.ty.name == "<anonymous>" then ("class") else (found.ty.name)
+        def secondary = list of env.RelatedSpan ()
+        def at = declared.get(found.ty.id)
+        if at != null then (secondary.add(env.RelatedSpan(at, "'" + name + "' is declared here without 'export'")))
+        host.addErr(
+            "E0125",
+            "Exported declaration '" + e.name + "' exposes non-exported type '" + name + "' in its public signature",
+            found.at,
+            "exposes non-exported type '" + name + "'",
+            freeze(list("export '" + name + "' as well or widen the signature to an exported interface or type")),
+            freeze(secondary)
+        )
+    )
+)

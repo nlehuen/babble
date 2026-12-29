@@ -1,0 +1,257 @@
+# Two alternatives of an overload that a call fits equally well (BIP021, BIP095-I6): `Ambiguous overloads of f`.
+# Generic alternatives are left to the calls.
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def tok = import("babble/syntax/token.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def Rest = ast.RestKind
+def Span = tok.Span
+
+def UNBOUNDED: int = 1000000
+
+# How a call gives its arguments: some by position, then some by name.
+def Shape = record (count: int, names: list of string)
+
+def restIndex = fn (f: m.TFn): int -> (
+    for i in 0..<f.params.size() do (if f.params.get(i).restKind != Rest.NONE then (return i))
+    -1
+)
+
+def isKeywordOnly = fn (f: m.TFn, i: int): bool -> (f.kwOnlyStart >= 0 and i >= f.kwOnlyStart)
+
+def minPositional = fn (f: m.TFn): int -> (
+    var n = 0
+    for i in 0..<f.params.size() do (
+        def p = f.params.get(i)
+        if isKeywordOnly(f, i) or p.restKind != Rest.NONE or p.hasDefault then (break)
+        n += 1
+    )
+    n
+)
+
+def maxPositional = fn (f: m.TFn): int -> (
+    if restIndex(f) >= 0 then (return UNBOUNDED)
+    var n = 0
+    for i in 0..<f.params.size() do (
+        if isKeywordOnly(f, i) then (break)
+        n += 1
+    )
+    n
+)
+
+def indexOf = fn (f: m.TFn, name: string): int -> (
+    for i in 0..<f.params.size() do (
+        def p = f.params.get(i)
+        if p.restKind == Rest.NONE and p.name == name then (return i)
+    )
+    -1
+)
+
+# The parameters after the first `count` ones that a call must name, or may name when `required` is false.
+def namedAfter = fn (f: m.TFn, count: int, required: bool): mut unique list of string -> (
+    def out = list of string ()
+    for i in 0..<f.params.size() do (
+        def p = f.params.get(i)
+        if p.restKind != Rest.NONE or p.name == "" or (not isKeywordOnly(f, i) and i < count) then (continue)
+        if not required or not p.hasDefault then (out.add(p.name))
+    )
+    out
+)
+
+def canName = fn (f: m.TFn, count: int, names: list of string): bool -> (
+    for n in names do (
+        def i = indexOf(f, n)
+        if i < 0 or (not isKeywordOnly(f, i) and i < count) then (return false)
+    )
+    true
+)
+
+def shapesAt = fn (a: m.TFn, b: m.TFn, count: int): list of Shape -> (
+    def out = list of Shape ()
+    def needed = namedAfter(a, count, true)
+    for n in namedAfter(b, count, true) do (if not needed.contains(n) then (needed.add(n)))
+    if not canName(a, count, needed) or not canName(b, count, needed) then (return out)
+    out.add(Shape(count, freeze(needed.copy())))
+    def others = namedAfter(b, count, false)
+    def both = list of string ()
+    for n in namedAfter(a, count, false) do (if others.contains(n) and not needed.contains(n) then (both.add(n)))
+    for n in both do (
+        def with = needed.copy()
+        with.add(n)
+        out.add(Shape(count, freeze(with)))
+    )
+    out
+)
+
+def commonShapes = fn (a: m.TFn, b: m.TFn): mut unique list of Shape -> (
+    def low = if minPositional(a) > minPositional(b) then (minPositional(a)) else (minPositional(b))
+    def topA = if maxPositional(a) == UNBOUNDED then (restIndex(a)) else (maxPositional(a))
+    def topB = if maxPositional(b) == UNBOUNDED then (restIndex(b)) else (maxPositional(b))
+    def isOpenA = maxPositional(a) == UNBOUNDED
+    def isOpenB = maxPositional(b) == UNBOUNDED
+    def larger = if topA > topB then (topA) else (topB)
+    def smaller = if topA > topB then (topB) else (topA)
+    def high = if isOpenA and isOpenB then (larger + 1) else if isOpenA then (if topB > topA then (topB) else (topA)) else if isOpenB then (if topA > topB then (topA) else (topB)) else (smaller)
+    def out = list of Shape ()
+    for n in low..high do (for s in shapesAt(a, b, n) do (out.add(s)))
+    var n = if low - 1 < high then (low - 1) else (high)
+    while n >= 0 do (
+        for s in shapesAt(a, b, n) do (out.add(s))
+        n -= 1
+    )
+    out
+)
+
+# The parameters that the arguments of `shape` go to, or null when `f` does not take them.
+def paramsAt = fn (f: m.TFn, shape: Shape): shared list? of m.TType -> (
+    if shape.count > maxPositional(f) then (return null)
+    def rest = restIndex(f)
+    def filled = set of int ()
+    def out = list of m.TType ()
+    for i in 0..<shape.count do (
+        def at = if rest >= 0 and i >= rest then (rest) else (i)
+        if at >= f.params.size() or isKeywordOnly(f, at) then (return null)
+        filled.add(at)
+        out.add(f.params.get(at).paramType)
+    )
+    for name in shape.names do (
+        def at = indexOf(f, name)
+        if at < 0 or not filled.add(at) then (return null)
+        out.add(f.params.get(at).paramType)
+    )
+    for i in 0..<f.params.size() do (
+        def p = f.params.get(i)
+        if p.restKind == Rest.NONE and not p.hasDefault and not filled.contains(i) then (return null)
+    )
+    freeze(out)
+)
+
+def rankOf = fn (t: shared m.TType): int -> (
+    if not (t is m.TPrim) then (return -1)
+    match t.name
+        case "int" then (0)
+        case "long" then (1)
+        case "float" then (2)
+        case "double" then (3)
+        else (-1)
+)
+
+def accepts = fn (param: shared m.TType, arg: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    if param is m.TPrim and arg is m.TPrim and param.bounds == null and rankOf(param) >= 0 and rankOf(arg) >= 0 then (return rankOf(arg) <= rankOf(param))
+    sub.isSubtype(arg, param, h)
+)
+
+def acceptsAll = fn (params: list of m.TType, args: list of m.TType, h: sub.NominalHierarchy): bool -> (
+    for i in 0..<params.size() do (if not accepts(params.get(i), args.get(i), h) then (return false))
+    true
+)
+
+def isInterface = fn (t: shared m.TType): bool -> ((t is m.TNominal and t.kind == m.NominalKind.INTERFACE) or t is m.TIntersection)
+
+# A type whose values fit both `a` and `b`, or null.
+def meet = fn (a: shared m.TType, b: shared m.TType, h: sub.NominalHierarchy): shared m.TType? -> (
+    if m.isUnknown(a) or m.isUnknown(b) or a is m.TTypeVar or b is m.TTypeVar then (return null)
+    if m.isNullable(a) and m.isNullable(b) then (return meet(m.stripNullable(a), m.stripNullable(b), h) otherwise m.T_NULL)
+    if a is m.TNullable then (return meet(a.inner, b, h))
+    if b is m.TNullable then (return meet(a, b.inner, h))
+    if m.isAnyType(a) then (return if m.isNullType(b) then (null) else (b))
+    if m.isAnyType(b) then (return if m.isNullType(a) then (null) else (a))
+    if a is m.TUnion then (
+        for mem in a.members do (
+            def hit = meet(mem, b, h)
+            if hit != null then (return hit)
+        )
+        return null
+    )
+    if b is m.TUnion then (return meet(b, a, h))
+    if rankOf(a) >= 0 and rankOf(b) >= 0 then (
+        if a is m.TPrim and b is m.TPrim and (a.bounds != null or b.bounds != null) then (return null)
+        return if rankOf(a) <= rankOf(b) then (a) else (b)
+    )
+    if a is m.TFn and b is m.TFn then (
+        if a.params.size() != b.params.size() then (return null)
+        for i in 0..<a.params.size() do (if meet(a.params.get(i).paramType, b.params.get(i).paramType, h) == null then (return null))
+        return a
+    )
+    if sub.isSubtype(a, b, h) then (return a)
+    if sub.isSubtype(b, a, h) then (return b)
+    if isInterface(a) and isInterface(b) then (return m.TIntersection(list(a, b)))
+    null
+)
+
+def withoutBounds = fn (t: shared m.TType): shared m.TType -> (if t is m.TPrim and t.bounds != null then (m.TPrim(t.name)) else (t))
+
+# Bounds are gone at run time, so they cannot tell two alternatives apart.
+def differInBounds = fn (a: list of m.TType, b: list of m.TType): bool -> (
+    var hasBounds = false
+    for i in 0..<a.size() do (
+        def x = a.get(i)
+        def y = b.get(i)
+        if (x is m.TPrim and x.bounds != null) or (y is m.TPrim and y.bounds != null) then (hasBounds = true)
+        if m.typeKey(withoutBounds(x)) != m.typeKey(withoutBounds(y)) then (return false)
+    )
+    hasBounds
+)
+
+# Whether a third alternative takes the calls that fit both `a` and `b`.
+def isSettled = fn (alts: list of m.TFn, i: int, j: int, shape: Shape, a: list of m.TType, b: list of m.TType, witness: list of m.TType, h: sub.NominalHierarchy): bool -> (
+    for k in 0..<alts.size() do (
+        if k == i or k == j then (continue)
+        if not alts.get(k).typeParams.isEmpty() then (return true)
+        def c = paramsAt(alts.get(k), shape)
+        if c == null or not acceptsAll(c, witness, h) then (continue)
+        if acceptsAll(a, c, h) and not acceptsAll(c, a, h) and acceptsAll(b, c, h) and not acceptsAll(c, b, h) then (return true)
+    )
+    false
+)
+
+def describe = fn (name: string, shape: Shape, witness: list of m.TType, a: m.TFn, b: m.TFn): string -> (
+    var args = ""
+    for i in 0..<witness.size() do (
+        if i > 0 then (args += ", ")
+        if i >= shape.count then (args += shape.names.get(i - shape.count) + ": ")
+        args += m.formatType(witness.get(i))
+    )
+    "Ambiguous overloads of " + name + ": " + name + "(" + args + ") fits " + m.formatType(a) + " and " + m.formatType(b)
+)
+
+def pairError = fn (name: string, alts: list of m.TFn, i: int, j: int, h: sub.NominalHierarchy): string? -> (
+    def a = alts.get(i)
+    def b = alts.get(j)
+    for shape in commonShapes(a, b) do (
+        def pa = paramsAt(a, shape)
+        def pb = paramsAt(b, shape)
+        if pa == null or pb == null then (continue)
+        if differInBounds(pa, pb) then (
+            def plain = list of m.TType ()
+            for t in pa do (plain.add(withoutBounds(t)))
+            return describe(name, shape, plain, a, b)
+        )
+        def witness = list of m.TType ()
+        for k in 0..<pa.size() do (
+            def hit = meet(pa.get(k), pb.get(k), h)
+            if hit == null then (break)
+            witness.add(hit)
+        )
+        if witness.size() < pa.size() or acceptsAll(pa, pb, h) != acceptsAll(pb, pa, h) then (continue)
+        if isSettled(alts, i, j, shape, pa, pb, witness, h) then (continue)
+        return describe(name, shape, witness, a, b)
+    )
+    null
+)
+
+export def check = fn (name: string, alts: list of m.TFn, at: Span, h: sub.NominalHierarchy, diags: mut shared list of env.TypeDiag): void -> (
+    for i in 0..<alts.size() do (
+        for j in (i + 1)..<alts.size() do (
+            if not alts.get(i).typeParams.isEmpty() or not alts.get(j).typeParams.isEmpty() then (continue)
+            def msg = pairError(name, alts, i, j, h)
+            if msg != null then (
+                diags.add(env.TypeDiag("E0108", false, msg, at))
+                return
+            )
+        )
+    )
+)

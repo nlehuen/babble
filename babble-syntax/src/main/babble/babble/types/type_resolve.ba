@@ -10,6 +10,7 @@ def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def bi = import("babble/types/builtins.ba")
 def env = import("babble/types/env.ba")
+def rules = import("babble/types/decl_rules.ba")
 def df = import("babble/types/diag_format.ba")
 def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
@@ -102,6 +103,14 @@ export def resolveTypeAst = fn (
         case is ast.SimpleTypeAst then (
             resolveSimpleType(ta, scope, h, diags, resilient)
         )
+)
+
+# What the module exports as `path`, which may go through modules that it exports: `lists.Node`.
+def exportOf = fn (mod: m.TModule, path: string): shared m.TType? -> (
+    def dot = path.indexOf(".")
+    if dot < 0 then (return mod.exports.get(path))
+    def inner = mod.exports.get(path.substring(0, dot))
+    if inner is m.TModule then (exportOf(inner, path.substring(dot + 1, path.length()))) else (null)
 )
 
 def applyNullMod = fn (t: shared m.TType, nm: ast.NullMod): shared m.TType -> (
@@ -210,8 +219,7 @@ def resolveSimpleType = fn (
         for a in ta.typeArgs do (
             def rt = resolveTypeAst(a, scope, h, diags, resilient)
             if not targ.checkSplat(a, rt, diags) then (return m.T_UNKNOWN)
-            def aliasC: string? = if a is ast.SimpleTypeAst and a.typeArgs.isEmpty() then (scope.lookupAliasCap(a.name)) else (null)
-            def acStr = aliasC otherwise cm.display(cm.resolveAstCap(cm.CapPos.STORED, a) otherwise cm.Capability.CONST_SHARED)
+            def acStr = storedCapOf(a, scope)
             if nm == "tuple" and targ.isSplat(a) and rt is m.TGeneric and rt.base == "tuple" then (
                 for el in rt.args do (args.add(el); argCaps.add(acStr))
             ) else (
@@ -222,6 +230,10 @@ def resolveSimpleType = fn (
         def reqArity = expectedGenericArity(nm)
         if ta.hasTypeArgs and reqArity >= 0 and args.size() != reqArity then (
             diags.add(targ.wrongCount(reqArity, args.size(), ta.span))
+        )
+        if nm == "flagset" and args.size() == 1 then (
+            def tooMany = rules.flagsetError(args.get(0), ta.typeArgs.get(0).span, h)
+            if tooMany != null then (diags.add(tooMany))
         )
         if nm == "tuple" and not ta.hasTypeArgs and not scope.allowsRaw then (
             diags.add(env.TypeDiag("E0209", false, "Missing type arguments: tuple", ta.span))
@@ -242,7 +254,7 @@ def resolveSimpleType = fn (
             b.used = true
             def bty = b.ty
             if bty is m.TModule then (
-                def exp = bty.exports.get(rest)
+                def exp = exportOf(bty, rest)
                 if exp != null then (
                     if exp is m.TTypeValue then (
                         var resolved = instantiateNominal(exp.target, ta, scope, h, diags, resilient)
@@ -778,6 +790,18 @@ def collectStaticMembers = fn (
     freeze(out)
 )
 
+def hasPrivateInit = fn (ce: ast.ClassExpr): bool -> (
+    var inits = 0
+    var isPrivate = false
+    for st in ce.body.exprs do (
+        if st is ast.InitExpr and st.params != null then (
+            inits += 1
+            isPrivate = st.isPrivate
+        )
+    )
+    inits == 1 and isPrivate and ce.params.isEmpty()
+)
+
 export def registerClassSkeleton = fn (
     nomId: string,
     name: string,
@@ -894,7 +918,7 @@ export def registerClassSkeleton = fn (
         )
     )
     def ctor: shared m.TType = if allCtors.size() == 1 then (primaryCtor) else (m.TOverload(freeze(allCtors)))
-    h.register(sub.NominalInfo(nomId, name, nomT.kind, primaryCtor.typeParams, freeze(supers), freeze(members), statics, ctor, list(), null, false, freeze(whereDims)))
+    h.register(sub.NominalInfo(nomId, name, nomT.kind, primaryCtor.typeParams, freeze(supers), freeze(members), statics, ctor, list(), null, false, freeze(whereDims), hasPrivateInit: hasPrivateInit(ce)))
 )
 
 export def registerInterfaceSkeleton = fn (
@@ -967,6 +991,7 @@ export def registerEnumSkeleton = fn (
     def statics = map of (string, m.MemberSig) ()
     def members = map of (string, m.MemberSig) ()
     def variants = list of string ()
+    def aliases = map of (string, string) ()
     for st in ee.body.exprs do (
         if st is ast.DefExpr then (
             if st.value is ast.FnExpr then (
@@ -980,8 +1005,10 @@ export def registerEnumSkeleton = fn (
                 members.put(st.name, m.MemberSig(st.name, m.TOverload(freeze(alts)), true, false, st.visibility == ast.Visibility.PRIVATE, false))
             ) else (
                 # Skip enum aliases (`def MONDAY = MON`) from canonical exhaustiveness list
-                def isAlias = st.value is ast.IdentExpr and statics.containsKey(st.value.name)
-                if not isAlias then (variants.add(st.name))
+                def value = st.value
+                if value is ast.IdentExpr and statics.containsKey(value.name) then (
+                    aliases.put(st.name, aliases.get(value.name) otherwise value.name)
+                ) else (variants.add(st.name))
                 statics.put(st.name, m.MemberSig(st.name, nomT, false, false, false, true))
             )
         )
@@ -991,7 +1018,7 @@ export def registerEnumSkeleton = fn (
             statics.put(ent.getKey(), ent.getValue())
         )
     )
-    h.register(sub.NominalInfo(nomId, name, m.NominalKind.ENUM, list(), freeze(supers), freeze(members), freeze(statics), null, freeze(variants), valT))
+    h.register(sub.NominalInfo(nomId, name, m.NominalKind.ENUM, list(), freeze(supers), freeze(members), freeze(statics), null, freeze(variants), valT, enumAliases: freeze(aliases)))
 )
 
 export def extractIterableElem = fn (itT: shared m.TType, h: sub.NominalHierarchy? = null): shared m.TType -> (
@@ -1108,7 +1135,7 @@ export def resolveBinaryResult = fn (
         )
         return if wid is m.TPrim then (m.TPrim(wid.name)) else (wid)
     )
-    if op == "+" or op == "-" or op == "*" or op == "/" then (
+    if op == "+" or op == "-" or op == "*" or op == "/" or ((op == "//" or op == "%") and (operand.isRange(lt) or operand.isRange(rt))) then (
         operand.checkNumbers(op, lt, rt, leftExpr, rightExpr, span, diags)
         return m.T_UNKNOWN
     )
@@ -1122,6 +1149,12 @@ export def resolveBinaryResult = fn (
     )
     diags.add(env.TypeDiag("E0208", false, "Operator '" + op + "' cannot be applied to '" + m.formatType(lt) + "' and '" + m.formatType(rt) + "'", span))
     m.T_UNKNOWN
+)
+
+# The capability of the elements that a type argument of a container describes.
+export def storedCapOf = fn (a: ast.TypeAst, scope: env.TypeScope): string -> (
+    def alias = if a is ast.SimpleTypeAst and a.typeArgs.isEmpty() then (scope.lookupAliasCap(a.name)) else (null)
+    alias otherwise cm.display(cm.resolveAstCap(cm.CapPos.STORED, a) otherwise cm.Capability.CONST_SHARED)
 )
 
 export def resolveCollectionResult = fn (

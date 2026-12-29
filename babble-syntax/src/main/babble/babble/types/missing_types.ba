@@ -1,0 +1,224 @@
+# Parameters, defs and results that nothing in the file gives a type to (BIP095-I6): `Missing type: x`.
+# It only looks at the calls and the names of a file, so it stays silent when a type may come from elsewhere.
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def walk = import("babble/syntax/ast_walk.ba")
+def env = import("babble/types/env.ba")
+def Span = tok.Span
+
+def missing = fn (name: string, at: Span): env.TypeDiag -> (env.TypeDiag("E0202", false, "Missing type: " + name, at))
+
+# How a file uses its names.
+def Uses = class () (
+    # How many times a name is bound, so that a shadowed name is left alone.
+    def bound: mut map of (string, int) = map()
+    # The most positional arguments that a call by name gives, and the labels it uses.
+    def positional: mut map of (string, int) = map()
+    def labels: mut set of string = set()
+    # Names called with a spread argument, or called as a member of something.
+    def open: mut set of string = set()
+    def aliased: mut set of string = set()
+    def assigned: mut set of string = set()
+
+    private def bind = fn mut (name: string): void -> (
+        this.bound.put(name, (this.bound.get(name) otherwise 0) + 1)
+        null
+    )
+
+    private def call = fn mut (name: string, args: list of ast.CallArgAst): void -> (
+        var n = 0
+        for a in args do (
+            if a.spread then (this.open.add(name))
+            if a.label != null then (this.labels.add(name + "." + a.label)) else (n += 1)
+        )
+        if n > (this.positional.get(name) otherwise 0) then (this.positional.put(name, n))
+        null
+    )
+
+    def visit = fn mut (e: ast.Expr): void -> (
+        match e
+            case is ast.DefExpr then (
+                this.bind(e.name)
+                def v = e.value
+                if v is ast.IdentExpr then (this.aliased.add(v.name))
+                null
+            )
+            case is ast.FnExpr then (for p in e.params do (this.bind(p.name)))
+            case is ast.ForExpr then (this.bind(e.varName))
+            case is ast.AssignExpr then (
+                def lhs = e.lhs
+                if lhs is ast.IdentExpr then (this.assigned.add(lhs.name))
+                null
+            )
+            case is ast.CallExpr then (
+                def callee = e.callee
+                if callee is ast.IdentExpr then (this.call(callee.name, e.args))
+                if callee is ast.MemberExpr then (this.open.add(callee.member))
+                for a in e.args do (if a.value is ast.IdentExpr then (this.open.add(a.value.name)))
+                null
+            )
+            else ()
+        for c in walk.children(e) do (this.visit(c))
+    )
+
+    # Whether a call may give parameter `i` of `name` its type.
+    def gives = fn (name: string, param: string, i: int): bool -> (
+        this.open.contains(name) or (this.positional.get(name) otherwise 0) > i or this.labels.contains(name + "." + param)
+    )
+
+    def isUnique = fn (name: string): bool -> ((this.bound.get(name) otherwise 0) == 1)
+)
+
+def isUntyped = fn (ty: ast.TypeAst?, value: ast.Expr?): bool -> (ty == null and (value == null or value is ast.NullLit))
+
+def Finder = class (uses: mut shared Uses, out: mut shared list of env.TypeDiag) (
+    private def uses: mut shared Uses = uses
+    private def out: mut shared list of env.TypeDiag = out
+
+    # The parameters of a function or a class that a def names.
+    private def named = fn mut (d: ast.DefExpr): void -> (
+        def v = d.value
+        def isOpen = d.visibility == ast.Visibility.EXPORT or this.uses.aliased.contains(d.name)
+        if not this.uses.isUnique(d.name) or this.uses.assigned.contains(d.name) then (return)
+        if v is ast.FnExpr then (
+            var i = 0
+            for p in v.params do (
+                if p.name != "_" and p.restKind == ast.RestKind.NONE and isUntyped(p.paramType, p.defaultValue) and (isOpen or not this.uses.gives(d.name, p.name, i)) then (
+                    this.out.add(missing(p.name, p.span))
+                )
+                i += 1
+            )
+        )
+        if v is ast.ClassExpr and not v.isRecord then (
+            var i = 0
+            for p in v.params do (
+                if p.name != "_" and isUntyped(p.paramType, p.defaultValue) and (isOpen or d.isVar or not this.uses.gives(d.name, p.name, i)) then (
+                    this.out.add(missing(p.name, p.span))
+                )
+                i += 1
+            )
+        )
+        null
+    )
+
+    # Outside callers may call the methods of an exported class with anything.
+    private def methods = fn mut (c: ast.ClassExpr, isExported: bool): void -> (
+        var inits = 0
+        for st in c.body.exprs do (if st is ast.InitExpr then (inits += 1))
+        for st in c.body.exprs do (
+            if st is ast.InitExpr and inits > 1 then (
+                for p in st.params otherwise list of ast.ParamAst () do (if isUntyped(p.paramType, p.defaultValue) then (this.out.add(missing(p.name, p.span))))
+            )
+            def v = if st is ast.DefExpr then (st.value) else (null)
+            if v is ast.FnExpr and st is ast.DefExpr then (
+                def isKnown = ast.operatorMethodArity(st.name) >= 0 or this.uses.open.contains(st.name) or this.uses.positional.containsKey(st.name)
+                def isOpen = isExported and st.visibility != ast.Visibility.PRIVATE
+                for p in v.params do (
+                    if p.name != "_" and p.restKind == ast.RestKind.NONE and isUntyped(p.paramType, p.defaultValue) and (isOpen or not isKnown) then (this.out.add(missing(p.name, p.span)))
+                )
+            )
+        )
+    )
+
+    private def overload = fn mut (e: ast.OverloadExpr): void -> (
+        for alt in e.alts do (
+            if not (alt is ast.FnExpr) then (continue)
+            for p in alt.params do (if p.paramType == null then (this.out.add(missing(p.name, p.span))))
+            if alt.returnType == null then (this.out.add(missing("return type of overload alternative", alt.span)))
+        )
+    )
+
+    # A def without a value to take its type from.
+    private def valueOf = fn mut (d: ast.DefExpr): void -> (
+        def v = d.value
+        if d.typeAnn != null or v == null or not this.uses.isUnique(d.name) then (return)
+        def isEmpty = v is ast.BlockExpr and v.exprs.isEmpty()
+        if (isEmpty or v is ast.NullLit) and not this.uses.assigned.contains(d.name) then (this.out.add(missing(d.name, d.span)))
+        if v is ast.IdentExpr and v.name == d.name then (this.out.add(missing(d.name + " (recursive)", d.span)))
+        if d.isVar and v is ast.BinaryExpr and v.left is ast.IdentExpr and v.left.name == d.name then (
+            this.out.add(missing(d.name + " (recursive)", d.span))
+        )
+    )
+
+    def visit = fn mut (e: ast.Expr, isMember: bool): void -> (
+        match e
+            case is ast.DefExpr then (
+                if not isMember then (
+                    this.named(e)
+                    this.valueOf(e)
+                )
+                def v = e.value
+                if v is ast.ClassExpr then (this.methods(v, e.visibility == ast.Visibility.EXPORT))
+                null
+            )
+            case is ast.OverloadExpr then (this.overload(e))
+            else ()
+        def holds = e is ast.ClassExpr or e is ast.InterfaceExpr or e is ast.EnumExpr
+        for c in walk.children(e) do (
+            if holds and c is ast.BlockExpr then (for st in c.exprs do (this.visit(st, true))) else (this.visit(c, holds))
+        )
+    )
+)
+
+# The functions whose result only comes from calling each other.
+def endless = fn (file: ast.FileAst, uses: Uses, out: mut shared list of env.TypeDiag): void -> (
+    def fns = map of (string, ast.DefExpr) ()
+    for e in file.exprs do (
+        if e is ast.DefExpr and uses.isUnique(e.name) then (
+            def v = e.value
+            if (v is ast.FnExpr and v.returnType == null) or (e.typeAnn == null and v is ast.CallExpr) then (fns.put(e.name, e))
+        )
+    )
+    for ent in fns.entrySet() do (
+        def d = ent.getValue()
+        def v = d.value
+        if v is ast.FnExpr and onlyRecurses(v, d.name, fns) then (out.add(missing(d.name + " (recursive)", d.span)))
+    )
+)
+
+def bodyTail = fn (e: ast.Expr): ast.Expr -> (
+    if e is ast.BlockExpr and not e.exprs.isEmpty() then (bodyTail(e.exprs.get(e.exprs.size() - 1))) else (e)
+)
+
+def onlyRecurses = fn (f: ast.FnExpr, start: string, fns: map of (string, ast.DefExpr)): bool -> (
+    if returnsItself(f.body) then (return true)
+    def seen = set of string ()
+    var cur = bodyTail(f.body)
+    while true do (
+        def next = nameOf(cur)
+        if next == null or not (cur is ast.CallExpr or cur is ast.IdentExpr) then (return false)
+        if next == start then (return cur is ast.CallExpr)
+        if not seen.add(next) then (return false)
+        def d = fns.get(next)
+        def v = d?.value
+        if v == null then (return false)
+        if v is ast.FnExpr then (
+            if not (cur is ast.CallExpr) then (return false)
+            cur = bodyTail(v.body)
+        ) else (cur = v)
+    )
+    false
+)
+
+def nameOf = fn (e: ast.Expr): string? -> (
+    if e is ast.IdentExpr then (return e.name)
+    if e is ast.CallExpr and e.callee is ast.IdentExpr then (e.callee.name) else (null)
+)
+
+# `return recurse`: the result would contain itself.
+def returnsItself = fn (e: ast.Expr): bool -> (
+    if e is ast.FnExpr or e is ast.ClassExpr then (return false)
+    if e is ast.ReturnExpr and e.value is ast.RecurseExpr then (return true)
+    for c in walk.children(e) do (if returnsItself(c) then (return true))
+    false
+)
+
+export def check = fn io (file: ast.FileAst, out: mut shared list of env.TypeDiag): void -> (
+    def uses: mut shared Uses = Uses()
+    for e in file.exprs do (uses.visit(e))
+    def finder = Finder(uses, out)
+    for e in file.exprs do (finder.visit(e, false))
+    endless(file, uses, out)
+)

@@ -1,0 +1,269 @@
+# Which patterns can match a value of a given type, and how many parts a destructuring pattern has (BIP038, BIP095-I6).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+def df = import("babble/types/diag_format.ba")
+def se = import("babble/types/scalar_eval.ba")
+def opr = import("babble/types/operand_rules.ba")
+def Span = tok.Span
+
+def membersOf = fn (t: shared m.TType): shared list of m.TType -> (
+    def core = m.stripNullable(t)
+    if core is m.TUnion then (return core.members)
+    def out = list of m.TType ()
+    out.add(core)
+    freeze(out)
+)
+
+def isRangeLike = fn (e: ast.Expr): bool -> (
+    def cur = se.unwrapSingleBlock(e)
+    if cur is ast.RangeExpr then (return true)
+    stepOf(cur) != null
+)
+
+# The step of `(lo..hi).step(k)`.
+def stepOf = fn (e: ast.Expr): ast.Expr? -> (
+    def cur = se.unwrapSingleBlock(e)
+    if not (cur is ast.CallExpr) or cur.args.size() != 1 or cur.args.get(0).spread then (return null)
+    def callee = cur.callee
+    if not (callee is ast.MemberExpr) or callee.safe or callee.member != "step" then (return null)
+    if se.unwrapSingleBlock(callee.target) is ast.RangeExpr then (cur.args.get(0).value) else (null)
+)
+
+def impossible = fn (t: shared m.TType, what: string, at: Span): env.TypeDiag -> (
+    env.typeErr("Impossible pattern: " + m.formatType(t) + " cannot match " + what, at)
+)
+
+# Equality compares numbers of every kind with each other.
+def canEqual = fn (a: shared m.TType, b: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    for x in membersOf(a) do (for y in membersOf(b) do (if m.isNumeric(x) and m.isNumeric(y) then (return true)))
+    sub.typesOverlap(a, b, h)
+)
+
+# The place of an enum constant among the values of its enum, or -1.
+export def ordinalOf = fn (e: ast.Expr, t: shared m.TType, h: sub.NominalHierarchy): int -> (
+    def cur = se.unwrapSingleBlock(e)
+    if not (t is m.TNominal) or t.kind != m.NominalKind.ENUM or not (cur is ast.MemberExpr) then (return -1)
+    def info = h.lookup(t.id) otherwise (return -1)
+    info.enumVariants.indexOf(info.enumAliases.get(cur.member) otherwise cur.member)
+)
+
+def variantCount = fn (t: shared m.TType, h: sub.NominalHierarchy): int -> (
+    if t is m.TNominal then (h.lookup(t.id)?.enumVariants?.size() otherwise 0) else (0)
+)
+
+# `case v` and `case lo..hi`. `domain` is the type of the matched value, `active` what earlier cases leave of it.
+export def valueError = fn (
+    e: ast.Expr,
+    at: Span,
+    vt: shared m.TType,
+    domain: shared m.TType,
+    active: shared m.TType,
+    h: sub.NominalHierarchy
+): env.TypeDiag? -> (
+    if m.isUnknown(domain) or m.isUnknown(vt) then (return null)
+    if not isRangeLike(e) then (return if canEqual(domain, vt, h) then (null) else (impossible(domain, df.compactExpr(e), at)))
+    def core = m.stripNullable(active)
+    if m.isUnknown(core) or m.isNothingType(core) then (return null)
+    var ranges = 0
+    var others = 0
+    for mem in membersOf(core) do (if opr.isRange(mem) then (ranges += 1) else if not m.isNullType(mem) then (others += 1))
+    if m.isAnyType(core) or core is m.TTypeVar or (ranges > 0 and others > 0) then (
+        return env.typeErr("Ambiguous range pattern: " + m.formatType(active) + ". Use case in lo..hi or case == (lo..hi)", at)
+    )
+    if ranges > 0 then (return if canEqual(domain, vt, h) then (null) else (impossible(domain, df.compactExpr(e), at)))
+    if not (vt is m.TGeneric) or vt.base != "range" or vt.args.isEmpty() then (return null)
+    def elem = vt.args.get(0)
+    if m.isUnknown(elem) then (return null)
+    if not opr.comparable(core, elem, h) then (return impossible(active, df.compactExpr(e), at))
+    def isWhole = (m.isIntegral(core) and m.isIntegral(elem)) or (core is m.TPrim and core.name == "char") or core is m.TNominal
+    if stepOf(e) != null and not isWhole then (
+        return env.typeErr("Cannot step non-discrete range pattern: " + m.formatType(if m.isNumeric(core) then (sub.lub(core, elem, h)) else (core)), at)
+    )
+    def r = se.unwrapSingleBlock(e)
+    if r is ast.RangeExpr then (
+        def lo = ordinalOf(r.lo, elem, h)
+        def hi = ordinalOf(r.hi, elem, h)
+        if lo >= 0 and hi >= 0 and (lo > hi or (lo == hi and not r.inclusive)) then (return impossible(active, df.compactExpr(e), at))
+    )
+    null
+)
+
+# `case < v`, `case == v` and the like.
+export def relationalError = fn (
+    op: string,
+    rhs: ast.Expr,
+    at: Span,
+    rt: shared m.TType,
+    domain: shared m.TType,
+    active: shared m.TType,
+    h: sub.NominalHierarchy
+): env.TypeDiag? -> (
+    if m.isUnknown(domain) or m.isUnknown(rt) then (return null)
+    def what = op + df.compactExpr(rhs)
+    if op == "==" or op == "!=" then (return if canEqual(domain, rt, h) then (null) else (impossible(domain, what, at)))
+    def core = m.stripNullable(active)
+    if m.isUnknown(core) or m.isNothingType(core) then (return null)
+    if not opr.comparable(core, rt, h) then (return impossible(active, what, at))
+    def ord = ordinalOf(rhs, core, h)
+    if ord >= 0 and ((op == "<" and ord == 0) or (op == ">" and ord == variantCount(core, h) - 1)) then (return impossible(active, what, at))
+    null
+)
+
+# `case in c`: containers compare boxed values, arrays compare with `==`.
+export def membershipError = fn (container: ast.Expr, at: Span, ct: shared m.TType, domain: shared m.TType, h: sub.NominalHierarchy): env.TypeDiag? -> (
+    if m.isUnknown(ct) or m.isUnknown(domain) or domain is m.TTypeVar then (return null)
+    if not (ct is m.TGeneric) or ct.args.isEmpty() then (return null)
+    def elem = ct.args.get(0)
+    def fits = match ct.base
+        case "list" or "set" or "sortedset" or "map" or "sortedmap" or "range" then (sub.boxedEqual(domain, elem, h))
+        case "array" then (canEqual(domain, elem, h))
+        else (true)
+    if fits then (null) else (impossible(domain, "in " + df.compactExpr(container) + " of " + m.formatType(elem), at))
+)
+
+def isRawOf = fn (ty: ast.TypeAst, base: string): bool -> (ty is ast.SimpleTypeAst and ty.typeArgs.isEmpty() and ty.name == base)
+
+# How a pattern shows the type that it tests: a type without its type arguments stands for all of them.
+def showTarget = fn (t: shared m.TType): string -> (
+    if not (t is m.TGeneric) or not t.args.isEmpty() then (return m.formatType(t))
+    match t.base
+        case "list" or "set" or "sortedset" or "range" then (t.base + "(any?)")
+        case "map" or "sortedmap" or "entry" then (t.base + "(any?, any?)")
+        else (m.formatType(t))
+)
+
+# `is T`, `is T(...)` and `def x: T`.
+export def typeError = fn (
+    ty: ast.TypeAst,
+    target: shared m.TType,
+    binding: string?,
+    isDestructured: bool,
+    domain: shared m.TType,
+    at: Span,
+    h: sub.NominalHierarchy
+): env.TypeDiag? -> (
+    if m.isUnknown(target) then (return null)
+    def isRaw = isDestructured and (isRawOf(ty, "array") or isRawOf(ty, "tuple"))
+    if not isRaw then (
+        def bad = opr.isTargetError(ty, target)
+        if bad != null then (return bad)
+    )
+    if m.isUnknown(domain) or domain is m.TTypeVar then (return null)
+    if isRaw then (
+        def base = (ty as ast.SimpleTypeAst).name
+        for mem in membersOf(domain) do (
+            if m.isUnknown(mem) or m.isAnyType(mem) or mem is m.TTypeVar or (mem is m.TGeneric and mem.base == base) then (return null)
+        )
+        return impossible(domain, "is " + base, at)
+    )
+    if canOverlap(domain, target, h) then (return null)
+    impossible(domain, if binding == null or isDestructured then ("is " + showTarget(target)) else ("def " + binding + ": " + showTarget(target)), at)
+)
+
+# Type arguments are gone at run time, so only the outer types count. Numbers of two kinds never overlap.
+def canOverlap = fn (domain: shared m.TType, target: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    if m.isNullable(domain) and m.isNullable(target) then (return true)
+    for a in membersOf(domain) do (
+        for b in membersOf(target) do (
+            if a is m.TPrim and b is m.TPrim and not m.isAnyType(a) and not m.isAnyType(b) then (
+                if a.name == b.name then (return true)
+            ) else if a is m.TGeneric and a.args.isEmpty() then (return true) else if sub.typesOverlap(a, b, h) or sub.typesOverlap(a, rawOf(b), h) then (return true)
+        )
+    )
+    false
+)
+
+def rawOf = fn (t: shared m.TType): shared m.TType -> (
+    if t is m.TNominal and not t.typeArgs.isEmpty() then (m.TNominal(t.id, t.name, t.kind)) else (t)
+)
+
+# How many parts the pattern gives and how it names them.
+export def partErrors = fn (
+    pargs: ast.PatternArgsAst,
+    target: shared m.TType,
+    scrut: shared m.TType,
+    at: Span,
+    h: sub.NominalHierarchy
+): shared list of env.TypeDiag -> (
+    def out = list of env.TypeDiag ()
+    def core = m.stripNullable(target)
+    if core is m.TNominal then (addRecordErrors(pargs, core, at, h, out))
+    if core is m.TGeneric then (
+        def isTuple = core.base == "tuple"
+        for a in pargs.args do (
+            if a.label != null then (out.add(env.typeErr("Named argument not allowed in " + (if isTuple then ("tuple") else ("sequence")) + " pattern", a.span)))
+        )
+        def shape = if isTuple then (tupleOf(core, scrut)) else (null)
+        if shape != null then (
+            def given = pargs.args.size()
+            def size = shape.args.size()
+            if pargs.rest == null and given != size then (
+                out.add(env.typeErr("Wrong number of tuple pattern elements: expected " + string(size) + ", got " + string(given), at))
+            ) else if given > size then (
+                out.add(env.typeErr("Too many tuple pattern elements: expected at most " + string(size) + ", got " + string(given), at))
+            )
+        )
+    )
+    freeze(out)
+)
+
+# The one tuple type of known size that the pattern matches.
+export def tupleOf = fn (target: m.TGeneric, scrut: shared m.TType): shared m.TGeneric? -> (
+    var hit: shared m.TGeneric? = null
+    if not target.args.isEmpty() then (hit = target) else (
+        for mem in membersOf(scrut) do (
+            if mem is m.TGeneric and mem.base == "tuple" then (
+                if hit != null then (return null)
+                hit = mem
+            )
+        )
+    )
+    if hit == null or hit.args.isEmpty() then (return null)
+    for a in hit.args do (if a is m.TTypeVar and a.variadic then (return null))
+    hit
+)
+
+def addRecordErrors = fn (pargs: ast.PatternArgsAst, core: m.TNominal, at: Span, h: sub.NominalHierarchy, out: mut list of env.TypeDiag): void -> (
+    def info = h.lookup(core.id)
+    if info == null then (return)
+    if core.kind != m.NominalKind.RECORD then (
+        out.add(env.TypeDiag("E0201", false, "Not a record type: " + m.formatType(core), at))
+        return
+    )
+    def ctor = info.ctor
+    if not (ctor is m.TFn) then (return)
+    def rest = pargs.rest
+    if rest != null and rest.bindingName != null then (
+        out.add(env.typeErr("Rest binding is not allowed in record pattern: use ... without def", rest.span))
+        return
+    )
+    def names = list of string ()
+    for p in ctor.params do (names.add(p.name))
+    def seen = set of string ()
+    var labels = 0
+    var pos = 0
+    for a in pargs.args do (
+        if a.label != null then (
+            labels += 1
+            if not names.contains(a.label) then (
+                out.add(env.typeErr("Unknown record field: " + a.label + " on " + core.name, a.span))
+            ) else if not seen.add(a.label) then (out.add(env.TypeDiag("E0102", false, "Duplicate record field: " + a.label, a.span)))
+        ) else if labels > 0 then (
+            out.add(env.typeErr("Positional argument after named argument", a.span))
+        ) else if pos >= names.size() then (
+            out.add(env.typeErr("Too many fields in record pattern: " + core.name + " has " + string(names.size()), a.span))
+        ) else (
+            seen.add(names.get(pos))
+            pos += 1
+        )
+    )
+    if labels == 0 and rest == null and out.isEmpty() and pos != names.size() then (
+        out.add(env.typeErr("Wrong number of fields in record pattern: " + core.name + " expects " + string(names.size()) + ", got " + string(pos), pargs.span))
+    )
+    null
+)

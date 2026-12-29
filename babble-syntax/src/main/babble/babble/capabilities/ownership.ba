@@ -1,0 +1,111 @@
+# Who owns a value as it moves between bindings, parameters and fields (BIP053 §4.3 to §4.7, BIP095-I5).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+
+# A unique value that something else now refers to is shared.
+export def demoted = fn (cap: cm.Capability?): cm.Capability? -> (
+    if cap == cm.Capability.MUT_UNIQUE then (return cm.Capability.MUT_SHARED)
+    if cap == cm.Capability.CONST_UNIQUE then (cm.Capability.CONST_SHARED) else (cap)
+)
+
+# A value without a name may freeze on its way to its new place, a named one needs `freeze`.
+export def kindOf = fn (src: cm.Capability, dst: cm.Capability, named: bool): cm.TransferKind? -> (
+    if named then (cm.implicitTransfer(src, dst)) else (cm.transfer(src, dst))
+)
+
+export def freezesNamed = fn (src: cm.Capability, dst: cm.Capability): bool -> (
+    src == cm.Capability.MUT_UNIQUE and cm.guaranteesDeepImmutability(dst)
+)
+
+export def transferError = fn (src: cm.Capability, dst: cm.Capability, place: string): string -> (
+    if freezesNamed(src, dst) then (
+        "Cannot freeze named binding without freeze(...): expected " + cm.display(dst) + ", got " + cm.display(src)
+    ) else (
+        "Cannot transfer " + cm.display(src) + " to " + cm.display(dst) + " (" + place + ")"
+    )
+)
+
+# Why an argument does not fit its parameter.
+export def argumentError = fn (src: cm.Capability, dst: cm.Capability, label: string, param: string): string -> (
+    if cm.isMut(dst) and not cm.isMut(src) then (return "Cannot pass " + cm.display(src) + " value to " + cm.display(dst) + " parameter")
+    if freezesNamed(src, dst) then (return "Cannot implicitly freeze named binding " + label + "; use freeze(" + label + ")")
+    if not cm.isBorrowed(dst) and cm.isBorrowed(src) then (return "Cannot pass " + cm.display(src) + " value to " + cm.display(dst) + " parameter")
+    if cm.isUnique(dst) and not cm.isUnique(src) then (
+        return "Argument for " + cm.display(dst) + " parameter " + param + " must be unique, got " + cm.display(src)
+    )
+    "Cannot pass " + cm.display(src) + " value to " + cm.display(dst) + " parameter"
+)
+
+# The expressions that give `e` its value.
+export def tailsOf = fn (e: ast.Expr): list of ast.Expr -> (
+    def out = list of ast.Expr ()
+    addTails(e, out)
+    out
+)
+
+def addTails = fn (e: ast.Expr, out: mut list of ast.Expr): void -> (
+    match e
+        case is ast.BlockExpr then (if not e.exprs.isEmpty() then (addTails(e.exprs.get(e.exprs.size() - 1), out)))
+        case is ast.IfExpr then (
+            if e.elseBranch != null then (
+                addTails(e.thenBlock, out)
+                addTails(e.elseBranch, out)
+            )
+        )
+        case is ast.MatchExpr then (
+            for c in e.cases do (addTails(c.body, out))
+            if e.elseClause != null then (addTails(e.elseClause.body, out))
+        )
+        case is ast.ReturnExpr then (if e.value != null then (addTails(e.value, out)))
+        else (out.add(e))
+)
+
+# The names that `f` hands back as they came in, with "this" for its receiver.
+export def returnedNames = fn (f: ast.FnExpr): set of string -> (
+    def out = set of string ()
+    for t in tailsOf(f.body) do (
+        if t is ast.IdentExpr then (for p in f.params do (if p.name == t.name then (out.add(t.name))))
+        if t is ast.ThisExpr then (out.add("this"))
+    )
+    out
+)
+
+# Whether a method declared `shared` may keep its receiver, in one of its overloads.
+export def keepsThis = fn (t: shared m.TType): bool -> (
+    if t is m.TFn then (return t.effects.indexOf("shared") >= 0)
+    if t is m.TOverload then (for alt in t.alts do (if keepsThis(alt) then (return true)))
+    false
+)
+
+# Whether the type arguments of `target` cannot be checked at run time against a value of type `from`.
+export def isErasedNarrow = fn (from: shared m.TType, target: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    if m.isUnknown(from) or m.isUnknown(target) or not hasErasedArgs(m.stripNullable(target), h) then (return false)
+    def core = m.stripNullable(from)
+    for mem in (if core is m.TUnion then (core.members) else (list(core))) do (
+        if m.isAnyType(mem) or (not sub.isSubtype(mem, target, h) and sub.typesOverlap(mem, target, h)) then (return true)
+    )
+    false
+)
+
+def hasErasedArgs = fn (t: shared m.TType, h: sub.NominalHierarchy): bool -> (
+    match t
+        case is m.TUnion then (
+            for mem in t.members do (if hasErasedArgs(mem, h) then (return true))
+            false
+        )
+        case is m.TGeneric then (
+            if t.base == "array" then (return t.args.isEmpty() or not isScalar(m.stripNullable(t.args.get(0))))
+            t.base != "tensor" and t.base != "range" and t.base != "flagset" and t.base != "tuple" and not t.args.isEmpty()
+        )
+        case is m.TNominal then (
+            def info = h.lookup(t.id)
+            info != null and not info.typeParams.isEmpty()
+        )
+        else (false)
+)
+
+def isScalar = fn (t: shared m.TType): bool -> (t is m.TPrim and t.name != "string" and t.name != "any" and t.name != "exception")

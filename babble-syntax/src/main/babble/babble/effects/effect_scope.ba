@@ -30,7 +30,10 @@ export def VarEntry = record (
     depth: int,
     callables: list of int = list(),
     declStart: int = -1,
-    cap: string? = null
+    cap: string? = null,
+    # The function value that a `def` names, and what calling a parameter may do when its type says so.
+    value: ast.Expr? = null,
+    calls: em.EffectFlags? = null
 )
 
 export def EffScope = class (def parent: mut shared EffScope?) (
@@ -39,6 +42,8 @@ export def EffScope = class (def parent: mut shared EffScope?) (
     def put = fn mut shared (e: VarEntry): void -> (
         this.entries.put(e.name, e)
     )
+
+    def find = fn (name: string): VarEntry? -> (this.entries.get(name) otherwise this.parent?.find(name))
 
     def lookup = fn mut shared (name: string): VarEntry? -> (
         def hit = this.entries.get(name)

@@ -119,6 +119,8 @@ def addCalls = fn (expr: ast.Expr, out: mut shared CallSites): void -> (
         case is ast.ForeverExpr then (addCalls(expr.body, out))
         case is ast.DefExpr then (
             if expr.value != null and not (expr.value is ast.ClassExpr) then (
+                # `def g = f`: a call to `g` runs `f`.
+                if expr.value is ast.IdentExpr then (out.names.add(expr.value.name))
                 addCalls(expr.value, out)
             )
         )
