@@ -1,6 +1,7 @@
 # Maranget pattern-matching exhaustiveness, reachability, and destructuring validation (BIP038, BIP069, BIP095-I1).
 # Pure portable Babble (WASM_BARE-clean).
 
+def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
 def bnd = import("babble/types/bounds.ba")
 def m = import("babble/types/model.ba")
@@ -11,6 +12,7 @@ def tr = import("babble/types/type_resolve.ba")
 def se = import("babble/types/scalar_eval.ba")
 def opr = import("babble/types/operand_rules.ba")
 def pr = import("babble/types/pattern_rules.ba")
+def Span = tok.Span
 
 # Reject assignments and explicit side-effecting ops inside match case pattern expressions (BIP038).
 def checkCaseExprPurity = fn (host: mut shared env.CheckerHost, expr: ast.Expr): void -> (
@@ -552,7 +554,7 @@ export def lowerAndCheckPattern = fn io (
             if bad != null then (return OPAQUE)
             if pat.args != null then (
                 for d in pr.partErrors(pat.args, bt, domain, pat.span, h) do (diags.add(d))
-                def subPats = checkPatternArgs(host, pat.args, bt, scrutT, scope)
+                def subPats = checkPatternArgs(host, pat.args, bt, scrutT, scope, pat.span)
                 return PDestr(bt, subPats, pat.args.rest != null)
             )
             if pat.bindingType == null then (WILD) else (PType(bt))
@@ -563,7 +565,7 @@ export def lowerAndCheckPattern = fn io (
             if bad != null then (diags.add(bad))
             if pat.args != null then (
                 if bad == null then (for d in pr.partErrors(pat.args, tt, domain, pat.span, h) do (diags.add(d)))
-                def subPats = checkPatternArgs(host, pat.args, if bad != null then (m.T_UNKNOWN) else (tt), scrutT, scope)
+                def subPats = checkPatternArgs(host, pat.args, if bad != null then (m.T_UNKNOWN) else (tt), scrutT, scope, pat.span)
                 return PDestr(tt, subPats, pat.args.rest != null)
             )
             PType(tt)
@@ -697,7 +699,8 @@ def checkPatternArgs = fn io (
     pargs: ast.PatternArgsAst,
     ownerT: shared m.TType,
     scrutT: shared m.TType,
-    scope: mut shared env.TypeScope
+    scope: mut shared env.TypeScope,
+    whole: Span? = null
 ): shared list of Pat -> (
     def h = host.getHierarchy()
     def core = m.stripNullable(ownerT)
@@ -728,6 +731,11 @@ def checkPatternArgs = fn io (
             )
         )
     )
+    if whole != null then (
+        def sc = m.stripNullable(scrutT)
+        def isRaw = core is m.TGeneric and core.args.isEmpty() and sc is m.TGeneric and sc.base == core.base
+        host.recordExprType(whole, if isRaw then (sc) else (core))
+    )
     for i in 0..<pargs.args.size() do (
         def pa = pargs.args.get(i)
         var ft: shared m.TType = m.T_UNKNOWN
@@ -748,7 +756,7 @@ def checkPatternArgs = fn io (
     if pargs.rest != null and pargs.rest.bindingName != null and pargs.rest.bindingName != "_" then (
         def rT: shared m.TType = if core is m.TGeneric and (core.base == "list" or core.base == "array") then (
             def el = if not core.args.isEmpty() then (core.args.get(0)) else (restElemT)
-            if not m.isUnknown(el) then (m.TGeneric(core.base, list(el))) else (m.T_UNKNOWN)
+            if not m.isUnknown(el) then (m.TGeneric(core.base, list(el), null, core.argCaps)) else (m.T_UNKNOWN)
         ) else (
             m.T_UNKNOWN
         )

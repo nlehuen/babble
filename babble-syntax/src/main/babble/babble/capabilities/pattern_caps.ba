@@ -1,0 +1,95 @@
+# What the names of a pattern may do with the value that it takes apart (BIP053 §4.2, BIP095-I5).
+# Pure portable Babble (WASM_BARE-clean).
+
+def ast = import("babble/syntax/ast.ba")
+def tok = import("babble/syntax/token.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def tr = import("babble/types/type_resolve.ba")
+def ah = import("babble/capabilities/alias_heap.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+def cs = import("babble/capabilities/cap_scope.ba")
+def mk = import("babble/capabilities/modal_kind.ba")
+
+# What the checker knows where the pattern stands.
+export def Parts = class (
+    def heap: mut shared ah.AliasHeap,
+    def hierarchy: mut shared sub.NominalHierarchy,
+    def spanTypes: mut shared map of (string, m.TType),
+    def bindingTypes: map of (int, m.TType)
+) (
+    def typeOf = fn (sp: tok.Span): shared m.TType -> (this.spanTypes.get(string(sp.start) + ":" + string(sp.end)) otherwise m.T_UNKNOWN)
+
+    def nameType = fn (sp: tok.Span): shared m.TType -> (this.bindingTypes.get(sp.start) otherwise m.T_UNKNOWN)
+
+    def isImmutable = fn (t: shared m.TType): bool -> (mk.isDeeplyImmutable(t, this.hierarchy))
+)
+
+# The names of `def (a, b) = value`.
+export def bindDestructured = fn (at: Parts, pat: ast.DefDestrPat, scope: mut shared cs.CapScope): void -> (
+    match pat
+        case is ast.DefDestrBind then (
+            def t = at.nameType(pat.span)
+            scope.put(cs.CapEntry(pat.name, if at.isImmutable(t) then (cm.Capability.CONST_SHARED) else (null), t, false, false, false))
+        )
+        case is ast.DefDestrTuple then (for el in pat.elems do (bindDestructured(at, el, scope)))
+        case is ast.DefDestrRecord then (for el in pat.elems do (bindDestructured(at, el, scope)))
+)
+
+# `cap` and `ref` are those of the value that the pattern looks at: each name is a view of it or of a part of it.
+export def bindPattern = fn (
+    at: mut shared Parts,
+    pat: ast.PatternAst,
+    scope: mut shared cs.CapScope,
+    cap: cm.Capability?,
+    ref: shared ah.ValueRef
+): void -> (
+    if pat is ast.BindingPattern and pat.name != "_" then (
+        def t = at.nameType(pat.span)
+        scope.put(
+            if at.isImmutable(t) then (
+                cs.CapEntry(pat.name, cm.Capability.CONST_SHARED, t, false, false, false)
+            ) else (
+                cs.CapEntry(pat.name, cap, t, false, false, false, false, ref)
+            )
+        )
+    )
+    def args = if pat is ast.BindingPattern then (pat.args) else if pat is ast.TypeOrDestructurePattern then (pat.args) else (null)
+    if args != null then (bindParts(at, args, at.typeOf(pat.span), scope, cap, ref))
+)
+
+def bindParts = fn (
+    at: mut shared Parts,
+    args: ast.PatternArgsAst,
+    owner: shared m.TType,
+    scope: mut shared cs.CapScope,
+    cap: cm.Capability?,
+    ref: shared ah.ValueRef
+): void -> (
+    def ctor = if owner is m.TNominal then (at.hierarchy.lookup(owner.id)?.ctor) else (null)
+    for i in 0..<args.args.size() do (
+        def part = args.args.get(i)
+        def field = part.label otherwise (if ctor is m.TFn and i < ctor.params.size() then (ctor.params.get(i).name) else (null))
+        def held = if owner is m.TGeneric then (
+            if owner.argCaps.isEmpty() then ("") else (owner.argCaps.get(if owner.base == "tuple" and i < owner.argCaps.size() then (i) else (0)))
+        ) else if field != null then (
+            tr.lookupMember(owner, field, at.hierarchy)?.cap otherwise ""
+        ) else (
+            ""
+        )
+        def partRef = if field != null then (
+            at.heap.readField(ref, field)
+        ) else if owner is m.TGeneric then (
+            at.heap.readElem(ref, string(i))
+        ) else (
+            ah.EMPTY_REF
+        )
+        def heldCap = if held.length() > 0 then (cm.fromDisplay(held)) else (null)
+        bindPattern(at, part.pattern, scope, if cap != null and heldCap != null then (cm.adapt(cap, heldCap)) else (null), partRef)
+    )
+    def name = args.rest?.bindingName
+    if args.rest != null and name != null and name != "_" then (
+        def restCap = if cap != null and cm.isConst(cap) then (cap) else (null)
+        scope.put(cs.CapEntry(name, restCap, at.nameType(args.rest.span), false, false, false, false, at.heap.readElem(ref)))
+    )
+)

@@ -90,7 +90,8 @@ export def FnValues = class (
     def ofType = fn (t:  m.TType): em.EffectFlags? -> (
         def core = m.stripNullable(t)
         if core is m.TTypeValue then (
-            return if core.target is m.TNominal and this.ioClasses.contains(core.target.id) then (em.IO_MAY_THROW_FLAGS) else (null)
+            # Whether the body of the `init` is safe for threads was checked with the class.
+            return if core.target is m.TNominal and this.ioClasses.contains(core.target.id) then (em.IO_MAY_THROW_FLAGS.with(em.EffectFlag.THREADSAFE)) else (null)
         )
         if not (core is m.TFn) or core.effects.isEmpty() then (return null)
         flagsOf(core.effects)

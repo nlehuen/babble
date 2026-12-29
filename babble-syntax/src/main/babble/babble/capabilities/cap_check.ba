@@ -17,6 +17,7 @@ def bl = import("babble/capabilities/borrow_liveness.ba")
 def ct = import("babble/capabilities/call_transfer.ba")
 def cs = import("babble/capabilities/cap_scope.ba")
 def own = import("babble/capabilities/ownership.ba")
+def pc = import("babble/capabilities/pattern_caps.ba")
 def pdrf = import("babble/capabilities/parallel_drf.ba")
 
 def Span = tok.Span
@@ -376,7 +377,8 @@ export def CapChecker = class (
         this.addErr(ch.transferErrorCode(valCap, fCap), "Cannot transfer " + cm.display(valCap) + " to " + cm.display(fCap) + " (field ." + sig.name + ")", sp)
     )
 
-    # Returns the capability of `target`, or null when it is not known.
+    # `target` changes through a field, an index, or the `mut` method `methodName`. Returns its capability, or null when
+    # it is not known.
     private def checkMutation = fn mut shared io (
         target: ast.Expr,
         reason: string,
@@ -384,102 +386,54 @@ export def CapChecker = class (
         scope: mut shared CapScope,
         methodName: string? = null
     ): cm.Capability? -> (
-        if target is ast.ThisExpr then (
-            if not this.inInit and not this.thisMut then (
-                def tCap = if this.thisShared then ("const shared") else ("const borrowed")
-                if this.inClosure and methodName != null then (
-                    def msg = "Cannot call mut method on " + tCap + " value"
-                    this.addErr("E0306", msg, errSpan, ch.helpListFor(msg, true, false, this.enclosingMethodMut, true))
-                ) else (
-                    this.addErr("E0303", "Cannot mutate this (" + reason + "): function is not declared mut", errSpan)
-                    if reason.startsWith("field assignment .") then (
-                        def fieldSuffix = reason.substring(17, reason.length())
-                        def msg = "Cannot assign to field " + fieldSuffix + " through " + tCap + " reference"
-                        def code = if this.thisShared then ("E0313") else ("E0306")
-                        this.addErr(code, msg, errSpan, ch.helpListFor(msg, this.inClosure, false, this.enclosingMethodMut, true))
-                    )
-                )
-            )
-            this.lastExprRef = ah.ValueRef(list(this.heap.ensureNode(ah.ThisNode(), ah.Ownership.SHARED)), "this", false)
-            return this.thisCap()
+        def isDirectThis = target is ast.ThisExpr
+        def targetT = m.stripNullable(this.exprTypeOf(target.span))
+        # `next` moves the iterator, not the collection.
+        def isCursor = targetT is m.TGeneric and targetT.base == "Iterator"
+        def cap = this.checkExpr(target, scope, false)
+        def ref = this.lastExprRef
+        if isDirectThis and (this.inInit or this.thisMut) then (return cap)
+        if cap != null and cm.isConst(cap) and methodName != null then (
+            def isBuiltin = not (targetT is m.TNominal)
+            def msg = "Cannot call mut method " + (if isBuiltin then (methodName + " ") else ("")) + "on " + cm.display(cap) + " value"
+            this.err(msg, errSpan, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, isDirectThis))
+            return cap
         )
-        if target is ast.IdentExpr then (
-            def ent = scope.lookup(target.name)
-            this.lastExprRef = ent?.ref otherwise ah.EMPTY_REF
-            def seen = if ent != null then (this.capOfName(ent, this.exprTypeOf(target.span), scope)) else (null)
-            if ent != null and seen == cm.Capability.CONST_BORROWED and ent.cap != seen then (
-                this.err(if methodName != null then ("Cannot call mut method " + methodName + " on const borrowed value") else ("Cannot assign to field " + reason.substring(17, reason.length()) + " through const borrowed reference"), errSpan)
-                return seen
-            )
-            if ent != null then (
-                def ecap = ent.cap
-                if ecap != null then (
-                    if ent.isParam and cm.isConst(ecap) then (
-                        this.addErr("E0303", "Cannot mutate parameter " + target.name + " (" + reason + "): mark parameter as mut " + target.name, errSpan)
-                        if reason.startsWith("field assignment .") then (
-                            def fieldSuffix = reason.substring(17, reason.length())
-                            def code = if ecap == cm.Capability.CONST_SHARED then ("E0313") else ("E0306")
-                            this.addErr(code, "Cannot assign to field " + fieldSuffix + " through " + cm.display(ecap) + " reference", errSpan)
-                        )
-                        return ecap
-                    )
-                    if cm.isConst(ecap) then (
-                        if methodName != null then (
-                            this.addErr("E0312", "Cannot call mut method " + methodName + " on " + cm.display(ecap) + " value", errSpan)
-                        ) else (
-                            this.addErr("E0312", "Cannot mutate " + cm.display(ecap) + " value", errSpan)
-                        )
-                    )
-                )
-            )
-            return ent?.cap
-        )
-        def recvCap = this.checkExpr(target, scope, false)
-        if recvCap != null and cm.isConst(recvCap) then (
-            if methodName != null then (
-                this.addErr("E0312", "Cannot call mut method " + methodName + " on " + cm.display(recvCap) + " value", errSpan)
-            ) else (
-                this.addErr("E0312", "Cannot mutate " + cm.display(recvCap) + " value", errSpan)
+        if isDirectThis then (
+            this.addErr("E0303", "Cannot mutate this (" + reason + "): function is not declared mut", errSpan)
+        ) else if not isCursor then (
+            for name in this.constParamsOf(ref, scope) do (
+                this.addErr("E0303", "Cannot mutate parameter " + name + " (" + reason + "): mark parameter as mut " + name, errSpan)
             )
         )
-        recvCap
+        def isStore = reason.startsWith("field assignment ") or reason.endsWith(".at()")
+        if cap != null and cm.isConst(cap) and not isStore and not isDirectThis then (
+            this.addErr("E0312", "Cannot mutate " + cm.display(cap) + " value", errSpan)
+        ) else if cap != null and cm.isConst(cap) and isStore then (
+            def place = if reason.startsWith("field assignment ") then ("field " + reason.substring(17, reason.length())) else (".at()")
+            def msg = "Cannot assign to " + place + " through " + cm.display(cap) + " reference"
+            def code = if cm.isBorrowed(cap) then ("E0306") else ("E0313")
+            this.addErr(code, msg, errSpan, ch.helpListFor(msg, this.inClosure, this.thisMut, this.enclosingMethodMut, isDirectThis))
+        )
+        this.lastExprRef = ref
+        cap
     )
 
-    private def bindDestrCaps = fn mut shared io (pat: ast.DefDestrPat, sc: mut shared CapScope): void -> (
-        match pat
-            case is ast.DefDestrBind then (
-                def bt = this.bindingTypeOf(pat.span)
-                def c: cm.Capability? = if mk.isDeeplyImmutable(bt, this.hierarchy) then (cm.Capability.CONST_SHARED) else (null)
-                sc.put(CapEntry(pat.name, c, bt, false, false, false))
-            )
-            case is ast.DefDestrTuple then (for el in pat.elems do (this.bindDestrCaps(el, sc)))
-            case is ast.DefDestrRecord then (for el in pat.elems do (this.bindDestrCaps(el, sc)))
+    # The parameters of the current function that are not `mut` and that `ref` belongs to.
+    private def constParamsOf = fn mut shared (ref: ah.ValueRef, scope: mut shared CapScope): list of string -> (
+        def out = list of string ()
+        for key in ref.nodes do (
+            def name = this.heap.paramOf(key)
+            def ent = if name != null then (scope.lookup(name)) else (null)
+            if ent == null or not ent.isParam or scope.isCaptured(ent.name) or out.contains(ent.name) then (continue)
+            def cap = ent.cap
+            if cap != null and cm.isConst(cap) and not this.isImmutable(ent.ty) then (out.add(ent.name))
+        )
+        out
     )
 
-    private def bindPatternCaps = fn mut shared io (pat: ast.PatternAst, sc: mut shared CapScope): void -> (
-        match pat
-            case is ast.BindingPattern then (
-                if pat.name != "_" then (
-                    def bt = this.bindingTypeOf(pat.span)
-                    def c: cm.Capability? = if mk.isDeeplyImmutable(bt, this.hierarchy) then (cm.Capability.CONST_SHARED) else (null)
-                    sc.put(CapEntry(pat.name, c, bt, false, false, false))
-                )
-                if pat.args != null then (
-                    for pa in pat.args.args do (this.bindPatternCaps(pa.pattern, sc))
-                    if pat.args.rest != null and pat.args.rest.bindingName != null and pat.args.rest.bindingName != "_" then (
-                        sc.put(CapEntry(pat.args.rest.bindingName, null, m.T_UNKNOWN, false, false, false))
-                    )
-                )
-            )
-            case is ast.TypeOrDestructurePattern then (
-                if pat.args != null then (
-                    for pa in pat.args.args do (this.bindPatternCaps(pa.pattern, sc))
-                    if pat.args.rest != null and pat.args.rest.bindingName != null and pat.args.rest.bindingName != "_" then (
-                        sc.put(CapEntry(pat.args.rest.bindingName, null, m.T_UNKNOWN, false, false, false))
-                    )
-                )
-            )
-            else ()
+    private def partsOf = fn mut shared (): mut shared pc.Parts -> (
+        pc.Parts(this.heap, this.hierarchy, this.spanTypes, this.bindingTypes)
     )
 
     private def checkBlock = fn mut shared io (blk: ast.BlockExpr, parentScope: mut shared CapScope): cm.Capability? -> (
@@ -567,7 +521,7 @@ export def CapChecker = class (
             case is ast.DefExpr then (this.checkDefExpr(expr, scope, isTopLevel))
             case is ast.DefDestrExpr then (
                 def vc = this.checkExpr(expr.value, scope, false)
-                this.bindDestrCaps(expr.pat, scope)
+                pc.bindDestructured(this.partsOf(), expr.pat, scope)
                 this.recordExprCap(expr.span, vc)
             )
             case is ast.FnExpr then (
@@ -713,7 +667,8 @@ export def CapChecker = class (
                 this.recordExprCap(expr.span, joined)
             )
             case is ast.MatchExpr then (
-                this.checkExpr(expr.scrutinee, scope, false)
+                def scrutCap = this.checkExpr(expr.scrutinee, scope, false)
+                def scrutRef = this.lastExprRef
                 def before = this.saveFlow(scope)
                 var after: mut shared cs.Flow? = null
                 var resCap: cm.Capability? = null
@@ -722,7 +677,7 @@ export def CapChecker = class (
                 for cc in expr.cases do (
                     this.restoreFlow(scope, before)
                     def armScope = CapScope(scope)
-                    this.bindPatternCaps(cc.pattern, armScope)
+                    pc.bindPattern(this.partsOf(), cc.pattern, armScope, scrutCap, scrutRef)
                     if cc.guard != null then (
                         def beforeGuard = this.saveFlow(armScope)
                         this.checkExpr(cc.guard, armScope, false)
@@ -1866,7 +1821,7 @@ export def CapChecker = class (
                     if roAtErr != null then (
                         this.addErr("E0312", roAtErr, e.span)
                     ) else (
-                        this.checkMutation(e.lhs.callee.target, "index assignment .at", e.span, scope, null)
+                        this.checkMutation(e.lhs.callee.target, "indexed assignment .at()", e.span, scope, null)
                     )
                     for a in e.lhs.args do (this.checkExpr(a.value, scope, false))
                 )

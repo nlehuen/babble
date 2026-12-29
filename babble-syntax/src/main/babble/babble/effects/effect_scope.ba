@@ -58,6 +58,10 @@ export def EvalAccum = class () (
     var hasSideEffect: bool = false
     var hadLocalThrow: bool = false
     var hadEscapingThrow: bool = false
+    # What two threads cannot do at once: changing or reading a value that another one may change.
+    var isUnsafe: bool = false
+    # Reads a variable or a mutable value of an enclosing function, so a later call may give another result.
+    var readsCaptured: bool = false
 
     def merge = fn mut shared (other: em.EffectFlags): void -> (
         # `mut` describes the receiver of the callee, not the receiver of the caller.
@@ -67,8 +71,17 @@ export def EvalAccum = class () (
         )
     )
 
+    # Adds the effects of a part of the same function.
+    def absorb = fn mut shared (part: EvalAccum): void -> (
+        this.merge(part.flags)
+        if part.hasSideEffect then (this.hasSideEffect = true)
+        if part.isUnsafe then (this.isUnsafe = true)
+        if part.readsCaptured then (this.readsCaptured = true)
+    )
+
     def markIo = fn mut shared (): void -> (
         this.flags = em.normalizeFlags(this.flags.with(em.EffectFlag.IO))
+        this.isUnsafe = true
         this.hasSideEffect = true
     )
 

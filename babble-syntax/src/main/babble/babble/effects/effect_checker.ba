@@ -21,12 +21,16 @@ def cm = import("babble/capabilities/cap_model.ba")
 def mk = import("babble/capabilities/modal_kind.ba")
 def cr = import("babble/effects/calling_rules.ba")
 def fv = import("babble/effects/fn_values.ba")
+def ve = import("babble/effects/value_effects.ba")
 def cp = import("babble/effects/case_purity.ba")
 
 def Span = tok.Span
 
 # Methods of the collections that run their callbacks before they return.
 def CALLS_NOW = list("getOrBuild", "computeIfAbsent", "computeIfPresent", "compute", "merge", "forEach", "removeIf", "replaceAll", "sort")
+
+# Methods that every object has, which collections and text call without a word about it.
+def OBJECT_METHODS: shared list of string = list("equals", "hashCode", "toString")
 
 export def EffectChecker = class (
     def hierarchy: mut shared sub.NominalHierarchy,
@@ -56,8 +60,14 @@ export def EffectChecker = class (
     private def topLevelDeclStarts: mut map of (string, int) = map()
     private def topLevelValues: mut map of (string, ast.Expr) = map()
     private def topLevelCaps: mut map of (string, string) = map()
+    # Names that an axiom gives a type, with true when their value may change.
+    private def valueAxioms: mut map of (string, bool) = map()
     private def nothrowClasses: mut set of string = set()
     private def cycleCallables: mut set of int = set()
+    private def unsafeCallables: mut set of int = set()
+    private def returnedFns: mut set of int = set()
+    # Variables that something assigns after their definition.
+    private def assignedNames: mut set of string = set()
     private def sideEffectCallables: mut set of int = set()
     private def reportedKeys: mut set of string = set()
     private var currentDepth: int = 0
@@ -295,6 +305,7 @@ export def EffectChecker = class (
         accum: mut shared esc.EvalAccum
     ): bool -> (
         var known = false
+        for cid in cids do (if this.unsafeCallables.contains(cid) then (accum.isUnsafe = true))
         for cid in this.applicable(cids, args) do (
             def sum = this.values.summaries.get(cid)
             if sum != null then (
@@ -346,6 +357,19 @@ export def EffectChecker = class (
         if bad != null then (this.addErr(bad.code, bad.message, sp))
     )
 
+    # Checks a function value against the function type that its place declares.
+    private def checkFnValue = fn mut shared (place: shared m.TType, value: ast.Expr, scope: mut shared esc.EffScope): void -> (
+        def expected = m.stripNullable(place)
+        def got = m.stripNullable(this.exprTypeOf(value.span))
+        if not this.emitDiagnosticsNow or not (expected is m.TFn) or not (got is m.TFn) or this.hasPriorDiagIn(value.span) then (return)
+        def flags = this.values.effectsOf(value, scope)
+        def allowed = this.values.ofType(expected)
+        # A bound `mut` method changes its own object, which is what a `mut` function type says.
+        if flags == null or (allowed != null and allowed.has(em.EffectFlag.MUT_THIS)) then (return)
+        def bad = esub.effectMismatch(expected, got, em.EffectSummary(flags))
+        if bad != null then (this.addErr(bad.code, bad.message, value.span))
+    )
+
     # Checks a method against the interface members that it implements.
     private def checkOverride = fn mut shared (owner: ast.Expr, name: string, cid: int, sp: Span): void -> (
         def info = this.hierarchy.lookup(this.ownerKeyOf(owner.span)) otherwise (return)
@@ -382,6 +406,10 @@ export def EffectChecker = class (
         match expr
             case is ast.AxiomExpr then (
                 emod.validateAxiomExpr(expr, this.diags)
+                ve.checkValueAxiom(expr, this.diags)
+                if expr.axiomTypes.size() == 1 and not (expr.axiomTypes.get(0) is ast.FnTypeAst) then (
+                    this.valueAxioms.put(expr.target, ve.isMutType(expr.axiomTypes.get(0)))
+                )
             )
             case is ast.DefExpr then (
                 def exp = isTopLevel and expr.visibility == ast.Visibility.EXPORT
@@ -405,6 +433,10 @@ export def EffectChecker = class (
                 def isNamed = boundName != null
                 def isUntyped = emod.isCompletelyUntyped(expr, isExport or inClass, isNamed)
                 def cid = expr.span.start
+                for p in expr.params do (
+                    ve.checkFnType(p.paramType, this.diags)
+                    if p.defaultValue != null then (this.collectNested(p.defaultValue, depth, ownerKey))
+                )
                 def info = esc.CallableInfo(cid, boundName, boundNameSpan, expr, prefix, isUntyped, isExport, inClass, ownerKey, depth + 1)
                 this.callablesById.put(cid, info)
                 this.callableIds.add(cid)
@@ -421,6 +453,8 @@ export def EffectChecker = class (
                     esc.addTo(this.topLevelFns, boundName, cid)
                 )
                 this.collectInBlock(expr.body.exprs, depth + 1, false, false, ownerKey)
+                def last = if expr.body.exprs.isEmpty() then (null) else (expr.body.exprs.get(expr.body.exprs.size() - 1))
+                if last is ast.FnExpr then (this.returnedFns.add(last.span.start))
             )
             case is ast.OverloadExpr then (
                 for a in expr.alts do (
@@ -491,6 +525,7 @@ export def EffectChecker = class (
                 for a in expr.args do (this.collectNested(a.value, depth, ownerKey))
             )
             case is ast.AssignExpr then (
+                if expr.lhs is ast.IdentExpr then (this.assignedNames.add(expr.lhs.name))
                 this.collectNested(expr.value, depth, ownerKey)
             )
             case is ast.ReturnExpr then (
@@ -575,6 +610,7 @@ export def EffectChecker = class (
             def calls = if fnT is m.TFn and i < fnT.params.size() then (this.values.ofType(fnT.params.get(i).paramType)) else (null)
             fnScope.put(esc.VarEntry(p.name, p.isVar, info.depth, calls: calls))
         )
+        for p in info.fnExpr.params do (if p.defaultValue is ast.FnExpr then (this.walkFnExpr(p.defaultValue, outer)))
         def savedCallable = this.currentCallable
         this.currentCallable = info
         def accum = esc.EvalAccum()
@@ -592,6 +628,7 @@ export def EffectChecker = class (
         if accum.hasSideEffect or info.prefix.hasMut or not info.prefix.callingParams.isEmpty() then (
             this.sideEffectCallables.add(cid)
         )
+        if accum.isUnsafe and not info.prefix.hasThreadsafe then (this.unsafeCallables.add(cid))
         for p in info.fnExpr.params do (
             if p.paramType is ast.QualTypeAst and p.paramType.mutability == ast.CapMut.MUT then (
                 this.sideEffectCallables.add(cid)
@@ -600,7 +637,8 @@ export def EffectChecker = class (
         def actual = em.EffectSummary(em.normalizeFlags(resFlags), info.prefix.summary.declared)
 
         if verify then (
-            this.verifyCallableContract(info, actual)
+            # A function that its owner returns outlives the variables that it reads.
+            this.verifyCallableContract(info, actual, accum.isUnsafe, accum.readsCaptured and this.returnedFns.contains(cid))
             this.checkResultContract(info)
         )
 
@@ -631,7 +669,9 @@ export def EffectChecker = class (
 
     private def verifyCallableContract = fn mut shared (
         info: esc.CallableInfo,
-        actual: em.EffectSummary
+        actual: em.EffectSummary,
+        isUnsafe: bool,
+        readsCaptured: bool
     ): void -> (
         def fnDisp = em.formatDisplay(actual)
         this.exprEffects.put(info.fnExpr.span.start, fnDisp)
@@ -650,13 +690,21 @@ export def EffectChecker = class (
                     ) else (
                         this.addErr("E0301", label + " violates pure guarantee (performs I/O or external mutation): mark function as io", info.fnExpr.span)
                     )
-                ) else if not info.prefix.hasVolatile and not em.isDeterministic(actual) then (
+                ) else if not info.prefix.hasVolatile and (not em.isDeterministic(actual) or readsCaptured) then (
                     this.addErr("E0302", label + " violates deterministic guarantee: mark function as volatile (or io)", info.fnExpr.span)
                 )
+            )
+            if info.prefix.hasThreadsafe and (isUnsafe or readsCaptured) then (
+                this.addErr("E0201", label + " declared threadsafe violates threadsafe guarantee", info.fnExpr.span)
             )
             if info.prefix.hasNothrow and not em.isNothrow(actual) then (
                 this.addErr("E0307", label + " declared nothrow violates nothrow guarantee", info.fnExpr.span)
             )
+        )
+        def owner = info.ownerKey
+        if info.isMethod and owner != null and not owner.endsWith(esc.STATIC_OWNER) and OBJECT_METHODS.contains(info.name otherwise "") and not em.isHermetic(actual) then (
+            def name = info.name otherwise ""
+            this.addErr("E0501", "Function " + name + " violates pure guarantee of axiom java.lang.Object." + name, info.fnExpr.span)
         )
         # Unconditional infinite self-recursion check (E0308)
         if not info.isMethod and not info.fnExpr.body.exprs.isEmpty() and em.isNothrow(actual) then (
@@ -709,8 +757,7 @@ export def EffectChecker = class (
         )
         def subAccum = esc.EvalAccum()
         this.walkExpr(stmt, scope, subAccum, false)
-        outerAccum.merge(subAccum.flags)
-        if subAccum.hasSideEffect then (outerAccum.hasSideEffect = true)
+        outerAccum.absorb(subAccum)
         # Check E0314 Unused pure expression (skip void calls, mutating calls, discard(), literally)
         def isVoidOrUnknown = m.isVoidType(stmtT) or m.isUnknown(stmtT) or m.isNothingType(stmtT)
         def isDiscardCall = stmt is ast.CallExpr and stmt.callee is ast.IdentExpr and stmt.callee.name == "discard"
@@ -732,14 +779,18 @@ export def EffectChecker = class (
                 if ent != null and ent.declStart > expr.span.start and ent.callables.isEmpty() then (
                     # Forward TDZ read may throw Undefined variable at runtime
                     accum.markMayThrow()
-                ) else if ent == null and this.inTryDepth > 0 then (
+                ) else if ent == null and (this.inTryDepth > 0 or this.valueAxioms.containsKey(expr.name)) then (
+                    # The host may give an axiom's value too late, or change it.
                     accum.markMayThrow()
+                    if this.valueAxioms.get(expr.name) otherwise false then (accum.markVolatile())
                 )
                 if ent != null and ent.isVar and ent.depth == 0 and this.currentDepth > 0 then (
                     # Reading a top-level/module/static mutable var inside a function is volatile
                     accum.markVolatile()
                 ) else if ent != null and ent.depth == 0 and this.currentDepth > 0 and ent.callables.isEmpty() and not this.isScoped and this.mayChange(this.exprTypeOf(expr.span), ent.cap) then (
                     accum.markVolatile()
+                ) else if ent != null and ent.depth > 0 and ent.depth < this.currentDepth and not this.isScoped and ent.callables.isEmpty() then (
+                    if (if ent.isVar then (this.assignedNames.contains(ent.name)) else (this.mayChange(this.exprTypeOf(expr.span), ent.cap))) then (accum.readsCaptured = true)
                 )
             )
             case is ast.BlockExpr then (
@@ -768,9 +819,10 @@ export def EffectChecker = class (
                             this.addDeclaredCallables(v, fns)
                             this.walkExpr(v, scope, accum, false)
                         )
-                        case is ast.ClassExpr then (this.walkClassExpr(v, scope, expr.name))
+                        case is ast.ClassExpr then (this.walkClassExpr(v, scope, expr.name, accum))
                         else (this.walkExpr(v, scope, accum, false))
                 )
+                if expr.typeAnn != null and expr.value != null and not (expr.value is ast.FnExpr) then (this.checkFnValue(this.exprTypeOf(expr.span), expr.value, scope))
                 scope.put(esc.VarEntry(expr.name, expr.isVar, this.currentDepth, freeze(fns.copy()), -1, this.capOf(expr), if expr.isVar then (null) else (expr.value)))
             )
             case is ast.DefDestrExpr then (
@@ -783,8 +835,11 @@ export def EffectChecker = class (
                     this.walkExpr(a, scope, accum, false)
                 )
             )
-            case is ast.ClassExpr then (this.walkClassExpr(expr, scope, null))
-            case is ast.InterfaceExpr then (this.walkMethods(expr, expr.body.exprs, scope))
+            case is ast.ClassExpr then (this.walkClassExpr(expr, scope, null, accum))
+            case is ast.InterfaceExpr then (
+                this.walkMethods(expr, expr.body.exprs, scope)
+                if expr.staticBody != null and this.currentDepth > 0 then (this.walkStatics(expr.staticBody, scope, accum))
+            )
             case is ast.EnumExpr then (
                 if this.inTryDepth > 0 then (accum.markMayThrow())
                 this.walkMethods(expr, expr.body.exprs, scope)
@@ -848,6 +903,7 @@ export def EffectChecker = class (
                     def rSafe = rt is m.TPrim and rt.name != "any" and rt.name != "exception"
                     if (lStr and not rSafe) or (rStr and not lSafe) then (
                         accum.markMayThrow()
+                        if ve.showsIdentity(if lStr then (rt) else (lt), this.hierarchy) then (accum.markVolatile())
                     )
                 )
             )
@@ -883,6 +939,11 @@ export def EffectChecker = class (
             case is ast.InExpr then (
                 this.walkExpr(expr.left, scope, accum, false)
                 this.walkExpr(expr.right, scope, accum, false)
+                def among = m.stripNullable(this.exprTypeOf(expr.right.span))
+                if among is m.TGeneric and among.base != "range" and among.base != "flagset" and not among.args.isEmpty() then (
+                    def el = m.stripNullable(among.args.get(0))
+                    if not (el is m.TPrim) or el.name == "any" or among.base == "list" then (accum.markMayThrow())
+                )
             )
             case is ast.IfExpr then (
                 this.walkExpr(expr.test, scope, accum, false)
@@ -894,7 +955,10 @@ export def EffectChecker = class (
             )
             case is ast.MatchExpr then (
                 this.walkExpr(expr.scrutinee, scope, accum, false)
+                def scrutT = m.stripNullable(this.exprTypeOf(expr.scrutinee.span))
                 for cc in expr.cases do (
+                    # Taking a list apart reads it, and the list behind a view may have changed.
+                    if scrutT is m.TGeneric and scrutT.base == "list" and cc.pattern is ast.TypeOrDestructurePattern and cc.pattern.args != null then (accum.markMayThrow())
                     def patAccum = esc.EvalAccum()
                     this.walkPattern(cc.pattern, scope, patAccum)
                     this.finishCase(patAccum, cc.pattern.span, accum)
@@ -923,8 +987,7 @@ export def EffectChecker = class (
                 def bodyAccum = esc.EvalAccum()
                 def wScope = esc.EffScope(scope)
                 this.walkStatements(expr.body.exprs, wScope, bodyAccum, false, false)
-                accum.merge(bodyAccum.flags)
-                if bodyAccum.hasSideEffect then (accum.hasSideEffect = true)
+                accum.absorb(bodyAccum)
                 # E0308: unconditional `while true` without exit and nothrow body
                 if not isAcknowledged and esyn.isTrueLit(expr.test) and not esyn.containsLoopExit(expr.body) and em.EffectFlag.NOTHROW in bodyAccum.flags then (
                     # Babble Core points at the start of the loop, not at its whole body
@@ -965,7 +1028,15 @@ export def EffectChecker = class (
             case is ast.ContinueExpr then (accum.hasSideEffect = true)
             case is ast.ParallelExpr then (
                 def pScope = esc.EffScope(scope)
-                this.walkStatements(expr.parallelBlock.exprs, pScope, accum, false, false)
+                for st in expr.parallelBlock.exprs do (
+                    def branch = esc.EvalAccum()
+                    this.walkStatements(list(st), pScope, branch, false, false)
+                    accum.absorb(branch)
+                    def value = if st is ast.DefExpr then (st.value) else (st)
+                    if branch.isUnsafe and value is ast.CallExpr and value.callee is ast.IdentExpr and not this.hasPriorDiagIn(value.span) then (
+                        this.addErr("E0201", "Parallel branch must be threadsafe", value.span)
+                    )
+                )
                 if expr.joinBlock != null then (
                     def jScope = esc.EffScope(scope)
                     this.walkStatements(expr.joinBlock.exprs, jScope, accum, false, false)
@@ -983,8 +1054,7 @@ export def EffectChecker = class (
             )
             if not isReported then (this.addErr("E0303", cp.PREFIX + "performs I/O or external mutation", sp))
         )
-        outer.merge(inner.flags)
-        if inner.hasSideEffect then (outer.hasSideEffect = true)
+        outer.absorb(inner)
         if inner.hadLocalThrow then (outer.hadLocalThrow = true)
         if inner.hadEscapingThrow then (outer.hadEscapingThrow = true)
     )
@@ -1089,8 +1159,8 @@ export def EffectChecker = class (
         if hasCatchAll then (
             tryEffectiveFlags = tryEffectiveFlags.with(em.EffectFlag.NOTHROW)
         )
-        outerAccum.merge(tryEffectiveFlags)
-        if tryAccum.hasSideEffect then (outerAccum.hasSideEffect = true)
+        tryAccum.flags = tryEffectiveFlags
+        outerAccum.absorb(tryAccum)
 
         for cc in expr.catches do (
             def cScope = esc.EffScope(scope)
@@ -1161,7 +1231,11 @@ export def EffectChecker = class (
         this.walkExpr(expr.callee, scope, accum, false)
         def argTypes = list of m.TType ()
         for a in expr.args do (
-            if a.spread then (accum.flags = accum.flags.without(em.EffectFlag.TERMINATING))
+            if a.spread then (
+                accum.flags = accum.flags.without(em.EffectFlag.TERMINATING)
+                def from = m.stripNullable(this.exprTypeOf(a.value.span))
+                if not (from is m.TGeneric) or (from.base != "array" and from.base != "tuple") then (accum.markMayThrow())
+            )
             this.walkExpr(a.value, scope, accum, false)
             argTypes.add(this.exprTypeOf(a.value.span))
         )
@@ -1196,7 +1270,7 @@ export def EffectChecker = class (
                     )
                 )
                 if calleeT is m.TTypeValue then (
-                    if not (calleeT.target is m.TNominal and (calleeT.target.kind == m.NominalKind.RECORD or this.nothrowClasses.contains(calleeT.target.name))) then (
+                    if not (calleeT.target is m.TNominal and ((calleeT.target.kind == m.NominalKind.RECORD and not this.hasConstraints(calleeT.target)) or this.nothrowClasses.contains(calleeT.target.name))) then (
                         accum.markMayThrow()
                     )
                     return
@@ -1262,6 +1336,8 @@ export def EffectChecker = class (
             def biEff = eb.builtinMemberEffect(recT, meth)
             if biEff != null then (
                 accum.merge(biEff)
+                this.chargeText(recT, rawCallee, expr.args.isEmpty(), accum)
+                if cm.isBuiltinMutMethod(recT, meth) then (this.chargeOutside(rawCallee.target, "mut Java method " + this.shownCallee(rawCallee), expr.span, scope, accum))
                 if CALLS_NOW.contains(meth) then (for a in expr.args do (this.runCallback(a.value, scope, accum)))
                 return
             )
@@ -1303,6 +1379,41 @@ export def EffectChecker = class (
         if not this.runValue(rawCallee, expr.args, scope, accum) and not (this.exprTypeOf(rawCallee.span) is m.TTypeValue) then (accum.markMayThrow())
     )
 
+    # `toUpperCase()` asks for the language of the computer, and the text or hash of an object for its identity.
+    private def chargeText = fn mut shared (recT: shared m.TType, callee: ast.MemberExpr, isPlain: bool, accum: mut shared esc.EvalAccum): void -> (
+        def core = m.stripNullable(recT)
+        def name = callee.member
+        if core is m.TPrim and core.name == "string" and isPlain and (name == "toLowerCase" or name == "toUpperCase") then (accum.markVolatile())
+        if name != "toString" and name != "hashCode" then (return)
+        def from = callee.target
+        # `map.values()` has the hash of an object, unlike a list.
+        def isValues = from is ast.CallExpr and from.callee is ast.MemberExpr and from.callee.member == "values" and from.args.isEmpty()
+        if (isValues and name == "hashCode") or (core is m.TGeneric and ve.showsIdentity(core, this.hierarchy, name)) then (accum.markVolatile())
+    )
+
+    private def shownCallee = fn (me: ast.MemberExpr): string -> (
+        def from = me.target
+        match from
+            case is ast.IdentExpr then (from.name + "." + me.member)
+            case is ast.MemberExpr then (this.shownCallee(from) + "." + me.member)
+            else (me.member)
+    )
+
+    # Changing a value of the file is `io` for the function that does it.
+    private def chargeOutside = fn mut shared (target: ast.Expr, reason: string, at: Span, scope: mut shared esc.EffScope, accum: mut shared esc.EvalAccum): void -> (
+        def root = ve.rootOf(target)
+        if root == null or this.currentDepth == 0 or this.isScoped then (return)
+        def ent = scope.lookup(root.name)
+        def isOutside = if ent == null then (this.valueAxioms.containsKey(root.name)) else (ent.depth == 0 and ent.callables.isEmpty())
+        def t = this.exprTypeOf(root.span)
+        if not isOutside or t is m.TModule or t is m.TTypeValue or m.isUnknown(t) then (return)
+        accum.markIo()
+        def self = this.currentCallable
+        if self == null or self.isUntyped or self.prefix.hasIo then (return)
+        def kind = if self.prefix.hasVolatile then ("volatile") else ("pure")
+        this.addErr("E0301", "Cannot mutate external object in " + kind + " function (" + reason + "): mark function as io", at)
+    )
+
     # Runs what the function value `callee` stands for. False when nothing is known about it.
     private def runValue = fn mut shared (
         callee: ast.Expr,
@@ -1315,12 +1426,19 @@ export def EffectChecker = class (
             def flags = t.flags
             if flags != null then (
                 accum.merge(flags)
+                if em.EffectFlag.IO in flags and em.EffectFlag.THREADSAFE not in flags then (accum.isUnsafe = true)
                 known = true
             )
             if this.mergeCallees(t.ids, args, scope, accum) then (known = true)
         )
         this.forwardTyped(this.exprTypeOf(callee.span), args, scope, accum)
         known
+    )
+
+    # `where H == G * K` is checked when the record is made.
+    private def hasConstraints = fn (t: m.TNominal): bool -> (
+        def ctor = this.hierarchy.lookup(t.id)?.ctor
+        ctor is m.TFn and not ctor.dimConstraints.isEmpty()
     )
 
     # Charges a callback that runs during the call.
@@ -1397,7 +1515,8 @@ export def EffectChecker = class (
     private def walkClassExpr = fn mut shared io (
         ce: ast.ClassExpr,
         scope: mut shared esc.EffScope,
-        className: string?
+        className: string?,
+        outer: mut shared esc.EvalAccum
     ): void -> (
         def cScope = esc.EffScope(scope)
         for cp in ce.params do (
@@ -1436,7 +1555,57 @@ export def EffectChecker = class (
                 else ()
         )
         this.walkMethods(ce, ce.body.exprs, scope)
-        if ce.staticBody != null then (this.walkMethods(ce, ce.staticBody.exprs, scope))
+        def statics = ce.staticBody
+        if statics != null then (
+            this.walkMethods(ce, statics.exprs, scope)
+            if this.currentDepth > 0 then (this.walkStatics(statics, scope, outer))
+        )
+        if ce.isRecord then (this.checkFieldValues(ce, cScope, className))
+    )
+
+    # A class inside a function runs its `static` block when the function runs.
+    private def walkStatics = fn mut shared io (body: ast.BlockExpr, scope: mut shared esc.EffScope, outer: mut shared esc.EvalAccum): void -> (
+        def inner = esc.EvalAccum()
+        def sScope = esc.EffScope(scope)
+        for st in body.exprs do (
+            if not (st is ast.DefExpr and (st.value is ast.FnExpr or st.value is ast.OverloadExpr)) then (this.walkExpr(st, sScope, inner, false))
+        )
+        def self = this.currentCallable
+        if self == null or self.isUntyped then (
+            outer.merge(inner.flags)
+            return
+        )
+        if em.EffectFlag.NOTHROW not in inner.flags then (outer.markMayThrow())
+        if self.prefix.hasIo then (return)
+        if em.EffectFlag.IO in inner.flags then (
+            def word = if self.prefix.hasVolatile then ("hermetic") else ("pure")
+            this.addErr(if self.prefix.hasVolatile then ("E0201") else ("E0301"), "static block inside " + word + " function violates " + word + " guarantee", body.span)
+        ) else if em.EffectFlag.DETERMINISTIC not in inner.flags and not self.prefix.hasVolatile then (
+            this.addErr("E0302", "static block inside deterministic function violates deterministic guarantee", body.span)
+        )
+    )
+
+    # Two records with the same parts must be equal, so their fields come from their parameters alone.
+    private def checkFieldValues = fn mut shared io (ce: ast.ClassExpr, scope: mut shared esc.EffScope, className: string?): void -> (
+        def inner = esc.EvalAccum()
+        def savedDepth = this.currentDepth
+        def savedOwner = this.currentOwner
+        this.currentDepth += 1
+        this.currentOwner = this.ownerKeyOf(ce.span)
+        def fScope = esc.EffScope(scope)
+        for st in ce.body.exprs do (
+            if st is ast.DefExpr and st.value != null and not (st.value is ast.FnExpr) and not (st.value is ast.OverloadExpr) then (
+                this.walkExpr(st.value, fScope, inner, false)
+            )
+        )
+        this.currentDepth = savedDepth
+        this.currentOwner = savedOwner
+        def name = className otherwise "<record>"
+        if em.EffectFlag.IO in inner.flags then (
+            this.addErr("E0301", "value class " + name + " constructor must be pure", ce.span)
+        ) else if em.EffectFlag.DETERMINISTIC not in inner.flags then (
+            this.addErr("E0302", "value class " + name + " constructor must be deterministic", ce.span)
+        )
     )
 
     private def walkMethods = fn mut shared io (
