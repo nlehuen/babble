@@ -531,7 +531,7 @@ export def checkFnExpr = fn io (
         def p = f.params.get(pi)
         if p.defaultValue != null then (
             def curP = ps.get(pi)
-            def dvt = host.checkExpr(p.defaultValue, fnScope, if m.isUnknown(curP.paramType) then (null) else (curP.paramType))
+            def dvt = checkDefaultValue(host, p.defaultValue, curP.paramType, curP.cap.startsWith("mut"), fnScope)
             if m.isUnknown(curP.paramType) and not m.isNullType(dvt) then (
                 def pb = fnScope.bindings.get(p.name)
                 if pb != null then (pb.ty = dvt)
@@ -593,6 +593,27 @@ export def checkFnExpr = fn io (
     host.recordExprType(f.span, m.TFn(frozenTps, frozenPs, f.kwOnlyStart, ret, rc, hasMut, effWords))
 )
 
+# Types a parameter's default value, which must fit the parameter's type like an argument does.
+def checkDefaultValue = fn io (
+    host: mut shared env.CheckerHost,
+    value: ast.Expr,
+    declared: shared m.TType,
+    isMut: bool,
+    scope: mut shared env.TypeScope
+): shared m.TType -> (
+    if m.isUnknown(declared) then (return host.checkExpr(value, scope, null))
+    def h = host.getHierarchy()
+    def actual = host.checkExpr(value, scope, declared)
+    def refined = se.refineForTarget(value, actual, declared, scope, h)
+    def other = (value is ast.IdentExpr or value is ast.MemberExpr) and sub.holdsOther(actual, declared, isMut, h)
+    if other or (not sub.isSubtype(refined, declared, h) and not cc.isIntLitForTarget(value, declared)) then (
+        if not tens.tryReportTensorMismatch(refined, declared, value.span, h, host.getDiags()) then (
+            host.addErr("E0201", "Type error: expected " + m.formatType(declared) + ", got " + m.formatType(actual), value.span)
+        )
+    )
+    actual
+)
+
 export def checkClassBody = fn io (
     host: mut shared env.CheckerHost,
     ce: ast.ClassExpr,
@@ -619,7 +640,8 @@ export def checkClassBody = fn io (
             m.T_UNKNOWN
         )
         if cp.defaultValue != null then (
-            host.checkExpr(cp.defaultValue, cScope, if m.isUnknown(pt) then (null) else (pt))
+            def held = cm.resolveAstCap(cm.CapPos.PARAM, cp.paramType)
+            checkDefaultValue(host, cp.defaultValue, pt, held != null and cm.isMut(held), cScope)
         )
         host.define(cScope, env.Binding(cp.name, pt, cp.isVar, false, cp.isPrivate, cp.span, if ce.isRecord or cp.hasBinding then ("field") else ("parameter"), true, true))
     )

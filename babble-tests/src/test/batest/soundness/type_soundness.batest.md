@@ -1014,7 +1014,7 @@ error[E0201]: Type error: expected string, got int
 ## An overload alternative's default calling its own overload set has no type
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def C = class () (
     def o = overload (
