@@ -1,4 +1,4 @@
-# What the declaration of an enum, a class or an interface may refer to (BIP056, BIP095-I6): the values of an enum,
+# What the declaration of an enum, a class or an interface may refer to (BIP056, BIP095-I1): the values of an enum,
 # the interfaces that a type implements, and the defaults that `super` calls.
 # Pure portable Babble (WASM_BARE-clean).
 

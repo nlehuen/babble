@@ -998,8 +998,8 @@ export def EffectChecker = class (
             case is ast.ForExpr then (
                 this.walkExpr(expr.iterable, scope, accum, false)
                 def itT = this.exprTypeOf(expr.iterable.span)
-                def isRangeOrFlagset = itT is m.TGeneric and (itT.base == "range" or itT.base == "flagset")
-                if not isRangeOrFlagset then (accum.markMayThrow())
+                def cannotFail = itT is m.TGeneric and (itT.base == "range" or itT.base == "flagset" or itT.base == "array" or itT.base == "slice")
+                if not cannotFail then (accum.markMayThrow())
                 this.chargeIteration(itT, scope, accum)
                 def fScope = esc.EffScope(scope)
                 this.bindNames(list(expr.varName), fScope)

@@ -66,6 +66,16 @@ export def isCollectionViewMethod = fn (recvT: shared m.TType, methodName: strin
     core is m.TGeneric and core.base == "Iterator" and methodName == "next"
 )
 
+export def hasTypedParam = fn (f: ast.FnExpr): bool -> (
+    for p in f.params do (if p.paramType != null then (return true))
+    false
+)
+
+# The part of an array that `slice` gives, which has the same elements.
+export def isArrayView = fn (methodName: string): bool -> (
+    methodName == "slice" or methodName == "sliceMut" or methodName == "asSlice"
+)
+
 export def isCollectionStoreMethod = fn (recvT: shared m.TType, methodName: string, h: sub.NominalHierarchy): bool -> (
     if projectCoreCollection(recvT, h) == null then (return false)
     match methodName

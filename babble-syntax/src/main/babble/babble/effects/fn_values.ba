@@ -87,7 +87,7 @@ export def FnValues = class (
     )
 
     # What the type of a function value says that it does, or null when the type leaves it open.
-    def ofType = fn (t:  m.TType): em.EffectFlags? -> (
+    def ofType = fn (t: m.TType): em.EffectFlags? -> (
         def core = m.stripNullable(t)
         if core is m.TTypeValue then (
             # Whether the body of the `init` is safe for threads was checked with the class.

@@ -1,4 +1,4 @@
-# Declaration and scope rules, checked before types (BIP095-I6): duplicate names, misplaced `return`, `this`,
+# Declaration and scope rules, checked before types (BIP095-I1): duplicate names, misplaced `return`, `this`,
 # `init`..., and the shape of class, interface, enum and `parallel` bodies.
 # Pure portable Babble (WASM_BARE-clean).
 #

@@ -29,7 +29,7 @@ export def CapSnapshot = record (
 )
 
 # What a branch may change: the capability, the reference and the moved flag of each binding, and the heap.
-export def Flow = class (def entries: mut map of (string, CapSnapshot), def heap: mut shared ah.AliasHeap) ()
+export def Flow = class (def entries: mut map of (string, CapSnapshot), def heap: mut shared ah.AliasHeap)
 
 export def joinCaps = fn (a: cm.Capability?, b: cm.Capability?): cm.Capability? -> (
     if a == null or b == null then (return null)

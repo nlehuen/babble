@@ -220,7 +220,7 @@ export def isBuiltinMutMethod = fn (recv: shared m.TType, methodName: string): b
             case "array" or "slice" then (
                 match methodName
                     case "fill" or "sort" or "swap" or "copyFrom" or "set" then (true)
-                    else (false)
+                    else (methodName.startsWith("set") and (methodName.endsWith("LE") or methodName.endsWith("BE")))
             )
             case "Iterator" then (
                 methodName == "next" or methodName == "remove"
