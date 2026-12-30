@@ -10,7 +10,6 @@ import org.babblelang.analysis.model.TensorShape.DimExpr;
 import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.typed.TypedCallable;
-import org.babblelang.analysis.typed.TypedProgramTree;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.ast.AstNode;
 import org.babblelang.runtime.jvm.Namespace;
@@ -70,7 +69,7 @@ final class InterpreterTensorOps {
         Object[] out = new Object[params.size()];
         for (int i = 0; i < params.size(); i++) {
             AstExpr valExpr = params.get(i).value();
-            if (isWildcardUnderscore(interp.namespace(), valExpr)) {
+            if (isWildcardUnderscore(valExpr)) {
                 out[i] = null;
             } else {
                 out[i] = interp.widen(valExpr, interp.eval(valExpr));
@@ -435,8 +434,9 @@ final class InterpreterTensorOps {
         }
     }
 
-    private static boolean isWildcardUnderscore(Namespace ns, AstExpr expr) {
-        return expr instanceof AstExpr.Ident id && "_".equals(id.name()) && !ns.isDeclared("_");
+    /** A {@code _} selector. No scope ever declares the name {@code _}. */
+    private static boolean isWildcardUnderscore(AstExpr expr) {
+        return expr instanceof AstExpr.Ident id && "_".equals(id.name());
     }
 
     private static int rankedDimAt(Object val, int axis) {
@@ -483,38 +483,38 @@ final class InterpreterTensorOps {
         if (boundValues.length == 0) {
             return;
         }
-        TypedProgramTree tree = scopes.typedTree();
-        for (TypedCallable c : tree.callables()) {
-            if (c.astOrigin() != definition) {
+        scopes.typedTree().callables().stream()
+                .filter(c -> c.astOrigin() == definition)
+                .findFirst()
+                .ifPresent(c -> bindDerivedDims(ns, c, boundValues));
+    }
+
+    private static void bindDerivedDims(Namespace ns, TypedCallable c, Object[] boundValues) {
+        List<TensorShape> shapes = new ArrayList<>();
+        List<int[]> actuals = new ArrayList<>();
+        int count = Math.min(c.params().size(), boundValues.length);
+        for (int i = 0; i < count; i++) {
+            Object bv = boundValues[i];
+            if (bv == null) {
                 continue;
             }
-            List<TensorShape> shapes = new ArrayList<>();
-            List<int[]> actuals = new ArrayList<>();
-            int count = Math.min(c.params().size(), boundValues.length);
-            for (int i = 0; i < count; i++) {
-                Object bv = boundValues[i];
-                if (bv == null) {
-                    continue;
-                }
-                Type pt = Type.withoutNull(c.params().get(i).type());
-                if (bv instanceof Tensor t && pt instanceof Type.Tensor tensor) {
-                    shapes.add(tensor.shape());
-                    actuals.add(t.shape());
-                } else if (pt instanceof Type.Array arr) {
-                    shapes.add(arr.shape());
-                    actuals.add(org.babblelang.runtime.jvm.NdSeqRuntime.shape(bv));
-                } else if (pt instanceof Type.Slice sl) {
-                    shapes.add(sl.shape());
-                    actuals.add(org.babblelang.runtime.jvm.NdSeqRuntime.shape(bv));
-                }
+            Type pt = Type.withoutNull(c.params().get(i).type());
+            if (pt instanceof Type.Tensor tensor) {
+                shapes.add(tensor.shape());
+                actuals.add(((Tensor) bv).shape());
+            } else if (pt instanceof Type.Array arr) {
+                shapes.add(arr.shape());
+                actuals.add(org.babblelang.runtime.jvm.NdSeqRuntime.shape(bv));
+            } else if (pt instanceof Type.Slice sl) {
+                shapes.add(sl.shape());
+                actuals.add(org.babblelang.runtime.jvm.NdSeqRuntime.shape(bv));
             }
-            for (Map.Entry<String, Integer> e :
-                    TensorShape.deriveDimValues(shapes, actuals).entrySet()) {
-                if (!ns.isDeclared(e.getKey())) {
-                    ns.defineParameter(e.getKey(), e.getValue(), true);
-                }
+        }
+        for (Map.Entry<String, Integer> e :
+                TensorShape.deriveDimValues(shapes, actuals).entrySet()) {
+            if (!ns.isDeclared(e.getKey())) {
+                ns.defineParameter(e.getKey(), e.getValue(), true);
             }
-            return;
         }
     }
 }
