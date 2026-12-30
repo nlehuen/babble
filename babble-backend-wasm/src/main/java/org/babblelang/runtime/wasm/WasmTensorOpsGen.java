@@ -1485,10 +1485,10 @@ public final class WasmTensorOpsGen {
                 .localSet(n);
         c.localGet(kDim).localGet(kB).op(SimpleOp.I32_NE).if_();
         rt.emitStringLit(c, "matmul inner dimension mismatch: ");
-        c.localGet(origASh).call(norm.fnFormatShape).call(rt.fnStrConcat);
+        c.localGet(origASh).call(core.fnFormatShape).call(rt.fnStrConcat);
         rt.emitStringLit(c, " x ");
         c.call(rt.fnStrConcat);
-        c.localGet(origBSh).call(norm.fnFormatShape).call(rt.fnStrConcat);
+        c.localGet(origBSh).call(core.fnFormatShape).call(rt.fnStrConcat);
         c.i32Const(0).call(rt.fnThrowMsg).unreachable();
         c.end();
 

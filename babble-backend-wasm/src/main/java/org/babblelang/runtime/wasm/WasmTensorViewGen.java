@@ -192,6 +192,14 @@ public final class WasmTensorViewGen {
         c.i32Const(0).call(rt.fnThrowMsg).unreachable();
     }
 
+    /** Appends {@code " to <shape>"} to the message on the stack and throws it. */
+    private void emitThrowToShape(WasmCodeBuilder c, int shapeLocal) {
+        rt.emitStringLit(c, " to ");
+        c.call(rt.fnStrConcat);
+        c.localGet(shapeLocal).call(core.fnFormatShape).call(rt.fnStrConcat);
+        c.i32Const(0).call(rt.fnThrowMsg).unreachable();
+    }
+
     private void emitContiguous(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         int dt = fn.addLocal("dt", WasmValType.I32, 1);
@@ -259,11 +267,15 @@ public final class WasmTensorViewGen {
         c.localGet(ri).i32Const(1).op(SimpleOp.I32_ADD).localSet(ri).br(0);
         c.end().end();
         c.localGet(negIdx).i32Const(0).op(SimpleOp.I32_GE_S).if_();
-        c.localGet(knownProd).op(SimpleOp.I32_EQZ).if_();
-        emitThrow(c, "Cannot infer reshape dimension with zero axis");
-        c.end();
-        c.localGet(curSz).localGet(knownProd).op(SimpleOp.I32_REM_S).if_();
-        emitThrow(c, "Cannot reshape tensor: element count mismatch");
+        // A zero known product must not reach i32.rem_s, which traps on it.
+        c.localGet(knownProd).op(SimpleOp.I32_EQZ).if_(WasmValType.I32);
+        c.i32Const(1);
+        c.else_();
+        c.localGet(curSz).localGet(knownProd).op(SimpleOp.I32_REM_S);
+        c.end().if_();
+        rt.emitStringLit(c, "Cannot reshape size ");
+        c.localGet(curSz).call(rt.fnIntToStr).call(rt.fnStrConcat);
+        emitThrowToShape(c, 1);
         c.end();
         c.localGet(sh)
                 .localGet(negIdx)
@@ -274,7 +286,10 @@ public final class WasmTensorViewGen {
         c.end();
         c.localGet(sh).call(core.fnTotalSize).localSet(newSz);
         c.localGet(curSz).localGet(newSz).op(SimpleOp.I32_NE).if_();
-        emitThrow(c, "Cannot reshape tensor: element count mismatch");
+        rt.emitStringLit(c, "Cannot reshape ");
+        c.localGet(0).structGet(ts.tensorType, 1);
+        c.call(core.fnFormatShape).call(rt.fnStrConcat);
+        emitThrowToShape(c, sh);
         c.end();
         c.localGet(0).call(core.fnIsContig).if_();
         c.localGet(0).localSet(base);
