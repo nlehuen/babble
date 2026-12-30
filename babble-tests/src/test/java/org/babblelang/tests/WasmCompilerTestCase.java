@@ -64,6 +64,39 @@ public class WasmCompilerTestCase {
         return NodeWasmRunner.runJs(res.wasmBytes(), res.debugMetadata(), List.of(), null, null);
     }
 
+    /**
+     * The same program gives the same bytes each time ({@code BIP089-D12}): with several local
+     * owner classes, the order of their {@code $drop__lin} functions once followed identity hashes.
+     */
+    @Test
+    public void linearOwnerClassesCompileReproducibly() throws Exception {
+        StringBuilder code = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            code.append(
+                    """
+                    def Acc@ = class () (
+                        private var b: mut array of int = array of int (2)
+                        def fill = fn mut (n: int): int -> (
+                            if n > this.b.size() then (this.b = this.b.copyOf(n))
+                            for i in 0..<n do (this.b.at(i) = i * 3)
+                            if n > 1 then (this.b.get(n - 1)) else (this.fill(2))
+                        )
+                    )
+                    def go@ = fn (n: int): int -> (def a = Acc@(); a.fill(n))
+                    assert(go@(8) == 21)
+                    """
+                            .replace("@", Integer.toString(i)));
+        }
+        byte[] first = compile(code.toString(), CompilationTarget.WASM_JS, 2).wasmBytes();
+        Assertions.assertTrue(
+                new String(first, StandardCharsets.ISO_8859_1).contains("Acc7$drop__lin"),
+                "Expected linear owner classes in the module");
+        for (int run = 0; run < 3; run++) {
+            Assertions.assertArrayEquals(
+                    first, compile(code.toString(), CompilationTarget.WASM_JS, 2).wasmBytes());
+        }
+    }
+
     @Test
     public void scalarsAndConversionsOnBareAndJs() throws Exception {
         String code =
