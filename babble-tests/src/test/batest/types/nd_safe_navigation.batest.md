@@ -14,7 +14,7 @@ def view = fn (present: bool): (slice of (int, dyn, dyn))? -> (grid(present)?.as
 ```
 
 ```skip
-babblebabble: rejects a valid program; reports a different diagnostic
+babblebabble: rejects a valid program
 interpreter-lean: unsupported: 'array'; unsupported: function with array; expects a compile-time diagnostic
 ```
 

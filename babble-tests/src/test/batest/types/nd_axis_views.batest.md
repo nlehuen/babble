@@ -16,7 +16,7 @@ def fails = fn volatile (f: fn volatile (): any?): bool -> (try (discard(f()); f
 ```
 
 ```skip
-babblebabble: rejects a valid program; reports a different diagnostic
+babblebabble: rejects a valid program
 interpreter-lean: unsupported: 'array'; unsupported: function with array; expects a compile-time diagnostic
 ```
 

@@ -38,11 +38,8 @@ public final class Members {
         if (unwrapped instanceof Slice slice) {
             return SliceMembers.member(slice, name);
         }
-        if (unwrapped instanceof NdSlice ndSlice) {
-            return SliceMembers.ndSliceMember(ndSlice, name);
-        }
-        if (unwrapped instanceof NdArray ndArray) {
-            return SliceMembers.ndArrayMember(ndArray, name);
+        if (unwrapped instanceof NdArray || unwrapped instanceof NdSlice) {
+            return SliceMembers.ndMember(unwrapped, name);
         }
         if (unwrapped instanceof BabbleFlagSet fs) {
             return BabbleFlagSet.member(fs, name);

@@ -401,16 +401,16 @@ final class WasmNdSeqViewsAndBulkGen {
                 .call(owner.fnCollapseRank1);
     }
 
-    void emitTranspose2D(WasmModule.FuncDef fn) {
+    void emitTransposeLast2(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         int ns = fn.addLocal("ns", WasmValType.refNull(ts.ndSliceType), 2);
         c.localGet(0).localGet(1).call(owner.fnToNdSliceNorm).localSet(ns);
         c.localGet(ns).refAsNonNull().structGet(ts.ndSliceType, NSL_SH).arrayLen();
-        c.i32Const(2).op(SimpleOp.I32_NE).if_();
+        c.i32Const(2).op(SimpleOp.I32_LT_S).if_();
         owner.emitThrowJava(
-                c, "java.lang.IllegalArgumentException: 0-arg transpose requires rank 2", 1);
+                c, "java.lang.IllegalArgumentException: transpose requires rank >= 2", 1);
         c.end();
-        c.localGet(ns).i32Const(0).i32Const(1).localGet(1).call(owner.fnTransposeAxes);
+        c.localGet(ns).i32Const(-2).i32Const(-1).localGet(1).call(owner.fnTransposeAxes);
     }
 
     void emitTransposeAxes(WasmModule.FuncDef fn) {

@@ -3,7 +3,7 @@
 References: `BIP108` (`BIP108-D2`, `BIP108-D8`).
 
 ```skip
-babblebabble: rejects a valid program; reports a different diagnostic
+babblebabble: rejects a valid program; has no tensor runtime
 interpreter-lean: unsupported: 'tensor'; unsupported: 'array'; unsupported: float literal
 ```
 

@@ -619,10 +619,11 @@ final class LoopEmitter {
         mv.if_icmpge(end);
 
         mv.aload(seqLocal);
-        mv.iconst_0();
         mv.iload(idxLocal);
         mv.invokestatic(
-                RUNTIME + "NdSeqRuntime", "select", "(Ljava/lang/Object;II)Ljava/lang/Object;");
+                RUNTIME + "NdSeqRuntime",
+                "crossSection",
+                "(Ljava/lang/Object;I)Ljava/lang/Object;");
         emitForIterationBody(f, result, end, step, PrimitiveKind.NONE);
         mv.labelBinding(step);
         c.line(f.meta().line());

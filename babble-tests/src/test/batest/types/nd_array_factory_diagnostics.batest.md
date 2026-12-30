@@ -3,7 +3,7 @@
 References: `BIP108` (`BIP108-D3`, `BIP108-D5`, `BIP108-D6`).
 
 ```skip
-babblebabble: rejects a valid program; reports a different diagnostic
+babblebabble: reports a different diagnostic; accepts an invalid program
 interpreter-lean: unsupported: 'array'; expects a compile-time diagnostic
 ```
 

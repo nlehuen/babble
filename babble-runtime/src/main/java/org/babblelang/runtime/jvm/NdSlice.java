@@ -181,26 +181,6 @@ public final class NdSlice implements Iterable<Object> {
         return offset + i0 * strides[0] + i1 * strides[1];
     }
 
-    public int flatIndex3D(int i0, int i1, int i2) {
-        if (shape.length != 3) {
-            throw new IllegalArgumentException(
-                    "Index count mismatch: expected " + shape.length + ", got 3");
-        }
-        if (i0 < 0 || i0 >= shape[0]) {
-            throw new ArrayIndexOutOfBoundsException(
-                    "Index " + i0 + " out of bounds for length " + shape[0]);
-        }
-        if (i1 < 0 || i1 >= shape[1]) {
-            throw new ArrayIndexOutOfBoundsException(
-                    "Index " + i1 + " out of bounds for length " + shape[1]);
-        }
-        if (i2 < 0 || i2 >= shape[2]) {
-            throw new ArrayIndexOutOfBoundsException(
-                    "Index " + i2 + " out of bounds for length " + shape[2]);
-        }
-        return offset + i0 * strides[0] + i1 * strides[1] + i2 * strides[2];
-    }
-
     public Object get(int... indices) {
         return Slice.readRawElem(backing, flatIndex(indices), halfKind);
     }

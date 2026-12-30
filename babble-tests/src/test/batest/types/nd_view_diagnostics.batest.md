@@ -8,7 +8,7 @@ def grid = fn (): mut unique array of (int, 2, 3) -> (array of int (2, 3))
 ```
 
 ```skip
-babblebabble: rejects a valid program; reports a different diagnostic
+babblebabble: reports a different diagnostic
 interpreter-lean: unsupported: 'array'; expects a compile-time diagnostic
 ```
 

@@ -5,7 +5,7 @@ References: `BIP108` (`BIP108-D8`).
 Matrices hold small integers, so every expected value is exact in both element types.
 
 ```skip
-babblebabble: rejects a valid program; reports a different diagnostic
+babblebabble: rejects a valid program
 interpreter-lean: unsupported: 'array'; unsupported: float literal; expects a compile-time diagnostic
 ```
 
