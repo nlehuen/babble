@@ -87,6 +87,10 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     final EffectFlowState.SymbolicFlowBuilder symbolic;
 
     final Set<String> reportedMessages = new HashSet<>();
+
+    /** Node ids of the Java exceptions that a {@code throw} constructs, and of their causes. */
+    final Set<Integer> thrownJavaConstructors = new HashSet<>();
+
     final Deque<MatchEffectAnalyzer.CasePureFrame> casePureStack = new ArrayDeque<>();
     final Map<TypedExpr, NothrowGuardAnalysis.MatchArmGuardInfo> matchArmGuards =
             new IdentityHashMap<>();

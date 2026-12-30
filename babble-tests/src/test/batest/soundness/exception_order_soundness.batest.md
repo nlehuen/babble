@@ -370,3 +370,26 @@ big
 0
 1
 ```
+
+## A thrown record holds the accumulator of its own step
+
+```babble
+def Full = record (sum: int, at: int)
+def f = fn (n: int): int -> (
+    def tmp = list of int ()
+    for x in 0..<n do (tmp.add(x * 3))
+    var s = 0
+    for y in tmp do (
+        s += y
+        if y > 5 then (throw Full(s, y))
+    )
+    s
+)
+println(f(2))
+println(try (f(9)) catch e: Full (e.sum * 100 + e.at))
+```
+
+```stdout
+3
+906
+```

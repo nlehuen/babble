@@ -17,7 +17,6 @@ import org.babblelang.analysis.typed.StructuredFlow;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.types.RuntimeTypeOps;
 import org.babblelang.common.SourceSpan;
-import org.babblelang.runtime.jvm.BabbleException;
 
 /**
  * AST-free exception-handling ({@code throw} / {@code try} / {@code catch} / {@code finally})
@@ -29,11 +28,8 @@ final class TryEffectAnalyzer {
 
     static EvalResult evalThrow(CoreEffectAnalyzer w, TypedExpr.Throw ctx) {
         w.accum.stmtHasSideEffect = true;
-        boolean outerTerminating = w.accum.terminating;
+        collectJavaExceptions(ctx.value(), w.thrownJavaConstructors);
         ValueRef ref = w.eval(ctx.value()).ref();
-        if (isTextOnlyException(ctx.value())) {
-            w.accum.terminating = outerTerminating;
-        }
         Type exprType = w.effectiveType(ctx.value());
         Capability thrownCap = w.capOf(ctx.value());
         boolean locallyCaught = false;
@@ -121,31 +117,18 @@ final class TryEffectAnalyzer {
     }
 
     /**
-     * Whether {@code value} constructs a Java exception from nothing but text and scalars, as
-     * {@code exception("negative: " + x)} does. Java constructors are not known to terminate, since
-     * one may call back into its arguments; this one has nothing to call.
+     * Collects the Java exceptions built by {@code value}: itself and its causes. A {@code throw}
+     * assumes that their constructors terminate, which no analysis of Java code can prove
+     * (BIP096-D4). The constructor of a Babble record or class is checked instead.
      */
-    private static boolean isTextOnlyException(TypedExpr value) {
-        return CoreEffectAnalyzer.unwrapParens(value) instanceof TypedExpr.CallJava call
+    private static void collectJavaExceptions(TypedExpr value, Set<Integer> out) {
+        if (CoreEffectAnalyzer.unwrapParens(value) instanceof TypedExpr.CallJava call
                 && call.member() != null
                 && call.member().isConstructor()
-                && call.member().owner() == BabbleException.class
-                && call.args().stream().allMatch(arg -> isPlainText(arg.expr()));
-    }
-
-    private static boolean isPlainText(TypedExpr expr) {
-        return switch (CoreEffectAnalyzer.unwrapParens(expr)) {
-            case TypedExpr.Literal _ -> true;
-            case TypedExpr.VarRef ref ->
-                    ref.type() == Type.STRING
-                            || AlgebraicVerifier.primitiveKindOf(ref.type()).isPrimitive();
-            case TypedExpr.BinaryOp op ->
-                    op.methodDispatch() == null
-                            && isPlainText(op.left())
-                            && isPlainText(op.right());
-            case TypedExpr.Widen widen -> isPlainText(widen.expr());
-            default -> false;
-        };
+                && Throwable.class.isAssignableFrom(call.member().owner())) {
+            out.add(call.nodeId());
+            call.args().forEach(arg -> collectJavaExceptions(arg.expr(), out));
+        }
     }
 
     static EvalResult evalTry(CoreEffectAnalyzer w, TypedExpr.Try ctx) {

@@ -121,6 +121,95 @@ caught
 both zero
 ```
 
+## Guards that throw a record or a class commute
+
+```babble
+# skip interpreter-lean: stuck: Type error: cannot throw object
+def Bad = record (at: int)
+def Both = class (def x: int, def y: int) ()
+def add = fn commutative (x: int, y: int): int -> (
+    if x < 0 then (throw Bad(x))
+    if y < 0 then (throw Bad(y))
+    if x + y > 9 then (throw Both(x, y))
+    x + y
+)
+println(add(3, 4))
+println(try (add(-1, 4)) catch e: Bad (e.at))
+println(try (add(5, 6)) catch e: Both (e.x * e.y))
+```
+
+```stdout
+7
+-1
+30
+```
+
+## Guards that throw Java exceptions commute
+
+```babble
+# skip babblebabble: uses Java classes
+# skip wasm: not portable: java.lang.IllegalArgumentException
+# skip interpreter-lean: stuck: No such name: java
+def add = fn commutative (x: int, y: int): int -> (
+    if x < 0 or y < 0 then (throw java.lang.IllegalArgumentException("negative"))
+    if x + y > 9 then (throw java.lang.IllegalStateException("sum " + (x + y), exception("cause")))
+    x + y
+)
+println(add(3, 4))
+println(try (add(5, 6)) catch e: java.lang.IllegalStateException (e.getMessage()))
+```
+
+```stdout
+7
+sum 11
+```
+
+## A constructor that may not terminate prevents the law
+
+```babble
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
+def Bad = record (at: int) (init (var i = this.at; while i != 0 do (i = i - 2)))
+def add = fn commutative (x: int, y: int): int -> (
+    if x < 0 or y < 0 then (throw Bad(1))
+    x + y
+)
+```
+
+```diagnostic
+error[E0309]: Function add declared commutative violates commutative guarantee
+  --> <input>:2:11
+   |
+ 2 | | def add = fn commutative (x: int, y: int): int -> (
+ 3 | |     if x < 0 or y < 0 then (throw Bad(1))
+ 4 | |     x + y
+ 5 | | )
+   | |^
+```
+
+## An exception argument that may not terminate prevents the law
+
+```babble
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
+def spin = fn (n: int): int -> (var i = n; while i != 0 do (i = i - 2); i)
+def add = fn commutative (x: int, y: int): int -> (
+    if x < 0 or y < 0 then (throw exception("bad " + spin(1)))
+    x + y
+)
+```
+
+```diagnostic
+error[E0309]: Function add declared commutative violates commutative guarantee
+  --> <input>:2:11
+   |
+ 2 | | def add = fn commutative (x: int, y: int): int -> (
+ 3 | |     if x < 0 or y < 0 then (throw exception("bad " + spin(1)))
+ 4 | |     x + y
+ 5 | | )
+   | |^
+```
+
 ## A guard on one parameter does not commute
 
 ```babble
