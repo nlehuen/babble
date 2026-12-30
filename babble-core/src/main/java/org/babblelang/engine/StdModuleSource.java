@@ -114,8 +114,21 @@ public final class StdModuleSource implements ModuleSource {
         return EMBEDDED_STD.equals(embeddedStd);
     }
 
-    boolean hasNoStdOverrides() {
-        return searchPath.isEmpty() || !allowStdOverride;
+    /**
+     * Whether {@code module} comes from the embedded standard library now, with no {@code
+     * babble.path} root overriding it.
+     */
+    boolean servesEmbedded(ModuleId module) {
+        if (searchPath.isEmpty() || !allowStdOverride) {
+            return true;
+        }
+        try {
+            ResolvedStd std = lookupOrReconstructStd(module);
+            ResolvedStd active = std != null ? probeActive(std) : null;
+            return active != null && active.backing() == embeddedStd;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     static StdModuleSource canonicalEmbedded(CompilationTarget target, boolean forcePortable) {

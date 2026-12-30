@@ -81,6 +81,60 @@ public class EmbeddedStdCacheTestCase {
                 777, overrideEngine.eval("def m = import(\"std/math\"); m.customAnswer()"));
     }
 
+    /** What {@code babble-maven-plugin} sets: a project class loader and a search path. */
+    @Test
+    public void projectClassLoaderAndSearchPathShareCache(@TempDir Path tempDir) throws Exception {
+        String code = "def m = import(\"std/math\"); m.sqrt(16.0)";
+        ClassLoader project = new ClassLoader(BabbleScriptEngine.class.getClassLoader()) {};
+        BabbleScriptEngine plain = newCompileEngine(1);
+        BabbleScriptEngine configured = newCompileEngine(1);
+        configured.put(BabbleScriptEngine.CLASS_LOADER, project);
+        configured.put(BabbleScriptEngine.MODULE_PATH, List.of(tempDir));
+        Assertions.assertSame(
+                stdHir(plain, code, "std/math"), stdHir(configured, code, "std/math"));
+        Assertions.assertEquals(4.0, configured.eval(code));
+    }
+
+    /** Sharing needs one copy of the runtime classes: cached modules are linked to ours. */
+    @Test
+    public void classLoaderWithoutOurRuntimeBypassesSharedCache() throws Exception {
+        String code = "def m = import(\"std/atoms\"); 1";
+        BabbleScriptEngine plain = newCompileEngine(1);
+        BabbleScriptEngine foreign = newCompileEngine(1);
+        foreign.put(BabbleScriptEngine.CLASS_LOADER, ClassLoader.getPlatformClassLoader());
+        Assertions.assertNotSame(
+                stdHir(plain, code, "std/atoms"), stdHir(foreign, code, "std/atoms"));
+    }
+
+    /** An override two imports away: {@code std/json} is embedded, its {@code std/text} is not. */
+    @Test
+    public void overrideOfTransitiveImportBypassesSharedCache(@TempDir Path tempDir)
+            throws Exception {
+        String text =
+                new String(
+                        BabbleScriptEngine.class
+                                .getResourceAsStream("/org/babblelang/std/text.ba")
+                                .readAllBytes(),
+                        StandardCharsets.UTF_8);
+        Files.createDirectories(tempDir.resolve("std"));
+        Files.writeString(
+                tempDir.resolve("std/text.ba"),
+                text + "\nexport def overridden = fn (): int -> (777)\n",
+                StandardCharsets.UTF_8);
+        String code = "def j = import(\"std/json\"); 1";
+        String both = "def j = import(\"std/json\"); def t = import(\"std/text\"); t.overridden()";
+
+        BabbleScriptEngine plain = newCompileEngine(1);
+        plain.eval(code);
+        BabbleScriptEngine overriding = newCompileEngine(1);
+        overriding.put(BabbleScriptEngine.MODULE_PATH, List.of(tempDir));
+        Assertions.assertNotSame(
+                stdHir(plain, code, "std/json"), stdHir(overriding, code, "std/json"));
+        Assertions.assertNotSame(
+                stdHir(plain, code, "std/text"), stdHir(overriding, code, "std/text"));
+        Assertions.assertEquals(777, overriding.eval(both));
+    }
+
     @Test
     public void customBuiltinAxiomsBypassSharedCache() throws Exception {
         BabbleScriptEngine e1 = newCompileEngine(1);
@@ -144,6 +198,13 @@ public class EmbeddedStdCacheTestCase {
         engine.put(BabbleScriptEngine.MODE, "compile");
         engine.put(BabbleCompiler.OPT_LEVEL, optLevel);
         return engine;
+    }
+
+    private static Object stdHir(BabbleScriptEngine engine, String code, String display)
+            throws Exception {
+        return findByDisplay(
+                        engine.compileSourceToHir(code, "a.ba", CompilationTarget.WASM_JS), display)
+                .hir();
     }
 
     private static BabbleScriptEngine.HirProgramModule findByDisplay(
