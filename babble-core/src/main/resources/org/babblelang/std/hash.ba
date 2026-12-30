@@ -1,11 +1,14 @@
-# Layer 1: Pure Portable Non-Cryptographic Hashing (XXH64, IEEE 802.3 CRC-32) (BIP083-D2, BIP104-I2).
-# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+# Portable non-cryptographic hashing and checksums: 64-bit xxHash (`XXH64`) and IEEE 802.3 `CRC-32`.
+#
+# Provides incremental streaming hashers (`Xxh64`, `Crc32`) and allocation-free one-shot byte-range
+# helpers with identical bit-exact digests across JVM, `wasm-js`, and `wasm-bare`.
 
 def text = import("std/text")
 
 def rotl64 = fn nothrow (x: long, k: int): long -> (java.lang.Long.rotateLeft(x, k))
 
-# XXH64 primes (64-bit unsigned hex literals, BIP069-D8)
+# --- XXH64 internals ---
+
 def PRIME64_1: long = 0x9E37_79B1_85EB_CA87L
 def PRIME64_2: long = 0xC2B2_AE3D_27D4_EB4FL
 def PRIME64_3: long = 0x1656_67B1_9E37_79F9L
@@ -47,9 +50,9 @@ def finalizeTail = fn (h0: long, buf: array of byte, off: int, len: int): long -
     avalanche(h)
 )
 
-# Streaming XXH64 hasher (RFC 8878 §3.1.1).
+# Incremental 64-bit xxHash (`XXH64`) streaming hasher.
 export def Xxh64 = class (
-    initialSeed: long = 0L
+    initialSeed: long = 0L,  # 64-bit seed bit pattern for the initial hashing session.
 ) (
     private var seed: long = initialSeed
     private var v1: long = initialSeed + PRIME64_1 + PRIME64_2
@@ -60,7 +63,10 @@ export def Xxh64 = class (
     private def buf: mut array of byte = array of byte (32)
     private var bufLen: int = 0
 
-    def reset = fn mut (newSeed: long = this.seed): void -> (
+    # Resets the accumulated state and byte count for a fresh input stream.
+    def reset = fn mut (
+        newSeed: long = this.seed,  # 64-bit seed for the new session; defaults to the current seed.
+    ): void -> (
         this.seed = newSeed
         this.v1 = newSeed + PRIME64_1 + PRIME64_2
         this.v2 = newSeed + PRIME64_2
@@ -77,7 +83,12 @@ export def Xxh64 = class (
         this.v4 = round(this.v4, data.getI64LE(off + 24))
     )
 
-    def update = fn mut (data: array of byte, off: int = 0, len: int = -1): void -> (
+    # Feeds a contiguous byte range into the running `XXH64` state; non-positive lengths are no-ops.
+    def update = fn mut (
+        data: array of byte,  # Source byte buffer.
+        off: int = 0,         # Zero-based starting byte offset in `data`.
+        len: int = -1,        # Number of bytes to process, or negative to read through `data.size()`.
+    ): void -> (
         def actualLen = if len < 0 then (data.size() - off) else (len)
         if actualLen <= 0 then (return)
         this.totalLen += long(actualLen)
@@ -106,6 +117,7 @@ export def Xxh64 = class (
         )
     )
 
+    # Computes the current 64-bit `XXH64` digest bit pattern without mutating or resetting the stream.
     def digest = fn (): long -> (
         var h = if this.totalLen >= 32L then (
             var acc = rotl64(this.v1, 1) + rotl64(this.v2, 7) + rotl64(this.v3, 12) + rotl64(this.v4, 18)
@@ -120,13 +132,19 @@ export def Xxh64 = class (
         finalizeTail(h, this.buf, 0, this.bufLen)
     )
 
+    # Computes the low 32 bits of `digest()` (such as an RFC 8878 frame content checksum) without resetting the stream.
     def digestLow32 = fn (): int -> (
         int.wrap(this.digest())
     )
 )
 
-# One-shot XXH64 hash over a byte slice.
-export def xxh64 = fn (data: array of byte, off: int = 0, len: int = -1, seed: long = 0L): long -> (
+# Computes the 64-bit `XXH64` digest bit pattern over a byte range in one shot.
+export def xxh64 = fn (
+    data: array of byte,  # Source byte buffer.
+    off: int = 0,         # Zero-based starting byte offset in `data`.
+    len: int = -1,        # Number of bytes to hash, or negative to read through `data.size()`.
+    seed: long = 0L,      # 64-bit seed bit pattern.
+): long -> (
     def actualLen = if len < 0 then (data.size() - off) else (len)
     var p = off
     def end = off + actualLen
@@ -154,11 +172,18 @@ export def xxh64 = fn (data: array of byte, off: int = 0, len: int = -1, seed: l
     finalizeTail(h, data, p, end - p)
 )
 
-export def xxh64Low32 = fn (data: array of byte, off: int = 0, len: int = -1, seed: long = 0L): int -> (
+# Computes the low 32 bits of the `XXH64` digest over a byte range in one shot.
+export def xxh64Low32 = fn (
+    data: array of byte,  # Source byte buffer.
+    off: int = 0,         # Zero-based starting byte offset in `data`.
+    len: int = -1,        # Number of bytes to hash, or negative to read through `data.size()`.
+    seed: long = 0L,      # 64-bit seed bit pattern.
+): int -> (
     int.wrap(xxh64(data, off, len, seed))
 )
 
-# IEEE 802.3 CRC-32 (reflected polynomial 0xEDB8_8320, BIP104-I2).
+# --- IEEE 802.3 CRC-32 ---
+
 def CRC32_POLY: int = int.wrap(0xEDB8_8320L)
 
 def buildCrc32Table = fn (): shared array of int -> (
@@ -175,18 +200,29 @@ def buildCrc32Table = fn (): shared array of int -> (
 
 def CRC32_TABLE: shared array of int = buildCrc32Table()
 
+# Incremental IEEE 802.3 `CRC-32` streaming checksum calculator (reflected polynomial `0xEDB88320`,
+# initial register `0xFFFFFFFF`, and final XOR `0xFFFFFFFF`).
 export def Crc32 = class () (
     private var state: int = -1
 
+    # Resets the running checksum to the empty-stream initial state (digest `0`).
     def reset = fn mut nothrow (): void -> (
         this.state = -1
     )
 
-    def updateByte = fn mut (b: int): void -> (
+    # Folds a single byte (low 8 bits of `b`) into the running `CRC-32` state.
+    def updateByte = fn mut (
+        b: int,  # Input byte value; higher bits above `0xFF` are ignored.
+    ): void -> (
         this.state = (this.state >>> 8) ^ CRC32_TABLE.at((this.state ^ b) & 255)
     )
 
-    def update = fn mut (data: array of byte, off: int = 0, len: int = -1): void -> (
+    # Folds a contiguous byte range into the running `CRC-32` state; non-positive lengths are no-ops.
+    def update = fn mut (
+        data: array of byte,  # Source byte buffer.
+        off: int = 0,         # Zero-based starting byte offset in `data`.
+        len: int = -1,        # Number of bytes to process, or negative to read through `data.size()`.
+    ): void -> (
         def actualLen = if len < 0 then (data.size() - off) else (len)
         for i in off..<(off + actualLen) do (
             def b = data.getU8(i)
@@ -194,16 +230,23 @@ export def Crc32 = class () (
         )
     )
 
+    # Returns the current 32-bit `CRC-32` bit pattern without resetting the stream.
     def digest = fn nothrow (): int -> (
         ~this.state
     )
 
+    # Returns the current unsigned 32-bit `CRC-32` checksum in `0L..0xFFFF_FFFFL` without resetting the stream.
     def digestUnsigned = fn nothrow (): long -> (
         (~this.state).toUnsignedLong()
     )
 )
 
-export def crc32 = fn (data: array of byte, off: int = 0, len: int = -1): int -> (
+# Computes the IEEE 802.3 `CRC-32` checksum bit pattern over a byte range in one shot.
+export def crc32 = fn (
+    data: array of byte,  # Source byte buffer.
+    off: int = 0,         # Zero-based starting byte offset in `data`.
+    len: int = -1,        # Number of bytes to checksum, or negative to read through `data.size()`.
+): int -> (
     def actualLen = if len < 0 then (data.size() - off) else (len)
     var state: int = -1
     for i in off..<(off + actualLen) do (
@@ -213,6 +256,9 @@ export def crc32 = fn (data: array of byte, off: int = 0, len: int = -1): int ->
     ~state
 )
 
-export def crc32Utf8 = fn (s: string): int -> (
+# Computes the IEEE 802.3 `CRC-32` checksum bit pattern over the UTF-8 encoding of `s`.
+export def crc32Utf8 = fn (
+    s: string,  # Text to UTF-8-encode and checksum.
+): int -> (
     crc32(text.encodeUtf8(s))
 )

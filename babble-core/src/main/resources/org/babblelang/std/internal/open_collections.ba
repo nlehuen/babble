@@ -1,5 +1,9 @@
-# Canonical pure-Babble declarations of the six open collection interfaces (BIP106-D2, BIP106-D3).
-# Loaded on demand whenever a class, record, or interface implements or extends an open collection.
+# Core contracts and default methods for Babble's six open collection interfaces: `entry`, `list`,
+# `set`, `sortedset`, `map`, and `sortedmap`.
+#
+# Types implementing an open collection supply the required read primitives and inherit default
+# traversal, lookup, view, and bulk-mutation operations; omitting optional mutators yields a
+# statically checked read-only collection.
 
 def isScalarBox = fn (v: any?): bool -> (
     v is int | long | double | float | float16 | bfloat16 | short | byte | char
@@ -22,7 +26,9 @@ export def OpenEntry of (K, V) = interface (
     def getValue: fn (): V
 
     # Replaces entry value when mutable; returns the previous value.
-    def setValue = fn mut (_value: shared V): V -> (
+    def setValue = fn mut (
+        _value: shared V,  # Replacement value for this entry.
+    ): V -> (
         throw exception("UnsupportedOperationException")
     )
 )
@@ -33,15 +39,19 @@ export def OpenList of E = interface extends Iterable of E (
     def size: fn (): int
 
     # Element at 0-based index.
-    def get: fn (index: int): E
+    def get: fn (
+        index: int,  # 0-based element position in `0..<size()`.
+    ): E
 
     # True when this list has zero elements.
     def isEmpty = fn (): bool -> (this.size() == 0)
 
     # Element at 0-based index (assignable l-value on mutable lists).
-    def at = fn (index: int): E -> (this.get(index))
+    def at = fn (
+        index: int,  # 0-based element position in `0..<size()`.
+    ): E -> (this.get(index))
 
-    # Forward iterator over elements from `0` to `size()`.
+    # Forward iterator over elements in index order (`0..<size()`).
     def iterator = fn (): mut borrowed Iterator of E -> (
         def self = this
         def ListIter = class () implements Iterator of E (
@@ -62,7 +72,9 @@ export def OpenList of E = interface extends Iterable of E (
     )
 
     # First index equal to `value`, or `-1` if absent.
-    def indexOf = fn (value: any?): int -> (
+    def indexOf = fn (
+        value: any?,  # Target element to locate from the front of this list.
+    ): int -> (
         var i = 0
         while i < this.size() do (
             if elemEq(this.get(i), value) then (return i)
@@ -72,7 +84,9 @@ export def OpenList of E = interface extends Iterable of E (
     )
 
     # Last index equal to `value`, or `-1` if absent.
-    def lastIndexOf = fn (value: any?): int -> (
+    def lastIndexOf = fn (
+        value: any?,  # Target element to locate from the back of this list.
+    ): int -> (
         var i = this.size() - 1
         while i >= 0 do (
             if elemEq(this.get(i), value) then (return i)
@@ -82,7 +96,9 @@ export def OpenList of E = interface extends Iterable of E (
     )
 
     # True when an element equals `value`.
-    def contains = fn (value: any?): bool -> (this.indexOf(value) >= 0)
+    def contains = fn (
+        value: any?,  # Candidate element to test for membership.
+    ): bool -> (this.indexOf(value) >= 0)
 
     # First element; throws when empty.
     def getFirst = fn (): E -> (
@@ -97,8 +113,11 @@ export def OpenList of E = interface extends Iterable of E (
         this.get(n - 1)
     )
 
-    # Read-only view of `[fromIndex, toIndex)`.
-    def subList = fn (fromIndex: int, toIndex: int): list of E -> (
+    # Read-only view of `[fromIndex, toIndex)`; throws when bounds are invalid.
+    def subList = fn (
+        fromIndex: int,  # Inclusive 0-based start index in `0..size()`.
+        toIndex: int,    # Exclusive 0-based end index in `fromIndex..size()`.
+    ): list of E -> (
         def n = this.size()
         if fromIndex < 0 or toIndex > n or fromIndex > toIndex then (
             throw exception("IndexOutOfBoundsException: [" + fromIndex + ", " + toIndex + ") for size " + n)
@@ -119,30 +138,48 @@ export def OpenList of E = interface extends Iterable of E (
     )
 
     # Replaces element at `index`; returns previous element.
-    def set = fn mut (_index: int, _element: shared E): E -> (
+    def set = fn mut (
+        _index: int,         # 0-based position in `0..<size()` to overwrite.
+        _element: shared E,  # Replacement element to store at that position.
+    ): E -> (
         throw exception("UnsupportedOperationException")
     )
 
     # Appends `element` or inserts `element` at `index`.
     def add = overload (
-        fn mut (element: shared E): bool -> (
+        # Appends `element` to the end of this list and returns `true`.
+        fn mut (
+            element: shared E,  # Element to append at index `size()`.
+        ): bool -> (
             this.add(this.size(), element)
             true
         ),
-        fn mut (_index: int, _element: shared E): void -> (
+        # Inserts an element at the given 0-based index, shifting subsequent elements right.
+        fn mut (
+            _index: int,         # 0-based insertion position in `0..size()`.
+            _element: shared E,  # Element to insert before any existing element at that position.
+        ): void -> (
             throw exception("UnsupportedOperationException")
         ),
     )
 
     # Removes and returns element at `index`.
-    def removeAt = fn mut (_index: int): E -> (
+    def removeAt = fn mut (
+        _index: int,  # 0-based position in `0..<size()` of the element to remove.
+    ): E -> (
         throw exception("UnsupportedOperationException")
     )
 
     # Removes element by index or first matching value.
     def remove = overload (
-        fn mut (index: int): E -> (this.removeAt(index)),
-        fn mut (value: any?): bool -> (
+        # Removes and returns the element at 0-based `index`.
+        fn mut (
+            index: int,  # 0-based position in `0..<size()` of the element to remove.
+        ): E -> (this.removeAt(index)),
+        # Removes the first element equal to `value`, returning `true` if present.
+        fn mut (
+            value: any?,  # Target element whose first matching occurrence is removed.
+        ): bool -> (
             def idx = this.indexOf(value)
             if idx < 0 then (return false)
             this.removeAt(idx)
@@ -152,7 +189,10 @@ export def OpenList of E = interface extends Iterable of E (
 
     # Appends or inserts all elements from `other`.
     def addAll = overload (
-        fn mut (other: Iterable of shared E): bool -> (
+        # Appends all elements from `other`, returning `true` if this list changed.
+        fn mut (
+            other: Iterable of shared E,  # Elements to append in iteration order (snapshotted before mutation).
+        ): bool -> (
             def snap = list of shared E ()
             for x in other do (snap.add(x))
             var changed = false
@@ -162,7 +202,11 @@ export def OpenList of E = interface extends Iterable of E (
             )
             changed
         ),
-        fn mut (index: int, other: Iterable of shared E): bool -> (
+        # Inserts all elements from `other` starting at 0-based `index`, returning `true` if this list changed.
+        fn mut (
+            index: int,                   # 0-based starting insertion position in `0..size()`.
+            other: Iterable of shared E,  # Elements to insert in iteration order (snapshotted before mutation).
+        ): bool -> (
             def snap = list of shared E ()
             for x in other do (snap.add(x))
             var i = index
@@ -192,7 +236,9 @@ export def OpenSet of E = interface extends Iterable of E (
     def size: fn (): int
 
     # True when `value` is present.
-    def contains: fn (value: any?): bool
+    def contains: fn (
+        value: any?,  # Candidate element to test for membership.
+    ): bool
 
     # Iterator over elements.
     def iterator: fn (): mut borrowed Iterator of E
@@ -201,17 +247,23 @@ export def OpenSet of E = interface extends Iterable of E (
     def isEmpty = fn (): bool -> (this.size() == 0)
 
     # Inserts `element`; returns true if added.
-    def add = fn mut (_element: shared E): bool -> (
+    def add = fn mut (
+        _element: shared E,  # Element to insert if not already present.
+    ): bool -> (
         throw exception("UnsupportedOperationException")
     )
 
     # Removes `value`; returns true if present.
-    def remove = fn mut (_value: any?): bool -> (
+    def remove = fn mut (
+        _value: any?,  # Target element to remove if present.
+    ): bool -> (
         throw exception("UnsupportedOperationException")
     )
 
-    # Inserts all elements from `other`.
-    def addAll = fn mut (other: Iterable of shared E): bool -> (
+    # Inserts all elements from `other`; returns true if this set changed.
+    def addAll = fn mut (
+        other: Iterable of shared E,  # Elements to insert in iteration order (snapshotted before mutation).
+    ): bool -> (
         def snap = list of shared E ()
         for x in other do (snap.add(x))
         var changed = false
@@ -267,10 +319,14 @@ export def OpenMap of (K, V) = interface (
     def size: fn (): int
 
     # Value mapped to `key`, or `null` if absent.
-    def get: fn (key: any?): V?
+    def get: fn (
+        key: any?,  # Lookup key to resolve in this map.
+    ): V?
 
     # True when `key` has a mapping.
-    def containsKey: fn (key: any?): bool
+    def containsKey: fn (
+        key: any?,  # Candidate key to test for presence.
+    ): bool
 
     # Set view of entries in this map.
     def entrySet: fn nothrow (): set of (entry of (K, V))
@@ -279,7 +335,9 @@ export def OpenMap of (K, V) = interface (
     def isEmpty = fn (): bool -> (this.size() == 0)
 
     # True when at least one entry has value equal to `value`.
-    def containsValue = fn (value: any?): bool -> (
+    def containsValue = fn (
+        value: any?,  # Candidate value to match across mapped entries.
+    ): bool -> (
         for e in this.entrySet() do (
             if elemEq(e.getValue(), value) then (return true)
         )
@@ -287,7 +345,10 @@ export def OpenMap of (K, V) = interface (
     )
 
     # Value mapped to `key`, or `defaultValue` when `key` is unmapped.
-    def getOrDefault = fn (key: any?, defaultValue: borrowed V): V -> (
+    def getOrDefault = fn (
+        key: any?,                 # Lookup key to resolve in this map.
+        defaultValue: borrowed V,  # Fallback value returned when no mapping exists for `key`.
+    ): V -> (
         def v = this.get(key)
         if v != null then (return v)
         if this.containsKey(key) then (
@@ -347,17 +408,24 @@ export def OpenMap of (K, V) = interface (
     )
 
     # Associates `key` with `value`; returns previous value or `null`.
-    def put = fn mut (_key: shared K, _value: shared V): V? -> (
+    def put = fn mut (
+        _key: shared K,    # Key with which the value is associated.
+        _value: shared V,  # Value to associate with the key.
+    ): V? -> (
         throw exception("UnsupportedOperationException")
     )
 
     # Removes mapping for `key`; returns previous value or `null`.
-    def remove = fn mut (_key: any?): V? -> (
+    def remove = fn mut (
+        _key: any?,  # Key whose mapping is removed if present.
+    ): V? -> (
         throw exception("UnsupportedOperationException")
     )
 
     # Copies all mappings from `other` into this map.
-    def putAll = fn mut (other: map of (shared K, shared V)): void -> (
+    def putAll = fn mut (
+        other: map of (shared K, shared V),  # Source entries copied in entry-set iteration order (snapshotted before mutation).
+    ): void -> (
         def keys = list of shared K ()
         def vals = list of shared V ()
         for e in other.entrySet() do (

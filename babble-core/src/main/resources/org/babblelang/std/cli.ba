@@ -1,20 +1,25 @@
-# Layer 1: Pure Portable Declarative CLI Argument Parser (BIP083-D2).
-# Operates on explicit argv: list of string; zero host imports (wasm-bare clean).
+# Declarative command-line flag, value-option, and positional argument parser.
+#
+# Parses an explicit string list (such as `std/sys.args`) without host I/O, supporting long and
+# short options, `--flag=true|false`, short flag clusters (`-df`), `--` option termination, choice
+# validation, and formatted `--help` usage output.
 
 def text = import("std/text")
 def col = import("std/collections")
 
+# Failure category carried by a thrown `CliError`.
 export def CliErrorKind = enum (
-    def UNKNOWN_OPTION
-    def MISSING_VALUE
-    def INVALID_VALUE
-    def HELP_REQUESTED
+    def UNKNOWN_OPTION  # Unrecognized `--long`, `-short`, or invalid short flag cluster.
+    def MISSING_VALUE   # Value-taking option placed at the end of `argv` with no argument.
+    def INVALID_VALUE   # Option or positional token failed numeric/boolean parsing or `choices` validation.
+    def HELP_REQUESTED  # Help-exit tag for callers propagating `-h` / `--help` as a `CliError`.
 )
 
+# Structured exception record thrown by `ArgParser.parse` and typed `ParsedArgs` accessors.
 export def CliError = record (
-    kind: CliErrorKind,
-    flag: string,
-    message: string
+    kind: CliErrorKind,  # Category of CLI parsing or value-conversion failure.
+    flag: string,        # Offending option token, option name, or `#<index>` positional slot.
+    message: string,     # Human-readable diagnostic message suitable for CLI error output.
 )
 
 def OptionSpec = record (
@@ -26,78 +31,126 @@ def OptionSpec = record (
     choices: list of string
 )
 
+# Immutable query view of flags, named options, and positional arguments produced by `ArgParser.parse`.
+#
+# All named flag and option lookups use the option's registered `longName`, even when supplied via a
+# short alias on the command line.
 export def ParsedArgs = class (
-    private def flagValues: map of (string, bool),
-    private def optValues: map of (string, string),
-    private def posArgs: list of string,
-    private def helpFlag: bool
+    private def flagValues: map of (string, bool),   # Boolean switch states keyed by `longName`.
+    private def optValues: map of (string, string),  # Resolved option values keyed by `longName`.
+    private def posArgs: list of string,             # Positional tokens in command-line order.
+    private def helpFlag: bool,                      # Whether `-h` or `--help` appeared before `--`.
 ) (
+    # Reports whether `-h` or `--help` appeared before `--` in the parsed argument list.
     def helpRequested = fn nothrow (): bool -> (this.helpFlag)
 
-    def has = fn (name: string): bool -> (
+    # Reports whether boolean flag `name` is enabled or value option `name` is set (including a non-empty `defaultVal`).
+    def has = fn (
+        name: string,  # Registered `longName` of the flag or option (without `--`).
+    ): bool -> (
         if this.flagValues.getOrDefault(name, false) then (return true)
         this.optValues.containsKey(name)
     )
 
-    def getString = fn (name: string, fallback: string = ""): string -> (
+    # Returns the value of option `name`, or `fallback` when omitted with no non-empty `defaultVal`.
+    def getString = fn (
+        name: string,           # Registered `longName` of the option (without `--`).
+        fallback: string = "",  # Value returned when the option was not set.
+    ): string -> (
         this.optValues.getOrDefault(name, fallback)
     )
 
-    def getInt = fn (name: string, fallback: int = 0): int -> (
+    # Parses option `name` as a 32-bit integer, returning `fallback` when unset or throwing `CliError` (`INVALID_VALUE`) on malformed text.
+    def getInt = fn (
+        name: string,       # Registered `longName` of the option (without `--`).
+        fallback: int = 0,  # Value returned when the option was not set.
+    ): int -> (
         def raw = this.optValues.get(name)
         if raw == null then (return fallback)
         text.parseInt(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, name, "Invalid integer for --" + name + ": " + raw))
     )
 
-    def getLong = fn (name: string, fallback: long = 0L): long -> (
+    # Parses option `name` as a 64-bit integer, returning `fallback` when unset or throwing `CliError` (`INVALID_VALUE`) on malformed text.
+    def getLong = fn (
+        name: string,         # Registered `longName` of the option (without `--`).
+        fallback: long = 0L,  # Value returned when the option was not set.
+    ): long -> (
         def raw = this.optValues.get(name)
         if raw == null then (return fallback)
         text.parseLong(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, name, "Invalid long for --" + name + ": " + raw))
     )
 
-    def getFloat = fn (name: string, fallback: float = 0.0f): float -> (
+    # Parses option `name` as a 32-bit float, returning `fallback` when unset or throwing `CliError` (`INVALID_VALUE`) on malformed text.
+    def getFloat = fn (
+        name: string,            # Registered `longName` of the option (without `--`).
+        fallback: float = 0.0f,  # Value returned when the option was not set.
+    ): float -> (
         def raw = this.optValues.get(name)
         if raw == null then (return fallback)
         text.parseFloat(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, name, "Invalid float for --" + name + ": " + raw))
     )
 
-    def getDouble = fn (name: string, fallback: double = 0.0): double -> (
+    # Parses option `name` as a 64-bit float, returning `fallback` when unset or throwing `CliError` (`INVALID_VALUE`) on malformed text.
+    def getDouble = fn (
+        name: string,            # Registered `longName` of the option (without `--`).
+        fallback: double = 0.0,  # Value returned when the option was not set.
+    ): double -> (
         def raw = this.optValues.get(name)
         if raw == null then (return fallback)
         text.parseDouble(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, name, "Invalid number for --" + name + ": " + raw))
     )
 
+    # Returns a copy of all positional arguments in command-line order.
     def positionals = fn (): mut unique list of string -> (
         col.copyOf(this.posArgs)
     )
 
+    # Returns the number of positional arguments collected.
     def positionalCount = fn (): int -> (this.posArgs.size())
 
-    def argStr = fn (index: int, fallback: string = ""): string -> (
+    # Returns the positional argument at 0-based `index`, or `fallback` when `index` is out of range.
+    def argStr = fn (
+        index: int,             # Zero-based positional argument index.
+        fallback: string = "",  # Value returned when `index < 0` or `index >= positionalCount()`.
+    ): string -> (
         if index < 0 or index >= this.posArgs.size() then (fallback) else (this.posArgs.get(index))
     )
 
-    def argInt = fn (index: int, fallback: int = 0): int -> (
+    # Parses the positional argument at 0-based `index` as a 32-bit integer, returning `fallback` when out of range or throwing `CliError` (`INVALID_VALUE`) on malformed text.
+    def argInt = fn (
+        index: int,         # Zero-based positional argument index.
+        fallback: int = 0,  # Value returned when `index < 0` or `index >= positionalCount()`.
+    ): int -> (
         if index < 0 or index >= this.posArgs.size() then (return fallback)
         def raw = this.posArgs.get(index)
         text.parseInt(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, "#" + index, "Invalid integer argument: " + raw))
     )
 
-    def argDouble = fn (index: int, fallback: double = 0.0): double -> (
+    # Parses the positional argument at 0-based `index` as a 64-bit float, returning `fallback` when out of range or throwing `CliError` (`INVALID_VALUE`) on malformed text.
+    def argDouble = fn (
+        index: int,              # Zero-based positional argument index.
+        fallback: double = 0.0,  # Value returned when `index < 0` or `index >= positionalCount()`.
+    ): double -> (
         if index < 0 or index >= this.posArgs.size() then (return fallback)
         def raw = this.posArgs.get(index)
         text.parseDouble(raw) otherwise (throw CliError(CliErrorKind.INVALID_VALUE, "#" + index, "Invalid numeric argument: " + raw))
     )
 )
 
+# Declarative builder and parser for command-line flags, value options, and positional arguments.
 export def ArgParser = class (
-    private def description: string = ""
+    private def description: string = "",  # Optional summary line rendered below `Usage:` by `usage`.
 ) (
     private def specs: mut list of OptionSpec = list of OptionSpec ()
     private def byLong: mut map of (string, int) = map of (string, int) ()
     private def byShort: mut map of (string, int) = map of (string, int) ()
 
-    def flag = fn mut (longName: string, shortName: string = "", help: string = ""): mut borrowed ArgParser -> (
+    # Registers a boolean switch (defaulting to `false`) and returns `this` for fluent chaining.
+    def flag = fn mut (
+        longName: string,        # Long flag name without `--`; used as the lookup key in `ParsedArgs`.
+        shortName: string = "",  # Optional short alias without `-` (single-char aliases support `-abc` clustering).
+        help: string = "",       # One-line description shown in `usage` output.
+    ): mut borrowed ArgParser -> (
         def idx = this.specs.size()
         this.specs.add(OptionSpec(longName, shortName, true, "", help, freeze(list of string ())))
         if longName.length() > 0 then (this.byLong.put(longName, idx))
@@ -105,12 +158,13 @@ export def ArgParser = class (
         this
     )
 
+    # Registers a string-valued option and returns `this` for fluent chaining.
     def option = fn mut (
-        longName: string,
-        shortName: string = "",
-        defaultVal: string = "",
-        help: string = "",
-        choices: list of string = list of string ()
+        longName: string,                             # Long option name without `--`; used as the lookup key in `ParsedArgs`.
+        shortName: string = "",                       # Optional short alias without `-` (consumes the next argument token).
+        defaultVal: string = "",                      # Pre-populated value when non-empty, or `""` to leave omitted options unset.
+        help: string = "",                            # One-line description shown in `usage` output.
+        choices: list of string = list of string (),  # Allowed values; empty accepts any string.
     ): mut borrowed ArgParser -> (
         def idx = this.specs.size()
         def choicesCopy = freeze(col.copyOf(choices))
@@ -132,7 +186,14 @@ export def ArgParser = class (
         )
     )
 
-    def parse = fn (argv: list of string): mut unique ParsedArgs -> (
+    # Parses `argv` into a `ParsedArgs` snapshot, failing fast by throwing `CliError` on the first invalid flag, missing value, or disallowed choice.
+    #
+    # Recognizes `--long`, `--long=val`, `--flag=true|false`, `-s`, single-character boolean flag clusters
+    # (`-df`), built-in `-h`/`--help` (recorded via `ParsedArgs.helpRequested`), bare `-` positionals, and
+    # `--` to treat all remaining tokens as positional arguments.
+    def parse = fn (
+        argv: list of string,  # Command-line argument tokens excluding the program name (such as `std/sys.args`).
+    ): mut unique ParsedArgs -> (
         def flags = map of (string, bool) ()
         def opts = map of (string, string) ()
         def pos = list of string ()
@@ -241,7 +302,10 @@ export def ArgParser = class (
         ParsedArgs(freeze(flags), freeze(opts), freeze(pos), helpReq)
     )
 
-    def usage = fn (progName: string): string -> (
+    # Formats multi-line `--help` usage text listing the program synopsis, description, registered options with non-empty defaults, and `-h, --help`.
+    def usage = fn (
+        progName: string,  # Program or subcommand name rendered on the `Usage:` header line.
+    ): string -> (
         def sb = text.StringBuilder()
         sb.append("Usage: ")
         sb.append(progName)

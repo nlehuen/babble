@@ -1,95 +1,219 @@
-# Layer 1: Pure Portable RFC 8259 JSON Parser & Serializer (BIP086-I2, BIP099, BIP104-I2).
-# Closed `sealed interface JsonVal` ADT + deeply immutable leaf records (`Send & Sync`); WASM_BARE-clean.
+# Portable RFC 8259 JSON value tree, serializer, and non-throwing parser.
+#
+# JSON values are modeled by the closed `JsonVal` algebraic data type with deeply immutable leaf
+# records (`JNull` through `JRaw`) suitable for sharing across threads and targets.
 
 def text = import("std/text")
 
+# Closed algebraic data type representing any JSON value or pre-serialized raw JSON fragment.
 export def JsonVal = sealed interface ()
 
+# JSON `null` literal node.
 export def JNull = record () implements JsonVal
-export def JBool = record (value: bool) implements JsonVal
-export def JInt = record (value: long) implements JsonVal
-export def JFloat = record (value: double) implements JsonVal
-export def JStr = record (value: string) implements JsonVal
-export def JArr = record (items: list of JsonVal) implements JsonVal
-export def JObj = record (fields: map of (string, JsonVal)) implements JsonVal
-export def JRaw = record (rawJson: string) implements JsonVal
 
+# JSON boolean node (`true` or `false`).
+export def JBool = record (
+    value: bool,  # Boolean payload.
+) implements JsonVal
+
+# Exact 64-bit signed integer JSON number node.
+export def JInt = record (
+    value: long,  # Signed 64-bit integer payload.
+) implements JsonVal
+
+# IEEE-754 double-precision floating-point JSON number node.
+export def JFloat = record (
+    value: double,  # Finite IEEE-754 floating-point payload.
+) implements JsonVal
+
+# Unescaped UTF-16 JSON string node.
+export def JStr = record (
+    value: string,  # Decoded string contents without enclosing quotes.
+) implements JsonVal
+
+# Ordered JSON array node.
+export def JArr = record (
+    items: list of JsonVal,  # Elements in array order.
+) implements JsonVal
+
+# Key-value JSON object node.
+export def JObj = record (
+    fields: map of (string, JsonVal),  # Object members keyed by unescaped property name.
+) implements JsonVal
+
+# Pre-serialized raw JSON fragment emitted verbatim by `stringify`.
+#
+# `parse` never produces `JRaw`; construct it only from trusted, already well-formed JSON text.
+export def JRaw = record (
+    rawJson: string,  # Pre-serialized JSON text emitted without quoting or validation.
+) implements JsonVal
+
+# Reusable singleton instance of `JNull`.
 export def JNULL = JNull()
 
+# Returns a JSON `null` value typed as `JsonVal`.
 export def JsonNull = fn (): shared JsonVal -> (JNull())
-export def JsonBool = fn (v: bool): shared JsonVal -> (JBool(v))
-export def JsonInt = fn (v: long): shared JsonVal -> (JInt(v))
-export def JsonFloat = fn (v: double): shared JsonVal -> (JFloat(v))
-export def JsonStr = fn (v: string): shared JsonVal -> (JStr(v))
-export def JsonArr = fn (items: shared list of JsonVal): shared JsonVal -> (JArr(items))
-export def JsonObj = fn (fields: shared map of (string, JsonVal)): shared JsonVal -> (JObj(fields))
-export def JsonRaw = fn (rawJson: string): shared JsonVal -> (JRaw(rawJson))
 
-export def isObj = fn (v: JsonVal?): bool -> (
+# Wraps a boolean as a `JsonVal`.
+export def JsonBool = fn (
+    v: bool,  # Boolean value to wrap.
+): shared JsonVal -> (JBool(v))
+
+# Wraps a 64-bit signed integer as a `JsonVal`.
+export def JsonInt = fn (
+    v: long,  # Integer value to wrap.
+): shared JsonVal -> (JInt(v))
+
+# Wraps a finite double-precision number as a `JsonVal`.
+export def JsonFloat = fn (
+    v: double,  # Finite floating-point value to wrap.
+): shared JsonVal -> (JFloat(v))
+
+# Wraps an unescaped string as a `JsonVal`.
+export def JsonStr = fn (
+    v: string,  # Unescaped string contents.
+): shared JsonVal -> (JStr(v))
+
+# Wraps an immutable list of JSON values as a `JArr` node.
+export def JsonArr = fn (
+    items: shared list of JsonVal,  # Elements in array order.
+): shared JsonVal -> (JArr(items))
+
+# Wraps an immutable property map as a `JObj` node.
+export def JsonObj = fn (
+    fields: shared map of (string, JsonVal),  # Object entries keyed by unescaped property name.
+): shared JsonVal -> (JObj(fields))
+
+# Wraps pre-serialized JSON text as a `JRaw` node emitted verbatim by `stringify`.
+export def JsonRaw = fn (
+    rawJson: string,  # Well-formed JSON fragment emitted without escaping.
+): shared JsonVal -> (JRaw(rawJson))
+
+# Reports whether `v` is a `JObj` node (`false` for `null`, `JRaw`, and all other variants).
+export def isObj = fn (
+    v: JsonVal?,  # Candidate JSON value.
+): bool -> (
     v is JObj
 )
 
 # --- Accessor helpers ---
 
-export def asObj = fn (v: JsonVal?): map? of (string, shared JsonVal) -> (
+# Unwraps the property map of a `JObj`, or returns `null` if `v` is `null` or another variant.
+export def asObj = fn (
+    v: JsonVal?,  # Candidate JSON value.
+): map? of (string, shared JsonVal) -> (
     if v is JObj then (v.fields) else (null)
 )
 
-export def asArr = fn (v: JsonVal?): list? of shared JsonVal -> (
+# Unwraps the element list of a `JArr`, or returns `null` if `v` is `null` or another variant.
+export def asArr = fn (
+    v: JsonVal?,  # Candidate JSON value.
+): list? of shared JsonVal -> (
     if v is JArr then (v.items) else (null)
 )
 
-export def asStr = fn (v: JsonVal?): string? -> (
+# Unwraps the unescaped string of a `JStr`, or returns `null` if `v` is `null` or another variant.
+export def asStr = fn (
+    v: JsonVal?,  # Candidate JSON value.
+): string? -> (
     if v is JStr then (v.value) else (null)
 )
 
-export def asLong = fn (v: JsonVal?): long? -> (
+# Extracts a 64-bit integer from `JInt` or truncates `JFloat` toward zero, returning `null` for `null` or non-numeric variants.
+#
+# Throws if `v` is a `JFloat` whose value is `NaN`, infinite, or outside 64-bit `long` range.
+export def asLong = fn (
+    v: JsonVal?,  # Candidate JSON number.
+): long? -> (
     if v is JInt then (v.value) else if v is JFloat then (long(v.value)) else (null)
 )
 
-export def asInt = fn (v: JsonVal?): int? -> (
+# Extracts a 32-bit integer from `JInt` or truncated `JFloat`, returning `null` for `null` or non-numeric variants.
+#
+# Throws if `v` is numeric (`JInt` or `JFloat`) and falls outside 32-bit `int` range.
+export def asInt = fn (
+    v: JsonVal?,  # Candidate JSON number.
+): int? -> (
     def lv = asLong(v)
     if lv != null then (int(lv)) else (null)
 )
 
-export def asFloat = fn (v: JsonVal?): double? -> (
+# Extracts a `double` from `JFloat` or widens `JInt`, returning `null` for `null` or non-numeric variants.
+export def asFloat = fn (
+    v: JsonVal?,  # Candidate JSON number.
+): double? -> (
     if v is JFloat then (v.value) else if v is JInt then (double(v.value)) else (null)
 )
 
-export def asBool = fn (v: JsonVal?): bool? -> (
+# Unwraps the boolean of a `JBool`, or returns `null` if `v` is `null` or another variant.
+export def asBool = fn (
+    v: JsonVal?,  # Candidate JSON value.
+): bool? -> (
     if v is JBool then (v.value) else (null)
 )
 
-export def getField = fn (v: JsonVal?, key: string): shared JsonVal? -> (
+# Looks up property `key` on a `JObj`, returning `null` if `v` is `null`, not a `JObj`, or lacks `key`.
+export def getField = fn (
+    v: JsonVal?,  # Candidate JSON object.
+    key: string,  # Unescaped property name to look up.
+): shared JsonVal? -> (
     if v is JObj then (v.fields.get(key)) else (null)
 )
 
-export def getStr = fn (v: JsonVal?, key: string): string? -> (
+# Looks up a string property on a `JObj`, returning `null` if `v` is not a `JObj`, `key` is absent, or the value is not `JStr`.
+export def getStr = fn (
+    v: JsonVal?,  # Candidate JSON object.
+    key: string,  # Unescaped property name to look up.
+): string? -> (
     asStr(getField(v, key))
 )
 
-export def getInt = fn (v: JsonVal?, key: string): int? -> (
+# Looks up a 32-bit integer property on a `JObj`, returning `null` if absent or non-numeric and throwing on `int` overflow.
+export def getInt = fn (
+    v: JsonVal?,  # Candidate JSON object.
+    key: string,  # Unescaped property name to look up.
+): int? -> (
     asInt(getField(v, key))
 )
 
-export def getLong = fn (v: JsonVal?, key: string): long? -> (
+# Looks up a 64-bit integer property on a `JObj`, returning `null` if absent or non-numeric and throwing if a `JFloat` overflows `long`.
+export def getLong = fn (
+    v: JsonVal?,  # Candidate JSON object.
+    key: string,  # Unescaped property name to look up.
+): long? -> (
     asLong(getField(v, key))
 )
 
-export def getFloat = fn (v: JsonVal?, key: string): double? -> (
+# Looks up a floating-point property on a `JObj` (widening `JInt`), returning `null` if absent or non-numeric.
+export def getFloat = fn (
+    v: JsonVal?,  # Candidate JSON object.
+    key: string,  # Unescaped property name to look up.
+): double? -> (
     asFloat(getField(v, key))
 )
 
-export def getBool = fn (v: JsonVal?, key: string): bool? -> (
+# Looks up a boolean property on a `JObj`, returning `null` if `v` is not a `JObj`, `key` is absent, or the value is not `JBool`.
+export def getBool = fn (
+    v: JsonVal?,  # Candidate JSON object.
+    key: string,  # Unescaped property name to look up.
+): bool? -> (
     asBool(getField(v, key))
 )
 
-export def getObj = fn (v: JsonVal?, key: string): shared JsonVal? -> (
+# Looks up a nested `JObj` property on `v`, returning that `JObj` node or `null` if absent or another variant.
+export def getObj = fn (
+    v: JsonVal?,  # Candidate parent JSON object.
+    key: string,  # Unescaped property name to look up.
+): shared JsonVal? -> (
     def f = getField(v, key)
     if f is JObj then (f) else (null)
 )
 
-export def getArr = fn (v: JsonVal?, key: string): list? of shared JsonVal -> (
+# Looks up an array property on a `JObj`, returning its element list or `null` if absent or not `JArr`.
+export def getArr = fn (
+    v: JsonVal?,  # Candidate JSON object.
+    key: string,  # Unescaped property name to look up.
+): list? of shared JsonVal -> (
     asArr(getField(v, key))
 )
 
@@ -100,7 +224,14 @@ def hexDigit = fn (n: int): char -> (
     if d < 10 then (char(int('0') + d)) else (char(int('a') + d - 10))
 )
 
-export def appendEscaped = fn (sb: mut text.StringBuilder, s: string): void -> (
+# Appends `s` to `sb` as a double-quoted RFC 8259 JSON string literal.
+#
+# Escapes `"`, `\`, `\b`, `\f`, `\n`, `\r`, `\t`, and remaining control characters below `U+0020`
+# as lowercase `\u00xx`; emits all other UTF-16 code units directly.
+export def appendEscaped = fn (
+    sb: mut text.StringBuilder,  # Destination buffer receiving the quoted JSON string.
+    s: string,                   # Raw unescaped string contents.
+): void -> (
     sb.append("\"")
     def n = s.length()
     for i in 0..<n do (
@@ -171,13 +302,26 @@ def writeVal = fn (sb: mut text.StringBuilder, v: JsonVal): void -> (
         )
 )
 
-export def stringify = fn (v: JsonVal): string -> (
+# Serializes `v` into compact single-line RFC 8259 JSON text without extra whitespace.
+#
+# Emits `JRaw` payloads verbatim without validation; `JFloat` values should be finite because
+# `NaN` and `Infinity` are not valid RFC 8259 number tokens.
+export def stringify = fn (
+    v: JsonVal,  # Root JSON value to serialize.
+): string -> (
     def sb = text.StringBuilder()
     writeVal(sb, v)
     sb.toString()
 )
 
-export def JsonObjFromMap = fn (fields: map of (string, JsonVal)): shared JsonVal -> (
+# Eagerly serializes a borrowed property map into a compact `JRaw` object fragment.
+#
+# Avoids freezing or copying temporary maps when building outbound JSON payloads. Because the
+# returned node is `JRaw` rather than `JObj`, object accessors such as `isObj` and `getField` do
+# not inspect its entries.
+export def JsonObjFromMap = fn (
+    fields: map of (string, JsonVal),  # Property map serialized immediately in iteration order.
+): shared JsonVal -> (
     def sb = text.StringBuilder()
     sb.append("{")
     var first = true
@@ -192,7 +336,13 @@ export def JsonObjFromMap = fn (fields: map of (string, JsonVal)): shared JsonVa
     JRaw(sb.toString())
 )
 
-export def JsonArrFromList = fn (items: list of JsonVal): shared JsonVal -> (
+# Eagerly serializes a borrowed element list into a compact `JRaw` array fragment.
+#
+# Avoids freezing or copying temporary lists when building outbound JSON payloads. Because the
+# returned node is `JRaw` rather than `JArr`, `asArr` returns `null` on the result.
+export def JsonArrFromList = fn (
+    items: list of JsonVal,  # Elements serialized immediately in list order.
+): shared JsonVal -> (
     def sb = text.StringBuilder()
     sb.append("[")
     var first = true
@@ -205,7 +355,10 @@ export def JsonArrFromList = fn (items: list of JsonVal): shared JsonVal -> (
     JRaw(sb.toString())
 )
 
-export def escapeString = fn (s: string): string -> (
+# Formats `s` as a standalone double-quoted RFC 8259 JSON string literal using `appendEscaped`.
+export def escapeString = fn (
+    s: string,  # Raw unescaped string contents.
+): string -> (
     def sb = text.StringBuilder()
     appendEscaped(sb, s)
     sb.toString()
@@ -444,7 +597,16 @@ def JsonParser = class (private def src: string) (
     )
 )
 
-export def parse = fn (src: string): shared JsonVal? -> (
+# Parses an RFC 8259 JSON document into an immutable `JsonVal` tree without throwing.
+#
+# Numbers without a decimal point or exponent parse as `JInt` (returning `null` on 64-bit `long`
+# overflow), while fractional or exponential numbers parse as `JFloat`. Duplicate object keys keep
+# the last value, standard `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, and `\uXXXX` escapes are
+# decoded, and `null` is returned on empty input, malformed syntax, unescaped control characters
+# below `U+0020`, trailing commas, or non-whitespace trailing tokens after the root value.
+export def parse = fn (
+    src: string,  # Complete JSON document text (surrounding RFC 8259 whitespace is ignored).
+): shared JsonVal? -> (
     def p = JsonParser(src)
     def v = p.parseVal()
     if p.failed or not p.atEnd() then (null) else (v)

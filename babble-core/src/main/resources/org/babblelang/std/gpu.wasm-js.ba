@@ -1,6 +1,6 @@
-# WebAssembly/JS overlay for compute GPU telemetry, synchronization, and VRAM budget controls (BIP092-D10).
+# Compute GPU telemetry, synchronization, and VRAM budget controls.
 #
-# Bridges to the opt-in babble_gpu WebGPU host namespace (folding to zero-import no-ops under --gpu=none).
+# On `wasm-js`, bridges to the opt-in WebGPU host runtime (folding to no-ops under `--gpu=none`).
 
 axiom wasm.babble_gpu.available: fn io (): int
 axiom wasm.babble_gpu.device_name: fn io (): string

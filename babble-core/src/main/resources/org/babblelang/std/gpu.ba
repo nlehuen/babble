@@ -1,6 +1,6 @@
-# Portable compute GPU telemetry, synchronization, and VRAM budget controls (BIP092-D10).
+# Compute GPU telemetry, synchronization, and VRAM budget controls.
 #
-# On pure CPU or wasm-bare targets without an active GPU backend, queries report no device and
+# On pure CPU or `wasm-bare` targets without an active GPU backend, queries report no device and
 # control hooks act as safe no-ops.
 
 # Reports whether an opt-in compute GPU tensor backend is currently active.
