@@ -120,6 +120,7 @@ assert(a.splitAt(0, 1).size() == 2 and a.asSlice().chunks(0, 2).size() == 2)
 ## A 2-D array holds nullable Java objects and lists
 
 ```babble
+# skip wasm: not portable: array/slice of java.lang.StringBuilder?
 def a: mut array of (java.lang.StringBuilder?, 2, 2) = (array of (java.lang.StringBuilder?, 2, 2))()
 def f = (array of (java.util.List of int, 1, 2))(init: list(1, 2))
 assert(a.at(0, 1) == null and f.at(0, 1).size() == 2)
