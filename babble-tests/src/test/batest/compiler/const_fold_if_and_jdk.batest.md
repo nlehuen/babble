@@ -39,13 +39,13 @@ fn f () -> bool {pure unique}
 
 ```hir
 ;; hir -O1 fn=f
-fn f () -> bool {pure unique}
+fn f () -> bool {nothrow unique}
   (and (and (and (and (and (==:bool null null) true:bool) true:bool) true:bool) true:bool) true:bool)
 ```
 
 ```hir
 ;; hir -O2 fn=f
-fn f () -> bool {pure unique}
+fn f () -> bool {nothrow unique}
   (==:bool null null)
 ```
 

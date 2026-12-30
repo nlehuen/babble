@@ -16,6 +16,7 @@ import org.babblelang.analysis.model.CallContract;
 import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.CallableSummary;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.JavaCallProfile;
@@ -204,6 +205,9 @@ public final class EffectChecker {
     /** Resolved capabilities for module globals and outer bindings captured by nested scopes. */
     public final Map<BindingId, Capability> bindingCapabilities = new HashMap<>();
 
+    /** Non-reassigned {@code def} bindings initialized directly to concrete default collections. */
+    final Map<BindingId, CoreCollectionSpec> immutableDefaultCollectionDefs = new HashMap<>();
+
     /** Resolved capabilities for class/interface static fields keyed by {@code typeId#name}. */
     public final Map<String, Capability> staticFieldCapabilities = new HashMap<>();
 
@@ -268,6 +272,7 @@ public final class EffectChecker {
 
     private void seedTopLevelBindingCapabilities(TypedProgramTree tree) {
         InitEffectAnalyzer.seedTopLevelBindingCapabilities(this, tree);
+        ConcreteCollectionNothrow.seedImmutableDefaultCollections(this, tree);
     }
 
     private void resetInference() {
@@ -289,6 +294,7 @@ public final class EffectChecker {
         loopNothrow.clear();
         nodeCapabilities.clear();
         bindingCapabilities.clear();
+        immutableDefaultCollectionDefs.clear();
         definedCapabilities.clear();
         staticFieldCapabilities.clear();
         cyclicCallables.clear();

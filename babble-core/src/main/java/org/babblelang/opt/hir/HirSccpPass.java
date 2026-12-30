@@ -602,7 +602,10 @@ public final class HirSccpPass implements HirPass {
                 rewrites[0]++;
                 return new Eval(c, latOfConst(c));
             }
-            return new Eval(cur, resLat);
+            PrimitiveKind bk = cur.meta().kind();
+            HirExpr annotated =
+                    SccpFlowState.attachBounds(cur, resLat.boundsFor(bk), bk, rewriting);
+            return new Eval(annotated, resLat);
         }
 
         private Eval evalWhile(HirExpr.While w, Flow flow, boolean rewriting) {

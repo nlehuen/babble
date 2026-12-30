@@ -255,7 +255,6 @@ error[E0306]: Exclusivity error: mut target m.get("k")! aliases argument m.get("
 ## Passing overlapping subList and reversed views fails exclusivity
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def xs = list of int (1, 2, 3)
 def sub = xs.subList(0, 2)
 def rev = xs.reversed()

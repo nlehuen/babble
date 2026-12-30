@@ -335,6 +335,17 @@ public final class HirBuilder {
                     boolean defDef = lowering.isDefinitelyDefinedBinding(bid);
                     String refInternal = jvmRefInternalName(bi.type(), pk);
                     HirFlagSetMeta fsMeta = FlagSetHirBuilder.metaFor(this, bi.type());
+                    Type slotType = bi.type();
+                    int aliasGuard = 0;
+                    while (slotType instanceof Type.TypeAlias ta && aliasGuard++ < 16) {
+                        slotType = ta.aliased();
+                    }
+                    boolean nonNullSlot =
+                            pk.isPrimitive()
+                                    || (slotType != null
+                                            && slotType != Type.ERROR
+                                            && slotType != Type.NOTHING
+                                            && !Type.admitsNull(slotType));
                     return new HirVar(
                             nextVarId++,
                             bid.name(),
@@ -348,7 +359,8 @@ public final class HirBuilder {
                             bi.isVar(),
                             bi.isCapturedByValue(),
                             refInternal,
-                            fsMeta);
+                            fsMeta,
+                            nonNullSlot);
                 });
     }
 
@@ -1479,7 +1491,9 @@ public final class HirBuilder {
                         classField.immutableField(),
                         classField.definitelyDefined(),
                         metaOf(fr),
-                        classField.fieldJvmDescriptor());
+                        classField.fieldJvmDescriptor(),
+                        classField.nonNullField(),
+                        classField.defaultCollectionKind());
             }
             String extJvm = allClassJvmNames.get(classField.classTypeId());
             if (extJvm != null && classField.definitelyDefined()) {
@@ -1494,7 +1508,9 @@ public final class HirBuilder {
                         classField.immutableField(),
                         true,
                         metaOf(fr),
-                        classField.fieldJvmDescriptor());
+                        classField.fieldJvmDescriptor(),
+                        classField.nonNullField(),
+                        classField.defaultCollectionKind());
             }
         }
         int staticFieldSlot =
@@ -1545,6 +1561,8 @@ public final class HirBuilder {
         int fieldIdx = compiledFieldIndex(thisRef, name);
         boolean immutableField = false;
         boolean defDefined = false;
+        boolean nonNullField = false;
+        org.babblelang.analysis.model.CoreCollectionSpec defaultColKind = null;
         String nominalDesc = org.babblelang.analysis.model.NominalRefTypes.OBJECT_DESC;
         if (clsId >= 0 && fieldIdx >= 0) {
             TypedTypeDecl clsDecl = compiledClassDeclAt(thisRef);
@@ -1557,9 +1575,15 @@ public final class HirBuilder {
                                         && lowering.isAllDefFieldsFinalSafe(clsDecl.id()));
             }
             if (clsDecl != null && clsDecl.typeDescriptor() != null) {
-                String nom = clsDecl.typeDescriptor().memberNominalDescriptors.get(name);
+                TypeDescriptor td = clsDecl.typeDescriptor();
+                String nom = td.memberNominalDescriptors.get(name);
                 if (nom != null) {
                     nominalDesc = nom;
+                }
+                nonNullField = td.nonNullFields.contains(name);
+                TypeDescriptor.Member mem = td.findMember(name);
+                if (mem != null) {
+                    defaultColKind = mem.defaultCollectionKind;
                 }
             }
         }
@@ -1574,7 +1598,9 @@ public final class HirBuilder {
                 immutableField,
                 defDefined,
                 metaOf(expr),
-                nominalDesc);
+                nominalDesc,
+                nonNullField,
+                defaultColKind);
     }
 
     private HirExpr lowerVarAssign(TypedExpr.Assign assign) {

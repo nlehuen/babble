@@ -268,6 +268,17 @@ final class TypedDeclEmitter {
                     m.declaration instanceof AstExpr.Def def && def.value() != null
                             ? b.buildExpr(def.value())
                             : null;
+            if (!node.isInterface()
+                    && !isStatic
+                    && !m.isMutable()
+                    && !m.isMethod()
+                    && !m.isOverload()
+                    && !node.parameterMembers.contains(m.index)
+                    && initExpr != null) {
+                m.descriptor.defaultCollectionKind =
+                        org.babblelang.analysis.effects.ConcreteCollectionNothrow
+                                .extractDirectFactoryKind(initExpr);
+            }
             Type ft = b.checker.memberType(node, m);
             outFields.add(
                     new TypedFieldDecl(

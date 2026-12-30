@@ -912,15 +912,18 @@ public final class InlinePass implements HirPass {
             } else {
                 HirVar freshThis =
                         new HirVar(
-                                nextVarId[0]++,
-                                "$this",
-                                VariableKind.DEFINITION,
-                                ownerMethodId,
-                                PrimitiveKind.NONE,
-                                false,
-                                true,
-                                false,
-                                true);
+                                        nextVarId[0]++,
+                                        "$this",
+                                        VariableKind.DEFINITION,
+                                        ownerMethodId,
+                                        PrimitiveKind.NONE,
+                                        false,
+                                        true,
+                                        false,
+                                        true)
+                                .withNonNullSlot(
+                                        org.babblelang.opt.HirEffectAnalysis.isNonNull(
+                                                receiverExpr));
                 blockDeclared.add(freshThis);
                 ExprMeta defMeta =
                         new ExprMeta(
@@ -1039,7 +1042,8 @@ public final class InlinePass implements HirPass {
                                     v.mayBeUndefined(),
                                     v.definitelyDefined(),
                                     v.mutable())
-                            .withFlagSet(v.flagSet());
+                            .withFlagSet(v.flagSet())
+                            .withNonNullSlot(v.nonNullSlot());
             varMap.put(v.id(), fresh);
             blockDeclared.add(fresh);
         }
@@ -1064,7 +1068,8 @@ public final class InlinePass implements HirPass {
                                         true,
                                         false,
                                         true)
-                                .withFlagSet(p.flagSet());
+                                .withFlagSet(p.flagSet())
+                                .withNonNullSlot(p.var() != null && p.var().nonNullSlot());
                 varMap.put(p.var().id(), freshParam);
                 blockDeclared.add(freshParam);
             }

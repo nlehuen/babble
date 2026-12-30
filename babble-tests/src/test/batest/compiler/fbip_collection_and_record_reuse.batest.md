@@ -91,7 +91,7 @@ assert(run())
 
 ```hir
 ;; hir -O0 fn=addM
-fn addM (m:obj) -> obj {unique}
+fn addM (m:obj) -> obj {nothrow unique}
   (def r (core-new map from=(move var(m))))
   (jcall Map.put var(r) "b" 2:int)
   var(r)
@@ -99,7 +99,7 @@ fn addM (m:obj) -> obj {unique}
 
 ```hir
 ;; hir -O1 fn=addM
-fn addM (m:obj) -> obj {unique}
+fn addM (m:obj) -> obj {nothrow unique}
   (def r (core-new map$reuse from=(move var(m))))
   (jcall Map.put var(r) "b" 2:int)
   var(r)
@@ -107,7 +107,7 @@ fn addM (m:obj) -> obj {unique}
 
 ```hir
 ;; hir -O2 fn=addM
-fn addM (m:obj) -> obj {unique}
+fn addM (m:obj) -> obj {nothrow unique}
   (def r (core-new map$reuse from=(move var(m))))
   (jcall Map.put var(r) "b" 2:int)
   var(r)

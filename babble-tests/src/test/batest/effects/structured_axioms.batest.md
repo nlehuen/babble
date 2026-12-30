@@ -1244,10 +1244,10 @@ error[E0307]: Function applyAsInt violates nothrow guarantee of axiom java.util.
    |
  3 |   def applyAsInt = fn (x: int): int -> (assert(x >= 0); x)
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   |                                         -------------- callback 'assert' may throw
+   |                                         -------------- call to 'assert' may throw
    |
    = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
-   = note: callback 'assert' is not declared nothrow
+   = note: call to 'assert' is not nothrow
 ```
 
 ## Error: Function applyAsInt violates idempotent guarantee of axiom java.util....

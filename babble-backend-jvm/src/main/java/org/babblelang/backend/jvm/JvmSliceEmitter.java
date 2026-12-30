@@ -104,34 +104,38 @@ final class JvmSliceEmitter {
             case GET -> {
                 emitSliceReceiver(emitter, in.receiver(), ln);
                 emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                String suffix = op.inBounds() ? "Unchecked" : "";
                 c.line(ln);
                 if (ek.isHalfFloat()) {
-                    mv.invokevirtual(SLICE, "getObject", "(I)Ljava/lang/Object;");
+                    mv.invokevirtual(SLICE, "getObject" + suffix, "(I)Ljava/lang/Object;");
                     unboxOn(mv, ek);
                     c.stackKind = ek;
                 } else if (ek.isPrimitive()) {
                     mv.invokevirtual(
-                            SLICE, getPrimMethod(ek), "(I)" + NominalRefTypes.primitiveDesc(ek));
+                            SLICE,
+                            getPrimMethod(ek) + suffix,
+                            "(I)" + NominalRefTypes.primitiveDesc(ek));
                     c.stackKind = ek;
                 } else {
-                    mv.invokevirtual(SLICE, "get", "(I)Ljava/lang/Object;");
+                    mv.invokevirtual(SLICE, "get" + suffix, "(I)Ljava/lang/Object;");
                     c.stackKind = PrimitiveKind.NONE;
                 }
             }
             case SET -> {
                 emitSliceReceiver(emitter, in.receiver(), ln);
                 emitter.emitAs(in.args().get(0), PrimitiveKind.INT);
+                String suffix = op.inBounds() ? "Unchecked" : "";
                 if (ek.isHalfFloat()) {
                     emitter.emitAs(in.args().get(1), ek);
                     boxOn(mv, ek);
                     c.line(ln);
-                    mv.invokevirtual(SLICE, "setObject", "(ILjava/lang/Object;)V");
+                    mv.invokevirtual(SLICE, "setObject" + suffix, "(ILjava/lang/Object;)V");
                 } else if (ek.isPrimitive()) {
                     emitter.emitAs(in.args().get(1), ek);
                     c.line(ln);
                     mv.invokevirtual(
                             SLICE,
-                            setPrimMethod(ek),
+                            setPrimMethod(ek) + suffix,
                             "(I" + NominalRefTypes.primitiveDesc(ek) + ")V");
                 } else {
                     emitter.emitBoxed(in.args().get(1));
@@ -145,7 +149,7 @@ final class JvmSliceEmitter {
                         mv.invokestatic(VALUES, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;");
                     }
                     c.line(ln);
-                    mv.invokevirtual(SLICE, "setObject", "(ILjava/lang/Object;)V");
+                    mv.invokevirtual(SLICE, "setObject" + suffix, "(ILjava/lang/Object;)V");
                 }
                 if (valueNeeded) {
                     mv.aconst_null();
@@ -281,7 +285,7 @@ final class JvmSliceEmitter {
                 c.line(ln);
                 mv.invokevirtual(
                         SLICE,
-                        byteMethodName(op.kind()),
+                        byteMethodName(op.kind()) + (op.inBounds() ? "Unchecked" : ""),
                         "(I)" + NominalRefTypes.primitiveDesc(retKind));
                 c.stackKind = retKind;
             }
@@ -302,7 +306,7 @@ final class JvmSliceEmitter {
                 c.line(ln);
                 mv.invokevirtual(
                         SLICE,
-                        byteMethodName(op.kind()),
+                        byteMethodName(op.kind()) + (op.inBounds() ? "Unchecked" : ""),
                         "(I" + NominalRefTypes.primitiveDesc(valKind) + ")V");
                 if (valueNeeded) {
                     mv.aconst_null();

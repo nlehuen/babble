@@ -1,12 +1,13 @@
 package org.babblelang.ir.hir;
 
+import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.NominalRefTypes;
 import org.babblelang.analysis.model.PrimitiveKind;
 
 /**
  * Sealed target descriptors for {@link HirExpr.FieldGet} and {@link HirExpr.FieldSet} ({@code
- * BIP091-D1}).
+ * BIP091-D1}, {@code BIP096-I6}).
  */
 public sealed interface HirFieldTarget
         permits HirFieldTarget.ThisField,
@@ -27,7 +28,9 @@ public sealed interface HirFieldTarget
             boolean immutableField,
             boolean definitelyDefined,
             String targetText,
-            String valueText)
+            String valueText,
+            boolean nonNullField,
+            CoreCollectionSpec defaultCollectionKind)
             implements HirFieldTarget {
         public ThisField {
             fieldKind = fieldKind != null ? fieldKind : PrimitiveKind.NONE;
@@ -35,6 +38,35 @@ public sealed interface HirFieldTarget
                     fieldNominalDescriptor != null
                             ? fieldNominalDescriptor
                             : NominalRefTypes.primitiveDesc(fieldKind);
+            nonNullField = nonNullField || fieldKind.isPrimitive();
+        }
+
+        public ThisField(
+                String receiverText,
+                int classId,
+                String externalClassJvmName,
+                int memberIndex,
+                String memberName,
+                PrimitiveKind fieldKind,
+                String fieldNominalDescriptor,
+                boolean immutableField,
+                boolean definitelyDefined,
+                String targetText,
+                String valueText) {
+            this(
+                    receiverText,
+                    classId,
+                    externalClassJvmName,
+                    memberIndex,
+                    memberName,
+                    fieldKind,
+                    fieldNominalDescriptor,
+                    immutableField,
+                    definitelyDefined,
+                    targetText,
+                    valueText,
+                    fieldKind != null && fieldKind.isPrimitive(),
+                    null);
         }
     }
 

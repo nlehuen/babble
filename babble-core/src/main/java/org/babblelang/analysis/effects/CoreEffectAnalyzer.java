@@ -1032,7 +1032,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             } else {
                 boolean opaqueCb =
                         expr instanceof TypedExpr.InvokeValue iv
-                                && effectiveType(iv.calleeExpr()) instanceof FunctionType;
+                                && isOpaqueCallbackCallee(iv.calleeExpr());
                 accum.recordThrowSite(
                         NothrowGuardAnalysis.fallbackCallThrowSite(this, expr, opaqueCb));
             }
@@ -1055,6 +1055,30 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
             invalidateContainersAfterCall(null, nb.args(), thisHermetic);
         }
         return res;
+    }
+
+    private boolean isOpaqueCallbackCallee(TypedExpr calleeExpr) {
+        if (!(effectiveType(calleeExpr) instanceof FunctionType)) {
+            return false;
+        }
+        TypedExpr unwrapped = CallTargetResolver.unwrapParensAndTypeApply(calleeExpr);
+        return switch (unwrapped) {
+            case TypedExpr.FieldRead fr -> {
+                Type rt = Type.withoutNull(effectiveType(fr.receiver()));
+                yield !(rt instanceof Type.Module || rt instanceof Type.ClassValue);
+            }
+            case TypedExpr.BoundMethod ignored -> false;
+            case TypedExpr.Lambda ignored -> false;
+            case TypedExpr.OverloadLiteral ignored -> false;
+            case TypedExpr.RecurseRef ignored -> false;
+            case TypedExpr.VarRef vr -> {
+                if (vr.refKind() == TypedExpr.VarRefKind.BABBLE_AXIOM || vr.binding() == null) {
+                    yield false;
+                }
+                yield tree.boundCallableId(vr.binding()) <= 0;
+            }
+            default -> true;
+        };
     }
 
     private EvalResult evalCallJavaExpr(TypedExpr.CallJava cj) {

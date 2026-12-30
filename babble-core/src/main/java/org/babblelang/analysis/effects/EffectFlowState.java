@@ -22,6 +22,7 @@ import org.babblelang.analysis.effects.AliasHeapModel.ValueRef;
 import org.babblelang.analysis.model.CallContract;
 import org.babblelang.analysis.model.CallableSummary;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.SymbolicEffectSummary;
 import org.babblelang.analysis.model.ThrowSite;
@@ -84,7 +85,8 @@ final class EffectFlowState {
             Map<BindingId, Set<BindingId>> inBoundsOf,
             Map<BindingId, Set<BindingId>> upperBoundOf,
             Set<BindingId> nonEmptyContainers,
-            Set<BindingId> coreListBindings) {
+            Map<BindingId, BindingId> sizeAliasOf,
+            Map<BindingId, CoreCollectionSpec> defaultCollections) {
 
         FlowSnapshot copy() {
             return new FlowSnapshot(
@@ -97,7 +99,8 @@ final class EffectFlowState {
                     inBoundsOf,
                     upperBoundOf,
                     nonEmptyContainers,
-                    coreListBindings);
+                    sizeAliasOf,
+                    defaultCollections);
         }
 
         static FlowSnapshot join(FlowSnapshot a, FlowSnapshot b, boolean widen) {
@@ -115,7 +118,10 @@ final class EffectFlowState {
                     intersectSetMaps(a.upperBoundOf, b.upperBoundOf);
             Set<BindingId> mergedNonEmpty =
                     intersectSets(a.nonEmptyContainers, b.nonEmptyContainers);
-            Set<BindingId> mergedCoreLists = intersectSets(a.coreListBindings, b.coreListBindings);
+            Map<BindingId, BindingId> mergedSizeAlias =
+                    intersectValueMaps(a.sizeAliasOf, b.sizeAliasOf);
+            Map<BindingId, CoreCollectionSpec> mergedDefaultCols =
+                    intersectValueMaps(a.defaultCollections, b.defaultCollections);
             return new FlowSnapshot(
                     mergedHeap,
                     mergedEnv,
@@ -126,7 +132,8 @@ final class EffectFlowState {
                     mergedInBounds,
                     mergedUpperBound,
                     mergedNonEmpty,
-                    mergedCoreLists);
+                    mergedSizeAlias,
+                    mergedDefaultCols);
         }
 
         static Set<BindingId> intersectSets(Set<BindingId> a, Set<BindingId> b) {
@@ -162,6 +169,27 @@ final class EffectFlowState {
                 }
             }
             return out != null ? Map.copyOf(out) : Map.of();
+        }
+
+        static <V> Map<BindingId, V> intersectValueMaps(Map<BindingId, V> a, Map<BindingId, V> b) {
+            if (a.isEmpty() || b.isEmpty()) {
+                return Map.of();
+            }
+            Map<BindingId, V> out = null;
+            for (Map.Entry<BindingId, V> e : a.entrySet()) {
+                V vb = b.get(e.getKey());
+                if (vb != null && Objects.equals(e.getValue(), vb)) {
+                    if (out == null) {
+                        out = new HashMap<>();
+                    }
+                    out.put(e.getKey(), vb);
+                }
+            }
+            return out != null ? Map.copyOf(out) : Map.of();
+        }
+
+        static <V> Map<BindingId, V> freezeValueMap(Map<BindingId, V> m) {
+            return m.isEmpty() ? Map.of() : Map.copyOf(m);
         }
 
         static Set<BindingId> freezeSet(Set<BindingId> s) {
@@ -246,7 +274,8 @@ final class EffectFlowState {
                     && a.inBoundsOf.equals(b.inBoundsOf)
                     && a.upperBoundOf.equals(b.upperBoundOf)
                     && a.nonEmptyContainers.equals(b.nonEmptyContainers)
-                    && a.coreListBindings.equals(b.coreListBindings);
+                    && a.sizeAliasOf.equals(b.sizeAliasOf)
+                    && a.defaultCollections.equals(b.defaultCollections);
         }
 
         FlowSnapshot withoutNothrowBinding(BindingId id) {
@@ -258,16 +287,45 @@ final class EffectFlowState {
             Map<BindingId, Set<BindingId>> ib = withoutFromMap(inBoundsOf, id);
             Map<BindingId, Set<BindingId>> ub = withoutFromMap(upperBoundOf, id);
             Set<BindingId> ne = withoutFromSet(nonEmptyContainers, id);
-            Set<BindingId> cl = withoutFromSet(coreListBindings, id);
+            Map<BindingId, BindingId> sa = withoutFromAliasMap(sizeAliasOf, id);
+            Map<BindingId, CoreCollectionSpec> dc = withoutKeyFromMap(defaultCollections, id);
             if (nz == nonZeroBindings
                     && nn == nonNegativeBindings
                     && ib == inBoundsOf
                     && ub == upperBoundOf
                     && ne == nonEmptyContainers
-                    && cl == coreListBindings) {
+                    && sa == sizeAliasOf
+                    && dc == defaultCollections) {
                 return this;
             }
-            return new FlowSnapshot(heap, env, bindingCaps, narrowCaps, nz, nn, ib, ub, ne, cl);
+            return new FlowSnapshot(heap, env, bindingCaps, narrowCaps, nz, nn, ib, ub, ne, sa, dc);
+        }
+
+        private static <V> Map<BindingId, V> withoutKeyFromMap(Map<BindingId, V> m, BindingId id) {
+            if (!m.containsKey(id)) {
+                return m;
+            }
+            Map<BindingId, V> copy = new HashMap<>(m);
+            copy.remove(id);
+            return copy.isEmpty() ? Map.of() : Map.copyOf(copy);
+        }
+
+        private static Map<BindingId, BindingId> withoutFromAliasMap(
+                Map<BindingId, BindingId> m, BindingId id) {
+            if (m.isEmpty()) {
+                return m;
+            }
+            boolean changed = m.containsKey(id) || m.containsValue(id);
+            if (!changed) {
+                return m;
+            }
+            Map<BindingId, BindingId> out = new HashMap<>();
+            for (Map.Entry<BindingId, BindingId> e : m.entrySet()) {
+                if (!id.equals(e.getKey()) && !id.equals(e.getValue())) {
+                    out.put(e.getKey(), e.getValue());
+                }
+            }
+            return out.isEmpty() ? Map.of() : Map.copyOf(out);
         }
 
         private static Set<BindingId> withoutFromSet(Set<BindingId> s, BindingId id) {
@@ -320,7 +378,8 @@ final class EffectFlowState {
                     guards.inBoundsOf(),
                     guards.upperBoundOf(),
                     guards.nonEmptyContainers(),
-                    guards.coreListBindings());
+                    guards.sizeAliasOf(),
+                    guards.defaultCollections());
         }
     }
 
@@ -398,7 +457,8 @@ final class EffectFlowState {
         Map<BindingId, Set<BindingId>> inBoundsOf = new HashMap<>();
         Map<BindingId, Set<BindingId>> upperBoundOf = new HashMap<>();
         Set<BindingId> nonEmptyContainers = new HashSet<>();
-        Set<BindingId> coreListBindings = new HashSet<>();
+        Map<BindingId, BindingId> sizeAliasOf = new HashMap<>();
+        Map<BindingId, CoreCollectionSpec> defaultCollections = new HashMap<>();
         final StructuredFlow<FlowSnapshot> structured = new StructuredFlow<>(SNAPSHOT_DOMAIN);
         final Deque<ValueRef> inFlightOperands = new ArrayDeque<>();
         final Deque<Boolean> inFlightTensorFlags = new ArrayDeque<>();
@@ -430,7 +490,8 @@ final class EffectFlowState {
                     FlowSnapshot.freezeSetMap(inBoundsOf),
                     FlowSnapshot.freezeSetMap(upperBoundOf),
                     FlowSnapshot.freezeSet(nonEmptyContainers),
-                    FlowSnapshot.freezeSet(coreListBindings));
+                    FlowSnapshot.freezeValueMap(sizeAliasOf),
+                    FlowSnapshot.freezeValueMap(defaultCollections));
         }
 
         void restore(FlowSnapshot saved) {
@@ -452,7 +513,8 @@ final class EffectFlowState {
                 this.upperBoundOf.put(e.getKey(), new HashSet<>(e.getValue()));
             }
             this.nonEmptyContainers = new HashSet<>(saved.nonEmptyContainers());
-            this.coreListBindings = new HashSet<>(saved.coreListBindings());
+            this.sizeAliasOf = new HashMap<>(saved.sizeAliasOf());
+            this.defaultCollections = new HashMap<>(saved.defaultCollections());
         }
 
         Capability constBackedCursorCap(ValueRef ref) {

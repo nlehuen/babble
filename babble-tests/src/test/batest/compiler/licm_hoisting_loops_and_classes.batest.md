@@ -389,7 +389,7 @@ fn Box.run (n:int, f:bool, xs:obj) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=Box.run
-fn Box.run (n:int, f:bool, xs:obj) -> int {pure unique}
+fn Box.run (n:int, f:bool, xs:obj) -> int {nothrow unique}
   (def a 0:int)
   (def i 0:int)
   (block
@@ -432,32 +432,36 @@ fn runL (n:int, c:obj, s:obj) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=runL
-fn runL (n:int, c:obj, s:obj) -> int {pure unique}
+fn runL (n:int, c:obj, s:obj) -> int {nothrow unique}
   (block
     (set $cs_b_v 3:int)
     null)
   (def acc 0:int)
   (block
-    (def $licm0 (+:int (+:int var($cs_b_v) (get-field var(c).v)) 43:int))
-    (for-range _ ..< 0:int var(n)
-      (block
-        (set acc += (+:int (+:int var($licm0) (jcall String.length var(s))) (block
-              (def t (+:int var(n) 1:int))
-              (*:int var(t) 2:int)))))))
+    (def $licm0 (jcall String.length var(s)))
+    (block
+      (def $licm1 (+:int (+:int (+:int (+:int var($cs_b_v) (get-field var(c).v)) 43:int) var($licm0)) (block
+            (def t (+:int var(n) 1:int))
+            (*:int var(t) 2:int))))
+      (for-range _ ..< 0:int var(n)
+        (block
+          (set acc += var($licm1))))))
   var(acc)
 ```
 
 ```hir
 ;; hir -O2 fn=runL
-fn runL (n:int, c:obj, s:obj) -> int {pure unique}
+fn runL (n:int, c:obj, s:obj) -> int {nothrow unique}
   (def acc 0:int)
   (block
-    (def $licm0 (+:int (get-field var(c).v) 46:int))
-    (for-range _ ..< 0:int var(n)
-      (block
-        (set acc += (+:int (+:int var($licm0) (jcall String.length var(s))) (block
-              (def t (+:int var(n) 1:int))
-              (*:int var(t) 2:int)))))))
+    (def $licm0 (jcall String.length var(s)))
+    (block
+      (def $licm1 (+:int (+:int (+:int (get-field var(c).v) 46:int) var($licm0)) (block
+            (def t (+:int var(n) 1:int))
+            (*:int var(t) 2:int))))
+      (for-range _ ..< 0:int var(n)
+        (block
+          (set acc += var($licm1))))))
   var(acc)
 ```
 
@@ -671,7 +675,7 @@ fn licmEx (s:obj, x:int, n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=licmEx
-fn licmEx (s:obj, x:int, n:int) -> int {pure unique}
+fn licmEx (s:obj, x:int, n:int) -> int {nothrow unique}
   (def i 0:int)
   (def acc 0:int)
   (while (and (!=:bool var(s) null) (<:bool var(i) (jcall String.length (narrow.nonnull var(s)))))

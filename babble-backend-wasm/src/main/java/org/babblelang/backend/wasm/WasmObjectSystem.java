@@ -461,6 +461,7 @@ public final class WasmObjectSystem {
                 int hiddenBase,
                 List<HirVar> hiddenCells,
                 boolean localStagedCtor,
+                boolean identityHashed,
                 String cname) {}
         List<PendingClass> pending = new ArrayList<>();
         for (WasmProgramLinker.ModuleLinkInfo m : modules) {
@@ -482,8 +483,10 @@ public final class WasmObjectSystem {
                 structFields.add(
                         WasmTypeSystem.field("vtable", WasmValType.ref(ts.vtableType), false));
                 // Instances compared by reference carry an identity hash for map and set keys
-                // (BIP025); records and enums hash their contents.
-                boolean identityHashed = !isRecord && !hc.isEnum();
+                // (BIP025); records, enums, and open-collection classes (BIP106-D9) hash their
+                // contents.
+                boolean identityHashed =
+                        !isRecord && !hc.isEnum() && !implementsOpenCollection(modules, hc);
                 if (identityHashed) {
                     structFields.add(WasmTypeSystem.field("$ihash", WasmValType.I32, true));
                 }
@@ -617,6 +620,7 @@ public final class WasmObjectSystem {
                                 hiddenBase,
                                 hiddenCells,
                                 localStaged,
+                                identityHashed,
                                 cname));
             }
         }
@@ -639,6 +643,7 @@ public final class WasmObjectSystem {
                     pc.hiddenBase,
                     pc.hiddenCells,
                     pc.localStagedCtor,
+                    pc.identityHashed,
                     pc.cname);
         }
     }
@@ -752,6 +757,21 @@ public final class WasmObjectSystem {
         return null;
     }
 
+    private boolean implementsOpenCollection(
+            List<WasmProgramLinker.ModuleLinkInfo> modules, HirClass hc) {
+        LoweringTargets.TypeHierarchyInfo thi = findHierarchy(modules, hc.typeId());
+        if (thi == null || thi.allBabbleInterfaceIds() == null) {
+            return false;
+        }
+        for (String iid : thi.allBabbleInterfaceIds()) {
+            if (ifacesByTypeId.containsKey(iid)
+                    && WasmOpenCollectionGen.isOpenCollectionIfaceId(iid)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void finishDeclareClass(
             List<WasmProgramLinker.ModuleLinkInfo> modules,
             WasmProgramLinker.ModuleLinkInfo m,
@@ -767,6 +787,7 @@ public final class WasmObjectSystem {
             int hiddenBase,
             List<HirVar> hiddenCells,
             boolean localStagedCtor,
+            boolean identityHashed,
             String cname) {
         ClassShape shape = hc.shape();
 
@@ -815,7 +836,7 @@ public final class WasmObjectSystem {
                         bits,
                         words);
         ci.perEval = !hc.isEnum() && !WasmConstructorEmitter.evaluatedOnce(m).contains(hc.id());
-        ci.identityHashed = !hc.shape().isValue() && !hc.isEnum();
+        ci.identityHashed = identityHashed;
         Integer mdef = pendingMdefFields.get(hc);
         if (mdef != null) {
             ci.mdefFieldIdx = mdef;

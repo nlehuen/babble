@@ -51,6 +51,14 @@ final class JavaCallLowering {
         return cj != null && cj.member() != null && cj.member().method() != null;
     }
 
+    static JavaCallProfile resolveCallJavaProfile(EffectChecker ec, TypedExpr.CallJava cj) {
+        if (!hasResolvedMethod(cj)) {
+            return null;
+        }
+        Method m = cj.member().method();
+        return ec.javaResolver.resolveJavaMethodProfile(m.getDeclaringClass(), m.getName(), m);
+    }
+
     static EvalResult evalResolvedCollectionMethod(
             EffectChecker ec,
             CoreEffectAnalyzer w,

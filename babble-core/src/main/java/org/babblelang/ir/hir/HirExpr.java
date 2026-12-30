@@ -427,7 +427,9 @@ public sealed interface HirExpr
                 boolean immutableField,
                 boolean definitelyDefined,
                 ExprMeta meta,
-                String fieldNominalDescriptor) {
+                String fieldNominalDescriptor,
+                boolean nonNullField,
+                org.babblelang.analysis.model.CoreCollectionSpec defaultCollectionKind) {
             return new FieldGet(
                     new HirFieldTarget.ThisField(
                             receiverText,
@@ -440,9 +442,39 @@ public sealed interface HirExpr
                             immutableField,
                             definitelyDefined,
                             null,
-                            null),
+                            null,
+                            nonNullField,
+                            defaultCollectionKind),
                     receiver,
                     meta);
+        }
+
+        public static FieldGet thisField(
+                HirExpr receiver,
+                String receiverText,
+                int classId,
+                String externalClassJvmName,
+                int memberIndex,
+                String memberName,
+                PrimitiveKind fieldKind,
+                boolean immutableField,
+                boolean definitelyDefined,
+                ExprMeta meta,
+                String fieldNominalDescriptor) {
+            return thisField(
+                    receiver,
+                    receiverText,
+                    classId,
+                    externalClassJvmName,
+                    memberIndex,
+                    memberName,
+                    fieldKind,
+                    immutableField,
+                    definitelyDefined,
+                    meta,
+                    fieldNominalDescriptor,
+                    fieldKind != null && fieldKind.isPrimitive(),
+                    null);
         }
 
         public static FieldGet thisField(

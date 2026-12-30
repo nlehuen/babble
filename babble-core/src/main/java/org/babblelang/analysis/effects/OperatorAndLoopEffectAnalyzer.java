@@ -11,6 +11,7 @@ import org.babblelang.analysis.effects.AliasHeapModel.ValueRef;
 import org.babblelang.analysis.effects.EffectFlowState.FlowSnapshot;
 import org.babblelang.analysis.model.CallableSummary;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.ForIterableInfo;
 import org.babblelang.analysis.model.FunctionType;
@@ -107,10 +108,15 @@ final class OperatorAndLoopEffectAnalyzer {
         boolean trackConcurrentMut = false;
         boolean curatedFinite = false;
         boolean isArrayLoop = false;
+        ConcreteCollectionNothrow.ConcreteForTarget concreteFor =
+                info != null
+                        ? ConcreteCollectionNothrow.resolveConcreteForIterable(w, ctx.iterable())
+                        : null;
         if (info != null) {
             w.recordTargetRead(iterRef, iterType, iterEval.cap());
             boolean[] flags = {isArrayLoop, curatedFinite, trackConcurrentMut};
-            applyForIterableEffects(w, iterType, info, iterRef, ctx.iterable(), flags);
+            applyForIterableEffects(
+                    w, iterType, info, iterRef, ctx.iterable(), concreteFor != null, flags);
             isArrayLoop = flags[0];
             curatedFinite = flags[1];
             trackConcurrentMut = flags[2];
@@ -183,6 +189,11 @@ final class OperatorAndLoopEffectAnalyzer {
                             NothrowGuardAnalysis.seedForLoopIndex(
                                     w, loopBindingId, countedContainer);
                         }
+                        if (concreteFor != null
+                                && concreteFor.isEntrySet()
+                                && loopBindingId != null) {
+                            w.flow.defaultCollections.put(loopBindingId, CoreCollectionSpec.ENTRY);
+                        }
                         EvalResult iterBodyRes = w.evalBlockExpr(ctx.body(), loopDiscarded);
                         if (countedContainer != null
                                 && loopBindingId != null
@@ -223,9 +234,13 @@ final class OperatorAndLoopEffectAnalyzer {
             w.accum.nothrow = outerNothrow && bodyNothrow;
             w.accum.terminating = outerTerminating && bodyTerminating;
             boolean loopMutated = activeLoop != null && activeLoop.mutated;
+            boolean concreteViolation =
+                    concreteFor != null
+                            && !ConcreteCollectionNothrow.isConcreteForLoopNonMutating(
+                                    w, ctx, concreteFor, bodyHermetic);
             if (activeLoop != null) {
                 w.flow.activeForIterables.remove(w.flow.activeForIterables.size() - 1);
-                if (curatedFinite && (loopMutated || !bodyHermetic)) {
+                if (curatedFinite && (loopMutated || !bodyHermetic || concreteViolation)) {
                     w.accum.terminating = false;
                     w.accum.markMayThrow(
                             new ThrowSite(
@@ -244,7 +259,12 @@ final class OperatorAndLoopEffectAnalyzer {
                 if (isJavaList && listNonMutating) {
                     w.tree.lowering().markIndexedListFor(ctx.nodeId());
                 }
-                boolean loopFinite = isArrayLoop || (curatedFinite && !loopMutated && bodyHermetic);
+                boolean loopFinite =
+                        isArrayLoop
+                                || (curatedFinite
+                                        && !loopMutated
+                                        && !concreteViolation
+                                        && bodyHermetic);
                 boolean loopNothrowOk = loopFinite && bodyNothrow && (isArrayLoop || outerNothrow);
                 EnumSet<Effect> fx = EnumSet.noneOf(Effect.class);
                 if (bodyHermetic) {
@@ -1050,6 +1070,7 @@ final class OperatorAndLoopEffectAnalyzer {
             TypedExpr.ForInfo info,
             ValueRef iterOrig,
             TypedExpr iterableExpr,
+            boolean concreteDefaultIterable,
             boolean[] flags) {
         if (info == null) {
             w.accum.terminating = false;
@@ -1069,6 +1090,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 info.nextFn(),
                 iterOrig,
                 iterableExpr,
+                concreteDefaultIterable,
                 flags);
     }
 
@@ -1097,6 +1119,7 @@ final class OperatorAndLoopEffectAnalyzer {
                 info.nextFn(),
                 iterOrig,
                 iterableExpr,
+                false,
                 flags);
     }
 
@@ -1109,6 +1132,7 @@ final class OperatorAndLoopEffectAnalyzer {
             FunctionType nextFn,
             ValueRef iterOrig,
             TypedExpr iterableExpr,
+            boolean concreteDefaultIterable,
             boolean[] flags) {
         EffectChecker ec = w.ec;
         switch (kind) {
@@ -1119,6 +1143,10 @@ final class OperatorAndLoopEffectAnalyzer {
                 Type unwrapped = iterType;
                 if (unwrapped instanceof JavaInstanceType ji) {
                     if (ji.type() == org.babblelang.runtime.jvm.Range.class) {
+                        curatedFinite = true;
+                        curatedNothrow = true;
+                    } else if (concreteDefaultIterable) {
+                        flags[2] = true;
                         curatedFinite = true;
                         curatedNothrow = true;
                     } else {

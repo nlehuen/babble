@@ -440,6 +440,8 @@ final class SccpPatternRefiner {
                 return new Eval(folded, resLat);
             }
         }
-        return new Eval(rebuilt, resLat);
+        PrimitiveKind mk = rebuilt.meta().kind();
+        HirExpr annotated = SccpFlowState.attachBounds(rebuilt, resLat.boundsFor(mk), mk, true);
+        return new Eval(annotated, resLat);
     }
 }

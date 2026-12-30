@@ -1333,11 +1333,15 @@ public final class WasmSliceOpsGen {
                 fe.emitBoxed(in.receiver());
                 c.refCast(ts.sliceType).localSet(sl);
                 fe.emitAs(in.args().get(0), PrimitiveKind.INT);
-                c.localTee(idx)
-                        .localGet(sl)
-                        .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
-                        .i32Const(line)
-                        .call(arrays.fnCheckBounds);
+                if (!op.inBounds()) {
+                    c.localTee(idx)
+                            .localGet(sl)
+                            .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
+                            .i32Const(line)
+                            .call(arrays.fnCheckBounds);
+                } else {
+                    c.localSet(idx);
+                }
                 if (ek.isPrimitive()) {
                     int wt = arrays.wrapperTypeFor(ek);
                     int bt = arrays.backingArrTypeFor(ek);
@@ -1380,11 +1384,13 @@ public final class WasmSliceOpsGen {
                     int val = ctx.newLocal("$ssVal", ts.valTypeFor(ek));
                     fe.emitAs(in.args().get(1), ek);
                     c.localSet(val);
-                    c.localGet(idx)
-                            .localGet(sl)
-                            .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
-                            .i32Const(line)
-                            .call(arrays.fnCheckBounds);
+                    if (!op.inBounds()) {
+                        c.localGet(idx)
+                                .localGet(sl)
+                                .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
+                                .i32Const(line)
+                                .call(arrays.fnCheckBounds);
+                    }
                     int wt = arrays.wrapperTypeFor(ek);
                     int bt = arrays.backingArrTypeFor(ek);
                     c.localGet(sl)
@@ -1404,11 +1410,13 @@ public final class WasmSliceOpsGen {
                     int val = ctx.newLocal("$ssVal", ts.anyRef());
                     fe.emitBoxed(in.args().get(1));
                     c.localSet(val);
-                    c.localGet(idx)
-                            .localGet(sl)
-                            .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
-                            .i32Const(line)
-                            .call(arrays.fnCheckBounds);
+                    if (!op.inBounds()) {
+                        c.localGet(idx)
+                                .localGet(sl)
+                                .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
+                                .i32Const(line)
+                                .call(arrays.fnCheckBounds);
+                    }
                     c.localGet(sl)
                             .structGet(ts.sliceType, SLICE_BACKING_FIELD)
                             .localGet(sl)
@@ -1678,7 +1686,14 @@ public final class WasmSliceOpsGen {
     }
 
     private void emitByteSliceCheckAndAbs(
-            WasmCodeBuilder c, int sl, int off, int width, int arr, int abs, int line) {
+            WasmCodeBuilder c,
+            int sl,
+            int off,
+            int width,
+            int arr,
+            int abs,
+            int line,
+            boolean inBounds) {
         if (width > 1) {
             c.localGet(sl)
                     .structGet(ts.sliceType, SLICE_STRIDE_FIELD)
@@ -1690,24 +1705,26 @@ public final class WasmSliceOpsGen {
                     "java.lang.IllegalArgumentException: requires a contiguous unit-stride byte slice");
             c.i32Const(line).call(rt.fnThrowJavaRuntime).unreachable().end();
         }
-        c.localGet(off)
-                .i32Const(0)
-                .op(SimpleOp.I32_LT_S)
-                .localGet(sl)
-                .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
-                .i32Const(width)
-                .op(SimpleOp.I32_LT_S)
-                .op(SimpleOp.I32_OR)
-                .localGet(off)
-                .localGet(sl)
-                .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
-                .i32Const(width)
-                .op(SimpleOp.I32_SUB)
-                .op(SimpleOp.I32_GT_S)
-                .op(SimpleOp.I32_OR)
-                .if_();
-        rt.emitStringLit(c, "Slice index out of bounds");
-        c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
+        if (!inBounds) {
+            c.localGet(off)
+                    .i32Const(0)
+                    .op(SimpleOp.I32_LT_S)
+                    .localGet(sl)
+                    .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
+                    .i32Const(width)
+                    .op(SimpleOp.I32_LT_S)
+                    .op(SimpleOp.I32_OR)
+                    .localGet(off)
+                    .localGet(sl)
+                    .structGet(ts.sliceType, SLICE_LENGTH_FIELD)
+                    .i32Const(width)
+                    .op(SimpleOp.I32_SUB)
+                    .op(SimpleOp.I32_GT_S)
+                    .op(SimpleOp.I32_OR)
+                    .if_();
+            rt.emitStringLit(c, "Slice index out of bounds");
+            c.i32Const(line).call(rt.fnThrowMsg).unreachable().end();
+        }
         c.localGet(sl)
                 .structGet(ts.sliceType, SLICE_BACKING_FIELD)
                 .refCast(ts.byteArrayType)
@@ -1734,7 +1751,7 @@ public final class WasmSliceOpsGen {
         c.refCast(ts.sliceType).localSet(sl);
         fe.emitAs(in.args().get(0), PrimitiveKind.INT);
         c.localSet(off);
-        emitByteSliceCheckAndAbs(c, sl, off, width, arr, abs, line);
+        emitByteSliceCheckAndAbs(c, sl, off, width, arr, abs, line, op.inBounds());
         switch (op.kind()) {
             case GET_U8 -> {
                 c.localGet(arr).localGet(abs).arrayGetU(ts.i8ArrType);
@@ -1833,7 +1850,7 @@ public final class WasmSliceOpsGen {
                 c.localSet(val32);
             }
         }
-        emitByteSliceCheckAndAbs(c, sl, off, width, arr, abs, line);
+        emitByteSliceCheckAndAbs(c, sl, off, width, arr, abs, line, op.inBounds());
         boolean le =
                 switch (op.kind()) {
                     case SET_I16_LE, SET_I32_LE, SET_I64_LE, SET_F32_LE, SET_F64_LE -> true;

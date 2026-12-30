@@ -215,6 +215,10 @@ public final class TypeHierarchyIndex {
                         fk = PrimitiveKind.storageOf(field.type());
                     }
                     node.memberKinds.put(field.name(), fk);
+                    if (fk.isPrimitive()
+                            || DispatchTargetDeriver.isStrictlyNonNullType(field.type())) {
+                        node.nonNullFields.add(field.name());
+                    }
                     if (field.isParamField() || allDefFinalSafe) {
                         node.definiteFields.add(field.name());
                         if (canFinalHeaderInit) {

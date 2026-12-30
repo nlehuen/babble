@@ -5,7 +5,7 @@ import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.VariableKind;
 
 /**
- * AST-free frame variable identity in {@link HirModule} (BIP014-I1).
+ * AST-free frame variable identity in {@link HirModule} (BIP014-I1, BIP096-I6).
  *
  * <p>Replaces {@link Resolution.Variable} throughout the HIR, optimizer passes, and bytecode
  * emitter. Equality and hashing are keyed solely on {@link #id()}, so passes can clone or
@@ -24,7 +24,8 @@ public record HirVar(
         boolean mutable,
         boolean capturedByValue,
         String refInternalName,
-        HirFlagSetMeta flagSet) {
+        HirFlagSetMeta flagSet,
+        boolean nonNullSlot) {
     /**
      * Name prefix of the temporaries {@code HirAeGraphPass} hoists for common subexpressions.
      * Babble identifiers cannot contain {@code $}, so no user variable carries it.
@@ -33,6 +34,38 @@ public record HirVar(
 
     public HirVar {
         primitiveKind = primitiveKind != null ? primitiveKind : PrimitiveKind.NONE;
+        nonNullSlot = nonNullSlot || primitiveKind.isPrimitive();
+    }
+
+    public HirVar(
+            int id,
+            String name,
+            VariableKind kind,
+            int ownerMethodId,
+            PrimitiveKind primitiveKind,
+            boolean cell,
+            boolean used,
+            boolean mayBeUndefined,
+            boolean definitelyDefined,
+            boolean mutable,
+            boolean capturedByValue,
+            String refInternalName,
+            HirFlagSetMeta flagSet) {
+        this(
+                id,
+                name,
+                kind,
+                ownerMethodId,
+                primitiveKind,
+                cell,
+                used,
+                mayBeUndefined,
+                definitelyDefined,
+                mutable,
+                capturedByValue,
+                refInternalName,
+                flagSet,
+                primitiveKind != null && primitiveKind.isPrimitive());
     }
 
     public HirVar(
@@ -61,7 +94,8 @@ public record HirVar(
                 mutable,
                 capturedByValue,
                 refInternalName,
-                null);
+                null,
+                primitiveKind != null && primitiveKind.isPrimitive());
     }
 
     public HirVar(
@@ -89,7 +123,8 @@ public record HirVar(
                 mutable,
                 capturedByValue,
                 null,
-                null);
+                null,
+                primitiveKind != null && primitiveKind.isPrimitive());
     }
 
     public HirVar(
@@ -173,7 +208,8 @@ public record HirVar(
                 mutable,
                 capturedByValue,
                 refInternalName,
-                flagSet);
+                flagSet,
+                nonNullSlot);
     }
 
     public HirVar withFlagSet(HirFlagSetMeta newFlagSet) {
@@ -193,7 +229,30 @@ public record HirVar(
                 mutable,
                 capturedByValue,
                 refInternalName,
-                newFlagSet);
+                newFlagSet,
+                nonNullSlot);
+    }
+
+    public HirVar withNonNullSlot(boolean nextNonNullSlot) {
+        boolean resolved = nextNonNullSlot || primitiveKind.isPrimitive();
+        if (resolved == this.nonNullSlot) {
+            return this;
+        }
+        return new HirVar(
+                id,
+                name,
+                kind,
+                ownerMethodId,
+                primitiveKind,
+                cell,
+                used,
+                mayBeUndefined,
+                definitelyDefined,
+                mutable,
+                capturedByValue,
+                refInternalName,
+                flagSet,
+                resolved);
     }
 
     @Override

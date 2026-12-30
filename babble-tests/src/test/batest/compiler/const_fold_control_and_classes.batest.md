@@ -222,14 +222,14 @@ fn check (x:double, s:obj) -> bool {nothrow unique}
 ;; hir -O1 fn=check
 fn check (x:double, s:obj) -> bool {nothrow unique}
   (def d (+:double 5.0:double var(x)))
-  (and (and (==:bool (jcall Math.sqrt var(x)) 2.0:double) (==:bool (jcall String.trim var(s)) "a")) (==:bool var(d) 9.0:double))
+  (and (and (==:bool var(d) 9.0:double) (==:bool (jcall Math.sqrt var(x)) 2.0:double)) (==:bool (jcall String.trim var(s)) "a"))
 ```
 
 ```hir
 ;; hir -O2 fn=check
 fn check (x:double, s:obj) -> bool {nothrow unique}
   (def d (+:double 5.0:double var(x)))
-  (and (and (==:bool (jcall Math.sqrt var(x)) 2.0:double) (==:bool (jcall String.trim var(s)) "a")) (==:bool var(d) 9.0:double))
+  (and (and (==:bool var(d) 9.0:double) (==:bool (jcall Math.sqrt var(x)) 2.0:double)) (==:bool (jcall String.trim var(s)) "a"))
 ```
 
 ## Canonical HIR golden: arithmetic, string, and whitelisted JDK folding (-O0 vs -O1)

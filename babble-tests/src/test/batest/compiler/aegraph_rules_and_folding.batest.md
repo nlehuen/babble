@@ -1163,14 +1163,14 @@ fn adaptIf (x:int) -> double {pure unique}
 
 ```hir
 ;; hir -O1 fn=adaptIf
-fn adaptIf (x:int) -> double {pure unique}
+fn adaptIf (x:int) -> double {nothrow unique}
   (def b (+:double (convert[double] var(x)) 1.0:double))
   (+:double (+:double 1.0:double var(b)) (if (==:bool null null) 3.0:double 0.0:double))
 ```
 
 ```hir
 ;; hir -O2 fn=adaptIf
-fn adaptIf (x:int) -> double {pure unique}
+fn adaptIf (x:int) -> double {nothrow unique}
   (def b (+:double (convert[double] var(x)) 1.0:double))
   (+:double (+:double 1.0:double var(b)) (if (==:bool null null) 3.0:double 0.0:double))
 ```

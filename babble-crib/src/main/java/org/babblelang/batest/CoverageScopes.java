@@ -109,6 +109,7 @@ public final class CoverageScopes {
                     "org.babblelang.opt.hir.SccpConditionRefiner",
                     "org.babblelang.opt.hir.SccpPatternRefiner",
                     "org.babblelang.opt.hir.HirBoundsTransfer",
+                    "org.babblelang.opt.hir.HirBoundsTransferStrings",
                     "org.babblelang.opt.hir.HirRangeBounds",
                     "org.babblelang.opt.hir.HirAeGraphPass",
                     "org.babblelang.opt.hir.AeGraphState",

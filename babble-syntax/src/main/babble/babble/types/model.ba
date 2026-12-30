@@ -98,7 +98,8 @@ export def MemberSig = record (
     isStatic: bool = false,
     doc: string = "",
     cap: string = "",
-    isMutMethod: bool = false
+    isMutMethod: bool = false,
+    defaultCollectionKind: string = ""
 )
 
 # Canonical singleton primitives (concrete immutable records, deeply const)

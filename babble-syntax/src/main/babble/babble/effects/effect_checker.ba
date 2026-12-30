@@ -18,6 +18,7 @@ def esub = import("babble/effects/effect_subtyping.ba")
 def esc = import("babble/effects/effect_scope.ba")
 def esyn = import("babble/effects/effect_syntax.ba")
 def ebnd = import("babble/effects/effect_bounds.ba")
+def ecol = import("babble/effects/effect_collections.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 def mk = import("babble/capabilities/modal_kind.ba")
 def cr = import("babble/effects/calling_rules.ba")
@@ -28,7 +29,7 @@ def cp = import("babble/effects/case_purity.ba")
 def Span = tok.Span
 
 # Methods of the collections that run their callbacks before they return.
-def CALLS_NOW = list("getOrBuild", "computeIfAbsent", "computeIfPresent", "compute", "merge", "forEach", "removeIf", "replaceAll", "sort")
+def CALLS_NOW = list("getOrBuild", "getOrFill", "computeIfAbsent", "computeIfPresent", "compute", "merge", "forEach", "removeIf", "replaceAll", "sort")
 
 # Methods that every object has, which collections and text call without a word about it.
 def OBJECT_METHODS: shared list of string = list("equals", "hashCode", "toString")
@@ -93,6 +94,7 @@ export def EffectChecker = class (
     # What the guards on the way here prove about divisors and indexes, and the names that a nested function uses.
     private var flow: mut shared ebnd.NothrowFlowState = ebnd.NothrowFlowState()
     private var capturedInCallable: set of string = set()
+    private var currentScopeStmts: list of ast.Expr = list()
     # What still holds at each `break` and `continue` of the innermost loop.
     private var atBreak: ebnd.NothrowSnapshot? = null
     private var atContinue: ebnd.NothrowSnapshot? = null
@@ -156,6 +158,7 @@ export def EffectChecker = class (
 
         # Phase 3: Verification pass with converged summaries (emits diagnostics & hover metadata).
         this.emitDiagnosticsNow = true
+        this.currentScopeStmts = file.exprs
         def topAccum = esc.EvalAccum()
         this.walkStatements(file.exprs, rootScope, topAccum, true, true)
     )
@@ -352,7 +355,7 @@ export def EffectChecker = class (
     private def listsMayChange = fn mut shared (): void -> (ebnd.onExternalOrUnknownMutation(this.flow))
 
     private def applyGuard = fn mut shared (cond: ast.Expr, negated: bool, scope: mut shared esc.EffScope): void -> (
-        ebnd.applyConditionGuards(this.flow, cond, negated, scope, this.currentDepth, this.capturedInCallable, this.spanTypes)
+        ebnd.applyConditionGuards(this.flow, cond, negated, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy)
     )
 
     # A callback may not do more than the type of its parameter allows, unless the callee forwards it with `calling`.
@@ -500,7 +503,7 @@ export def EffectChecker = class (
                 var hasInitOrFieldExpr = false
                 for st in expr.body.exprs do (
                     if st is ast.InitExpr then (hasInitOrFieldExpr = true; break)
-                    if st is ast.DefExpr and st.value != null and not (st.value is ast.FnExpr) and not (st.value is ast.OverloadExpr) then (
+                    if st is ast.DefExpr and st.value != null and not esyn.isMethodDeclValue(st.value) then (
                         hasInitOrFieldExpr = true
                         break
                     )
@@ -613,8 +616,10 @@ export def EffectChecker = class (
         def savedEscaped = this.escapedCallbacks
         def savedFlow = this.flow
         def savedCaptured = this.capturedInCallable
+        def savedScopeStmts = this.currentScopeStmts
         this.flow = ebnd.NothrowFlowState()
         this.capturedInCallable = ebnd.collectCapturedInExpr(info.fnExpr.body)
+        this.currentScopeStmts = info.fnExpr.body.exprs
         def savedScoped = this.isScoped
         this.isScoped = this.scopedCallbacks.contains(cid)
         def outerCalling = savedOuterCalling.copy()
@@ -691,6 +696,7 @@ export def EffectChecker = class (
         this.escapedCallbacks = savedEscaped
         this.flow = savedFlow
         this.capturedInCallable = savedCaptured
+        this.currentScopeStmts = savedScopeStmts
         this.isScoped = savedScoped
         this.emitDiagnosticsNow = savedEmit
         this.inTryDepth = savedTryDepth
@@ -863,7 +869,7 @@ export def EffectChecker = class (
                             this.addDeclaredCallables(v, fns)
                             this.walkExpr(v, scope, accum, false)
                         )
-                        case is ast.ClassExpr then (this.walkClassExpr(v, scope, expr.name, accum))
+                        case is ast.ClassExpr then (this.walkClassExpr(v, scope, expr.name, accum, _isTopLevel and expr.visibility == ast.Visibility.EXPORT))
                         else (this.walkExpr(v, scope, accum, false))
                 )
                 if expr.typeAnn != null and expr.value != null and not (expr.value is ast.FnExpr) then (this.checkFnValue(this.exprTypeOf(expr.span), expr.value, scope))
@@ -872,7 +878,7 @@ export def EffectChecker = class (
                 def ent = esc.VarEntry(expr.name, expr.isVar, this.currentDepth, freeze(fns.copy()), expr.span.start, this.capOf(expr), if expr.isVar then (null) else (expr.value), isConstShared: isConstShared)
                 scope.put(ent)
                 if expr.value != null then (
-                    ebnd.onVarAssigned(this.flow, ent, expr.value, scope, this.currentDepth, this.capturedInCallable, this.spanTypes)
+                    ebnd.onVarAssigned(this.flow, ent, expr.value, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy)
                 )
             )
             case is ast.DefDestrExpr then (
@@ -965,11 +971,7 @@ export def EffectChecker = class (
             case is ast.InExpr then (
                 this.walkExpr(expr.left, scope, accum, false)
                 this.walkExpr(expr.right, scope, accum, false)
-                def among = m.stripNullable(this.exprTypeOf(expr.right.span))
-                if among is m.TGeneric and among.base != "range" and among.base != "flagset" and not among.args.isEmpty() then (
-                    def el = m.stripNullable(among.args.get(0))
-                    if not (el is m.TPrim) or el.name == "any" or among.base == "list" then (accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.OTHER, "in")))
-                )
+                ecol.checkInExpr(this.flow, expr, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy, this.values, accum)
             )
             case is ast.IfExpr then (this.walkIfExpr(expr, scope, accum))
             case is ast.MatchExpr then (this.walkMatchExpr(expr, scope, accum))
@@ -1028,18 +1030,19 @@ export def EffectChecker = class (
         def slot = if lhs is ast.CallExpr and lhs.callee is ast.MemberExpr and not lhs.callee.safe and lhs.callee.member == "at" and lhs.args.size() == 1 and not lhs.args.get(0).spread then (lhs.callee.target) else (null)
         def slotT = if slot != null then (m.stripNullable(this.exprTypeOf(slot.span))) else (m.T_UNKNOWN)
         def isFixed = slotT is m.TGeneric and (slotT.base == "array" or slotT.base == "slice")
-        if slot != null and lhs is ast.CallExpr and isFixed then (
+        def isConcreteList = slot != null and slotT is m.TGeneric and slotT.base == "list" and ebnd.defaultCollectionKindOf(this.flow, slot, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy) == "list"
+        if slot != null and lhs is ast.CallExpr and (isFixed or isConcreteList) then (
             def index = lhs.args.get(0).value
             this.walkExpr(slot, scope, accum, false)
             this.walkExpr(index, scope, accum, false)
-            def before = ebnd.isProvenInBounds(this.flow, slot, index, scope, this.currentDepth, this.capturedInCallable, this.spanTypes)
+            def before = ebnd.isProvenInBounds(this.flow, slot, index, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy)
             this.walkExpr(expr.value, scope, accum, false)
             this.chargeCompound(expr, scope, accum)
             # The value may assign the index or the array.
-            def isInBounds = before and ebnd.isProvenInBounds(this.flow, slot, index, scope, this.currentDepth, this.capturedInCallable, this.spanTypes)
+            def isInBounds = before and ebnd.isProvenInBounds(this.flow, slot, index, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy)
             if not isInBounds then (
                 accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, ebnd.memberDetail(slot, "at")))
-            ) else if not ebnd.isPrimitiveElemType(slotT) then (
+            ) else if isFixed and not ecol.isPrimitiveElemType(slotT) then (
                 accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.CAST, ""))
             )
             return
@@ -1053,7 +1056,7 @@ export def EffectChecker = class (
                     # Mutating a top-level/module/static var inside a function is io
                     accum.markIo()
                 )
-                ebnd.onVarAssigned(this.flow, scope.lookupNonMember(lhs.name), if expr.op == "=" then (expr.value) else (null), scope, this.currentDepth, this.capturedInCallable, this.spanTypes)
+                ebnd.onVarAssigned(this.flow, scope.lookupNonMember(lhs.name), if expr.op == "=" then (expr.value) else (null), scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy)
             )
             case is ast.MemberExpr then (
                 this.walkExpr(lhs.target, scope, accum, false)
@@ -1166,17 +1169,25 @@ export def EffectChecker = class (
         def over = expr.iterable.span
         this.walkExpr(expr.iterable, scope, accum, false)
         def itT = this.exprTypeOf(over)
-        def cannotFail = itT is m.TGeneric and (itT.base == "range" or itT.base == "flagset" or itT.base == "array" or itT.base == "slice")
+        def concreteFor = ecol.resolveConcreteFor(this.flow, expr.iterable, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy)
+        def cannotFail = (itT is m.TGeneric and (itT.base == "range" or itT.base == "flagset" or itT.base == "array" or itT.base == "slice")) or concreteFor != null
         if not cannotFail then (
             accum.markMayThrowAt(if m.stripNullable(itT) is m.TUnion then (esc.ThrowSite(over, esc.ThrowReason.OTHER, "for")) else (esc.ThrowSite(over, esc.ThrowReason.CALLEE, "iterator")))
         )
         this.chargeIteration(itT, over, scope, accum)
-        accum.absorbAll(this.walkLoop(null, expr, expr.body, scope))
+        def bodyAccum = this.walkLoop(null, expr, expr.body, scope, concreteFor != null and concreteFor.isEntrySet)
+        accum.absorbAll(bodyAccum)
+        if concreteFor != null then (
+            def bodyHermetic = em.EffectFlag.HERMETIC in bodyAccum.flags and em.EffectFlag.IO not in bodyAccum.flags
+            if not ecol.isConcreteForLoopNonMutating(expr, concreteFor, bodyHermetic, this.currentScopeStmts, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy, this.values) then (
+                accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.OTHER, "concurrent modification"))
+            )
+        )
     )
 
     # Walks the body of a loop until what holds at its start holds again at its end. Only the last pass reports.
-    private def walkLoop = fn mut shared io (test: ast.Expr?, each: ast.ForExpr?, body: ast.BlockExpr, scope: mut shared esc.EffScope): mut shared esc.EvalAccum -> (
-        def container = if each != null then (ebnd.countedIndexLoopContainer(this.flow, each, scope, this.currentDepth, this.capturedInCallable, this.spanTypes)) else (null)
+    private def walkLoop = fn mut shared io (test: ast.Expr?, each: ast.ForExpr?, body: ast.BlockExpr, scope: mut shared esc.EffScope, entrySetLoop: bool = false): mut shared esc.EvalAccum -> (
+        def container = if each != null then (ebnd.countedIndexLoopContainer(this.flow, each, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy)) else (null)
         def index = if each != null then (ebnd.bindingKey(each.varName, each.span.start)) else ("")
         def savedEmit = this.emitDiagnosticsNow
         def savedBreak = this.atBreak
@@ -1184,7 +1195,7 @@ export def EffectChecker = class (
         def entry = this.flow.snapshot()
         var start = entry
         var isResized = false
-        var isLast = ebnd.isBlank(entry) and container == null
+        var isLast = ebnd.isBlank(entry) and container == null and not entrySetLoop
         var pass = 0
         while true do (
             pass += 1
@@ -1195,6 +1206,7 @@ export def EffectChecker = class (
             def part = esc.EvalAccum()
             def inner = esc.EffScope(scope)
             if container != null and not isResized then (ebnd.seedForLoopIndex(this.flow, index, container))
+            if entrySetLoop and each != null then (this.flow.defaultCollections.put(index, "entry"))
             if each != null then (
                 this.bindNames(list(each.varName), inner, each.span.start)
                 this.bindNames(each.slotNames, inner, each.span.start)
@@ -1415,17 +1427,8 @@ export def EffectChecker = class (
         if rawCallee is ast.IdentExpr and env.isCoreCollectionFactoryName(rawCallee.name) and scope.lookupNonMember(rawCallee.name) == null then (
             for a in expr.args do (this.walkExpr(a.value, scope, accum, false))
             def kind = ast.CoreCollectionKind.fromValue(rawCallee.name)!
-            if not expr.args.isEmpty() and kind == ast.CoreCollectionKind.ARRAY then (
-                def szE = expr.args.get(0).value
-                if not ebnd.isProvenNonNegative(this.flow, szE, this.exprTypeOf(szE.span), scope, this.currentDepth, this.capturedInCallable) then (
-                    accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.OTHER, "array"))
-                )
-            ) else if not expr.args.isEmpty() and kind == ast.CoreCollectionKind.LIST then (
-                var mayThrowList = false
-                for a in expr.args do (if a.label != null or a.value is ast.FnExpr then (mayThrowList = true))
-                if mayThrowList then (accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.CALLEE, "list")))
-            )
-            if (kind == ast.CoreCollectionKind.LIST or kind == ast.CoreCollectionKind.ARRAY) and expr.args.size() == 2 and m.isIntegral(this.exprTypeOf(expr.args.get(0).value.span)) then (
+            ecol.checkCoreCollectionFactory(this.flow, expr, kind, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy, this.values, accum)
+            if (kind == ast.CoreCollectionKind.LIST or kind == ast.CoreCollectionKind.ARRAY) and expr.args.size() == 2 and expr.args.get(1).label == null and m.isIntegral(this.exprTypeOf(expr.args.get(0).value.span)) then (
                 this.runCallback(expr.args.get(1).value, scope, accum, expr.span)
             )
             return
@@ -1555,9 +1558,9 @@ export def EffectChecker = class (
             )
             def biEff = eb.builtinMemberEffect(recT, meth)
             if biEff != null then (
-                ebnd.applyBuiltinMemberCall(this.flow, expr, rawCallee, recT, meth, biEff, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, accum)
+                def outsideIo = cm.isBuiltinMutMethod(recT, meth) and this.chargeOutside(rawCallee.target, "mut Java method " + this.shownCallee(rawCallee), expr.span, scope, accum)
+                ecol.applyBuiltinMemberCall(this.flow, expr, rawCallee, recT, meth, biEff, scope, this.currentDepth, this.capturedInCallable, this.spanTypes, this.receiverTypes, this.hierarchy, this.values, accum, not outsideIo)
                 this.chargeText(recT, rawCallee, expr.args.isEmpty(), accum)
-                if cm.isBuiltinMutMethod(recT, meth) then (this.chargeOutside(rawCallee.target, "mut Java method " + this.shownCallee(rawCallee), expr.span, scope, accum))
                 if CALLS_NOW.contains(meth) then (
                     for a in expr.args do (this.runCallback(a.value, scope, accum, expr.span))
                     this.listsMayChange()
@@ -1627,19 +1630,34 @@ export def EffectChecker = class (
             else (me.member)
     )
 
-    # Changing a value of the file is `io` for the function that does it.
-    private def chargeOutside = fn mut shared (target: ast.Expr, reason: string, at: Span, scope: mut shared esc.EffScope, accum: mut shared esc.EvalAccum): void -> (
+    private def isSharedUnrootedLocal = fn (ent: esc.VarEntry?, scope: mut shared esc.EffScope): bool -> (
+        if ent == null or ent.depth != this.currentDepth or ent.cap != "mut shared" then (return false)
+        var cur: esc.VarEntry? = ent
+        var steps = 0
+        while cur != null and cur.depth == this.currentDepth and not cur.isVar and steps < 8 do (
+            steps += 1
+            def v = cur.value
+            if v is ast.IdentExpr then (cur = scope.lookup(v.name)) else (
+                return v != null and not ebnd.directDefaultCollectionKind(v, scope).isEmpty()
+            )
+        )
+        false
+    )
+
+    # Changing a value of the file or an unrooted shared local is `io` for the function that does it.
+    private def chargeOutside = fn mut shared (target: ast.Expr, reason: string, at: Span, scope: mut shared esc.EffScope, accum: mut shared esc.EvalAccum): bool -> (
         def root = ve.rootOf(target)
-        if root == null or this.currentDepth == 0 or this.isScoped then (return)
+        if root == null or this.currentDepth == 0 or this.isScoped then (return false)
         def ent = scope.lookup(root.name)
-        def isOutside = if ent == null then (this.valueAxioms.containsKey(root.name)) else (ent.depth == 0 and ent.callables.isEmpty())
+        def isOutside = if ent == null then (this.valueAxioms.containsKey(root.name)) else ((ent.depth == 0 and ent.callables.isEmpty()) or this.isSharedUnrootedLocal(ent, scope))
         def t = this.exprTypeOf(root.span)
-        if not isOutside or t is m.TModule or t is m.TTypeValue or m.isUnknown(t) then (return)
+        if not isOutside or t is m.TModule or t is m.TTypeValue or m.isUnknown(t) then (return false)
         accum.markIo()
         def self = this.currentCallable
-        if self == null or self.isUntyped or self.prefix.hasIo then (return)
+        if self == null or self.isUntyped or self.prefix.hasIo then (return true)
         def kind = if self.prefix.hasVolatile then ("volatile") else ("pure")
         this.addErr("E0301", "Cannot mutate external object in " + kind + " function (" + reason + "): mark function as io", at)
+        true
     )
 
     # Runs what the function value `callee` stands for. False when nothing is known about it.
@@ -1747,8 +1765,10 @@ export def EffectChecker = class (
         ce: ast.ClassExpr,
         scope: mut shared esc.EffScope,
         className: string?,
-        outer: mut shared esc.EvalAccum
+        outer: mut shared esc.EvalAccum,
+        isExport: bool = false
     ): void -> (
+        def ctorAccum = esc.EvalAccum()
         def cScope = esc.EffScope(scope)
         for cp in ce.params do (
             cScope.put(esc.VarEntry(cp.name, cp.isVar, this.currentDepth, declStart: cp.span.start, isMember: ce.isRecord or cp.hasBinding, isConstShared: ebnd.isConstSharedTypeAst(cp.paramType, cm.CapPos.STORED)))
@@ -1764,9 +1784,11 @@ export def EffectChecker = class (
                     def savedOwner = this.currentOwner
                     def savedFlow = this.flow
                     def savedCaptured = this.capturedInCallable
+                    def savedScopeStmts = this.currentScopeStmts
                     this.currentOwner = this.ownerKeyOf(ce.span)
                     this.flow = ebnd.NothrowFlowState()
                     this.capturedInCallable = ebnd.collectCapturedInExpr(st.body)
+                    this.currentScopeStmts = st.body.exprs
                     def iScope = esc.EffScope(cScope)
                     if st.params != null then (
                         for p in st.params do (
@@ -1775,6 +1797,7 @@ export def EffectChecker = class (
                     )
                     def iAccum = esc.EvalAccum()
                     this.walkStatements(st.body.exprs, iScope, iAccum, false, false)
+                    ctorAccum.absorb(iAccum)
                     if ce.isRecord then (
                         def nm = className otherwise "<record>"
                         if initPrefix.hasIo or em.EffectFlag.IO in iAccum.flags then (
@@ -1790,6 +1813,7 @@ export def EffectChecker = class (
                     )
                     this.flow = savedFlow
                     this.capturedInCallable = savedCaptured
+                    this.currentScopeStmts = savedScopeStmts
                     this.inRecordInit = savedRec
                     this.currentOwner = savedOwner
                     this.currentDepth = savedDepth
@@ -1802,7 +1826,13 @@ export def EffectChecker = class (
             this.walkMethods(ce, statics.exprs, scope)
             if this.currentDepth > 0 then (this.walkStatics(statics, scope, outer))
         )
-        if ce.isRecord then (this.checkFieldValues(ce, cScope, className))
+        ctorAccum.absorb(this.checkFieldValues(ce, cScope, className))
+        def ceT = this.exprTypeOf(ce.span)
+        if esyn.hasFieldInitThisRef(ce) or (ceT is m.TTypeValue and ceT.target is m.TNominal and this.hasConstraints(ceT.target)) then (
+            ctorAccum.markMayThrow()
+        )
+        if className != null and em.EffectFlag.NOTHROW in ctorAccum.flags then (this.nothrowClasses.add(className))
+        if isExport and className != null then (this.exportEffects.put(className, em.formatDisplay(em.EffectSummary(ctorAccum.flags))))
     )
 
     # A class inside a function runs its `static` block when the function runs.
@@ -1829,26 +1859,35 @@ export def EffectChecker = class (
     )
 
     # Two records with the same parts must be equal, so their fields come from their parameters alone.
-    private def checkFieldValues = fn mut shared io (ce: ast.ClassExpr, scope: mut shared esc.EffScope, className: string?): void -> (
+    private def checkFieldValues = fn mut shared io (ce: ast.ClassExpr, scope: mut shared esc.EffScope, className: string?): mut shared esc.EvalAccum -> (
         def inner = esc.EvalAccum()
         def savedDepth = this.currentDepth
         def savedOwner = this.currentOwner
+        def savedCallable = this.currentCallable
         this.currentDepth += 1
         this.currentOwner = this.ownerKeyOf(ce.span)
+        this.currentCallable = null
         def fScope = esc.EffScope(scope)
+        for cp in ce.params do (
+            if cp.defaultValue != null then (this.walkExpr(cp.defaultValue, fScope, inner, false))
+        )
         for st in ce.body.exprs do (
-            if st is ast.DefExpr and st.value != null and not (st.value is ast.FnExpr) and not (st.value is ast.OverloadExpr) then (
+            if st is ast.DefExpr and st.value != null and not esyn.isMethodDeclValue(st.value) then (
                 this.walkExpr(st.value, fScope, inner, false)
             )
         )
+        this.currentCallable = savedCallable
         this.currentDepth = savedDepth
         this.currentOwner = savedOwner
-        def name = className otherwise "<record>"
-        if em.EffectFlag.IO in inner.flags then (
-            this.addErr("E0301", "value class " + name + " constructor must be pure", ce.span)
-        ) else if em.EffectFlag.DETERMINISTIC not in inner.flags then (
-            this.addErr("E0302", "value class " + name + " constructor must be deterministic", ce.span)
+        if ce.isRecord then (
+            def name = className otherwise "<record>"
+            if em.EffectFlag.IO in inner.flags then (
+                this.addErr("E0301", "value class " + name + " constructor must be pure", ce.span)
+            ) else if em.EffectFlag.DETERMINISTIC not in inner.flags then (
+                this.addErr("E0302", "value class " + name + " constructor must be deterministic", ce.span)
+            )
         )
+        inner
     )
 
     private def walkMethods = fn mut shared io (

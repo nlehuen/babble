@@ -187,8 +187,9 @@ final class CollectionEffectAnalyzer {
                                         || (paramsList.size() == 2
                                                 && "init".equals(paramsList.get(1).namedParam())))
                                 && paramsList.get(0).namedParam() == null
-                                && EffectEscapeRules.isNonNegativeIntegerExpr(
-                                        argExprs[0], w.effectiveType(argExprs[0]))
+                                && (EffectEscapeRules.isNonNegativeIntegerExpr(
+                                                argExprs[0], w.effectiveType(argExprs[0]))
+                                        || NothrowGuardAnalysis.isProvenNonNegative(w, argExprs[0]))
                         ? ALLOC_NOTHROW
                         : ALLOC_THROWING;
         boolean terminating = true;
@@ -569,8 +570,9 @@ final class CollectionEffectAnalyzer {
         }
         if (hasCapacity
                 && (!hasListInit
-                        || !EffectEscapeRules.isNonNegativeIntegerExpr(
-                                argExprs[0], w.effectiveType(argExprs[0])))) {
+                        || !(EffectEscapeRules.isNonNegativeIntegerExpr(
+                                        argExprs[0], w.effectiveType(argExprs[0]))
+                                || NothrowGuardAnalysis.isProvenNonNegative(w, argExprs[0])))) {
             eff = stripNothrow(eff);
         } else if ((hasFrom || hasElements) && spec.throwsOnElements) {
             eff = stripNothrow(eff);
@@ -1025,24 +1027,8 @@ final class CollectionEffectAnalyzer {
         boolean isList = cc.receiverKind() == TypedExpr.CollectionReceiverKind.LIST;
         boolean isListIndexRead =
                 isList && ("get".equals(cc.methodName()) || "at".equals(cc.methodName()));
-        boolean indexSafeCall =
-                isListIndexRead
-                        && !cc.safeNull()
-                        && cc.calleeCheckedType() == null
-                        && cc.args().size() == 1
-                        && !cc.args().get(0).isSpread()
-                        && cc.args().get(0).checkedType() == null
-                        && argExprs.length == 1
-                        // A list class of the program (BIP106) may throw at any index.
-                        && NothrowGuardAnalysis.isNonViewListExpr(w, cc.receiver())
-                        && NothrowGuardAnalysis.isProvenInBounds(w, cc.receiver(), argExprs[0]);
-        boolean isCoreSizeQuery =
-                isList
-                        && ("size".equals(cc.methodName()) || "isEmpty".equals(cc.methodName()))
-                        && !cc.safeNull()
-                        && cc.calleeCheckedType() == null
-                        && cc.args().isEmpty()
-                        && NothrowGuardAnalysis.isNonViewListExpr(w, cc.receiver());
+        boolean concreteNothrowCall =
+                ConcreteCollectionNothrow.isConcreteCollectionMethodNothrow(ec, w, cc, argExprs);
         boolean prevNothrow = w.accum.nothrow;
         boolean prevJavaErr = w.accum.throwsJavaError;
         boolean prevHermetic = w.accum.hermetic;
@@ -1073,14 +1059,14 @@ final class CollectionEffectAnalyzer {
         boolean callDeterministic = w.accum.deterministic;
         w.accum.hermetic = prevHermetic && callHermetic;
         w.accum.deterministic = prevDeterministic && callDeterministic;
-        if (indexSafeCall || (isCoreSizeQuery && callHermetic && callDeterministic)) {
+        if (concreteNothrowCall && callHermetic) {
             w.accum.nothrow = prevNothrow;
             w.accum.throwsJavaError = prevJavaErr;
         } else {
             w.accum.nothrow = prevNothrow && callNothrow;
             w.accum.throwsJavaError = prevJavaErr || callJavaErr;
             if (!callNothrow) {
-                if (isListIndexRead || "set".equals(cc.methodName())) {
+                if (isList && (isListIndexRead || "set".equals(cc.methodName()))) {
                     w.accum.recordThrowSite(
                             new ThrowSite(
                                     cc.span(),

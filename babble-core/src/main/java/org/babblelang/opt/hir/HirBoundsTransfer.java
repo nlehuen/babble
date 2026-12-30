@@ -2,7 +2,6 @@ package org.babblelang.opt.hir;
 
 import static org.babblelang.opt.HirEffectAnalysis.isPureNothrowTerminating;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -422,13 +421,14 @@ final class HirBoundsTransfer {
             }
         }
         List<HirExpr> args = newArgs != null ? newArgs : in.args();
+        HirExpr recvExpr = recv.expr();
         HirExpr.Intrinsic cur =
                 (rewriting
-                                && (recv.expr() != in.receiver()
+                                && (recvExpr != in.receiver()
                                         || newArgs != null
                                         || provenInBounds != op.inBounds()))
                         ? in.withOp(op.withInBounds(provenInBounds))
-                                .withReceiverAndArgs(recv.expr(), args)
+                                .withReceiverAndArgs(recvExpr, args)
                         : in;
         if (op.kind() == LoweringTargets.ArrayOpKind.SIZE) {
             HirExpr ru = HirRangeBounds.unwrap(cur.receiver());
@@ -509,13 +509,14 @@ final class HirBoundsTransfer {
             }
         }
         List<HirExpr> args = newArgs != null ? newArgs : in.args();
+        HirExpr recvExpr = recv.expr();
         HirExpr.Intrinsic cur =
                 (rewriting
-                                && (recv.expr() != in.receiver()
+                                && (recvExpr != in.receiver()
                                         || newArgs != null
                                         || provenInBounds != op.inBounds()))
                         ? in.withOp(op.withInBounds(provenInBounds))
-                                .withReceiverAndArgs(recv.expr(), args)
+                                .withReceiverAndArgs(recvExpr, args)
                         : in;
         if (op.kind() == LoweringTargets.SliceOpKind.SIZE) {
             HirExpr ru = HirRangeBounds.unwrap(cur.receiver());
@@ -1004,6 +1005,10 @@ final class HirBoundsTransfer {
                 jm.receiver() != null && (!jt.target().isStatic() || !jt.pureStaticReceiver())
                         ? r.eval(jm.receiver(), flow, rewriting)
                         : new Eval(jm.receiver(), Lat.BOTTOM);
+        Flow preArgsFlow =
+                HirBoundsTransferStrings.isStringBoundsCall(jt, jm.args().size())
+                        ? flow.copy()
+                        : null;
         List<Eval> argEvals = new ArrayList<>(jm.args().size());
         List<HirCallArg> na = r.evalCallArgList(jm.args(), argEvals, flow, rewriting);
         HirExpr.Call call = rewriting ? jm.withReceiverAndArgs(recvEval.expr(), na) : jm;
@@ -1033,8 +1038,13 @@ final class HirBoundsTransfer {
                             r.nextGuardId());
             if (rangeRes != null) return rangeRes;
         }
+        Eval strRes =
+                HirBoundsTransferStrings.evalStringMethodCall(
+                        r, jm, call, jt, recvEval, argEvals, preArgsFlow, flow, rewriting);
+        if (strRes != null) return strRes;
         Eval mathRes =
-                evalIntegralMathCall(call, jt, argEvals, r.module(), rewriting, r.rewrites());
+                HirBoundsTransferStrings.evalIntegralMathCall(
+                        call, jt, argEvals, r.module(), rewriting, r.rewrites());
         if (mathRes != null) return mathRes;
         return r.finishIntegralMetaEval(call);
     }
@@ -1064,114 +1074,6 @@ final class HirBoundsTransfer {
             if (rangeRes != null) return rangeRes;
         }
         return r.finishIntegralMetaEval(call);
-    }
-
-    /**
-     * Evaluates and optionally simplifies {@code java.lang.Math.abs}, {@code min}, and {@code max}
-     * on integral scalars using inferred {@link IntBounds}.
-     */
-    static Eval evalIntegralMathCall(
-            HirExpr.Call call,
-            HirCallTarget.JavaMethod jm,
-            List<Eval> argEvals,
-            HirModule module,
-            boolean rewriting,
-            int[] rewrites) {
-        Method m = jm.target().method();
-        if (m.getDeclaringClass() != Math.class) {
-            return null;
-        }
-        PrimitiveKind rk = call.meta().kind();
-        if (rk != PrimitiveKind.INT && rk != PrimitiveKind.LONG) {
-            return null;
-        }
-        String name = m.getName();
-        boolean pureReceiver =
-                jm.pureStaticReceiver()
-                        || call.receiver() == null
-                        || isPureNothrowTerminating(call.receiver(), module);
-        if ("abs".equals(name) && argEvals.size() == 1) {
-            IntBounds xb = argEvals.get(0).lat().boundsFor(rk);
-            if (xb == null) return null;
-            HirExpr arg0 = call.argExpr(0);
-            if (pureReceiver
-                    && xb.isNonNegative()
-                    && call.meta().checkedType() == null
-                    && call.meta().wideningRank() < 0
-                    && arg0.meta().kind() == rk
-                    && arg0.meta().wideningRank() < 0) {
-                if (rewriting) {
-                    rewrites[0]++;
-                    return new Eval(arg0, Lat.ofBounds(xb, rk));
-                }
-                return new Eval(call, Lat.ofBounds(xb, rk));
-            }
-            IntBounds outBounds = IntBounds.abs(xb, rk);
-            if (pureReceiver
-                    && outBounds != null
-                    && outBounds.isConstant()
-                    && call.meta().checkedType() == null
-                    && call.meta().wideningRank() < 0
-                    && isPureNothrowTerminating(arg0, module)) {
-                // Box each branch: a conditional of long and int promotes the int to a Long.
-                Object val =
-                        rk == PrimitiveKind.LONG
-                                ? (Object) outBounds.min()
-                                : (Object) (int) outBounds.min();
-                if (rewriting) {
-                    rewrites[0]++;
-                    return new Eval(
-                            new HirExpr.Const(val, call.meta().withBounds(outBounds)),
-                            Lat.ofConst(val, rk));
-                }
-                return new Eval(call, Lat.ofConst(val, rk));
-            }
-            HirExpr annotated = SccpFlowState.attachBounds(call, outBounds, rk, rewriting);
-            return new Eval(annotated, Lat.ofBounds(outBounds, rk));
-        }
-        if (("min".equals(name) || "max".equals(name)) && argEvals.size() == 2) {
-            IntBounds ab = argEvals.get(0).lat().boundsFor(rk);
-            IntBounds bb = argEvals.get(1).lat().boundsFor(rk);
-            if (ab == null || bb == null) return null;
-            boolean isMin = "min".equals(name);
-            boolean chooseA = isMin ? ab.max() <= bb.min() : ab.min() >= bb.max();
-            boolean chooseB = isMin ? bb.max() <= ab.min() : bb.min() >= ab.max();
-            HirExpr arg0 = call.argExpr(0);
-            HirExpr arg1 = call.argExpr(1);
-            if (pureReceiver
-                    && call.meta().checkedType() == null
-                    && call.meta().wideningRank() < 0) {
-                if (chooseA
-                        && arg0.meta().kind() == rk
-                        && arg0.meta().wideningRank() < 0
-                        && isPureNothrowTerminating(arg1, module)) {
-                    if (rewriting) {
-                        rewrites[0]++;
-                        return new Eval(arg0, Lat.ofBounds(ab, rk));
-                    }
-                    return new Eval(call, Lat.ofBounds(ab, rk));
-                }
-                if (chooseB
-                        && arg1.meta().kind() == rk
-                        && arg1.meta().wideningRank() < 0
-                        && isPureNothrowTerminating(arg0, module)) {
-                    if (rewriting) {
-                        rewrites[0]++;
-                        return new Eval(arg1, Lat.ofBounds(bb, rk));
-                    }
-                    return new Eval(call, Lat.ofBounds(bb, rk));
-                }
-            }
-            IntBounds outBounds =
-                    isMin
-                            ? IntBounds.of(
-                                    Math.min(ab.min(), bb.min()), Math.min(ab.max(), bb.max()))
-                            : IntBounds.of(
-                                    Math.max(ab.min(), bb.min()), Math.max(ab.max(), bb.max()));
-            HirExpr annotated = SccpFlowState.attachBounds(call, outBounds, rk, rewriting);
-            return new Eval(annotated, Lat.ofBounds(outBounds, rk));
-        }
-        return null;
     }
 
     static Eval evalRangeMethodCall(
@@ -1246,6 +1148,21 @@ final class HirBoundsTransfer {
                 && argEvals.isEmpty()
                 && IntBounds.isDiscreteIntegral(rk)) {
             IntBounds sb = IntBounds.convert(rb.startBounds(), rb.elemKind(), rk);
+            if (sb != null
+                    && sb.isConstant()
+                    && call.meta().checkedType() == null
+                    && call.meta().wideningRank() < 0) {
+                HirExpr.Const c =
+                        new HirExpr.Const(
+                                SccpLattice.boxedScalar(sb.min(), rk),
+                                call.meta().withWideningRank(-1));
+                Lat lat = Lat.ofConst(c.value(), rk);
+                if (rewriting && isPureNothrowTerminating(call, module)) {
+                    rewrites[0]++;
+                    return new Eval(c, lat);
+                }
+                return new Eval(SccpFlowState.attachBounds(call, sb, rk, rewriting), lat);
+            }
             HirExpr annotated = SccpFlowState.attachBounds(call, sb, rk, rewriting);
             return new Eval(annotated, Lat.ofBounds(sb, rk));
         }
@@ -1253,6 +1170,21 @@ final class HirBoundsTransfer {
                 && argEvals.isEmpty()
                 && IntBounds.isDiscreteIntegral(rk)) {
             IntBounds eb = IntBounds.convert(rb.endBounds(), rb.elemKind(), rk);
+            if (eb != null
+                    && eb.isConstant()
+                    && call.meta().checkedType() == null
+                    && call.meta().wideningRank() < 0) {
+                HirExpr.Const c =
+                        new HirExpr.Const(
+                                SccpLattice.boxedScalar(eb.min(), rk),
+                                call.meta().withWideningRank(-1));
+                Lat lat = Lat.ofConst(c.value(), rk);
+                if (rewriting && isPureNothrowTerminating(call, module)) {
+                    rewrites[0]++;
+                    return new Eval(c, lat);
+                }
+                return new Eval(SccpFlowState.attachBounds(call, eb, rk, rewriting), lat);
+            }
             HirExpr annotated = SccpFlowState.attachBounds(call, eb, rk, rewriting);
             return new Eval(annotated, Lat.ofBounds(eb, rk));
         }

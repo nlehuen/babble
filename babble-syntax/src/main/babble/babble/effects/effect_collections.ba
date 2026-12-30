@@ -1,0 +1,1073 @@
+# Concrete default collection (list, set, map, entry) nothrow rules, key hash/equality totality,
+# and symmetric for-loop non-mutation verification (BIP096-I6, D3, D5, D6, D9, D10).
+# Pure portable Babble (WASM_BARE-clean).
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def se = import("babble/types/scalar_eval.ba")
+def em = import("babble/effects/effect_model.ba")
+def esc = import("babble/effects/effect_scope.ba")
+def ebnd = import("babble/effects/effect_bounds.ba")
+def fv = import("babble/effects/fn_values.ba")
+def cm = import("babble/capabilities/cap_model.ba")
+
+def Span = tok.Span
+
+export def ConcreteForInfo = record (
+    backingExpr: ast.Expr,
+    kind: string,
+    isEntrySet: bool
+)
+
+export def isPrimitiveElemType = fn (recvT: shared m.TType): bool -> (
+    def core = m.stripNullable(recvT)
+    if core is m.TGeneric and (core.base == "array" or core.base == "slice") and not core.args.isEmpty() then (
+        def elem = core.args.get(0)
+        return elem is m.TPrim and (
+            elem.name == "byte" or elem.name == "short" or elem.name == "int" or elem.name == "long" or
+                elem.name == "float16" or elem.name == "bfloat16" or elem.name == "float" or elem.name == "double" or
+                elem.name == "bool" or elem.name == "char"
+        )
+    )
+    false
+)
+
+export def isNonMutatingListMethod = fn (name: string): bool -> (
+    match name
+        case "get" or "at" or "size" or "isEmpty" or "contains" or "containsAll" or "indexOf" or "lastIndexOf" or "equals" or "hashCode" or "toString" or "set" or "getFirst" or "getLast" or "toArray" or "copy" or "slice" then (
+            true
+        )
+        else (false)
+)
+
+def isReadOnlyCollectionMethod = fn (name: string): bool -> (
+    match name
+        case "get" or "at" or "size" or "isEmpty" or "contains" or "containsAll" or "indexOf" or "lastIndexOf" or "getFirst" or "getLast" or "getOrDefault" or "containsKey" or "containsValue" or "keySet" or "values" or "entrySet" or "getKey" or "getValue" or "equals" or "hashCode" or "toString" or "toArray" or "copy" or "slice" or "getOrBuild" then (
+            true
+        )
+        else (false)
+)
+
+def isViewFactoryMethod = fn (name: string): bool -> (
+    match name
+        case "subList" or "reversed" or "entrySet" or "keySet" or "values" or "iterator" or "listIterator" then (true)
+        else (false)
+)
+
+def exprTypeAt = fn (spanTypes: map of (string, m.TType), sp: Span): shared m.TType -> (
+    spanTypes.get(string(sp.start) + ":" + string(sp.end)) otherwise m.T_UNKNOWN
+)
+
+def receiverTypeAt = fn (receiverTypes: map of (int, m.TType), spanTypes: map of (string, m.TType), memberSpan: Span, targetSpan: Span): shared m.TType -> (
+    receiverTypes.get(memberSpan.end) otherwise exprTypeAt(spanTypes, targetSpan)
+)
+
+# ---------------------------------------------------------------- Key hashCode & equals totality
+
+def hasCustomThrowingHashCode = fn (nomId: string, h: sub.NominalHierarchy, values: mut shared fv.FnValues): bool -> (
+    def hc = h.lookupMember(nomId, "hashCode", false)
+    if hc == null or not hc.isMethod then (return false)
+    def cids = values.methodsOf(nomId, "hashCode", 0)
+    if not cids.isEmpty() then (
+        for cid in cids do (
+            def sum = values.summaries.get(cid)
+            if sum == null or em.EffectFlag.NOTHROW not in sum.flags then (return true)
+        )
+        return false
+    )
+    if hc.ty is m.TFn then (
+        def parsed = em.fromDisplay(hc.ty.effects)
+        return parsed == null or em.EffectFlag.NOTHROW not in parsed.flags
+    )
+    true
+)
+
+def checkTypeProtocol = fn (
+    t: shared m.TType,
+    requireHash: bool,
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues,
+    seen: mut shared set of string,
+    depth: int
+): bool -> (
+    if depth > 16 then (return false)
+    match t
+        case is m.TPrim then (
+            t.name != "any" and t.name != "exception" and t.name != "void"
+        )
+        case is m.TNullable then (
+            checkTypeProtocol(t.inner, requireHash, h, values, seen, depth + 1)
+        )
+        case is m.TUnion then (
+            if t.members.isEmpty() then (return false)
+            for mem in t.members do (
+                if not checkTypeProtocol(mem, requireHash, h, values, seen, depth + 1) then (return false)
+            )
+            true
+        )
+        case is m.TGeneric then (
+            match t.base
+                case "flagset" then (true)
+                case "array" or "slice" or "range" then (
+                    t.args.size() == 1 and checkTypeProtocol(t.args.get(0), requireHash, h, values, seen, depth + 1)
+                )
+                case "tuple" then (
+                    for a in t.args do (
+                        if (a is m.TTypeVar and a.variadic) or not checkTypeProtocol(a, requireHash, h, values, seen, depth + 1) then (
+                            return false
+                        )
+                    )
+                    true
+                )
+                else (false)
+        )
+        case is m.TNominal then (
+            def info = h.lookup(t.id) otherwise (return false)
+            if not h.openCollectionBases(t.id).isEmpty() or h.projectToOpenGeneric(t, "Iterable") != null or h.projectToOpenGeneric(t, "Iterator") != null then (
+                return false
+            )
+            if requireHash and hasCustomThrowingHashCode(t.id, h, values) then (
+                return false
+            )
+            match info.kind
+                case m.NominalKind.ENUM or m.NominalKind.CLASS then (true)
+                case m.NominalKind.RECORD then (
+                    if seen.contains(t.id) then (return true)
+                    seen.add(t.id)
+                    def subst = map of (string, shared m.TType) ()
+                    def n = if info.typeParams.size() < t.typeArgs.size() then (info.typeParams.size()) else (t.typeArgs.size())
+                    for i in 0..<n do (subst.put(info.typeParams.get(i).name, t.typeArgs.get(i)))
+                    def fSubst = freeze(subst)
+                    for ms in info.members.values() do (
+                        if not ms.isMethod then (
+                            def ft = if fSubst.isEmpty() then (ms.ty) else (m.substitute(ms.ty, fSubst))
+                            if not checkTypeProtocol(ft, requireHash, h, values, seen, depth + 1) then (
+                                seen.remove(t.id)
+                                return false
+                            )
+                        )
+                    )
+                    seen.remove(t.id)
+                    true
+                )
+                case m.NominalKind.INTERFACE then (
+                    if not info.isSealed then (return false)
+                    def leaves = h.sealedLeaves(t.id)
+                    if leaves.isEmpty() then (return false)
+                    for leaf in leaves do (
+                        if not leaf.typeParams.isEmpty() then (return false)
+                        if not checkTypeProtocol(m.TNominal(leaf.id, leaf.name, leaf.kind), requireHash, h, values, seen, depth + 1) then (
+                            return false
+                        )
+                    )
+                    true
+                )
+        )
+        case is m.TFn | m.TOverload | m.TTypeValue | m.TModule then (true)
+        else (false)
+)
+
+export def isNothrowHashEqType = fn (
+    t: shared m.TType,
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues
+): bool -> (
+    checkTypeProtocol(t, true, h, values, set of string (), 0)
+)
+
+export def isNothrowEqType = fn (
+    t: shared m.TType,
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues
+): bool -> (
+    checkTypeProtocol(t, false, h, values, set of string (), 0)
+)
+
+def containerTypeArg = fn (recvT: shared m.TType, index: int): shared m.TType? -> (
+    def core = m.stripNullable(recvT)
+    if core is m.TGeneric and index < core.args.size() then (
+        return core.args.get(index)
+    )
+    if core is m.TUnion and not core.members.isEmpty() then (
+        def parts = list of m.TType ()
+        for mem in core.members do (
+            def ta = containerTypeArg(mem, index) otherwise (return null)
+            parts.add(ta)
+        )
+        return m.makeUnion(freeze(parts))
+    )
+    null
+)
+
+def isNothrowHashEqPair = fn (
+    keyT: shared m.TType?,
+    argT: shared m.TType,
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues
+): bool -> (
+    keyT != null and isNothrowHashEqType(keyT, h, values) and isNothrowHashEqType(argT, h, values)
+)
+
+def isNothrowEqPair = fn (
+    elemT: shared m.TType?,
+    argT: shared m.TType,
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues
+): bool -> (
+    elemT != null and isNothrowEqType(elemT, h, values) and isNothrowEqType(argT, h, values)
+)
+
+# ---------------------------------------------------------------- Collection factories, member calls & membership
+
+export def checkCoreCollectionFactory = fn (
+    flow: mut shared ebnd.NothrowFlowState,
+    expr: ast.CallExpr,
+    kind: ast.CoreCollectionKind,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType),
+    receiverTypes: map of (int, m.TType),
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues,
+    accum: mut shared esc.EvalAccum
+): void -> (
+    if expr.args.isEmpty() then (return)
+    if kind == ast.CoreCollectionKind.ARRAY then (
+        def szE = expr.args.get(0).value
+        if not ebnd.isProvenNonNegative(flow, szE, exprTypeAt(spanTypes, szE.span), scope, currentDepth, captured, spanTypes, receiverTypes, h) then (
+            accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.OTHER, "array"))
+        )
+        return
+    )
+    if kind == ast.CoreCollectionKind.LIST then (
+        def hasListInit = expr.args.size() == 2 and expr.args.get(0).label == null and expr.args.get(1).label == "init"
+        if hasListInit then (
+            def szE = expr.args.get(0).value
+            if not ebnd.isProvenNonNegative(flow, szE, exprTypeAt(spanTypes, szE.span), scope, currentDepth, captured, spanTypes, receiverTypes, h) then (
+                accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.CALLEE, "list"))
+            )
+            return
+        )
+        var mayThrowList = false
+        for a in expr.args do (if a.label != null or a.value is ast.FnExpr then (mayThrowList = true))
+        if mayThrowList then (accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.CALLEE, "list")))
+        return
+    )
+    if kind == ast.CoreCollectionKind.SET or kind == ast.CoreCollectionKind.MAP then (
+        var mayThrow = false
+        for a in expr.args do (
+            if a.spread or a.label != null then (
+                mayThrow = true
+            ) else (
+                def at = exprTypeAt(spanTypes, a.value.span)
+                if kind == ast.CoreCollectionKind.SET then (
+                    if not isNothrowHashEqType(at, h, values) then (mayThrow = true)
+                ) else (
+                    def u = se.unwrapSingleBlock(a.value)
+                    def isEntryCall = u is ast.CallExpr and (if u.callee is ast.TypeApplyExpr then (u.callee.target) else (u.callee)) is ast.IdentExpr and ((if u.callee is ast.TypeApplyExpr then (u.callee.target) else (u.callee)) as ast.IdentExpr).name == "entry" and scope.lookupNonMember("entry") == null
+                    def kt = containerTypeArg(at, 0)
+                    if not isEntryCall or kt == null or not isNothrowHashEqType(kt, h, values) then (mayThrow = true)
+                )
+            )
+        )
+        if mayThrow then (accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.CALLEE, kind.value)))
+        return
+    )
+    if kind == ast.CoreCollectionKind.SORTED_SET or kind == ast.CoreCollectionKind.SORTED_MAP then (
+        accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.CALLEE, kind.value))
+    )
+)
+
+def isConcreteCollectionCallNothrow = fn (
+    flow: mut shared ebnd.NothrowFlowState,
+    expr: ast.CallExpr,
+    rawCallee: ast.MemberExpr,
+    recT: shared m.TType,
+    meth: string,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType),
+    receiverTypes: map of (int, m.TType),
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues
+): bool -> (
+    if rawCallee.safe then (return false)
+    for a in expr.args do (if a.spread then (return false))
+    def kind = ebnd.defaultCollectionKindOf(flow, rawCallee.target, scope, currentDepth, captured, spanTypes, receiverTypes, h)
+    if kind.isEmpty() then (return false)
+    def argc = expr.args.size()
+    def arg0T = if argc >= 1 then (exprTypeAt(spanTypes, expr.args.get(0).value.span)) else (m.T_UNKNOWN)
+    match kind
+        case "list" then (
+            match argc
+                case 0 then (meth == "size" or meth == "isEmpty" or meth == "clear" or meth == "reversed" or meth == "copy")
+                case 1 then (
+                    if meth == "add" then (return true)
+                    if meth == "get" or meth == "at" or meth == "removeAt" then (
+                        return ebnd.isProvenInBounds(flow, rawCallee.target, expr.args.get(0).value, scope, currentDepth, captured, spanTypes, receiverTypes, h)
+                    )
+                    if meth == "contains" or meth == "indexOf" or meth == "lastIndexOf" then (
+                        return isNothrowEqPair(containerTypeArg(recT, 0), arg0T, h, values)
+                    )
+                    false
+                )
+                case 2 then (
+                    meth == "set" and ebnd.isProvenInBounds(flow, rawCallee.target, expr.args.get(0).value, scope, currentDepth, captured, spanTypes, receiverTypes, h)
+                )
+                else (false)
+        )
+        case "set" then (
+            match argc
+                case 0 then (
+                    if meth == "size" or meth == "isEmpty" or meth == "clear" then (return true)
+                    if meth == "copy" then (
+                        def kt = containerTypeArg(recT, 0)
+                        return kt != null and isNothrowHashEqType(kt, h, values)
+                    )
+                    false
+                )
+                case 1 then (
+                    (meth == "contains" or meth == "add" or meth == "remove") and isNothrowHashEqPair(containerTypeArg(recT, 0), arg0T, h, values)
+                )
+                else (false)
+        )
+        case "map" then (
+            match argc
+                case 0 then (
+                    if meth == "size" or meth == "isEmpty" or meth == "clear" or meth == "keySet" or meth == "values" or meth == "entrySet" then (
+                        return true
+                    )
+                    if meth == "copy" then (
+                        def kt = containerTypeArg(recT, 0)
+                        return kt != null and isNothrowHashEqType(kt, h, values)
+                    )
+                    false
+                )
+                case 1 then (
+                    if meth == "get" or meth == "containsKey" or meth == "remove" then (
+                        return isNothrowHashEqPair(containerTypeArg(recT, 0), arg0T, h, values)
+                    )
+                    if meth == "containsValue" then (
+                        return isNothrowEqPair(containerTypeArg(recT, 1), arg0T, h, values)
+                    )
+                    false
+                )
+                case 2 then (
+                    if meth == "getOrDefault" or meth == "put" or meth == "putIfAbsent" then (
+                        return isNothrowHashEqPair(containerTypeArg(recT, 0), arg0T, h, values)
+                    )
+                    if meth == "getOrBuild" or meth == "getOrFill" then (
+                        def kIdx = if expr.args.get(0).label == "builder" or expr.args.get(1).label == "key" then (1) else (0)
+                        def kArgT = exprTypeAt(spanTypes, expr.args.get(kIdx).value.span)
+                        return isNothrowHashEqPair(containerTypeArg(recT, 0), kArgT, h, values)
+                    )
+                    false
+                )
+                else (false)
+        )
+        case "entry" then (
+            argc == 0 and (meth == "getKey" or meth == "getValue")
+        )
+        else (false)
+)
+
+export def applyBuiltinMemberCall = fn (
+    flow: mut shared ebnd.NothrowFlowState,
+    expr: ast.CallExpr,
+    rawCallee: ast.MemberExpr,
+    recT: shared m.TType,
+    meth: string,
+    biEff: em.EffectFlags,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType),
+    receiverTypes: map of (int, m.TType),
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues,
+    accum: mut shared esc.EvalAccum,
+    callHermetic: bool = true
+): void -> (
+    def core = m.stripNullable(recT)
+    def isArrOrSlice = core is m.TGeneric and (core.base == "array" or core.base == "slice")
+    def isList = core is m.TGeneric and core.base == "list"
+    def isStr = core is m.TPrim and core.name == "string"
+    def noSafeOrSpread = not rawCallee.safe and not expr.args.isEmpty() and not expr.args.get(0).spread
+    def concreteOk = callHermetic and isConcreteCollectionCallNothrow(flow, expr, rawCallee, recT, meth, scope, currentDepth, captured, spanTypes, receiverTypes, h, values)
+    def arrOrStrIdxSafe = noSafeOrSpread and (isArrOrSlice or isStr) and ebnd.isProvenInBounds(flow, rawCallee.target, expr.args.get(0).value, scope, currentDepth, captured, spanTypes, receiverTypes, h)
+    if concreteOk then (
+        accum.merge(biEff.with(em.EffectFlag.NOTHROW))
+    ) else if (isArrOrSlice or isList) and (meth == "at" or meth == "get") and expr.args.size() == 1 then (
+        if arrOrStrIdxSafe then (
+            accum.merge(em.PURE_NOTHROW_FLAGS)
+        ) else (
+            accum.merge(biEff)
+            accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, ebnd.memberDetail(rawCallee.target, if isList and meth == "at" then ("get") else (meth))))
+        )
+    ) else if isArrOrSlice and meth == "set" and expr.args.size() == 2 and not expr.args.get(1).spread then (
+        if arrOrStrIdxSafe and isPrimitiveElemType(recT) then (
+            accum.merge(em.PURE_NOTHROW_FLAGS.without(em.EffectFlag.PURE))
+        ) else if arrOrStrIdxSafe then (
+            accum.merge(biEff)
+            accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.CAST, ""))
+        ) else (
+            accum.merge(biEff)
+            accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, ebnd.memberDetail(rawCallee.target, "set")))
+        )
+    ) else if isStr and meth == "charAt" and expr.args.size() == 1 then (
+        if arrOrStrIdxSafe then (
+            accum.merge(em.PURE_NOTHROW_FLAGS)
+        ) else (
+            accum.merge(biEff)
+            accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, ebnd.memberDetail(rawCallee.target, "charAt")))
+        )
+    ) else (
+        accum.merge(biEff)
+        if em.EffectFlag.NOTHROW not in biEff then (
+            if isList and meth == "set" then (
+                accum.recordThrowSite(esc.ThrowSite(expr.span, esc.ThrowReason.BOUNDS_CHECK, ebnd.memberDetail(rawCallee.target, "set")))
+            ) else (
+                def reason = if isList or isStr or (core is m.TGeneric and (core.base == "set" or core.base == "sortedset" or core.base == "map" or core.base == "sortedmap")) then (
+                    esc.ThrowReason.JAVA_CALL
+                ) else (
+                    esc.ThrowReason.CALLEE
+                )
+                accum.recordThrowSite(esc.ThrowSite(expr.span, reason, meth))
+            )
+        )
+    )
+    if isList and not isNonMutatingListMethod(meth) then (
+        ebnd.onListMutated(flow, rawCallee.target, scope, currentDepth, captured, spanTypes, receiverTypes, h)
+    ) else if not isList and meth == "remove" then (
+        ebnd.onExternalOrUnknownMutation(flow)
+    )
+)
+
+export def checkInExpr = fn (
+    flow: ebnd.NothrowFlowState,
+    expr: ast.InExpr,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType),
+    receiverTypes: map of (int, m.TType),
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues,
+    accum: mut shared esc.EvalAccum
+): void -> (
+    def among = m.stripNullable(exprTypeAt(spanTypes, expr.right.span))
+    if not (among is m.TGeneric) or among.base == "range" or among.base == "flagset" then (return)
+    def lhsT = exprTypeAt(spanTypes, expr.left.span)
+    if among.base == "array" or among.base == "slice" then (
+        if not isNothrowEqPair(containerTypeArg(among, 0), lhsT, h, values) then (
+            accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.OTHER, "in"))
+        )
+        return
+    )
+    def kind = ebnd.defaultCollectionKindOf(flow, expr.right, scope, currentDepth, captured, spanTypes, receiverTypes, h)
+    def ok = match kind
+        case "list" then (isNothrowEqPair(containerTypeArg(among, 0), lhsT, h, values))
+        case "set" or "map" then (isNothrowHashEqPair(containerTypeArg(among, 0), lhsT, h, values))
+        else (false)
+    if not ok then (
+        accum.markMayThrowAt(esc.ThrowSite(expr.span, esc.ThrowReason.OTHER, "in"))
+    )
+)
+
+# ---------------------------------------------------------------- Symmetric D10 for-loop non-mutation
+
+export def resolveConcreteFor = fn (
+    flow: ebnd.NothrowFlowState,
+    iterable: ast.Expr,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType),
+    receiverTypes: map of (int, m.TType),
+    h: sub.NominalHierarchy
+): ConcreteForInfo? -> (
+    def u = se.unwrapSingleBlock(iterable)
+    def direct = ebnd.defaultCollectionKindOf(flow, u, scope, currentDepth, captured, spanTypes, receiverTypes, h)
+    if direct == "list" or direct == "set" then (
+        return ConcreteForInfo(u, direct, false)
+    )
+    if u is ast.CallExpr and u.args.isEmpty() and u.callee is ast.MemberExpr and not u.callee.safe then (
+        def meth = u.callee.member
+        if (meth == "entrySet" or meth == "keySet" or meth == "values") and ebnd.defaultCollectionKindOf(flow, u.callee.target, scope, currentDepth, captured, spanTypes, receiverTypes, h) == "map" then (
+            return ConcreteForInfo(u.callee.target, "map", meth == "entrySet")
+        )
+    )
+    null
+)
+
+def unwrapTransparentAndFreeze = fn (expr: ast.Expr, scope: mut shared esc.EffScope): ast.Expr -> (
+    var cur = expr
+    while true do (
+        if cur is ast.BlockExpr and cur.exprs.size() == 1 then (
+            cur = cur.exprs.get(0)
+        ) else if cur is ast.TypeApplyExpr then (
+            cur = cur.target
+        ) else if cur is ast.CallExpr and cur.callee is ast.IdentExpr and cur.callee.name == "freeze" and scope.lookupNonMember("freeze") == null and cur.args.size() == 1 and not cur.args.get(0).spread then (
+            cur = cur.args.get(0).value
+        ) else (
+            return cur
+        )
+    )
+    cur
+)
+
+def isConstSharedCapStr = fn (capStr: string?): bool -> (
+    if capStr == null or capStr.isEmpty() then (return false)
+    def c = cm.fromDisplay(capStr)
+    c != null and cm.guaranteesDeepImmutability(c)
+)
+
+def checkConstSharedFieldNom = fn (nom: m.TNominal, member: string, h: sub.NominalHierarchy): bool -> (
+    if nom.kind == m.NominalKind.INTERFACE then (return false)
+    if nom.kind == m.NominalKind.RECORD then (return true)
+    def sig = h.lookupMember(nom.id, member, false)
+    sig != null and isConstSharedCapStr(sig.cap)
+)
+
+def isConstSharedConcreteField = fn (
+    me: ast.MemberExpr,
+    spanTypes: map of (string, m.TType),
+    receiverTypes: map of (int, m.TType),
+    h: sub.NominalHierarchy
+): bool -> (
+    if me.safe then (return false)
+    def recT = receiverTypeAt(receiverTypes, spanTypes, me.span, me.target.span)
+    if m.isUnknown(recT) or m.mayBeNull(recT) then (return false)
+    if recT is m.TNominal then (return checkConstSharedFieldNom(recT, me.member, h))
+    if recT is m.TUnion and not recT.members.isEmpty() then (
+        for mem in recT.members do (
+            if not (mem is m.TNominal) or not checkConstSharedFieldNom(mem, me.member, h) then (return false)
+        )
+        return true
+    )
+    false
+)
+
+def isDirectIdent = fn (expr: ast.Expr, name: string): bool -> (
+    def u = se.unwrapSingleBlock(expr)
+    u is ast.IdentExpr and u.name == name
+)
+
+def isAnyDirectIdent = fn (expr: ast.Expr, names: set of string): bool -> (
+    def u = se.unwrapSingleBlock(expr)
+    u is ast.IdentExpr and names.contains(u.name)
+)
+
+def scanUnaliasedUses = fn (
+    expr: ast.Expr,
+    targetName: string,
+    directForIterable: bool,
+    shadowed: set of string,
+    scope: mut shared esc.EffScope,
+    aliased: mut shared list of bool
+): void -> (
+    if aliased.get(0) or shadowed.contains(targetName) then (return)
+    match expr
+        case is ast.IdentExpr then (
+            if expr.name == targetName and not directForIterable then (aliased.set(0, true))
+        )
+        case is ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then ()
+        case is ast.FnExpr then (
+            def nextS = shadowed.copy()
+            for p in expr.params do (nextS.add(p.name))
+            scanUnaliasedInStmts(expr.body.exprs, targetName, nextS, scope, aliased)
+        )
+        case is ast.BlockExpr then (
+            scanUnaliasedInStmts(expr.exprs, targetName, shadowed.copy(), scope, aliased)
+        )
+        case is ast.LiterallyExpr | ast.ForeverExpr then (
+            scanUnaliasedInStmts(expr.body.exprs, targetName, shadowed.copy(), scope, aliased)
+        )
+        case is ast.ForExpr then (
+            scanUnaliasedUses(expr.iterable, targetName, true, shadowed, scope, aliased)
+            def nextS = shadowed.copy()
+            nextS.add(expr.varName)
+            for sn in expr.slotNames do (nextS.add(sn))
+            scanUnaliasedInStmts(expr.body.exprs, targetName, nextS, scope, aliased)
+        )
+        case is ast.WhileExpr then (
+            scanUnaliasedUses(expr.test, targetName, false, shadowed, scope, aliased)
+            scanUnaliasedInStmts(expr.body.exprs, targetName, shadowed.copy(), scope, aliased)
+        )
+        case is ast.IfExpr then (
+            scanUnaliasedUses(expr.test, targetName, false, shadowed, scope, aliased)
+            scanUnaliasedInStmts(expr.thenBlock.exprs, targetName, shadowed.copy(), scope, aliased)
+            if expr.elseBranch != null then (scanUnaliasedUses(expr.elseBranch, targetName, false, shadowed, scope, aliased))
+        )
+        case is ast.MatchExpr then (
+            scanUnaliasedUses(expr.scrutinee, targetName, false, shadowed, scope, aliased)
+            for cc in expr.cases do (
+                scanUnaliasedInPattern(cc.pattern, targetName, shadowed, scope, aliased)
+                if cc.guard != null then (scanUnaliasedUses(cc.guard, targetName, false, shadowed, scope, aliased))
+                scanUnaliasedInStmts(cc.body.exprs, targetName, shadowed.copy(), scope, aliased)
+            )
+            if expr.elseClause != null then (
+                def nextS = shadowed.copy()
+                if expr.elseClause.bindingName != null then (nextS.add(expr.elseClause.bindingName))
+                scanUnaliasedInStmts(expr.elseClause.body.exprs, targetName, nextS, scope, aliased)
+            )
+        )
+        case is ast.TryExpr then (
+            scanUnaliasedInStmts(expr.tryBlock.exprs, targetName, shadowed.copy(), scope, aliased)
+            for cc in expr.catches do (
+                def nextS = shadowed.copy()
+                if cc.name != null then (nextS.add(cc.name))
+                scanUnaliasedInStmts(cc.body.exprs, targetName, nextS, scope, aliased)
+            )
+            if expr.finallyBlock != null then (
+                scanUnaliasedInStmts(expr.finallyBlock.exprs, targetName, shadowed.copy(), scope, aliased)
+            )
+        )
+        case is ast.ParallelExpr then (
+            scanUnaliasedInStmts(expr.parallelBlock.exprs, targetName, shadowed.copy(), scope, aliased)
+            if expr.joinBlock != null then (
+                scanUnaliasedInStmts(expr.joinBlock.exprs, targetName, shadowed.copy(), scope, aliased)
+            )
+        )
+        case is ast.CallExpr then (
+            def rawCallee = if expr.callee is ast.TypeApplyExpr then (expr.callee.target) else (expr.callee)
+            if rawCallee is ast.IdentExpr and rawCallee.name == "freeze" and scope.lookupNonMember("freeze") == null and expr.args.size() == 1 and not expr.args.get(0).spread then (
+                if not isDirectIdent(expr.args.get(0).value, targetName) then (
+                    scanUnaliasedUses(expr.args.get(0).value, targetName, false, shadowed, scope, aliased)
+                )
+                return
+            )
+            if rawCallee is ast.MemberExpr and not rawCallee.safe and isDirectIdent(rawCallee.target, targetName) then (
+                if isViewFactoryMethod(rawCallee.member) and not directForIterable then (
+                    aliased.set(0, true)
+                    return
+                )
+                for a in expr.args do (scanUnaliasedUses(a.value, targetName, false, shadowed, scope, aliased))
+                return
+            )
+            scanUnaliasedUses(expr.callee, targetName, false, shadowed, scope, aliased)
+            for a in expr.args do (scanUnaliasedUses(a.value, targetName, false, shadowed, scope, aliased))
+        )
+        case is ast.AssignExpr then (
+            if expr.lhs is ast.CallExpr and expr.lhs.callee is ast.MemberExpr and not expr.lhs.callee.safe and expr.lhs.callee.member == "at" and isDirectIdent(expr.lhs.callee.target, targetName) then (
+                for a in expr.lhs.args do (scanUnaliasedUses(a.value, targetName, false, shadowed, scope, aliased))
+            ) else (
+                scanUnaliasedUses(expr.lhs, targetName, false, shadowed, scope, aliased)
+            )
+            scanUnaliasedUses(expr.value, targetName, false, shadowed, scope, aliased)
+        )
+        case is ast.InExpr then (
+            scanUnaliasedUses(expr.left, targetName, false, shadowed, scope, aliased)
+            if not isDirectIdent(expr.right, targetName) then (
+                scanUnaliasedUses(expr.right, targetName, false, shadowed, scope, aliased)
+            )
+        )
+        case is ast.DefExpr then (
+            if expr.value != null then (scanUnaliasedUses(expr.value, targetName, false, shadowed, scope, aliased))
+        )
+        case is ast.DefDestrExpr then (
+            scanUnaliasedUses(expr.value, targetName, false, shadowed, scope, aliased)
+        )
+        case is ast.BinaryExpr | ast.BoolOpExpr | ast.NullCoalesceExpr then (
+            scanUnaliasedUses(expr.left, targetName, false, shadowed, scope, aliased)
+            scanUnaliasedUses(expr.right, targetName, false, shadowed, scope, aliased)
+        )
+        case is ast.RangeExpr then (
+            scanUnaliasedUses(expr.lo, targetName, false, shadowed, scope, aliased)
+            scanUnaliasedUses(expr.hi, targetName, false, shadowed, scope, aliased)
+        )
+        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (
+            scanUnaliasedUses(expr.operand, targetName, false, shadowed, scope, aliased)
+        )
+        case is ast.MemberExpr | ast.NonNullExpr | ast.TypeApplyExpr then (
+            scanUnaliasedUses(expr.target, targetName, false, shadowed, scope, aliased)
+        )
+        case is ast.AsExpr | ast.IsExpr then (
+            scanUnaliasedUses(expr.expr, targetName, false, shadowed, scope, aliased)
+        )
+        case is ast.ReturnExpr then (
+            if expr.value != null then (scanUnaliasedUses(expr.value, targetName, false, shadowed, scope, aliased))
+        )
+        case is ast.BreakExpr then (
+            if expr.value != null then (scanUnaliasedUses(expr.value, targetName, false, shadowed, scope, aliased))
+        )
+        case is ast.ThrowExpr then (
+            scanUnaliasedUses(expr.value, targetName, false, shadowed, scope, aliased)
+        )
+        case is ast.OverloadExpr then (
+            for a in expr.alts do (scanUnaliasedUses(a, targetName, false, shadowed, scope, aliased))
+        )
+        else ()
+)
+
+def scanUnaliasedInPattern = fn (
+    pat: ast.PatternAst,
+    targetName: string,
+    shadowed: set of string,
+    scope: mut shared esc.EffScope,
+    aliased: mut shared list of bool
+): void -> (
+    if aliased.get(0) or shadowed.contains(targetName) then (return)
+    match pat
+        case is ast.RelationalPattern then (
+            scanUnaliasedUses(pat.rhs, targetName, false, shadowed, scope, aliased)
+        )
+        case is ast.MembershipPattern then (
+            scanUnaliasedUses(pat.container, targetName, false, shadowed, scope, aliased)
+        )
+        case is ast.ValuePattern then (
+            scanUnaliasedUses(pat.expr, targetName, false, shadowed, scope, aliased)
+        )
+        case is ast.OrPattern then (
+            for alt in pat.alternatives do (
+                scanUnaliasedInPattern(alt, targetName, shadowed, scope, aliased)
+            )
+        )
+        case is ast.BindingPattern then (
+            if pat.args != null then (
+                for a in pat.args.args do (scanUnaliasedInPattern(a.pattern, targetName, shadowed, scope, aliased))
+            )
+        )
+        case is ast.TypeOrDestructurePattern then (
+            if pat.args != null then (
+                for a in pat.args.args do (scanUnaliasedInPattern(a.pattern, targetName, shadowed, scope, aliased))
+            )
+        )
+        else ()
+)
+
+def scanUnaliasedInStmts = fn (
+    stmts: list of ast.Expr,
+    targetName: string,
+    shadowed: mut shared set of string,
+    scope: mut shared esc.EffScope,
+    aliased: mut shared list of bool
+): void -> (
+    for st in stmts do (
+        if aliased.get(0) then (return)
+        if st is ast.DefExpr then (
+            if st.value != null then (scanUnaliasedUses(st.value, targetName, false, freeze(shadowed.copy()), scope, aliased))
+            if st.name == targetName and st.value != null and ebnd.directDefaultCollectionKind(st.value, scope).isEmpty() then (
+                shadowed.add(st.name)
+            )
+        ) else (
+            scanUnaliasedUses(st, targetName, false, freeze(shadowed.copy()), scope, aliased)
+        )
+    )
+)
+
+def isUnaliasedLocalInStmts = fn (
+    stmts: list of ast.Expr,
+    ent: esc.VarEntry,
+    currentDepth: int,
+    captured: set of string,
+    scope: mut shared esc.EffScope
+): bool -> (
+    if ent.isVar or ent.depth != currentDepth or captured.contains(ent.name) or ent.value == null then (
+        return false
+    )
+    if ebnd.directDefaultCollectionKind(ent.value, scope).isEmpty() then (return false)
+    def aliased = list(false)
+    scanUnaliasedInStmts(stmts, ent.name, set of string (), scope, aliased)
+    not aliased.get(0)
+)
+
+def anyBodyMutatesName = fn (stmts: list of ast.Expr, targetName: string): bool -> (
+    for st in stmts do (
+        if bodyMutatesName(st, targetName) then (return true)
+    )
+    false
+)
+
+def bodyMutatesName = fn (expr: ast.Expr, targetName: string): bool -> (
+    match expr
+        case is ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then (false)
+        case is ast.CallExpr then (
+            def rawCallee = if expr.callee is ast.TypeApplyExpr then (expr.callee.target) else (expr.callee)
+            if rawCallee is ast.MemberExpr and isDirectIdent(rawCallee.target, targetName) and not isReadOnlyCollectionMethod(rawCallee.member) then (
+                return true
+            )
+            if bodyMutatesName(expr.callee, targetName) then (return true)
+            for a in expr.args do (
+                if bodyMutatesName(a.value, targetName) then (return true)
+            )
+            false
+        )
+        case is ast.AssignExpr then (
+            if expr.lhs is ast.CallExpr and expr.lhs.callee is ast.MemberExpr and isDirectIdent(expr.lhs.callee.target, targetName) then (
+                return true
+            )
+            bodyMutatesName(expr.lhs, targetName) or bodyMutatesName(expr.value, targetName)
+        )
+        case is ast.BlockExpr then (anyBodyMutatesName(expr.exprs, targetName))
+        case is ast.LiterallyExpr | ast.ForeverExpr then (anyBodyMutatesName(expr.body.exprs, targetName))
+        case is ast.DefExpr then (expr.value != null and bodyMutatesName(expr.value, targetName))
+        case is ast.DefDestrExpr then (bodyMutatesName(expr.value, targetName))
+        case is ast.IfExpr then (
+            bodyMutatesName(expr.test, targetName) or
+                anyBodyMutatesName(expr.thenBlock.exprs, targetName) or
+                (expr.elseBranch != null and bodyMutatesName(expr.elseBranch, targetName))
+        )
+        case is ast.MatchExpr then (
+            if bodyMutatesName(expr.scrutinee, targetName) then (return true)
+            for cc in expr.cases do (
+                if (cc.guard != null and bodyMutatesName(cc.guard, targetName)) or anyBodyMutatesName(cc.body.exprs, targetName) then (
+                    return true
+                )
+            )
+            expr.elseClause != null and anyBodyMutatesName(expr.elseClause.body.exprs, targetName)
+        )
+        case is ast.WhileExpr then (
+            bodyMutatesName(expr.test, targetName) or anyBodyMutatesName(expr.body.exprs, targetName)
+        )
+        case is ast.ForExpr then (
+            bodyMutatesName(expr.iterable, targetName) or
+                (expr.varName != targetName and anyBodyMutatesName(expr.body.exprs, targetName))
+        )
+        case is ast.TryExpr then (
+            if anyBodyMutatesName(expr.tryBlock.exprs, targetName) then (return true)
+            for cc in expr.catches do (
+                if anyBodyMutatesName(cc.body.exprs, targetName) then (return true)
+            )
+            expr.finallyBlock != null and anyBodyMutatesName(expr.finallyBlock.exprs, targetName)
+        )
+        case is ast.ParallelExpr then (
+            anyBodyMutatesName(expr.parallelBlock.exprs, targetName) or
+                (expr.joinBlock != null and anyBodyMutatesName(expr.joinBlock.exprs, targetName))
+        )
+        case is ast.BinaryExpr | ast.BoolOpExpr | ast.NullCoalesceExpr | ast.InExpr then (
+            bodyMutatesName(expr.left, targetName) or bodyMutatesName(expr.right, targetName)
+        )
+        case is ast.RangeExpr then (
+            bodyMutatesName(expr.lo, targetName) or bodyMutatesName(expr.hi, targetName)
+        )
+        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (bodyMutatesName(expr.operand, targetName))
+        case is ast.MemberExpr | ast.NonNullExpr | ast.TypeApplyExpr then (bodyMutatesName(expr.target, targetName))
+        case is ast.AsExpr | ast.IsExpr then (bodyMutatesName(expr.expr, targetName))
+        case is ast.ReturnExpr then (expr.value != null and bodyMutatesName(expr.value, targetName))
+        case is ast.BreakExpr then (expr.value != null and bodyMutatesName(expr.value, targetName))
+        case is ast.ThrowExpr then (bodyMutatesName(expr.value, targetName))
+        else (false)
+)
+
+def collectFreshLocalCollections = fn (
+    stmts: list of ast.Expr,
+    currentDepth: int,
+    captured: set of string,
+    scope: mut shared esc.EffScope
+): shared set of string -> (
+    def cands = list of esc.VarEntry ()
+    for st in stmts do (
+        if st is ast.DefExpr and not st.isVar and st.value != null and not ebnd.directDefaultCollectionKind(st.value, scope).isEmpty() then (
+            cands.add(esc.VarEntry(st.name, false, currentDepth, list(), st.span.start, value: st.value))
+        )
+    )
+    def out = set of string ()
+    for ent in cands do (
+        if isUnaliasedLocalInStmts(stmts, ent, currentDepth, captured, scope) then (out.add(ent.name))
+    )
+    freeze(out)
+)
+
+def anyUnsafePreexistingMutation = fn (
+    stmts: list of ast.Expr,
+    safeFreshLocals: set of string,
+    spanTypes: map of (string, m.TType),
+    receiverTypes: map of (int, m.TType),
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues,
+    scope: mut shared esc.EffScope
+): bool -> (
+    for st in stmts do (
+        if hasUnsafePreexistingMutation(st, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) then (
+            return true
+        )
+    )
+    false
+)
+
+def hasUnsafePreexistingMutation = fn (
+    expr: ast.Expr,
+    safeFreshLocals: set of string,
+    spanTypes: map of (string, m.TType),
+    receiverTypes: map of (int, m.TType),
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues,
+    scope: mut shared esc.EffScope
+): bool -> (
+    match expr
+        case is ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then (false)
+        case is ast.AssignExpr then (
+            if expr.lhs is ast.MemberExpr then (return true)
+            if expr.lhs is ast.CallExpr and expr.lhs.callee is ast.MemberExpr and expr.lhs.callee.member == "at" then (
+                def rt = m.stripNullable(exprTypeAt(spanTypes, expr.lhs.callee.target.span))
+                if not (rt is m.TGeneric and rt.base == "array") and not isAnyDirectIdent(expr.lhs.callee.target, safeFreshLocals) then (
+                    return true
+                )
+            )
+            hasUnsafePreexistingMutation(expr.lhs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) or
+                hasUnsafePreexistingMutation(expr.value, safeFreshLocals, spanTypes, receiverTypes, h, values, scope)
+        )
+        case is ast.CallExpr then (
+            def rawCallee = if expr.callee is ast.TypeApplyExpr then (expr.callee.target) else (expr.callee)
+            if rawCallee is ast.MemberExpr then (
+                def recT = m.stripNullable(receiverTypeAt(receiverTypes, spanTypes, rawCallee.span, rawCallee.target.span))
+                def meth = rawCallee.member
+                if recT is m.TGeneric and (recT.base == "list" or recT.base == "set" or recT.base == "sortedset" or recT.base == "map" or recT.base == "sortedmap" or recT.base == "entry") then (
+                    if not isReadOnlyCollectionMethod(meth) and not isAnyDirectIdent(rawCallee.target, safeFreshLocals) then (
+                        return true
+                    )
+                ) else if not (recT is m.TPrim or (recT is m.TGeneric and (recT.base == "array" or recT.base == "slice" or recT.base == "range" or recT.base == "flagset" or recT.base == "tuple"))) then (
+                    def calleeT = exprTypeAt(spanTypes, rawCallee.span)
+                    if not isReadOnlyFnCall(calleeT, rawCallee, expr.args, safeFreshLocals, values, scope) then (
+                        return true
+                    )
+                )
+            ) else if rawCallee is ast.IdentExpr then (
+                if scope.lookupNonMember(rawCallee.name) != null then (
+                    def calleeT = exprTypeAt(spanTypes, expr.callee.span)
+                    if not (calleeT is m.TTypeValue) and not isReadOnlyFnCall(calleeT, rawCallee, expr.args, safeFreshLocals, values, scope) then (
+                        return true
+                    )
+                )
+            ) else (
+                return true
+            )
+            if hasUnsafePreexistingMutation(expr.callee, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) then (
+                return true
+            )
+            for a in expr.args do (
+                if hasUnsafePreexistingMutation(a.value, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) then (
+                    return true
+                )
+            )
+            false
+        )
+        case is ast.BlockExpr then (anyUnsafePreexistingMutation(expr.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        case is ast.LiterallyExpr | ast.ForeverExpr then (anyUnsafePreexistingMutation(expr.body.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        case is ast.DefExpr then (expr.value != null and hasUnsafePreexistingMutation(expr.value, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        case is ast.DefDestrExpr then (hasUnsafePreexistingMutation(expr.value, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        case is ast.IfExpr then (
+            hasUnsafePreexistingMutation(expr.test, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) or
+                anyUnsafePreexistingMutation(expr.thenBlock.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) or
+                (expr.elseBranch != null and hasUnsafePreexistingMutation(expr.elseBranch, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        )
+        case is ast.MatchExpr then (
+            if hasUnsafePreexistingMutation(expr.scrutinee, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) then (
+                return true
+            )
+            for cc in expr.cases do (
+                if (cc.guard != null and hasUnsafePreexistingMutation(cc.guard, safeFreshLocals, spanTypes, receiverTypes, h, values, scope)) or
+                    anyUnsafePreexistingMutation(cc.body.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) then (
+                    return true
+                )
+            )
+            expr.elseClause != null and anyUnsafePreexistingMutation(expr.elseClause.body.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope)
+        )
+        case is ast.WhileExpr then (
+            hasUnsafePreexistingMutation(expr.test, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) or
+                anyUnsafePreexistingMutation(expr.body.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope)
+        )
+        case is ast.ForExpr then (
+            hasUnsafePreexistingMutation(expr.iterable, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) or
+                anyUnsafePreexistingMutation(expr.body.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope)
+        )
+        case is ast.TryExpr then (
+            if anyUnsafePreexistingMutation(expr.tryBlock.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) then (
+                return true
+            )
+            for cc in expr.catches do (
+                if anyUnsafePreexistingMutation(cc.body.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) then (
+                    return true
+                )
+            )
+            expr.finallyBlock != null and anyUnsafePreexistingMutation(expr.finallyBlock.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope)
+        )
+        case is ast.ParallelExpr then (
+            anyUnsafePreexistingMutation(expr.parallelBlock.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) or
+                (expr.joinBlock != null and anyUnsafePreexistingMutation(expr.joinBlock.exprs, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        )
+        case is ast.BinaryExpr | ast.BoolOpExpr | ast.NullCoalesceExpr | ast.InExpr then (
+            hasUnsafePreexistingMutation(expr.left, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) or
+                hasUnsafePreexistingMutation(expr.right, safeFreshLocals, spanTypes, receiverTypes, h, values, scope)
+        )
+        case is ast.RangeExpr then (
+            hasUnsafePreexistingMutation(expr.lo, safeFreshLocals, spanTypes, receiverTypes, h, values, scope) or
+                hasUnsafePreexistingMutation(expr.hi, safeFreshLocals, spanTypes, receiverTypes, h, values, scope)
+        )
+        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (hasUnsafePreexistingMutation(expr.operand, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        case is ast.MemberExpr | ast.NonNullExpr | ast.TypeApplyExpr then (hasUnsafePreexistingMutation(expr.target, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        case is ast.AsExpr | ast.IsExpr then (hasUnsafePreexistingMutation(expr.expr, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        case is ast.ReturnExpr then (expr.value != null and hasUnsafePreexistingMutation(expr.value, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        case is ast.BreakExpr then (expr.value != null and hasUnsafePreexistingMutation(expr.value, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        case is ast.ThrowExpr then (hasUnsafePreexistingMutation(expr.value, safeFreshLocals, spanTypes, receiverTypes, h, values, scope))
+        else (false)
+)
+
+def isReadOnlyFnCall = fn (
+    calleeT: shared m.TType,
+    rawCallee: ast.Expr,
+    args: list of ast.CallArgAst,
+    safeFreshLocals: set of string,
+    values: mut shared fv.FnValues,
+    scope: mut shared esc.EffScope
+): bool -> (
+    if calleeT is m.TTypeValue then (
+        return not (calleeT.target is m.TNominal and calleeT.target.kind == m.NominalKind.INTERFACE)
+    )
+    if not (calleeT is m.TFn) then (return false)
+    def flags = values.effectsOf(rawCallee, scope)
+    if flags == null or em.EffectFlag.HERMETIC not in flags then (return false)
+    if (calleeT.mutThis or em.EffectFlag.MUT_THIS in flags) and not (rawCallee is ast.MemberExpr and isAnyDirectIdent(rawCallee.target, safeFreshLocals)) then (
+        return false
+    )
+    for i in 0..<args.size() do (
+        def pi = cm.paramIndexOf(calleeT, args, i)
+        if pi >= 0 and calleeT.params.get(pi).cap.startsWith("mut") and not isAnyDirectIdent(args.get(i).value, safeFreshLocals) then (
+            return false
+        )
+    )
+    true
+)
+
+export def isConcreteForLoopNonMutating = fn (
+    forExpr: ast.ForExpr,
+    info: ConcreteForInfo,
+    bodyHermetic: bool,
+    scopeStmts: list of ast.Expr,
+    scope: mut shared esc.EffScope,
+    currentDepth: int,
+    captured: set of string,
+    spanTypes: map of (string, m.TType),
+    receiverTypes: map of (int, m.TType),
+    h: sub.NominalHierarchy,
+    values: mut shared fv.FnValues
+): bool -> (
+    if not bodyHermetic then (return false)
+    def rawBacking = se.unwrapSingleBlock(info.backingExpr)
+    if rawBacking is ast.CallExpr and rawBacking.callee is ast.IdentExpr and rawBacking.callee.name == "freeze" and scope.lookupNonMember("freeze") == null then (
+        return true
+    )
+    def backing = unwrapTransparentAndFreeze(info.backingExpr, scope)
+    if backing is ast.CallExpr then (
+        return not ebnd.directDefaultCollectionKind(backing, scope).isEmpty()
+    )
+    if backing is ast.IdentExpr then (
+        def ent = scope.find(backing.name) otherwise (return false)
+        if ent.isConstShared or isConstSharedCapStr(ent.cap) then (return true)
+        if isUnaliasedLocalInStmts(scopeStmts, ent, currentDepth, captured, scope) then (
+            return not anyBodyMutatesName(forExpr.body.exprs, ent.name)
+        )
+        return false
+    )
+    if backing is ast.MemberExpr then (
+        if isConstSharedConcreteField(backing, spanTypes, receiverTypes, h) then (return true)
+        def freshLocals = collectFreshLocalCollections(scopeStmts, currentDepth, captured, scope)
+        return not anyUnsafePreexistingMutation(forExpr.body.exprs, freshLocals, spanTypes, receiverTypes, h, values, scope)
+    )
+    false
+)

@@ -58,14 +58,25 @@ public final class LoweringTargets {
             String moduleName,
             String moduleKey,
             boolean definitelyInitialized,
-            Object constantValue) {
+            Object constantValue,
+            boolean nonNullExport) {
+        public ModuleExportTarget(
+                int index,
+                String name,
+                String moduleName,
+                String moduleKey,
+                boolean definitelyInitialized,
+                Object constantValue) {
+            this(index, name, moduleName, moduleKey, definitelyInitialized, constantValue, false);
+        }
+
         public ModuleExportTarget(
                 int index,
                 String name,
                 String moduleName,
                 String moduleKey,
                 boolean definitelyInitialized) {
-            this(index, name, moduleName, moduleKey, definitelyInitialized, null);
+            this(index, name, moduleName, moduleKey, definitelyInitialized, null, false);
         }
     }
 
@@ -1494,13 +1505,35 @@ public final class LoweringTargets {
             PrimitiveKind fieldKind,
             boolean immutableField,
             boolean definitelyDefined,
-            String fieldJvmDescriptor) {
+            String fieldJvmDescriptor,
+            boolean nonNullField,
+            CoreCollectionSpec defaultCollectionKind) {
         public ClassFieldTarget {
             fieldKind = fieldKind != null ? fieldKind : PrimitiveKind.NONE;
             fieldJvmDescriptor =
                     fieldJvmDescriptor != null
                             ? fieldJvmDescriptor
                             : NominalRefTypes.primitiveDesc(fieldKind);
+        }
+
+        public ClassFieldTarget(
+                String classTypeId,
+                String memberName,
+                int memberIndex,
+                PrimitiveKind fieldKind,
+                boolean immutableField,
+                boolean definitelyDefined,
+                String fieldJvmDescriptor) {
+            this(
+                    classTypeId,
+                    memberName,
+                    memberIndex,
+                    fieldKind,
+                    immutableField,
+                    definitelyDefined,
+                    fieldJvmDescriptor,
+                    fieldKind != null && fieldKind.isPrimitive(),
+                    null);
         }
 
         public ClassFieldTarget(
@@ -1517,7 +1550,9 @@ public final class LoweringTargets {
                     fieldKind,
                     immutableField,
                     definitelyDefined,
-                    NominalRefTypes.primitiveDesc(fieldKind));
+                    NominalRefTypes.primitiveDesc(fieldKind),
+                    fieldKind != null && fieldKind.isPrimitive(),
+                    null);
         }
     }
 

@@ -279,7 +279,7 @@ fn rwSlice (s:obj, x:int) -> int {unique}
 
 ```hir
 ;; hir -O2 fn=rwSlice
-fn rwSlice (s:obj, x:int) -> int {nothrow unique}
+fn rwSlice (s:obj, x:int) -> int {unique}
   (if (>=:bool (slice-op SIZE var(s)) 8:int)
     (block
       (slice-op SET var(s) 0:int 1:byte)
@@ -355,7 +355,6 @@ fn loopHoist (s:obj, a:obj, n:int) -> int {nothrow unique}
     (block
       (def $licm0 (slice-op GET var(s#1) 0:int))
       (def $licm1 (array-op SIZE var(a)))
-      (def $licm2 (array-op GET var(a) 0:int))
       (for-range _ ..< 0:int var(n)
         (block
           (set acc +=
@@ -368,7 +367,7 @@ fn loopHoist (s:obj, a:obj, n:int) -> int {nothrow unique}
                     (for-range i ..< 0:int var($licm1)
                       (block
                         (set s#2 += (array-op GET var(a) var(i)))))
-                    (if (>:bool var($licm1) 0:int) (+:int var(s#2) var($licm2)) 0:int))))
+                    (if (>:bool var($licm1) 0:int) (+:int var(s#2) (array-op GET var(a) 0:int)) 0:int))))
               (+:int var($try0) var($try1))))))))
   var(acc)
 ```

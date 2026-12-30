@@ -738,7 +738,10 @@ final class AeGraphExtractor {
                                     .withFlagSet(
                                             wantMeta.flagSet() != null
                                                     ? wantMeta.flagSet()
-                                                    : cand.expr.meta().flagSet());
+                                                    : cand.expr.meta().flagSet())
+                                    .withNonNullSlot(
+                                            org.babblelang.opt.HirEffectAnalysis.isNonNull(
+                                                    cand.expr));
                     cand.scope.addHoist(cand.stmtIndex, cand.cseVar, cand.expr);
                     rewrites[0]++;
                 }
