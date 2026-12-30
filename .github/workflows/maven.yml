@@ -1,5 +1,6 @@
 # Build Once, Fan Out, Then Gate CI workflow for Babble:
-#   0. changes         (1 runner):  checks whether all changed files live under docs/, .agents/, README.md, or AGENTS.md (excluding axioms/README.md, checked by AxiomsTestCase); if so, runs docs-only-check and skips build/tests/batest
+#   0. changes         (1 runner):  looks for a green full run on the same git tree (ci-passed-<tree> artifact, 7 days), and if there is one
+#                                  skips everything but bip-check (manual runs and "Re-run all jobs" always run in full); checks whether all changed files live under docs/, .agents/, README.md, or AGENTS.md (excluding axioms/README.md, checked by AxiomsTestCase); if so, runs docs-only-check and skips build/tests/batest
 #   0a. formal        (1 runner):  type-checks the Lean 4 proofs, runs Babble Core and Featherweight on the specs, and uploads their BIP067 outcome records
 #   0b. docs-only-check (1 runner): runs mvn spotless:check, AGENTS.md <= 24,000-byte check, test_bip.py, audit_file_sizes.py, .agents py_compile, and relative Markdown link checks on docs/rules/skills changes
 #   0c. bip-check    (1 runner):  runs src/tools/bip.py check on every change, so BIP phases, folders, statuses, index, and links stay consistent
@@ -19,7 +20,8 @@
 #                                  then runs the BIP067 engine gate over all eleven engines (the Lean records come from the formal job, babblebabble's from babblebabble-engines):
 #                                  every case reported by every engine, skips declared in the specs, support floors
 #   5b. jdk27-canary  (1 runner):  fast forward-compatibility canary on Temurin 27 GA with --illegal-final-field-mutation=deny (JEP 500) and JDK 27 axiom checks (BIP074-D4)
-#   6. ci            (1 runner):  single required status-check gate aggregating changes, bip-check, build, unit-tests, batest, unit-coverage, batest-report, plugin-its, dogfood-examples, and jdk27-canary
+#   5c. dogfood-examples (3 runners): builds and verifies the standalone projects (babblebabble; babble-gpu-wgpu and babble-llm; raytracer, doom, and babble-zstd)
+#   6. ci            (1 runner):  records ci-passed-<tree> after a full green run; single required status-check gate aggregating changes, bip-check, build, unit-tests, batest, unit-coverage, batest-report, plugin-its, dogfood-examples, and jdk27-canary
 
 name: Java CI with Maven
 
@@ -48,7 +50,12 @@ jobs:
   changes:
     name: Detect Changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      tree: ${{ steps.passed.outputs.tree }}
+      already_passed: ${{ steps.passed.outputs.already_passed }}
       docs_only: ${{ steps.filter.outputs.docs_only }}
       is_draft: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
     steps:
@@ -93,6 +100,35 @@ jobs:
         echo "$CHANGED"
         echo "docs_only=$DOCS_ONLY"
         echo "docs_only=$DOCS_ONLY" >> "$GITHUB_OUTPUT"
+    - name: Look for a full CI run that passed on the same files
+      id: passed
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DOCS_ONLY: ${{ steps.filter.outputs.docs_only }}
+        IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
+      run: |
+        set -euo pipefail
+        # The CI Gate job uploads ci-passed-<tree> after a full green run, where <tree> is the git
+        # tree that the run checked out (for a pull request, its merge with the base branch).
+        # Manual runs and "Re-run all jobs" never reuse a result: use them to force a full run.
+        TREE="$(git rev-parse 'HEAD^{tree}')"
+        echo "tree=$TREE" >> "$GITHUB_OUTPUT"
+        echo "already_passed=false" >> "$GITHUB_OUTPUT"
+        if [ "$DOCS_ONLY" = "true" ] || [ "$IS_DRAFT" = "true" ] \
+          || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || [ "$GITHUB_RUN_ATTEMPT" != "1" ]; then
+          exit 0
+        fi
+        # Only trust runs of this repository's own branches: a fork can upload any artifact.
+        RUN_ID="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-passed-$TREE&per_page=100" \
+          --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id][0] // empty')" || RUN_ID=""
+        if [ -z "$RUN_ID" ]; then
+          echo "No earlier green run on tree $TREE: running full CI."
+          exit 0
+        fi
+        echo "already_passed=true" >> "$GITHUB_OUTPUT"
+        MESSAGE="These files already passed full CI in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID, so this run skips it."
+        echo "::notice::$MESSAGE"
+        echo "$MESSAGE" >> "$GITHUB_STEP_SUMMARY"
 
   docs-only-check:
     name: Docs-Only Format Check
@@ -175,7 +211,7 @@ jobs:
   formal:
     name: Lean 4 Formal Proofs
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.already_passed != 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -214,7 +250,7 @@ jobs:
   build:
     name: Build
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.already_passed != 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -485,7 +521,9 @@ jobs:
           org.jacoco:jacoco-maven-plugin:merge@merge-compile \
           org.jacoco:jacoco-maven-plugin:merge@merge-compile-O0 \
           org.jacoco:jacoco-maven-plugin:merge@merge-compile-O2
-        mvn -B -Pbatest --file pom.xml -DskipTests -Dspotless.check.skip=true verify
+        # The build job compiled these classes and the profiles describe them: do not recompile.
+        mvn -B -Pbatest --file pom.xml -DskipTests -Dspotless.check.skip=true \
+          -Dmaven.main.skip=true -Dmaven.test.skip=true verify
     - name: Engine gate (BIP067) over every shard's outcome records
       run: |
         mvn -B -Pbatest -pl babble-tests --file pom.xml \
@@ -575,13 +613,18 @@ jobs:
         if-no-files-found: error
 
   dogfood-examples:
-    name: Dogfood Examples (Raytracer, Doom, BabbleBabble, GPU WGPU, LLM & Zstd)
+    name: Dogfood Examples (${{ matrix.group }})
     needs: [changes, build]
     if: needs.changes.outputs.is_draft != 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [babblebabble, gpu-and-llm, raytracer-doom-zstd]
     steps:
     - uses: actions/checkout@v7
     - name: Install Mesa Lavapipe software Vulkan driver (for babble-gpu-wgpu)
+      if: matrix.group == 'gpu-and-llm'
       run: |
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
@@ -605,6 +648,7 @@ jobs:
         mkdir -p ~/.m2/repository/org
         cp -a target/m2-babble/babblelang ~/.m2/repository/org/
     - name: Build examples/raytracer via babble-maven-plugin and verify scene.ppm byte identity (JVM + Wasm)
+      if: matrix.group == 'raytracer-doom-zstd'
       run: |
         set -euo pipefail
         mvn -B -f examples/raytracer/pom.xml package
@@ -614,29 +658,34 @@ jobs:
         cmp -s examples/raytracer/target/wasm.ppm examples/raytracer/assets/scene.ppm
         node src/tools/smoke_browser_pages.mjs --raytracer examples/raytracer --require-browser
     - name: Build and verify examples/doom via babble-maven-plugin (Wasm suites, host ABI & CSP browser E2E)
+      if: matrix.group == 'raytracer-doom-zstd'
       run: |
         set -euo pipefail
         mvn -B -f examples/doom/pom.xml verify
         node src/tools/smoke_browser_pages.mjs --doom examples/doom --require-browser
     - name: Build and verify standalone examples/babblebabble via babble-maven-plugin
+      if: matrix.group == 'babblebabble'
       run: |
         mvn -B -f examples/babblebabble/pom.xml verify -Dbabble.requireBrowser=true
     - name: Build, verify, and install standalone babble-gpu-wgpu (Mesa Lavapipe Vulkan)
+      if: matrix.group == 'gpu-and-llm'
       run: |
         mvn -B -f babble-gpu-wgpu/pom.xml install
     - name: Build and verify standalone babble-llm via babble-maven-plugin (CPU, Browser WebGPU & JVM WGPU)
+      if: matrix.group == 'gpu-and-llm'
       run: |
         set -euo pipefail
         mvn -B -f babble-llm/pom.xml verify
         mvn -B -f babble-llm/pom.xml surefire:test -Pgpu -Dtest=LlmWgpuTestCase
     - name: Build and verify standalone babble-zstd via babble-maven-plugin (JVM, CLI, Wasm & libzstd oracle)
+      if: matrix.group == 'raytracer-doom-zstd'
       run: |
         mvn -B -f babble-zstd/pom.xml verify
 
   jdk27-canary:
     name: JDK 27 Canary (JEP 500 & Axioms)
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.is_draft != 'true' && needs.changes.outputs.already_passed != 'true'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -692,9 +741,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Check upstream jobs
+      id: gate
       env:
         CHANGES_RESULT: ${{ needs.changes.result }}
         DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+        ALREADY_PASSED: ${{ needs.changes.outputs.already_passed }}
         IS_DRAFT: ${{ needs.changes.outputs.is_draft }}
         BIP_CHECK_RESULT: ${{ needs.bip-check.result }}
         DOCS_ONLY_CHECK_RESULT: ${{ needs.docs-only-check.result }}
@@ -710,7 +761,7 @@ jobs:
         JDK27_CANARY_RESULT: ${{ needs.jdk27-canary.result }}
         VSCODE_WASM_LSP_RESULT: ${{ needs.vscode-and-wasm-lsp.result }}
       run: |
-        echo "changes:          $CHANGES_RESULT (docs_only=$DOCS_ONLY, is_draft=$IS_DRAFT)"
+        echo "changes:          $CHANGES_RESULT (docs_only=$DOCS_ONLY, already_passed=$ALREADY_PASSED, is_draft=$IS_DRAFT)"
         echo "bip-check:        $BIP_CHECK_RESULT"
         echo "docs-only-check:  $DOCS_ONLY_CHECK_RESULT"
         echo "formal:           $FORMAL_RESULT"
@@ -740,6 +791,10 @@ jobs:
           echo "Docs-only change detected — docs-only-check passed, skipping build, unit tests, and batest."
           exit 0
         fi
+        if [ "$ALREADY_PASSED" = "true" ]; then
+          echo "An earlier run passed full CI on the same files (linked from Detect Changes)."
+          exit 0
+        fi
         if [ "$IS_DRAFT" = "true" ]; then
           echo "::error::Draft PR build check failed (build=$BUILD_RESULT)."
           exit 1
@@ -748,6 +803,17 @@ jobs:
           echo "::error::One or more CI jobs failed."
           exit 1
         fi
+        echo "full_run=true" >> "$GITHUB_OUTPUT"
+        echo "$GITHUB_SHA" > ci-passed.txt
+    - name: Record that these files passed full CI
+      if: steps.gate.outputs.full_run == 'true'
+      continue-on-error: true
+      uses: actions/upload-artifact@v7
+      with:
+        name: ci-passed-${{ needs.changes.outputs.tree }}
+        path: ci-passed.txt
+        retention-days: 7
+        overwrite: true
 
   trigger-blog-deploy:
     name: Trigger blog-2018 deploy

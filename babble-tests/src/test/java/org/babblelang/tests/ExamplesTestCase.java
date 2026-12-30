@@ -34,16 +34,12 @@ public class ExamplesTestCase {
     private final Map<Path, SharedRoot> roots = new ConcurrentHashMap<>();
 
     private static final class SharedRoot {
-        final BabbleScriptEngine engine =
-                (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
+        final BabbleScriptEngine engine;
         final ModuleSource source;
 
         SharedRoot(Path root) throws IOException {
-            engine.put(BabbleScriptEngine.MODULE_PATH, modulePath(root));
-            this.source =
-                    engine.getEffectiveModuleSource(
-                            FileModuleSource.rooted(root), CompilationTarget.JVM);
-            engine.put(BabbleScriptEngine.MODULE_SOURCE, this.source);
+            this.engine = sharedEngine(root);
+            this.source = (ModuleSource) engine.get(BabbleScriptEngine.MODULE_SOURCE);
         }
 
         synchronized void verifyCompiles(Path file) throws Exception {
@@ -61,6 +57,18 @@ public class ExamplesTestCase {
             }
             Assertions.assertEquals("", errors.toString(), file + " compiles with warnings");
         }
+    }
+
+    /** An engine for every script of {@code root}, which compiles the modules they share once. */
+    static BabbleScriptEngine sharedEngine(Path root) throws IOException {
+        BabbleScriptEngine engine =
+                (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
+        engine.put(BabbleScriptEngine.MODULE_PATH, modulePath(root));
+        engine.put(
+                BabbleScriptEngine.MODULE_SOURCE,
+                engine.getEffectiveModuleSource(
+                        FileModuleSource.rooted(root), CompilationTarget.JVM));
+        return engine;
     }
 
     static List<Path> modulePath(Path root) {

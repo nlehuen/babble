@@ -3,7 +3,9 @@ package org.babblelang.tests;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.script.ScriptContext;
 import javax.script.ScriptEngine;
 import javax.script.ScriptException;
@@ -1746,18 +1748,19 @@ public class TypeCheckerTestCase {
         // Every example script compiles cleanly with static typing.
         List<Path> all = ExamplesTestCase.scripts();
 
+        // Scripts of one project share an engine and its module source, so that the modules they
+        // import are compiled once instead of once per script.
+        Map<Path, BabbleScriptEngine> engines = new HashMap<>();
         int passed = 0;
         List<String> report = new java.util.ArrayList<>();
         for (Path script : all) {
             Path file = script.toAbsolutePath().normalize();
             StringWriter errors = new StringWriter();
-            BabbleScriptEngine scriptEngine =
-                    (BabbleScriptEngine) BabbleScriptEngineFactory.INSTANCE.getScriptEngine();
             Path root = ExamplesTestCase.projectRoot(file);
-            scriptEngine.put(
-                    BabbleScriptEngine.MODULE_SOURCE,
-                    org.babblelang.engine.FileModuleSource.rooted(root));
-            scriptEngine.put(BabbleScriptEngine.MODULE_PATH, ExamplesTestCase.modulePath(root));
+            if (!engines.containsKey(root)) {
+                engines.put(root, ExamplesTestCase.sharedEngine(root));
+            }
+            BabbleScriptEngine scriptEngine = engines.get(root);
             scriptEngine.getContext().setErrorWriter(errors);
             scriptEngine.getContext().setWriter(new StringWriter());
             scriptEngine
