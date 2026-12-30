@@ -50,8 +50,9 @@ public interface EGraphView {
 
     /**
      * True if replacing an expression with one that omits {@code classId} is semantically sound
-     * (pure, nothrow, terminating, or already materialized on a dominating statement). Always
-     * {@code true} in pure cyclic {@link EGraph}; tracked per e-class in {@link AeGraph}.
+     * (pure, nothrow, terminating, or already materialized on a dominating statement). In the
+     * cyclic {@link EGraph} every class is droppable unless marked otherwise ({@link
+     * EGraph#markNonDroppable}); tracked per e-class in {@link AeGraph}.
      */
     boolean isDroppable(int classId);
 
@@ -100,8 +101,9 @@ public interface EGraphView {
     }
 
     /**
-     * True when evaluating {@code a} and {@code b} in swapped order preserves exact exception,
-     * non-termination, and memory-read semantics ({@code BIP096-I1} Tier 2a).
+     * True when {@code a} and {@code b}, both demanded, may be evaluated in swapped order: it
+     * preserves values, non-termination and memory reads, and still throws when either throws. Only
+     * when both may throw can it raise the other one's exception ({@code BIP096-D4}).
      */
     default boolean canSwapOperands(int a, int b) {
         return isDroppable(a) && isDroppable(b);

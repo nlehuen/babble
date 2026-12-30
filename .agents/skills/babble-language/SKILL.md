@@ -310,6 +310,7 @@ def loadOrDefault = fn io (path: string): AppConfig -> (
 *(For expected absence or malformed user input like parsing an integer, prefer `nothrow` nullable returns such as `import("std/text").parseInt(s) otherwise 8080` instead of `try`/`catch`.)*
 
 - Bare `try (...)` without `catch`/`finally` is invalid; `return`/`break`/`continue` cannot escape `finally`; `finally` attaches secondary throws via `addSuppressed`; never catch/throw `null`, `T?`, scalars, `string`, `array`, or erased generic args (`catch e: Box`, not `Box of int`). Moving a `unique` local inside `try` conservatively marks it moved in `catch`/`finally`, and narrowing on any `var` assigned inside `try` is evicted on entry to `catch`/`finally`. Keep `finally` `nothrow` to avoid extra Wasm `try_table` overhead.
+- When several pure operands of one expression throw, `-O2` may raise any one of their exceptions (`BIP096-D4`), inside `try` as well: do not rely on `a() + b()` raising the one of `a()`. Pin the order with `literally (a() + b())`, or bind the operands to locals around a side effect. No exception is ever dropped.
 
 ---
 

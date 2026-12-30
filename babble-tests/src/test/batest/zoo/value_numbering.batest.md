@@ -119,4 +119,26 @@ def crossAndBranch = fn (x: int, k: int, a: int, b: int): int -> (
 )
 ```
 
+<a id="Z3.5"></a>
+
+## Z3.5 — Swapped Operands That May Both Throw Share One Value
+
+Exhibit [Z3.5](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z3.5) of BIP045.
+
+```babble
+def swapped = fn (x: int, y: int): int -> (
+    (100 // x + 90 % y) * (90 % y + 100 // x)
+)
+```
+
+```babble
+# babble equivalent fn=swapped
+def swapped = fn (x: int, y: int): int -> (
+    def q = 100 // x
+    def r = 90 % y
+    def s = q + r
+    s * s
+)
+```
+
 [← Enclosure 2 — Algebraic Simplification & E-Graph Saturation](algebraic_simplification.batest.md) · [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 4 — Dead-Code, Dead-Store & Exception Pruning →](dead_code.batest.md)

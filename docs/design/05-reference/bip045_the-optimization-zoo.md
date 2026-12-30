@@ -52,7 +52,7 @@ flowchart LR
 
 ## 2. Master Zoo Directory
 
-All **53 implemented optimizations** across **9 enclosures**. Each ID links to the exhibit's description below, and each name to its Before / After specification in [`babble-tests/src/test/batest/zoo/`](../../../babble-tests/src/test/batest/zoo/) (`BIP045-I1`); the two showcases of §12 are in [`zoo/showcases.batest.md`](../../../babble-tests/src/test/batest/zoo/showcases.batest.md).
+All **55 implemented optimizations** across **9 enclosures**. Each ID links to the exhibit's description below, and each name to its Before / After specification in [`babble-tests/src/test/batest/zoo/`](../../../babble-tests/src/test/batest/zoo/) (`BIP045-I1`); the two showcases of §12 are in [`zoo/showcases.batest.md`](../../../babble-tests/src/test/batest/zoo/showcases.batest.md).
 
 |         ID          |                                                                          Exhibit (spec)                                                                          |            Level            |      Targets      |                                    Pass / Component                                    |                               Static Prerequisite                                |               Source BIP               |
 |---------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------|-------------------|----------------------------------------------------------------------------------------|----------------------------------------------------------------------------------|----------------------------------------|
@@ -78,6 +78,7 @@ All **53 implemented optimizations** across **9 enclosures**. Each ID links to t
 | [**Z3.2**](#Z3.2)   | [Commutative Operand Canonicalization in GVN](../../../babble-tests/src/test/batest/zoo/value_numbering.batest.md#Z3.2)                                          | `-O2`                       | JVM, Wasm         | `HirAeGraphPass` (`AeGraph`)                                                           | Commutative op or `commutative` pure call                                        | `BIP039`, `BIP057`                     |
 | [**Z3.3**](#Z3.3)   | [Alias-Partitioned Store-to-Load Forwarding (RLE)](../../../babble-tests/src/test/batest/zoo/value_numbering.batest.md#Z3.3)                                     | `-O2`                       | JVM, Wasm         | `HirAeGraphPass` (`AeGraph`)                                                           | Dominating field store with disjoint alias classes                               | `BIP014`, `BIP039`, `BIP057`           |
 | [**Z3.4**](#Z3.4)   | [Cross-Statement Acyclic E-Graph Simplification & Path-Sensitive Branch Equality](../../../babble-tests/src/test/batest/zoo/value_numbering.batest.md#Z3.4)      | `-O2`                       | JVM, Wasm         | `HirAeGraphPass` (`AeGraph`, `ScopedHashMap`)                                          | Dominating e-class defs, exact discrete/`string` branch equalities               | `BIP057`                               |
+| [**Z3.5**](#Z3.5)   | [Swapped Operands That May Both Throw Share One Value](../../../babble-tests/src/test/batest/zoo/value_numbering.batest.md#Z3.5)                                 | `-O2`                       | JVM, Wasm         | `HirAeGraphPass` (`AeGraph`)                                                           | Pure, deterministic and terminating operands; no `literally`                     | `BIP096`                               |
 | [**Z4.1**](#Z4.1)   | [Backward-Liveness Dead-Store & Dead-Accumulator Elimination](../../../babble-tests/src/test/batest/zoo/dead_code.batest.md#Z4.1)                                | `-O1`+                      | JVM, Wasm         | `HirDcePass` (`HirLiveness`)                                                           | Non-captured local dead after write; pure RHS                                    | `BIP014`, `BIP039`                     |
 | [**Z4.2**](#Z4.2)   | [Unused Pure Expression & `discard(...)` Elimination](../../../babble-tests/src/test/batest/zoo/dead_code.batest.md#Z4.2)                                        | `-O1`+                      | JVM, Wasm         | `HirDcePass`                                                                           | `pure nothrow @TERMINATING` expression                                           | `BIP007`, `BIP014`, `BIP031`           |
 | [**Z4.3**](#Z4.3)   | [Unreachable Code Truncation](../../../babble-tests/src/test/batest/zoo/dead_code.batest.md#Z4.3)                                                                | `-O1`+                      | JVM, Wasm         | `HirDcePass` / `HirSccpPass`                                                           | Statement following `return`/`break`/`continue`/`throw`                          | `BIP014`, `BIP028`                     |
@@ -100,6 +101,7 @@ All **53 implemented optimizations** across **9 enclosures**. Each ID links to t
 | [**Z8.5**](#Z8.5)   | [Counted-Range Bound Clamping (`R6`)](../../../babble-tests/src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.5)                                                | `-O2`                       | JVM, Wasm         | `PipelineRewritePass` (`PipelineRules`)                                                | Ascending integral `lo..hi`/`lo..<hi` + bound filter                             | `BIP042`                               |
 | [**Z8.6**](#Z8.6)   | [`monotone` Range Early-Exit & O(1) Whole-Range Skip (`R7`)](../../../babble-tests/src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.6)                         | `-O2`                       | JVM, Wasm         | `PipelineRewritePass` (`PipelineRules`)                                                | Integral range + unary `monotone` order filter                                   | `BIP042`                               |
 | [**Z8.7**](#Z8.7)   | [`associative` Pairwise Loop Tree Reduction (`R8`)](../../../babble-tests/src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.7)                                  | `-O2`                       | JVM, Wasm         | `PipelineRewritePass` (`PipelineRules`)                                                | Ascending integral range + `associative` binary fold                             | `BIP042`                               |
+| [**Z8.8**](#Z8.8)   | [Fusion of Stages That May Throw (`R1`)](../../../babble-tests/src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.8)                                             | `-O2`                       | JVM, Wasm         | `PipelineRewritePass` (`HirPipelineLifter`)                                            | `Z8.1`, both loops terminate, consumer never stops early                         | `BIP096`                               |
 | [**Z9.1**](#Z9.1)   | [Unboxed Primitive Lowering & Single Typed JVM Entry Points](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.1)               | `-O0`+                      | JVM, Wasm         | `HirBuilder` / `HirEmitter` / `WasmFuncEmitter`                                        | Non-nullable core scalar types (`byte`..`char`)                                  | `BIP001`, `BIP011`, `BIP065`           |
 | [**Z9.2**](#Z9.2)   | [Allocation-Free Counted Range Loops & Range Deforestation](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.2)                | `-O0`+ / `-O1`+             | JVM, Wasm         | `HirBuilder` / `LoopEmitter` / `HirIntrinsicFolder`                                    | Inline `lo..hi`/`lo..<hi` (with `.step`/`.reversed`)                             | `BIP031`                               |
 | [**Z9.3**](#Z9.3)   | [Power-of-Two & Non-Negative `%` / `//` Strength Reduction](../../../babble-tests/src/test/batest/zoo/representation_and_backends.batest.md#Z9.3)                | `-O0`+                      | JVM, Wasm         | `JvmOpEmitter` / `LoopEmitter` / `WasmCoreEmitter`                                     | Positive power-of-two divisor or non-negative dividend                           | `BIP031`                               |
@@ -427,6 +429,18 @@ Because `HirAeGraphPass` runs over a true Cranelift-style Acyclic E-Graph (`AeGr
 
 > *Soundness boundary:* Branch equality strictly excludes `float`/`double` (where IEEE-754 `==` holds for `-0.0 == 0.0` although the two are not interchangeable, since `1.0 / -0.0` is `-Infinity`, `BIP061-D4`), arbitrary `any`/class objects, captured/mutable-cell locals, and stale predicates whose operands were mutated before the `if`.
 
+<a id="Z3.5"></a>
+
+### Z3.5 — Swapped Operands That May Both Throw Share One Value
+
+*Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirAeGraphPass.java`](../../../babble-core/src/main/java/org/babblelang/opt/hir/HirAeGraphPass.java), [`AeGraph.java`](../../../babble-core/src/main/java/org/babblelang/ir/egraph/AeGraph.java)*
+
+When several operands of one expression throw, any of their exceptions may be the one that is raised ([BIP096](../04-implemented/bip096_exception-aware-optimizations-and-nothrow-inference.md) `BIP096-D4`). So `x + y` and `y + x` are one value even when both operands may throw, as long as both are pure, deterministic and terminating.
+
+**Before / After:** [`zoo/value_numbering.batest.md` § Z3.5](../../../babble-tests/src/test/batest/zoo/value_numbering.batest.md#Z3.5)
+
+> *Soundness boundary:* Every operand is still evaluated, so an expression throws after the rewrite exactly when it did before. An operand with an effect, or one that may not terminate, never changes place. `literally (x + y)` pins the order.
+
 ---
 
 ## 6. Enclosure 4 — Dead-Code, Dead-Store & Exception Pruning
@@ -750,6 +764,18 @@ Rewrites a counted-range fold `acc = op(acc, elem(i))` with a proven `associativ
 **Before / After:** [`zoo/pipeline_rewrites.batest.md` § Z8.7](../../../babble-tests/src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.7)
 
 > *Soundness boundary:* Only requires `associative` (order of elements is strictly preserved, so non-commutative associative operations like `firstNonZero` or matrix multiplication stay exact), and guards `$i < $hi - 1` so `$i + 1` and `$i + 2` never overflow even near `Integer.MAX_VALUE`.
+
+<a id="Z8.8"></a>
+
+### Z8.8 — Fusion of Stages That May Throw (`R1`)
+
+*Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirPipelineLifter.java`](../../../babble-core/src/main/java/org/babblelang/opt/hir/HirPipelineLifter.java)*
+
+Stream fusion (`Z8.1`) interleaves the producer with the consumer, so an exception of the consumer may now come before one of the producer. `BIP096-D4` allows that when both loops are pure, deterministic and terminating, and the consumer only updates locals.
+
+**Before / After:** [`zoo/pipeline_rewrites.batest.md` § Z8.8](../../../babble-tests/src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.8)
+
+> *Soundness boundary:* A consumer that stops early (`break`, `return`, `take`, `find`) is never fused with a producer that may throw, since the exceptions of the elements it skips would be lost. Nor is one whose partial result an enclosing `try` or the caller could see.
 
 ---
 

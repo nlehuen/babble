@@ -269,6 +269,11 @@ public final class PipelineRules {
             int s = inner.child(0);
             int mapExpr = inner.child(1);
 
+            // Filtering first would skip the map, and its exceptions, for rejected elements.
+            if (!g.isDroppable(mapExpr)) {
+                continue;
+            }
+
             // Case 4a: predicate does not reference outBinder
             if (isIndependentOf(g, pred, outBinder)) {
                 int pushed = g.addHelper(ENode.pipeFilter(narrowed, s, pred));

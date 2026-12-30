@@ -96,6 +96,44 @@ final class HirPipelineAnalysis {
                 && receiverVarMatches.test(vr.var().id());
     }
 
+    /**
+     * Whether evaluating {@code expr} writes nothing but {@code locals} (extended with the locals
+     * it declares) and {@code add}s to {@code collections}, and is deterministic, terminating and
+     * free of jumps. It may throw.
+     */
+    static boolean updatesOnly(
+            HirEffectAnalysis fx, HirExpr expr, Set<Integer> locals, Set<Integer> collections) {
+        if (isCollectionAddOn(expr, collections::contains)) {
+            return updatesOnly(fx, ((HirExpr.Call) expr).argExpr(0), locals, collections);
+        }
+        boolean allowed;
+        if (expr instanceof HirExpr.Def d) {
+            allowed = d.var() != null && !d.var().cell() && !d.var().isCaptured();
+            if (allowed) {
+                locals.add(d.var().id());
+            }
+        } else if (expr instanceof HirExpr.VarAssign va) {
+            allowed =
+                    locals.contains(va.var().id())
+                            && (va.operator() == null || va.var().primitiveKind().isPrimitive());
+        } else if (expr instanceof HirExpr.For f) {
+            allowed = f.countedRange() != null;
+        } else {
+            IrEffect eff = fx.shallowEffectOf(expr);
+            allowed =
+                    (eff.kind() == IrEffect.Kind.PURE || eff.kind() == IrEffect.Kind.READ)
+                            && eff.terminates()
+                            && eff.deterministic();
+        }
+        boolean[] ok = {allowed};
+        expr.forEachChild(child -> {
+            if (ok[0] && !updatesOnly(fx, child, locals, collections)) {
+                ok[0] = false;
+            }
+        });
+        return ok[0];
+    }
+
     private static void scanConsumerWrites(
             HirEffectAnalysis fx,
             Map<Integer, HirVar> freshLocalLists,

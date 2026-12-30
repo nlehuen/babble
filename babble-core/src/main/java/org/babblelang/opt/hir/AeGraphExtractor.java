@@ -67,6 +67,13 @@ final class AeGraphExtractor {
 
     record HoistEntry(HirVar var, HirExpr origExpr) {}
 
+    /**
+     * A sub-expression of the current statement.
+     *
+     * @param orderPinned whether it keeps its place among the other pinned sub-expressions
+     * @param reorderable whether it may still trade places with another reorderable one, which can
+     *     only change which of their exceptions is raised ({@code BIP096-D4})
+     */
     record SubExpr(
             int valId,
             HirExpr expr,
@@ -74,9 +81,10 @@ final class AeGraphExtractor {
             int cost,
             boolean droppable,
             boolean orderPinned,
+            boolean reorderable,
             int seqOrder) {
         SubExpr(HirExpr expr, int cost, boolean droppable, int seqOrder) {
-            this(-1, expr, null, cost, droppable, !droppable, seqOrder);
+            this(-1, expr, null, cost, droppable, !droppable, false, seqOrder);
         }
     }
 
@@ -133,7 +141,13 @@ final class AeGraphExtractor {
         }
     }
 
-    private record SubExprPlan(int valId, HirExpr expr, int cost, boolean orderPinned, int seqOrder)
+    private record SubExprPlan(
+            int valId,
+            HirExpr expr,
+            int cost,
+            boolean orderPinned,
+            boolean reorderable,
+            int seqOrder)
             implements Plan {
         @Override
         public int maxLeafId() {
@@ -436,7 +450,13 @@ final class AeGraphExtractor {
                                 sub.expr().meta().checkedType(), wantCheckedType))
                 && (!wantString || sub.expr().meta().stringType())) {
             Plan sp =
-                    new SubExprPlan(id, sub.expr(), sub.cost(), sub.orderPinned(), sub.seqOrder());
+                    new SubExprPlan(
+                            id,
+                            sub.expr(),
+                            sub.cost(),
+                            sub.orderPinned(),
+                            sub.reorderable(),
+                            sub.seqOrder());
             if (isBetter(sp, best)) {
                 best = sp;
             }
@@ -544,25 +564,36 @@ final class AeGraphExtractor {
             maxLeaf = Math.max(maxLeaf, kp.maxLeafId());
         }
         NodePlan np = new NodePlan(sumCost, maxLeaf, node, kids);
-        if (depth == 0 && violatesNonDroppableOrder(np, new int[] {-1})) {
+        if (depth == 0 && violatesNonDroppableOrder(np, new ArrayList<>())) {
             return null;
         }
         return np;
     }
 
-    private static boolean violatesNonDroppableOrder(Plan plan, int[] lastSeq) {
+    /**
+     * Whether {@code plan}, evaluated after the pinned sub-expressions of {@code before}, repeats
+     * one of them, or runs one ahead of an earlier one that it may not trade places with.
+     */
+    private static boolean violatesNonDroppableOrder(Plan plan, List<SubExprPlan> before) {
         if (plan instanceof SubExprPlan sp) {
             if (sp.orderPinned()) {
-                if (sp.seqOrder() <= lastSeq[0]) {
+                if (sp.seqOrder() < 0) {
                     return true;
                 }
-                lastSeq[0] = sp.seqOrder();
+                for (SubExprPlan prev : before) {
+                    if (sp.seqOrder() == prev.seqOrder()
+                            || (sp.seqOrder() < prev.seqOrder()
+                                    && !(sp.reorderable() && prev.reorderable()))) {
+                        return true;
+                    }
+                }
+                before.add(sp);
             }
             return false;
         }
         if (plan instanceof NodePlan np) {
             for (Plan k : np.kids()) {
-                if (violatesNonDroppableOrder(k, lastSeq)) {
+                if (violatesNonDroppableOrder(k, before)) {
                     return true;
                 }
             }

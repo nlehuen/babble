@@ -277,4 +277,33 @@ def maxInRange = fn (lo: int, hi: int): int -> (
 )
 ```
 
+<a id="Z8.8"></a>
+
+## Z8.8 — Fusion of Stages That May Throw (`R1`)
+
+Exhibit [Z8.8](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md#Z8.8) of BIP045.
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def sumRatios = fn (xs: list of int): int -> (
+    def ratios = list of int ()
+    for x in xs do (ratios.add(100 // x))
+    var total = 0
+    for y in ratios do (total += 90 % y)
+    total
+)
+```
+
+```babble
+# babble equivalent fn=sumRatios
+def sumRatios = fn (xs: list of int): int -> (
+    var total = 0
+    for x in xs do (
+        def y = 100 // x
+        total += 90 % y
+    )
+    total
+)
+```
+
 [← Enclosure 7 — Loop Motion & Predicate Reordering](loop_motion.batest.md) · [BIP045](../../../../../docs/design/05-reference/bip045_the-optimization-zoo.md) · [Enclosure 9 — Representation, Lowering & Backend Optimizations →](representation_and_backends.batest.md)

@@ -81,6 +81,7 @@ public final class EGraph implements EGraphView {
     private final Map<Integer, IntBounds> boundsOf = new HashMap<>();
     private final Set<Integer> reflexiveEqClasses = new HashSet<>();
     private final Set<Integer> nonNullClasses = new HashSet<>();
+    private final Set<Integer> nonDroppableClasses = new HashSet<>();
     private final Map<String, CallProps> callProps = new HashMap<>();
     private final Deque<Integer> worklist = new ArrayDeque<>();
     private List<DimConstraint> dimConstraints = List.of();
@@ -191,7 +192,15 @@ public final class EGraph implements EGraphView {
 
     @Override
     public boolean isDroppable(int classId) {
-        return true;
+        return !nonDroppableClasses.contains(find(classId));
+    }
+
+    /**
+     * Marks an e-class as an expression that may throw, so that no rule may drop it ({@code
+     * BIP096-D4}). Nodes added on top of it inherit the mark.
+     */
+    public void markNonDroppable(int classId) {
+        nonDroppableClasses.add(find(classId));
     }
 
     @Override
@@ -248,6 +257,12 @@ public final class EGraph implements EGraphView {
                         && node.arity() == 1
                         && hasPrimitiveNode(node.child(0)))) {
             nonNullClasses.add(id);
+        }
+        for (int i = 0; i < node.arity(); i++) {
+            if (!isDroppable(node.child(i))) {
+                nonDroppableClasses.add(id);
+                break;
+            }
         }
         if (node.isConst()) {
             constOf.put(id, node);
@@ -308,6 +323,9 @@ public final class EGraph implements EGraphView {
         }
         if (nonNullClasses.remove(r2)) {
             nonNullClasses.add(r1);
+        }
+        if (nonDroppableClasses.remove(r2)) {
+            nonDroppableClasses.add(r1);
         }
         worklist.add(r1);
         return r1;

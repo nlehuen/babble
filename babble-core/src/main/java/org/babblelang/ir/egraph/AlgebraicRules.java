@@ -67,6 +67,15 @@ public final class AlgebraicRules {
         return VERIFIER_RULES;
     }
 
+    /**
+     * The verifier rules for functions that may throw ({@code BIP096-D4}): both sides evaluate the
+     * same operands, so one throws exactly when the other does. Absorbing, cancelling, idempotence
+     * and short-circuit rules are left out, because they drop an operand.
+     */
+    public static List<EGraphView.RewriteRule> exceptionPreservingVerifierRules() {
+        return VerifierRules.EXCEPTION_PRESERVING_RULES;
+    }
+
     // ---------------------------------------------------------------- INT / LONG arithmetic
 
     private static void integralAddRules(
@@ -695,10 +704,16 @@ public final class AlgebraicRules {
                 }
             }
         }
-        // String concatenation is associative (never commutative!).
-        if (!g.allowAssociativeExpansion()) {
+        stringAssociativity(g, id, n, out);
+    }
+
+    /** String concatenation is associative (never commutative!). */
+    static void stringAssociativity(EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+        if (n.op() != ENode.Op.STR_ADD || !g.allowAssociativeExpansion()) {
             return;
         }
+        int a = n.child(0);
+        int b = n.child(1);
         for (ENode left : g.nodesIn(a)) {
             if (left.op() == ENode.Op.STR_ADD) {
                 int yz =
@@ -738,6 +753,16 @@ public final class AlgebraicRules {
                 }
             }
         }
+        callCommutativityAndAssociativity(g, id, n, out);
+    }
+
+    /** The declared or inferred laws of a pure binary callee. */
+    static void callCommutativityAndAssociativity(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+        if (n.op() != ENode.Op.CALL) {
+            return;
+        }
+        EGraph.CallProps props = g.callProps(n.symbol());
         if (props.commutative()
                 && n.arity() == 2
                 && !g.canonicalizesCommutative()

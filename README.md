@@ -316,6 +316,12 @@ def r = try (
 assert(r == "line 4: expected int")
 ```
 
+An exception is never lost, but when several operands of one expression throw, `-O2` may raise any
+one of their exceptions: `a() + b()` may fail with the exception of `b()` if both calls are pure. An
+operand that prints, writes or may run forever always keeps its place. Write `literally (a() + b())`
+where the leftmost exception matters
+([BIP096](docs/design/04-implemented/bip096_exception-aware-optimizations-and-nothrow-inference.md)).
+
 ### Classes
 
 A class is an expression too. Its body is declarative (containing fields, methods, and optional
