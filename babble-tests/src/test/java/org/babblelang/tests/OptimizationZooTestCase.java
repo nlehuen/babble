@@ -228,7 +228,7 @@ public class OptimizationZooTestCase {
         String text = Files.readString(ZOO_DOC);
         List<ZooExhibit> exhibits = zooExhibits();
         Assertions.assertEquals(
-                55, exhibits.size(), "Expected 53 numbered exhibits + 2 showcases in BIP045");
+                57, exhibits.size(), "Expected 55 numbered exhibits + 2 showcases in BIP045");
 
         // Directory rows link each ID to its description and each name to its spec's case
         Map<String, String> specLinks = new HashMap<>();

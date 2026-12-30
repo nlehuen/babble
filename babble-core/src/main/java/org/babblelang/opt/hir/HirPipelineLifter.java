@@ -23,6 +23,7 @@ import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirMatchers;
 import org.babblelang.ir.hir.HirModule;
 import org.babblelang.ir.hir.HirVar;
+import org.babblelang.ir.hir.IrEffect;
 import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
 
@@ -273,6 +274,12 @@ final class HirPipelineLifter {
             if (!areProducersDisjointFromConsumer(producerFors, tempVars, consumerFor)) {
                 return null;
             }
+            // Fused, the consumer has already handled some elements when a producer throws, and may
+            // raise its own exception first (BIP096-D4): neither may show.
+            if (b.producerMayThrow
+                    && !isUnobservableAfterThrow(stmts, consumerForIdx, consumerFor)) {
+                return null;
+            }
             b.aliasVarToBinder(consumerFor.loopVar(), curBinderSym);
             b.addDeclaredVars(consumerFor.bodyDeclaredVars());
 
@@ -339,6 +346,9 @@ final class HirPipelineLifter {
         int nextOpaqueIdx = 0;
         int nextDistinctIdx = 0;
         boolean hasRewriteOpportunity = false;
+
+        /** Whether a producer stage may throw ({@link IrEffect#isReorderable}, not nothrow). */
+        boolean producerMayThrow = false;
 
         /**
          * Locals assigned in a lifted loop body (or captured as mutable cells): a leaf reading one
@@ -473,6 +483,21 @@ final class HirPipelineLifter {
             return new SourceStage(streamId, binderSym);
         }
 
+        /**
+         * Whether {@code expr} can be a producer stage: pure, deterministic and terminating. One
+         * that may throw restricts the consumer ({@link #isUnobservableAfterThrow}).
+         */
+        private boolean isProducerStage(HirExpr expr) {
+            if (HirEffectAnalysis.isPureNothrowTerminating(expr, module)) {
+                return true;
+            }
+            if (!fx.effectOf(expr).isReorderable()) {
+                return false;
+            }
+            producerMayThrow = true;
+            return true;
+        }
+
         ProducerPeel peelProducerBody(
                 List<HirExpr> body,
                 HirVar tmpVar,
@@ -490,7 +515,8 @@ final class HirPipelineLifter {
                 HirExpr s = stmts.get(idx);
                 if (idx < stmts.size() - 1) {
                     if (s instanceof HirExpr.Def d
-                            && isPureMapDef(d, modified)
+                            && isMapDef(d, modified)
+                            && isProducerStage(d.value())
                             && countVarRefs(d.value(), tmpVar.id()) == 0) {
                         String nextBinder = "$e" + (nextBinderIdx++);
                         int mapExprId = lowerExpr(d.value());
@@ -521,10 +547,13 @@ final class HirPipelineLifter {
                 if (last instanceof HirExpr.If ifExpr
                         && ifExpr.elseBranch() == null
                         && countVarRefs(ifExpr.cond(), tmpVar.id()) == 0) {
-                    if (!HirEffectAnalysis.isPureNothrowTerminating(ifExpr.cond(), module)) {
+                    if (!isProducerStage(ifExpr.cond())) {
                         return null;
                     }
-                    boolean narrowed = containsNarrowOrRightNarrowed(ifExpr.cond());
+                    boolean narrowed =
+                            containsNarrowOrRightNarrowed(ifExpr.cond())
+                                    || !HirEffectAnalysis.isPureNothrowTerminating(
+                                            ifExpr.cond(), module);
                     int predId = lowerFilterPred(ifExpr.cond(), narrowed);
                     streamId = graph.add(ENode.pipeFilter(narrowed, streamId, predId));
                     hasRewriteOpportunity = true;
@@ -536,7 +565,7 @@ final class HirPipelineLifter {
                 HirExpr addedElem = extractListAddArg(last, tmpVar);
                 if (addedElem == null
                         || countVarRefs(addedElem, tmpVar.id()) != 0
-                        || !HirEffectAnalysis.isPureNothrowTerminating(addedElem, module)) {
+                        || !isProducerStage(addedElem)) {
                     return null;
                 }
                 HirExpr unwrappedElem = unwrapBoxConvert(addedElem);
@@ -839,6 +868,14 @@ final class HirPipelineLifter {
         }
 
         private int lowerOpaqueWithBinderDeps(HirExpr raw) {
+            int id = lowerOpaque(raw);
+            if (!HirEffectAnalysis.isPureNothrowTerminating(raw, module)) {
+                graph.markNonDroppable(id);
+            }
+            return id;
+        }
+
+        private int lowerOpaque(HirExpr raw) {
             Set<String> deps = new LinkedHashSet<>();
             collectReferencedBinders(raw, varIdToBinder, deps);
             if (sourceBinderSym != null && readsLoopVariantState(raw)) {
@@ -932,14 +969,50 @@ final class HirPipelineLifter {
         return false;
     }
 
+    /**
+     * Whether nothing can see how far {@code consumer} got when an exception leaves the pipeline:
+     * it only reads, assigns locals of the same block and adds to fresh collections of the same
+     * block that nothing else refers to, and it always runs over every element. A handler around
+     * the block cannot name them.
+     */
+    private boolean isUnobservableAfterThrow(
+            List<HirExpr> stmts, int consumerIdx, HirExpr.For consumer) {
+        Set<Integer> locals = new HashSet<>();
+        Set<Integer> collections = new HashSet<>();
+        for (int i = 0; i < consumerIdx; i++) {
+            if (!(stmts.get(i) instanceof HirExpr.Def d) || d.var() == null) {
+                continue;
+            }
+            int id = d.var().id();
+            if (d.var().cell() || d.var().isCaptured()) {
+                continue;
+            }
+            locals.add(id);
+            if ((freshLocalLists.containsKey(id) || freshLocalSets.containsKey(id))
+                    && countVarRefsInBody(stmts.subList(i + 1, consumerIdx), id) == 0) {
+                collections.add(id);
+            }
+        }
+        for (HirExpr s : consumer.body()) {
+            if (!HirPipelineAnalysis.updatesOnly(fx, s, locals, collections)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private boolean isPureMapDef(HirExpr.Def d, Set<Integer> modifiedVars) {
+        return isMapDef(d, modifiedVars)
+                && HirEffectAnalysis.isPureNothrowTerminating(d.value(), module);
+    }
+
+    private static boolean isMapDef(HirExpr.Def d, Set<Integer> modifiedVars) {
         return d.var() != null
                 && !d.var().cell()
                 && !d.var().isCaptured()
                 && !modifiedVars.contains(d.var().id())
                 && d.value().meta().wideningRank() < 0
-                && d.value().meta().checkedType() == null
-                && HirEffectAnalysis.isPureNothrowTerminating(d.value(), module);
+                && d.value().meta().checkedType() == null;
     }
 
     private boolean isProducerIterablePureNothrow(HirExpr.For prodFor) {

@@ -34,6 +34,12 @@ public final class AlgebraicTermExtractor {
 
     private final TypedEffectContext ctx;
 
+    /**
+     * Whether a local bound to a term that may throw makes the body inexpressible: a term holds a
+     * local's value only where it is used, so it would lose the exception of an unused one.
+     */
+    private boolean keepsLocalExceptions;
+
     public AlgebraicTermExtractor(TypedEffectContext ctx) {
         this.ctx = ctx;
     }
@@ -54,7 +60,11 @@ public final class AlgebraicTermExtractor {
     }
 
     public void inferAlgebraicProperties(
-            TypedCallable callable, EnumSet<Effect> effs, boolean[] mutParams, boolean mutThis) {
+            TypedCallable callable,
+            EnumSet<Effect> effs,
+            boolean terminates,
+            boolean[] mutParams,
+            boolean mutThis) {
         if (callable == null || callable.signature() == null) {
             return;
         }
@@ -67,8 +77,18 @@ public final class AlgebraicTermExtractor {
         if (!anyMut && effs.contains(Effect.PURE) && effs.contains(Effect.DETERMINISTIC)) {
             AlgebraicVerifier.Term body =
                     extractPureBlock(callable.body(), paramDecls, null, -1, null);
+            boolean terminating = terminates;
+            if (!nothrow && terminating && body != null && params.size() == 2) {
+                keepsLocalExceptions = true;
+                try {
+                    terminating =
+                            extractPureBlock(callable.body(), paramDecls, null, -1, null) != null;
+                } finally {
+                    keepsLocalExceptions = false;
+                }
+            }
             AlgebraicVerifier.verifyPureProperties(
-                    body, params, result, this::sameDomainType, nothrow, effs);
+                    body, params, result, this::sameDomainType, nothrow, terminating, effs);
         } else if (anyMut && effs.contains(Effect.HERMETIC)) {
             AlgebraicVerifier.MutBody mutBody =
                     extractMutBody(callable.body(), paramDecls, params, mutParams, mutThis);
@@ -162,7 +182,7 @@ public final class AlgebraicTermExtractor {
                 }
                 AlgebraicVerifier.Term val =
                         extractExpr(def.init(), paramIndex, locals, stateField, budget);
-                if (val == null) {
+                if (val == null || losesException(val)) {
                     return null;
                 }
                 locals.put(def.binding(), val);
@@ -191,6 +211,9 @@ public final class AlgebraicTermExtractor {
                         return null;
                     }
                 }
+                if (!isLast && losesException(nextVal)) {
+                    return null;
+                }
                 locals.put(decl, nextVal);
                 if (isLast) {
                     return nextVal;
@@ -212,6 +235,10 @@ public final class AlgebraicTermExtractor {
             return null;
         }
         return null;
+    }
+
+    private boolean losesException(AlgebraicVerifier.Term local) {
+        return keepsLocalExceptions && AlgebraicVerifier.mayThrow(local);
     }
 
     private AlgebraicVerifier.Term tryExtractEarlyReturnIf(

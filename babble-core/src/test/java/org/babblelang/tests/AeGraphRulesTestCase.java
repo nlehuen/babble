@@ -474,6 +474,37 @@ public class AeGraphRulesTestCase {
     }
 
     @Test
+    public void testReorderableOperandsSwapButOrderPinnedOnesDoNot() {
+        AeGraph g = new AeGraph(AlgebraicRules.aeGraphRules());
+        int x = g.addOpaque("x", PrimitiveKind.INT, true, false, true, null);
+        int y = g.addOpaque("y", PrimitiveKind.INT, true, false, true, null);
+        int pinned = g.addOpaque("pinned", PrimitiveKind.INT, false, false, true, null);
+        int ten = g.addConst(10, PrimitiveKind.INT);
+        int divX = addMayThrow(g, ENode.binary(ENode.Op.FLOOR_DIV, PrimitiveKind.INT, ten, x));
+        int divY = addMayThrow(g, ENode.binary(ENode.Op.FLOOR_DIV, PrimitiveKind.INT, ten, y));
+
+        // BIP096-D4: both quotients may throw, and either exception may win.
+        Assertions.assertEquals(
+                addMayThrow(g, ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, divX, divY)),
+                addMayThrow(g, ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, divY, divX)));
+
+        // An operand with another effect keeps its place, and so does every parent of it, even
+        // when the caller claims that the parent is reorderable.
+        Assertions.assertNotEquals(
+                addMayThrow(g, ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, divX, pinned)),
+                addMayThrow(g, ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, pinned, divX)));
+        int negPinned = addMayThrow(g, ENode.unary(ENode.Op.NEG, PrimitiveKind.INT, pinned));
+        Assertions.assertNotEquals(
+                addMayThrow(g, ENode.binary(ENode.Op.MUL, PrimitiveKind.INT, divX, negPinned)),
+                addMayThrow(g, ENode.binary(ENode.Op.MUL, PrimitiveKind.INT, negPinned, divX)));
+        g.verifyAcyclicityInvariants();
+    }
+
+    private static int addMayThrow(AeGraph g, ENode node) {
+        return g.addAndElaborate(node, false, true, true);
+    }
+
+    @Test
     public void testNonDroppableOperandsPreserveEvaluationAndOrderAcrossAllRules() {
         AeGraph g = new AeGraph(AlgebraicRules.aeGraphRules());
         int effA = g.addOpaque("effA", PrimitiveKind.INT, false, false, true, null);

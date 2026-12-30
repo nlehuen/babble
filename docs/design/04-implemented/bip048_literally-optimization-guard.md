@@ -193,6 +193,7 @@ flowchart LR
    - **No constant or bounds propagation out:** in `def x = literally ( 3 + 4 ); x + 1`, `x` is `OVERDEFINED` (full-range `IntBounds.TOP`) in `HirSccpPass` and opaque in `HirEGraphSimplifyPass` / `HirAeGraphPass`, so `x + 1` is not folded to `8`.
    - **Immune to DCE:** in `def x = literally ( 3 + 4 ); 0`, `literally ( 3 + 4 )` is always evaluated (never dropped, even when `valueNeeded == false`).
    - **No CSE / GVN / LICM / reordering:** `literally ( 3 + 4 ) + literally ( 3 + 4 )` evaluates both occurrences; `literally ( 3 + 4 )` inside a `while`/`for` loop is never hoisted out of the loop.
+   - **Pins which exception is raised:** when both operands of `a() + b()` throw, the optimizer may raise either exception ([BIP096](bip096_exception-aware-optimizations-and-nothrow-inference.md), `BIP096-D4`). A `try` that relies on the leftmost one writes `literally (a() + b())` (`BIP096-D6`).
 4. **Inlining (`BIP048-D7`):**
    - Calls **inside** `literally ( ... )` are never inlined.
    - A function **containing** `literally ( ... )` **may** still be inlined into its callers by `InlinePass`. When inlining, `InlinePass` binds call arguments to fresh locals (alpha-renaming parameter/local slots as usual) and preserves the `HirExpr.Literally` wrapper intact — it must **not** substitute constant argument expressions directly into `Literally`'s body. For example, inlining `def f = fn (a: int) -> ( literally ( a + 1 ) )` at `f(3)` binds `def a$1 = 3; literally ( a$1 + 1 )`, preserving the strict wall of `BIP048-D6`.

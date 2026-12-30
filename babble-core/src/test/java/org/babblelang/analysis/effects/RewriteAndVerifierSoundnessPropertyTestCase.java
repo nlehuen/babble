@@ -7,7 +7,9 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import org.babblelang.analysis.effects.AlgebraicVerifier.Binary;
+import org.babblelang.analysis.effects.AlgebraicVerifier.Call;
 import org.babblelang.analysis.effects.AlgebraicVerifier.Const;
 import org.babblelang.analysis.effects.AlgebraicVerifier.Ctor;
 import org.babblelang.analysis.effects.AlgebraicVerifier.FieldTransition;
@@ -16,6 +18,7 @@ import org.babblelang.analysis.effects.AlgebraicVerifier.Param;
 import org.babblelang.analysis.effects.AlgebraicVerifier.Term;
 import org.babblelang.analysis.effects.AlgebraicVerifier.Unary;
 import org.babblelang.analysis.model.CallableParam;
+import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.IntBounds;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.Type;
@@ -893,5 +896,187 @@ public class RewriteAndVerifierSoundnessPropertyTestCase {
         EnumSet<Effect> out = EnumSet.noneOf(Effect.class);
         AlgebraicVerifier.verifyPureProperties(body, params, result, Type::equals, out);
         return out;
+    }
+
+    @Test
+    public void testMayThrowLawsHoldForValuesAndExceptions() {
+        // BIP096-D4: a law inferred for a function that may throw means that both sides throw for
+        // the same arguments, and agree on the value otherwise.
+        List<CallableParam> params =
+                List.of(
+                        new CallableParam("a", Type.INT, false),
+                        new CallableParam("b", Type.INT, false));
+        int[] values = {-2, -1, 0, 1, 2, 3};
+        Random random = new Random(96);
+        int commutative = 0;
+        for (int round = 0; round < 4_000; round++) {
+            Term body = randomMayThrowTerm(random, 3);
+            if (round % 2 == 0) {
+                body = binary(randomOp(random), body, swapParams(body));
+            }
+            if (!AlgebraicVerifier.mayThrow(body)) {
+                continue;
+            }
+            EnumSet<Effect> laws = EnumSet.noneOf(Effect.class);
+            AlgebraicVerifier.verifyPureProperties(
+                    body, params, Type.INT, Type::equals, false, true, laws);
+            commutative += laws.contains(Effect.COMMUTATIVE) ? 1 : 0;
+            for (int a : values) {
+                for (int b : values) {
+                    if (laws.contains(Effect.COMMUTATIVE)) {
+                        assertEquals(applyTerm(body, a, b), applyTerm(body, b, a), body.toString());
+                    }
+                    for (int c : values) {
+                        if (laws.contains(Effect.ASSOCIATIVE)) {
+                            assertEquals(
+                                    applyTerm(body, applyTerm(body, a, b), c),
+                                    applyTerm(body, a, applyTerm(body, b, c)),
+                                    body.toString());
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(commutative > 50, "only " + commutative + " commutative terms");
+
+        // Without termination the exception that wins could be a divergence: infer nothing.
+        Term quotients = binary(ENode.Op.ADD, quotient(0), quotient(1));
+        EnumSet<Effect> laws = EnumSet.noneOf(Effect.class);
+        AlgebraicVerifier.verifyPureProperties(
+                quotients, params, Type.INT, Type::equals, false, true, laws);
+        assertEquals(EnumSet.of(Effect.COMMUTATIVE), laws);
+        laws.clear();
+        AlgebraicVerifier.verifyPureProperties(
+                quotients, params, Type.INT, Type::equals, false, false, laws);
+        assertEquals(EnumSet.noneOf(Effect.class), laws);
+
+        // A wrapper of an associative call evaluates both parameters, so it inherits the law; a
+        // term that skips one would hide the exception of an inner call.
+        Term call =
+                new Call(
+                        "op",
+                        List.of(intParam(0), intParam(1)),
+                        EffectSet.EMPTY,
+                        new EGraph.CallProps(false, true, false, false, false, false),
+                        Type.INT,
+                        PrimitiveKind.INT,
+                        false);
+        AlgebraicVerifier.verifyPureProperties(
+                call, params, Type.INT, Type::equals, false, true, laws);
+        assertEquals(EnumSet.of(Effect.ASSOCIATIVE), laws);
+        laws.clear();
+        Term skipping = binary(ENode.Op.FLOOR_DIV, intConst(1), intConst(0));
+        AlgebraicVerifier.verifyPureProperties(
+                skipping, params, Type.INT, Type::equals, false, true, laws);
+        assertFalse(laws.contains(Effect.ASSOCIATIVE));
+    }
+
+    private static final String THREW = "threw";
+
+    private static Term quotient(int param) {
+        return binary(ENode.Op.FLOOR_DIV, intConst(10), intParam(param));
+    }
+
+    private static Term intConst(int value) {
+        return new Const(value, Type.INT, PrimitiveKind.INT);
+    }
+
+    private static Term intParam(int index) {
+        return new Param(index, Type.INT, PrimitiveKind.INT);
+    }
+
+    private static Term binary(ENode.Op op, Term left, Term right) {
+        return new Binary(op, left, right, Type.INT, PrimitiveKind.INT);
+    }
+
+    private static ENode.Op randomOp(Random random) {
+        ENode.Op[] ops = {
+            ENode.Op.ADD, ENode.Op.MUL, ENode.Op.SUB, ENode.Op.FLOOR_DIV, ENode.Op.MOD
+        };
+        return ops[random.nextInt(ops.length)];
+    }
+
+    private static Term randomMayThrowTerm(Random random, int depth) {
+        if (depth == 0 || random.nextInt(5) == 0) {
+            return random.nextInt(3) == 0
+                    ? intConst(random.nextInt(4) - 1)
+                    : intParam(random.nextInt(2));
+        }
+        return switch (random.nextInt(8)) {
+            case 0 ->
+                    new Unary(
+                            ENode.Op.NEG,
+                            randomMayThrowTerm(random, depth - 1),
+                            Type.INT,
+                            PrimitiveKind.INT);
+            case 1 ->
+                    new Ite(
+                            new Binary(
+                                    random.nextBoolean() ? ENode.Op.LT : ENode.Op.EQ,
+                                    randomMayThrowTerm(random, depth - 1),
+                                    randomMayThrowTerm(random, depth - 1),
+                                    Type.BOOL,
+                                    PrimitiveKind.BOOL),
+                            randomMayThrowTerm(random, depth - 1),
+                            randomMayThrowTerm(random, depth - 1),
+                            Type.INT,
+                            PrimitiveKind.INT);
+            default ->
+                    binary(
+                            randomOp(random),
+                            randomMayThrowTerm(random, depth - 1),
+                            randomMayThrowTerm(random, depth - 1));
+        };
+    }
+
+    private static Term swapParams(Term term) {
+        return switch (term) {
+            case Param p -> intParam(1 - p.index());
+            case Unary u -> new Unary(u.op(), swapParams(u.operand()), u.type(), u.kind());
+            case Binary b ->
+                    new Binary(
+                            b.op(),
+                            swapParams(b.left()),
+                            swapParams(b.right()),
+                            b.type(),
+                            b.kind());
+            case Ite i ->
+                    new Ite(
+                            swapParams(i.cond()),
+                            swapParams(i.thenBranch()),
+                            swapParams(i.elseBranch()),
+                            i.type(),
+                            i.kind());
+            default -> term;
+        };
+    }
+
+    /** The value of {@code term}, or {@link #THREW} when an argument or an operator threw. */
+    private static Object applyTerm(Term term, Object a, Object b) {
+        if (THREW.equals(a) || THREW.equals(b)) {
+            return THREW;
+        }
+        try {
+            return evalTerm(term, a, b);
+        } catch (EvalDivByZeroException _) {
+            return THREW;
+        }
+    }
+
+    private static Object evalTerm(Term term, Object a, Object b) {
+        return switch (term) {
+            case Param p -> p.index() == 0 ? a : b;
+            case Const c -> c.value();
+            case Unary u -> -((Integer) evalTerm(u.operand(), a, b));
+            case Binary n ->
+                    evalBinaryOp(
+                            n.op(), n.kind(), evalTerm(n.left(), a, b), evalTerm(n.right(), a, b));
+            case Ite i ->
+                    evalTerm(
+                            (Boolean) evalTerm(i.cond(), a, b) ? i.thenBranch() : i.elseBranch(),
+                            a,
+                            b);
+            default -> throw new IllegalStateException("Unexpected term " + term);
+        };
     }
 }

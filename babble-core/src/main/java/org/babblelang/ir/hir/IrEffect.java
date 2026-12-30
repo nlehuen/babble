@@ -150,6 +150,16 @@ public record IrEffect(
                 && deterministic;
     }
 
+    /**
+     * True if this expression may be evaluated before or after another reorderable expression that
+     * is demanded together with it ({@code BIP096-D4}): it is value-numberable and terminates, but
+     * it may throw. When several of them throw, the order decides which exception is raised, so
+     * none of them may be dropped or speculated on this basis.
+     */
+    public boolean isReorderable() {
+        return isValueNumberable() && terminates;
+    }
+
     /** True if this expression is a deterministic, terminating, nothrow heap read. */
     public boolean isReadFloatable() {
         return kind == Kind.READ && nothrow && terminates && deterministic;

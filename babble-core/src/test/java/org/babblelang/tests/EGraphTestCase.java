@@ -1023,4 +1023,44 @@ public class EGraphTestCase {
         Assertions.assertEquals(0, bestRange.children().get(0).node().literal());
         Assertions.assertEquals(50, bestRange.children().get(1).node().literal());
     }
+
+    @Test
+    public void testNonDroppableMapIsNotPushedBelowAFilterThatDropsIt() {
+        // BIP096-D4: a filter that does not read the mapped value may move before the map only
+        // when skipping the map cannot lose an exception.
+        for (boolean mayThrow : new boolean[] {false, true}) {
+            EGraph g = new EGraph();
+            int e0 = g.add(ENode.opaque("$e0", PrimitiveKind.INT));
+            int flag = g.add(ENode.opaque("flag", PrimitiveKind.BOOL));
+            int f = g.add(ENode.call("f", PrimitiveKind.INT, e0));
+            if (mayThrow) {
+                g.markNonDroppable(f);
+            }
+            int src = g.add(ENode.pipeSrc("xs", PrimitiveKind.INT));
+            int mapped = g.add(ENode.pipeMap("$e1", PrimitiveKind.INT, src, f));
+            int filtered = g.add(ENode.pipeFilter(false, mapped, flag));
+            g.saturate(PipelineRules.allRules(), 8, 192);
+            boolean pushed =
+                    g.nodesIn(filtered).stream().anyMatch(n -> n.op() == ENode.Op.PIPE_MAP);
+            Assertions.assertEquals(!mayThrow, pushed);
+        }
+    }
+
+    @Test
+    public void testNonDroppableMarkSurvivesUnionAndParents() {
+        EGraph g = new EGraph();
+        int a = g.add(ENode.opaque("a", PrimitiveKind.INT));
+        int b = g.add(ENode.opaque("b", PrimitiveKind.INT));
+        int c = g.add(ENode.opaque("c", PrimitiveKind.INT));
+        g.markNonDroppable(a);
+        Assertions.assertFalse(g.isDroppable(a));
+        Assertions.assertTrue(g.isDroppable(b));
+        Assertions.assertFalse(
+                g.isDroppable(g.add(ENode.binary(ENode.Op.ADD, PrimitiveKind.INT, b, a))));
+        g.union(b, a);
+        g.union(c, b);
+        Assertions.assertFalse(g.isDroppable(a));
+        Assertions.assertFalse(g.isDroppable(b));
+        Assertions.assertFalse(g.isDroppable(c));
+    }
 }

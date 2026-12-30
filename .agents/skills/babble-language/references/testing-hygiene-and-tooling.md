@@ -56,6 +56,7 @@ Inside the Babble repository, **default to `.batest.md` specs under `babble-test
 - **Separate compile-time vs. runtime expectations strictly:**
   - `diagnostic`: **mandatory** for all compile-time errors and compiler warnings (exact `RICH_PLAIN` output with error code and source span; no `regex` allowed). Never use `error` for compile-time failures. Write the expected diagnostic directly (or bless with `-Dbatest.updateDiagnostics=true`), inspect every rendered span/code, and never leave `placeholder` blocks behind.
   - `error`: strictly for expected **runtime** exceptions only (optional `# error regex` or `# error backend:wasm`).
+  - `error-any`: in place of `error` when several pure operands of one expression throw and the optimizer may raise either exception (`BIP096-D7`); at least two distinct errors, one per line (optional `# error-any regex`). To test the order itself, use `error` and wrap the expression in `literally (...)`.
   - `stderr`: expected **runtime** stderr only (compiler warnings always go in `diagnostic`).
   - `stacktrace`: expected demangled logical stack traces (`# stacktrace -O1,-O2` for `[inlined]` frames).
 - **IR goldens & behavioral equivalence:**

@@ -16,6 +16,7 @@ import org.babblelang.common.TestOnly;
 import org.babblelang.effects.Effect;
 import org.babblelang.ir.egraph.AlgebraicRules;
 import org.babblelang.ir.egraph.EGraph;
+import org.babblelang.ir.egraph.EGraphView;
 import org.babblelang.ir.egraph.ENode;
 
 /**
@@ -269,7 +270,7 @@ final class AlgebraicVerifier {
             Type result,
             BiPredicate<Type, Type> sameDomain,
             EnumSet<Effect> out) {
-        verifyPureProperties(body, params, result, sameDomain, true, out);
+        verifyPureProperties(body, params, result, sameDomain, true, true, out);
     }
 
     static void verifyPureProperties(
@@ -278,6 +279,7 @@ final class AlgebraicVerifier {
             Type result,
             BiPredicate<Type, Type> sameDomain,
             boolean nothrow,
+            boolean terminating,
             EnumSet<Effect> out) {
         if (body == null || params.isEmpty()) {
             return;
@@ -289,19 +291,25 @@ final class AlgebraicVerifier {
         if (isInjective(body, params, result)) {
             out.add(Effect.INJECTIVE);
         }
-        // 2. Binary equational laws via bounded E-graph equivalence saturation (requires nothrow
-        // so absorbing rewrites like 0 * e -> 0 cannot drop exceptions).
-        if (nothrow
+        // 2. Binary equational laws via bounded E-graph equivalence saturation. A function that may
+        // throw must terminate, and its laws may use only rules that keep every operand, so that
+        // both sides throw for the same inputs (BIP096-D4): 0 * e -> 0 would drop an exception.
+        if ((nothrow || terminating)
                 && params.size() == 2
                 && sameDomain.test(params.get(0).type(), params.get(1).type())) {
             PrimitiveKind pk = primitiveKindOf(params.get(0).type());
-            if (checkCommutative(body, pk)) {
+            List<EGraphView.RewriteRule> rules =
+                    nothrow
+                            ? AlgebraicRules.verifierRules()
+                            : AlgebraicRules.exceptionPreservingVerifierRules();
+            if (checkCommutative(body, pk, rules)) {
                 out.add(Effect.COMMUTATIVE);
             }
             if (sameDomain.test(params.get(0).type(), result)
                     && result != Type.NULL
                     && result != Type.NOTHING
-                    && checkAssociative(body, pk)) {
+                    && (nothrow || (alwaysEvaluates(body, 0) && alwaysEvaluates(body, 1)))
+                    && checkAssociative(body, pk, rules)) {
                 out.add(Effect.ASSOCIATIVE);
             }
         }
@@ -319,6 +327,56 @@ final class AlgebraicVerifier {
                 }
             }
         }
+    }
+
+    /**
+     * Whether every evaluation of {@code term} reads parameter {@code index}. In {@code f(f(a, b),
+     * c)} the inner call always runs, so a term that skips the parameter would hide its exception.
+     */
+    private static boolean alwaysEvaluates(Term term, int index) {
+        return switch (term) {
+            case Param p -> p.index() == index;
+            case Const c -> false;
+            case Opaque o -> false;
+            case Unary u -> alwaysEvaluates(u.operand(), index);
+            case Binary b ->
+                    alwaysEvaluates(b.left(), index)
+                            || (b.op() != ENode.Op.AND
+                                    && b.op() != ENode.Op.OR
+                                    && alwaysEvaluates(b.right(), index));
+            case Ite ite ->
+                    alwaysEvaluates(ite.cond(), index)
+                            || (alwaysEvaluates(ite.thenBranch(), index)
+                                    && alwaysEvaluates(ite.elseBranch(), index));
+            case Cast c -> alwaysEvaluates(c.operand(), index);
+            case Call c -> c.args().stream().anyMatch(a -> alwaysEvaluates(a, index));
+            case Ctor c -> c.args().stream().anyMatch(a -> alwaysEvaluates(a, index));
+        };
+    }
+
+    /** Whether evaluating {@code term} may throw, as far as its operators tell. */
+    static boolean mayThrow(Term term) {
+        return switch (term) {
+            case Param p -> false;
+            case Const c -> false;
+            case Opaque o -> false;
+            case Unary u -> mayThrow(u.operand());
+            case Binary b ->
+                    b.op() == ENode.Op.FLOOR_DIV
+                            || b.op() == ENode.Op.MOD
+                            || mayThrow(b.left())
+                            || mayThrow(b.right());
+            case Ite ite ->
+                    mayThrow(ite.cond())
+                            || mayThrow(ite.thenBranch())
+                            || mayThrow(ite.elseBranch());
+            case Cast c -> true;
+            case Call c ->
+                    c.calleeEffects() == null
+                            || !c.calleeEffects().has(Effect.NOTHROW)
+                            || c.args().stream().anyMatch(AlgebraicVerifier::mayThrow);
+            case Ctor c -> true;
+        };
     }
 
     private static boolean isDirectIdempotentDelegation(Term body) {
@@ -364,16 +422,26 @@ final class AlgebraicVerifier {
     // checks
 
     static boolean checkCommutative(Term body, PrimitiveKind argKind) {
+        return checkCommutative(body, argKind, AlgebraicRules.verifierRules());
+    }
+
+    private static boolean checkCommutative(
+            Term body, PrimitiveKind argKind, List<EGraphView.RewriteRule> rules) {
         EGraph g = new EGraph();
         int a = g.add(ENode.opaque("$a", argKind));
         int b = g.add(ENode.opaque("$b", argKind));
         int ab = lower(body, new int[] {a, b}, g);
         int ba = lower(body, new int[] {b, a}, g);
-        g.saturate(AlgebraicRules.verifierRules(), VERIFIER_MAX_ITERS, VERIFIER_MAX_NODES);
+        g.saturate(rules, VERIFIER_MAX_ITERS, VERIFIER_MAX_NODES);
         return g.areEquivalent(ab, ba);
     }
 
     static boolean checkAssociative(Term body, PrimitiveKind argKind) {
+        return checkAssociative(body, argKind, AlgebraicRules.verifierRules());
+    }
+
+    private static boolean checkAssociative(
+            Term body, PrimitiveKind argKind, List<EGraphView.RewriteRule> rules) {
         EGraph g = new EGraph();
         int a = g.add(ENode.opaque("$a", argKind));
         int b = g.add(ENode.opaque("$b", argKind));
@@ -382,7 +450,7 @@ final class AlgebraicVerifier {
         int lhs = lower(body, new int[] {ab, c}, g);
         int bc = lower(body, new int[] {b, c}, g);
         int rhs = lower(body, new int[] {a, bc}, g);
-        g.saturate(AlgebraicRules.verifierRules(), VERIFIER_MAX_ITERS, VERIFIER_MAX_NODES);
+        g.saturate(rules, VERIFIER_MAX_ITERS, VERIFIER_MAX_NODES);
         return g.areEquivalent(lhs, rhs);
     }
 
@@ -445,6 +513,11 @@ final class AlgebraicVerifier {
         return g.areEquivalent(sxy, syx);
     }
 
+    /** Casts to different reference types throw for different operands, so they never merge. */
+    private static String castSymbol(Cast cast) {
+        return "$cast:" + (cast.kind() == PrimitiveKind.NONE ? cast.type() : cast.kind());
+    }
+
     private static int lower(Term term, int[] paramIds, EGraph g) {
         int id =
                 switch (term) {
@@ -471,7 +544,7 @@ final class AlgebraicVerifier {
                         int inner = lower(c.operand(), paramIds, g);
                         yield c.srcType().equals(c.type())
                                 ? inner
-                                : g.add(ENode.call("$cast:" + c.kind(), c.kind(), inner));
+                                : g.add(ENode.call(castSymbol(c), c.kind(), inner));
                     }
                     case Call c -> {
                         if (c.props() != null && !c.props().equals(EGraph.CallProps.NONE)) {

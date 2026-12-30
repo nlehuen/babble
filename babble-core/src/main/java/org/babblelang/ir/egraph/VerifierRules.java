@@ -20,6 +20,31 @@ final class VerifierRules {
                     VerifierRules::iteAndOrderRules,
                     VerifierRules::callInvolutionRule);
 
+    /** See {@link AlgebraicRules#exceptionPreservingVerifierRules}. */
+    static final List<EGraphView.RewriteRule> EXCEPTION_PRESERVING_RULES =
+            List.of(
+                    VerifierRules::eagerCommutativityAndAssociativity,
+                    VerifierRules::floatingCommutativity,
+                    VerifierRules::integralDistributivityAndNegRules,
+                    VerifierRules::comparisonFlips,
+                    AlgebraicRules::stringAssociativity,
+                    AlgebraicRules::callCommutativityAndAssociativity);
+
+    /** The operators that evaluate both operands and are commutative and associative. */
+    private static void eagerCommutativityAndAssociativity(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+        boolean eligible =
+                switch (n.op()) {
+                    case ADD, MUL -> n.isIntegral();
+                    case BIT_AND, BIT_OR, BIT_XOR ->
+                            n.isIntegral() || n.kind() == PrimitiveKind.BOOL;
+                    default -> false;
+                };
+        if (eligible) {
+            RuleSupport.emitCommutativeAndAssociative(g, id, n, n.child(0), n.child(1), out);
+        }
+    }
+
     /**
      * Verifier-only division identity: {@code b * (a // b) + (a mod b) == a} for non-zero {@code
      * b}.
@@ -63,16 +88,22 @@ final class VerifierRules {
         }
     }
 
+    private static void floatingCommutativity(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+        if ((n.op() == ENode.Op.ADD || n.op() == ENode.Op.MUL)
+                && n.isFloating()
+                && !g.canonicalizesCommutative()
+                && g.find(n.child(0)) != g.find(n.child(1))) {
+            out.addAndUnion(id, ENode.binary(n.op(), n.kind(), n.child(1), n.child(0)));
+        }
+    }
+
     private static void floatingCommutativityRules(
             EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
         if (!n.isFloating()) {
             return;
         }
-        if ((n.op() == ENode.Op.ADD || n.op() == ENode.Op.MUL)
-                && !g.canonicalizesCommutative()
-                && g.find(n.child(0)) != g.find(n.child(1))) {
-            out.addAndUnion(id, ENode.binary(n.op(), n.kind(), n.child(1), n.child(0)));
-        }
+        floatingCommutativity(g, id, n, out);
         if (n.op() == ENode.Op.NEG) {
             for (ENode inner : g.nodesIn(n.child(0))) {
                 if (inner.op() == ENode.Op.NEG && inner.kind() == n.kind()) {
@@ -215,6 +246,28 @@ final class VerifierRules {
                 && g.find(n.child(0)) != g.find(n.child(1))) {
             out.addAndUnion(id, ENode.binary(n.op(), PrimitiveKind.BOOL, n.child(1), n.child(0)));
         }
+        orderFlips(id, n, out);
+    }
+
+    /** {@code a == b <-> b == a} on primitives, and {@code a < b <-> b > a}. */
+    private static void comparisonFlips(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+        if ((n.op() == ENode.Op.EQ || n.op() == ENode.Op.NEQ)
+                && isPrimitiveClass(g, n.child(0))
+                && isPrimitiveClass(g, n.child(1))
+                && g.find(n.child(0)) != g.find(n.child(1))) {
+            out.addAndUnion(id, ENode.binary(n.op(), PrimitiveKind.BOOL, n.child(1), n.child(0)));
+        }
+        orderFlips(id, n, out);
+    }
+
+    /** Whether {@code ==} on the class can run no user-defined {@code equals}. */
+    private static boolean isPrimitiveClass(EGraphView g, int classId) {
+        PrimitiveKind kind = RuleSupport.inferClassKind(g, classId);
+        return kind != null && kind.isPrimitive();
+    }
+
+    private static void orderFlips(int id, ENode n, EGraphView.MatchRecorder out) {
         if (n.op() == ENode.Op.LT
                 || n.op() == ENode.Op.LTE
                 || n.op() == ENode.Op.GT

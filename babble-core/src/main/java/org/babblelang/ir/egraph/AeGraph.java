@@ -47,6 +47,10 @@ public final class AeGraph implements EGraphView {
         boolean droppable;
         boolean pureDroppable;
         boolean nonMutating;
+
+        /** Pure, deterministic and terminating, but maybe throwing ({@code BIP096-D4}). */
+        boolean reorderable;
+
         boolean frozen;
 
         EClassEntry(int id, boolean droppable, boolean pureDroppable, boolean nonMutating) {
@@ -271,9 +275,10 @@ public final class AeGraph implements EGraphView {
         }
         // Tier 2a (BIP096-I1): allow swapping when at most one side is non-droppable and the
         // droppable side either reads no mutable memory or the non-droppable side cannot mutate
-        // memory. Never swap two non-droppable operands.
+        // memory. Tier 2b (BIP096-D4): two operands that may both throw swap when both are
+        // reorderable, and never otherwise (effects, non-termination, literally).
         if (!isDroppable(fa) && !isDroppable(fb)) {
-            return false;
+            return isReorderable(fa) && isReorderable(fb);
         }
         if (isDroppable(fa)) {
             return isPureDroppable(fa) || isNonMutating(fb);
@@ -284,6 +289,10 @@ public final class AeGraph implements EGraphView {
     private boolean isPureDroppable(int classId) {
         int root = find(classId);
         return arena.get(root).pureDroppable || Boolean.TRUE.equals(scopedPureDroppable.get(root));
+    }
+
+    private boolean isReorderable(int classId) {
+        return arena.get(find(classId)).reorderable || isPureDroppable(classId);
     }
 
     private boolean isNonMutating(int classId) {
@@ -370,6 +379,15 @@ public final class AeGraph implements EGraphView {
      * load or store already proved non-nullability and initialization).
      */
     public int addAndElaborate(ENode raw, boolean droppable, boolean allowGvn) {
+        return addAndElaborate(raw, droppable, allowGvn, false);
+    }
+
+    /**
+     * Inserts {@code raw}, whose expression is {@code reorderable} when it is pure, deterministic
+     * and terminating but may throw ({@code BIP096-D4}, {@code IrEffect.isReorderable}).
+     */
+    public int addAndElaborate(
+            ENode raw, boolean droppable, boolean allowGvn, boolean reorderable) {
         ENode canon = canonicalize(raw);
         if (canon.isConst()) {
             return internConst(canon);
@@ -394,12 +412,15 @@ public final class AeGraph implements EGraphView {
                         || (allowGvn
                                 && canon.op() != ENode.Op.OPAQUE
                                 && allChildrenNonMutating(canon));
+        boolean reorder = reorderable && allChildrenReorderable(canon);
         if (arena.size() >= maxNodes) {
             EClassEntry fallback = allocateEntry(canon, droppable, pureDrop, nonMut);
+            fallback.reorderable = reorder;
             fallback.frozen = true;
             return fallback.id;
         }
         EClassEntry entry = allocateEntry(canon, droppable, pureDrop, nonMut);
+        entry.reorderable = reorder;
         int id = entry.id;
         if (allowGvn) {
             gvn.put(canon, id);
@@ -441,6 +462,7 @@ public final class AeGraph implements EGraphView {
                 helperDroppable && !isMemoryReadOp(canon) && allChildrenPureDroppable(canon);
         boolean helperNonMut = isSafeHelperOp(canon) && allChildrenNonMutating(canon);
         EClassEntry helper = allocateEntry(canon, helperDroppable, helperPureDrop, helperNonMut);
+        helper.reorderable = isSafeHelperOp(canon) && allChildrenReorderable(canon);
         if (helperDroppable) {
             gvn.put(canon, helper.id);
         }
@@ -550,6 +572,15 @@ public final class AeGraph implements EGraphView {
     private boolean allChildrenPureDroppable(ENode node) {
         for (int i = 0; i < node.arity(); i++) {
             if (!isPureDroppable(node.child(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean allChildrenReorderable(ENode node) {
+        for (int i = 0; i < node.arity(); i++) {
+            if (!isReorderable(node.child(i))) {
                 return false;
             }
         }

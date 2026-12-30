@@ -1162,7 +1162,8 @@ public final class EffectChecker {
         }
 
         if (callable.isFunction()) {
-            algebraic.inferAlgebraicProperties(callable, effs, raw.mutParams(), mutThis);
+            algebraic.inferAlgebraicProperties(
+                    callable, effs, raw.effects().terminating(), raw.mutParams(), mutThis);
         } else if (callable.isPrimaryConstructor()) {
             TypedTypeDecl ownerTd = tree.typeDecl(callable.ownerTypeDeclId());
             if (ownerTd != null

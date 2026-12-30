@@ -993,7 +993,8 @@ final class AeGraphBuilder {
                                 || fullEff.kind() == IrEffect.Kind.READ
                                 || HirMatchers.isInterfaceCall(cur));
 
-        int id = state.graph.addAndElaborate(node, nodeDroppable, allowGvn);
+        boolean reorderable = fullEff.isReorderable();
+        int id = state.graph.addAndElaborate(node, nodeDroppable, allowGvn, reorderable);
         if (cur.meta().bounds() != null) {
             state.graph.recordBounds(id, cur.meta().bounds());
         }
@@ -1076,7 +1077,8 @@ final class AeGraphBuilder {
                         cur,
                         origCost,
                         nodeDroppable,
-                        !nodeDroppable || !stmtModifiedVars.isEmpty());
+                        !nodeDroppable || !stmtModifiedVars.isEmpty(),
+                        reorderable && stmtModifiedVars.isEmpty());
         if (shallowRemovable) {
             boolean resDrop = nodeDroppable && childObligations.isEmpty();
             return resDrop
@@ -1091,24 +1093,42 @@ final class AeGraphBuilder {
 
     private AeGraphExtractor.SubExpr putSubExpr(
             int id, HirExpr expr, int cost, boolean droppable, boolean orderPinned) {
+        return putSubExpr(id, expr, cost, droppable, orderPinned, false);
+    }
+
+    private AeGraphExtractor.SubExpr putSubExpr(
+            int id,
+            HirExpr expr,
+            int cost,
+            boolean droppable,
+            boolean orderPinned,
+            boolean reorderable) {
         AeGraphExtractor.SubExpr existing = stmtSubExprs.get(id);
         if (existing != null) {
             return existing;
         }
         AeGraphExtractor.SubExpr sub =
                 new AeGraphExtractor.SubExpr(
-                        id, expr, null, cost, droppable, orderPinned, stmtSubExprSeq++);
+                        id,
+                        expr,
+                        null,
+                        cost,
+                        droppable,
+                        orderPinned,
+                        reorderable,
+                        stmtSubExprSeq++);
         stmtSubExprs.put(id, sub);
         return sub;
     }
 
     AeGraphExtractor.SubExpr newBlockSubExpr(HirExpr expr, HirVar boundVar) {
-        return new AeGraphExtractor.SubExpr(-1, expr, boundVar, 1, false, true, stmtSubExprSeq++);
+        return new AeGraphExtractor.SubExpr(
+                -1, expr, boundVar, 1, false, true, false, stmtSubExprSeq++);
     }
 
     AeGraphExtractor.SubExpr newUnorderedBlockSubExpr(
             int valId, HirExpr expr, HirVar boundVar, int cost) {
-        return new AeGraphExtractor.SubExpr(valId, expr, boundVar, cost, false, true, -1);
+        return new AeGraphExtractor.SubExpr(valId, expr, boundVar, cost, false, true, false, -1);
     }
 
     void registerStmtSubExprIfAbsent(int id, AeGraphExtractor.SubExpr sub) {
@@ -1125,6 +1145,7 @@ final class AeGraphBuilder {
                 sub.cost(),
                 sub.droppable(),
                 sub.orderPinned(),
+                sub.reorderable(),
                 stmtSubExprSeq++);
     }
 

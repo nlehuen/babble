@@ -911,7 +911,7 @@ fn bitMix (x:int, y:int, z:int, d:int) -> int {pure unique}
   (block
     (def $cse0 (&:int var(x) 7:int))
     (def $cse1 (//:int 10:int var(d)))
-    (+:int (+:int var($cse1) (+:int var($cse1) (+:int (&:int var($cse0) (&:int var(y) var(z))) (&:int var($cse0) (+:int var(y) 1:int))))) -2:int))
+    (+:int (+:int (&:int var($cse0) (&:int var(y) var(z))) (+:int var($cse1) (+:int (&:int var($cse0) (+:int var(y) 1:int)) var($cse1)))) -2:int))
 ```
 
 ## Non-droppable bool bitwise ops and constant div/mod-by-zero folding guards

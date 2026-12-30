@@ -956,7 +956,9 @@ public class BatestV2HarnessTestCase {
                 List.of(
                         new String[] {"at least two distinct errors", "```error-any\nA\n```\n"},
                         new String[] {"at least two distinct errors", "```error-any\nA\nA\n```\n"},
-                        new String[] {"at least two distinct errors", "```error-any\nA\n\nB\n```\n"},
+                        new String[] {
+                            "at least two distinct errors", "```error-any\nA\n\nB\n```\n"
+                        },
                         new String[] {
                             "either an 'error' or an 'error-any' block",
                             "```error\nA\n```\n```error-any\nA\nB\n```\n"
@@ -966,7 +968,8 @@ public class BatestV2HarnessTestCase {
                             "```error-any\n# error-any backend:jvm\nA\nB\n```\n"
                         },
                         new String[] {
-                            "invalid regular expression", "```error-any\n# error-any regex\nA\n(\n```\n"
+                            "invalid regular expression",
+                            "```error-any\n# error-any regex\nA\n(\n```\n"
                         })) {
             IllegalArgumentException e =
                     Assertions.assertThrows(

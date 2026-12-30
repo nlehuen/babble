@@ -1285,8 +1285,7 @@ public final class BatestCoverageReporter {
                             && !compO2Crash
                             && (!hasInterpretOutcomes
                                     || (interp != null && baseline.agreesWith(interp)))
-                            && (!hasCompileOutcomes
-                                    || (comp != null && baseline.agreesWith(comp)))
+                            && (!hasCompileOutcomes || (comp != null && baseline.agreesWith(comp)))
                             && (!hasCompileO0Outcomes
                                     || (compO0 != null && baseline.agreesWith(compO0)))
                             && (!hasCompileO2Outcomes
