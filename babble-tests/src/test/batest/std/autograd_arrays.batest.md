@@ -434,7 +434,6 @@ Cannot differentiate an operation on arrays or slices at line \d+
 ## Element of a constant array that can be null
 
 ```babble
-# skip wasm: no safe call on an array
 def f = fn (x: double): double -> (
     def a: (array of (double, 1))? = array.of(5.0)
     (a?.get(0) otherwise 0.0) * x
