@@ -1,39 +1,124 @@
-# Internal Layer 1: Pure portable Trie, MutableTrie, and Double-Array DaTrie (BIP051-D10).
-# Statically acyclic Aoe (1989) / libdatrie reduced double-array (BASE/CHECK + flat TAIL pool)
-# over byte-encoded UTF-16 (CESU-8, codes 1..256 + terminal code 0) for exact string.compareTo
-# and string.startsWith parity with zero host dependencies.
+# Ordered string-keyed tries (`Trie`, `MutableTrie`, and double-array `DaTrie`) with prefix and longest-prefix lookup.
+#
+# Keys are stored in an Aoe (1989) reduced double-array (`BASE`/`CHECK` tables plus a flat `TAIL` suffix pool) over CESU-8-encoded UTF-16 code units so key ordering and prefix scans match `string.compareTo` and `string.startsWith` on every target.
 
 def colList = import("./col_list.ba")
 def tc = import("./col_trie_core.ba")
 
+# Read-only ordered string-keyed trie supporting exact lookup, ordered key bounds, and prefix searches.
+#
+# Iteration and prefix views traverse keys in ascending UTF-16 code-unit (`string.compareTo`) order and fail fast if an underlying mutable trie is structurally modified during traversal.
 export def Trie of V = interface extends Iterable of (colList.MapEntry of (string, V)) (
+    # Returns the number of key-value entries in the trie.
     def size: fn (): int
+
+    # Reports whether the trie contains no entries.
     def isEmpty: fn (): bool
-    def containsKey: fn (key: string): bool
-    def get: fn (key: string): V?
-    def getOrDefault: fn (key: string, defaultValue: V): V
+
+    # Reports whether `key` is present in the trie.
+    def containsKey: fn (
+        key: string  # Exact key to look up.
+    ): bool
+
+    # Returns the value associated with `key`, or `null` if `key` is absent.
+    def get: fn (
+        key: string  # Exact key to look up.
+    ): V?
+
+    # Returns the value associated with `key`, or `defaultValue` if `key` is absent.
+    def getOrDefault: fn (
+        key: string,     # Exact key to look up.
+        defaultValue: V  # Fallback value returned when `key` is not present.
+    ): V
+
+    # Returns the existing non-`null` value for `key`, or computes a fallback with `builder` without modifying the trie.
     def getOrBuild: overload (
-        fn calling builder (key: string, builder: fn (): V): V,
-        fn calling builder (key: string, builder: fn (string): V): V
+        # Computes the fallback with a zero-argument `builder`.
+        fn calling builder (
+            key: string,       # Exact key to look up.
+            builder: fn (): V  # Lazy fallback invoked when `key` is absent or mapped to `null`.
+        ): V,
+        # Computes the fallback by passing `key` to `builder`.
+        fn calling builder (
+            key: string,             # Exact key to look up.
+            builder: fn (string): V  # Lazy fallback receiving `key` when absent or mapped to `null`.
+        ): V
     )
+
+    # Returns the smallest key in UTF-16 code-unit order, or `null` if the trie is empty.
     def firstKey: fn (): string?
+
+    # Returns the largest key in UTF-16 code-unit order, or `null` if the trie is empty.
     def lastKey: fn (): string?
-    def hasPrefix: fn (prefix: string): bool
-    def entriesWithPrefix: fn (prefix: string): Iterable of (colList.MapEntry of (string, V))
-    def keysWithPrefix: fn (prefix: string): Iterable of string
-    def longestPrefixOf: fn (text: string): colList.MapEntry? of (string, V)
-    def longestPrefixAt: fn (text: string, offset: int): colList.MapEntry? of (string, V)
-    def commonPrefixesOf: fn (text: string): Iterable of (colList.MapEntry of (string, V))
-    def commonPrefixesAt: fn (text: string, offset: int): Iterable of (colList.MapEntry of (string, V))
+
+    # Reports whether at least one stored key starts with `prefix` (`false` when the trie is empty).
+    def hasPrefix: fn (
+        prefix: string  # Key prefix to test (`string.startsWith` semantics).
+    ): bool
+
+    # Returns a lazy fail-fast view of entries whose keys start with `prefix` in ascending UTF-16 code-unit order.
+    def entriesWithPrefix: fn (
+        prefix: string  # Key prefix filter (`""` yields all entries).
+    ): Iterable of (colList.MapEntry of (string, V))
+
+    # Returns a lazy fail-fast view of keys starting with `prefix` in ascending UTF-16 code-unit order.
+    def keysWithPrefix: fn (
+        prefix: string  # Key prefix filter (`""` yields all keys).
+    ): Iterable of string
+
+    # Returns the entry whose key is the longest prefix of `text`, or `null` if no stored key matches.
+    def longestPrefixOf: fn (
+        text: string  # Input text scanned from index `0`.
+    ): colList.MapEntry? of (string, V)
+
+    # Returns the entry whose key is the longest prefix of `text` starting at `offset`, or `null` if none matches.
+    # Throws if `offset < 0` or `offset > text.length()`.
+    def longestPrefixAt: fn (
+        text: string,  # Input text to scan.
+        offset: int    # Starting UTF-16 code-unit index (`0..text.length()`).
+    ): colList.MapEntry? of (string, V)
+
+    # Returns a lazy fail-fast view of all entries whose keys are prefixes of `text`, ordered from shortest to longest key.
+    def commonPrefixesOf: fn (
+        text: string  # Input text scanned from index `0`.
+    ): Iterable of (colList.MapEntry of (string, V))
+
+    # Returns a lazy fail-fast view of all entries whose keys match prefixes of `text` starting at `offset`, shortest first.
+    # Throws if `offset < 0` or `offset > text.length()`.
+    def commonPrefixesAt: fn (
+        text: string,  # Input text to scan.
+        offset: int    # Starting UTF-16 code-unit index (`0..text.length()`).
+    ): Iterable of (colList.MapEntry of (string, V))
 )
 
+# Ordered string-keyed trie supporting in-place insertion, removal, lazy population, and clearing.
 export def MutableTrie of V = interface extends Trie of V (
-    def put: fn mut (key: string, value: V): V?
-    def remove: fn mut (key: string): V?
+    # Associates `value` with `key`, replacing any existing value and returning the previous value, or `null` if `key` was absent.
+    def put: fn mut (
+        key: string,  # Key to insert or update.
+        value: V      # Value to associate with `key`.
+    ): V?
+
+    # Removes `key` from the trie and returns its previous value, or `null` if `key` was absent.
+    def remove: fn mut (
+        key: string  # Exact key to remove.
+    ): V?
+
+    # Removes all entries from the trie.
     def clear: fn mut (): void
+
+    # Returns the existing non-`null` value for `key`, or computes a value with `builder`, stores it when non-`null`, and returns it.
     def getOrFill: overload (
-        fn mut calling builder (key: string, builder: fn (): shared V): V,
-        fn mut calling builder (key: string, builder: fn (string): shared V): V
+        # Computes a missing value with a zero-argument `builder`.
+        fn mut calling builder (
+            key: string,              # Key to look up or populate.
+            builder: fn (): shared V  # Value factory invoked when `key` is absent or mapped to `null`.
+        ): V,
+        # Computes a missing value by passing `key` to `builder`.
+        fn mut calling builder (
+            key: string,                    # Key to look up or populate.
+            builder: fn (string): shared V  # Value factory receiving `key` when absent or mapped to `null`.
+        ): V
     )
 )
 
@@ -43,8 +128,11 @@ def WalkResult = record (
     usedLen: int
 )
 
+# Mutable ordered string-keyed reduced double-array trie (`BASE`/`CHECK` tables with a flat `TAIL` suffix pool).
+#
+# When `entries` is provided, keys are sorted in UTF-16 code-unit order (with last-entry-wins deduplication) and bulk-packed without node relocations. All iterators and prefix views are lazy and fail fast on concurrent structural modification.
 export def DaTrie of V = class (
-    entries: Iterable? of (colList.MapEntry of (string, V)) = null
+    entries: Iterable? of (colList.MapEntry of (string, V)) = null  # Optional initial entries to bulk-load (later duplicates win).
 ) implements MutableTrie of V (
     # Double-array tables: slot 0 = free-list header, slot 1 = ROOT (check[1]=1, base[1]>=2)
     private var base: mut array of int = tc.initBase(16)
@@ -560,12 +648,20 @@ export def DaTrie of V = class (
     )
 
     def getOrBuild = overload (
-        fn calling builder (key: string, builder: fn (): V): V -> (
+        # Computes the fallback with a zero-argument `builder`.
+        fn calling builder (
+            key: string,       # Exact key to look up.
+            builder: fn (): V  # Lazy fallback invoked when `key` is absent or mapped to `null`.
+        ): V -> (
             def existing = this.get(key)
             if existing != null then (return existing)
             builder()
         ),
-        fn calling builder (key: string, builder: fn (string): V): V -> (
+        # Computes the fallback by passing `key` to `builder`.
+        fn calling builder (
+            key: string,             # Exact key to look up.
+            builder: fn (string): V  # Lazy fallback receiving `key` when absent or mapped to `null`.
+        ): V -> (
             def existing = this.get(key)
             if existing != null then (return existing)
             builder(key)
@@ -692,10 +788,18 @@ export def DaTrie of V = class (
     )
 
     def getOrFill = overload (
-        fn mut calling builder (key: string, builder: fn (): shared V): V -> (
+        # Computes a missing value with a zero-argument `builder`.
+        fn mut calling builder (
+            key: string,              # Key to look up or populate.
+            builder: fn (): shared V  # Value factory invoked when `key` is absent or mapped to `null`.
+        ): V -> (
             this.fillWith(key, builder)
         ),
-        fn mut calling builder (key: string, builder: fn (string): shared V): V -> (
+        # Computes a missing value by passing `key` to `builder`.
+        fn mut calling builder (
+            key: string,                    # Key to look up or populate.
+            builder: fn (string): shared V  # Value factory receiving `key` when absent or mapped to `null`.
+        ): V -> (
             this.fillWith(key, fn () -> (builder(key)))
         )
     )
@@ -882,6 +986,8 @@ export def DaTrie of V = class (
         null
     )
 
+    # Rebuilds the double-array tables and tail pool from live entries in sorted order, reclaiming all freed slots and dead tail bytes.
+    # Invalidates active iterators.
     def compact = fn mut (): void -> (
         if this.entryCount == 0 then (
             this.initArrays(16, 16, 64)
@@ -924,13 +1030,18 @@ export def DaTrie of V = class (
         null
     )
 
+    # Returns a lazy fail-fast iterator over all entries in ascending UTF-16 code-unit key order.
     def iterator = fn (): mut borrowed Iterator of (colList.MapEntry of (string, V)) -> (
         this.newEntryIter("")
     )
 )
 
+# Creates an empty mutable double-array trie.
 export def trie of V = fn (): mut unique DaTrie of V -> (DaTrie())
 
-export def trieFrom of V = fn (entries: Iterable of (colList.MapEntry of (string, V))): mut unique DaTrie of V -> (
+# Creates a mutable double-array trie bulk-loaded from `entries`, with later entries overwriting earlier duplicate keys.
+export def trieFrom of V = fn (
+    entries: Iterable of (colList.MapEntry of (string, V))  # Initial key-value entries to sort, deduplicate, and load.
+): mut unique DaTrie of V -> (
     DaTrie(entries)
 )

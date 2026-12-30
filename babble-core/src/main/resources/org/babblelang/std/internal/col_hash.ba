@@ -1,8 +1,11 @@
-# Internal Layer 1: Statically acyclic insertion-ordered LinkedHashSet & LinkedHashMap (BIP051-D10, BIP051-D17, BIP106-D8).
-# Uses open-addressed parallel arrays + int next/prev insertion-order indices (zero doubly-linked object cycles).
+# Pure-Babble insertion-ordered `LinkedHashSet` and `LinkedHashMap` collections.
+#
+# Backed by open-addressed hash tables over dense parallel arrays and integer insertion-order links
+# for deterministic iteration across JVM and WebAssembly targets.
 
 def colList = import("./col_list.ba")
 
+# Insertion-ordered hash set (`set of T`) with deterministic iteration order and `null`-element support.
 export def LinkedHashSet of T = class () implements set of T (
     # Entry storage (dense append-only up to rehash; deleted entries marked alive=false)
     private var keys: mut array of (colList.Box? of T) = (array of (colList.Box? of T))(8)
@@ -72,11 +75,21 @@ export def LinkedHashSet of T = class () implements set of T (
         -1
     )
 
+    # Returns the number of elements currently in this set.
     def size = fn (): int -> (this.liveCount)
-    def isEmpty = fn (): bool -> (this.liveCount == 0)
-    def contains = fn (value: any?): bool -> (this.findSlot(value) >= 0)
 
-    def add = fn mut (value: shared T): bool -> (
+    # Reports whether this set contains zero elements.
+    def isEmpty = fn (): bool -> (this.liveCount == 0)
+
+    # Reports whether `value` is present in this set under `keyEq`.
+    def contains = fn (
+        value: any?  # Candidate element to look up.
+    ): bool -> (this.findSlot(value) >= 0)
+
+    # Inserts `value` if absent (preserving existing insertion order when already present); returns `true` if added.
+    def add = fn mut (
+        value: shared T  # Element to insert.
+    ): bool -> (
         if (this.usedSlots + 1) * 10 >= this.table.size() * 7 or this.entryCount >= this.keys.size() then (
             var newTCap = this.table.size()
             if (this.liveCount + 1) * 10 >= newTCap * 6 then (newTCap *= 2)
@@ -114,7 +127,10 @@ export def LinkedHashSet of T = class () implements set of T (
         true
     )
 
-    def remove = fn mut (value: any?): bool -> (
+    # Removes `value` from this set if present, returning `true` when an element was removed.
+    def remove = fn mut (
+        value: any?  # Element value to remove.
+    ): bool -> (
         def slot = this.findSlot(value)
         if slot < 0 then (return false)
         def idx = this.table.get(slot) - 1
@@ -130,6 +146,7 @@ export def LinkedHashSet of T = class () implements set of T (
         true
     )
 
+    # Removes all elements from this set and resets backing storage.
     def clear = fn mut (): void -> (
         this.keys = (array of (colList.Box? of T))(8)
         this.alive = array of bool (8)
@@ -144,7 +161,11 @@ export def LinkedHashSet of T = class () implements set of T (
         this.modCnt += 1
     )
 
-    def iterValueAt = fn (cur: int, expectedMod: int): T -> (
+    # Reads the element at entry cursor `cur` for an active iterator; throws on concurrent modification or exhausted cursor.
+    def iterValueAt = fn (
+        cur: int,         # Current insertion-order entry index (`< 0` when exhausted).
+        expectedMod: int  # Modification count captured when the iterator was created.
+    ): T -> (
         if this.modCnt != expectedMod then (
             throw exception("ConcurrentModificationException")
         )
@@ -152,10 +173,14 @@ export def LinkedHashSet of T = class () implements set of T (
         this.keys.get(cur)!.value
     )
 
-    def iterNextCursor = fn (cur: int): int -> (
+    # Returns the next insertion-order entry index after `cur`, or `-1` at the end of this set.
+    def iterNextCursor = fn (
+        cur: int  # Valid current entry index.
+    ): int -> (
         this.nextOrd.get(cur)
     )
 
+    # Returns a fail-fast iterator over elements in insertion order.
     def iterator = fn (): mut borrowed Iterator of T -> (
         def self = this
         def initCur = this.head
@@ -176,6 +201,10 @@ export def LinkedHashSet of T = class () implements set of T (
     )
 )
 
+# Insertion-ordered hash map (`map of (K, V)`) with deterministic iteration and read-only lookups.
+#
+# Supports `null` keys and values. Updating an existing key's value preserves its original
+# insertion position; removing and re-inserting a key moves it to the end.
 export def LinkedHashMap of (K, V) = class () implements map of (K, V) (
     private var keys: mut array of (colList.Box? of K) = (array of (colList.Box? of K))(8)
     private var vals: mut array of (colList.Box? of V) = (array of (colList.Box? of V))(8)
@@ -248,11 +277,21 @@ export def LinkedHashMap of (K, V) = class () implements map of (K, V) (
         -1
     )
 
+    # Returns the number of key-value mappings in this map.
     def size = fn (): int -> (this.liveCount)
-    def isEmpty = fn (): bool -> (this.liveCount == 0)
-    def containsKey = fn (key: any?): bool -> (this.findSlot(key) >= 0)
 
-    def containsValue = fn (value: any?): bool -> (
+    # Reports whether this map contains zero mappings.
+    def isEmpty = fn (): bool -> (this.liveCount == 0)
+
+    # Reports whether `key` is mapped in this map (including when mapped to `null`).
+    def containsKey = fn (
+        key: any?  # Key to test for presence.
+    ): bool -> (this.findSlot(key) >= 0)
+
+    # Reports whether at least one key is mapped to `value` under `keyEq`.
+    def containsValue = fn (
+        value: any?  # Value to search for across entries.
+    ): bool -> (
         var cur = this.head
         while cur >= 0 do (
             if colList.keyEq(this.vals.get(cur)!.value, value) then (return true)
@@ -261,25 +300,41 @@ export def LinkedHashMap of (K, V) = class () implements map of (K, V) (
         false
     )
 
-    def get = fn (key: any?): V? -> (
+    # Returns the value mapped to `key`, or `null` when `key` is absent.
+    def get = fn (
+        key: any?  # Key to look up.
+    ): V? -> (
         def slot = this.findSlot(key)
         if slot < 0 then (return null)
         this.vals.get(this.table.get(slot) - 1)!.value
     )
 
-    def getOrDefault = fn (key: any?, defaultValue: borrowed V): V -> (
+    # Returns the value mapped to `key`, or `defaultValue` when `key` is unmapped.
+    def getOrDefault = fn (
+        key: any?,                # Key to look up.
+        defaultValue: borrowed V  # Fallback value returned when `key` is absent.
+    ): V -> (
         def slot = this.findSlot(key)
         if slot < 0 then (return defaultValue)
         this.vals.get(this.table.get(slot) - 1)!.value
     )
 
+    # Returns the non-`null` value mapped to `key`, or computes a fallback with `builder` without modifying this map.
     def getOrBuild = overload (
-        fn calling builder (key: borrowed K, builder: fn (): V): V -> (
+        # Looks up `key` and invokes 0-argument `builder()` when `key` is absent or mapped to `null`.
+        fn calling builder (
+            key: borrowed K,   # Key to look up.
+            builder: fn (): V  # Lazy fallback producer invoked on miss.
+        ): V -> (
             def existing = this.get(key)
             if existing != null then (return existing)
             builder()
         ),
-        fn calling builder (key: borrowed K, builder: fn (borrowed K): V): V -> (
+        # Looks up `key` and invokes `builder(key)` when `key` is absent or mapped to `null`.
+        fn calling builder (
+            key: borrowed K,             # Key to look up and pass to `builder`.
+            builder: fn (borrowed K): V  # Lazy fallback function receiving `key` on miss.
+        ): V -> (
             def existing = this.get(key)
             if existing != null then (return existing)
             builder(key)
@@ -342,16 +397,29 @@ export def LinkedHashMap of (K, V) = class () implements map of (K, V) (
         built
     )
 
+    # Returns the non-`null` value mapped to `key`, or computes it via `builder` and stores non-`null` results in this map.
     def getOrFill = overload (
-        fn mut calling builder (key: shared K, builder: fn (): shared V): V -> (
+        # Looks up `key`, computing and storing the mapping with 0-argument `builder()` when absent or mapped to `null`.
+        fn mut calling builder (
+            key: shared K,            # Key to look up or insert.
+            builder: fn (): shared V  # Producer computing the value to store on miss.
+        ): V -> (
             this.fillWith(key, builder)
         ),
-        fn mut calling builder (key: shared K, builder: fn (shared K): shared V): V -> (
+        # Looks up `key`, computing and storing the mapping with `builder(key)` when absent or mapped to `null`.
+        fn mut calling builder (
+            key: shared K,                    # Key to look up or insert.
+            builder: fn (shared K): shared V  # Function computing the value from `key` on miss.
+        ): V -> (
             this.fillWith(key, fn () -> (builder(key)))
         ),
     )
 
-    def put = fn mut (key: shared K, value: shared V): V? -> (
+    # Associates `key` with `value`, returning the previous value or `null` if `key` had no non-`null` mapping.
+    def put = fn mut (
+        key: shared K,   # Key to insert or update.
+        value: shared V  # Value to associate with `key`.
+    ): V? -> (
         if (this.usedSlots + 1) * 10 >= this.table.size() * 7 or this.entryCount >= this.keys.size() then (
             var newTCap = this.table.size()
             if (this.liveCount + 1) * 10 >= newTCap * 6 then (newTCap *= 2)
@@ -394,7 +462,10 @@ export def LinkedHashMap of (K, V) = class () implements map of (K, V) (
         null
     )
 
-    def remove = fn mut (key: any?): V? -> (
+    # Removes the mapping for `key` if present, returning its previous value or `null` when absent.
+    def remove = fn mut (
+        key: any?  # Key whose mapping should be removed.
+    ): V? -> (
         def slot = this.findSlot(key)
         if slot < 0 then (return null)
         def idx = this.table.get(slot) - 1
@@ -412,6 +483,7 @@ export def LinkedHashMap of (K, V) = class () implements map of (K, V) (
         prev
     )
 
+    # Removes all mappings from this map and resets backing storage.
     def clear = fn mut (): void -> (
         this.keys = (array of (colList.Box? of K))(8)
         this.vals = (array of (colList.Box? of V))(8)
@@ -427,7 +499,11 @@ export def LinkedHashMap of (K, V) = class () implements map of (K, V) (
         this.modCnt += 1
     )
 
-    def iterEntryAt = fn (cur: int, expectedMod: int): colList.MapEntry of (K, V) -> (
+    # Reads the `MapEntry` at cursor `cur` for an active iterator; throws on concurrent modification or exhausted cursor.
+    def iterEntryAt = fn (
+        cur: int,         # Current insertion-order entry index (`< 0` when exhausted).
+        expectedMod: int  # Modification count captured when the iterator was created.
+    ): colList.MapEntry of (K, V) -> (
         if this.modCnt != expectedMod then (
             throw exception("ConcurrentModificationException")
         )
@@ -435,11 +511,17 @@ export def LinkedHashMap of (K, V) = class () implements map of (K, V) (
         colList.MapEntry(this.keys.get(cur)!.value, this.vals.get(cur)!.value)
     )
 
-    def iterNextCursor = fn (cur: int): int -> (
+    # Returns the next insertion-order entry index after `cur`, or `-1` at the end of this map.
+    def iterNextCursor = fn (
+        cur: int  # Valid current entry index.
+    ): int -> (
         this.nextOrd.get(cur)
     )
 
-    def containsEntry = fn (v: any?): bool -> (
+    # Reports whether `v` is an `entry` whose key is mapped in this map to a value matching `v.getValue()` under `keyEq`.
+    def containsEntry = fn (
+        v: any?  # Candidate `entry` to test.
+    ): bool -> (
         if not (v is entry) then (return false)
         def k = v.getKey()
         def slot = this.findSlot(k)
@@ -447,6 +529,7 @@ export def LinkedHashMap of (K, V) = class () implements map of (K, V) (
         colList.keyEq(this.vals.get(this.table.get(slot) - 1)!.value, v.getValue())
     )
 
+    # Returns a fail-fast iterator over `MapEntry` snapshots in insertion order.
     def entrySetIterator = fn (): mut borrowed Iterator of (entry of (K, V)) -> (
         def self = this
         def initCur = this.head
@@ -466,6 +549,7 @@ export def LinkedHashMap of (K, V) = class () implements map of (K, V) (
         Iter()
     )
 
+    # Returns a read-only set view of this map's entries in insertion order.
     def entrySet = fn nothrow (): set of (entry of (K, V)) -> (
         def self = this
         def EntrySetView = class () implements set of (entry of (K, V)) (

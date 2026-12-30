@@ -1,15 +1,30 @@
-# Internal Layer 1: CESU-8 codec, BASE/CHECK stepping, mergesort, and lazy iterators for DaTrie.
+# Low-level CESU-8 key codec, double-array state stepping, bulk-construction builder, and lazy iterators for `DaTrie`.
+#
+# Encodes UTF-16 code units as 1- to 3-byte CESU-8 sequences (transition codes `1..256` plus terminal code `0`) so unsigned byte order matches `string.compareTo` and `string.startsWith` across all targets.
 
 def colList = import("./col_list.ba")
 
+# Fixed double-array slot index of the root state (slot `0` is the circular free-list sentinel).
 export def ROOT: int = 1
+
+# Transition code marking end-of-key so prefix keys branch into dedicated terminal leaf slots.
 export def TERM_CODE: int = 0
+
+# Maximum transition code (unsigned CESU-8 byte `0..255` shifted by `+1` into `1..256`).
 export def MAX_CODE: int = 256
+
+# Maximum circular free-list slots inspected when searching for a collision-free `BASE` offset before appending.
 export def MAX_FREE_PROBES: int = 512
 
-export def u8 = fn axiom pure nothrow threadsafe (v: int): byte -> (byte((v << 24) >> 24))
+# Truncates the low 8 bits of an integer into a signed two's-complement `byte`.
+export def u8 = fn axiom pure nothrow threadsafe (
+    v: int  # Integer whose low 8 bits (`0..255`) are packed.
+): byte -> (byte((v << 24) >> 24))
 
-export def encodeCesu8 = fn (s: string): mut unique array of byte -> (
+# Encodes each UTF-16 code unit of a string into 1 to 3 CESU-8 bytes so unsigned byte order matches UTF-16 code-unit order.
+export def encodeCesu8 = fn (
+    s: string  # String to encode (surrogate code units are encoded individually).
+): mut unique array of byte -> (
     def n = s.length()
     var byteLen = 0
     var i = 0
@@ -41,7 +56,11 @@ export def encodeCesu8 = fn (s: string): mut unique array of byte -> (
     out
 )
 
-export def decodeCesu8 = fn (buf: array of byte, len: int): string -> (
+# Decodes a CESU-8 byte prefix back into a UTF-16 string.
+export def decodeCesu8 = fn (
+    buf: array of byte,  # Source buffer containing valid 1- to 3-byte CESU-8 sequences.
+    len: int             # Number of leading bytes in `buf` to decode (`0..buf.size()`).
+): string -> (
     if len == 0 then (return "")
     def chars = array of char (len)
     var outLen = 0
@@ -68,7 +87,11 @@ export def decodeCesu8 = fn (buf: array of byte, len: int): string -> (
     java.lang.String.copyValueOf(chars, 0, outLen)
 )
 
-export def compareByteArrays = fn (a: array of byte, b: array of byte): int -> (
+# Compares two byte arrays lexicographically as unsigned bytes (`0..255`), returning `-1`, `0`, or `1`.
+export def compareByteArrays = fn (
+    a: array of byte,  # Left byte sequence.
+    b: array of byte   # Right byte sequence.
+): int -> (
     def na = a.size()
     def nb = b.size()
     def lim = if na < nb then (na) else (nb)
@@ -82,11 +105,19 @@ export def compareByteArrays = fn (a: array of byte, b: array of byte): int -> (
     if na < nb then (-1) else if na > nb then (1) else (0)
 )
 
-export def codeAt = fn (bytes: array of byte, depth: int): int -> (
+# Returns the transition code (`1..256`) at a byte depth, or `TERM_CODE` (`0`) at or past the end of the key.
+export def codeAt = fn (
+    bytes: array of byte,  # CESU-8-encoded key bytes.
+    depth: int             # Zero-based byte offset into `bytes`.
+): int -> (
     if depth < bytes.size() then ((int(bytes.get(depth)) & 255) + 1) else (TERM_CODE)
 )
 
-export def growIntArray = fn (src: array of int, newCap: int): mut unique array of int -> (
+# Copies an integer array into a newly allocated zero-padded array of larger capacity.
+export def growIntArray = fn (
+    src: array of int,  # Source elements copied into indices `0..<src.size()`.
+    newCap: int         # Target array length (must be at least `src.size()`).
+): mut unique array of int -> (
     def dst = array of int (newCap)
     var i = 0
     def n = src.size()
@@ -97,7 +128,12 @@ export def growIntArray = fn (src: array of int, newCap: int): mut unique array 
     dst
 )
 
-export def growByteArray = fn (src: array of byte, used: int, newCap: int): mut unique array of byte -> (
+# Copies a prefix of a byte buffer into a newly allocated array of capacity `newCap`.
+export def growByteArray = fn (
+    src: array of byte,  # Source byte buffer.
+    used: int,           # Number of initialized leading bytes to copy (`0..src.size()`).
+    newCap: int          # Target array length (must be at least `used`).
+): mut unique array of byte -> (
     def dst = array of byte (newCap)
     var i = 0
     while i < used do (
@@ -107,18 +143,26 @@ export def growByteArray = fn (src: array of byte, used: int, newCap: int): mut 
     dst
 )
 
-# Result of stepping one UTF-16 char in BASE/CHECK:
-#   state >= 0: next internal state (remCount == 0)
-#   state == -1: no transition
-#   state <= -2: hit separate leaf at (-state - 2) with remCount (0..2) leftover bytes of this char
+# Outcome of stepping one UTF-16 code unit through double-array `BASE` and `CHECK` tables.
+#
+# - `state >= 0`: reached internal state `state` (`remCount == 0`).
+# - `state == -1`: transition missed.
+# - `state <= -2`: reached separate leaf slot `-state - 2` with `remCount` (`0..2`) unconsumed continuation bytes.
 export def StepResult = record (
-    state: int,
-    rem1: int,
-    rem2: int,
-    remCount: int
+    state: int,    # Next internal state (`>= 0`), `-1` on miss, or `-leaf - 2` on hitting leaf slot `leaf`.
+    rem1: int,     # First unconsumed unsigned CESU-8 continuation byte (`0..255`) when `remCount >= 1`.
+    rem2: int,     # Second unconsumed unsigned CESU-8 continuation byte (`0..255`) when `remCount == 2`.
+    remCount: int  # Number of unconsumed CESU-8 bytes (`0..2`) left to verify against the leaf tail.
 )
 
-export def stepChar = fn (base: array of int, check: array of int, s: int, u: int): StepResult -> (
+# Advances from internal state `s` across the 1 to 3 CESU-8 bytes of UTF-16 code unit `u` without allocating.
+# Stops early when a byte transition misses or lands on a separate leaf slot (`base[t] < 0`).
+export def stepChar = fn (
+    base: array of int,   # Double-array `BASE` table.
+    check: array of int,  # Double-array `CHECK` table.
+    s: int,               # Current internal double-array state index (`base[s] >= 2`).
+    u: int                # Unsigned 16-bit UTF-16 code unit (`0..65535`).
+): StepResult -> (
     def cap = base.size()
     if u < 128 then (
         def t = base.get(s) + u + 1
@@ -149,15 +193,17 @@ export def stepChar = fn (base: array of int, check: array of int, s: int, u: in
     StepResult(if base.get(t2) < 0 then (-t2 - 2) else (t2), 0, 0, 0)
 )
 
+# Matches a leaf node's stored CESU-8 tail suffix against leftover continuation bytes from `stepChar` and `text`.
+# Returns the UTF-16 index in `text` immediately after the matched suffix, or `-1` on mismatch.
 export def matchTailText = fn (
-    tailData: array of byte,
-    tOff: int,
-    tLen: int,
-    text: string,
-    nextCharIdx: int,
-    rem1: int,
-    rem2: int,
-    remCount: int
+    tailData: array of byte,  # Contiguous byte pool of leaf key suffixes.
+    tOff: int,                # Start byte offset of the leaf suffix in `tailData`.
+    tLen: int,                # Byte length of the leaf suffix in `tailData`.
+    text: string,             # Input string being scanned.
+    nextCharIdx: int,         # UTF-16 index in `text` immediately after the character passed to `stepChar`.
+    rem1: int,                # First leftover unsigned CESU-8 byte from `stepChar` when `remCount >= 1`.
+    rem2: int,                # Second leftover unsigned CESU-8 byte from `stepChar` when `remCount == 2`.
+    remCount: int             # Number of leftover continuation bytes (`0..2`) to match before reading `text`.
 ): int -> (
     var ti = 0
     if remCount >= 1 then (
@@ -193,19 +239,21 @@ export def matchTailText = fn (
     ci
 )
 
+# Creates a lazy fail-fast depth-first iterator over entries in the subtree at `startState` in ascending UTF-16 key order.
+# Yields nothing when `startState < 0`, and throws on concurrent modification or `next()` past exhaustion.
 export def newEntryIterator of V = fn (
-    base: array of int,
-    check: array of int,
-    bounds: array of int,
-    tailData: array of byte,
-    tailOff: array of int,
-    tailLen: array of int,
-    tailVals: array of (colList.Box? of V),
-    startState: int,
-    prefixBytes: array of byte,
-    prefixUsedLen: int,
-    modCnt: colList.ModCounter,
-    expectedMod: int
+    base: array of int,                      # Double-array `BASE` table.
+    check: array of int,                     # Double-array `CHECK` table.
+    bounds: array of int,                    # Packed per-state `(minCode << 9) | maxCode` child range table.
+    tailData: array of byte,                 # Contiguous byte pool of leaf key suffixes.
+    tailOff: array of int,                   # Per-tail-ID start byte offsets in `tailData`.
+    tailLen: array of int,                   # Per-tail-ID byte lengths in `tailData`.
+    tailVals: array of (colList.Box? of V),  # Per-tail-ID boxed entry values.
+    startState: int,                         # Subtree root slot (`>= 0`), or `-1` for an empty iterator.
+    prefixBytes: array of byte,              # CESU-8 bytes of the queried prefix.
+    prefixUsedLen: int,                      # Number of `prefixBytes` already consumed on the path to `startState`.
+    modCnt: colList.ModCounter,              # Shared structural modification counter of the owning trie.
+    expectedMod: int                         # Snapshot of `modCnt.value` captured when the view or iterator was created.
 ): mut borrowed Iterator of (colList.MapEntry of (string, V)) -> (
     def Iter = class () implements Iterator of (colList.MapEntry of (string, V)) (
         private var stateStack: mut array of int = array of int (32)
@@ -348,17 +396,19 @@ export def newEntryIterator of V = fn (
     Iter()
 )
 
+# Creates a lazy fail-fast iterator yielding entries whose keys match prefixes of `text` from `startOffset`, shortest first.
+# Throws if `startOffset < 0` or `startOffset > text.length()`, or on concurrent structural modification.
 export def newCommonPrefixIterator of V = fn (
-    base: array of int,
-    check: array of int,
-    tailData: array of byte,
-    tailOff: array of int,
-    tailLen: array of int,
-    tailVals: array of (colList.Box? of V),
-    text: string,
-    modCnt: colList.ModCounter,
-    expectedMod: int,
-    startOffset: int = 0
+    base: array of int,                      # Double-array `BASE` table.
+    check: array of int,                     # Double-array `CHECK` table.
+    tailData: array of byte,                 # Contiguous byte pool of leaf key suffixes.
+    tailOff: array of int,                   # Per-tail-ID start byte offsets in `tailData`.
+    tailLen: array of int,                   # Per-tail-ID byte lengths in `tailData`.
+    tailVals: array of (colList.Box? of V),  # Per-tail-ID boxed entry values.
+    text: string,                            # Input string scanned for matching key prefixes.
+    modCnt: colList.ModCounter,              # Shared structural modification counter of the owning trie.
+    expectedMod: int,                        # Snapshot of `modCnt.value` captured when the view or iterator was created.
+    startOffset: int = 0                     # Starting UTF-16 code-unit index in `text` (`0..text.length()`).
 ): mut borrowed Iterator of (colList.MapEntry of (string, V)) -> (
     if startOffset < 0 or startOffset > text.length() then (
         throw exception("Offset out of bounds: " + startOffset)
@@ -454,19 +504,20 @@ export def newCommonPrefixIterator of V = fn (
     Iter()
 )
 
+# Creates a repeatable lazy fail-fast `Iterable` view over all entries in the subtree at `startState`.
 export def newPrefixEntriesIterable of V = fn (
-    base: array of int,
-    check: array of int,
-    bounds: array of int,
-    tailData: array of byte,
-    tailOff: array of int,
-    tailLen: array of int,
-    tailVals: array of (colList.Box? of V),
-    startState: int,
-    prefixBytes: shared array of byte,
-    prefixUsedLen: int,
-    modCnt: colList.ModCounter,
-    expectedMod: int
+    base: array of int,                      # Double-array `BASE` table.
+    check: array of int,                     # Double-array `CHECK` table.
+    bounds: array of int,                    # Packed per-state `(minCode << 9) | maxCode` child range table.
+    tailData: array of byte,                 # Contiguous byte pool of leaf key suffixes.
+    tailOff: array of int,                   # Per-tail-ID start byte offsets in `tailData`.
+    tailLen: array of int,                   # Per-tail-ID byte lengths in `tailData`.
+    tailVals: array of (colList.Box? of V),  # Per-tail-ID boxed entry values.
+    startState: int,                         # Subtree root slot (`>= 0`), or `-1` for an empty view.
+    prefixBytes: shared array of byte,       # CESU-8 bytes of the queried prefix.
+    prefixUsedLen: int,                      # Number of `prefixBytes` already consumed on the path to `startState`.
+    modCnt: colList.ModCounter,              # Shared structural modification counter of the owning trie.
+    expectedMod: int                         # Snapshot of `modCnt.value` captured when the view was created.
 ): borrowed Iterable of (colList.MapEntry of (string, V)) -> (
     def View = class () implements Iterable of (colList.MapEntry of (string, V)) (
         def iterator = fn (): mut borrowed Iterator of (colList.MapEntry of (string, V)) -> (
@@ -489,8 +540,9 @@ export def newPrefixEntriesIterable of V = fn (
     View()
 )
 
+# Projects an entry `Iterable` lazily into an `Iterable` of its keys in the same traversal order.
 export def newKeyIterable of V = fn (
-    src: Iterable of (colList.MapEntry of (string, V))
+    src: Iterable of (colList.MapEntry of (string, V))  # Source entry sequence to project.
 ): borrowed Iterable of string -> (
     def View = class () implements Iterable of string (
         def iterator = fn (): mut borrowed Iterator of string -> (
@@ -505,17 +557,19 @@ export def newKeyIterable of V = fn (
     View()
 )
 
+# Creates a repeatable lazy fail-fast `Iterable` view of entries matching prefixes of `text` starting at `startOffset`.
+# Validates bounds eagerly and throws if `startOffset < 0` or `startOffset > text.length()`.
 export def newCommonPrefixIterable of V = fn (
-    base: array of int,
-    check: array of int,
-    tailData: array of byte,
-    tailOff: array of int,
-    tailLen: array of int,
-    tailVals: array of (colList.Box? of V),
-    text: string,
-    modCnt: colList.ModCounter,
-    expectedMod: int,
-    startOffset: int = 0
+    base: array of int,                      # Double-array `BASE` table.
+    check: array of int,                     # Double-array `CHECK` table.
+    tailData: array of byte,                 # Contiguous byte pool of leaf key suffixes.
+    tailOff: array of int,                   # Per-tail-ID start byte offsets in `tailData`.
+    tailLen: array of int,                   # Per-tail-ID byte lengths in `tailData`.
+    tailVals: array of (colList.Box? of V),  # Per-tail-ID boxed entry values.
+    text: string,                            # Input string scanned for matching key prefixes.
+    modCnt: colList.ModCounter,              # Shared structural modification counter of the owning trie.
+    expectedMod: int,                        # Snapshot of `modCnt.value` captured when the view was created.
+    startOffset: int = 0                     # Starting UTF-16 code-unit index in `text` (`0..text.length()`).
 ): borrowed Iterable of (colList.MapEntry of (string, V)) -> (
     if startOffset < 0 or startOffset > text.length() then (
         throw exception("Offset out of bounds: " + startOffset)
@@ -539,15 +593,16 @@ export def newCommonPrefixIterable of V = fn (
     View()
 )
 
+# Sorted, deduplicated batch of CESU-8 keys and boxed values prepared for bulk double-array construction.
 export def SortedEntries of V = record (
-    keys: mut array of (array? of byte),
-    vals: mut array of (colList.Box? of V),
-    count: int
+    keys: mut array of (array? of byte),     # Unique CESU-8-encoded keys in ascending unsigned byte order (indices `0..<count`).
+    vals: mut array of (colList.Box? of V),  # Boxed entry values parallel to `keys` (indices `0..<count`).
+    count: int                               # Number of unique entries in `keys` and `vals`.
 )
 
-# Collect, stable bottom-up index mergesort, and last-wins deduplicate by unsigned CESU-8 order
+# Collects entries, stably sorts keys in unsigned CESU-8 byte order via bottom-up mergesort, and deduplicates with last-entry-wins semantics.
 export def collectSortAndDedup of V = fn (
-    src: Iterable of (colList.MapEntry of (string, V))
+    src: Iterable of (colList.MapEntry of (string, V))  # Input key-value entries in arbitrary order.
 ): mut shared SortedEntries of V -> (
     def raw: mut list of (colList.MapEntry of (string, V)) = list()
     for e in src do (raw.add(e))
@@ -637,7 +692,11 @@ export def collectSortAndDedup of V = fn (
     SortedEntries(outKeys, outVals, uniqueCount)
 )
 
-export def initBase = fn (cap: int): mut unique array of int -> (
+# Allocates a `BASE` table of length `cap` with `ROOT` (slot `1`) at offset `2` and free slots `2..<cap` linked circularly.
+# Free slots store negated predecessor indices (`-prev`), with slot `0` pointing to `-(cap - 1)`.
+export def initBase = fn (
+    cap: int  # Initial table length (must be at least `3`).
+): mut unique array of int -> (
     def a = array of int (cap)
     a.set(0, -(cap - 1))
     a.set(ROOT, 2)
@@ -649,7 +708,11 @@ export def initBase = fn (cap: int): mut unique array of int -> (
     a
 )
 
-export def initCheck = fn (cap: int): mut unique array of int -> (
+# Allocates a `CHECK` table of length `cap` with `check[ROOT] == ROOT` and free slots `2..<cap` linked circularly.
+# Free slots store negated successor indices (`-next`), with slot `0` pointing to `-2`.
+export def initCheck = fn (
+    cap: int  # Initial table length (must be at least `3`).
+): mut unique array of int -> (
     def a = array of int (cap)
     a.set(0, -2)
     a.set(ROOT, ROOT)
@@ -661,7 +724,11 @@ export def initCheck = fn (cap: int): mut unique array of int -> (
     a
 )
 
-export def initBounds = fn (cap: int): mut unique array of int -> (
+# Allocates a per-state child-bounds table of length `cap` initialized to `-1` (no active children).
+# Occupied internal states store packed `(minCode << 9) | maxCode` bounds.
+export def initBounds = fn (
+    cap: int  # Initial table length.
+): mut unique array of int -> (
     def a = array of int (cap)
     var i = 0
     while i < cap do (
@@ -673,19 +740,24 @@ export def initBounds = fn (cap: int): mut unique array of int -> (
 
 # Scratch builder for dense, zero-relocation double-array construction from sorted unique keys.
 export def DaBuilder = class () (
-    var base: mut array of int = initBase(16)
-    var check: mut array of int = initCheck(16)
-    var bounds: mut array of int = initBounds(16)
-    var tailData: mut array of byte = array of byte (64)
-    var tailDataLen: int = 0
-    var tailOff: mut array of int = array of int (16)
-    var tailLen: mut array of int = array of int (16)
-    var tailSrcIdx: mut array of int = array of int (16)
-    var tailNextFree: mut array of int = array of int (16)
-    var tailCount: int = 0
-    var entryCount: int = 0
+    var base: mut array of int = initBase(16)               # Double-array `BASE` offsets (`>= 2` internal, `-(tid + 1)` leaf tail ID, `<= 0` free predecessor).
+    var check: mut array of int = initCheck(16)             # Double-array `CHECK` parent states (`> 0` occupied parent, `<= 0` free successor).
+    var bounds: mut array of int = initBounds(16)           # Packed per-state `(minCode << 9) | maxCode` child code bounds, or `-1` when childless.
+    var tailData: mut array of byte = array of byte (64)    # Contiguous byte pool holding remaining CESU-8 suffixes of separate leaf nodes.
+    var tailDataLen: int = 0                                # Number of active bytes written in `tailData`.
+    var tailOff: mut array of int = array of int (16)       # Start byte offset in `tailData` for each allocated tail ID (`0..<tailCount`).
+    var tailLen: mut array of int = array of int (16)       # Suffix byte length in `tailData` for each allocated tail ID (`0..<tailCount`).
+    var tailSrcIdx: mut array of int = array of int (16)    # Source index in the input `keys` array for each allocated tail ID (`0..<tailCount`).
+    var tailNextFree: mut array of int = array of int (16)  # Pre-sized tail free-list array transferred to `DaTrie` after bulk build.
+    var tailCount: int = 0                                  # Number of leaf tail IDs allocated during build.
+    var entryCount: int = 0                                 # Total number of entries built.
 
-    def build = fn mut (keys: array of (array? of byte), n: int): void -> (
+    # Builds `BASE`, `CHECK`, `BOUNDS`, and flat `TAIL` tables in one top-down pass without node relocations.
+    # Requires `keys[0..<n]` to be non-`null`, unique, and sorted in ascending unsigned byte order.
+    def build = fn mut (
+        keys: array of (array? of byte),  # Sorted unique CESU-8-encoded key arrays.
+        n: int                            # Number of entries in `keys` to build (`0..keys.size()`).
+    ): void -> (
         var totalBytes = 0
         var i = 0
         while i < n do (

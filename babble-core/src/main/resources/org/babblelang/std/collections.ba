@@ -1,5 +1,8 @@
-# Layer 1: Hybrid Acyclic Standard Collections (BIP051-D10, BIP051-D17).
-# Portable pure-Babble implementations of core & extra collections; zero host dependencies.
+# Standard collections, caches, queues, bit sets, unboxed buffers, tries, and sequence algorithms.
+#
+# Provides deterministic insertion-ordered hash collections, sorted balanced trees, double-ended and
+# priority queues, LRU caches, double-array tries, and in-place sorting and search utilities across
+# JVM and WebAssembly targets.
 
 def colList = import("./internal/col_list.ba")
 def colHash = import("./internal/col_hash.ba")
@@ -9,6 +12,7 @@ def colTrie = import("./internal/col_trie.ba")
 def colAlgos = import("./internal/col_algos.ba")
 
 # Statically acyclic core collection implementations
+
 export def MapEntry = colList.MapEntry
 export def ArrayList = colList.ArrayList
 export def LinkedHashSet = colHash.LinkedHashSet
@@ -17,13 +21,28 @@ export def TreeSet = colTree.TreeSet
 export def TreeMap = colTree.TreeMap
 
 # Portable constructors (parity across portable and JVM overlays)
+
+# Creates an empty resizable indexed list.
 export def arrayList of T = fn (): mut unique colList.ArrayList of T -> (colList.ArrayList())
+
+# Creates an empty insertion-ordered hash set.
 export def linkedHashSet of T = fn (): mut unique colHash.LinkedHashSet of T -> (colHash.LinkedHashSet())
+
+# Creates an empty insertion-ordered hash map.
 export def linkedHashMap of (K, V) = fn (): mut unique colHash.LinkedHashMap of (K, V) -> (colHash.LinkedHashMap())
-export def treeSet of T = fn (cmp: shared (fn threadsafe (T, T): int)? = null): mut unique colTree.TreeSet of T -> (colTree.TreeSet(cmp))
-export def treeMap of (K, V) = fn (cmp: shared (fn threadsafe (K, K): int)? = null): mut unique colTree.TreeMap of (K, V) -> (colTree.TreeMap(cmp))
+
+# Creates an empty sorted set ordered by `cmp`, or by natural element order when `cmp` is `null`.
+export def treeSet of T = fn (
+    cmp: shared (fn threadsafe (T, T): int)? = null  # Optional comparator returning negative, zero, or positive; `null` uses natural order.
+): mut unique colTree.TreeSet of T -> (colTree.TreeSet(cmp))
+
+# Creates an empty sorted map ordered by `cmp`, or by natural key order when `cmp` is `null`.
+export def treeMap of (K, V) = fn (
+    cmp: shared (fn threadsafe (K, K): int)? = null  # Optional key comparator returning negative, zero, or positive; `null` uses natural order.
+): mut unique colTree.TreeMap of (K, V) -> (colTree.TreeMap(cmp))
 
 # Richer portable structures
+
 #@ keep-sorted:on
 export def BitSet = colExtra.BitSet
 export def DaTrie = colTrie.DaTrie
@@ -40,6 +59,7 @@ export def trieFrom = colTrie.trieFrom
 #@ keep-sorted:off
 
 # Collection & array algorithms
+
 #@ keep-sorted:on
 export def binarySearch = colAlgos.binarySearch
 export def copyMap = colAlgos.copyMap

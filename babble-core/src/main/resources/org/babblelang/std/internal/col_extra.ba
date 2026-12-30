@@ -1,5 +1,4 @@
-# Internal Layer 1: Richer portable collections (Deque, PriorityQueue, BitSet, LruCache) (BIP051-D10, BIP051-D21).
-# All layouts are statically acyclic (flat parallel arrays + int indices).
+# Portable specialized data structures: ring-buffer deques, binary min-heap priority queues, dynamic bit sets, fixed-capacity LRU caches, unboxed primitive buffers, and slot-recycling handle tables.
 
 def colList = import("./col_list.ba")
 
@@ -41,6 +40,7 @@ def compareValues = fn (a: any?, b: any?): int -> (
         )
 )
 
+# Double-ended queue backed by a dynamically resizing power-of-two ring buffer.
 export def Deque of T = class () implements Iterable of T (
     private var buf: mut array of (colList.Box? of T) = (array of (colList.Box? of T))(8)
     private var head: int = 0
@@ -63,10 +63,16 @@ export def Deque of T = class () implements Iterable of T (
         null
     )
 
+    # Returns the number of elements currently in the deque.
     def size = fn (): int -> (this.count)
+
+    # Reports whether the deque contains no elements.
     def isEmpty = fn (): bool -> (this.count == 0)
 
-    def pushFirst = fn mut (value: T): void -> (
+    # Inserts an element at the front of the deque.
+    def pushFirst = fn mut (
+        value: T  # Element to insert at the front.
+    ): void -> (
         if this.count == this.buf.size() then (this.grow())
         def mask = this.buf.size() - 1
         this.head = (this.head - 1) & mask
@@ -75,7 +81,10 @@ export def Deque of T = class () implements Iterable of T (
         null
     )
 
-    def pushLast = fn mut (value: T): void -> (
+    # Appends an element at the back of the deque.
+    def pushLast = fn mut (
+        value: T  # Element to append at the back.
+    ): void -> (
         if this.count == this.buf.size() then (this.grow())
         def mask = this.buf.size() - 1
         this.buf.set(this.tail, colList.Box(value))
@@ -84,10 +93,12 @@ export def Deque of T = class () implements Iterable of T (
         null
     )
 
+    # Returns the front element without removing it, or `null` if the deque is empty.
     def peekFirst = fn (): T? -> (
         if this.count == 0 then (null) else (this.buf.get(this.head)!.value)
     )
 
+    # Returns the back element without removing it, or `null` if the deque is empty.
     def peekLast = fn (): T? -> (
         if this.count == 0 then (null) else (
             def mask = this.buf.size() - 1
@@ -95,6 +106,7 @@ export def Deque of T = class () implements Iterable of T (
         )
     )
 
+    # Removes and returns the front element, or returns `null` if the deque is empty.
     def popFirst = fn mut (): T? -> (
         if this.count == 0 then (return null)
         def mask = this.buf.size() - 1
@@ -105,6 +117,7 @@ export def Deque of T = class () implements Iterable of T (
         v
     )
 
+    # Removes and returns the back element, or returns `null` if the deque is empty.
     def popLast = fn mut (): T? -> (
         if this.count == 0 then (return null)
         def mask = this.buf.size() - 1
@@ -115,6 +128,7 @@ export def Deque of T = class () implements Iterable of T (
         v
     )
 
+    # Removes all elements and resets the backing buffer to its initial capacity.
     def clear = fn mut (): void -> (
         this.buf = (array of (colList.Box? of T))(8)
         this.head = 0
@@ -123,6 +137,7 @@ export def Deque of T = class () implements Iterable of T (
         null
     )
 
+    # Returns a front-to-back iterator over the elements currently in the deque.
     def iterator = fn (): mut borrowed Iterator of T -> (
         def buf = this.buf
         def head = this.head
@@ -142,8 +157,11 @@ export def Deque of T = class () implements Iterable of T (
     )
 )
 
+# Unbounded binary min-heap priority queue ordered by an optional comparator or natural ascending order.
+#
+# When `cmp` is `null`, elements are compared by natural ascending order (`int`, `long`, `float`, `double`, `char`, `bool` with `false < true`, `string`, or `Comparable`), throwing an exception if uncomparable elements are compared.
 export def PriorityQueue of T = class (
-    private def cmp: (fn (borrowed T, borrowed T): int)? = null
+    private def cmp: (fn (borrowed T, borrowed T): int)? = null  # Optional comparator returning negative when the first argument has higher priority, zero when tied, or positive otherwise; `null` uses natural ascending order.
 ) (
     private var heap: mut array of (colList.Box? of T) = (array of (colList.Box? of T))(8)
     private var len: int = 0
@@ -164,14 +182,21 @@ export def PriorityQueue of T = class (
         null
     )
 
+    # Returns the number of elements currently in the queue.
     def size = fn (): int -> (this.len)
+
+    # Reports whether the queue contains no elements.
     def isEmpty = fn (): bool -> (this.len == 0)
 
+    # Returns the minimum element without removing it, or `null` if the queue is empty.
     def peek = fn (): T? -> (
         if this.len == 0 then (null) else (this.heap.get(0)!.value)
     )
 
-    def push = fn mut (value: T): void -> (
+    # Inserts an element into the heap; throws if natural ordering is active and elements are not comparable.
+    def push = fn mut (
+        value: T  # Element to insert.
+    ): void -> (
         if this.len >= this.heap.size() then (this.grow())
         var idx = this.len
         this.len += 1
@@ -190,6 +215,7 @@ export def PriorityQueue of T = class (
         null
     )
 
+    # Removes and returns the minimum element, or returns `null` if the queue is empty.
     def pop = fn mut (): T? -> (
         if this.len == 0 then (return null)
         def top = this.heap.get(0)!.value
@@ -219,6 +245,7 @@ export def PriorityQueue of T = class (
         top
     )
 
+    # Removes all elements and resets the backing heap to its initial capacity.
     def clear = fn mut (): void -> (
         this.heap = (array of (colList.Box? of T))(8)
         this.len = 0
@@ -226,7 +253,12 @@ export def PriorityQueue of T = class (
     )
 )
 
-export def BitSet = class (initialBits: int = 64) (
+# Dynamically growing bit set indexed by non-negative integers and packed into 64-bit `long` words.
+#
+# Supports in-place set operations (`and`, `or`, `xor`) as well as non-mutating `&`, `|`, and `^` operators (`bitAnd`, `bitOr`, `bitXor`).
+export def BitSet = class (
+    initialBits: int = 64  # Initial capacity hint in bits (clamped to at least one 64-bit word; grows automatically as higher bits are set).
+) (
     private var words: mut array of long = array of long (
         if initialBits <= 0 then (1) else (((initialBits - 1) >>> 6) + 1)
     )
@@ -245,14 +277,20 @@ export def BitSet = class (initialBits: int = 64) (
         null
     )
 
-    def get = fn (bitIndex: int): bool -> (
+    # Reports whether the bit at `bitIndex` is set; returns `false` beyond allocated words and throws if `bitIndex < 0`.
+    def get = fn (
+        bitIndex: int  # Zero-based non-negative bit index to test.
+    ): bool -> (
         if bitIndex < 0 then (throw exception("Negative bit index: " + bitIndex))
         def w = bitIndex >>> 6
         if w >= this.words.size() then (return false)
         (this.words.get(w) & (1L << (bitIndex & 63))) != 0L
     )
 
-    def set = fn mut (bitIndex: int): void -> (
+    # Sets the bit at `bitIndex` to `true`, growing the backing word array if needed; throws if `bitIndex < 0`.
+    def set = fn mut (
+        bitIndex: int  # Zero-based non-negative bit index to set.
+    ): void -> (
         if bitIndex < 0 then (throw exception("Negative bit index: " + bitIndex))
         def w = bitIndex >>> 6
         this.ensureWord(w)
@@ -260,7 +298,10 @@ export def BitSet = class (initialBits: int = 64) (
         null
     )
 
-    def clear = fn mut (bitIndex: int): void -> (
+    # Clears the bit at `bitIndex` to `false`; throws if `bitIndex < 0`.
+    def clear = fn mut (
+        bitIndex: int  # Zero-based non-negative bit index to clear.
+    ): void -> (
         if bitIndex < 0 then (throw exception("Negative bit index: " + bitIndex))
         def w = bitIndex >>> 6
         if w < this.words.size() then (
@@ -269,7 +310,10 @@ export def BitSet = class (initialBits: int = 64) (
         null
     )
 
-    def flip = fn mut (bitIndex: int): void -> (
+    # Toggles the bit at `bitIndex`, growing the backing word array if needed; throws if `bitIndex < 0`.
+    def flip = fn mut (
+        bitIndex: int  # Zero-based non-negative bit index to toggle.
+    ): void -> (
         if bitIndex < 0 then (throw exception("Negative bit index: " + bitIndex))
         def w = bitIndex >>> 6
         this.ensureWord(w)
@@ -277,6 +321,7 @@ export def BitSet = class (initialBits: int = 64) (
         null
     )
 
+    # Clears all bits to `false` while retaining the allocated word capacity.
     def clearAll = fn mut (): void -> (
         var i = 0
         while i < this.words.size() do (
@@ -286,6 +331,7 @@ export def BitSet = class (initialBits: int = 64) (
         null
     )
 
+    # Returns the number of bits currently set to `true` (population count).
     def cardinality = fn (): int -> (
         var total = 0
         var i = 0
@@ -296,6 +342,7 @@ export def BitSet = class (initialBits: int = 64) (
         total
     )
 
+    # Returns the logical length of the bit set (highest set bit index plus one, or `0` if empty).
     def length = fn (): int -> (
         var i = this.words.size() - 1
         while i >= 0 do (
@@ -308,12 +355,21 @@ export def BitSet = class (initialBits: int = 64) (
         0
     )
 
+    # Reports whether no bits are set.
     def isEmpty = fn (): bool -> (this.length() == 0)
 
+    # Returns the number of allocated 64-bit `long` words in the backing array.
     def wordCount = fn (): int -> (this.words.size())
-    def wordAt = fn (i: int): long -> (if i < this.words.size() then (this.words.get(i)) else (0L))
 
-    def and = fn mut (other: BitSet): void -> (
+    # Returns the 64-bit word at `i` (bits `i * 64`..`i * 64 + 63`), or `0L` when `i >= wordCount()`; throws if `i < 0`.
+    def wordAt = fn (
+        i: int  # Zero-based 64-bit word index.
+    ): long -> (if i < this.words.size() then (this.words.get(i)) else (0L))
+
+    # Replaces this bit set in place with its bitwise intersection (AND) with `other`.
+    def and = fn mut (
+        other: BitSet  # Bit set to intersect with.
+    ): void -> (
         var i = 0
         while i < this.words.size() do (
             this.words.set(i, this.words.get(i) & other.wordAt(i))
@@ -322,7 +378,10 @@ export def BitSet = class (initialBits: int = 64) (
         null
     )
 
-    def or = fn mut (other: BitSet): void -> (
+    # Replaces this bit set in place with its bitwise union (OR) with `other`.
+    def or = fn mut (
+        other: BitSet  # Bit set to union with.
+    ): void -> (
         def otherWords = other.wordCount()
         if otherWords > 0 then (this.ensureWord(otherWords - 1))
         var i = 0
@@ -333,7 +392,10 @@ export def BitSet = class (initialBits: int = 64) (
         null
     )
 
-    def xor = fn mut (other: BitSet): void -> (
+    # Replaces this bit set in place with its bitwise symmetric difference (XOR) with `other`.
+    def xor = fn mut (
+        other: BitSet  # Bit set to XOR with.
+    ): void -> (
         def otherWords = other.wordCount()
         if otherWords > 0 then (this.ensureWord(otherWords - 1))
         var i = 0
@@ -344,13 +406,20 @@ export def BitSet = class (initialBits: int = 64) (
         null
     )
 
-    def setWord = fn mut (i: int, w: long): void -> (
+    # Overwrites the 64-bit word at `i` with `w`, growing the backing array if needed; throws if `i < 0`.
+    def setWord = fn mut (
+        i: int,  # Zero-based 64-bit word index.
+        w: long  # 64-bit mask covering bits `i * 64`..`i * 64 + 63`.
+    ): void -> (
         this.ensureWord(i)
         this.words.set(i, w)
         null
     )
 
-    def bitAnd = fn (other: BitSet): mut unique BitSet -> (
+    # Returns a new bit set containing the bitwise intersection (`&`) of this set and `other`.
+    def bitAnd = fn (
+        other: BitSet  # Right-hand bit set operand.
+    ): mut unique BitSet -> (
         def n = if this.words.size() < other.wordCount() then (this.words.size()) else (other.wordCount())
         def out = BitSet(n * 64)
         var i = 0
@@ -361,7 +430,10 @@ export def BitSet = class (initialBits: int = 64) (
         out
     )
 
-    def bitOr = fn (other: BitSet): mut unique BitSet -> (
+    # Returns a new bit set containing the bitwise union (`|`) of this set and `other`.
+    def bitOr = fn (
+        other: BitSet  # Right-hand bit set operand.
+    ): mut unique BitSet -> (
         def n = if this.words.size() > other.wordCount() then (this.words.size()) else (other.wordCount())
         def out = BitSet(n * 64)
         var i = 0
@@ -372,7 +444,10 @@ export def BitSet = class (initialBits: int = 64) (
         out
     )
 
-    def bitXor = fn (other: BitSet): mut unique BitSet -> (
+    # Returns a new bit set containing the bitwise symmetric difference (`^`) of this set and `other`.
+    def bitXor = fn (
+        other: BitSet  # Right-hand bit set operand.
+    ): mut unique BitSet -> (
         def n = if this.words.size() > other.wordCount() then (this.words.size()) else (other.wordCount())
         def out = BitSet(n * 64)
         var i = 0
@@ -383,7 +458,10 @@ export def BitSet = class (initialBits: int = 64) (
         out
     )
 ) static (
-    def of = fn (bits: int...): mut unique BitSet -> (
+    # Creates a new bit set with each given bit index set; throws if any index is negative.
+    def of = fn (
+        bits: int...  # Zero-based non-negative bit indices to set.
+    ): mut unique BitSet -> (
         def out = this(64)
         for b in bits do (
             out.set(b)
@@ -392,7 +470,12 @@ export def BitSet = class (initialBits: int = 64) (
     )
 )
 
-export def LruCache of (K, V) = class (cap: int) (
+# Fixed-capacity cache that evicts the least-recently-used entry when full.
+#
+# Value lookups (`get`, `getOrDefault`, `getOrBuild`, `getOrFill`) require `mut` access because cache hits promote the accessed entry to most-recently-used order, whereas `containsKey` inspects membership without changing recency.
+export def LruCache of (K, V) = class (
+    cap: int  # Maximum number of entries retained before evicting the least-recently-used entry; throws if `cap <= 0`.
+) (
     private def maxCapacity: int = if cap <= 0 then (throw exception("LruCache capacity must be positive")) else (cap)
     private def keys: mut array of (colList.Box? of K) = (array of (colList.Box? of K))(if cap < 1 then (1) else (cap))
     private def vals: mut array of (colList.Box? of V) = (array of (colList.Box? of V))(if cap < 1 then (1) else (cap))
@@ -430,11 +513,21 @@ export def LruCache of (K, V) = class (cap: int) (
         -1
     )
 
+    # Returns the number of entries currently stored in the cache.
     def size = fn (): int -> (this.count)
-    def capacity = fn (): int -> (this.maxCapacity)
-    def containsKey = fn (key: borrowed K): bool -> (this.findIdx(key) >= 0)
 
-    def get = fn mut (key: borrowed K): V? -> (
+    # Returns the maximum number of entries the cache can hold before evicting.
+    def capacity = fn (): int -> (this.maxCapacity)
+
+    # Reports whether `key` is present in the cache without updating recency order.
+    def containsKey = fn (
+        key: borrowed K  # Key to test for membership.
+    ): bool -> (this.findIdx(key) >= 0)
+
+    # Returns the value associated with `key` and promotes the entry to most-recently-used, or returns `null` if absent.
+    def get = fn mut (
+        key: borrowed K  # Key to look up and promote.
+    ): V? -> (
         def idx = this.findIdx(key)
         if idx < 0 then (return null)
         if idx != this.head then (
@@ -444,7 +537,11 @@ export def LruCache of (K, V) = class (cap: int) (
         this.vals.get(idx)!.value
     )
 
-    def getOrDefault = fn mut (key: borrowed K, defaultValue: V): V -> (
+    # Returns the value associated with `key` and promotes the entry to most-recently-used, or returns `defaultValue` without caching it if absent.
+    def getOrDefault = fn mut (
+        key: borrowed K,  # Key to look up and promote.
+        defaultValue: V   # Fallback value returned when `key` is absent.
+    ): V -> (
         def idx = this.findIdx(key)
         if idx < 0 then (return defaultValue)
         if idx != this.head then (
@@ -454,13 +551,24 @@ export def LruCache of (K, V) = class (cap: int) (
         this.vals.get(idx)!.value
     )
 
+    # Returns the non-`null` cached value for `key` (promoting it to most-recently-used), or computes an uncached fallback via `builder`.
+    #
+    # Does not insert the computed fallback into the cache; use `getOrFill` for read-through caching.
     def getOrBuild = overload (
-        fn mut calling builder (key: borrowed K, builder: fn (): V): V -> (
+        # Computes the uncached fallback with a zero-argument supplier when `key` is absent or mapped to `null`.
+        fn mut calling builder (
+            key: borrowed K,   # Key to look up and promote on hit.
+            builder: fn (): V  # Zero-argument fallback supplier invoked on miss.
+        ): V -> (
             def existing = this.get(key)
             if existing != null then (return existing)
             builder()
         ),
-        fn mut calling builder (key: borrowed K, builder: fn (borrowed K): V): V -> (
+        # Computes the uncached fallback by passing `key` to `builder` when `key` is absent or mapped to `null`.
+        fn mut calling builder (
+            key: borrowed K,             # Key to look up and pass to `builder` on miss.
+            builder: fn (borrowed K): V  # Fallback function invoked with `key` on miss.
+        ): V -> (
             def existing = this.get(key)
             if existing != null then (return existing)
             builder(key)
@@ -516,16 +624,31 @@ export def LruCache of (K, V) = class (cap: int) (
         built
     )
 
+    # Returns the non-`null` cached value for `key` (promoting it to most-recently-used), or computes it via `builder` and caches any non-`null` result.
+    #
+    # Inserting into a full cache evicts the least-recently-used entry.
     def getOrFill = overload (
-        fn mut calling builder (key: K, builder: fn (): shared V): V -> (
+        # Populates a missing entry using a zero-argument value builder.
+        fn mut calling builder (
+            key: K,                   # Key to look up or insert.
+            builder: fn (): shared V  # Zero-argument supplier whose non-`null` result is cached.
+        ): V -> (
             this.fillWith(key, builder)
         ),
-        fn mut calling builder (key: K, builder: fn (K): shared V): V -> (
+        # Populates a missing entry by passing `key` to `builder`.
+        fn mut calling builder (
+            key: K,                    # Key to look up or insert.
+            builder: fn (K): shared V  # Builder receiving `key` whose non-`null` result is cached.
+        ): V -> (
             this.fillWith(key, fn () -> (builder(key)))
         )
     )
 
-    def put = fn mut (key: K, value: V): V? -> (
+    # Associates `value` with `key` as most-recently-used (evicting the least-recently-used entry if full) and returns the previous value, or `null` if newly inserted.
+    def put = fn mut (
+        key: K,   # Key to insert or update.
+        value: V  # Value to store under `key`.
+    ): V? -> (
         def idx = this.findIdx(key)
         if idx >= 0 then (
             def prev = this.vals.get(idx)!.value
@@ -540,7 +663,10 @@ export def LruCache of (K, V) = class (cap: int) (
         null
     )
 
-    def remove = fn mut (key: borrowed K): V? -> (
+    # Removes `key` from the cache and returns its previous value, or `null` if absent.
+    def remove = fn mut (
+        key: borrowed K  # Key to remove.
+    ): V? -> (
         def idx = this.findIdx(key)
         if idx < 0 then (return null)
         def prev = this.vals.get(idx)!.value
@@ -552,6 +678,7 @@ export def LruCache of (K, V) = class (cap: int) (
         prev
     )
 
+    # Removes all entries from the cache while retaining its configured capacity.
     def clear = fn mut (): void -> (
         var i = 0
         while i < this.maxCapacity do (
@@ -566,12 +693,17 @@ export def LruCache of (K, V) = class (cap: int) (
     )
 )
 
-# Unboxed growable primitive int buffer (BIP083-D5).
-export def IntBuf = class (initialCapacity: int = 16) (
+# Unboxed growable `int` buffer backed by a contiguous primitive array.
+export def IntBuf = class (
+    initialCapacity: int = 16  # Initial backing array capacity in elements (clamped to at least `8`).
+) (
     private var buf: mut array of int = array of int (if initialCapacity < 8 then (8) else (initialCapacity))
     private var len: int = 0
 
-    def ensure = fn mut (extra: int): void -> (
+    # Reserves capacity for at least `extra` additional elements beyond `size()`; throws if `extra < 0`.
+    def ensure = fn mut (
+        extra: int  # Non-negative number of additional elements to reserve.
+    ): void -> (
         if extra < 0 then (throw exception("Negative extra capacity: " + extra))
         def needed = this.len + extra
         if needed <= this.buf.size() then (return)
@@ -580,40 +712,60 @@ export def IntBuf = class (initialCapacity: int = 16) (
         this.buf = this.buf.copyOf(newCap)
     )
 
+    # Returns the number of elements currently in the buffer.
     def size = fn nothrow (): int -> (this.len)
+
+    # Reports whether the buffer contains no elements.
     def isEmpty = fn nothrow (): bool -> (this.len == 0)
 
+    # Resets the buffer length to zero while retaining the allocated backing array.
     def clear = fn mut nothrow (): void -> (
         this.len = 0
     )
 
-    def push = fn mut (v: int): void -> (
+    # Appends an `int` element to the end of the buffer.
+    def push = fn mut (
+        v: int  # Value to append.
+    ): void -> (
         this.ensure(1)
         this.buf.set(this.len, v)
         this.len += 1
     )
 
-    def get = fn (idx: int): int -> (
+    # Returns the element at `idx`; throws if `idx < 0` or `idx >= size()`.
+    def get = fn (
+        idx: int  # Zero-based element index in `0..<size()`.
+    ): int -> (
         if idx < 0 or idx >= this.len then (throw exception("IntBuf index out of bounds: " + idx))
         this.buf.get(idx)
     )
 
-    def set = fn mut (idx: int, v: int): void -> (
+    # Replaces the element at `idx` with `v`; throws if `idx < 0` or `idx >= size()`.
+    def set = fn mut (
+        idx: int,  # Zero-based element index in `0..<size()`.
+        v: int     # New element value.
+    ): void -> (
         if idx < 0 or idx >= this.len then (throw exception("IntBuf index out of bounds: " + idx))
         this.buf.set(idx, v)
     )
 
+    # Returns a newly allocated array of length `size()` copying the buffered elements.
     def toArray = fn (): mut unique array of int -> (
         this.buf.copyOf(this.len)
     )
 )
 
-# Unboxed growable primitive short buffer (BIP083-D5).
-export def ShortBuf = class (initialCapacity: int = 16) (
+# Unboxed growable `short` buffer backed by a contiguous primitive array.
+export def ShortBuf = class (
+    initialCapacity: int = 16  # Initial backing array capacity in elements (clamped to at least `8`).
+) (
     private var buf: mut array of short = array of short (if initialCapacity < 8 then (8) else (initialCapacity))
     private var len: int = 0
 
-    def ensure = fn mut (extra: int): void -> (
+    # Reserves capacity for at least `extra` additional elements beyond `size()`; throws if `extra < 0`.
+    def ensure = fn mut (
+        extra: int  # Non-negative number of additional elements to reserve.
+    ): void -> (
         if extra < 0 then (throw exception("Negative extra capacity: " + extra))
         def needed = this.len + extra
         if needed <= this.buf.size() then (return)
@@ -622,36 +774,55 @@ export def ShortBuf = class (initialCapacity: int = 16) (
         this.buf = this.buf.copyOf(newCap)
     )
 
+    # Returns the number of elements currently in the buffer.
     def size = fn nothrow (): int -> (this.len)
+
+    # Reports whether the buffer contains no elements.
     def isEmpty = fn nothrow (): bool -> (this.len == 0)
 
+    # Resets the buffer length to zero while retaining the allocated backing array.
     def clear = fn mut nothrow (): void -> (
         this.len = 0
     )
 
-    def push = fn mut (v: short): void -> (
+    # Appends a `short` element to the end of the buffer.
+    def push = fn mut (
+        v: short  # Value to append.
+    ): void -> (
         this.ensure(1)
         this.buf.set(this.len, v)
         this.len += 1
     )
 
-    def get = fn (idx: int): short -> (
+    # Returns the element at `idx`; throws if `idx < 0` or `idx >= size()`.
+    def get = fn (
+        idx: int  # Zero-based element index in `0..<size()`.
+    ): short -> (
         if idx < 0 or idx >= this.len then (throw exception("ShortBuf index out of bounds: " + idx))
         this.buf.get(idx)
     )
 
-    def set = fn mut (idx: int, v: short): void -> (
+    # Replaces the element at `idx` with `v`; throws if `idx < 0` or `idx >= size()`.
+    def set = fn mut (
+        idx: int,  # Zero-based element index in `0..<size()`.
+        v: short   # New element value.
+    ): void -> (
         if idx < 0 or idx >= this.len then (throw exception("ShortBuf index out of bounds: " + idx))
         this.buf.set(idx, v)
     )
 
+    # Returns a newly allocated array of length `size()` copying the buffered elements.
     def toArray = fn (): mut unique array of short -> (
         this.buf.copyOf(this.len)
     )
 )
 
-# Single-threaded integer-indexed slot arena with free-list recycling (BIP083-D5).
-export def HandleTable of T = class (initialCapacity: int = 16) (
+# Integer-indexed slot arena with LIFO free-list slot recycling.
+#
+# Handles are zero-based slot indices without generation counters; freed indices report invalid until reused by a subsequent `alloc` call.
+export def HandleTable of T = class (
+    initialCapacity: int = 16  # Initial slot capacity (clamped to at least `8`).
+) (
     private var slots: mut array of (colList.Box? of T) = (array of (colList.Box? of T))(if initialCapacity < 8 then (8) else (initialCapacity))
     private var alive: mut array of bool = array of bool (if initialCapacity < 8 then (8) else (initialCapacity))
     private var freeList: mut array of int = array of int (if initialCapacity < 8 then (8) else (initialCapacity))
@@ -668,10 +839,18 @@ export def HandleTable of T = class (initialCapacity: int = 16) (
         this.freeList = this.freeList.copyOf(newCap)
     )
 
+    # Returns the number of currently live slots in the table.
     def size = fn nothrow (): int -> (this.count)
+
+    # Reports whether no live slots are currently allocated.
     def isEmpty = fn nothrow (): bool -> (this.count == 0)
 
-    def alloc = fn mut (value: T): int -> (
+    # Allocates a slot storing `value` (reusing the most recently freed slot if available) and returns its zero-based handle ID.
+    def alloc = fn mut (
+        value: T  # Value to store in the allocated slot.
+    ):
+        # Zero-based non-negative slot handle ID.
+        int -> (
         var id = -1
         if this.freeLen > 0 then (
             this.freeLen -= 1
@@ -687,16 +866,25 @@ export def HandleTable of T = class (initialCapacity: int = 16) (
         id
     )
 
-    def isValid = fn (id: int): bool -> (
+    # Reports whether `id` refers to a currently live slot.
+    def isValid = fn (
+        id: int  # Slot handle ID to test.
+    ): bool -> (
         id >= 0 and id < this.highWater and this.alive.get(id)
     )
 
-    def get = fn (id: int): T? -> (
+    # Returns the value stored at `id`, or `null` if `id` is out of range or not live.
+    def get = fn (
+        id: int  # Slot handle ID to look up.
+    ): T? -> (
         if id < 0 or id >= this.highWater or not this.alive.get(id) then (return null)
         this.slots.get(id)!.value
     )
 
-    def remove = fn mut (id: int): T? -> (
+    # Frees live slot `id` for reuse and returns its previous value, or returns `null` if `id` is out of range or already freed.
+    def remove = fn mut (
+        id: int  # Slot handle ID to free.
+    ): T? -> (
         if id < 0 or id >= this.highWater or not this.alive.get(id) then (return null)
         def prev = this.slots.get(id)!.value
         this.slots.set(id, null)
@@ -707,6 +895,7 @@ export def HandleTable of T = class (initialCapacity: int = 16) (
         prev
     )
 
+    # Frees all slots and resets handle allocation to index `0` while retaining backing array capacity.
     def clear = fn mut (): void -> (
         for i in 0..<this.highWater do (
             this.slots.set(i, null)
