@@ -610,14 +610,29 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         return !"false".equalsIgnoreCase(System.getProperty(STD_CACHE));
     }
 
+    /**
+     * Whether modules compiled against this compiler's own runtime classes also fit a project's
+     * class loader: it has none, or it sees the very same runtime classes.
+     */
+    private static boolean sharesRuntime(ClassLoader target) {
+        if (target == null) {
+            return true;
+        }
+        try {
+            return target.loadClass(ScriptRuntime.class.getName()) == ScriptRuntime.class;
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
+    }
+
     private boolean canUseSharedStdCache(ModuleSource source, ModuleId id) {
         if (!isStdCacheEnabled()) {
             return false;
         }
         if (!(source instanceof StdModuleSource sms)
                 || !sms.usesDefaultEmbeddedStd()
-                || !sms.hasNoStdOverrides()
-                || sms.embeddedStdPathOf(id) == null) {
+                || sms.embeddedStdPathOf(id) == null
+                || !sms.servesEmbedded(id)) {
             return false;
         }
         if (get(BabbleCompiler.IR_OBSERVER) != null
@@ -640,7 +655,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             return hostRegistrations.isEmpty()
                     && bytecodeEffectAnalysis
                     && builtinAxioms == org.babblelang.analysis.BuiltinAxioms.standard()
-                    && getTargetClassLoader() == null;
+                    && sharesRuntime(getTargetClassLoader());
         }
     }
 
@@ -697,19 +712,21 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                 EmbeddedStdCache.StdCompiledEntry shared =
                         EmbeddedStdCache.getOrCompileModule(
                                 mode, sms.forcePortable(), optLevel, verify, debug, name, id);
-                for (EmbeddedStdCache.StdCompiledNode dep : shared.closure()) {
-                    compiledAs.put(dep.id().displayName(), dep.id());
-                    moduleCache.put(
-                            dep.id().key(),
-                            new CompiledModule(
-                                    source,
-                                    mode,
-                                    optLevel,
-                                    dep.versions(),
-                                    dep.script(),
-                                    dep.moduleInterface()));
+                if (shared.closure().stream().allMatch(dep -> sms.servesEmbedded(dep.id()))) {
+                    for (EmbeddedStdCache.StdCompiledNode dep : shared.closure()) {
+                        compiledAs.put(dep.id().displayName(), dep.id());
+                        moduleCache.put(
+                                dep.id().key(),
+                                new CompiledModule(
+                                        source,
+                                        mode,
+                                        optLevel,
+                                        dep.versions(),
+                                        dep.script(),
+                                        dep.moduleInterface()));
+                    }
+                    return moduleCache.get(id.key());
                 }
-                return moduleCache.get(id.key());
             }
             ModuleText text;
             try {
@@ -1069,16 +1086,18 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                     BabbleCompiler.resolveVerify(BabbleScriptEngine.this),
                                     reqName,
                                     id);
-                    for (EmbeddedStdCache.StdHirNode dep : shared.closure()) {
-                        String depKey = dep.id().key();
-                        interfaces.put(depKey, dep.moduleInterface());
-                        built.put(depKey, dep.hirProgramModule());
-                        knownIfaces.putAll(dep.hirProgramModule().hir().ownInterfaceJvmNames());
-                        knownClasses.putAll(dep.hirProgramModule().hir().ownClassJvmNames());
-                        crossModuleInlines.putAll(dep.crossModuleInlines());
-                        registerRawHir(depKey, dep.rawHir());
+                    if (shared.closure().stream().allMatch(dep -> sms.servesEmbedded(dep.id()))) {
+                        for (EmbeddedStdCache.StdHirNode dep : shared.closure()) {
+                            String depKey = dep.id().key();
+                            interfaces.put(depKey, dep.moduleInterface());
+                            built.put(depKey, dep.hirProgramModule());
+                            knownIfaces.putAll(dep.hirProgramModule().hir().ownInterfaceJvmNames());
+                            knownClasses.putAll(dep.hirProgramModule().hir().ownClassJvmNames());
+                            crossModuleInlines.putAll(dep.crossModuleInlines());
+                            registerRawHir(depKey, dep.rawHir());
+                        }
+                        return shared.self().moduleInterface();
                     }
-                    return shared.self().moduleInterface();
                 }
                 ModuleText text;
                 try {
