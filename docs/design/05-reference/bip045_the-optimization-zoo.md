@@ -771,7 +771,7 @@ Rewrites a counted-range fold `acc = op(acc, elem(i))` with a proven `associativ
 
 *Level: `-O2` | Targets: JVM, Wasm | Pass: [`HirPipelineLifter.java`](../../../babble-core/src/main/java/org/babblelang/opt/hir/HirPipelineLifter.java)*
 
-Stream fusion (`Z8.1`) interleaves the producer with the consumer, so an exception of the consumer may now come before one of the producer. `BIP096-D4` allows that when both loops are pure, deterministic and terminating, and the consumer only updates locals.
+Stream fusion (`Z8.1`) interleaves the producer with the consumer, so an exception of the consumer may now come before one of the producer. `BIP096-D4` allows that when both loops are pure, deterministic and terminating, and the consumer only updates locals. Either loop may contain a `throw exception(...)` whose message is text and scalars.
 
 **Before / After:** [`zoo/pipeline_rewrites.batest.md` § Z8.8](../../../babble-tests/src/test/batest/zoo/pipeline_rewrites.batest.md#Z8.8)
 

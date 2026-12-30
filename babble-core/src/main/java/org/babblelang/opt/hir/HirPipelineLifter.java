@@ -205,7 +205,7 @@ final class HirPipelineLifter {
         while (true) {
             HirVar tmpVar = ((HirExpr.Def) stmts.get(curIdx)).var();
             HirExpr.For prodFor = (HirExpr.For) stmts.get(curIdx + 1);
-            if (prodFor.elemSamTarget() != null || containsControlFlowExit(prodFor.body())) {
+            if (prodFor.elemSamTarget() != null || containsJump(prodFor.body())) {
                 return null;
             }
             if (streamId < 0) {
@@ -491,7 +491,7 @@ final class HirPipelineLifter {
             if (HirEffectAnalysis.isPureNothrowTerminating(expr, module)) {
                 return true;
             }
-            if (!fx.effectOf(expr).isReorderable()) {
+            if (!HirPipelineAnalysis.isReorderable(fx, expr)) {
                 return false;
             }
             producerMayThrow = true;
@@ -536,6 +536,18 @@ final class HirPipelineLifter {
                                                 mapExprId));
                         curElemVar = d.var();
                         curBinderSym = nextBinder;
+                        hasRewriteOpportunity = true;
+                        idx++;
+                        continue;
+                    }
+                    HirExpr check = throwingGuard(s);
+                    if (check != null
+                            && countVarRefs(check, tmpVar.id()) == 0
+                            && isProducerStage(check)) {
+                        streamId =
+                                graph.add(
+                                        ENode.pipeFilter(
+                                                true, streamId, lowerFilterPred(check, true)));
                         hasRewriteOpportunity = true;
                         idx++;
                         continue;
@@ -589,6 +601,23 @@ final class HirPipelineLifter {
                 return new ProducerPeel(streamId, nextBinder);
             }
             return null;
+        }
+
+        /**
+         * The statement {@code if c then (throw e)} as the filter {@code if c then (throw e) else
+         * true}, which keeps every element it does not throw for; null for any other statement.
+         */
+        private HirExpr throwingGuard(HirExpr stmt) {
+            if (!(unwrapStmtConvert(stmt) instanceof HirExpr.If guard)
+                    || guard.elseBranch() != null) {
+                return null;
+            }
+            List<HirExpr> then = unwrapThenStmts(guard.thenBranch());
+            if (then.size() != 1 || !(unwrapStmtConvert(then.get(0)) instanceof HirExpr.Throw t)) {
+                return null;
+            }
+            ExprMeta bool = guard.cond().meta();
+            return new HirExpr.If(guard.cond(), t, new HirExpr.Const(true, bool), bool);
         }
 
         int peelConsumerBody(

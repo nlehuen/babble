@@ -9,6 +9,10 @@ import org.babblelang.analysis.model.PrimitiveKind;
  * AlgebraicRules}).
  */
 final class VerifierRules {
+    static final String SYM_THROW = "$throw";
+
+    private static final int MAX_TOTAL_DEPTH = 4;
+
     private VerifierRules() {}
 
     static final List<EGraphView.RewriteRule> EXTRA_RULES =
@@ -27,6 +31,8 @@ final class VerifierRules {
                     VerifierRules::floatingCommutativity,
                     VerifierRules::integralDistributivityAndNegRules,
                     VerifierRules::comparisonFlips,
+                    VerifierRules::totalLogicCommutativity,
+                    VerifierRules::throwingGuards,
                     AlgebraicRules::stringAssociativity,
                     AlgebraicRules::callCommutativityAndAssociativity);
 
@@ -259,6 +265,92 @@ final class VerifierRules {
             out.addAndUnion(id, ENode.binary(n.op(), PrimitiveKind.BOOL, n.child(1), n.child(0)));
         }
         orderFlips(id, n, out);
+    }
+
+    /** {@code a and b <-> b and a}: either operand may be skipped, so neither may throw. */
+    private static void totalLogicCommutativity(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+        if ((n.op() == ENode.Op.AND || n.op() == ENode.Op.OR)
+                && isTotal(g, n.child(0), MAX_TOTAL_DEPTH)
+                && isTotal(g, n.child(1), MAX_TOTAL_DEPTH)) {
+            out.addAndUnion(id, ENode.binary(n.op(), PrimitiveKind.BOOL, n.child(1), n.child(0)));
+        }
+    }
+
+    /** Whether some form of the class uses only operators that cannot throw. */
+    private static boolean isTotal(EGraphView g, int classId, int depth) {
+        if (depth == 0) {
+            return false;
+        }
+        for (ENode node : g.nodesIn(classId)) {
+            boolean total =
+                    switch (node.op()) {
+                        case CONST -> true;
+                        case OPAQUE -> !SYM_THROW.equals(node.symbol());
+                        case NEG, NOT, ADD, SUB, MUL, AND, OR -> node.kind().isPrimitive();
+                        case EQ, NEQ, LT, LTE, GT, GTE ->
+                                isPrimitiveClass(g, node.child(0))
+                                        && isPrimitiveClass(g, node.child(1));
+                        default -> false;
+                    };
+            for (int i = 0; total && i < node.arity(); i++) {
+                total = isTotal(g, node.child(i), depth - 1);
+            }
+            if (total) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Guards that throw: {@code if c then throw else e}. Normalizes them to throw in the first
+     * branch, splits a guard on {@code or}, and swaps two guards in a row, which evaluate both
+     * conditions unless one of them throws.
+     */
+    private static void throwingGuards(
+            EGraphView g, int id, ENode n, EGraphView.MatchRecorder out) {
+        if (n.op() != ENode.Op.ITE) {
+            return;
+        }
+        int c = n.child(0);
+        int t = n.child(1);
+        int e = n.child(2);
+        boolean thenThrows = isThrow(g, t);
+        if (thenThrows == isThrow(g, e)) {
+            return;
+        }
+        for (ENode cn : g.nodesIn(c)) {
+            if (cn.op() == ENode.Op.NOT) {
+                out.addAndUnion(id, ENode.ite(n.kind(), cn.child(0), e, t));
+            } else if (thenThrows && cn.op() == ENode.Op.OR) {
+                int rest = g.addHelper(ENode.ite(n.kind(), cn.child(1), t, e));
+                out.addAndUnion(id, ENode.ite(n.kind(), cn.child(0), t, rest));
+            } else if (!thenThrows && cn.op() == ENode.Op.AND) {
+                int rest = g.addHelper(ENode.ite(n.kind(), cn.child(1), t, e));
+                out.addAndUnion(id, ENode.ite(n.kind(), cn.child(0), rest, e));
+            }
+        }
+        if (!thenThrows) {
+            int notC = g.addHelper(ENode.unary(ENode.Op.NOT, PrimitiveKind.BOOL, c));
+            out.addAndUnion(id, ENode.ite(n.kind(), notC, e, t));
+            return;
+        }
+        for (ENode en : g.nodesIn(e)) {
+            if (en.op() == ENode.Op.ITE && isThrow(g, en.child(1))) {
+                int rest = g.addHelper(ENode.ite(n.kind(), c, t, en.child(2)));
+                out.addAndUnion(id, ENode.ite(n.kind(), en.child(0), t, rest));
+            }
+        }
+    }
+
+    private static boolean isThrow(EGraphView g, int classId) {
+        for (ENode node : g.nodesIn(classId)) {
+            if (node.op() == ENode.Op.OPAQUE && SYM_THROW.equals(node.symbol())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether {@code ==} on the class can run no user-defined {@code equals}. */

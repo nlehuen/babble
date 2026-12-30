@@ -39,7 +39,8 @@ final class AlgebraicVerifier {
     // (AST-free)
 
     /** Normalized AST-free pure expression term over a function's parameters. */
-    sealed interface Term permits Param, Const, Opaque, Unary, Binary, Call, Ite, Cast, Ctor {
+    sealed interface Term
+            permits Param, Const, Opaque, Unary, Binary, Call, Ite, Cast, Ctor, Throw {
         Type type();
 
         PrimitiveKind kind();
@@ -146,6 +147,22 @@ final class AlgebraicVerifier {
 
     record Ctor(String symbol, List<Term> args, boolean injectiveValueCtor, Type type)
             implements Term {
+        @Override
+        public PrimitiveKind kind() {
+            return PrimitiveKind.NONE;
+        }
+    }
+
+    /**
+     * A {@code throw}. It has no operands: which exception a function raises is left open
+     * (BIP096-D4), so all throws are equal.
+     */
+    record Throw() implements Term {
+        @Override
+        public Type type() {
+            return Type.NOTHING;
+        }
+
         @Override
         public PrimitiveKind kind() {
             return PrimitiveKind.NONE;
@@ -330,8 +347,9 @@ final class AlgebraicVerifier {
     }
 
     /**
-     * Whether every evaluation of {@code term} reads parameter {@code index}. In {@code f(f(a, b),
-     * c)} the inner call always runs, so a term that skips the parameter would hide its exception.
+     * Whether every evaluation of {@code term} reads parameter {@code index} or throws anyway. In
+     * {@code f(f(a, b), c)} the inner call always runs, so a term that skips the parameter would
+     * hide its exception.
      */
     private static boolean alwaysEvaluates(Term term, int index) {
         return switch (term) {
@@ -351,6 +369,7 @@ final class AlgebraicVerifier {
             case Cast c -> alwaysEvaluates(c.operand(), index);
             case Call c -> c.args().stream().anyMatch(a -> alwaysEvaluates(a, index));
             case Ctor c -> c.args().stream().anyMatch(a -> alwaysEvaluates(a, index));
+            case Throw t -> true;
         };
     }
 
@@ -376,6 +395,7 @@ final class AlgebraicVerifier {
                             || !c.calleeEffects().has(Effect.NOTHROW)
                             || c.args().stream().anyMatch(AlgebraicVerifier::mayThrow);
             case Ctor c -> true;
+            case Throw t -> true;
         };
     }
 
@@ -563,6 +583,7 @@ final class AlgebraicVerifier {
                         }
                         yield g.add(ENode.call(c.symbol(), PrimitiveKind.NONE, kids));
                     }
+                    case Throw t -> g.add(AlgebraicRules.throwNode());
                 };
         Type t = term.type();
         if (t == Type.STRING) {
@@ -706,6 +727,7 @@ final class AlgebraicVerifier {
             case Ite ite -> evalIteRel(ite, targetParam);
             case Call c -> evalCallRel(c, targetParam);
             case Ctor c -> evalCtorRel(c, targetParam);
+            case Throw t -> RelVal.TOP;
         };
     }
 

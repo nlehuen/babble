@@ -76,6 +76,11 @@ public final class AlgebraicRules {
         return VerifierRules.EXCEPTION_PRESERVING_RULES;
     }
 
+    /** A {@code throw} in a verifier term. All of them are one e-class ({@code BIP096-D4}). */
+    public static ENode throwNode() {
+        return ENode.opaque(VerifierRules.SYM_THROW, PrimitiveKind.NONE);
+    }
+
     // ---------------------------------------------------------------- INT / LONG arithmetic
 
     private static void integralAddRules(
