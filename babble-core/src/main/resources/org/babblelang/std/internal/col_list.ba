@@ -1,10 +1,26 @@
-# Internal Layer 1: Statically acyclic pure-Babble ArrayList & collection primitives (BIP051-D10, BIP051-D17, BIP106-D8).
+# Pure-Babble resizable `ArrayList`, immutable `MapEntry`, and deterministic hashing and key-equality primitives.
+#
+# Provides host-independent `list` and `entry` implementations together with boxed element cells and
+# scalar-kind-preserving equality shared across portable standard collections.
 
-export def Box of T = class (def value: T)
+# Single-element wrapper cell distinguishing an empty backing slot from a stored `null` value.
+export def Box of T = class (
+    def value: T  # Wrapped element value (may be `null` when `T` is nullable).
+)
 
-export def ModCounter = class (var value: int = 0)
+# Mutable structural-modification counter used by fail-fast collection iterators.
+export def ModCounter = class (
+    var value: int = 0  # Current structural modification count.
+)
 
-export def detHash = fn (v: any?): int -> (
+# Computes a target-deterministic 32-bit hash code consistent with `keyEq`.
+#
+# Hashes `null` to `0`, mixes scalar bit patterns and UTF-16 string code units deterministically,
+# and returns `0` for non-scalar reference objects so portable hash tables never depend on host
+# identity hashes.
+export def detHash = fn (
+    v: any?  # Value to hash (`null`, scalar, `string`, or arbitrary reference).
+): int -> (
     match v
         case null then (0)
         case def s: string then (
@@ -46,9 +62,14 @@ export def detHash = fn (v: any?): int -> (
         else (0)
 )
 
-# Element equality of java.util collections (Object.equals): numbers of different kinds differ, as
-# do 0.0 and -0.0, while NaN equals NaN; other values compare with == (BIP032 round 23).
-export def keyEq = fn (a: any?, b: any?): bool -> (
+# Tests collection key and element equality with scalar-kind isolation and total floating-point equivalence.
+#
+# Numbers of different scalar types never compare equal, floating-point values distinguish `0.0` from
+# `-0.0` while equating `NaN` with `NaN` via `same()`, and non-scalar values compare with `==`.
+export def keyEq = fn (
+    a: any?,  # First value to compare.
+    b: any?   # Second value to compare.
+): bool -> (
     match a
         case def x: int then (match b case def y: int then (x == y) else (false))
         case def x: long then (match b case def y: long then (x == y) else (false))
@@ -66,15 +87,22 @@ export def keyEq = fn (a: any?, b: any?): bool -> (
         )
 )
 
+# Immutable key-value pair implementing `entry of (K, V)`.
 export def MapEntry of (K, V) = record (
-    key: K,
-    value: V
+    key: K,   # Entry key.
+    value: V  # Entry value.
 ) implements entry of (K, V) (
+    # Returns the entry key.
     def getKey = fn (): K -> (this.key)
+
+    # Returns the entry value.
     def getValue = fn (): V -> (this.value)
 )
 
-export def ArrayList of T = class (initialCapacity: int = 8) implements list of T (
+# Resizable contiguous-array list (`list of T`) with amortized `O(1)` append and fail-fast iteration.
+export def ArrayList of T = class (
+    initialCapacity: int = 8  # Initial backing array capacity (values below `4` clamp to `4`).
+) implements list of T (
     private var data: mut array of Box? of T = array of Box? of T (if initialCapacity < 4 then (4) else (initialCapacity))
     private var len: int = 0
     private var modCnt: int = 0
@@ -92,18 +120,27 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements list of 
         this.data = next
     )
 
+    # Returns the number of elements in this list.
     def size = fn (): int -> (this.len)
 
+    # Reports whether this list contains zero elements.
     def isEmpty = fn (): bool -> (this.len == 0)
 
-    def get = fn (index: int): T -> (
+    # Returns the element at 0-based `index`; throws when `index` is outside `0..<size()`.
+    def get = fn (
+        index: int  # 0-based element index in `0..<size()`.
+    ): T -> (
         if index < 0 or index >= this.len then (
             throw exception("Index out of bounds: " + index)
         )
         this.data.get(index)!.value
     )
 
-    def set = fn mut (index: int, value: shared T): T -> (
+    # Replaces the element at 0-based `index` with `value` and returns the previous element; throws when out of bounds.
+    def set = fn mut (
+        index: int,      # 0-based element index in `0..<size()`.
+        value: shared T  # Replacement element value.
+    ): T -> (
         if index < 0 or index >= this.len then (
             throw exception("Index out of bounds: " + index)
         )
@@ -112,7 +149,11 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements list of 
         prev
     )
 
-    def addAt = fn mut (index: int, value: shared T): void -> (
+    # Inserts `value` at 0-based `index`, shifting subsequent elements right; throws when `index` is outside `0..size()`.
+    def addAt = fn mut (
+        index: int,      # Insertion index in `0..size()`.
+        value: shared T  # Element to insert.
+    ): void -> (
         if index < 0 or index > this.len then (
             throw exception("Index out of bounds: " + index)
         )
@@ -127,20 +168,31 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements list of 
         this.modCnt += 1
     )
 
+    # Appends an element to the end of this list or inserts it at a 0-based index.
     def add = overload (
-        fn mut (value: shared T): bool -> (
+        # Appends `value` to the end of this list and returns `true`.
+        fn mut (
+            value: shared T  # Element to append.
+        ): bool -> (
             this.ensureCapacity(this.len + 1)
             this.data.set(this.len, Box(value))
             this.len += 1
             this.modCnt += 1
             true
         ),
-        fn mut (index: int, value: shared T): void -> (
+        # Inserts `value` at 0-based `index`, shifting subsequent elements right; throws when `index` is outside `0..size()`.
+        fn mut (
+            index: int,      # Insertion index in `0..size()`.
+            value: shared T  # Element to insert.
+        ): void -> (
             this.addAt(index, value)
         ),
     )
 
-    def removeAt = fn mut (index: int): T -> (
+    # Removes and returns the element at 0-based `index`, shifting subsequent elements left; throws when out of bounds.
+    def removeAt = fn mut (
+        index: int  # 0-based index in `0..<size()` to remove.
+    ): T -> (
         if index < 0 or index >= this.len then (
             throw exception("Index out of bounds: " + index)
         )
@@ -156,7 +208,10 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements list of 
         removed
     )
 
-    def indexOf = fn (value: any?): int -> (
+    # Returns the first 0-based index whose element matches `value` under `keyEq`, or `-1` if absent.
+    def indexOf = fn (
+        value: any?  # Target value to search for.
+    ): int -> (
         var i = 0
         while i < this.len do (
             if keyEq(this.data.get(i)!.value, value) then (return i)
@@ -165,7 +220,10 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements list of 
         -1
     )
 
-    def lastIndexOf = fn (value: any?): int -> (
+    # Returns the last 0-based index whose element matches `value` under `keyEq`, or `-1` if absent.
+    def lastIndexOf = fn (
+        value: any?  # Target value to search for.
+    ): int -> (
         var i = this.len - 1
         while i >= 0 do (
             if keyEq(this.data.get(i)!.value, value) then (return i)
@@ -174,20 +232,34 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements list of 
         -1
     )
 
-    def contains = fn (value: any?): bool -> (this.indexOf(value) >= 0)
+    # Reports whether any element matches `value` under `keyEq`.
+    def contains = fn (
+        value: any?  # Target value to test.
+    ): bool -> (this.indexOf(value) >= 0)
 
-    def removeValue = fn mut (value: any?): bool -> (
+    # Removes the first element matching `value` under `keyEq`, returning `true` if removed.
+    def removeValue = fn mut (
+        value: any?  # Value whose first occurrence should be removed.
+    ): bool -> (
         def idx = this.indexOf(value)
         if idx < 0 then (return false)
         this.removeAt(idx)
         true
     )
 
+    # Removes an element by 0-based index or removes the first occurrence matching a value.
     def remove = overload (
-        fn mut (index: int): T -> (this.removeAt(index)),
-        fn mut (value: any?): bool -> (this.removeValue(value)),
+        # Removes and returns the element at 0-based `index`; throws when out of bounds.
+        fn mut (
+            index: int  # 0-based index in `0..<size()` to remove.
+        ): T -> (this.removeAt(index)),
+        # Removes the first element matching `value` under `keyEq`, returning `true` if present.
+        fn mut (
+            value: any?  # Value whose first occurrence should be removed.
+        ): bool -> (this.removeValue(value)),
     )
 
+    # Removes all elements from this list.
     def clear = fn mut (): void -> (
         var i = 0
         while i < this.len do (
@@ -198,13 +270,18 @@ export def ArrayList of T = class (initialCapacity: int = 8) implements list of 
         this.modCnt += 1
     )
 
-    def iterAt = fn (index: int, expectedMod: int): T -> (
+    # Reads the element at `index` for an active iterator; throws on concurrent modification or out-of-bounds index.
+    def iterAt = fn (
+        index: int,       # 0-based element index in `0..<size()`.
+        expectedMod: int  # Modification count captured when the iterator was created.
+    ): T -> (
         if this.modCnt != expectedMod then (
             throw exception("ConcurrentModificationException")
         )
         this.get(index)
     )
 
+    # Returns a fail-fast forward iterator over elements from index `0` to `size() - 1`.
     def iterator = fn (): mut borrowed Iterator of T -> (
         def self = this
         def len = this.len

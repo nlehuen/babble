@@ -1,14 +1,21 @@
-# Internal Layer 1: Portable collection & array algorithms (BIP051-D10).
-# Stable bottom-up merge sort, binary search, reverse, swap, fill, copyOf.
+# Portable in-place and copying algorithms for lists, maps, and arrays, including stable bottom-up merge sort, binary search, filtering, and map merging.
 
-export def swap of T = fn (xs: mut list of T, i: int, j: int): void -> (
+# Exchanges the elements at indices `i` and `j` in `xs` in place; throws if either index is out of bounds.
+export def swap of T = fn (
+    xs: mut list of T,  # List whose elements are swapped.
+    i: int,             # Zero-based index of the first element.
+    j: int              # Zero-based index of the second element.
+): void -> (
     def tmp = xs.get(i)
     xs.set(i, xs.get(j))
     xs.set(j, tmp)
     null
 )
 
-export def reverse of T = fn (xs: mut list of T): void -> (
+# Reverses the order of elements in `xs` in place.
+export def reverse of T = fn (
+    xs: mut list of T  # List to reverse in place.
+): void -> (
     var lo = 0
     var hi = xs.size() - 1
     while lo < hi do (
@@ -21,7 +28,11 @@ export def reverse of T = fn (xs: mut list of T): void -> (
     null
 )
 
-export def fill of T = fn (xs: mut list of T, value: shared T): void -> (
+# Replaces every existing element of `xs` with `value` without changing the list's size.
+export def fill of T = fn (
+    xs: mut list of T,  # List whose elements are overwritten.
+    value: shared T     # Value assigned to every position in `xs`.
+): void -> (
     var i = 0
     def n = xs.size()
     while i < n do (
@@ -31,7 +42,10 @@ export def fill of T = fn (xs: mut list of T, value: shared T): void -> (
     null
 )
 
-export def copyOf of T = fn (xs: list of shared T): mut unique list of T -> (
+# Returns a shallow mutable copy of `xs` preserving element order.
+export def copyOf of T = fn (
+    xs: list of shared T  # Source list to copy.
+): mut unique list of T -> (
     def out = list of T ()
     var i = 0
     def n = xs.size()
@@ -42,17 +56,22 @@ export def copyOf of T = fn (xs: list of shared T): mut unique list of T -> (
     out
 )
 
+# Returns the existing non-`null` value for `key` in `m`, or computes a value with `factory`, stores any non-`null` result in `m`, and returns it.
 export def getOrPut of (K, V) = fn calling factory (
-    m: mut map of (K, shared V),
-    key: shared K,
-    factory: fn (): shared V
+    m: mut map of (K, shared V),  # Target map to query and populate.
+    key: shared K,                # Key to look up or insert.
+    factory: fn (): shared V      # Zero-argument supplier invoked when `key` has no non-`null` mapping.
 ): shared V -> (
     m.getOrFill(key, factory)
 )
 
+# Returns a new empty mutable map.
 export def emptyMap of (K, V) = fn (): mut unique map of (K, V) -> (map of (K, V) ())
 
-export def copyMap of (K, V) = fn (m: map of (shared K, shared V)): mut unique map of (K, V) -> (
+# Returns a shallow mutable copy of `m` preserving `keySet()` iteration order; throws if any key maps to `null`.
+export def copyMap of (K, V) = fn (
+    m: map of (shared K, shared V)  # Source map with non-`null` values to copy.
+): mut unique map of (K, V) -> (
     def out = map of (K, V) ()
     for k in m.keySet() do (
         out.put(k, m.get(k)!)
@@ -60,9 +79,10 @@ export def copyMap of (K, V) = fn (m: map of (shared K, shared V)): mut unique m
     out
 )
 
+# Returns a new mutable map combining all entries of `a` and `b`, with entries from `b` overwriting duplicate keys from `a`; throws if any key maps to `null`.
 export def mergeMaps of (K, V) = fn (
-    a: map of (shared K, shared V),
-    b: map of (shared K, shared V)
+    a: map of (shared K, shared V),  # Base map whose entries are copied first.
+    b: map of (shared K, shared V)   # Overlay map whose entries take precedence on duplicate keys.
 ): mut unique map of (K, V) -> (
     def out = copyMap(a)
     for k in b.keySet() do (
@@ -71,8 +91,11 @@ export def mergeMaps of (K, V) = fn (
     out
 )
 
-# Capability-safe in-place filter supporting mut list of mut T (BIP083-D5).
-export def retainIf of T = fn calling pred (xs: mut list of T, pred: fn (borrowed T): bool): void -> (
+# Retains in place only the elements of `xs` for which `pred` returns `true`, preserving their relative order.
+export def retainIf of T = fn calling pred (
+    xs: mut list of T,           # List to filter in place.
+    pred: fn (borrowed T): bool  # Predicate returning `true` for elements to keep.
+): void -> (
     var writeIdx = 0
     def n = xs.size()
     for readIdx in 0..<n do (
@@ -88,23 +111,36 @@ export def retainIf of T = fn calling pred (xs: mut list of T, pred: fn (borrowe
     )
 )
 
-export def truncate of T = fn (xs: mut list of T, newSize: int): void -> (
+# Shortens `xs` in place to at most `newSize` leading elements, leaving `xs` unchanged when `newSize >= xs.size()`; throws if `newSize < 0`.
+export def truncate of T = fn (
+    xs: mut list of T,  # List to shorten in place.
+    newSize: int        # Maximum non-negative number of elements to keep.
+): void -> (
     if newSize < 0 then (throw exception("Negative truncate size: " + newSize))
     while xs.size() > newSize do (
         xs.remove(xs.size() - 1)
     )
 )
 
-export def pop of T = fn (xs: mut list of T): T? -> (
+# Removes and returns the last element of `xs`, or returns `null` if `xs` is empty.
+export def pop of T = fn (
+    xs: mut list of T  # List to pop from.
+): T? -> (
     if xs.isEmpty() then (null) else (xs.remove(xs.size() - 1))
 )
 
-export def last of T = fn (xs: list of T): T? -> (
+# Returns the last element of `xs` without removing it, or `null` if `xs` is empty.
+export def last of T = fn (
+    xs: list of T  # List to inspect.
+): T? -> (
     if xs.isEmpty() then (null) else (xs.get(xs.size() - 1))
 )
 
-# Stable bottom-up merge sort over list of T using an arbitrary comparison function
-export def sortBy of T = fn calling cmp (xs: mut list of T, cmp: fn (T, T): int): void -> (
+# Stably sorts `xs` in place in ascending order according to `cmp` using bottom-up merge sort.
+export def sortBy of T = fn calling cmp (
+    xs: mut list of T,   # List to sort in place.
+    cmp: fn (T, T): int  # Comparator returning negative when the first element precedes the second, zero when equal, or positive otherwise.
+): void -> (
     def n = xs.size()
     if n <= 1 then (return)
     def aux = copyOf(xs)
@@ -151,11 +187,22 @@ export def sortBy of T = fn calling cmp (xs: mut list of T, cmp: fn (T, T): int)
     null
 )
 
-export def sort of (T: Comparable of T) = fn (xs: mut list of T): void -> (
+# Stably sorts `xs` in place in natural ascending `Comparable` order.
+export def sort of (T: Comparable of T) = fn (
+    xs: mut list of T  # List to sort in place.
+): void -> (
     sortBy(xs, fn (a: T, b: T): int -> (a.compareTo(b)))
 )
 
-export def binarySearch of (T: Comparable of T) = fn (xs: list of T, key: T): int -> (
+# Searches a list sorted in ascending natural order for `key` using binary search.
+#
+# Expects `xs` to be sorted in ascending `Comparable` order; if duplicate elements match `key`, any matching index may be returned.
+export def binarySearch of (T: Comparable of T) = fn (
+    xs: list of T,  # List sorted in ascending natural `Comparable` order.
+    key: T          # Target element to search for.
+):
+    # Non-negative index of a matching element when found, or `-(insertionPoint + 1)` when absent.
+    int -> (
     var lo = 0
     var hi = xs.size() - 1
     while lo <= hi do (
@@ -180,7 +227,11 @@ def checkSortRange = fn (size: int, from: int, to: int): void -> (
     )
 )
 
-def sortIntRange = fn (arr: mut array of int, from: int, to: int): void -> (
+def sortIntRange = fn (
+    arr: mut array of int,  # Array to sort in place.
+    from: int,              # Inclusive start index.
+    to: int                 # Exclusive end index.
+): void -> (
     checkSortRange(arr.size(), from, to)
     def n = to - from
     if n <= 1 then (return)
@@ -209,7 +260,11 @@ def sortIntRange = fn (arr: mut array of int, from: int, to: int): void -> (
     )
 )
 
-def sortLongRange = fn (arr: mut array of long, from: int, to: int): void -> (
+def sortLongRange = fn (
+    arr: mut array of long,  # Array to sort in place.
+    from: int,               # Inclusive start index.
+    to: int                  # Exclusive end index.
+): void -> (
     checkSortRange(arr.size(), from, to)
     def n = to - from
     if n <= 1 then (return)
@@ -238,7 +293,11 @@ def sortLongRange = fn (arr: mut array of long, from: int, to: int): void -> (
     )
 )
 
-def sortFloatRange = fn (arr: mut array of float, from: int, to: int): void -> (
+def sortFloatRange = fn (
+    arr: mut array of float,  # Array to sort in place.
+    from: int,                # Inclusive start index.
+    to: int                   # Exclusive end index.
+): void -> (
     checkSortRange(arr.size(), from, to)
     def n = to - from
     if n <= 1 then (return)
@@ -267,7 +326,11 @@ def sortFloatRange = fn (arr: mut array of float, from: int, to: int): void -> (
     )
 )
 
-def sortDoubleRange = fn (arr: mut array of double, from: int, to: int): void -> (
+def sortDoubleRange = fn (
+    arr: mut array of double,  # Array to sort in place.
+    from: int,                 # Inclusive start index.
+    to: int                    # Exclusive end index.
+): void -> (
     checkSortRange(arr.size(), from, to)
     def n = to - from
     if n <= 1 then (return)
@@ -296,7 +359,11 @@ def sortDoubleRange = fn (arr: mut array of double, from: int, to: int): void ->
     )
 )
 
-def sortByteRange = fn (arr: mut array of byte, from: int, to: int): void -> (
+def sortByteRange = fn (
+    arr: mut array of byte,  # Array to sort in place.
+    from: int,               # Inclusive start index.
+    to: int                  # Exclusive end index.
+): void -> (
     checkSortRange(arr.size(), from, to)
     def n = to - from
     if n <= 1 then (return)
@@ -325,7 +392,11 @@ def sortByteRange = fn (arr: mut array of byte, from: int, to: int): void -> (
     )
 )
 
-def sortShortRange = fn (arr: mut array of short, from: int, to: int): void -> (
+def sortShortRange = fn (
+    arr: mut array of short,  # Array to sort in place.
+    from: int,                # Inclusive start index.
+    to: int                   # Exclusive end index.
+): void -> (
     checkSortRange(arr.size(), from, to)
     def n = to - from
     if n <= 1 then (return)
@@ -354,7 +425,11 @@ def sortShortRange = fn (arr: mut array of short, from: int, to: int): void -> (
     )
 )
 
-def sortCharRange = fn (arr: mut array of char, from: int, to: int): void -> (
+def sortCharRange = fn (
+    arr: mut array of char,  # Array to sort in place.
+    from: int,               # Inclusive start index.
+    to: int                  # Exclusive end index.
+): void -> (
     checkSortRange(arr.size(), from, to)
     def n = to - from
     if n <= 1 then (return)
@@ -383,7 +458,11 @@ def sortCharRange = fn (arr: mut array of char, from: int, to: int): void -> (
     )
 )
 
-def sortStringRange = fn (arr: mut array of string, from: int, to: int): void -> (
+def sortStringRange = fn (
+    arr: mut array of string,  # Array to sort in place.
+    from: int,                 # Inclusive start index.
+    to: int                    # Exclusive end index.
+): void -> (
     checkSortRange(arr.size(), from, to)
     def n = to - from
     if n <= 1 then (return)
@@ -413,6 +492,9 @@ def sortStringRange = fn (arr: mut array of string, from: int, to: int): void ->
     )
 )
 
+# Stably sorts the half-open subrange `[from, to)` of a primitive or `string` array in place in ascending natural order.
+#
+# Overloaded for `int`, `long`, `float`, `double`, `byte`, `short`, `char`, and `string` arrays; throws an exception if `from < 0`, `to < from`, or `to > arr.size()`.
 export def sortArrayRange = overload (
     sortIntRange,
     sortLongRange,
@@ -424,18 +506,48 @@ export def sortArrayRange = overload (
     sortStringRange
 )
 
+# Stably sorts an entire primitive or `string` array in place in ascending natural order using bottom-up merge sort.
 export def sortArray = overload (
-    fn (arr: mut array of int): void -> (sortIntRange(arr, 0, arr.size())),
-    fn (arr: mut array of long): void -> (sortLongRange(arr, 0, arr.size())),
-    fn (arr: mut array of float): void -> (sortFloatRange(arr, 0, arr.size())),
-    fn (arr: mut array of double): void -> (sortDoubleRange(arr, 0, arr.size())),
-    fn (arr: mut array of byte): void -> (sortByteRange(arr, 0, arr.size())),
-    fn (arr: mut array of short): void -> (sortShortRange(arr, 0, arr.size())),
-    fn (arr: mut array of char): void -> (sortCharRange(arr, 0, arr.size())),
-    fn (arr: mut array of string): void -> (sortStringRange(arr, 0, arr.size()))
+    # Stably sorts an `int` array in ascending order.
+    fn (
+        arr: mut array of int  # Array to sort in place.
+    ): void -> (sortIntRange(arr, 0, arr.size())),
+    # Stably sorts a `long` array in ascending order.
+    fn (
+        arr: mut array of long  # Array to sort in place.
+    ): void -> (sortLongRange(arr, 0, arr.size())),
+    # Stably sorts a `float` array in ascending order.
+    fn (
+        arr: mut array of float  # Array to sort in place.
+    ): void -> (sortFloatRange(arr, 0, arr.size())),
+    # Stably sorts a `double` array in ascending order.
+    fn (
+        arr: mut array of double  # Array to sort in place.
+    ): void -> (sortDoubleRange(arr, 0, arr.size())),
+    # Stably sorts a `byte` array in ascending order.
+    fn (
+        arr: mut array of byte  # Array to sort in place.
+    ): void -> (sortByteRange(arr, 0, arr.size())),
+    # Stably sorts a `short` array in ascending order.
+    fn (
+        arr: mut array of short  # Array to sort in place.
+    ): void -> (sortShortRange(arr, 0, arr.size())),
+    # Stably sorts a `char` array in ascending order.
+    fn (
+        arr: mut array of char  # Array to sort in place.
+    ): void -> (sortCharRange(arr, 0, arr.size())),
+    # Stably sorts a `string` array in ascending UTF-16 code-unit order.
+    fn (
+        arr: mut array of string  # Array to sort in place.
+    ): void -> (sortStringRange(arr, 0, arr.size()))
 )
 
-def sortIntArrayByRange = fn calling cmp (arr: mut array of int, from: int, to: int, cmp: fn (int, int): int): void -> (
+def sortIntArrayByRange = fn calling cmp (
+    arr: mut array of int,   # Array to sort in place.
+    from: int,               # Inclusive start index.
+    to: int,                 # Exclusive end index.
+    cmp: fn (int, int): int  # Comparator returning negative when the first element precedes the second, zero when equal, or positive otherwise.
+): void -> (
     checkSortRange(arr.size(), from, to)
     def n = to - from
     if n <= 1 then (return)
@@ -464,7 +576,14 @@ def sortIntArrayByRange = fn calling cmp (arr: mut array of int, from: int, to: 
     )
 )
 
+# Stably sorts an `int` array (or a half-open `[from, to)` subrange) in place according to `cmp` using bottom-up merge sort.
+#
+# The 4-argument `(arr, from, to, cmp)` overload requires `0 <= from <= to <= arr.size()` and throws an exception if the range is out of bounds.
 export def sortArrayBy = overload (
     sortIntArrayByRange,
-    fn calling cmp (arr: mut array of int, cmp: fn (int, int): int): void -> (sortIntArrayByRange(arr, 0, arr.size(), cmp))
+    # Stably sorts the entire `int` array in place according to `cmp`.
+    fn calling cmp (
+        arr: mut array of int,   # Array to sort in place.
+        cmp: fn (int, int): int  # Comparator returning negative when the first element precedes the second, zero when equal, or positive otherwise.
+    ): void -> (sortIntArrayByRange(arr, 0, arr.size(), cmp))
 )

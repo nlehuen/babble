@@ -1,5 +1,7 @@
-# Internal Layer 1: Statically acyclic, parent-pointer-free AVL TreeMap & TreeSet (BIP051-D10, BIP051-D17, BIP106-D8).
-# Index-addressed flat parallel arrays + explicit int stack for O(log N) ops and zero object cycles.
+# Pure-Babble AVL-balanced `TreeMap` and `TreeSet` sorted collections.
+#
+# Orders keys and elements by an optional comparator or natural `Comparable` and scalar order in
+# `O(log N)` time using flat index-addressed node arrays across JVM and WebAssembly targets.
 
 def colList = import("./col_list.ba")
 
@@ -111,8 +113,12 @@ def treeRebalance = fn (left: mut array of int, right: mut array of int, height:
     idx
 )
 
+# AVL-balanced key-ordered map (`sortedmap of (K, V)`) ordered by a custom comparator or natural key order.
+#
+# Lookups, insertions, and removals run in `O(log N)` time and iterate entries in ascending key
+# order; natural ordering requires non-`null` keys of a matching scalar, `string`, or `Comparable` type.
 export def TreeMap of (K, V) = class (
-    private def cmp: shared (fn threadsafe (borrowed K, borrowed K): int)? = null,
+    private def cmp: shared (fn threadsafe (borrowed K, borrowed K): int)? = null,  # Optional key comparator returning negative, zero, or positive; `null` uses natural order.
 ) implements sortedmap of (K, V) (
     private var keys: mut array of (colList.Box? of K) = (array of (colList.Box? of K))(8)
     private var vals: mut array of (colList.Box? of V) = (array of (colList.Box? of V))(8)
@@ -145,6 +151,7 @@ export def TreeMap of (K, V) = class (
         )
     )
 
+    # Returns the custom key comparator, or `null` when this map uses natural key ordering.
     def comparator = fn nothrow (): Comparator? of K -> (
         def c = this.cmp
         if c != null then (
@@ -282,27 +289,50 @@ export def TreeMap of (K, V) = class (
         -1
     )
 
+    # Returns the number of key-value mappings in this map.
     def size = fn (): int -> (this.count)
-    def isEmpty = fn (): bool -> (this.count == 0)
-    def containsKey = fn (key: any?): bool -> (this.findNode(key) >= 0)
 
-    def get = fn (key: any?): V? -> (
+    # Reports whether this map contains zero mappings.
+    def isEmpty = fn (): bool -> (this.count == 0)
+
+    # Reports whether `key` has a mapping in this map; throws if `key` cannot be compared with existing keys.
+    def containsKey = fn (
+        key: any?  # Key to search for.
+    ): bool -> (this.findNode(key) >= 0)
+
+    # Returns the value mapped to `key`, or `null` if absent; throws if `key` cannot be compared.
+    def get = fn (
+        key: any?  # Key to look up.
+    ): V? -> (
         def idx = this.findNode(key)
         if idx < 0 then (null) else (this.vals.get(idx)!.value)
     )
 
-    def getOrDefault = fn (key: any?, defaultValue: borrowed V): V -> (
+    # Returns the value mapped to `key`, or `defaultValue` when `key` is unmapped; throws if `key` cannot be compared.
+    def getOrDefault = fn (
+        key: any?,                # Key to look up.
+        defaultValue: borrowed V  # Fallback value returned when `key` is absent.
+    ): V -> (
         def idx = this.findNode(key)
         if idx < 0 then (defaultValue) else (this.vals.get(idx)!.value)
     )
 
+    # Returns the non-`null` value mapped to `key`, or computes a fallback with `builder` without modifying this map.
     def getOrBuild = overload (
-        fn calling builder (key: borrowed K, builder: fn (): V): V -> (
+        # Looks up `key` and invokes 0-argument `builder()` when `key` is absent or mapped to `null`.
+        fn calling builder (
+            key: borrowed K,   # Key to look up.
+            builder: fn (): V  # Lazy fallback producer invoked on miss.
+        ): V -> (
             def existing = this.get(key)
             if existing != null then (return existing)
             builder()
         ),
-        fn calling builder (key: borrowed K, builder: fn (borrowed K): V): V -> (
+        # Looks up `key` and invokes `builder(key)` when `key` is absent or mapped to `null`.
+        fn calling builder (
+            key: borrowed K,             # Key to look up and pass to `builder`.
+            builder: fn (borrowed K): V  # Lazy fallback function receiving `key` on miss.
+        ): V -> (
             def existing = this.get(key)
             if existing != null then (return existing)
             builder(key)
@@ -358,16 +388,29 @@ export def TreeMap of (K, V) = class (
         out
     )
 
+    # Returns the non-`null` value mapped to `key`, or computes it via `builder` and stores non-`null` results in this map.
     def getOrFill = overload (
-        fn mut calling builder (key: shared K, builder: fn (): shared V): V -> (
+        # Looks up `key`, computing and storing the mapping with 0-argument `builder()` when absent or mapped to `null`.
+        fn mut calling builder (
+            key: shared K,            # Key to look up or insert.
+            builder: fn (): shared V  # Producer computing the value to store on miss.
+        ): V -> (
             this.fillWith(key, builder)
         ),
-        fn mut calling builder (key: shared K, builder: fn (shared K): shared V): V -> (
+        # Looks up `key`, computing and storing the mapping with `builder(key)` when absent or mapped to `null`.
+        fn mut calling builder (
+            key: shared K,                    # Key to look up or insert.
+            builder: fn (shared K): shared V  # Function computing the value from `key` on miss.
+        ): V -> (
             this.fillWith(key, fn () -> (builder(key)))
         ),
     )
 
-    def put = fn mut (key: shared K, value: shared V): V? -> (
+    # Associates `key` with `value` in sorted order, returning the previous value or `null` if newly inserted.
+    def put = fn mut (
+        key: shared K,   # Key to insert or update.
+        value: shared V  # Value to associate with `key`.
+    ): V? -> (
         this.lastReplaced = null
         this.inserted = false
         this.root = this.insertRec(this.root, key, value)
@@ -380,7 +423,10 @@ export def TreeMap of (K, V) = class (
         if r == null then (null) else (r.value)
     )
 
-    def remove = fn mut (key: any?): V? -> (
+    # Removes the mapping for `key` if present, returning its previous value or `null` when absent.
+    def remove = fn mut (
+        key: any?  # Key whose mapping should be removed.
+    ): V? -> (
         this.didRemove = false
         this.removedBox = null
         this.root = this.removeRec(this.root, key)
@@ -393,6 +439,7 @@ export def TreeMap of (K, V) = class (
         if r == null then (null) else (r.value)
     )
 
+    # Returns the lowest key currently in this map; throws when this map is empty.
     def firstKey = fn (): K -> (
         if this.root < 0 then (throw exception("NoSuchElementException"))
         var cur = this.root
@@ -400,6 +447,7 @@ export def TreeMap of (K, V) = class (
         this.keys.get(cur)!.value
     )
 
+    # Returns the highest key currently in this map; throws when this map is empty.
     def lastKey = fn (): K -> (
         if this.root < 0 then (throw exception("NoSuchElementException"))
         var cur = this.root
@@ -407,6 +455,7 @@ export def TreeMap of (K, V) = class (
         this.keys.get(cur)!.value
     )
 
+    # Removes all mappings from this map and resets backing node storage.
     def clear = fn mut (): void -> (
         this.keys = (array of (colList.Box? of K))(8)
         this.vals = (array of (colList.Box? of V))(8)
@@ -420,20 +469,36 @@ export def TreeMap of (K, V) = class (
         this.modCnt += 1
     )
 
-    def leftChild = fn (idx: int): int -> (this.left.get(idx))
-    def rightChild = fn (idx: int): int -> (this.right.get(idx))
+    # Returns the left-child node index of `idx`, or `-1` if absent.
+    def leftChild = fn (
+        idx: int  # Valid allocated tree node index.
+    ): int -> (this.left.get(idx))
 
-    def iterEntryAt = fn (idx: int): colList.MapEntry of (K, V) -> (
+    # Returns the right-child node index of `idx`, or `-1` if absent.
+    def rightChild = fn (
+        idx: int  # Valid allocated tree node index.
+    ): int -> (this.right.get(idx))
+
+    # Materializes an immutable `MapEntry` snapshot for tree node `idx`.
+    def iterEntryAt = fn (
+        idx: int  # Valid allocated tree node index.
+    ): colList.MapEntry of (K, V) -> (
         colList.MapEntry(this.keys.get(idx)!.value, this.vals.get(idx)!.value)
     )
 
-    def checkIterMod = fn (expectedMod: int): void -> (
+    # Verifies no structural modification occurred since `expectedMod`; throws on concurrent modification.
+    def checkIterMod = fn (
+        expectedMod: int  # Modification count captured when the iterator was created.
+    ): void -> (
         if this.modCnt != expectedMod then (
             throw exception("ConcurrentModificationException")
         )
     )
 
-    def containsEntry = fn (v: any?): bool -> (
+    # Reports whether `v` is an `entry` whose key is mapped in this map to a value matching `v.getValue()` under `keyEq`.
+    def containsEntry = fn (
+        v: any?  # Candidate `entry` to test.
+    ): bool -> (
         if not (v is entry) then (return false)
         def k = v.getKey()
         def idx = this.findNode(k)
@@ -441,6 +506,7 @@ export def TreeMap of (K, V) = class (
         colList.keyEq(this.vals.get(idx)!.value, v.getValue())
     )
 
+    # Returns a fail-fast in-order iterator over `MapEntry` snapshots in ascending key order.
     def entrySetIterator = fn (): mut borrowed Iterator of (entry of (K, V)) -> (
         def self = this
         def root = this.root
@@ -477,6 +543,7 @@ export def TreeMap of (K, V) = class (
         Iter()
     )
 
+    # Returns a read-only set view of this map's entries in ascending key order.
     def entrySet = fn nothrow (): set of (entry of (K, V)) -> (
         def self = this
         def EntrySetView = class () implements set of (entry of (K, V)) (
@@ -488,8 +555,12 @@ export def TreeMap of (K, V) = class (
     )
 )
 
+# AVL-balanced ordered set (`sortedset of T`) ordered by a custom comparator or natural element order.
+#
+# Lookups, insertions, and removals run in `O(log N)` time and iterate elements in ascending
+# order; natural ordering requires non-`null` elements of a matching scalar, `string`, or `Comparable` type.
 export def TreeSet of T = class (
-    private def cmp: shared (fn threadsafe (borrowed T, borrowed T): int)? = null,
+    private def cmp: shared (fn threadsafe (borrowed T, borrowed T): int)? = null,  # Optional element comparator returning negative, zero, or positive; `null` uses natural order.
 ) implements sortedset of T (
     private var keys: mut array of (colList.Box? of T) = (array of (colList.Box? of T))(8)
     private var left: mut array of int = array of int (8)
@@ -518,6 +589,7 @@ export def TreeSet of T = class (
         )
     )
 
+    # Returns the custom element comparator, or `null` when this set uses natural ordering.
     def comparator = fn nothrow (): Comparator? of T -> (
         def c = this.cmp
         if c != null then (
@@ -635,10 +707,16 @@ export def TreeSet of T = class (
         treeRebalance(this.left, this.right, this.height, node)
     )
 
+    # Returns the number of elements currently in this set.
     def size = fn (): int -> (this.count)
+
+    # Reports whether this set contains zero elements.
     def isEmpty = fn (): bool -> (this.count == 0)
 
-    def contains = fn (value: any?): bool -> (
+    # Reports whether `value` is present in this set; throws if `value` cannot be compared with existing elements.
+    def contains = fn (
+        value: any?  # Candidate element to search for.
+    ): bool -> (
         var cur = this.root
         while cur >= 0 do (
             def c = this.cmpAnyElem(value, this.keys.get(cur)!.value)
@@ -647,7 +725,10 @@ export def TreeSet of T = class (
         false
     )
 
-    def add = fn mut (value: shared T): bool -> (
+    # Inserts `value` in sorted order if not already equal to an existing element; returns `true` if added.
+    def add = fn mut (
+        value: shared T  # Element to insert.
+    ): bool -> (
         this.inserted = false
         this.root = this.insertRec(this.root, value)
         if this.inserted then (
@@ -657,7 +738,10 @@ export def TreeSet of T = class (
         this.inserted
     )
 
-    def remove = fn mut (value: any?): bool -> (
+    # Removes `value` from this set if present, returning `true` when an element was removed.
+    def remove = fn mut (
+        value: any?  # Element value to remove.
+    ): bool -> (
         this.didRemove = false
         this.root = this.removeRec(this.root, value)
         if this.didRemove then (
@@ -667,6 +751,7 @@ export def TreeSet of T = class (
         this.didRemove
     )
 
+    # Returns the lowest element currently in this set; throws when this set is empty.
     def first = fn (): T -> (
         if this.root < 0 then (throw exception("NoSuchElementException"))
         var cur = this.root
@@ -674,6 +759,7 @@ export def TreeSet of T = class (
         this.keys.get(cur)!.value
     )
 
+    # Returns the highest element currently in this set; throws when this set is empty.
     def last = fn (): T -> (
         if this.root < 0 then (throw exception("NoSuchElementException"))
         var cur = this.root
@@ -681,6 +767,7 @@ export def TreeSet of T = class (
         this.keys.get(cur)!.value
     )
 
+    # Removes all elements from this set and resets backing node storage.
     def clear = fn mut (): void -> (
         this.keys = (array of (colList.Box? of T))(8)
         this.left = array of int (8)
@@ -693,19 +780,33 @@ export def TreeSet of T = class (
         this.modCnt += 1
     )
 
-    def leftChild = fn (idx: int): int -> (this.left.get(idx))
-    def rightChild = fn (idx: int): int -> (this.right.get(idx))
+    # Returns the left-child node index of `idx`, or `-1` if absent.
+    def leftChild = fn (
+        idx: int  # Valid allocated tree node index.
+    ): int -> (this.left.get(idx))
 
-    def checkIterMod = fn (expectedMod: int): void -> (
+    # Returns the right-child node index of `idx`, or `-1` if absent.
+    def rightChild = fn (
+        idx: int  # Valid allocated tree node index.
+    ): int -> (this.right.get(idx))
+
+    # Verifies no structural modification occurred since `expectedMod`; throws on concurrent modification.
+    def checkIterMod = fn (
+        expectedMod: int  # Modification count captured when the iterator was created.
+    ): void -> (
         if this.modCnt != expectedMod then (
             throw exception("ConcurrentModificationException")
         )
     )
 
-    def iterKeyAt = fn (idx: int): T -> (
+    # Reads the element stored at allocated tree node `idx`.
+    def iterKeyAt = fn (
+        idx: int  # Valid allocated tree node index.
+    ): T -> (
         this.keys.get(idx)!.value
     )
 
+    # Returns a fail-fast in-order iterator over elements in ascending order.
     def iterator = fn (): mut borrowed Iterator of T -> (
         def self = this
         def root = this.root

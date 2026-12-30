@@ -1,6 +1,8 @@
-# Layer 1: JVM Overlay for std/collections (BIP051-D18).
-# Aliases core collections directly to java.util.* for zero-wrapper BIP011 identity on JVM,
-# while sharing portable Deque, PriorityQueue, BitSet, LruCache, and algorithms.
+# Standard collections, caches, queues, bit sets, unboxed buffers, tries, and sequence algorithms.
+#
+# Provides resizable lists, insertion-ordered hash collections, sorted trees, double-ended and
+# priority queues, LRU caches, double-array tries, and in-place sorting and search utilities,
+# aliasing `ArrayList`, `LinkedHashSet`, `TreeSet`, and `TreeMap` directly to `java.util` on JVM.
 
 def colList = import("./internal/col_list.ba")
 def colHash = import("./internal/col_hash.ba")
@@ -10,25 +12,50 @@ def colAlgos = import("./internal/col_algos.ba")
 
 # Core collection type aliases matching list()..sortedmap() (zero-wrapper BIP011 identity;
 # LinkedHashMap uses colHash.LinkedHashMap so insertion-only get stays read-only and subtypes map, BIP106-D8)
+
 export def MapEntry = colList.MapEntry
+
+# Resizable array-backed indexed list (`list of T`), aliased to `java.util.ArrayList` on JVM.
 export def ArrayList of T = type java.util.ArrayList of T
+
+# Insertion-ordered unique-element hash set (`set of T`), aliased to `java.util.LinkedHashSet` on JVM.
 export def LinkedHashSet of T = type java.util.LinkedHashSet of T
+
 export def LinkedHashMap = colHash.LinkedHashMap
+
+# Balanced-tree ordered set (`sortedset of T`), aliased to `java.util.TreeSet` on JVM.
 export def TreeSet of T = type java.util.TreeSet of T
+
+# Key-ordered balanced-tree map (`sortedmap of (K, V)`), aliased to `java.util.TreeMap` on JVM.
 export def TreeMap of (K, V) = type java.util.TreeMap of (K, V)
 
-# Constructors matching portable std/collections.ba
+# Constructors matching portable collections
+
+# Creates an empty resizable indexed list.
 export def arrayList of T = fn (): mut unique java.util.ArrayList of T -> (java.util.ArrayList())
+
+# Creates an empty insertion-ordered hash set.
 export def linkedHashSet of T = fn (): mut unique java.util.LinkedHashSet of T -> (java.util.LinkedHashSet())
+
+# Creates an empty insertion-ordered hash map.
 export def linkedHashMap of (K, V) = fn (): mut unique colHash.LinkedHashMap of (K, V) -> (colHash.LinkedHashMap())
-export def treeSet of T = fn (cmp: shared (fn threadsafe (T, T): int)? = null): mut unique java.util.TreeSet of T -> (
+
+# Creates an empty sorted set ordered by `cmp`, or by natural element order when `cmp` is `null`.
+export def treeSet of T = fn (
+    cmp: shared (fn threadsafe (T, T): int)? = null  # Optional comparator returning negative, zero, or positive; `null` uses natural order.
+): mut unique java.util.TreeSet of T -> (
     if cmp == null then (java.util.TreeSet()) else (java.util.TreeSet(cmp))
 )
-export def treeMap of (K, V) = fn (cmp: shared (fn threadsafe (K, K): int)? = null): mut unique java.util.TreeMap of (K, V) -> (
+
+# Creates an empty sorted map ordered by `cmp`, or by natural key order when `cmp` is `null`.
+export def treeMap of (K, V) = fn (
+    cmp: shared (fn threadsafe (K, K): int)? = null  # Optional key comparator returning negative, zero, or positive; `null` uses natural order.
+): mut unique java.util.TreeMap of (K, V) -> (
     if cmp == null then (java.util.TreeMap()) else (java.util.TreeMap(cmp))
 )
 
-# Richer portable structures (shared with portable std/collections.ba)
+# Richer portable structures
+
 #@ keep-sorted:on
 export def BitSet = colExtra.BitSet
 export def DaTrie = colTrie.DaTrie
@@ -44,7 +71,8 @@ export def trie = colTrie.trie
 export def trieFrom = colTrie.trieFrom
 #@ keep-sorted:off
 
-# Collection & array algorithms (shared with portable std/collections.ba)
+# Collection & array algorithms
+
 #@ keep-sorted:on
 export def binarySearch = colAlgos.binarySearch
 export def copyMap = colAlgos.copyMap
