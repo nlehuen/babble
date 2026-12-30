@@ -921,6 +921,78 @@ public class BatestV2HarnessTestCase {
     }
 
     @Test
+    public void testErrorAnyBlockAcceptsEachDeclaredErrorOnly() {
+        String babble = "## A\n```babble\n1\n```\n";
+        BatestFile.BatestCase c =
+                BatestParser.parseString(babble + "```error-any\nA\nB\n```\n", "any.batest.md")
+                        .cases()
+                        .get(0);
+        Assertions.assertNull(BatestRunner.evaluateBehavioral(c, failedWith("A")));
+        Assertions.assertNull(BatestRunner.evaluateBehavioral(c, failedWith("B")));
+        for (String undeclared : List.of("A\nB", "AB", "", "java.lang.NullPointerException")) {
+            String failure = BatestRunner.evaluateBehavioral(c, failedWith(undeclared));
+            Assertions.assertNotNull(failure, undeclared);
+            Assertions.assertTrue(failure.contains("expected: any of <A\nB>"), failure);
+        }
+        // Dropping the error is never accepted.
+        Assertions.assertNotNull(
+                BatestRunner.evaluateBehavioral(
+                        c,
+                        new BatestRunner.CaseOutcome(
+                                BatestRunner.Kind.OK, "", "", "", null, null)));
+
+        BatestFile.BatestCase regex =
+                BatestParser.parseString(
+                                babble + "```error-any\n# error-any regex\nA.*\nB\\d\n```\n",
+                                "any_regex.batest.md")
+                        .cases()
+                        .get(0);
+        Assertions.assertNull(BatestRunner.evaluateBehavioral(regex, failedWith("Axy")));
+        Assertions.assertNull(BatestRunner.evaluateBehavioral(regex, failedWith("B7")));
+        Assertions.assertNotNull(BatestRunner.evaluateBehavioral(regex, failedWith("Bx")));
+
+        // {expected message fragment, outcome blocks}
+        for (String[] r :
+                List.of(
+                        new String[] {"at least two distinct errors", "```error-any\nA\n```\n"},
+                        new String[] {"at least two distinct errors", "```error-any\nA\nA\n```\n"},
+                        new String[] {"at least two distinct errors", "```error-any\nA\n\nB\n```\n"},
+                        new String[] {
+                            "either an 'error' or an 'error-any' block",
+                            "```error\nA\n```\n```error-any\nA\nB\n```\n"
+                        },
+                        new String[] {
+                            "only 'regex' is supported",
+                            "```error-any\n# error-any backend:jvm\nA\nB\n```\n"
+                        },
+                        new String[] {
+                            "invalid regular expression", "```error-any\n# error-any regex\nA\n(\n```\n"
+                        })) {
+            IllegalArgumentException e =
+                    Assertions.assertThrows(
+                            IllegalArgumentException.class,
+                            () -> BatestParser.parseString(babble + r[1], "bad.batest.md"),
+                            r[1]);
+            Assertions.assertTrue(e.getMessage().contains(r[0]), e.getMessage());
+        }
+    }
+
+    @Test
+    public void testCoverageReporterParityWithErrorAny() {
+        var key = new BatestCoverageReporter.CaseKey("a.batest.md", 1, 1);
+        Assertions.assertTrue(outcome(key, "A", true).agreesWith(outcome(key, "B", true)));
+        // An engine whose error is not declared is recorded without the flag.
+        Assertions.assertFalse(outcome(key, "A", true).agreesWith(outcome(key, "C", false)));
+        Assertions.assertFalse(outcome(key, "A", false).agreesWith(outcome(key, "B", false)));
+    }
+
+    private static BatestCoverageReporter.RecordedOutcome outcome(
+            BatestCoverageReporter.CaseKey key, String error, boolean errorAny) {
+        return new BatestCoverageReporter.RecordedOutcome(
+                key, "", "A\nB", "USER_ERROR", error, true, null, null, 0.0, errorAny);
+    }
+
+    @Test
     public void testBackendScopedOutcomeBlocksRejectBadSelectorsAndOverlaps() {
         String babble = "## A\n```babble\n1\n```\n";
         // {expected message fragment, outcome blocks}

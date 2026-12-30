@@ -181,6 +181,15 @@ import BabbleFormal
 #print axioms BabbleFormal.RewriteRules.Sign.negate_sound
 #print axioms BabbleFormal.RewriteRules.Sign.add_sound
 #print axioms BabbleFormal.RewriteRules.Sign.comp_inc_sound
+#print axioms BabbleFormal.RewriteRules.ImpreciseEquiv.of_terminating
+#print axioms BabbleFormal.RewriteRules.ImpreciseEquiv.trans
+#print axioms BabbleFormal.RewriteRules.imprecise_refl
+#print axioms BabbleFormal.RewriteRules.imprecise_comm
+#print axioms BabbleFormal.RewriteRules.assoc_exact
+#print axioms BabbleFormal.RewriteRules.imprecise_congr
+#print axioms BabbleFormal.RewriteRules.drop_not_imprecise
+#print axioms BabbleFormal.RewriteRules.speculate_not_imprecise
+#print axioms BabbleFormal.RewriteRules.diverging_swap_not_imprecise
 
 -- 9. PipelineRules (BIP042 R1-R8 stream/range rewrites and cost model monotonicity, BIP046-I2)
 #print axioms BabbleFormal.PipelineRules.r1_map_fusion
@@ -211,6 +220,9 @@ import BabbleFormal
 #print axioms BabbleFormal.PipelineRules.pipe_filter_cost_mono
 #print axioms BabbleFormal.PipelineRules.r1_materialize_strict_cost
 #print axioms BabbleFormal.PipelineRules.r2_fusion_cost_le
+#print axioms BabbleFormal.PipelineRules.fusion_imprecise
+#print axioms BabbleFormal.PipelineRules.map_filter_fusion_imprecise
+#print axioms BabbleFormal.PipelineRules.take_fusion_not_imprecise
 
 -- Exhaustive kernel environment scan across all `BabbleFormal.*` constants:
 open Lean Elab Command in

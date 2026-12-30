@@ -99,20 +99,43 @@ public record BatestFile(
     /**
      * Expected normalized text for one behavioral channel ({@code stdout}, {@code stderr}, or
      * {@code error}).
+     *
+     * @param text the whole expected text, or one alternative per line when {@code anyOf}
+     * @param regex whether {@code text} (or each alternative) is a regular expression
+     * @param anyOf whether this is an {@code error-any} block ({@code BIP096-D7}): the outcome must
+     *     match at least one line of {@code text}
      */
-    public record TextExpectation(String text, boolean regex) {
+    public record TextExpectation(String text, boolean regex, boolean anyOf) {
         public static final TextExpectation EMPTY = new TextExpectation("", false);
 
         public TextExpectation {
             text = text != null ? text : "";
         }
 
+        public TextExpectation(String text, boolean regex) {
+            this(text, regex, false);
+        }
+
+        /** The distinct expected texts: the lines of an {@code error-any} block, or the text. */
+        public List<String> alternatives() {
+            return anyOf ? text.lines().map(String::strip).distinct().toList() : List.of(text);
+        }
+
         /**
          * Matches {@code actual} literally or with {@code Pattern.MULTILINE | Pattern.DOTALL}
-         * ({@code BIP029-D4}).
+         * ({@code BIP029-D4}), against any of the {@link #alternatives}.
          */
         public boolean matches(String actual) {
             String value = actual != null ? actual : "";
+            for (String alternative : alternatives()) {
+                if (matches(alternative, value)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean matches(String text, String value) {
             if (!regex) {
                 return text.equals(value);
             }

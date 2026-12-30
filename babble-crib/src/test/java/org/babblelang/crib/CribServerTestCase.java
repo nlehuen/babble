@@ -323,6 +323,32 @@ public class CribServerTestCase {
     }
 
     @Test
+    public void testParityAcceptsDeclaredErrorsOfAnErrorAnyBlock() {
+        Map<String, CribProtocol.ModeVerdict> verdicts = new LinkedHashMap<>();
+        verdicts.put("interpret", failedWith("A"));
+        verdicts.put("O2", failedWith("B"));
+        var any = new org.babblelang.batest.BatestFile.TextExpectation("A\nB", false, true);
+        var exact = new org.babblelang.batest.BatestFile.TextExpectation("A", false);
+        Assertions.assertNull(
+                CribEvaluator.computeParityDiff(CribEvaluator.acceptDeclaredErrors(verdicts, any)));
+        Assertions.assertNotNull(
+                CribEvaluator.computeParityDiff(
+                        CribEvaluator.acceptDeclaredErrors(verdicts, exact)));
+        // An undeclared error still diverges, and so does a mode that raises none.
+        verdicts.put("wasm-O2", failedWith("NullPointerException"));
+        String diff =
+                CribEvaluator.computeParityDiff(CribEvaluator.acceptDeclaredErrors(verdicts, any));
+        Assertions.assertNotNull(diff);
+        Assertions.assertTrue(diff.contains("NullPointerException"), diff);
+        verdicts.put(
+                "wasm-O2",
+                new CribProtocol.ModeVerdict(
+                        CribProtocol.STATUS_FAIL, "OK", "", "", null, null, List.of(), null, 1));
+        Assertions.assertNotNull(
+                CribEvaluator.computeParityDiff(CribEvaluator.acceptDeclaredErrors(verdicts, any)));
+    }
+
+    @Test
     public void testAdversarialIsolationSystemOutAndPropertiesAndLocaleAndExit() throws Exception {
         // 1. Direct java.lang.System.out writes must never corrupt worker IPC framing.
         String sysOutProbe =

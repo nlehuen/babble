@@ -1,7 +1,8 @@
 /-
   BabbleFormal.PipelineRules
   Unbounded Lean 4 kernel-checked proofs of BIP042 stream & pipeline rewrite
-  soundness (`R1`–`R8`, `PipelineRules.java`) and selectivity cost-model monotonicity
+  soundness (`R1`–`R8`, `PipelineRules.java`), of fusion with stages that may throw
+  (`BIP096-D4`), and of selectivity cost-model monotonicity
   (`BIP046-I2`, `BIP042-D3`).
 
   Streams are denoted as mathematical `List α`, discrete ascending/descending integer
@@ -10,8 +11,11 @@
 
   Checked exclusively against Lean's standard axioms (`propext`, `Quot.sound`, `Classical.choice`).
 -/
+import BabbleFormal.RewriteRules
 
 namespace BabbleFormal.PipelineRules
+
+open BabbleFormal.RewriteRules (Outcome ImpreciseEquiv)
 
 /-! ## R1–R3: Stream fusion, filter fusion/split, and guard-safe filter commutativity -/
 
@@ -501,5 +505,144 @@ theorem r2_fusion_cost_le (s p q : Nat) :
       satAdd 20 (satAdd (satMul2 (satAdd 20 (satAdd (satMul2 s) (satMul2 p)))) (satMul2 q)) := by
   unfold satAdd satMul2
   omega
+
+/-! ## Fusing stages that may throw (`BIP096-D4`)
+
+Without fusion, the whole of `xs.map(f)` runs before the first element is consumed. Fusion interleaves
+them, so another element's exception may come first. When no stage diverges and every element is
+consumed, that is an `ImpreciseEquiv`. -/
+
+/-- `xs.map(f)`, one element after the other. -/
+def mapO {ε α β : Type} (f : α → Outcome ε β) : List α → Outcome ε (List β)
+  | [] => .val []
+  | x :: xs => (f x).bind fun y => (mapO f xs).bind fun ys => .val (y :: ys)
+
+/-- `ys.fold(acc, g)`: a loop over `ys` that updates `acc`. A filter followed by a collection is the
+fold that conditionally appends. -/
+def foldO {ε β γ : Type} (g : γ → β → Outcome ε γ) : γ → List β → Outcome ε γ
+  | acc, [] => .val acc
+  | acc, y :: ys => (g acc y).bind fun acc' => foldO g acc' ys
+
+/-- The fused loop: each element goes through `f` and then `g`. -/
+def fusedO {ε α β γ : Type} (f : α → Outcome ε β) (g : γ → β → Outcome ε γ) :
+    γ → List α → Outcome ε γ
+  | acc, [] => .val acc
+  | acc, x :: xs => (f x).bind fun y => (g acc y).bind fun acc' => fusedO f g acc' xs
+
+/-- The exceptions that some element raises in one of the two stages. -/
+def StageThrows {ε α β γ : Type} (f : α → Outcome ε β) (g : γ → β → Outcome ε γ)
+    (xs : List α) (e : ε) : Prop :=
+  ∃ x ∈ xs, f x = .throw e ∨ ∃ y acc, f x = .val y ∧ g acc y = .throw e
+
+theorem mapO_ne_diverge {ε α β : Type} {f : α → Outcome ε β} (hf : ∀ x, f x ≠ .diverge) :
+    ∀ xs, mapO f xs ≠ .diverge
+  | [] => by simp [mapO]
+  | x :: xs => by
+    have h := mapO_ne_diverge hf xs
+    have hx := hf x
+    simp only [mapO]
+    cases hy : f x <;> cases hys : mapO f xs <;> simp_all [Outcome.bind]
+
+theorem foldO_ne_diverge {ε β γ : Type} {g : γ → β → Outcome ε γ}
+    (hg : ∀ acc y, g acc y ≠ .diverge) : ∀ ys acc, foldO g acc ys ≠ .diverge
+  | [], _ => by simp [foldO]
+  | y :: ys, acc => by
+    have hy := hg acc y
+    simp only [foldO]
+    cases h : g acc y with
+    | val acc' => exact foldO_ne_diverge hg ys acc'
+    | throw e => simp [Outcome.bind]
+    | diverge => exact absurd h hy
+
+theorem fusedO_ne_diverge {ε α β γ : Type} {f : α → Outcome ε β} {g : γ → β → Outcome ε γ}
+    (hf : ∀ x, f x ≠ .diverge) (hg : ∀ acc y, g acc y ≠ .diverge) :
+    ∀ xs acc, fusedO f g acc xs ≠ .diverge
+  | [], _ => by simp [fusedO]
+  | x :: xs, acc => by
+    simp only [fusedO]
+    cases h : f x with
+    | val y =>
+      cases h' : g acc y with
+      | val acc' => simpa [Outcome.bind, h'] using fusedO_ne_diverge hf hg xs acc'
+      | throw e => simp [Outcome.bind, h']
+      | diverge => exact absurd h' (hg acc y)
+    | throw e => simp [Outcome.bind]
+    | diverge => exact absurd h (hf x)
+
+theorem fusedO_throws {ε α β γ : Type} {f : α → Outcome ε β} {g : γ → β → Outcome ε γ} {e : ε} :
+    ∀ xs acc, fusedO f g acc xs = .throw e → StageThrows f g xs e
+  | [], _, h => by simp [fusedO] at h
+  | x :: xs, acc, h => by
+    simp only [fusedO] at h
+    cases hx : f x with
+    | val y =>
+      cases hy : g acc y with
+      | val acc' =>
+        simp only [hx, hy, Outcome.bind] at h
+        obtain ⟨z, hz, ht⟩ := fusedO_throws xs acc' h
+        exact ⟨z, List.mem_cons_of_mem x hz, ht⟩
+      | throw e' =>
+        simp only [hx, hy, Outcome.bind, Outcome.throw.injEq] at h
+        exact ⟨x, by simp, Or.inr ⟨y, acc, hx, h ▸ hy⟩⟩
+      | diverge => simp [hx, hy, Outcome.bind] at h
+    | throw e' =>
+      simp only [hx, Outcome.bind, Outcome.throw.injEq] at h
+      exact ⟨x, by simp, Or.inl (h ▸ hx)⟩
+    | diverge => simp [hx, Outcome.bind] at h
+
+theorem fusedO_val_iff {ε α β γ : Type} {f : α → Outcome ε β} {g : γ → β → Outcome ε γ} {r : γ} :
+    ∀ xs acc, (mapO f xs).bind (foldO g acc) = .val r ↔ fusedO f g acc xs = .val r
+  | [], acc => by simp [mapO, foldO, fusedO, Outcome.bind]
+  | x :: xs, acc => by
+    cases hx : f x with
+    | val y =>
+      cases hy : g acc y with
+      | val acc' =>
+        have ih := fusedO_val_iff (f := f) (g := g) (r := r) xs acc'
+        simp only [mapO, fusedO, hx, hy, Outcome.bind]
+        rw [← ih]
+        cases mapO f xs <;> simp [Outcome.bind, foldO, hy]
+      | throw e =>
+        simp only [mapO, fusedO, hx, hy, Outcome.bind]
+        cases mapO f xs <;> simp [Outcome.bind, foldO, hy]
+      | diverge =>
+        simp only [mapO, fusedO, hx, hy, Outcome.bind]
+        cases mapO f xs <;> simp [Outcome.bind, foldO, hy]
+    | throw e => simp [mapO, fusedO, hx, Outcome.bind]
+    | diverge => simp [mapO, fusedO, hx, Outcome.bind]
+
+/-- Fusing a mapped collection into the loop that consumes all of it. -/
+theorem fusion_imprecise {ε α β γ : Type} (f : α → Outcome ε β) (g : γ → β → Outcome ε γ)
+    (hf : ∀ x, f x ≠ .diverge) (hg : ∀ acc y, g acc y ≠ .diverge) (xs : List α) (acc : γ) :
+    ImpreciseEquiv (StageThrows f g xs) ((mapO f xs).bind (foldO g acc)) (fusedO f g acc xs) := by
+  refine .of_terminating ?_ (fusedO_ne_diverge hf hg xs acc)
+    (fun r => fusedO_val_iff xs acc) (fun e h => fusedO_throws xs acc h)
+  cases h : mapO f xs with
+  | val ys => exact foldO_ne_diverge hg ys acc
+  | throw e => simp [Outcome.bind]
+  | diverge => exact absurd h (mapO_ne_diverge hf xs)
+
+/-- The step of `filter(p)` followed by a collection. -/
+def filterStep {ε β : Type} (p : β → Outcome ε Bool) (acc : List β) (y : β) : Outcome ε (List β) :=
+  (p y).bind fun keep => .val (if keep then acc ++ [y] else acc)
+
+/-- `xs.map(f).filter(p)`, where both `f` and `p` may throw. -/
+theorem map_filter_fusion_imprecise {ε α β : Type} (f : α → Outcome ε β) (p : β → Outcome ε Bool)
+    (hf : ∀ x, f x ≠ .diverge) (hp : ∀ y, p y ≠ .diverge) (xs : List α) :
+    ImpreciseEquiv (StageThrows f (filterStep p) xs)
+      ((mapO f xs).bind (foldO (filterStep p) [])) (fusedO f (filterStep p) [] xs) := by
+  refine fusion_imprecise f (filterStep p) hf (fun acc y => ?_) xs []
+  have := hp y
+  unfold filterStep
+  cases hy : p y <;> simp_all [Outcome.bind]
+
+/-- A short-circuiting stage must not be fused with a stage that may throw: `xs.map(f).take(1)` throws
+when `f` does on the second element, and the fused loop never evaluates it. -/
+theorem take_fusion_not_imprecise :
+    ∃ (f : Bool → Outcome Unit Nat) (xs : List Bool), ∀ D,
+      ¬ ImpreciseEquiv D ((mapO f xs).bind fun ys => .val (ys.take 1)) (mapO f (xs.take 1)) := by
+  refine ⟨fun b => if b then .throw () else .val 0, [false, true], fun D h => ?_⟩
+  obtain ⟨_, hy, _⟩ := h.2.2 () rfl
+  simp [mapO, Outcome.bind] at hy
 
 end BabbleFormal.PipelineRules

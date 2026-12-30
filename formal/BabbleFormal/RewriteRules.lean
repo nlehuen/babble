@@ -2,8 +2,8 @@
   BabbleFormal.RewriteRules
   Unbounded Lean 4 kernel-checked proofs of Babble algebraic/bitwise optimizer
   rewrite soundness, modular-ring cancellation, floored division/modulo identities,
-  odd-multiplier injectivity over i32/i64, and AlgebraicVerifier's Sign lattice
-  (BIP046-I2, BIP027, BIP064-I2).
+  odd-multiplier injectivity over i32/i64, AlgebraicVerifier's Sign lattice
+  (BIP046-I2, BIP027, BIP064-I2), and imprecise exception reordering (BIP096-D7).
 
   Checked exclusively against Lean's standard axioms (`propext`, `Quot.sound`, `Classical.choice`).
 -/
@@ -467,5 +467,180 @@ theorem comp_inc_sound {s : Sign} {f g : Int → Int}
   | top => trivial
 
 end Sign
+
+/-! ## Imprecise exception reordering (`BIP096-D4`, `BIP096-D7`)
+
+The reference evaluators (`Core`, `Featherweight`) stay deterministic and evaluate left to right. The
+optimizer may reorder pure, deterministic, terminating operands that are all demanded, so when
+several of them throw, it may raise another one of their exceptions. `ImpreciseEquiv` is the relation
+such a rewrite must satisfy. -/
+
+/-- The outcome of a closed pure expression: a value, an exception, or divergence. -/
+inductive Outcome (ε α : Type) where
+  | val (v : α)
+  | throw (e : ε)
+  | diverge
+  deriving DecidableEq, Repr
+
+/-- Strict sequencing: the first exception or divergence wins. -/
+def Outcome.bind {ε α β : Type} : Outcome ε α → (α → Outcome ε β) → Outcome ε β
+  | .val v, k => k v
+  | .throw e, _ => .throw e
+  | .diverge, _ => .diverge
+
+/-- `b` may replace `a`, where `D` holds the exceptions that the demanded parts of `a` raise: values
+and divergence are identical, and an exception becomes some exception of `D`, never nothing. -/
+def ImpreciseEquiv {ε α : Type} (D : ε → Prop) (a b : Outcome ε α) : Prop :=
+  (∀ v, a = .val v ↔ b = .val v) ∧
+  (a = .diverge ↔ b = .diverge) ∧
+  (∀ x, a = .throw x → ∃ y, b = .throw y ∧ D y)
+
+/-- For outcomes that do not diverge, equal values and an exception of `D` are enough. -/
+theorem ImpreciseEquiv.of_terminating {ε α : Type} {D : ε → Prop} {a b : Outcome ε α}
+    (ha : a ≠ .diverge) (hb : b ≠ .diverge)
+    (hv : ∀ v, a = .val v ↔ b = .val v) (hd : ∀ y, b = .throw y → D y) :
+    ImpreciseEquiv D a b := by
+  refine ⟨hv, ⟨fun h => absurd h ha, fun h => absurd h hb⟩, ?_⟩
+  intro x hx
+  cases b with
+  | val v => rw [(hv v).mpr rfl] at hx; cases hx
+  | throw y => exact ⟨y, rfl, hd y rfl⟩
+  | diverge => exact absurd rfl hb
+
+theorem ImpreciseEquiv.trans {ε α : Type} {D E : ε → Prop} {a b c : Outcome ε α}
+    (hab : ImpreciseEquiv D a b) (hbc : ImpreciseEquiv E b c) (hED : ∀ y, E y → D y) :
+    ImpreciseEquiv D a c := by
+  refine ⟨fun v => (hab.1 v).trans (hbc.1 v), hab.2.1.trans hbc.2.1, ?_⟩
+  intro x hx
+  obtain ⟨y, hy, _⟩ := hab.2.2 x hx
+  obtain ⟨z, hz, hzE⟩ := hbc.2.2 y hy
+  exact ⟨z, hz, hED z hzE⟩
+
+/-- A pure expression whose operands are all demanded: leaves with a known outcome, combined by total
+operators (an operator that can throw is a leaf). -/
+inductive Exp (ε α : Type) where
+  | leaf (o : Outcome ε α)
+  | bin (op : α → α → α) (l r : Exp ε α)
+
+/-- Left-to-right evaluation, as the reference evaluators do it. -/
+def Exp.eval {ε α : Type} : Exp ε α → Outcome ε α
+  | .leaf o => o
+  | .bin op l r => l.eval.bind fun x => r.eval.bind fun y => .val (op x y)
+
+/-- The exceptions the demanded operands of an expression raise. -/
+def Exp.demanded {ε α : Type} : Exp ε α → ε → Prop
+  | .leaf o, x => o = .throw x
+  | .bin _ l r, x => l.demanded x ∨ r.demanded x
+
+/-- Whether every operand terminates (`IrEffect.isReorderable`). -/
+def Exp.Reorderable {ε α : Type} : Exp ε α → Prop
+  | .leaf o => o ≠ .diverge
+  | .bin _ l r => l.Reorderable ∧ r.Reorderable
+
+theorem Exp.eval_demanded {ε α : Type} (e : Exp ε α) {x : ε} (h : e.eval = .throw x) :
+    e.demanded x := by
+  induction e with
+  | leaf o => exact h
+  | bin op l r ihl ihr =>
+    simp only [Exp.eval] at h
+    cases hl : l.eval with
+    | val v =>
+      cases hr : r.eval with
+      | val w => simp [hl, hr, Outcome.bind] at h
+      | throw y => simp [hl, hr, Outcome.bind] at h; exact Or.inr (ihr (h ▸ hr))
+      | diverge => simp [hl, hr, Outcome.bind] at h
+    | throw y => simp [hl, Outcome.bind] at h; exact Or.inl (ihl (h ▸ hl))
+    | diverge => simp [hl, Outcome.bind] at h
+
+theorem Exp.Reorderable.eval_ne {ε α : Type} {e : Exp ε α} (h : e.Reorderable) :
+    e.eval ≠ .diverge := by
+  induction e with
+  | leaf o => exact h
+  | bin op l r ihl ihr =>
+    have hl := ihl h.1
+    have hr := ihr h.2
+    simp only [Exp.eval]
+    cases hle : l.eval <;> cases hre : r.eval <;> simp_all [Outcome.bind]
+
+theorem Exp.eval_bin_val {ε α : Type} {op : α → α → α} {l r : Exp ε α} {v : α} :
+    (Exp.bin op l r).eval = .val v ↔
+      ∃ x y, l.eval = .val x ∧ r.eval = .val y ∧ op x y = v := by
+  simp only [Exp.eval]
+  cases l.eval <;> cases r.eval <;> simp [Outcome.bind]
+
+theorem imprecise_refl {ε α : Type} (e : Exp ε α) :
+    ImpreciseEquiv e.demanded e.eval e.eval :=
+  ⟨fun _ => Iff.rfl, Iff.rfl, fun x hx => ⟨x, hx, e.eval_demanded hx⟩⟩
+
+/-- Commuting two demanded reorderable operands (`AeGraph.canSwapOperands`). -/
+theorem imprecise_comm {ε α : Type} (op : α → α → α) (hop : ∀ x y, op x y = op y x)
+    (l r : Exp ε α) (hl : l.Reorderable) (hr : r.Reorderable) :
+    ImpreciseEquiv (Exp.bin op l r).demanded (Exp.bin op l r).eval (Exp.bin op r l).eval := by
+  refine .of_terminating (Exp.Reorderable.eval_ne (e := .bin op l r) ⟨hl, hr⟩)
+    (Exp.Reorderable.eval_ne (e := .bin op r l) ⟨hr, hl⟩) ?_ ?_
+  · intro v
+    simp only [Exp.eval_bin_val]
+    exact ⟨fun ⟨x, y, hx, hy, h⟩ => ⟨y, x, hy, hx, by rw [hop, h]⟩,
+      fun ⟨y, x, hy, hx, h⟩ => ⟨x, y, hx, hy, by rw [hop, h]⟩⟩
+  · intro y hy
+    exact ((Exp.bin op r l).eval_demanded hy).symm
+
+/-- Reassociation keeps the operand order, so it is exact: the same exception, with no condition. -/
+theorem assoc_exact {ε α : Type} (op : α → α → α) (hop : ∀ x y z, op (op x y) z = op x (op y z))
+    (a b c : Exp ε α) :
+    (Exp.bin op (.bin op a b) c).eval = (Exp.bin op a (.bin op b c)).eval := by
+  simp only [Exp.eval]
+  cases a.eval <;> cases b.eval <;> cases c.eval <;> simp [Outcome.bind, hop]
+
+/-- Rewriting both operands of a demanded operator. -/
+theorem imprecise_congr {ε α : Type} (op : α → α → α) {l l' r r' : Exp ε α}
+    (hl : ImpreciseEquiv l.demanded l.eval l'.eval)
+    (hr : ImpreciseEquiv r.demanded r.eval r'.eval) :
+    ImpreciseEquiv (Exp.bin op l r).demanded (Exp.bin op l r).eval (Exp.bin op l' r').eval := by
+  simp only [Exp.eval]
+  cases hle : l.eval with
+  | val v =>
+    rw [(hl.1 v).mp hle]
+    cases hre : r.eval with
+    | val w =>
+      rw [(hr.1 w).mp hre]
+      exact ⟨fun _ => Iff.rfl, Iff.rfl, fun x hx => by simp [Outcome.bind] at hx⟩
+    | throw x =>
+      obtain ⟨y, hy, hd⟩ := hr.2.2 x hre
+      rw [hy]
+      exact ⟨by simp [Outcome.bind], by simp [Outcome.bind],
+        fun _ _ => ⟨y, by simp [Outcome.bind], Or.inr hd⟩⟩
+    | diverge =>
+      rw [hr.2.1.mp hre]
+      exact ⟨fun _ => Iff.rfl, Iff.rfl, fun x hx => by simp [Outcome.bind] at hx⟩
+  | throw x =>
+    obtain ⟨y, hy, hd⟩ := hl.2.2 x hle
+    rw [hy]
+    exact ⟨by simp [Outcome.bind], by simp [Outcome.bind],
+      fun _ _ => ⟨y, by simp [Outcome.bind], Or.inl hd⟩⟩
+  | diverge =>
+    rw [hl.2.1.mp hle]
+    exact ⟨fun _ => Iff.rfl, Iff.rfl, fun x hx => by simp [Outcome.bind] at hx⟩
+
+/-- Dropping an exception is never allowed, whatever the declared set: `0 * boom()` is not `0`. -/
+theorem drop_not_imprecise {ε α : Type} (D : ε → Prop) (x : ε) (v : α) :
+    ¬ ImpreciseEquiv D (.throw x) (.val v) := fun h => by
+  obtain ⟨_, hy, _⟩ := h.2.2 x rfl
+  cases hy
+
+/-- Nor is inventing one: speculating `boom()` where a value was returned. -/
+theorem speculate_not_imprecise {ε α : Type} (D : ε → Prop) (x : ε) (v : α) :
+    ¬ ImpreciseEquiv D (.val v) (.throw x) := fun h => by
+  cases (h.1 v).mp rfl
+
+/-- Swapping an operand that may not terminate is unsound: `boom() + spin()` throws, but
+`spin() + boom()` hangs. Hence `isReorderable` requires `terminates`. -/
+theorem diverging_swap_not_imprecise :
+    ∃ l r : Exp Unit Int,
+      ¬ ImpreciseEquiv (Exp.bin (· + ·) l r).demanded
+        (Exp.bin (· + ·) l r).eval (Exp.bin (· + ·) r l).eval := by
+  refine ⟨.leaf (.throw ()), .leaf .diverge, fun h => ?_⟩
+  have := h.2.1.mpr rfl
+  simp [Exp.eval, Outcome.bind] at this
 
 end BabbleFormal.RewriteRules

@@ -370,6 +370,11 @@ public class BatestTestCase {
         extras.put("kind", outcome.kind().name());
         extras.put("text", nonNull(outcome.text()));
         extras.put("passed", passed);
+        if (behavioralError == null
+                && testCase.expectedError() != null
+                && testCase.expectedError().anyOf()) {
+            extras.put("errorAny", true);
+        }
         if (outcome.crash() != null) {
             extras.put("crash", stackTrace(outcome.crash()));
         }
