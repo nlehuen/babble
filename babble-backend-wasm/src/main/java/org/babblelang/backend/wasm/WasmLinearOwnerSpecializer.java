@@ -6,6 +6,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -80,7 +81,7 @@ public final class WasmLinearOwnerSpecializer {
         private final WasmObjectSystem.ClassInfo ci;
         private final Map<Integer, LinearFieldSpec> linearFields = new LinkedHashMap<>();
         private final Map<Integer, OwnedSubSpec> ownedSubs = new LinkedHashMap<>();
-        private final Set<WasmProgramLinker.FuncInfo> linearSafeMethods = new HashSet<>();
+        private final Set<WasmProgramLinker.FuncInfo> linearSafeMethods = new LinkedHashSet<>();
         private boolean active;
         private WasmModule.FuncDef dropFuncDef;
         private final Map<Integer, WasmModule.FuncDef> linearCtors = new LinkedHashMap<>();
@@ -141,10 +142,12 @@ public final class WasmLinearOwnerSpecializer {
     private final WasmLinearSpecializer linSpec;
     private final Map<WasmObjectSystem.ClassInfo, OwnerClassSpec> specsByClass =
             new LinkedHashMap<>();
+    // Iterated in insertion order: FuncInfo hashes by identity, which would order the emitted
+    // $drop__lin functions differently from one build to the next.
     private final Map<WasmProgramLinker.FuncInfo, Map<Integer, OwnerClassSpec>>
-            eligibleOwnerParams = new HashMap<>();
+            eligibleOwnerParams = new LinkedHashMap<>();
     private final Map<WasmProgramLinker.FuncInfo, Map<Integer, LocalOwnerDef>> localOwnersByFn =
-            new HashMap<>();
+            new LinkedHashMap<>();
     private final List<OwnerClassSpec> activeSpecs = new ArrayList<>();
     private final Deque<CtorCloneJob> pendingCtors = new ArrayDeque<>();
     private final WasmLinearOwnerSafety safety;
