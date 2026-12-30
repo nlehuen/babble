@@ -109,6 +109,12 @@ public final class BatestCoverageReporter {
         }
     }
 
+    /**
+     * One case's outcome on one engine.
+     *
+     * @param errorAny whether the case ended with one of the errors its {@code error-any} block
+     *     declares
+     */
     public record RecordedOutcome(
             CaseKey key,
             String name,
@@ -118,7 +124,17 @@ public final class BatestCoverageReporter {
             boolean passed,
             String crash,
             String irError,
-            double durationMs) {
+            double durationMs,
+            boolean errorAny) {
+        /**
+         * Whether both engines agree: the same kind and text, or errors that the case's {@code
+         * error-any} block both declares ({@code BIP096-D7}).
+         */
+        boolean agreesWith(RecordedOutcome other) {
+            return kind.equals(other.kind)
+                    && ((errorAny && other.errorAny) || text.equals(other.text));
+        }
+
         public RecordedOutcome(
                 CaseKey key,
                 String name,
@@ -128,7 +144,7 @@ public final class BatestCoverageReporter {
                 boolean passed,
                 String crash,
                 String irError) {
-            this(key, name, expected, kind, text, passed, crash, irError, 0.0);
+            this(key, name, expected, kind, text, passed, crash, irError, 0.0, false);
         }
 
         public RecordedOutcome(
@@ -138,7 +154,7 @@ public final class BatestCoverageReporter {
                 String text,
                 boolean passed,
                 String crash) {
-            this(key, "", expected, kind, text, passed, crash, null, 0.0);
+            this(key, "", expected, kind, text, passed, crash, null, 0.0, false);
         }
     }
 
@@ -1268,21 +1284,13 @@ public final class BatestCoverageReporter {
                             && !compO0Crash
                             && !compO2Crash
                             && (!hasInterpretOutcomes
-                                    || (interp != null
-                                            && baseline.kind().equals(interp.kind())
-                                            && baseline.text().equals(interp.text())))
+                                    || (interp != null && baseline.agreesWith(interp)))
                             && (!hasCompileOutcomes
-                                    || (comp != null
-                                            && baseline.kind().equals(comp.kind())
-                                            && baseline.text().equals(comp.text())))
+                                    || (comp != null && baseline.agreesWith(comp)))
                             && (!hasCompileO0Outcomes
-                                    || (compO0 != null
-                                            && baseline.kind().equals(compO0.kind())
-                                            && baseline.text().equals(compO0.text())))
+                                    || (compO0 != null && baseline.agreesWith(compO0)))
                             && (!hasCompileO2Outcomes
-                                    || (compO2 != null
-                                            && baseline.kind().equals(compO2.kind())
-                                            && baseline.text().equals(compO2.text())));
+                                    || (compO2 != null && baseline.agreesWith(compO2)));
             if (parity) {
                 parityMatched++;
             }
@@ -3504,7 +3512,8 @@ public final class BatestCoverageReporter {
                             Boolean.TRUE.equals(fields.get("passed")),
                             stringField(fields, "crash", null),
                             stringField(fields, "irError", null),
-                            durationMs));
+                            durationMs,
+                            Boolean.TRUE.equals(fields.get("errorAny"))));
         }
         return map;
     }

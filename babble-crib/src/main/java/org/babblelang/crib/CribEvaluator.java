@@ -472,7 +472,10 @@ public final class CribEvaluator {
                 boolean parityOk = true;
                 String parityDiff = null;
                 if (req.parity()) {
-                    parityDiff = computeParityDiff(modeVerdicts, testCase.backendScopedChannels());
+                    parityDiff =
+                            computeParityDiff(
+                                    acceptDeclaredErrors(modeVerdicts, testCase.expectedError()),
+                                    testCase.backendScopedChannels());
                     if (parityDiff != null) {
                         parityOk = false;
                         casePassed = false;
@@ -1140,6 +1143,38 @@ public final class CribEvaluator {
             diff = diffOutcomes(wasm, Set.of());
         }
         return diff != null ? diff : diffOutcomes(verdicts, backendScopedChannels);
+    }
+
+    /**
+     * {@code verdicts} for the parity check of a case with an {@code error-any} block ({@code
+     * BIP096-D7}): modes that end with different errors agree when the block declares every one of
+     * them. An undeclared error keeps its text, and still diverges.
+     */
+    static Map<String, CribProtocol.ModeVerdict> acceptDeclaredErrors(
+            Map<String, CribProtocol.ModeVerdict> verdicts, BatestFile.TextExpectation expected) {
+        if (expected == null || !expected.anyOf()) {
+            return verdicts;
+        }
+        Map<String, CribProtocol.ModeVerdict> out = new LinkedHashMap<>();
+        for (Map.Entry<String, CribProtocol.ModeVerdict> e : verdicts.entrySet()) {
+            CribProtocol.ModeVerdict v = e.getValue();
+            boolean declared = v.error() != null && expected.matches(v.error());
+            out.put(
+                    e.getKey(),
+                    !declared
+                            ? v
+                            : new CribProtocol.ModeVerdict(
+                                    v.status(),
+                                    v.kind(),
+                                    v.stdout(),
+                                    v.stderr(),
+                                    "any of <" + expected.text() + ">",
+                                    v.behavioralError(),
+                                    v.irErrors(),
+                                    v.crash(),
+                                    v.elapsedMs()));
+        }
+        return out;
     }
 
     private static String diffOutcomes(

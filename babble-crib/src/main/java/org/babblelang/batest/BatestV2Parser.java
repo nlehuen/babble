@@ -32,6 +32,12 @@ public final class BatestV2Parser {
     /** A case-level skip declaration at the top of a case's first {@code babble} block. */
     public static final Pattern SKIP_LINE = Pattern.compile("^#\\s*skip\\s+(.*)$");
 
+    /**
+     * The kind of a block that lists the errors a case may end with, one per line: the case passes
+     * when it ends with any one of them ({@code BIP096-D7}).
+     */
+    private static final String ERROR_ANY = "error-any";
+
     private static final Pattern CASE_HEADING = Pattern.compile("^##(?:\\s+(.*))?$");
     private static final Pattern FENCE_OPEN =
             Pattern.compile("^ {0,3}(`{3,})\\s*(\\S+)(?:\\s+(.*))?$");
@@ -121,7 +127,7 @@ public final class BatestV2Parser {
                                     + lineNum
                                     + ": unknown fenced block kind '"
                                     + kind
-                                    + "' (expected babble, stdout, stderr, error, hir, wat, jvm, or skip)");
+                                    + "' (expected babble, stdout, stderr, error, error-any, hir, wat, jvm, or skip)");
                 }
                 if (!rest.isEmpty()) {
                     throw new IllegalArgumentException(
@@ -281,7 +287,7 @@ public final class BatestV2Parser {
                         sourceName
                                 + ":"
                                 + lineNum
-                                + ": fenced block is missing a kind (expected babble, stdout, stderr, error, hir, wat, jvm, or skip)");
+                                + ": fenced block is missing a kind (expected babble, stdout, stderr, error, error-any, hir, wat, jvm, or skip)");
             }
 
             Matcher heading = CASE_HEADING.matcher(line);
@@ -395,7 +401,15 @@ public final class BatestV2Parser {
     private static String commentTokenFor(String kind) {
         return switch (kind) {
             case "hir", "wat", "jvm" -> ";;";
-            case "babble", "stdout", "stderr", "error", "diagnostic", "stacktrace", "skip" -> "#";
+            case "babble",
+                    "stdout",
+                    "stderr",
+                    "error",
+                    ERROR_ANY,
+                    "diagnostic",
+                    "stacktrace",
+                    "skip" ->
+                    "#";
             default -> null;
         };
     }
@@ -519,7 +533,7 @@ public final class BatestV2Parser {
                     c.inputs.add(code);
                 }
             }
-            case "stdout", "stderr", "error" ->
+            case "stdout", "stderr", "error", ERROR_ANY ->
                     addOutcomeBlock(c, kind, tokens, rawBody, sourceName, headerLine, optionsLine);
             case "diagnostic" -> {
                 if (c.expectedDiagnostic != null) {
@@ -604,11 +618,13 @@ public final class BatestV2Parser {
                                     + headerLine
                                     + ": unknown fenced block kind '"
                                     + kind
-                                    + "' (expected babble, stdout, stderr, error, hir, wat, jvm, or skip)");
+                                    + "' (expected babble, stdout, stderr, error, error-any, hir, wat, jvm, or skip)");
         }
     }
 
-    /** The options of a {@code stdout}, {@code stderr} or {@code error} block. */
+    /**
+     * The options of a {@code stdout}, {@code stderr}, {@code error} or {@code error-any} block.
+     */
     private record OutcomeOptions(boolean regex, BatestFile.Backend backend) {}
 
     private static OutcomeOptions parseOutcomeFlags(
@@ -618,7 +634,7 @@ public final class BatestV2Parser {
         for (String tok : tokens) {
             if ("regex".equals(tok) && !regex) {
                 regex = true;
-            } else if (tok.startsWith("backend:") && backend == null) {
+            } else if (tok.startsWith("backend:") && backend == null && !ERROR_ANY.equals(kind)) {
                 String value = tok.substring("backend:".length());
                 backend =
                         switch (value) {
@@ -646,15 +662,19 @@ public final class BatestV2Parser {
                                 + tok
                                 + "' on '"
                                 + kind
-                                + "' block (only 'regex' and 'backend:<jvm|wasm>' are supported)");
+                                + (ERROR_ANY.equals(kind)
+                                        ? "' block (only 'regex' is supported)"
+                                        : "' block (only 'regex' and 'backend:<jvm|wasm>' are"
+                                                + " supported)"));
             }
         }
         return new OutcomeOptions(regex, backend);
     }
 
     /**
-     * Records a {@code stdout}, {@code stderr} or {@code error} block, unscoped or for one backend
-     * ({@code BIP029-D11}): at most one block of a kind may apply to each backend.
+     * Records a {@code stdout}, {@code stderr}, {@code error} or {@code error-any} block, unscoped
+     * or for one backend ({@code BIP029-D11}): at most one block of a kind may apply to each
+     * backend, and {@code error} and {@code error-any} are the same kind.
      */
     private static void addOutcomeBlock(
             CaseBuilder c,
@@ -666,10 +686,25 @@ public final class BatestV2Parser {
             int optionsLine) {
         OutcomeOptions opts = parseOutcomeFlags(tokens, kind, sourceName, optionsLine);
         String body = rawBody.strip();
+        BatestFile.TextExpectation expectation =
+                new BatestFile.TextExpectation(body, opts.regex(), ERROR_ANY.equals(kind));
         if (opts.regex()) {
-            validateRegex(body, sourceName, headerLine, kind);
+            for (String pattern : expectation.alternatives()) {
+                validateRegex(pattern, sourceName, headerLine, kind);
+            }
         }
-        BatestFile.TextExpectation expectation = new BatestFile.TextExpectation(body, opts.regex());
+        if (expectation.anyOf()
+                && (expectation.alternatives().size() < 2
+                        || expectation.alternatives().contains(""))) {
+            throw new IllegalArgumentException(
+                    sourceName
+                            + ":"
+                            + headerLine
+                            + ": '"
+                            + ERROR_ANY
+                            + "' block must list at least two distinct errors, one per line (use"
+                            + " 'error' for a single one)");
+        }
         int k = CaseBuilder.kindIndex(kind);
         boolean unscopedTaken = c.unscoped[k] != null;
         boolean jvmTaken = c.jvmOnly[k] != null;
@@ -677,7 +712,10 @@ public final class BatestV2Parser {
         String clash = null;
         if (opts.backend() == null) {
             if (unscopedTaken) {
-                clash = "duplicate '" + kind + "' block in case";
+                clash =
+                        c.unscoped[k].anyOf() == expectation.anyOf()
+                                ? "duplicate '" + kind + "' block in case"
+                                : "a case takes either an 'error' or an 'error-any' block";
             } else if (jvmTaken || wasmTaken) {
                 clash = "'" + kind + "' block without backend: overlaps a backend-scoped one";
             }

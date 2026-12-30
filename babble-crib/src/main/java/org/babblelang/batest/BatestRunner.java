@@ -506,7 +506,8 @@ public final class BatestRunner {
         } else {
             if (outcome.kind() != Kind.USER_ERROR) {
                 failures.add(
-                        "expected runtime error: <"
+                        "expected runtime error: "
+                                + (testCase.expectedError().anyOf() ? "any of <" : "<")
                                 + testCase.expectedError().text()
                                 + "> but succeeded (stdout: <"
                                 + outcome.stdout()
@@ -518,7 +519,8 @@ public final class BatestRunner {
                                 + outcome.renderedDiagnostic());
             } else if (!testCase.expectedError().matches(outcome.error())) {
                 failures.add(
-                        "error mismatch ==> expected: <"
+                        "error mismatch ==> expected: "
+                                + (testCase.expectedError().anyOf() ? "any of <" : "<")
                                 + testCase.expectedError().text()
                                 + "> but was: <"
                                 + outcome.error()

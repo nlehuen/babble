@@ -19,11 +19,17 @@ import BabbleFormal.Core.Run
 
 namespace BabbleFormal.Core.Batest
 
-/-- An expected text block. -/
+/-- An expected text block. With `anyOf` (an `error-any` block, `BIP096-D7`), each line of `text`
+is one accepted error. -/
 structure Expect where
   text : String
   regex : Bool
+  anyOf : Bool := false
   deriving Repr, Inhabited
+
+/-- Whether an error block accepts the message `m`. -/
+def Expect.accepts (e : Expect) (m : String) : Bool :=
+  if e.anyOf then (e.text.splitOn "\n").any (·.trimAscii.toString == m) else e.text == m
 
 structure Case where
   name : String
@@ -121,6 +127,7 @@ def parseFile (src : String) : File := Id.run do
                           session := c.session || opts.contains "session" }
           | "stdout" => if wasm then c else { c with stdout := some expect }
           | "error" => if wasm then c else { c with error := some expect }
+          | "error-any" => { c with error := some { expect with anyOf := true } }
           | "diagnostic" =>
             let hasDiagError :=
               (text.splitOn "\n").any (fun l =>
@@ -193,14 +200,14 @@ def runCase (f : File) (c : Case) (fuel : Nat := batestFuel) : Verdict :=
     let expOut := (c.stdout.map (·.text)).getD ""
     let stdoutOk := out == expOut
     let stdoutWhy := s!"stdout mismatch: expected <{expOut}> but was <{out}>"
-    let frontEnd := c.error.any (fun e => !isRuntimeError e.text src)
+    let frontEnd := c.error.any (fun e => !e.anyOf && !isRuntimeError e.text src)
     match outcome with
     | .uncaught m =>
       let m := normalizeError m
       match c.error with
       | some e =>
         -- A front end rejecting the program prints nothing: the core can only judge the message.
-        if e.text == m then
+        if e.accepts m then
           (if stdoutOk then .pass else if frontEnd then .skip "expects a front-end error"
            else .fail stdoutWhy)
         else if frontEnd then .skip "expects a front-end error"
