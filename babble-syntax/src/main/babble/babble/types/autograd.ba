@@ -1,0 +1,570 @@
+# Front-end call validation for `std/autograd` (`E0246`, `E0247`, `BIP107`).
+# Pure portable Babble (WASM_BARE-clean) keeping babble-lsp and babblebabble in 9-engine parity.
+
+def tok = import("babble/syntax/token.ba")
+def ast = import("babble/syntax/ast.ba")
+def dims = import("babble/types/dims.ba")
+def m = import("babble/types/model.ba")
+def sub = import("babble/types/subtyping.ba")
+def env = import("babble/types/env.ba")
+
+def Span = tok.Span
+
+def isStdAutogradModule = fn (ty: shared m.TType): bool -> (
+    def core = m.stripNullable(ty)
+    if not (core is m.TModule) then (return false)
+    core.spec == "std/autograd" or core.path.endsWith("/std/autograd.ba") or core.spec.endsWith("/std/autograd.ba")
+)
+
+def isStdNnModule = fn (ty: shared m.TType): bool -> (
+    def core = m.stripNullable(ty)
+    if not (core is m.TModule) then (return false)
+    core.spec == "std/nn" or core.path.endsWith("/std/nn.ba") or core.spec.endsWith("/std/nn.ba") or
+        core.path.endsWith("/std/internal/nn_optim.ba") or core.spec.endsWith("/nn_optim.ba")
+)
+
+def isFloatScalar = fn (ty: shared m.TType): bool -> (
+    ty is m.TPrim and (ty.name == "float" or ty.name == "double" or ty.name == "float16" or ty.name == "bfloat16")
+)
+
+def isPassiveScalar = fn (ty: shared m.TType): bool -> (
+    ty is m.TPrim and (
+        ty.name == "byte" or ty.name == "short" or ty.name == "int" or ty.name == "long" or
+            ty.name == "dim" or ty.name == "bool" or ty.name == "char" or ty.name == "string"
+    )
+)
+
+# Validates `ty` against DifferentiableTree. Returns `0` on invalid (reporting E0246),
+# `1` on valid passive-only tree, and `2` on valid tree with >= 1 active floating leaf.
+def classifyParamTree = fn (
+    host: mut shared env.CheckerHost,
+    ty: shared m.TType,
+    sp: Span,
+    visiting: set of string,
+    report: bool,
+    allowTypeVar: bool = false
+): int -> (
+    if m.isUnknown(ty) then (return 2)
+    if allowTypeVar and ty is m.TTypeVar then (return 2)
+    if isFloatScalar(ty) then (return 2)
+    if isPassiveScalar(ty) then (return 1)
+    if ty is m.TGeneric then (
+        if ty.base == "flagset" then (return 1)
+        if ty.base == "tensor" then (
+            def el = if ty.args.isEmpty() then (m.T_UNKNOWN) else (ty.args.get(0))
+            if m.isUnknown(el) or isFloatScalar(el) then (return 2)
+            if isPassiveScalar(el) and el != m.T_CHAR and el != m.T_STRING then (return 1)
+            if report then (
+                host.addErr("E0246", "Autograd type error: unsupported parameter tree type " + m.formatType(ty), sp)
+            )
+            return 0
+        )
+        if ty.base == "tuple" then (
+            var status = 1
+            for el in ty.args do (
+                def cs = classifyParamTree(host, el, sp, visiting, report, allowTypeVar)
+                if cs == 0 then (return 0)
+                if cs == 2 then (status = 2)
+            )
+            return status
+        )
+        if (ty.base == "list" or ty.base == "array") and ty.args.size() == 1 then (
+            return classifyParamTree(host, ty.args.get(0), sp, visiting, report, allowTypeVar)
+        )
+    )
+    if ty is m.TNullable then (
+        return classifyParamTree(host, ty.inner, sp, visiting, report, allowTypeVar)
+    )
+    if ty is m.TNominal then (
+        if ty.kind == m.NominalKind.ENUM then (return 1)
+        if ty.kind != m.NominalKind.RECORD then (
+            if report then (
+                host.addErr(
+                    "E0246",
+                    "Autograd type error: unsupported nominal type in parameter tree (expected record or enum, got " + ty.name + ")",
+                    sp
+                )
+            )
+            return 0
+        )
+        if visiting.contains(ty.id) then (
+            if report then (host.addErr("E0246", "Autograd type error: recursive record type in parameter tree: " + ty.name, sp))
+            return 0
+        )
+        def info = host.getHierarchy().lookup(ty.id)
+        if info == null then (return 2)
+        def nextVis = visiting.copy()
+        nextVis.add(ty.id)
+        def subst = map of (string, shared m.TType) ()
+        def nTp = if info.typeParams.size() < ty.typeArgs.size() then (info.typeParams.size()) else (ty.typeArgs.size())
+        for i in 0..<nTp do (subst.put(info.typeParams.get(i).name, ty.typeArgs.get(i)))
+        var status = 1
+        for ent in info.members.entrySet() do (
+            def sig = ent.getValue()
+            if not sig.isMethod and not sig.isStatic then (
+                def ft = if subst.isEmpty() then (sig.ty) else (m.substitute(sig.ty, subst))
+                def cs = classifyParamTree(host, ft, sp, freeze(nextVis.copy()), report, allowTypeVar)
+                if cs == 0 then (return 0)
+                if cs == 2 then (status = 2)
+            )
+        )
+        return status
+    )
+    if report then (
+        host.addErr("E0246", "Autograd type error: unsupported parameter tree type " + m.formatType(ty), sp)
+    )
+    0
+)
+
+def requireParamTree = fn (
+    host: mut shared env.CheckerHost,
+    ty: shared m.TType,
+    requireActive: bool,
+    sp: Span,
+    allowTypeVar: bool = false
+): bool -> (
+    def st = classifyParamTree(host, ty, sp, set(), true, allowTypeVar)
+    if st == 0 then (return false)
+    if requireActive and st < 2 then (
+        host.addErr(
+            "E0246",
+            "Autograd type error: parameter type " + m.formatType(ty) + " has no differentiable floating-point leaves",
+            sp
+        )
+        return false
+    )
+    true
+)
+
+def checkScalarLoss = fn (host: mut shared env.CheckerHost, ret: shared m.TType, sp: Span): bool -> (
+    if m.isUnknown(ret) or isFloatScalar(ret) then (return true)
+    if ret is m.TGeneric and ret.base == "tensor" and not ret.args.isEmpty() and isFloatScalar(ret.args.get(0)) then (
+        def shp = ret.shape
+        if shp != null and dims.shapeIsFixedRank(shp) and shp.items.isEmpty() then (return true)
+    )
+    host.addErr(
+        "E0246",
+        "Autograd type error: objective function must return a floating-point scalar or 0-D floating tensor, got " + m.formatType(ret),
+        sp
+    )
+    false
+)
+
+def formatFnWithEffect = fn (fnT: m.TFn, fxWord: string): string -> (
+    def base = m.formatType(fnT)
+    if fxWord.length() > 0 and base.startsWith("fn ") then (
+        return "fn " + fxWord + base.substring(2, base.length())
+    )
+    base
+)
+
+def firstImpureWord = fn (fx: string): string -> (
+    if fx.indexOf("io") >= 0 then (return "io")
+    if fx.indexOf("volatile") >= 0 then (return "volatile")
+    if fx.indexOf("mut") >= 0 then (return "mut")
+    ""
+)
+
+def bodyMutatesOuterOrCallsRand = fn (e: ast.Expr, outerScope: mut shared env.TypeScope, localNames: set of string): bool -> (
+    match e
+        case is ast.AssignExpr then (
+            if e.lhs is ast.IdentExpr then (
+                def nm = e.lhs.name
+                if not localNames.contains(nm) and outerScope.lookupBinding(nm) != null then (return true)
+            )
+            bodyMutatesOuterOrCallsRand(e.lhs, outerScope, localNames) or bodyMutatesOuterOrCallsRand(e.value, outerScope, localNames)
+        )
+        case is ast.CallExpr then (
+            if e.callee is ast.MemberExpr and e.callee.member == "rand" and e.args.isEmpty() then (return true)
+            if bodyMutatesOuterOrCallsRand(e.callee, outerScope, localNames) then (return true)
+            for a in e.args do (if bodyMutatesOuterOrCallsRand(a.value, outerScope, localNames) then (return true))
+            false
+        )
+        case is ast.BlockExpr then (
+            def innerLocals = localNames.copy()
+            for st in e.exprs do (
+                if st is ast.DefExpr then (innerLocals.add(st.name))
+                if bodyMutatesOuterOrCallsRand(st, outerScope, freeze(innerLocals.copy())) then (return true)
+            )
+            false
+        )
+        case is ast.DefExpr then (
+            e.value != null and bodyMutatesOuterOrCallsRand(e.value, outerScope, localNames)
+        )
+        case is ast.BinaryExpr then (
+            bodyMutatesOuterOrCallsRand(e.left, outerScope, localNames) or bodyMutatesOuterOrCallsRand(e.right, outerScope, localNames)
+        )
+        case is ast.BoolOpExpr then (
+            bodyMutatesOuterOrCallsRand(e.left, outerScope, localNames) or bodyMutatesOuterOrCallsRand(e.right, outerScope, localNames)
+        )
+        case is ast.NegateExpr then (bodyMutatesOuterOrCallsRand(e.operand, outerScope, localNames))
+        case is ast.BitNotExpr then (bodyMutatesOuterOrCallsRand(e.operand, outerScope, localNames))
+        case is ast.NotExpr then (bodyMutatesOuterOrCallsRand(e.operand, outerScope, localNames))
+        case is ast.IfExpr then (
+            if bodyMutatesOuterOrCallsRand(e.test, outerScope, localNames) then (return true)
+            if bodyMutatesOuterOrCallsRand(e.thenBlock, outerScope, localNames) then (return true)
+            e.elseBranch != null and bodyMutatesOuterOrCallsRand(e.elseBranch, outerScope, localNames)
+        )
+        case is ast.MemberExpr then (bodyMutatesOuterOrCallsRand(e.target, outerScope, localNames))
+        else (false)
+)
+
+def checkCallback = fn io (
+    host: mut shared env.CheckerHost,
+    fnExpr: ast.Expr,
+    scope: mut shared env.TypeScope,
+    paramHints: list of m.TType
+): m.TFn? -> (
+    var expHint: shared m.TType? = null
+    if not paramHints.isEmpty() then (
+        def ps = list of m.TFnParam ()
+        for i in 0..<paramHints.size() do (ps.add(m.TFnParam("p" + string(i), paramHints.get(i))))
+        expHint = m.TFn(list(), freeze(ps), paramHints.size(), m.T_UNKNOWN)
+    )
+    def fnT = host.checkExpr(fnExpr, scope, expHint)
+    if m.isUnknown(fnT) then (return null)
+    if not (fnT is m.TFn) then (
+        host.addErr("E0246", "Autograd type error: expected function argument, got " + m.formatType(fnT), fnExpr.span)
+        return null
+    )
+    var explicitImpure = firstImpureWord(fnT.effects)
+    if explicitImpure.length() == 0 and fnExpr is ast.FnExpr and fnExpr.effects != null then (
+        for w in fnExpr.effects.words do (
+            if w == "io" or w == "volatile" or w == "mut" then (
+                explicitImpure = w
+                break
+            )
+        )
+    )
+    if explicitImpure.length() > 0 then (
+        host.addErr(
+            "E0247",
+            "Autograd differentiability error: expected pure function, got " + formatFnWithEffect(fnT, explicitImpure),
+            fnExpr.span
+        )
+        return null
+    )
+    if fnExpr is ast.FnExpr then (
+        def pNames = set of string ()
+        for p in fnExpr.params do (pNames.add(p.name))
+        if bodyMutatesOuterOrCallsRand(fnExpr.body, scope, freeze(pNames)) then (
+            host.addErr(
+                "E0247",
+                "Autograd differentiability error: expected pure function, got " + m.formatType(fnT),
+                fnExpr.span
+            )
+            return null
+        )
+    )
+    fnT
+)
+
+def checkMatchingTree = fn io (
+    host: mut shared env.CheckerHost,
+    argExpr: ast.Expr,
+    scope: mut shared env.TypeScope,
+    pType: shared m.TType,
+    role: string
+): bool -> (
+    def at = host.checkExpr(argExpr, scope, pType)
+    if m.isUnknown(at) or m.isUnknown(pType) then (return true)
+    def h = host.getHierarchy()
+    if not sub.isSubtype(at, pType, h) or not sub.isSubtype(pType, at, h) then (
+        host.addErr(
+            "E0246",
+            "Autograd type error: " + role + " type " + m.formatType(at) + " does not match primal type " + m.formatType(pType),
+            argExpr.span
+        )
+        return false
+    )
+    true
+)
+
+def collectActiveLeafTypes = fn (
+    host: mut shared env.CheckerHost,
+    ty: shared m.TType,
+    out: mut shared list of m.TType
+): void -> (
+    if isFloatScalar(ty) then (out.add(ty); return)
+    if ty is m.TGeneric then (
+        if ty.base == "tensor" and not ty.args.isEmpty() and isFloatScalar(ty.args.get(0)) then (out.add(ty); return)
+        if ty.base == "tuple" then (for el in ty.args do (collectActiveLeafTypes(host, el, out)); return)
+        if (ty.base == "list" or ty.base == "array") and ty.args.size() == 1 then (collectActiveLeafTypes(host, ty.args.get(0), out); return)
+    )
+    if ty is m.TNullable then (collectActiveLeafTypes(host, ty.inner, out); return)
+    if ty is m.TNominal and ty.kind == m.NominalKind.RECORD then (
+        def info = host.getHierarchy().lookup(ty.id)
+        if info != null then (
+            def subst = map of (string, shared m.TType) ()
+            def nTp = if info.typeParams.size() < ty.typeArgs.size() then (info.typeParams.size()) else (ty.typeArgs.size())
+            for i in 0..<nTp do (subst.put(info.typeParams.get(i).name, ty.typeArgs.get(i)))
+            for ent in info.members.entrySet() do (
+                def sig = ent.getValue()
+                if not sig.isMethod and not sig.isStatic then (
+                    def ft = if subst.isEmpty() then (sig.ty) else (m.substitute(sig.ty, subst))
+                    collectActiveLeafTypes(host, ft, out)
+                )
+            )
+        )
+    )
+)
+
+def commonActiveLeafType = fn (host: mut shared env.CheckerHost, ty: shared m.TType): shared m.TType? -> (
+    def leaves = list of m.TType ()
+    collectActiveLeafTypes(host, ty, leaves)
+    if leaves.isEmpty() then (return null)
+    var cur: shared m.TType = leaves.get(0)
+    for i in 1..<leaves.size() do (
+        def nxt = leaves.get(i)
+        if cur == nxt then (continue)
+        if cur is m.TGeneric and cur.base == "tensor" and nxt is m.TGeneric and nxt.base == "tensor" and
+            not cur.args.isEmpty() and not nxt.args.isEmpty() and cur.args.get(0) == nxt.args.get(0) then (
+            cur = m.TGeneric("tensor", list(cur.args.get(0)), dims.DYN_RANK_SHAPE)
+            continue
+        )
+        return null
+    )
+    cur
+)
+
+# Intercepts direct `ag.<fn>(...)` calls on `std/autograd`, returning `null` if not applicable.
+export def tryCheckAutogradCall = fn io (
+    host: mut shared env.CheckerHost,
+    e: ast.CallExpr,
+    recvT: shared m.TType?,
+    scope: mut shared env.TypeScope,
+    expected: shared m.TType?
+): shared m.TType? -> (
+    if not (e.callee is ast.MemberExpr) or e.callee.safe or recvT == null or not isStdAutogradModule(recvT) then (
+        return null
+    )
+    def name = e.callee.member
+    def args = e.args
+    match name
+        case "grad" or "valueAndGrad" then (
+            def withVal = name == "valueAndGrad"
+            if args.size() == 1 then (
+                def hints = if expected != null and expected is m.TFn and expected.params.size() == 1 then (
+                    list(expected.params.get(0).paramType)
+                ) else (list of m.TType ())
+                def fnT = checkCallback(host, args.get(0).value, scope, hints) otherwise (return m.T_UNKNOWN)
+                if fnT.params.size() != 1 then (
+                    host.addErr("E0246", "Autograd type error: " + name + " expects a single-parameter function", args.get(0).span)
+                    return m.T_UNKNOWN
+                )
+                def pT = fnT.params.get(0).paramType
+                if not requireParamTree(host, pT, true, args.get(0).span) or not checkScalarLoss(host, fnT.ret, args.get(0).span) then (
+                    return m.T_UNKNOWN
+                )
+                def outR: shared m.TType = if withVal then (m.TGeneric("tuple", list(fnT.ret, pT))) else (pT)
+                return m.TFn(list(), list(m.TFnParam("x", pT)), 1, outR)
+            )
+            if args.size() != 2 then (return null)
+            def pT = host.checkExpr(args.get(1).value, scope, null)
+            def okP = requireParamTree(host, pT, true, args.get(1).span)
+            def fnT = checkCallback(host, args.get(0).value, scope, list(pT))
+            if not okP or fnT == null then (return m.T_UNKNOWN)
+            if not checkScalarLoss(host, fnT.ret, args.get(0).span) then (return m.T_UNKNOWN)
+            return if withVal then (m.TGeneric("tuple", list(fnT.ret, pT))) else (pT)
+        )
+        case "vjp" then (
+            if args.size() != 2 then (return null)
+            def pT = host.checkExpr(args.get(1).value, scope, null)
+            def okP = requireParamTree(host, pT, true, args.get(1).span)
+            def fnT = checkCallback(host, args.get(0).value, scope, list(pT))
+            if not okP or fnT == null then (return m.T_UNKNOWN)
+            if not requireParamTree(host, fnT.ret, true, args.get(0).span) then (return m.T_UNKNOWN)
+            return m.TGeneric("tuple", list(fnT.ret, m.TFn(list(), list(m.TFnParam("dy", fnT.ret)), 1, pT)))
+        )
+        case "jvp" then (
+            if args.size() != 3 then (return null)
+            def pT = host.checkExpr(args.get(1).value, scope, null)
+            def okP = requireParamTree(host, pT, true, args.get(1).span)
+            def okV = checkMatchingTree(host, args.get(2).value, scope, pT, "tangent")
+            def fnT = checkCallback(host, args.get(0).value, scope, list(pT))
+            if not okP or not okV or fnT == null then (return m.T_UNKNOWN)
+            if not requireParamTree(host, fnT.ret, true, args.get(0).span) then (return m.T_UNKNOWN)
+            return m.TGeneric("tuple", list(fnT.ret, fnT.ret))
+        )
+        case "checkpoint" then (
+            if args.size() != 2 then (return null)
+            def pT = host.checkExpr(args.get(1).value, scope, null)
+            def okP = requireParamTree(host, pT, false, args.get(1).span)
+            def fnT = checkCallback(host, args.get(0).value, scope, list(pT))
+            if not okP or fnT == null then (return m.T_UNKNOWN)
+            if not requireParamTree(host, fnT.ret, false, args.get(0).span) then (return m.T_UNKNOWN)
+            return fnT.ret
+        )
+        case "stopGradient" then (
+            if args.size() != 1 then (return null)
+            def pT = host.checkExpr(args.get(0).value, scope, expected)
+            if not requireParamTree(host, pT, false, args.get(0).span, true) then (return m.T_UNKNOWN)
+            return pT
+        )
+        case "customVjp" then (
+            if args.size() != 3 then (return null)
+            def pT = host.checkExpr(args.get(0).value, scope, null)
+            def okP = requireParamTree(host, pT, true, args.get(0).span)
+            def fwdT = checkCallback(host, args.get(1).value, scope, list(pT))
+            if not okP or fwdT == null then (host.checkExpr(args.get(2).value, scope, null); return m.T_UNKNOWN)
+            if not (fwdT.ret is m.TGeneric and fwdT.ret.base == "tuple" and fwdT.ret.args.size() == 2) then (
+                host.checkExpr(args.get(2).value, scope, null)
+                host.addErr(
+                    "E0246",
+                    "Autograd type error: customVjp forward function must return a 2-element tuple(output, residuals), got " + m.formatType(fwdT.ret),
+                    args.get(1).span
+                )
+                return m.T_UNKNOWN
+            )
+            def yT = fwdT.ret.args.get(0)
+            def resT = fwdT.ret.args.get(1)
+            def okY = requireParamTree(host, yT, true, args.get(1).span)
+            def bwdT = checkCallback(host, args.get(2).value, scope, list(resT, yT))
+            if not okY or bwdT == null then (return m.T_UNKNOWN)
+            if not sub.isSubtype(bwdT.ret, pT, host.getHierarchy()) then (
+                host.addErr(
+                    "E0246",
+                    "Autograd type error: customVjp backward return type " + m.formatType(bwdT.ret) + " does not match primal input type " + m.formatType(pT),
+                    args.get(2).span
+                )
+                return m.T_UNKNOWN
+            )
+            return yT
+        )
+        case "checkGrad" then (
+            if args.size() < 2 or args.size() > 5 then (return null)
+            def pT = host.checkExpr(args.get(1).value, scope, null)
+            for i in 2..<args.size() do (host.checkExpr(args.get(i).value, scope, m.T_DOUBLE))
+            def okP = requireParamTree(host, pT, true, args.get(1).span)
+            def fnT = checkCallback(host, args.get(0).value, scope, list(pT))
+            if not okP or fnT == null or not checkScalarLoss(host, fnT.ret, args.get(0).span) then (return m.T_BOOL)
+            return m.T_BOOL
+        )
+        case "zerosLike" or "onesLike" then (
+            if args.size() != 1 then (return null)
+            def pT = host.checkExpr(args.get(0).value, scope, null)
+            if not requireParamTree(host, pT, true, args.get(0).span, true) then (return m.T_UNKNOWN)
+            return pT
+        )
+        case "sumSq" then (
+            if args.size() != 1 then (return null)
+            def pT = host.checkExpr(args.get(0).value, scope, null)
+            requireParamTree(host, pT, true, args.get(0).span, true)
+            return m.T_DOUBLE
+        )
+        case "add" or "sub" or "mul" or "max" then (
+            if args.size() != 2 then (return null)
+            def pT = host.checkExpr(args.get(0).value, scope, null)
+            def okP = requireParamTree(host, pT, true, args.get(0).span, true)
+            def okR = checkMatchingTree(host, args.get(1).value, scope, pT, "parameter tree")
+            return if okP and okR then (pT) else (m.T_UNKNOWN)
+        )
+        case "scale" then (
+            if args.size() != 2 then (return null)
+            def pT = host.checkExpr(args.get(0).value, scope, null)
+            host.checkExpr(args.get(1).value, scope, m.T_DOUBLE)
+            return if requireParamTree(host, pT, true, args.get(0).span, true) then (pT) else (m.T_UNKNOWN)
+        )
+        case "axpby" then (
+            if args.size() != 4 then (return null)
+            def pT = host.checkExpr(args.get(0).value, scope, null)
+            host.checkExpr(args.get(1).value, scope, m.T_DOUBLE)
+            def okB = checkMatchingTree(host, args.get(2).value, scope, pT, "parameter tree")
+            host.checkExpr(args.get(3).value, scope, m.T_DOUBLE)
+            return if requireParamTree(host, pT, true, args.get(0).span, true) and okB then (pT) else (m.T_UNKNOWN)
+        )
+        case "emaSq" then (
+            if args.size() != 3 then (return null)
+            def pT = host.checkExpr(args.get(0).value, scope, null)
+            host.checkExpr(args.get(1).value, scope, m.T_DOUBLE)
+            def okG = checkMatchingTree(host, args.get(2).value, scope, pT, "gradient tree")
+            return if requireParamTree(host, pT, true, args.get(0).span, true) and okG then (pT) else (m.T_UNKNOWN)
+        )
+        case "adamStep" then (
+            if args.size() != 7 then (return null)
+            def pT = host.checkExpr(args.get(0).value, scope, null)
+            host.checkExpr(args.get(1).value, scope, m.T_DOUBLE)
+            def okM = checkMatchingTree(host, args.get(2).value, scope, pT, "moment tree")
+            def okV = checkMatchingTree(host, args.get(3).value, scope, pT, "variance tree")
+            host.checkExpr(args.get(4).value, scope, m.T_DOUBLE)
+            host.checkExpr(args.get(5).value, scope, m.T_DOUBLE)
+            host.checkExpr(args.get(6).value, scope, m.T_DOUBLE)
+            return if requireParamTree(host, pT, true, args.get(0).span, true) and okM and okV then (pT) else (m.T_UNKNOWN)
+        )
+        case "clamp" then (
+            if args.size() != 3 then (return null)
+            def pT = host.checkExpr(args.get(0).value, scope, null)
+            host.checkExpr(args.get(1).value, scope, m.T_DOUBLE)
+            host.checkExpr(args.get(2).value, scope, m.T_DOUBLE)
+            return if requireParamTree(host, pT, true, args.get(0).span, true) then (pT) else (m.T_UNKNOWN)
+        )
+        case "mapLeaves" or "zipLeaves2" or "zipLeaves3" or "zipLeaves4" then (
+            def arity = if name == "mapLeaves" then (1) else if name == "zipLeaves2" then (2) else if name == "zipLeaves3" then (3) else (4)
+            if args.size() != arity + 1 then (return null)
+            def pT = host.checkExpr(args.get(0).value, scope, null)
+            var ok = requireParamTree(host, pT, true, args.get(0).span)
+            for i in 1..<arity do (
+                if not checkMatchingTree(host, args.get(i).value, scope, pT, "parameter tree") then (ok = false)
+            )
+            def leafT = commonActiveLeafType(host, pT)
+            if leafT == null then (
+                host.checkExpr(args.get(arity).value, scope, null)
+                if ok then (
+                    host.addErr(
+                        "E0246",
+                        "Autograd type error: " + name + " requires all active leaves of " + m.formatType(pT) + " to share a common scalar or tensor dtype",
+                        args.get(0).span
+                    )
+                )
+                return m.T_UNKNOWN
+            )
+            def dom = list of m.TType ()
+            for _ in 0..<arity do (dom.add(leafT))
+            def fnT = checkCallback(host, args.get(arity).value, scope, freeze(dom))
+            if not ok or fnT == null then (return m.T_UNKNOWN)
+            return pT
+        )
+        else (null)
+)
+
+# Validates `DifferentiableTree` (`E0246`) on `std/nn` generic parameter-tree functions.
+export def validateStdNnCall = fn (
+    host: mut shared env.CheckerHost,
+    call: ast.CallExpr,
+    recvT: shared m.TType?,
+    argTypes: list of m.TType
+): void -> (
+    if recvT == null or not isStdNnModule(recvT) then (return)
+    var baseCallee: ast.Expr = call.callee
+    while baseCallee is ast.TypeApplyExpr do (baseCallee = baseCallee.target)
+    if not (baseCallee is ast.MemberExpr) or baseCallee.safe then (return)
+    def name = baseCallee.member
+    def paramIdx = match name
+        case "globalNorm" or "clipByGlobalNorm" or "clipByValue" then (0)
+        case "initSgd" or "sgdStep" or "initAdam" or "adamStep" or "initAdamW" or "adamWStep" or
+        "initRmsprop" or "rmspropStep" then (1)
+        else (-1)
+    if paramIdx < 0 then (return)
+    def paramName = if paramIdx == 0 then ("grads") else ("params")
+    var foundIdx = -1
+    var pos = 0
+    for i in 0..<call.args.size() do (
+        def a = call.args.get(i)
+        if a.spread then (return)
+        if a.label != null then (
+            if a.label == paramName then (
+                foundIdx = i
+                break
+            )
+        ) else (
+            if pos == paramIdx then (
+                foundIdx = i
+                break
+            )
+            pos += 1
+        )
+    )
+    if foundIdx >= 0 and foundIdx < argTypes.size() then (
+        discard(requireParamTree(host, argTypes.get(foundIdx), true, call.args.get(foundIdx).span, true))
+    )
+)

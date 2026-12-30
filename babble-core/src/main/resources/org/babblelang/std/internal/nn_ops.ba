@@ -1,0 +1,443 @@
+# Differentiable neural activations, normalizations, functional layers, and loss functions for
+# `std/nn` (BIP107-D10).
+#
+# All operations compose natively with `std/autograd` (`grad`, `valueAndGrad`, `vjp`, `jvp`,
+# `checkpoint`, `checkGrad`) and `-O2` `TensorOptPass` kernel fusion across JVM and WebAssembly 3.0.
+# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+
+def ag = import("std/autograd")
+
+# Rectified Linear Unit `max(x, 0)` with subgradient `0` at `x <= 0` and `1` at `x > 0`.
+export def relu of (S: shape) = fn (
+    # Input floating tensor of any shape.
+    x: tensor of (float, S...),
+): shared tensor of (float, S...) -> (
+    def z = (x.ne(x)).cast of float ()
+    tensor.where(x.gt(0.0f), x, z)
+)
+
+# Leaky Rectified Linear Unit `x` if `x > 0` else `negativeSlope * x`.
+export def leakyRelu of (S: shape) = fn (
+    # Input floating tensor.
+    x: tensor of (float, S...),
+    # Slope for negative inputs.
+    negativeSlope: float = 0.01f,
+): shared tensor of (float, S...) -> (
+    tensor.where(x.gt(0.0f), x, x * negativeSlope)
+)
+
+# Exponential Linear Unit `x` if `x > 0` else `alpha * (exp(x) - 1)` (overflow-safe `double-where`).
+export def elu of (S: shape) = fn (
+    # Input floating tensor.
+    x: tensor of (float, S...),
+    # Scale factor for negative inputs.
+    alpha: float = 1.0f,
+): shared tensor of (float, S...) -> (
+    def pos = x.gt(0.0f)
+    def z = (x.ne(x)).cast of float ()
+    def safeNeg = tensor.where(pos, z, x)
+    tensor.where(pos, x, (safeNeg.exp() - 1.0f) * alpha)
+)
+
+# Numerically stable Softplus `log(1 + exp(x))` with exact derivative `sigmoid(x)` everywhere
+# (including `0.5` at `x = 0` and zero `exp` overflow for large `|x|`).
+export def softplus of (S: shape) = fn (
+    # Input floating tensor.
+    x: tensor of (float, S...),
+): shared tensor of (float, S...) -> (
+    def pos = x.gt(0.0f)
+    def z = (x.ne(x)).cast of float ()
+    def negPart = tensor.where(pos, z, x)
+    def posPart = tensor.where(pos, -x, z)
+    tensor.where(pos, x + (posPart.exp() + 1.0f).log(), (negPart.exp() + 1.0f).log())
+)
+
+# Numerically stable Softmax along `axis` (defaults to the last dimension `-1`) for 1-D..4-D tensors.
+export def softmax = overload (
+    fn of (D: dim) (
+        x: tensor of (float, D),
+            axis: int = -1,
+    ): shared tensor of (float, D) -> (
+        if axis != 0 and axis != -1 then (
+            throw exception("softmax axis out of bounds for rank 1: " + axis)
+        )
+        def mx = x.max(0, true).broadcast of (D) ()
+        def exps = (x - mx).exp()
+        exps / exps.sum(0, true).broadcast of (D) ()
+    ),
+    fn of (B: dim, D: dim) (
+        x: tensor of (float, B, D),
+            axis: int = -1,
+    ): shared tensor of (float, B, D) -> (
+        if axis == 1 or axis == -1 then (
+            def mx = x.max(1, true).broadcast of (B, D) ()
+            def exps = (x - mx).exp()
+            exps / exps.sum(1, true).broadcast of (B, D) ()
+        ) else if axis == 0 or axis == -2 then (
+            def mx = x.max(0, true).broadcast of (B, D) ()
+            def exps = (x - mx).exp()
+            exps / exps.sum(0, true).broadcast of (B, D) ()
+        ) else (
+            throw exception("softmax axis out of bounds for rank 2: " + axis)
+        )
+    ),
+    fn of (B: dim, T: dim, D: dim) (
+        x: tensor of (float, B, T, D),
+            axis: int = -1,
+    ): shared tensor of (float, B, T, D) -> (
+        if axis == 2 or axis == -1 then (
+            def mx = x.max(2, true).broadcast of (B, T, D) ()
+            def exps = (x - mx).exp()
+            exps / exps.sum(2, true).broadcast of (B, T, D) ()
+        ) else if axis == 1 or axis == -2 then (
+            def mx = x.max(1, true).broadcast of (B, T, D) ()
+            def exps = (x - mx).exp()
+            exps / exps.sum(1, true).broadcast of (B, T, D) ()
+        ) else if axis == 0 or axis == -3 then (
+            def mx = x.max(0, true).broadcast of (B, T, D) ()
+            def exps = (x - mx).exp()
+            exps / exps.sum(0, true).broadcast of (B, T, D) ()
+        ) else (
+            throw exception("softmax axis out of bounds for rank 3: " + axis)
+        )
+    ),
+    fn of (B: dim, H: dim, T: dim, D: dim) (
+        x: tensor of (float, B, H, T, D),
+            axis: int = -1,
+    ): shared tensor of (float, B, H, T, D) -> (
+        if axis == 3 or axis == -1 then (
+            def mx = x.max(3, true).broadcast of (B, H, T, D) ()
+            def exps = (x - mx).exp()
+            exps / exps.sum(3, true).broadcast of (B, H, T, D) ()
+        ) else if axis == 2 or axis == -2 then (
+            def mx = x.max(2, true).broadcast of (B, H, T, D) ()
+            def exps = (x - mx).exp()
+            exps / exps.sum(2, true).broadcast of (B, H, T, D) ()
+        ) else if axis == 1 or axis == -3 then (
+            def mx = x.max(1, true).broadcast of (B, H, T, D) ()
+            def exps = (x - mx).exp()
+            exps / exps.sum(1, true).broadcast of (B, H, T, D) ()
+        ) else if axis == 0 or axis == -4 then (
+            def mx = x.max(0, true).broadcast of (B, H, T, D) ()
+            def exps = (x - mx).exp()
+            exps / exps.sum(0, true).broadcast of (B, H, T, D) ()
+        ) else (
+            throw exception("softmax axis out of bounds for rank 4: " + axis)
+        )
+    ),
+)
+
+# Numerically stable Log-Softmax along `axis` (defaults to `-1`) for 1-D..4-D tensors.
+export def logSoftmax = overload (
+    fn of (D: dim) (
+        x: tensor of (float, D),
+            axis: int = -1,
+    ): shared tensor of (float, D) -> (
+        if axis != 0 and axis != -1 then (
+            throw exception("logSoftmax axis out of bounds for rank 1: " + axis)
+        )
+        def shifted = x - x.max(0, true).broadcast of (D) ()
+        shifted - shifted.exp().sum(0, true).log().broadcast of (D) ()
+    ),
+    fn of (B: dim, D: dim) (
+        x: tensor of (float, B, D),
+            axis: int = -1,
+    ): shared tensor of (float, B, D) -> (
+        if axis == 1 or axis == -1 then (
+            def shifted = x - x.max(1, true).broadcast of (B, D) ()
+            shifted - shifted.exp().sum(1, true).log().broadcast of (B, D) ()
+        ) else if axis == 0 or axis == -2 then (
+            def shifted = x - x.max(0, true).broadcast of (B, D) ()
+            shifted - shifted.exp().sum(0, true).log().broadcast of (B, D) ()
+        ) else (
+            throw exception("logSoftmax axis out of bounds for rank 2: " + axis)
+        )
+    ),
+    fn of (B: dim, T: dim, D: dim) (
+        x: tensor of (float, B, T, D),
+            axis: int = -1,
+    ): shared tensor of (float, B, T, D) -> (
+        if axis == 2 or axis == -1 then (
+            def shifted = x - x.max(2, true).broadcast of (B, T, D) ()
+            shifted - shifted.exp().sum(2, true).log().broadcast of (B, T, D) ()
+        ) else if axis == 1 or axis == -2 then (
+            def shifted = x - x.max(1, true).broadcast of (B, T, D) ()
+            shifted - shifted.exp().sum(1, true).log().broadcast of (B, T, D) ()
+        ) else if axis == 0 or axis == -3 then (
+            def shifted = x - x.max(0, true).broadcast of (B, T, D) ()
+            shifted - shifted.exp().sum(0, true).log().broadcast of (B, T, D) ()
+        ) else (
+            throw exception("logSoftmax axis out of bounds for rank 3: " + axis)
+        )
+    ),
+    fn of (B: dim, H: dim, T: dim, D: dim) (
+        x: tensor of (float, B, H, T, D),
+            axis: int = -1,
+    ): shared tensor of (float, B, H, T, D) -> (
+        if axis == 3 or axis == -1 then (
+            def shifted = x - x.max(3, true).broadcast of (B, H, T, D) ()
+            shifted - shifted.exp().sum(3, true).log().broadcast of (B, H, T, D) ()
+        ) else if axis == 2 or axis == -2 then (
+            def shifted = x - x.max(2, true).broadcast of (B, H, T, D) ()
+            shifted - shifted.exp().sum(2, true).log().broadcast of (B, H, T, D) ()
+        ) else if axis == 1 or axis == -3 then (
+            def shifted = x - x.max(1, true).broadcast of (B, H, T, D) ()
+            shifted - shifted.exp().sum(1, true).log().broadcast of (B, H, T, D) ()
+        ) else if axis == 0 or axis == -4 then (
+            def shifted = x - x.max(0, true).broadcast of (B, H, T, D) ()
+            shifted - shifted.exp().sum(0, true).log().broadcast of (B, H, T, D) ()
+        ) else (
+            throw exception("logSoftmax axis out of bounds for rank 4: " + axis)
+        )
+    ),
+)
+
+# Root Mean Square Layer Normalization (`x * rsqrt(mean(x^2) + eps) * weight`) along the last axis.
+export def rmsNorm = overload (
+    fn of (D: dim) (
+        x: tensor of (float, D),
+            weight: tensor of (float, D),
+            eps: float = 1.0e-5f,
+    ): shared tensor of (float, D) -> (
+        def inv = ((x * x).mean(0, true) + eps).rsqrt().broadcast of (D) ()
+        x * inv * weight
+    ),
+    fn of (B: dim, D: dim) (
+        x: tensor of (float, B, D),
+            weight: tensor of (float, D),
+            eps: float = 1.0e-5f,
+    ): shared tensor of (float, B, D) -> (
+        def inv = ((x * x).mean(1, true) + eps).rsqrt().broadcast of (B, D) ()
+        x * inv * weight.unsqueeze(0).broadcast of (B, D) ()
+    ),
+    fn of (B: dim, T: dim, D: dim) (
+        x: tensor of (float, B, T, D),
+            weight: tensor of (float, D),
+            eps: float = 1.0e-5f,
+    ): shared tensor of (float, B, T, D) -> (
+        def inv = ((x * x).mean(2, true) + eps).rsqrt().broadcast of (B, T, D) ()
+        x * inv * weight.unsqueeze(0).unsqueeze(0).broadcast of (B, T, D) ()
+    ),
+)
+
+# Standard affine Layer Normalization along the last axis with optional `bias`.
+export def layerNorm = overload (
+    fn of (D: dim) (
+        x: tensor of (float, D),
+            weight: tensor of (float, D),
+            bias: (tensor of (float, D))? = null,
+            eps: float = 1.0e-5f,
+    ): shared tensor of (float, D) -> (
+        def mean = x.mean(0, true).broadcast of (D) ()
+        def centered = x - mean
+        def variance = (centered * centered).mean(0, true)
+        def normed = centered * (variance + eps).rsqrt().broadcast of (D) () * weight
+        if bias != null then (normed + bias) else (normed)
+    ),
+    fn of (B: dim, D: dim) (
+        x: tensor of (float, B, D),
+            weight: tensor of (float, D),
+            bias: (tensor of (float, D))? = null,
+            eps: float = 1.0e-5f,
+    ): shared tensor of (float, B, D) -> (
+        def mean = x.mean(1, true).broadcast of (B, D) ()
+        def centered = x - mean
+        def variance = (centered * centered).mean(1, true)
+        def wB = weight.unsqueeze(0).broadcast of (B, D) ()
+        def normed = centered * (variance + eps).rsqrt().broadcast of (B, D) () * wB
+        if bias != null then (normed + bias.unsqueeze(0).broadcast of (B, D) ()) else (normed)
+    ),
+    fn of (B: dim, T: dim, D: dim) (
+        x: tensor of (float, B, T, D),
+            weight: tensor of (float, D),
+            bias: (tensor of (float, D))? = null,
+            eps: float = 1.0e-5f,
+    ): shared tensor of (float, B, T, D) -> (
+        def mean = x.mean(2, true).broadcast of (B, T, D) ()
+        def centered = x - mean
+        def variance = (centered * centered).mean(2, true)
+        def wB = weight.unsqueeze(0).unsqueeze(0).broadcast of (B, T, D) ()
+        def normed = centered * (variance + eps).rsqrt().broadcast of (B, T, D) () * wB
+        if bias != null then (
+            normed + bias.unsqueeze(0).unsqueeze(0).broadcast of (B, T, D) ()
+        ) else (
+            normed
+        )
+    ),
+)
+
+# Functional dense affine projection `x @ weight^T + bias` (`weight` has shape `(Out, In)`).
+export def linear = overload (
+    fn of (In: dim, Out: dim) (
+        x: tensor of (float, In),
+            weight: tensor of (float, Out, In),
+            bias: (tensor of (float, Out))? = null,
+    ): shared tensor of (float, Out) -> (
+        def y = x.unsqueeze(0).matmul(weight.transpose(0, 1)).reshape of (Out) ()
+        if bias != null then (y + bias) else (y)
+    ),
+    fn of (B: dim, In: dim, Out: dim) (
+        x: tensor of (float, B, In),
+            weight: tensor of (float, Out, In),
+            bias: (tensor of (float, Out))? = null,
+    ): shared tensor of (float, B, Out) -> (
+        def y = x.matmul(weight.transpose(0, 1))
+        if bias != null then (y + bias.unsqueeze(0).broadcast of (B, Out) ()) else (y)
+    ),
+    fn of (B: dim, T: dim, In: dim, Out: dim) (
+        x: tensor of (float, B, T, In),
+            weight: tensor of (float, Out, In),
+            bias: (tensor of (float, Out))? = null,
+    ): shared tensor of (float, B, T, Out) -> (
+        def y2 = x.reshape of (B * T, In) ().matmul(weight.transpose(0, 1))
+        def y = y2.reshape of (B, T, Out) ()
+        if bias != null then (
+            y + bias.unsqueeze(0).unsqueeze(0).broadcast of (B, T, Out) ()
+        ) else (
+            y
+        )
+    ),
+)
+
+# Token embedding lookup `weight[tokenIds]` whose reverse-mode gradient accumulates via `scatterAdd`.
+export def embedding = overload (
+    fn of (V: dim, D: dim, T: dim) (
+        weight: tensor of (float, V, D),
+            tokenIds: tensor of (int, T),
+    ): shared tensor of (float, T, D) -> (
+        weight.gather(0, tokenIds)
+    ),
+    fn of (V: dim, D: dim, B: dim, T: dim) (
+        weight: tensor of (float, V, D),
+            tokenIds: tensor of (int, B, T),
+    ): shared tensor of (float, B, T, D) -> (
+        weight.gather(0, tokenIds.reshape of (B * T) ()).reshape of (B, T, D) ()
+    ),
+)
+
+# Mean Squared Error loss `mean((pred - target)^2)`.
+export def mseLoss of (S: shape) = fn (
+    # Predicted floating tensor.
+    pred: tensor of (float, S...),
+    # Target floating tensor matching `pred`.
+    target: tensor of (float, S...),
+): float -> (
+    def diff = pred - target
+    (diff * diff).mean().item()
+)
+
+# Mean Absolute Error (`L1`) loss `mean(|pred - target|)`.
+export def l1Loss of (S: shape) = fn (
+    # Predicted floating tensor.
+    pred: tensor of (float, S...),
+    # Target floating tensor matching `pred`.
+    target: tensor of (float, S...),
+): float -> (
+    (pred - target).abs().mean().item()
+)
+
+# Smooth L1 / Huber loss transitioning from quadratic `0.5 * e^2` (`|e| <= delta`) to linear
+# `delta * (|e| - 0.5 * delta)`.
+export def huberLoss of (S: shape) = fn (
+    # Predicted floating tensor.
+    pred: tensor of (float, S...),
+    # Target floating tensor matching `pred`.
+    target: tensor of (float, S...),
+    # Quadratic-to-linear threshold (`> 0`).
+    delta: float = 1.0f,
+): float -> (
+    def diff = pred - target
+    def absDiff = diff.abs()
+    def quad = diff * diff * 0.5f
+    def lin = (absDiff - 0.5f * delta) * delta
+    tensor.where(absDiff.le(delta), quad, lin).mean().item()
+)
+
+# Numerically stable Binary Cross-Entropy loss from raw unnormalized `logits` and `[0, 1]` `targets`.
+export def binaryCrossEntropyWithLogits of (S: shape) = fn (
+    # Unnormalized log-odds tensor.
+    logits: tensor of (float, S...),
+    # Target probabilities in `[0, 1]` matching `logits`.
+    target: tensor of (float, S...),
+): float -> (
+    (softplus(logits) - logits * target).mean().item()
+)
+
+def crossEntropyWithWeights of (N: dim, V: dim) = fn (
+    logits: tensor of (float, N, V),
+    targets: tensor of (int, N),
+    weights: (tensor of (float, N))?,
+    ignoreIndex: int,
+): float -> (
+    def nRows = logits.dim(0)
+    def nVocab = logits.dim(1)
+    if nRows == 0 or nVocab == 0 then (
+        0.0f
+    ) else (
+        def tgtArr = targets.toArray()
+        def hasMask = weights != null
+        def wArr = if weights != null then (weights.toArray()) else (array of float (0))
+        def flatIdxArr = array of int (nRows)
+        def effWeightArr = array of float (nRows)
+        var totalWeight = 0.0
+        for i in 0..<nRows do (
+            def cls = tgtArr.at(i)
+            def w = if hasMask then (wArr.at(i)) else (1.0f)
+            if cls != ignoreIndex and cls >= 0 and cls < nVocab and w != 0.0f then (
+                flatIdxArr.at(i) = i * nVocab + cls
+                effWeightArr.at(i) = w
+                totalWeight += double(w)
+            ) else (
+                flatIdxArr.at(i) = i * nVocab
+                effWeightArr.at(i) = 0.0f
+            )
+        )
+        if totalWeight <= 0.0 then (
+            0.0f
+        ) else (
+            def invTotal = float(1.0 / totalWeight)
+            def flatIdx = (tensor of (int, N)).fromUnique(move(flatIdxArr))
+            def effWeights = (tensor of (float, N)).fromUnique(move(effWeightArr))
+            ag.customVjp(
+                logits,
+                fn (lg: tensor of (float, N, V)): tuple of (float, shared tensor of (float, N, V)) -> (
+                    def mx = lg.max(1, true).broadcast of (N, V) ()
+                    def shifted = lg - mx
+                    def exps = shifted.exp()
+                    def sumExp = exps.sum(1, true)
+                    def probs = exps / sumExp.broadcast of (N, V) ()
+                    def logZ = sumExp.reshape of (N) ().log()
+                    def picked = shifted.reshape of (N * V) ().gather(0, flatIdx)
+                    def nll = (logZ - picked) * effWeights
+                    tuple(nll.sum().item() * invTotal, probs)
+                ),
+                fn (probs: tensor of (float, N, V), dy: float): shared tensor of (float, N, V) -> (
+                    def rowScale = effWeights * (dy * invTotal)
+                    def scaledProbs = probs * rowScale.unsqueeze(1).broadcast of (N, V) ()
+                    scaledProbs.reshape of (N * V) ().scatterAdd(0, flatIdx, -rowScale).reshape of (N, V) ()
+                ),
+            )
+        )
+    )
+)
+
+# Multi-class categorical Cross-Entropy loss over raw `[N, V]` `logits` and `[N]` class `targets`,
+# backed by an overflow-free analytical `(softmax - oneHot)` `customVjp` rule with optional
+# `ignoreIndex` (default `-100`) or per-token floating `mask` weights (e.g. SFT response masking).
+export def crossEntropyLoss = overload (
+    fn of (N: dim, V: dim) (
+        logits: tensor of (float, N, V),
+            targets: tensor of (int, N),
+            ignoreIndex: int = -100,
+    ): float -> (
+        crossEntropyWithWeights(logits, targets, null, ignoreIndex)
+    ),
+    fn of (N: dim, V: dim) (
+        logits: tensor of (float, N, V),
+            targets: tensor of (int, N),
+            mask: tensor of (float, N),
+            ignoreIndex: int = -100,
+    ): float -> (
+        crossEntropyWithWeights(logits, targets, mask, ignoreIndex)
+    ),
+)

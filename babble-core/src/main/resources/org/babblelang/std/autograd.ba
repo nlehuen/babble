@@ -1,0 +1,373 @@
+# Functional automatic differentiation and static parameter-tree algebra (BIP107).
+#
+# Provides reverse-mode (`grad`, `valueAndGrad`, `vjp`), forward-mode (`jvp`), activation
+# rematerialization (`checkpoint`), derivative barriers (`stopGradient`), custom reverse rules
+# (`customVjp`), central finite-difference gradient verification (`checkGrad`), and shape-preserving
+# parameter-tree combinators over floating scalars, immutable `tensor`s, `tuple`s, `record`s,
+# optional `T?` sub-trees, `list`s, and `array`s.
+# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+
+# Computes the reverse-mode gradient `df/dx` at `x` (2-arg form) or returns a reusable gradient
+# function `fn (P): unique P` (1-arg higher-order form).
+export def grad = overload (
+    fn of (P, L) (
+        # Pure scalar-valued objective function returning a floating scalar or 0-D floating tensor.
+        f: fn (P): L,
+            # Primal parameter tree at which to differentiate `f`.
+            x: P,
+    ): unique P -> (
+        discard(f)
+        discard(x)
+        throw exception("compiler intrinsic: std/autograd.grad")
+    ),
+    fn of (P, L) (
+        # Pure scalar-valued objective function to wrap into a gradient function.
+        f: shared fn (P): L,
+    ): shared fn (P): unique P -> (
+        discard(f)
+        throw exception("compiler intrinsic: std/autograd.grad")
+    ),
+)
+
+# Evaluates `f(x)` and its reverse-mode gradient `df/dx` in a single forward+backward pass (2-arg
+# form), or returns a reusable `fn (P): tuple of (L, P)` function (1-arg higher-order form).
+export def valueAndGrad = overload (
+    fn of (P, L) (
+        # Pure scalar-valued objective function returning a floating scalar or 0-D floating tensor.
+        f: fn (P): L,
+            # Primal parameter tree at which to evaluate and differentiate `f`.
+            x: P,
+    ): tuple of (L, P) -> (
+        discard(f)
+        discard(x)
+        throw exception("compiler intrinsic: std/autograd.valueAndGrad")
+    ),
+    fn of (P, L) (
+        # Pure scalar-valued objective function to wrap.
+        f: shared fn (P): L,
+    ): shared fn (P): tuple of (L, P) -> (
+        discard(f)
+        throw exception("compiler intrinsic: std/autograd.valueAndGrad")
+    ),
+)
+
+# Linearizes `f` at `x` for reverse-mode AD, returning `tuple(f(x), pullback)` where `pullback(dy)`
+# computes the vector-Jacobian product `(J_f(x))^T * dy`.
+export def vjp of (P, Y) = fn (
+    # Pure differentiable function from `P` to `Y`.
+    f: fn (P): Y,
+    # Primal input tree.
+    x: P,
+): tuple of (Y, shared fn (Y): unique P) -> (
+    discard(f)
+    discard(x)
+    throw exception("compiler intrinsic: std/autograd.vjp")
+)
+
+# Evaluates `f(x)` and the forward-mode directional derivative `J_f(x) * v` simultaneously,
+# returning `tuple(y, dy)`.
+export def jvp of (P, Y) = fn (
+    # Pure differentiable function from `P` to `Y`.
+    f: fn (P): Y,
+    # Primal input tree.
+    x: P,
+    # Tangent vector tree matching `x`.
+    v: P,
+): tuple of (Y, Y) -> (
+    discard(f)
+    discard(x)
+    discard(v)
+    throw exception("compiler intrinsic: std/autograd.jvp")
+)
+
+# Evaluates `f(x)` with activation checkpointing (rematerialization): discards intermediate forward
+# activations during the outer forward pass and recomputes `f(x)` locally during the backward pass.
+export def checkpoint of (P, Y) = fn (
+    # Pure differentiable block or layer function to rematerialize during backward.
+    f: fn (P): Y,
+    # Saved checkpoint boundary input tree.
+    x: P,
+): shared Y -> (
+    discard(f)
+    discard(x)
+    throw exception("compiler intrinsic: std/autograd.checkpoint")
+)
+
+# Returns `x` unchanged in the primal pass while treating it as a constant with zero derivative in
+# both forward-mode and reverse-mode differentiation.
+export def stopGradient of P = fn (
+    # Value whose incoming/outgoing derivatives should be detached.
+    x: P,
+): shared P -> (
+    discard(x)
+    throw exception("compiler intrinsic: std/autograd.stopGradient")
+)
+
+# Evaluates `fwd(x).get(0)` while registering `bwd(residuals, dy)` as the custom reverse-mode VJP
+# rule using the residuals `fwd(x).get(1)`.
+export def customVjp of (P, Y, Res) = fn (
+    # Primal input tree.
+    x: P,
+    # Forward rule returning `tuple(primalOutput, savedResiduals)`.
+    fwd: fn (P): tuple of (Y, Res),
+    # Backward rule computing `dP` from `(savedResiduals, cotangentY)`.
+    bwd: fn (Res, Y): P,
+): shared Y -> (
+    discard(x)
+    discard(fwd)
+    discard(bwd)
+    throw exception("compiler intrinsic: std/autograd.customVjp")
+)
+
+# Verifies `grad(f, x)` against central finite differences `(f(x + eps*e_i) - f(x - eps*e_i)) / (2*eps)`
+# across every active scalar and tensor element of `x`.
+export def checkGrad of (P, L) = fn (
+    # Pure scalar-valued objective function to verify.
+    f: fn (P): L,
+    # Primal parameter tree at which to check analytical vs. numerical gradients.
+    x: P,
+    # Central finite-difference step size (must be > 0).
+    eps: double = 1.0e-3,
+    # Maximum allowed relative error.
+    rtol: double = 1.0e-2,
+    # Maximum allowed absolute error.
+    atol: double = 1.0e-3,
+): bool -> (
+    discard(f)
+    discard(x)
+    discard(eps)
+    discard(rtol)
+    discard(atol)
+    throw exception("compiler intrinsic: std/autograd.checkGrad")
+)
+
+# Returns a parameter tree of the exact same shape and static type as `x` with all active floating
+# scalars and tensors filled with `0` (preserving `null` optional sub-trees and passive metadata).
+export def zerosLike of P = fn (
+    # Template parameter tree.
+    x: P,
+): unique P -> (
+    discard(x)
+    throw exception("compiler intrinsic: std/autograd.zerosLike")
+)
+
+# Returns a parameter tree of the exact same shape and static type as `x` with all active floating
+# scalars and tensors filled with `1` (preserving `null` optional sub-trees and passive metadata).
+export def onesLike of P = fn (
+    # Template parameter tree.
+    x: P,
+): unique P -> (
+    discard(x)
+    throw exception("compiler intrinsic: std/autograd.onesLike")
+)
+
+# Elementwise sum `a + b` across all active floating leaves of two matching parameter trees.
+export def add of P = fn (
+    # Left parameter tree (pass `move(a)` on a unique tensor for in-place FBIP reuse).
+    a: P,
+    # Right parameter tree.
+    b: P,
+): unique P -> (
+    discard(a)
+    discard(b)
+    throw exception("compiler intrinsic: std/autograd.add")
+)
+
+# Elementwise difference `a - b` across all active floating leaves of two matching parameter trees.
+export def sub of P = fn (
+    # Left parameter tree.
+    a: P,
+    # Right parameter tree.
+    b: P,
+): unique P -> (
+    discard(a)
+    discard(b)
+    throw exception("compiler intrinsic: std/autograd.sub")
+)
+
+# Elementwise Hadamard product `a * b` across all active floating leaves of two parameter trees.
+export def mul of P = fn (
+    # Left parameter tree.
+    a: P,
+    # Right parameter tree.
+    b: P,
+): unique P -> (
+    discard(a)
+    discard(b)
+    throw exception("compiler intrinsic: std/autograd.mul")
+)
+
+# Elementwise maximum `max(a, b)` across all active floating leaves of two parameter trees.
+export def max of P = fn (
+    # First parameter tree.
+    a: P,
+    # Second parameter tree.
+    b: P,
+): unique P -> (
+    discard(a)
+    discard(b)
+    throw exception("compiler intrinsic: std/autograd.max")
+)
+
+# Multiplies every active floating leaf of `x` by `alpha`.
+export def scale of P = fn (
+    # Parameter tree to scale.
+    x: P,
+    # Scalar multiplier (converted to each leaf's floating dtype).
+    alpha: double,
+): unique P -> (
+    discard(x)
+    discard(alpha)
+    throw exception("compiler intrinsic: std/autograd.scale")
+)
+
+# Fused linear combination `alpha * a + beta * b` across all active floating leaves.
+export def axpby of P = fn (
+    # First parameter tree.
+    a: P,
+    # Multiplier for `a`.
+    alpha: double,
+    # Second parameter tree.
+    b: P,
+    # Multiplier for `b`.
+    beta: double,
+): unique P -> (
+    discard(a)
+    discard(alpha)
+    discard(b)
+    discard(beta)
+    throw exception("compiler intrinsic: std/autograd.axpby")
+)
+
+# Fused second-moment exponential moving average `beta * v + (1.0 - beta) * (g * g)` across leaves.
+export def emaSq of P = fn (
+    # Running squared-gradient variance tree.
+    v: P,
+    # Exponential decay factor in `[0, 1)`.
+    beta: double,
+    # Current gradient tree.
+    g: P,
+): unique P -> (
+    discard(v)
+    discard(beta)
+    discard(g)
+    throw exception("compiler intrinsic: std/autograd.emaSq")
+)
+
+# Fused adaptive parameter update `p * pScale + stepScale * (m / (sqrt(v) * invBc2Sqrt + eps))`
+# across all active floating leaves (powering Adam, AdamW, AMSGrad, and RMSProp).
+export def adamStep of P = fn (
+    # Parameter tree.
+    p: P,
+    # Multiplicative factor on `p` (`1.0 - lr * weightDecay` for decoupled AdamW, `1.0` otherwise).
+    pScale: double,
+    # First-moment / numerator tree.
+    m: P,
+    # Second-moment / squared-denominator tree.
+    v: P,
+    # Signed step scale (`-lr / (1 - beta1^t)`).
+    stepScale: double,
+    # Reciprocal square root of second-moment bias correction (`1 / sqrt(1 - beta2^t)`).
+    invBc2Sqrt: double,
+    # Numerical stability epsilon added to the denominator.
+    eps: double,
+): unique P -> (
+    discard(p)
+    discard(pScale)
+    discard(m)
+    discard(v)
+    discard(stepScale)
+    discard(invBc2Sqrt)
+    discard(eps)
+    throw exception("compiler intrinsic: std/autograd.adamStep")
+)
+
+# Clamps every active floating leaf of `x` to `[lo, hi]`.
+export def clamp of P = fn (
+    # Parameter tree to clamp.
+    x: P,
+    # Lower bound.
+    lo: double,
+    # Upper bound.
+    hi: double,
+): unique P -> (
+    discard(x)
+    discard(lo)
+    discard(hi)
+    throw exception("compiler intrinsic: std/autograd.clamp")
+)
+
+# Returns the sum of squared L2 values across all active floating leaves of `x` in `double` precision.
+export def sumSq of P = fn (
+    # Parameter or gradient tree.
+    x: P,
+): double -> (
+    discard(x)
+    throw exception("compiler intrinsic: std/autograd.sumSq")
+)
+
+# Maps pure shape-preserving `f` across every active floating leaf of `x`.
+export def mapLeaves of (P, L) = fn (
+    # Input parameter tree.
+    x: P,
+    # Pure leaf function preserving dtype and tensor shape.
+    f: fn (L): shared L,
+): unique P -> (
+    discard(x)
+    discard(f)
+    throw exception("compiler intrinsic: std/autograd.mapLeaves")
+)
+
+# Zips pure shape-preserving `f` across matching active leaves of two parameter trees.
+export def zipLeaves2 of (P, L) = fn (
+    # First parameter tree.
+    a: P,
+    # Second parameter tree.
+    b: P,
+    # Pure binary leaf function preserving dtype and tensor shape.
+    f: fn (L, L): shared L,
+): unique P -> (
+    discard(a)
+    discard(b)
+    discard(f)
+    throw exception("compiler intrinsic: std/autograd.zipLeaves2")
+)
+
+# Zips pure shape-preserving `f` across matching active leaves of three parameter trees.
+export def zipLeaves3 of (P, L) = fn (
+    # First parameter tree.
+    a: P,
+    # Second parameter tree.
+    b: P,
+    # Third parameter tree.
+    c: P,
+    # Pure ternary leaf function preserving dtype and tensor shape.
+    f: fn (L, L, L): shared L,
+): unique P -> (
+    discard(a)
+    discard(b)
+    discard(c)
+    discard(f)
+    throw exception("compiler intrinsic: std/autograd.zipLeaves3")
+)
+
+# Zips pure shape-preserving `f` across matching active leaves of four parameter trees.
+export def zipLeaves4 of (P, L) = fn (
+    # First parameter tree.
+    a: P,
+    # Second parameter tree.
+    b: P,
+    # Third parameter tree.
+    c: P,
+    # Fourth parameter tree.
+    d: P,
+    # Pure quaternary leaf function preserving dtype and tensor shape.
+    f: fn (L, L, L, L): shared L,
+): unique P -> (
+    discard(a)
+    discard(b)
+    discard(c)
+    discard(d)
+    discard(f)
+    throw exception("compiler intrinsic: std/autograd.zipLeaves4")
+)

@@ -1,6 +1,7 @@
 package org.babblelang.engine.impl;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.babblelang.analysis.ScopeAnalysis;
@@ -28,14 +29,37 @@ final class InterpreterTensorOps {
     static Object executeCall(Interpreter interp, AstExpr.Call ctx, TensorCallPlan plan) {
         Object recv = evalReceiver(interp, ctx, plan);
         Object[] args = evalArgs(interp, ctx);
-        return dispatch(interp.namespace(), plan, recv, args);
+        Namespace ns = interp.namespace();
+        Object result = dispatch(ns, plan, recv, args);
+        if (!InterpreterAdTape.isTracing()) {
+            return result;
+        }
+        if (recv == null) {
+            return InterpreterAdRules.tensorCall(
+                    plan, args, result, in -> dispatch(ns, plan, null, in));
+        }
+        Object[] operands = new Object[args.length + 1];
+        operands[0] = recv;
+        System.arraycopy(args, 0, operands, 1, args.length);
+        return InterpreterAdRules.tensorCall(
+                plan,
+                operands,
+                result,
+                in -> dispatch(ns, plan, in[0], Arrays.copyOfRange(in, 1, in.length)));
     }
 
     static Object executeUnary(TensorCallPlan plan, Object operand) {
-        return ((Tensor) operand).neg();
+        return InterpreterAdRules.unary("NEG", operand);
     }
 
     static Object executeBinary(TensorCallPlan plan, Object left, Object right) {
+        Object result = binary(plan, left, right);
+        return InterpreterAdTape.isTracing()
+                ? InterpreterAdRules.binaryCall(plan, left, right, (Tensor) result)
+                : result;
+    }
+
+    private static Object binary(TensorCallPlan plan, Object left, Object right) {
         if (plan.scalarOnLeft()) {
             return TensorRuntimeBridge.binaryScalar(
                     (Tensor) right, left, plan.opDetail(), true, false);
@@ -242,7 +266,8 @@ final class InterpreterTensorOps {
             case OP_WITH_DIMS -> TensorRuntimeBridge.withDims((Tensor) recv, args[0]);
             // Math & comparisons
             case OP_UNARY -> TensorRuntimeBridge.unary((Tensor) recv, plan.opDetail(), false);
-            case OP_BINARY -> executeBinary(plan, recv, args[0]);
+            case OP_BINARY -> binary(plan, recv, args[0]);
+            case OP_SIGN -> ((Tensor) recv).sign();
             case OP_CLAMP ->
                     ((Tensor) recv)
                             .clamp(
@@ -256,6 +281,9 @@ final class InterpreterTensorOps {
             case OP_TOPK ->
                     ((Tensor) recv).topk(plan.resolvedAxes()[0], ((Number) args[1]).intValue());
             case OP_GATHER -> ((Tensor) recv).gather(plan.resolvedAxes()[0], (Tensor) args[1]);
+            case OP_SCATTER_ADD ->
+                    ((Tensor) recv)
+                            .scatterAdd(plan.resolvedAxes()[0], (Tensor) args[1], (Tensor) args[2]);
             // Contractions
             case OP_MATMUL -> ((Tensor) recv).matmul((Tensor) args[0]);
             case OP_MATMUL_ACCUM ->
@@ -267,7 +295,13 @@ final class InterpreterTensorOps {
                             (Tensor) args[0],
                             (Tensor) args[1],
                             plan.accumDtypeName());
-            case OP_MATMUL_MULTI,
+            case OP_VIEW_BACKWARD,
+                    OP_TAKE_ALONG,
+                    OP_PUT_ALONG,
+                    OP_RESHAPE_LIKE,
+                    OP_SUM_TO,
+                    OP_ZERO_TANGENT,
+                    OP_MATMUL_MULTI,
                     OP_MATMUL_MULTI_GET,
                     OP_RMS_NORM,
                     OP_RMS_NORM_DIV,

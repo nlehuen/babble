@@ -294,6 +294,46 @@ public final class TensorRuntimeBridge {
         return TensorBackend.current().flashAttention(q, k, v, mask, scale, scaleMode);
     }
 
+    /** Zeros, in memory of their own, with the shape and dtype of {@code like}. */
+    public static Tensor zerosLike(Tensor like) {
+        return TensorScatterKernels.zeros(like.dtype(), like.shape());
+    }
+
+    /** Zeros like {@code x} if it is a tensor of floats, else {@code x} itself. */
+    public static Object zeroTangent(Object x) {
+        return x instanceof Tensor t && t.dtype().isFloating() ? zerosLike(t) : x;
+    }
+
+    /** Adds {@code grad} to {@code view}, a view of {@code base}, and returns {@code base}. */
+    public static Tensor addIntoView(Tensor base, Tensor view, Tensor grad) {
+        TensorScatterKernels.addInto(view, grad);
+        return base;
+    }
+
+    /** The elements of {@code x} at {@code indices} along {@code axis}, all else being equal. */
+    public static Tensor takeAlong(Tensor x, int axis, Tensor indices) {
+        return TensorScatterKernels.moveAlong(x, indices.shape(), axis, indices, false);
+    }
+
+    /** The transpose of {@link #takeAlong}: zeros of {@code shape} plus the elements of x. */
+    public static Tensor putAlong(Tensor x, int[] shape, int axis, Tensor indices) {
+        return TensorScatterKernels.moveAlong(x, shape, axis, indices, true);
+    }
+
+    /** Sums {@code t} over the axes that a broadcast from {@code shape} added or stretched. */
+    public static Tensor sumTo(Tensor t, int[] shape) {
+        Tensor out = t;
+        while (out.rank() > shape.length) {
+            out = out.sum(new int[] {0}, false);
+        }
+        for (int axis = 0; axis < shape.length; axis++) {
+            if (shape[axis] != out.dim(axis)) {
+                out = out.sum(new int[] {axis}, true);
+            }
+        }
+        return out;
+    }
+
     public static float[] hoistContigFloat(Tensor t, int expectedRank) {
         if (t != null
                 && !TensorBackend.current().isGpuBackend()

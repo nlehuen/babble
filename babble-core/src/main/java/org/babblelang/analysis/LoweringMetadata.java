@@ -68,6 +68,8 @@ public final class LoweringMetadata {
     private final Map<AstNode, org.babblelang.analysis.model.SeqCallPlan> seqPlans =
             new IdentityHashMap<>();
     private final Map<AstNode, Type.Tensor> tensorCoercions = new IdentityHashMap<>();
+    private final Map<AstNode, org.babblelang.analysis.model.AutogradPlan> autogradPlans =
+            new IdentityHashMap<>();
     private final Map<AstExpr.Call, List<TensorShape.DimConstraint>> ctorWhereChecks =
             new IdentityHashMap<>();
     private final Map<AstNode, Map<String, TensorShape.DimExpr>> dimRefinements =
@@ -392,6 +394,16 @@ public final class LoweringMetadata {
 
     public Type.Tensor tensorCoercion(AstNode ctx) {
         return tensorCoercions.get(ctx);
+    }
+
+    void setAutogradPlan(AstNode ctx, org.babblelang.analysis.model.AutogradPlan plan) {
+        if (plan != null) {
+            autogradPlans.put(ctx, plan);
+        }
+    }
+
+    public org.babblelang.analysis.model.AutogradPlan autogradPlan(AstNode ctx) {
+        return autogradPlans.get(ctx);
     }
 
     void setFlagSetTarget(AstNode ctx, LoweringTargets.FlagSetTarget target) {

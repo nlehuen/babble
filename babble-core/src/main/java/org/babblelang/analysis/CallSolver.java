@@ -203,10 +203,15 @@ final class CallSolver {
         if (callee instanceof Type.SeqMethod sm) {
             return ArraySliceCallTyping.call(checker, sm, ctx, expected);
         }
+        Type autogradRes = AutogradTyping.tryCall(checker, callee, ctx, expected);
+        if (autogradRes != null) {
+            return autogradRes;
+        }
         if (callee instanceof Type.Overloaded overloaded) {
             return overloads.overloadedCall(overloaded, arguments, ctx, expected);
         }
         if (callee instanceof FunctionType function) {
+            FunctionType origFunction = function;
             function = checker.pathDims.instantiateDependentFunction(function, arguments, ctx);
             List<? extends AstNode> decls = checker.parameterDecls(function);
             // Under BIP053 §4.3.2, every const-borrowed parameter enables read-only covariance
@@ -218,8 +223,11 @@ final class CallSolver {
                             function.result());
             if (function.typeParameters().isEmpty()) {
                 bind(function.parameters(), decls, arguments, ctx, true, relaxed);
-                return instantiateCapturedCallings(
-                        function.result(), function.parameters(), arguments);
+                Type instantiated =
+                        instantiateCapturedCallings(
+                                function.result(), function.parameters(), arguments);
+                return AutogradTyping.validateAndRecordStdNnCall(
+                        checker, origFunction, ctx, instantiated);
             }
             List<DimConstraint> prevCons = callDimConstraints;
             callDimConstraints = function.dimConstraints();
@@ -240,7 +248,10 @@ final class CallSolver {
             } finally {
                 callDimConstraints = prevCons;
             }
-            return instantiateCapturedCallings(result, function.parameters(), arguments);
+            Type instantiated =
+                    instantiateCapturedCallings(result, function.parameters(), arguments);
+            return AutogradTyping.validateAndRecordStdNnCall(
+                    checker, origFunction, ctx, instantiated);
         }
         if (callee instanceof Type.ClassValue value && !value.descriptor().isInterface()) {
             if (value.descriptor().isEnum()) {

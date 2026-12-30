@@ -489,6 +489,63 @@ print(es(ba, bb))
 3
 ```
 
+## Einsum: ellipsis over a run-time number of axes
+
+```babble
+# skip babblebabble: has no tensor runtime
+def mul = fn (x: tensor of (float, dyn...), y: tensor of (float, dyn...)): tensor of (float, dyn...) -> (
+    tensor.einsum("...ij,...jk->...ik", x, y)
+)
+def c = tensor.of(tensor.of(1.0f, 2.0f), tensor.of(3.0f, 4.0f))
+def d = tensor.of(c, tensor.of(tensor.of(0.0f, 1.0f), tensor.of(1.0f, 0.0f)))
+def n = mul(d, d) as tensor of (float, 2, 2, 2)
+println(n.get(0, 1, 1))
+println(n.get(1, 0, 0))
+```
+
+```stdout
+22.0
+1.0
+```
+
+## Einsum: ellipsis at the end, kept and summed
+
+```babble
+# skip babblebabble: has no tensor runtime
+def last = fn (x: tensor of (float, dyn...)): tensor of (float, dyn...) -> (tensor.einsum("i...->...i", x))
+def sums = fn (x: tensor of (float, dyn...)): tensor of (float, dyn...) -> (tensor.einsum("i...->i", x))
+def c = tensor.of(tensor.of(1.0f, 2.0f), tensor.of(3.0f, 4.0f))
+println((last(c) as tensor of (float, 2, 2)).get(0, 1))
+println((sums(c) as tensor of (float, 2)).get(1))
+```
+
+```stdout
+3.0
+7.0
+```
+
+## Einsum: shorter ellipsis in one input
+
+```babble
+# skip babblebabble: has no tensor runtime
+def scale = fn (x: tensor of (float, dyn...), y: tensor of (float, dyn...)): tensor of (float, dyn...) -> (
+    tensor.einsum("...,...->...", x, y)
+)
+def c = tensor.of(tensor.of(1.0f, 2.0f), tensor.of(3.0f, 4.0f))
+def r = scale(c, tensor.of(10.0f, 1.0f)) as tensor of (float, 2, 2)
+println(r.get(0, 0))
+println(r.get(0, 1))
+println(r.get(1, 0))
+println(r.get(1, 1))
+```
+
+```stdout
+10.0
+2.0
+30.0
+4.0
+```
+
 ## Einsum error: blank spec
 
 ```babble

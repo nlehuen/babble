@@ -138,6 +138,42 @@ def inferTypeVars = fn io (
         else ()
 )
 
+def extractArgDimExpr = fn (expr: ast.Expr): dims.DimExpr? -> (
+    def inner = se.unwrapSingleBlock(expr)
+    if inner is ast.AsExpr then (return extractArgDimExpr(inner.expr))
+    if inner is ast.IntLit then (
+        def v = bnd.parseCheckedLong(inner.text, false)
+        if v != null and v >= 0L then (return dims.DimConst(v))
+        return null
+    )
+    if inner is ast.BinaryExpr then (
+        def dop = ast.DimBinOp.fromValue(inner.op)
+        if dop != null and dop != ast.DimBinOp.DIV then (
+            def ld = extractArgDimExpr(inner.left)
+            def rd = extractArgDimExpr(inner.right)
+            if ld != null and rd != null then (
+                return dims.simplifyDim(dims.DimBin(dop, ld, rd))
+            )
+        )
+    )
+    def chain = nar.exprChainKey(inner)
+    if chain != null then (
+        def dot = chain.indexOf(".")
+        if dot < 0 then (return dims.DimPath(chain, list()))
+        def fs = list of string ()
+        var st = dot + 1
+        for i in st..<chain.length() do (
+            if chain.charAt(i) == '.' then (
+                fs.add(chain.substring(st, i))
+                st = i + 1
+            )
+        )
+        fs.add(chain.substring(st, chain.length()))
+        return dims.DimPath(chain.substring(0, dot), freeze(fs))
+    )
+    null
+)
+
 def recordDepArg = fn (
     paramName: string,
     paramT: shared m.TType,
@@ -160,36 +196,11 @@ def recordDepArg = fn (
         )
     )
     if tens.isDimCompatibleType(paramT) then (
-        def inner = se.unwrapSingleBlock(argExpr)
-        if inner is ast.IntLit then (
-            def v = bnd.parseCheckedLong(inner.text, false)
-            if v != null and v >= 0L then (
-                def cd = dims.DimConst(v)
-                dimSubst.put(paramName, cd)
-                dimSubst.put("this." + paramName, cd)
-                ctorRefs.add(dims.DimRefinement(paramName, cd))
-                return
-            )
-        )
-        if chain != null then (
-            def dot = chain.indexOf(".")
-            def pd: dims.DimExpr = if dot < 0 then (
-                dims.DimPath(chain, list())
-            ) else (
-                def fs = list of string ()
-                var st = dot + 1
-                for i in st..<chain.length() do (
-                    if chain.charAt(i) == '.' then (
-                        fs.add(chain.substring(st, i))
-                        st = i + 1
-                    )
-                )
-                fs.add(chain.substring(st, chain.length()))
-                dims.DimPath(chain.substring(0, dot), freeze(fs))
-            )
-            dimSubst.put(paramName, pd)
-            dimSubst.put("this." + paramName, pd)
-            ctorRefs.add(dims.DimRefinement(paramName, pd))
+        def d = extractArgDimExpr(argExpr)
+        if d != null then (
+            dimSubst.put(paramName, d)
+            dimSubst.put("this." + paramName, d)
+            ctorRefs.add(dims.DimRefinement(paramName, d))
         )
     )
 )

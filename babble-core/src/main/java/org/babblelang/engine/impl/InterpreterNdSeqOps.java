@@ -15,6 +15,7 @@ import org.babblelang.runtime.jvm.NdSeqRuntime;
 import org.babblelang.runtime.jvm.NdSlice;
 import org.babblelang.runtime.jvm.Slice;
 import org.babblelang.runtime.jvm.SliceBlas;
+import org.babblelang.runtime.jvm.Values;
 import org.babblelang.runtime.tensor.TensorRuntimeBridge;
 
 /**
@@ -34,6 +35,7 @@ final class InterpreterNdSeqOps {
         if (value == null) {
             return value;
         }
+        InterpreterAdTape.rejectTracked("an operation on arrays or slices", value);
         String dt = TensorTypeAlgebra.dtypeNameOf(targetTensor.element());
         return TensorRuntimeBridge.coerceSeqToTensor(dt, value);
     }
@@ -47,6 +49,11 @@ final class InterpreterNdSeqOps {
         LoweringTargets.ArrayCreationTarget act =
                 interp.scopes().lowering().arrayCreationTarget(ctx);
         interp.setLast(ctx);
+        Object array = Values.unwrap(recv);
+        if (!plan.kind().name().startsWith("META_")) {
+            InterpreterAdTape.rejectTracked("an operation on arrays or slices", array);
+            InterpreterAdTape.rejectTracked("an operation on arrays or slices", args);
+        }
         return dispatch(interp.namespace(), plan, act, recv, args);
     }
 

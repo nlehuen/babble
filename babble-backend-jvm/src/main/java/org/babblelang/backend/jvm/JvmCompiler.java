@@ -204,6 +204,7 @@ public final class JvmCompiler {
                 hir.ownExportedFunctions(),
                 ownExportedConstants,
                 ownInlineExports,
+                hirRes.rawHir(),
                 aotUsage,
                 debugIndex);
     }

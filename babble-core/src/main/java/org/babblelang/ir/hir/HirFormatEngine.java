@@ -812,6 +812,15 @@ final class HirFormatEngine {
                 printArgs(sb, in.args(), policy, indent + 1);
                 sb.append(')');
             }
+            case HirIntrinsic.AutogradOp ao -> {
+                sb.append("(autograd-op ").append(ao.plan().kind());
+                if (in.receiver() != null) {
+                    sb.append(' ');
+                    printExpr(sb, in.receiver(), policy, indent + 1);
+                }
+                printArgs(sb, in.args(), policy, indent + 1);
+                sb.append(')');
+            }
             case HirIntrinsic.Range r -> {
                 sb.append("(range ").append(r.inclusive() ? ".. " : "..< ");
                 printExpr(sb, r.start(in.args()), policy, indent + 1);

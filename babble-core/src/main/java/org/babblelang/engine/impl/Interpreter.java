@@ -111,6 +111,11 @@ public class Interpreter {
         CURRENT.get().last = ctx;
     }
 
+    /** The line that the current thread is running. */
+    static int currentLine() {
+        return CURRENT.get().last.line();
+    }
+
     public AstNode getLast() {
         for (InterpreterState s = CURRENT.get(); s != null; s = s.parent) {
             if (s.owner == this) {
@@ -926,7 +931,8 @@ public class Interpreter {
             return false;
         }
         for (int i = 0; i < fixed; i++) {
-            if (!matchPattern(ArraySupport.get(rawArr, i), argList.get(i).pattern(), bindings)) {
+            if (!matchPattern(
+                    InterpreterAdTape.arrayGet(rawArr, i), argList.get(i).pattern(), bindings)) {
                 return false;
             }
         }
@@ -1056,26 +1062,28 @@ public class Interpreter {
             opSites.put(key, site);
         }
 
-        return switch (ctx.op()) {
-            case MUL -> Operators.mul(a, b, site);
-            case DIV -> Operators.div(a, b, site);
-            case FLOOR_DIV -> Operators.floorDiv(a, b, site);
-            case REM -> Operators.mod(a, b, site);
-            case ADD -> Operators.add(a, b, site);
-            case SUB -> Operators.sub(a, b, site);
-            case SHL -> Operators.shl(a, b, site);
-            case SHR -> Operators.shr(a, b, site);
-            case USHR -> Operators.ushr(a, b, site);
-            case BIT_AND -> Operators.bitAnd(a, b, site);
-            case BIT_OR -> Operators.bitOr(a, b, site);
-            case BIT_XOR -> Operators.bitXor(a, b, site);
-            case LT -> Operators.lt(a, b, site);
-            case LTE -> Operators.le(a, b, site);
-            case EQ -> Operators.eq(a, b, site);
-            case NEQ -> Operators.ne(a, b, site);
-            case GTE -> Operators.ge(a, b, site);
-            case GT -> Operators.gt(a, b, site);
-        };
+        Object result =
+                switch (ctx.op()) {
+                    case MUL -> Operators.mul(a, b, site);
+                    case DIV -> Operators.div(a, b, site);
+                    case FLOOR_DIV -> Operators.floorDiv(a, b, site);
+                    case REM -> Operators.mod(a, b, site);
+                    case ADD -> Operators.add(a, b, site);
+                    case SUB -> Operators.sub(a, b, site);
+                    case SHL -> Operators.shl(a, b, site);
+                    case SHR -> Operators.shr(a, b, site);
+                    case USHR -> Operators.ushr(a, b, site);
+                    case BIT_AND -> Operators.bitAnd(a, b, site);
+                    case BIT_OR -> Operators.bitOr(a, b, site);
+                    case BIT_XOR -> Operators.bitXor(a, b, site);
+                    case LT -> Operators.lt(a, b, site);
+                    case LTE -> Operators.le(a, b, site);
+                    case EQ -> Operators.eq(a, b, site);
+                    case NEQ -> Operators.ne(a, b, site);
+                    case GTE -> Operators.ge(a, b, site);
+                    case GT -> Operators.gt(a, b, site);
+                };
+        return InterpreterAutogradOps.binary(ctx.op().name(), a, b, result);
     }
 
     private Object evalNullCoalesce(AstExpr.NullCoalesce ctx) {
@@ -1122,7 +1130,8 @@ public class Interpreter {
             return operatorCall(
                     value, Operators.NEGATE, AstText.compact(ctx.operand()), null, null, ctx);
         }
-        return Operators.negate(value, AstText.compact(ctx.operand()));
+        return InterpreterAutogradOps.negate(
+                value, Operators.negate(value, AstText.compact(ctx.operand())));
     }
 
     private Object evalBitNot(AstExpr.BitNot ctx) {
@@ -1193,7 +1202,11 @@ public class Interpreter {
             site = new OpSite(target, AstText.compact(ctx.value()));
             opSites.put(key, site);
         }
-        return Operators.arithmetic(operator, current, value, site);
+        return InterpreterAutogradOps.binary(
+                ctx.op().baseOp().name(),
+                current,
+                value,
+                Operators.arithmetic(operator, current, value, site));
     }
 
     private Object evalIf(AstExpr.If ctx) {
@@ -1263,7 +1276,7 @@ public class Interpreter {
                 Object elem =
                         sl != null
                                 ? InterpreterSliceOps.getSliceElem(sl, i)
-                                : Values.fromJava(java.lang.reflect.Array.get(rawIter, i));
+                                : InterpreterAdTape.arrayGet(rawIter, i);
                 try {
                     result = runForIteration(ctx, target, loopVar, blockDeclared, elem);
                 } catch (ContinueException ignored) {
@@ -1360,7 +1373,7 @@ public class Interpreter {
         }
         int elemRank = scopes.lowering().numericWideningRank(ctx);
         if (elemRank >= 0) {
-            elem = Values.widenNumeric(elem, elemRank);
+            elem = InterpreterAutogradOps.cast(elem, Values.widenNumeric(elem, elemRank));
         }
         org.babblelang.analysis.model.Type.Tensor elemCoerce =
                 scopes.lowering().tensorCoercion(ctx);
@@ -1519,6 +1532,13 @@ public class Interpreter {
             Members.assignOwn(thiz, null, field);
             return taken;
         }
+        org.babblelang.analysis.model.AutogradPlan agPlan = scopes.lowering().autogradPlan(ctx);
+        if (agPlan != null
+                && agPlan.kind()
+                        != org.babblelang.analysis.model.AutogradPlan.Kind.SPECIALIZED_TREE_CALL) {
+            Object res = InterpreterAutogradOps.executeCall(this, ctx, agPlan);
+            return Types.check(res, scopes.lowering().checkedType(ctx));
+        }
         org.babblelang.analysis.model.TensorCallPlan tPlan = scopes.lowering().tensorPlan(ctx);
         if (tPlan != null) {
             Object res = InterpreterTensorOps.executeCall(this, ctx, tPlan);
@@ -1528,6 +1548,12 @@ public class Interpreter {
         if (sPlan != null) {
             Object res = InterpreterNdSeqOps.executeCall(this, ctx, sPlan);
             return Types.check(res, scopes.lowering().checkedType(ctx));
+        }
+        if (InterpreterAdTape.isTracing()) {
+            Object res = InterpreterArrayOps.traceCall(this, ctx, scopes, runtime);
+            if (res != InterpreterArrayOps.NOT_HANDLED) {
+                return res;
+            }
         }
         Object special = InterpreterArrayOps.tryExecuteSpecialCall(this, ctx, scopes, runtime);
         if (special != InterpreterArrayOps.NOT_HANDLED) {
@@ -1583,6 +1609,7 @@ public class Interpreter {
             Object[] raw = arguments(ctx);
             Object[] args = bindStaticArguments(ctx, raw);
             setLast(ctx);
+            InterpreterArrayOps.rejectArrayCall(receiver, args);
             return Types.check(
                     callable.call(runtime, args, effectiveCallNames(ctx, raw), site),
                     scopes.lowering().checkedType(ctx));
@@ -1604,7 +1631,8 @@ public class Interpreter {
             } catch (Throwable t) {
                 throw org.babblelang.runtime.jvm.Throwables.unwrapReflection(t);
             }
-            return Types.check(Values.fromJava(result), scopes.lowering().checkedType(ctx));
+            result = InterpreterAutogradOps.javaCall(m, args, Values.fromJava(result));
+            return Types.check(result, scopes.lowering().checkedType(ctx));
         }
         if (javaCall != null) {
             AstExpr.Select selector = (AstExpr.Select) ctx.callee();
@@ -1700,9 +1728,7 @@ public class Interpreter {
                             : org.babblelang.runtime.jvm.OverloadSet.selectFrom(
                                     callee, target.signatureKey());
             Object[] args = bindArgumentsWith(target.binding(), rawArgs);
-            setLast(ctx);
-            return Types.check(
-                    chosen.call(runtime, args, null, site), scopes.lowering().checkedType(ctx));
+            return callOverload(ctx, chosen, args, site);
         }
         for (CallMetadata.OverloadSplitBranch branch : dispatch.splitBranches()) {
             if (matchesSplitChecks(branch.checks(), rawArgs)) {
@@ -1724,12 +1750,20 @@ public class Interpreter {
                     }
                 }
                 Object[] args = bindArgumentsWith(target.binding(), adapted);
-                setLast(ctx);
-                return Types.check(
-                        chosen.call(runtime, args, null, site), scopes.lowering().checkedType(ctx));
+                return callOverload(ctx, chosen, args, site);
             }
         }
         throw new BabbleException("No applicable overload of " + AstText.compact(ctx.callee()));
+    }
+
+    private Object callOverload(AstExpr.Call ctx, Callable chosen, Object[] args, CallSite site) {
+        setLast(ctx);
+        Object result = chosen.call(runtime, args, null, site);
+        if (ctx.callee() instanceof AstExpr.CoreScalar) {
+            // float(x), double(x), int(x)...
+            result = InterpreterAutogradOps.cast(args[0], result);
+        }
+        return Types.check(result, scopes.lowering().checkedType(ctx));
     }
 
     private static boolean matchesSplitChecks(
@@ -1844,7 +1878,7 @@ public class Interpreter {
     Object widen(AstNode ctx, Object value) {
         int rank = scopes.lowering().numericWideningRank(ctx);
         if (rank >= 0) {
-            value = Values.widenNumeric(value, rank);
+            value = InterpreterAutogradOps.cast(value, Values.widenNumeric(value, rank));
         }
         org.babblelang.analysis.model.Type.Tensor coerced = scopes.lowering().tensorCoercion(ctx);
         if (coerced != null) {

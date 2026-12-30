@@ -127,6 +127,14 @@ public final class Tensor implements Iterable<Object> {
         return new Tensor(storage, 0L, dims.clone(), contiguousStrides(dims), true, false);
     }
 
+    /**
+     * Returns a zero-copy view wrapper with distinct reference identity and {@code isView = true}
+     * ({@code BIP107}).
+     */
+    public Tensor shallowViewClone() {
+        return new Tensor(storage, offset, shape, strides, contiguous, true);
+    }
+
     // ---------------------------------------------------------------- factories
 
     public static Tensor zeros(DType dtype, int... dims) {
@@ -1435,6 +1443,14 @@ public final class Tensor implements Iterable<Object> {
         return TensorBackend.current().elementwiseUnary(TensorBackend.UnaryOp.SILU, this, false);
     }
 
+    public Tensor sign() {
+        return TensorBackend.current().sign(this, false);
+    }
+
+    public Tensor signReuse() {
+        return TensorBackend.current().sign(this, true);
+    }
+
     public Tensor clamp(double lo, double hi) {
         return TensorBackend.current().clamp(this, lo, hi, false);
     }
@@ -1532,6 +1548,14 @@ public final class Tensor implements Iterable<Object> {
 
     public Tensor gather(int axis, Tensor indices) {
         return TensorBackend.current().gather(this, axis, indices);
+    }
+
+    public Tensor scatterAdd(int axis, Tensor indices, Tensor src) {
+        return TensorBackend.current().scatterAdd(this, axis, indices, src, false);
+    }
+
+    public Tensor scatterAddReuse(int axis, Tensor indices, Tensor src) {
+        return TensorBackend.current().scatterAdd(this, axis, indices, src, true);
     }
 
     public static Tensor where(Tensor cond, Tensor x, Tensor y) {

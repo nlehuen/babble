@@ -924,6 +924,22 @@ public final class JvmCpuTensorBackend implements TensorBackend {
             matmulFusedQuantizedLeft(a2, b2, batchOut, batchTotal, m, k, n, outStore);
         } else if (outDType == DType.FLOAT
                 && (accumDType == null || accumDType == DType.FLOAT)
+                && a2.storage().format().isMmap()
+                && sA.length == 2
+                && a2.stridesInternal()[0] == 1L
+                && a2.stridesInternal()[1] == (long) m) {
+            TensorScatterKernels.matmulQuantizedLeftTransposed(
+                    a2, b2, batchOut, batchTotal, m, k, n, outStore);
+        } else if (outDType == DType.FLOAT
+                && (accumDType == null || accumDType == DType.FLOAT)
+                && b2.storage().format().isMmap()
+                && sB.length == 2
+                && b2.stridesInternal()[0] == (long) n
+                && b2.stridesInternal()[1] == 1L) {
+            TensorScatterKernels.matmulQuantizedRightUntransposed(
+                    a2, b2, batchOut, batchTotal, m, k, n, outStore);
+        } else if (outDType == DType.FLOAT
+                && (accumDType == null || accumDType == DType.FLOAT)
                 && a2.storage().isMutableDenseArray()
                 && b2.storage().isMutableDenseArray()) {
             matmulFloatTiled(a2, b2, batchOut, batchTotal, m, k, n, outStore.floatArray());
@@ -1417,14 +1433,16 @@ public final class JvmCpuTensorBackend implements TensorBackend {
                 throw new TensorShapeException("Unknown einsum output subscript: " + c);
             }
             outShape[i] = sz;
-            allChars.add(c);
+            // Only the gradient of a diagonal repeats an output subscript
+            if (!allChars.contains(c)) {
+                allChars.add(c);
+            }
         }
         for (char c : dimSizes.keySet()) {
             if (!allChars.contains(c)) {
                 allChars.add(c);
             }
         }
-        int numOutAxes = expRhs.length();
         int numAll = allChars.size();
         Map<Character, Integer> charPos = new HashMap<>();
         int[] allDims = new int[numAll];
@@ -1440,6 +1458,8 @@ public final class JvmCpuTensorBackend implements TensorBackend {
                 inputAxisToAll[i][j] = charPos.get(expTerms[i].charAt(j));
             }
         }
+
+        int[] outAxisToAll = expRhs.chars().map(c -> charPos.get((char) c)).toArray();
 
         int outTotal = (int) Tensor.elementCount(outShape);
         double[] outAcc = new double[outTotal];
@@ -1459,8 +1479,8 @@ public final class JvmCpuTensorBackend implements TensorBackend {
                 prod *= in.storage().getDouble(off);
             }
             long outIdx = 0L;
-            for (int d = 0; d < numOutAxes; d++) {
-                outIdx += allCoords[d] * outStrides[d];
+            for (int d = 0; d < outAxisToAll.length; d++) {
+                outIdx += allCoords[outAxisToAll[d]] * outStrides[d];
             }
             outAcc[(int) outIdx] += prod;
             incrementCoords(allCoords, allDims);
@@ -1678,7 +1698,7 @@ public final class JvmCpuTensorBackend implements TensorBackend {
         return out;
     }
 
-    private static long[] broadcastBatchStrides(int[] batchShape, int[] outBatch, long matSize) {
+    static long[] broadcastBatchStrides(int[] batchShape, int[] outBatch, long matSize) {
         long[] strides = new long[outBatch.length];
         long cur = matSize;
         for (int i = batchShape.length - 1; i >= 0; i--) {

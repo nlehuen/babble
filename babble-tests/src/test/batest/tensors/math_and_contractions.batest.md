@@ -163,3 +163,15 @@ error[E0201]: matmul inner axis label mismatch: 'd' vs 'proj'
  3 | def bad = x.matmul(w)
    |           ^^^^^^^^^^^
 ```
+
+## Program whose only product is dotScalar
+
+```babble
+# skip babblebabble: has no tensor runtime
+def v = (tensor of (float, 3)).of(1.0f, 2.0f, 3.0f)
+print(v.dotScalar(v))
+```
+
+```stdout
+14.0
+```

@@ -387,7 +387,7 @@ final class NdSeqHirBuilder {
             } else {
                 storedExpr =
                         new HirExpr.Binary(
-                                HirBulkCallLowerer.compoundBinaryOp(iw.compoundOp()),
+                                HirExpr.BinaryOp.ofSymbol(iw.compoundOp()),
                                 curRead,
                                 rhsExpr,
                                 recvText + ".at(...)",

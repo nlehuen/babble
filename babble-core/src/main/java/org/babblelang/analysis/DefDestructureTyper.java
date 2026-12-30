@@ -307,7 +307,7 @@ final class DefDestructureTyper {
         }
     }
 
-    private static List<TypeDescriptor.Member> headerFieldMembers(TypeDescriptor desc) {
+    static List<TypeDescriptor.Member> headerFieldMembers(TypeDescriptor desc) {
         List<TypeDescriptor.Member> out = new ArrayList<>();
         if (!desc.constructors.isEmpty()) {
             TypeDescriptor.Constructor primary = desc.constructors.get(0);

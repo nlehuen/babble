@@ -101,7 +101,9 @@ public class StdContractTestCase {
                     Map.entry(
                             "std/parallel",
                             Set.of("std/atoms", "std/collections", "std/func", "std/sys")),
-                    Map.entry("std/gpu", Set.of("std/atoms")));
+                    Map.entry("std/gpu", Set.of("std/atoms")),
+                    Map.entry("std/autograd", Set.of("std/atoms")),
+                    Map.entry("std/nn", Set.of("std/atoms", "std/math", "std/autograd")));
 
     private static final Set<String> LAYER0_AND_1 =
             Set.of(
@@ -114,7 +116,9 @@ public class StdContractTestCase {
                     "std/hash",
                     "std/json",
                     "std/cli",
-                    "std/test");
+                    "std/test",
+                    "std/autograd",
+                    "std/nn");
 
     private static final Pattern STD_IMPORT_PATTERN =
             Pattern.compile("import\\s*\\(\\s*\"(std/[a-zA-Z0-9_/-]+)\"\\s*\\)");

@@ -264,7 +264,8 @@ public final class InlinePass implements HirPass {
                 || fn.namespaceScope()
                 || !fn.capturedVars().isEmpty()
                 || fn.effects().isIO()
-                || fn.body().isEmpty()) {
+                || fn.body().isEmpty()
+                || (fn.name() != null && fn.name().startsWith("$ad_ckpt$"))) {
             return false;
         }
         return checkParamsAndBody(fn, NO_THIS_CLASS_ID, maxNodes);

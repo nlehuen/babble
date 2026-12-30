@@ -127,6 +127,8 @@ public final class TypedLoweringData {
             new HashMap<>();
     private final Map<Integer, Type.Tensor> forElemTensorCoercions = new HashMap<>();
     private final Set<Integer> uniqueTensorCoercions = new HashSet<>();
+    private final Map<Integer, org.babblelang.analysis.model.AutogradPlan> autogradPlans =
+            new HashMap<>();
     private final Map<Integer, LoweringTargets.FunctionSignature> babbleCallSignatures =
             new HashMap<>();
     private final Map<Integer, Integer> babbleCallTargets = new HashMap<>();
@@ -858,5 +860,13 @@ public final class TypedLoweringData {
 
     public boolean isUniqueTensorCoerce(int nodeId) {
         return uniqueTensorCoercions.contains(nodeId);
+    }
+
+    public void setAutogradPlan(int nodeId, org.babblelang.analysis.model.AutogradPlan plan) {
+        putNonNull(autogradPlans, nodeId, plan);
+    }
+
+    public org.babblelang.analysis.model.AutogradPlan autogradPlan(int nodeId) {
+        return autogradPlans.get(nodeId);
     }
 }

@@ -720,6 +720,7 @@ public final class PortabilityChecker {
                         }
                     }
                     case org.babblelang.ir.hir.HirIntrinsic.TensorOp ignored -> {}
+                    case org.babblelang.ir.hir.HirIntrinsic.AutogradOp ignored -> {}
                     case org.babblelang.ir.hir.HirIntrinsic.EnumOp ignored -> {}
                     case org.babblelang.ir.hir.HirIntrinsic.FlagSetOp ignored -> {}
                     case org.babblelang.ir.hir.HirIntrinsic.IntParseFallback ignored -> {}

@@ -1,0 +1,425 @@
+# Functional parameter-tree gradient clipping and neural optimizers for `std/nn` (BIP107-D10).
+#
+# All optimizers (`Sgd`, `Adam`, `AdamW`, `Rmsprop`) operate functionally over any
+# `DifferentiableTree` `P` (scalars, tensors, tuples, records with `dim` fields and `T?` optional
+# sub-trees, lists, and arrays) so `HirAdPass` + `FbipReusePass` update `move(params)` and
+# `move(state)` buffers in place without mutable `.grad` state.
+# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+
+def math = import("std/math")
+def ag = import("std/autograd")
+def sched = import("./nn_schedules.ba")
+
+def resolveLr = fn (baseLr: double, schedule: sched.Schedule?, stepIndex: int): double -> (
+    if schedule != null then (schedule(stepIndex)) else (baseLr)
+)
+
+# Computes the global Euclidean L2 norm `sqrt(sum_i ||g_i||_2^2)` across all active floating leaves
+# of `grads` in `double` precision.
+export def globalNorm of P = fn (
+    # Gradient tree to measure.
+    grads: P,
+): double -> (
+    math.sqrt(ag.sumSq(grads))
+)
+
+# Clips `grads` by global L2 norm to at most `maxNorm`, returning `tuple(clippedGrads, rawNorm)`.
+export def clipByGlobalNorm of P = fn (
+    # Gradient tree (pass `move(grads)` for in-place FBIP scaling).
+    grads: P,
+    # Maximum allowed global L2 norm.
+    maxNorm: double,
+    # Small denominator stabilizer preventing division by zero when `maxNorm == 0`.
+    eps: double = 1.0e-6,
+): tuple of (shared P, double) -> (
+    def norm = math.sqrt(ag.sumSq(grads))
+    def factor = if norm > maxNorm then (maxNorm / (norm + eps)) else (1.0)
+    tuple(ag.scale(grads, factor), norm)
+)
+
+# Elementwise clamps every active floating leaf of `grads` into `[minVal, maxVal]`.
+export def clipByValue of P = fn (
+    # Gradient tree (pass `move(grads)` for in-place FBIP clamping).
+    grads: P,
+    # Minimum leaf value.
+    minVal: double,
+    # Maximum leaf value.
+    maxVal: double,
+): unique P -> (
+    ag.clamp(grads, minVal, maxVal)
+)
+
+# Hyperparameter configuration for Stochastic Gradient Descent (`SGD`) with optional momentum,
+# dampening, L2 weight decay, and Nesterov acceleration.
+export def Sgd = record (
+    # Base learning rate (ignored when `schedule` is non-null).
+    lr: double = 1.0e-2,
+    # Momentum factor in `[0, 1)`.
+    momentum: double = 0.0,
+    # Dampening applied to incoming gradients after step 0 when `momentum > 0`.
+    dampening: double = 0.0,
+    # Coupled L2 weight-decay coefficient.
+    weightDecay: double = 0.0,
+    # Whether to apply Nesterov momentum lookahead.
+    nesterov: bool = false,
+    # Optional step-indexed learning-rate schedule overriding `lr`.
+    schedule: sched.Schedule? = null,
+)
+
+# Immutable optimizer state for `Sgd` over parameter tree `P`.
+export def SgdState of P = record (
+    # Number of completed optimizer steps.
+    step: int,
+    # Running momentum buffer (`null` when `momentum == 0`).
+    velocity: P?,
+)
+
+# Creates an `Sgd` optimizer configuration.
+export def sgd = fn (
+    # Base learning rate.
+    lr: double = 1.0e-2,
+    # Momentum factor (`0.0` disables momentum).
+    momentum: double = 0.0,
+    # Momentum dampening factor.
+    dampening: double = 0.0,
+    # Coupled L2 weight-decay coefficient.
+    weightDecay: double = 0.0,
+    # Whether to enable Nesterov momentum.
+    nesterov: bool = false,
+    # Optional learning-rate schedule.
+    schedule: shared sched.Schedule? = null,
+): Sgd -> (
+    Sgd(lr, momentum, dampening, weightDecay, nesterov, schedule)
+)
+
+# Initializes `SgdState` for `params`.
+export def initSgd of P = fn (
+    # `Sgd` configuration.
+    cfg: Sgd,
+    # Initial parameter tree template.
+    params: P,
+): SgdState of (shared P) -> (
+    def vel: shared P? = if cfg.momentum != 0.0 then (ag.zerosLike(params)) else (null)
+    (SgdState of (shared P))(0, vel)
+)
+
+# Performs one functional `Sgd` parameter update, returning `tuple(nextParams, nextState)`.
+export def sgdStep of P = fn (
+    # `Sgd` configuration.
+    cfg: Sgd,
+    # Current parameter tree (pass `move(params)` for in-place FBIP reuse).
+    params: P,
+    # Current gradient tree matching `params`.
+    grads: P,
+    # Current optimizer state (pass `move(state)` for in-place FBIP reuse).
+    state: SgdState of P,
+): tuple of (shared P, SgdState of (shared P)) -> (
+    def lr = resolveLr(cfg.lr, cfg.schedule, state.step)
+    def gEff: P = if cfg.weightDecay != 0.0 then (
+        ag.axpby(grads, 1.0, params, cfg.weightDecay)
+    ) else (
+        grads
+    )
+    if cfg.momentum != 0.0 then (
+        def buf: shared P = if state.step == 0 or state.velocity == null then (
+            ag.scale(gEff, 1.0)
+        ) else (
+            ag.axpby(state.velocity, cfg.momentum, gEff, 1.0 - cfg.dampening)
+        )
+        def dP: P = if cfg.nesterov then (
+            ag.axpby(gEff, 1.0, buf, cfg.momentum)
+        ) else (
+            buf
+        )
+        def pNext = ag.axpby(params, 1.0, dP, -lr)
+        tuple(pNext, (SgdState of (shared P))(state.step + 1, buf))
+    ) else (
+        def pNext = ag.axpby(params, 1.0, gEff, -lr)
+        tuple(pNext, (SgdState of (shared P))(state.step + 1, null))
+    )
+)
+
+# Hyperparameter configuration for Kingma & Ba `Adam` (with coupled L2 `weightDecay` and optional
+# `amsgrad` maximum second-moment tracking).
+export def Adam = record (
+    # Base learning rate.
+    lr: double = 1.0e-3,
+    # First-moment exponential decay factor.
+    beta1: double = 0.9,
+    # Second-moment exponential decay factor.
+    beta2: double = 0.999,
+    # Numerical stability term added to the denominator.
+    eps: double = 1.0e-8,
+    # Coupled L2 regularization coefficient (use `AdamW` for decoupled weight decay).
+    weightDecay: double = 0.0,
+    # Whether to retain the elementwise maximum of `v` across steps (`AMSGrad`).
+    amsgrad: bool = false,
+    # Optional learning-rate schedule overriding `lr`.
+    schedule: sched.Schedule? = null,
+)
+
+# Hyperparameter configuration for Loshchilov & Hutter `AdamW` with decoupled weight decay.
+export def AdamW = record (
+    # Base learning rate.
+    lr: double = 1.0e-3,
+    # First-moment exponential decay factor.
+    beta1: double = 0.9,
+    # Second-moment exponential decay factor.
+    beta2: double = 0.999,
+    # Numerical stability term added to the denominator.
+    eps: double = 1.0e-8,
+    # Decoupled weight-decay coefficient (`p <- (1 - lr * weightDecay) * p - lr * adamUpdate`).
+    weightDecay: double = 1.0e-2,
+    # Whether to retain the elementwise maximum of `v` across steps (`AMSGrad`).
+    amsgrad: bool = false,
+    # Optional learning-rate schedule overriding `lr`.
+    schedule: sched.Schedule? = null,
+)
+
+# Shared first- and second-moment optimizer state for `Adam` and `AdamW` over parameter tree `P`.
+export def AdamState of P = record (
+    # Number of completed optimizer steps.
+    step: int,
+    # Biased first moment estimate `m_t`.
+    m: P,
+    # Biased second raw moment estimate `v_t`.
+    v: P,
+    # Historical elementwise maximum `max_{k<=t} v_k` when `amsgrad` is enabled, else `null`.
+    vMax: P?,
+)
+
+# Creates an `Adam` optimizer configuration.
+export def adam = fn (
+    # Base learning rate.
+    lr: double = 1.0e-3,
+    # First-moment decay factor.
+    beta1: double = 0.9,
+    # Second-moment decay factor.
+    beta2: double = 0.999,
+    # Denominator epsilon.
+    eps: double = 1.0e-8,
+    # Coupled L2 weight-decay coefficient.
+    weightDecay: double = 0.0,
+    # Whether to enable `AMSGrad`.
+    amsgrad: bool = false,
+    # Optional learning-rate schedule.
+    schedule: shared sched.Schedule? = null,
+): Adam -> (
+    Adam(lr, beta1, beta2, eps, weightDecay, amsgrad, schedule)
+)
+
+# Creates an `AdamW` optimizer configuration with decoupled weight decay.
+export def adamW = fn (
+    # Base learning rate.
+    lr: double = 1.0e-3,
+    # First-moment decay factor.
+    beta1: double = 0.9,
+    # Second-moment decay factor.
+    beta2: double = 0.999,
+    # Denominator epsilon.
+    eps: double = 1.0e-8,
+    # Decoupled weight-decay coefficient.
+    weightDecay: double = 1.0e-2,
+    # Whether to enable `AMSGrad`.
+    amsgrad: bool = false,
+    # Optional learning-rate schedule.
+    schedule: shared sched.Schedule? = null,
+): AdamW -> (
+    AdamW(lr, beta1, beta2, eps, weightDecay, amsgrad, schedule)
+)
+
+# Initializes `AdamState` for `Adam`.
+export def initAdam of P = fn (
+    # `Adam` configuration.
+    cfg: Adam,
+    # Initial parameter tree template.
+    params: P,
+): AdamState of (shared P) -> (
+    def zM = ag.zerosLike(params)
+    def zV = ag.zerosLike(params)
+    def zMax: shared P? = if cfg.amsgrad then (ag.zerosLike(params)) else (null)
+    (AdamState of (shared P))(0, zM, zV, zMax)
+)
+
+# Initializes `AdamState` for `AdamW`.
+export def initAdamW of P = fn (
+    # `AdamW` configuration.
+    cfg: AdamW,
+    # Initial parameter tree template.
+    params: P,
+): AdamState of (shared P) -> (
+    def zM = ag.zerosLike(params)
+    def zV = ag.zerosLike(params)
+    def zMax: shared P? = if cfg.amsgrad then (ag.zerosLike(params)) else (null)
+    (AdamState of (shared P))(0, zM, zV, zMax)
+)
+
+# Performs one functional `Adam` step (coupled L2 `weightDecay`), returning `tuple(nextParams, nextState)`.
+export def adamStep of P = fn (
+    # `Adam` configuration.
+    cfg: Adam,
+    # Current parameter tree (pass `move(params)` for in-place FBIP reuse).
+    params: P,
+    # Current gradient tree matching `params`.
+    grads: P,
+    # Current `AdamState` (pass `move(state)` for in-place FBIP reuse).
+    state: AdamState of P,
+): tuple of (shared P, AdamState of (shared P)) -> (
+    def t = state.step + 1
+    def lr = resolveLr(cfg.lr, cfg.schedule, state.step)
+    def gEff: P = if cfg.weightDecay != 0.0 then (
+        ag.axpby(grads, 1.0, params, cfg.weightDecay)
+    ) else (
+        grads
+    )
+    def mNext = ag.axpby(state.m, cfg.beta1, gEff, 1.0 - cfg.beta1)
+    def vNext = ag.emaSq(state.v, cfg.beta2, gEff)
+    def vDenom: shared P = if cfg.amsgrad then (
+        if state.vMax != null then (ag.max(state.vMax, vNext)) else (vNext)
+    ) else (
+        vNext
+    )
+    def bc1 = 1.0 - math.pow(cfg.beta1, double(t))
+    def bc2 = 1.0 - math.pow(cfg.beta2, double(t))
+    def pNext = ag.adamStep(params, 1.0, mNext, vDenom, -lr / bc1, 1.0 / math.sqrt(bc2), cfg.eps)
+    def nextVMax: shared P? = if cfg.amsgrad then (vDenom) else (null)
+    tuple(pNext, (AdamState of (shared P))(t, mNext, vNext, nextVMax))
+)
+
+# Performs one functional `AdamW` step (decoupled weight decay), returning `tuple(nextParams, nextState)`.
+export def adamWStep of P = fn (
+    # `AdamW` configuration.
+    cfg: AdamW,
+    # Current parameter tree (pass `move(params)` for in-place FBIP reuse).
+    params: P,
+    # Current gradient tree matching `params`.
+    grads: P,
+    # Current `AdamState` (pass `move(state)` for in-place FBIP reuse).
+    state: AdamState of P,
+): tuple of (shared P, AdamState of (shared P)) -> (
+    def t = state.step + 1
+    def lr = resolveLr(cfg.lr, cfg.schedule, state.step)
+    def mNext = ag.axpby(state.m, cfg.beta1, grads, 1.0 - cfg.beta1)
+    def vNext = ag.emaSq(state.v, cfg.beta2, grads)
+    def vDenom: shared P = if cfg.amsgrad then (
+        if state.vMax != null then (ag.max(state.vMax, vNext)) else (vNext)
+    ) else (
+        vNext
+    )
+    def bc1 = 1.0 - math.pow(cfg.beta1, double(t))
+    def bc2 = 1.0 - math.pow(cfg.beta2, double(t))
+    def pScale = 1.0 - lr * cfg.weightDecay
+    def pNext = ag.adamStep(params, pScale, mNext, vDenom, -lr / bc1, 1.0 / math.sqrt(bc2), cfg.eps)
+    def nextVMax: shared P? = if cfg.amsgrad then (vDenom) else (null)
+    tuple(pNext, (AdamState of (shared P))(t, mNext, vNext, nextVMax))
+)
+
+# Hyperparameter configuration for Tieleman & Hinton `RMSProp` with optional centering and momentum.
+export def Rmsprop = record (
+    # Base learning rate.
+    lr: double = 1.0e-2,
+    # Smoothing constant for squared gradients.
+    alpha: double = 0.99,
+    # Denominator numerical stability term.
+    eps: double = 1.0e-8,
+    # Coupled L2 weight-decay coefficient.
+    weightDecay: double = 0.0,
+    # Momentum factor (`0.0` disables momentum buffer).
+    momentum: double = 0.0,
+    # Whether to normalize by centered variance `E[g^2] - E[g]^2`.
+    centered: bool = false,
+    # Optional learning-rate schedule overriding `lr`.
+    schedule: sched.Schedule? = null,
+)
+
+# Immutable optimizer state for `Rmsprop` over parameter tree `P`.
+export def RmspropState of P = record (
+    # Number of completed optimizer steps.
+    step: int,
+    # Running average of squared gradients.
+    squareAvg: P,
+    # Running average of raw gradients when `centered` is true, else `null`.
+    gradAvg: P?,
+    # Running momentum buffer when `momentum > 0`, else `null`.
+    momentumBuf: P?,
+)
+
+# Creates an `Rmsprop` optimizer configuration.
+export def rmsprop = fn (
+    # Base learning rate.
+    lr: double = 1.0e-2,
+    # Smoothing constant.
+    alpha: double = 0.99,
+    # Denominator epsilon.
+    eps: double = 1.0e-8,
+    # Coupled L2 weight-decay coefficient.
+    weightDecay: double = 0.0,
+    # Momentum factor.
+    momentum: double = 0.0,
+    # Whether to center second moments.
+    centered: bool = false,
+    # Optional learning-rate schedule.
+    schedule: shared sched.Schedule? = null,
+): Rmsprop -> (
+    Rmsprop(lr, alpha, eps, weightDecay, momentum, centered, schedule)
+)
+
+# Initializes `RmspropState` for `params`.
+export def initRmsprop of P = fn (
+    # `Rmsprop` configuration.
+    cfg: Rmsprop,
+    # Initial parameter tree template.
+    params: P,
+): RmspropState of (shared P) -> (
+    def sq = ag.zerosLike(params)
+    def gAvg: shared P? = if cfg.centered then (ag.zerosLike(params)) else (null)
+    def mBuf: shared P? = if cfg.momentum > 0.0 then (ag.zerosLike(params)) else (null)
+    (RmspropState of (shared P))(0, sq, gAvg, mBuf)
+)
+
+# Performs one functional `Rmsprop` parameter update, returning `tuple(nextParams, nextState)`.
+export def rmspropStep of P = fn (
+    # `Rmsprop` configuration.
+    cfg: Rmsprop,
+    # Current parameter tree (pass `move(params)` for in-place FBIP reuse).
+    params: P,
+    # Current gradient tree matching `params`.
+    grads: P,
+    # Current `RmspropState` (pass `move(state)` for in-place FBIP reuse).
+    state: RmspropState of P,
+): tuple of (shared P, RmspropState of (shared P)) -> (
+    def lr = resolveLr(cfg.lr, cfg.schedule, state.step)
+    def gEff: P = if cfg.weightDecay != 0.0 then (
+        ag.axpby(grads, 1.0, params, cfg.weightDecay)
+    ) else (
+        grads
+    )
+    def sqNext = ag.emaSq(state.squareAvg, cfg.alpha, gEff)
+    var gAvgNext: shared P? = null
+    var vEff: P = sqNext
+    if cfg.centered then (
+        def prevGAvg: P = if state.gradAvg != null then (
+            state.gradAvg
+        ) else (
+            ag.zerosLike(params)
+        )
+        def ga = ag.axpby(prevGAvg, cfg.alpha, gEff, 1.0 - cfg.alpha)
+        gAvgNext = ga
+        vEff = ag.max(ag.sub(sqNext, ag.mul(ga, ga)), ag.zerosLike(params))
+    )
+    if cfg.momentum > 0.0 then (
+        def z = ag.zerosLike(params)
+        def scaled = ag.adamStep(z, 0.0, gEff, vEff, 1.0, 1.0, cfg.eps)
+        def prevBuf: P = if state.momentumBuf != null then (
+            state.momentumBuf
+        ) else (
+            ag.zerosLike(params)
+        )
+        def bufNext = ag.axpby(prevBuf, cfg.momentum, scaled, 1.0)
+        def pNext = ag.axpby(params, 1.0, bufNext, -lr)
+        tuple(pNext, (RmspropState of (shared P))(state.step + 1, sqNext, gAvgNext, bufNext))
+    ) else (
+        def pNext = ag.adamStep(params, 1.0, gEff, vEff, -lr, 1.0, cfg.eps)
+        tuple(pNext, (RmspropState of (shared P))(state.step + 1, sqNext, gAvgNext, null))
+    )
+)

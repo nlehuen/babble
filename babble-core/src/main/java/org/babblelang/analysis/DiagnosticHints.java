@@ -802,6 +802,12 @@ public final class DiagnosticHints {
             }
             return DiagnosticCode.W0001;
         }
+        if (message.startsWith("Autograd type error:")) {
+            return DiagnosticCode.E0246;
+        }
+        if (message.startsWith("Autograd differentiability error:")) {
+            return DiagnosticCode.E0247;
+        }
         if ((message.startsWith("Exported declaration '")
                         || message.startsWith("Exported sealed interface "))
                 && message.contains("exposes non-exported")) {

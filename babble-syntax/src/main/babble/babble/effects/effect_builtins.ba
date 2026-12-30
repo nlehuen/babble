@@ -191,7 +191,7 @@ export def stdMemberEffect = fn (moduleSpec: string, memberName: string): em.Eff
                 else (null)
         )
         case "std/math" then (em.PURE_NOTHROW_FLAGS)
-        case "std/parallel" then (em.PURE_MAY_THROW_FLAGS)
+        case "std/autograd" or "std/nn" or "std/parallel" then (em.PURE_MAY_THROW_FLAGS)
         case "std/text" then (
             match memberName
                 case "parseInt" or "parseLong" or "parseDouble" or "parseFloat" or "StringBuilder" then (

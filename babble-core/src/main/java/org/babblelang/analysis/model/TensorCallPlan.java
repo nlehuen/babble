@@ -80,6 +80,7 @@ public record TensorCallPlan(
         OP_WITH_DIMS,
         // Math & comparisons
         OP_UNARY,
+        OP_SIGN,
         OP_BINARY,
         OP_CLAMP,
         OP_CAST,
@@ -87,6 +88,13 @@ public record TensorCallPlan(
         OP_REDUCE,
         OP_TOPK,
         OP_GATHER,
+        OP_SCATTER_ADD,
+        OP_VIEW_BACKWARD,
+        OP_TAKE_ALONG,
+        OP_PUT_ALONG,
+        OP_RESHAPE_LIKE,
+        OP_SUM_TO,
+        OP_ZERO_TANGENT,
         // Contractions & fused normalization/softmax (BIP076-I3)
         OP_MATMUL,
         OP_MATMUL_ACCUM,
@@ -127,6 +135,17 @@ public record TensorCallPlan(
         resolvedAxes = resolvedAxes != null ? resolvedAxes.clone() : null;
         leftBroadcastMap = leftBroadcastMap != null ? leftBroadcastMap.clone() : null;
         rightBroadcastMap = rightBroadcastMap != null ? rightBroadcastMap.clone() : null;
+    }
+
+    /** The name of the operation as a method, such as {@code toArray} for {@code OP_TO_ARRAY}. */
+    public String methodName() {
+        String[] words = kind.name().toLowerCase(java.util.Locale.ROOT).split("_");
+        StringBuilder name = new StringBuilder(words[1]);
+        for (int i = 2; i < words.length; i++) {
+            name.append(Character.toUpperCase(words[i].charAt(0)))
+                    .append(words[i], 1, words[i].length());
+        }
+        return name.toString();
     }
 
     public static TensorCallPlan simple(OpKind kind, String dtypeName, boolean isView) {

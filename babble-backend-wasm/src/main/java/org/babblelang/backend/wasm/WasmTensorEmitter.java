@@ -1,6 +1,7 @@
 package org.babblelang.backend.wasm;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,7 @@ import org.babblelang.ir.hir.HirIntrinsic;
 import org.babblelang.runtime.wasm.WasmGpuMatmulGen;
 import org.babblelang.runtime.wasm.WasmGpuTensorGen;
 import org.babblelang.runtime.wasm.WasmRuntimeGen;
+import org.babblelang.runtime.wasm.WasmTensorAdOpsGen;
 import org.babblelang.runtime.wasm.WasmTensorCoreGen;
 import org.babblelang.runtime.wasm.WasmTensorOpsGen;
 import org.babblelang.runtime.wasm.WasmTensorViewGen;
@@ -21,6 +23,11 @@ import org.babblelang.runtime.wasm.WasmTensorViewGen;
  * HirExpr.TensorFusedKernel} nodes ({@code BIP033-I3}–{@code P5}).
  */
 final class WasmTensorEmitter {
+    /** Stands for {@code ...} in an einsum spec, as one character. */
+    private static final String ELLIPSIS = "\u0001";
+
+    private static final int NO_SYMBOL = -1;
+
     private final WasmFuncEmitter fn;
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
@@ -31,6 +38,7 @@ final class WasmTensorEmitter {
     private final org.babblelang.runtime.wasm.WasmNdSeqBridgeGen ndBridge;
     private final WasmGpuTensorGen gpuTensor;
     private final WasmGpuMatmulGen gpuMatmul;
+    private final WasmTensorAdOpsGen adOps;
 
     WasmTensorEmitter(WasmProgramLinker linker, WasmFuncEmitter fn) {
         this.fn = fn;
@@ -43,6 +51,7 @@ final class WasmTensorEmitter {
         this.ndBridge = linker.ndSeqBridge();
         this.gpuTensor = linker.gpuTensor();
         this.gpuMatmul = linker.gpuMatmul();
+        this.adOps = linker.tensorAdOps();
     }
 
     void emitTensorOp(HirExpr.Intrinsic in, HirIntrinsic.TensorOp op) {
@@ -228,57 +237,14 @@ final class WasmTensorEmitter {
                                 : -999;
                 c.i32Const(ax).call(views.fnSqueeze);
             }
-            case VIEW_SLICE -> {
+            case VIEW_SLICE,
+                    VIEW_SLICE_MULTI,
+                    VIEW_SLICE_AXIS,
+                    VIEW_SELECT,
+                    VIEW_INDEX,
+                    VIEW_UNFOLD -> {
                 emitTensor(target);
-                c.i32Const(plan.resolvedAxes()[0]);
-                fn.emitAs(args.get(1), PrimitiveKind.INT);
-                fn.emitAs(args.get(2), PrimitiveKind.INT);
-                if (args.size() >= 4) {
-                    fn.emitAs(args.get(3), PrimitiveKind.INT);
-                } else {
-                    c.i32Const(1);
-                }
-                c.call(views.fnSlice);
-            }
-            case VIEW_SLICE_MULTI -> {
-                emitTensor(target);
-                emitBoxedArray(args);
-                c.i32Const(line).call(ndBridge.fnTensorSliceMulti);
-            }
-            case VIEW_SLICE_AXIS -> {
-                emitTensor(target);
-                if (plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0) {
-                    fn.emitVoid(args.get(0));
-                    c.i32Const(plan.resolvedAxes()[0]);
-                } else {
-                    fn.emitAs(args.get(0), PrimitiveKind.INT);
-                }
-                fn.emitBoxed(args.get(1));
-                c.i32Const(line).call(ndBridge.fnTensorSliceAxis);
-            }
-            case VIEW_SELECT -> {
-                emitTensor(target);
-                if (plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0) {
-                    fn.emitVoid(args.get(0));
-                    c.i32Const(plan.resolvedAxes()[0]);
-                } else {
-                    fn.emitAs(args.get(0), PrimitiveKind.INT);
-                }
-                fn.emitAs(args.get(1), PrimitiveKind.INT);
-                c.i32Const(line).call(ndBridge.fnTensorSelect);
-            }
-            case VIEW_INDEX -> {
-                emitTensor(target);
-                c.i32Const(plan.resolvedAxes()[0]);
-                fn.emitAs(args.get(1), PrimitiveKind.INT);
-                c.call(views.fnIndex);
-            }
-            case VIEW_UNFOLD -> {
-                emitTensor(target);
-                c.i32Const(plan.resolvedAxes()[0]);
-                fn.emitAs(args.get(1), PrimitiveKind.INT);
-                fn.emitAs(args.get(2), PrimitiveKind.INT);
-                c.call(views.fnUnfold);
+                emitViewOfStackTop(plan.kind(), plan.resolvedAxes(), args, line);
             }
             // Readout
             case OP_GET -> {
@@ -365,6 +331,11 @@ final class WasmTensorEmitter {
                 c.i32Const(op.reuseFirstUnique() ? 1 : 0);
                 c.call(gpuTensor != null ? gpuTensor.ensureGpuUnary() : ops.fnUnary);
             }
+            case OP_SIGN -> {
+                emitTensor(target);
+                c.i32Const(op.reuseFirstUnique() ? 1 : 0);
+                c.call(adOps.ensureSign());
+            }
             case OP_BINARY -> {
                 int opCode = WasmTensorOpsGen.binaryOpCode(plan.opDetail());
                 if (plan.scalarOnLeft() || plan.scalarOnRight()) {
@@ -425,6 +396,56 @@ final class WasmTensorEmitter {
                         gpuTensor != null
                                 ? gpuTensor.selectReduce.ensureGpuGather()
                                 : views.fnGather);
+            }
+            case OP_SCATTER_ADD -> {
+                emitTensor(target);
+                c.i32Const(plan.resolvedAxes()[0]);
+                emitTensor(args.get(1));
+                emitTensor(args.get(2));
+                c.i32Const(op.reuseFirstUnique() ? 1 : 0);
+                c.call(adOps.ensureScatterAdd());
+            }
+            case OP_VIEW_BACKWARD -> {
+                int base = ctx.newLocal("$vbBase", WasmValType.ref(ts.tensorType));
+                emitTensor(args.get(0));
+                c.localTee(base).structGet(ts.tensorType, 0);
+                c.localGet(base).structGet(ts.tensorType, 1).call(core.fnZeros).localTee(base);
+                c.localGet(base);
+                emitViewOfStackTop(
+                        OpKind.valueOf(plan.opDetail()),
+                        plan.resolvedAxes(),
+                        args.subList(1, args.size()),
+                        line);
+                emitTensor(target);
+                c.call(adOps.ensureAddIntoView());
+            }
+            case OP_TAKE_ALONG, OP_PUT_ALONG -> {
+                emitTensor(target);
+                emitTensor(args.get(args.size() - 1));
+                c.structGet(ts.tensorType, 1);
+                c.i32Const(plan.resolvedAxes()[0]);
+                emitTensor(args.get(0));
+                c.i32Const(plan.kind() == OpKind.OP_PUT_ALONG ? 1 : 0);
+                c.call(adOps.ensureMoveAlong());
+            }
+            case OP_ZERO_TANGENT -> {
+                fn.emitBoxed(args.get(0));
+                c.call(adOps.ensureZeroTangent());
+            }
+            case OP_RESHAPE_LIKE -> {
+                emitTensor(target);
+                emitTensor(args.get(0));
+                c.structGet(ts.tensorType, 1).call(views.fnReshape);
+            }
+            case OP_SUM_TO -> {
+                emitTensor(target);
+                emitTensor(args.get(0));
+                c.structGet(ts.tensorType, 1);
+                c.call(
+                        adOps.ensureSumTo(
+                                gpuTensor != null
+                                        ? gpuTensor.selectReduce.ensureGpuReduce()
+                                        : ops.fnReduce));
             }
             case OP_CAST -> {
                 emitTensor(target);
@@ -503,6 +524,7 @@ final class WasmTensorEmitter {
                 c.call(ops.fnDot);
             }
             case OP_DOT_SCALAR -> {
+                ops.markMatmulUsed();
                 emitTensor(target);
                 emitTensor(args.get(0));
                 c.call(ops.fnDotScalar);
@@ -980,23 +1002,25 @@ final class WasmTensorEmitter {
         int arrow = spec.indexOf("->");
         String lhs = arrow >= 0 ? spec.substring(0, arrow) : spec;
         String rhs = arrow >= 0 ? spec.substring(arrow + 2) : "";
-        if (spec.contains("...")
-                && plan.targetShape() != null
-                && plan.targetShape().isFixedRank()) {
-            int batchRank =
-                    rhs.contains("...") ? plan.targetShape().fixedRank() - (rhs.length() - 3) : 0;
+        if (rhs.contains("...") && plan.targetShape() != null && plan.targetShape().isFixedRank()) {
+            int batchRank = plan.targetShape().fixedRank() - (rhs.length() - 3);
             StringBuilder dots = new StringBuilder(Math.max(0, batchRank));
             for (int b = 0; b < batchRank; b++) {
-                dots.append((char) (1 + b));
+                dots.append((char) ('\u0100' + b));
             }
             lhs = lhs.replace("...", dots.toString());
             rhs = rhs.replace("...", dots.toString());
         }
+        // Axes whose number is only known at run time become one symbol each time: ELLIPSIS
+        boolean runTimeAxes = lhs.contains("...") || rhs.contains("...");
+        lhs = lhs.replace("...", ELLIPSIS);
+        rhs = rhs.replace("...", ELLIPSIS);
         String[] inSpecs = lhs.split(",", -1);
 
         // Assign symbol IDs: output symbols get 0..outRank-1, contracted symbols get
         // outRank..totalSyms-1
         Map<Character, Integer> symIds = new LinkedHashMap<>();
+        symIds.put(ELLIPSIS.charAt(0), NO_SYMBOL);
         int nextId = 0;
         for (int i = 0; i < rhs.length(); i++) {
             char ch = rhs.charAt(i);
@@ -1004,7 +1028,7 @@ final class WasmTensorEmitter {
                 symIds.put(ch, nextId++);
             }
         }
-        int outRank = nextId;
+        int[] outSyms = rhs.chars().map(ch -> symIds.get((char) ch)).toArray();
         for (String inSpec : inSpecs) {
             for (int i = 0; i < inSpec.length(); i++) {
                 char ch = inSpec.charAt(i);
@@ -1014,6 +1038,10 @@ final class WasmTensorEmitter {
             }
         }
         int totalSyms = nextId;
+        if (runTimeAxes) {
+            emitEinsumWithRunTimeAxes(tensorArgs, inSpecs, outSyms, symIds, totalSyms);
+            return;
+        }
         int[] offsets = new int[inSpecs.length];
         List<Integer> axisSyms = new ArrayList<>();
         for (int k = 0; k < inSpecs.length; k++) {
@@ -1028,7 +1056,89 @@ final class WasmTensorEmitter {
         emitConstIntArray(axisArr);
         emitConstIntArray(offsets);
         ops.markMatmulUsed();
-        c.i32Const(outRank).i32Const(totalSyms).call(ops.fnEinsumCompiled);
+        emitConstIntArray(outSyms);
+        c.i32Const(totalSyms).call(ops.fnEinsumCompiled);
+    }
+
+    /**
+     * Counts the axes of each {@code ...} from the ranks of the inputs, and gives them the symbols
+     * from {@code totalSyms} on. The last axes are shared when the counts differ.
+     */
+    private void emitEinsumWithRunTimeAxes(
+            List<HirExpr> tensorArgs,
+            String[] inSpecs,
+            int[] outSyms,
+            Map<Character, Integer> symIds,
+            int totalSyms) {
+        WasmFuncEmitter.EmitCtx ctx = fn.ctx();
+        WasmCodeBuilder c = ctx.code;
+        int inputs = ctx.newLocal("$einIn", WasmValType.refNull(ts.anyArrType));
+        int most = ctx.newLocal("$einMost", WasmValType.I32);
+        int syms = ctx.newLocal("$einSyms", WasmValType.refNull(ts.i32ArrType));
+        int out = ctx.newLocal("$einOut", WasmValType.refNull(ts.i32ArrType));
+        int[] counts = new int[inSpecs.length];
+        int[] starts = new int[inSpecs.length];
+        emitBoxedArray(tensorArgs);
+        c.localSet(inputs);
+        c.i32Const(0).localSet(most);
+        for (int k = 0; k < inSpecs.length; k++) {
+            counts[k] = ctx.newLocal("$einCount" + k, WasmValType.I32);
+            starts[k] = ctx.newLocal("$einStart" + k, WasmValType.I32);
+            if (!inSpecs[k].contains(ELLIPSIS)) {
+                c.i32Const(0).localSet(counts[k]);
+                continue;
+            }
+            c.localGet(inputs).refAsNonNull().i32Const(k).arrayGet(ts.anyArrType);
+            c.refCast(ts.tensorType).structGet(ts.tensorType, 1).arrayLen();
+            c.i32Const(inSpecs[k].length() - 1).op(WasmInstr.SimpleOp.I32_SUB);
+            c.localSet(counts[k]);
+            c.localGet(counts[k]).localGet(most);
+            c.localGet(counts[k]).localGet(most).op(WasmInstr.SimpleOp.I32_GT_S);
+            c.select().localSet(most);
+        }
+
+        int named = 0;
+        for (String inSpec : inSpecs) {
+            named += inSpec.replace(ELLIPSIS, "").length();
+        }
+        c.i32Const(named);
+        for (int count : counts) {
+            c.localGet(count).op(WasmInstr.SimpleOp.I32_ADD);
+        }
+        c.arrayNewDefault(ts.i32ArrType).localSet(syms);
+        for (int k = 0; k < inSpecs.length; k++) {
+            if (k == 0) {
+                c.i32Const(0);
+            }
+            c.localSet(starts[k]);
+            c.localGet(syms).refAsNonNull().localGet(starts[k]);
+            emitConstIntArray(inSpecs[k].chars().map(ch -> symIds.get((char) ch)).toArray());
+            c.i32Const(NO_SYMBOL);
+            c.i32Const(totalSyms).localGet(most).op(WasmInstr.SimpleOp.I32_ADD);
+            c.localGet(counts[k]).op(WasmInstr.SimpleOp.I32_SUB);
+            c.localGet(counts[k]).call(ops.fnEinsumSymbols);
+        }
+        c.drop();
+
+        long outDots = Arrays.stream(outSyms).filter(s -> s == NO_SYMBOL).count();
+        c.i32Const(outSyms.length - (int) outDots);
+        if (outDots > 0) {
+            c.localGet(most).op(WasmInstr.SimpleOp.I32_ADD);
+        }
+        c.arrayNewDefault(ts.i32ArrType).localSet(out);
+        c.localGet(out).refAsNonNull().i32Const(0);
+        emitConstIntArray(outSyms);
+        c.i32Const(NO_SYMBOL).i32Const(totalSyms).localGet(most).call(ops.fnEinsumSymbols).drop();
+
+        ops.markMatmulUsed();
+        c.localGet(inputs).refAsNonNull().localGet(syms).refAsNonNull();
+        for (int start : starts) {
+            c.localGet(start);
+        }
+        c.arrayNewFixed(ts.i32ArrType, starts.length);
+        c.localGet(out).refAsNonNull();
+        c.i32Const(totalSyms).localGet(most).op(WasmInstr.SimpleOp.I32_ADD);
+        c.call(ops.fnEinsumCompiled);
     }
 
     private void emitGetHoistedFloat(
@@ -1334,6 +1444,60 @@ final class WasmTensorEmitter {
             ctx.stackKind = kind;
         } else {
             ctx.stackKind = PrimitiveKind.NONE;
+        }
+    }
+
+    /** Replaces the tensor on the stack by a view of it. */
+    private void emitViewOfStackTop(OpKind kind, int[] axes, List<HirExpr> args, int line) {
+        WasmCodeBuilder c = fn.ctx().code;
+        switch (kind) {
+            case VIEW_SLICE -> {
+                c.i32Const(axes[0]);
+                fn.emitAs(args.get(1), PrimitiveKind.INT);
+                fn.emitAs(args.get(2), PrimitiveKind.INT);
+                if (args.size() >= 4) {
+                    fn.emitAs(args.get(3), PrimitiveKind.INT);
+                } else {
+                    c.i32Const(1);
+                }
+                c.call(views.fnSlice);
+            }
+            case VIEW_SLICE_MULTI -> {
+                emitBoxedArray(args);
+                c.i32Const(line).call(ndBridge.fnTensorSliceMulti);
+            }
+            case VIEW_SLICE_AXIS -> {
+                if (axes != null && axes[0] >= 0) {
+                    fn.emitVoid(args.get(0));
+                    c.i32Const(axes[0]);
+                } else {
+                    fn.emitAs(args.get(0), PrimitiveKind.INT);
+                }
+                fn.emitBoxed(args.get(1));
+                c.i32Const(line).call(ndBridge.fnTensorSliceAxis);
+            }
+            case VIEW_SELECT -> {
+                if (axes != null && axes[0] >= 0) {
+                    fn.emitVoid(args.get(0));
+                    c.i32Const(axes[0]);
+                } else {
+                    fn.emitAs(args.get(0), PrimitiveKind.INT);
+                }
+                fn.emitAs(args.get(1), PrimitiveKind.INT);
+                c.i32Const(line).call(ndBridge.fnTensorSelect);
+            }
+            case VIEW_INDEX -> {
+                c.i32Const(axes[0]);
+                fn.emitAs(args.get(1), PrimitiveKind.INT);
+                c.call(views.fnIndex);
+            }
+            case VIEW_UNFOLD -> {
+                c.i32Const(axes[0]);
+                fn.emitAs(args.get(1), PrimitiveKind.INT);
+                fn.emitAs(args.get(2), PrimitiveKind.INT);
+                c.call(views.fnUnfold);
+            }
+            default -> throw new IllegalStateException("Not a view: " + kind);
         }
     }
 }

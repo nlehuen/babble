@@ -36,6 +36,7 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
             exportedFunctions;
     private final Map<String, Object> exportedConstants;
     private final Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports;
+    private final org.babblelang.ir.hir.HirModule rawHirForAd;
     private final AotUsage aotUsage;
     private final DebugIndex debugIndex;
 
@@ -53,6 +54,7 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
                     exportedFunctions,
             Map<String, Object> exportedConstants,
             Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports,
+            org.babblelang.ir.hir.HirModule rawHirForAd,
             AotUsage aotUsage,
             DebugIndex debugIndex) {
         super(engine);
@@ -71,6 +73,7 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
                 exportedConstants != null ? Map.copyOf(exportedConstants) : Map.of();
         this.crossModuleInlineExports =
                 crossModuleInlineExports != null ? Map.copyOf(crossModuleInlineExports) : Map.of();
+        this.rawHirForAd = rawHirForAd;
         this.aotUsage = aotUsage != null ? aotUsage : AotUsage.EMPTY;
         this.debugIndex = debugIndex != null ? debugIndex : DebugIndex.EMPTY;
     }
@@ -145,6 +148,11 @@ public final class CompiledBabbleScript extends BabbleScript implements Compiled
     @Override
     public Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports() {
         return crossModuleInlineExports;
+    }
+
+    @Override
+    public org.babblelang.ir.hir.HirModule rawHirForAd() {
+        return rawHirForAd;
     }
 
     @Override

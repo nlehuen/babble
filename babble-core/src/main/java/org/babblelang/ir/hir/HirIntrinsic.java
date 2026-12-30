@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import org.babblelang.analysis.model.AutogradPlan;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
@@ -24,6 +25,7 @@ public sealed interface HirIntrinsic
                 HirIntrinsic.SliceOp,
                 HirIntrinsic.TensorOp,
                 HirIntrinsic.NdSeqOp,
+                HirIntrinsic.AutogradOp,
                 HirIntrinsic.EnumOp,
                 HirIntrinsic.FlagSetOp,
                 HirIntrinsic.Range {
@@ -497,6 +499,25 @@ public sealed interface HirIntrinsic
                 ax += rank;
             }
             return ax >= 0 && ax < rank;
+        }
+    }
+
+    /**
+     * Transient pre-{@code PassManager} automatic differentiation &amp; parameter-tree algebra
+     * intrinsic ({@code BIP107}), lowered into standard {@link HirExpr} and {@link TensorOp} nodes
+     * by {@code HirAdPass} before {@code PassManager} optimization.
+     */
+    record AutogradOp(AutogradPlan plan) implements HirIntrinsic {
+        @Override
+        public IrEffect shallowEffect(
+                HirExpr receiver,
+                List<HirExpr> args,
+                boolean hasCheck,
+                Function<HirExpr, IrEffect.AliasClass> aliasOf,
+                Predicate<HirExpr> isNonNull,
+                Predicate<HirExpr> isNonNullReceiver,
+                Predicate<HirExpr> isNonNegativeInt) {
+            return IrEffect.PURE_MAY_THROW;
         }
     }
 

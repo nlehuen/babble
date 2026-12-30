@@ -732,6 +732,10 @@ final class HirEmitter {
             case HirIntrinsic.SliceOp op -> JvmSliceEmitter.emit(this, in, op, true);
             case HirIntrinsic.TensorOp to -> tensors.emitTensorOp(in, to);
             case HirIntrinsic.NdSeqOp ns -> JvmNdSeqEmitter.emit(this, in, ns, true);
+            case HirIntrinsic.AutogradOp ao ->
+                    throw new IllegalStateException(
+                            "Unlowered HirIntrinsic.AutogradOp reached HirEmitter: "
+                                    + ao.plan().kind());
             case HirIntrinsic.EnumOp e -> emitEnumOp(in, e);
             case HirIntrinsic.FlagSetOp fo -> JvmFlagSetEmitter.emitFlagSetOp(this, in, fo);
             case HirIntrinsic.Range r -> controlOps.emitRange(in, r);

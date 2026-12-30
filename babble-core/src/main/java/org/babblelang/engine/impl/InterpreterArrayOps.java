@@ -1,5 +1,6 @@
 package org.babblelang.engine.impl;
 
+import java.util.Locale;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
@@ -7,7 +8,9 @@ import org.babblelang.ast.AstExpr;
 import org.babblelang.common.CallSite;
 import org.babblelang.runtime.jvm.ArraySupport;
 import org.babblelang.runtime.jvm.Calls;
+import org.babblelang.runtime.jvm.Members;
 import org.babblelang.runtime.jvm.ScriptRuntime;
+import org.babblelang.runtime.jvm.Values;
 
 /**
  * Interpreter execution helpers for {@code array of T} creation ({@code SIZE}, {@code OF}, {@code
@@ -48,7 +51,61 @@ final class InterpreterArrayOps {
         return NOT_HANDLED;
     }
 
+    /** A call of an array method in a function that is being differentiated. */
+    static Object traceCall(
+            Interpreter interp, AstExpr.Call ctx, ScopeAnalysis scopes, ScriptRuntime runtime) {
+        LoweringTargets.ArrayOpTarget op = scopes.lowering().arrayOpTarget(ctx);
+        if (op == null) {
+            return NOT_HANDLED;
+        }
+        AstExpr.Select selector = (AstExpr.Select) ctx.callee();
+        Object receiver = interp.eval(selector.target());
+        interp.setLast(selector);
+        Object method = Members.select(receiver, selector.member(), selector.member());
+        Object[] args = interp.arguments(ctx);
+        interp.setLast(ctx);
+        Object array = Values.unwrap(receiver);
+        if (op.kind() == LoweringTargets.ArrayOpKind.GET) {
+            return InterpreterAdTape.arrayGet(array, ((Number) args[0]).intValue());
+        }
+        if (op.kind() == LoweringTargets.ArrayOpKind.SET) {
+            InterpreterAdTape.arrayPut(array, ((Number) args[0]).intValue(), args[1]);
+        } else if (!op.kind().isQuery()) {
+            String operation = "array operation " + op.kind().name().toLowerCase(Locale.ROOT);
+            InterpreterAdTape.rejectTracked(operation, array);
+            InterpreterAdTape.rejectTracked(operation, args);
+        }
+        CallSite site = interp.callSite(ctx);
+        return Calls.callable(method, site).call(runtime, args, null, site);
+    }
+
+    /** A call of {@code ?.} on an array has no derivative rule. */
+    static void rejectArrayCall(Object receiver, Object[] args) {
+        if (receiver.getClass().isArray()) {
+            InterpreterAdTape.rejectTracked("a call of an unknown function", receiver);
+            InterpreterAdTape.rejectTracked("a call of an unknown function", args);
+        }
+    }
+
     static Object executeCreate(
+            LoweringTargets.ArrayCreationTarget arrCreate,
+            Object[] args,
+            CallSite site,
+            ScriptRuntime runtime) {
+        Object created = create(arrCreate, args, site, runtime);
+        if (InterpreterAdTape.isTracing()) {
+            if (arrCreate.kind() == LoweringTargets.ArrayCreationKind.OF) {
+                for (int i = 0; i < args.length; i++) {
+                    InterpreterAdTape.arrayPut(created, i, args[i]);
+                }
+            } else {
+                InterpreterAdTape.rejectTracked("the creation of an array", args);
+            }
+        }
+        return created;
+    }
+
+    private static Object create(
             LoweringTargets.ArrayCreationTarget arrCreate,
             Object[] args,
             CallSite site,
@@ -87,6 +144,7 @@ final class InterpreterArrayOps {
                 for (int i = 0; i < len; i++) {
                     Object v = initFn.call(runtime, new Object[] {i}, null, site);
                     ArraySupport.set(arr, i, v, runtime);
+                    InterpreterAdTape.arrayPut(arr, i, v);
                 }
                 yield arr;
             }
@@ -121,7 +179,7 @@ final class InterpreterArrayOps {
         if (viewed instanceof java.util.List<?> list) {
             return org.babblelang.runtime.jvm.Values.fromJava(list.get(idx));
         }
-        return ArraySupport.get(unwrapped, idx);
+        return InterpreterAdTape.arrayGet(unwrapped, idx);
     }
 
     static Object atGetMulti(Object target, int[] indices, ScriptRuntime runtime) {
@@ -130,7 +188,7 @@ final class InterpreterArrayOps {
                 : atGet(target, indices[0], runtime);
     }
 
-    private static boolean isNdSeq(Object target) {
+    static boolean isNdSeq(Object target) {
         Object raw = org.babblelang.runtime.jvm.Values.unwrap(target);
         return raw instanceof org.babblelang.runtime.jvm.NdArray
                 || raw instanceof org.babblelang.runtime.jvm.NdSlice;
@@ -152,6 +210,7 @@ final class InterpreterArrayOps {
             ((java.util.List<Object>) list).set(idx, value);
             return value;
         }
+        InterpreterAdTape.arrayPut(unwrapped, idx, value);
         ArraySupport.set(unwrapped, idx, value, runtime);
         return value;
     }
@@ -160,6 +219,7 @@ final class InterpreterArrayOps {
         if (indices.length == 1 && !isNdSeq(target)) {
             return atSet(target, indices[0], value, runtime);
         }
+        InterpreterAdTape.rejectTracked("an operation on arrays or slices", value);
         org.babblelang.runtime.jvm.NdSeqRuntime.set(target, indices, value);
         return value;
     }
