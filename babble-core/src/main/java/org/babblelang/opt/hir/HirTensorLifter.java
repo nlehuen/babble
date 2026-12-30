@@ -1,6 +1,5 @@
 package org.babblelang.opt.hir;
 
-import static org.babblelang.opt.hir.HirTensorInfoInference.collectFunctionVarInfos;
 import static org.babblelang.opt.hir.HirTensorInfoInference.collectMutatedVars;
 import static org.babblelang.opt.hir.HirTensorInfoInference.constDouble;
 import static org.babblelang.opt.hir.HirTensorInfoInference.constInt;
@@ -126,34 +125,50 @@ final class HirTensorLifter {
             int[] nextOpaque,
             HirDimBindingTable dimBindings) {}
 
+    private final HirTensorFacts facts;
     private final HirModule module;
     private final Map<Integer, TensorInfo> paramInfos;
     private final Map<Integer, Integer> externalUses;
     private final Set<Integer> externalMutated;
+    // Totals for the statement list segments are lifted from: one scan, not one per start index.
+    private List<HirExpr> scannedStmts;
+    private Map<Integer, Integer> totalUses;
+    private Set<Integer> mutated;
 
-    HirTensorLifter(HirModule module, HirFunction fn) {
-        this(module, fn, fn != null ? fn.body() : null);
-    }
-
-    HirTensorLifter(HirModule module, HirFunction fn, List<HirExpr> scopeStmts) {
-        this.module = module;
-        this.paramInfos = collectFunctionVarInfos(fn, module);
+    /**
+     * @param scopeStmts the nested statement list of {@code fn} to lift from, or null for the whole
+     *     body
+     */
+    HirTensorLifter(HirTensorFacts facts, HirFunction fn, List<HirExpr> scopeStmts) {
+        this.facts = facts;
+        this.module = facts.module();
+        this.paramInfos = facts.varInfos(fn);
         if (fn != null && scopeStmts != null && scopeStmts != fn.body()) {
-            Map<Integer, Integer> fnUses = countVarReadsInList(fn.body());
             Map<Integer, Integer> localUses = countVarReadsInList(scopeStmts);
             Map<Integer, Integer> ext = new HashMap<>();
-            for (Map.Entry<Integer, Integer> e : fnUses.entrySet()) {
+            for (Map.Entry<Integer, Integer> e : facts.bodyReads(fn).entrySet()) {
                 int diff = e.getValue() - localUses.getOrDefault(e.getKey(), 0);
                 if (diff > 0) {
                     ext.put(e.getKey(), diff);
                 }
             }
             this.externalUses = ext;
-            this.externalMutated = collectMutatedVars(fn.body());
+            this.externalMutated = facts.bodyMutations(fn);
         } else {
             this.externalUses = Map.of();
             this.externalMutated = Set.of();
         }
+    }
+
+    private void scanStatements(List<HirExpr> stmts) {
+        if (stmts == scannedStmts) {
+            return;
+        }
+        totalUses = countVarReadsInList(stmts);
+        externalUses.forEach((id, uses) -> totalUses.merge(id, uses, Integer::sum));
+        mutated = collectMutatedVars(stmts);
+        mutated.addAll(externalMutated);
+        scannedStmts = stmts;
     }
 
     boolean isLiftable(HirExpr expr) {
@@ -198,19 +213,10 @@ final class HirTensorLifter {
      * Attempts to lift a maximal straight-line tensor segment starting at {@code stmts.get(start)}.
      */
     LiftedSegment tryLiftSegment(List<HirExpr> stmts, int start) {
-        Map<Integer, Integer> totalUses = countVarReadsInList(stmts);
-        if (!externalUses.isEmpty()) {
-            for (Map.Entry<Integer, Integer> e : externalUses.entrySet()) {
-                totalUses.merge(e.getKey(), e.getValue(), Integer::sum);
-            }
-        }
-        Set<Integer> mutated = collectMutatedVars(stmts);
-        if (!externalMutated.isEmpty()) {
-            mutated.addAll(externalMutated);
-        }
+        scanStatements(stmts);
 
         EGraph graph = new EGraph();
-        HirDimBindingTable dimBindings = new HirDimBindingTable(module);
+        HirDimBindingTable dimBindings = new HirDimBindingTable(facts);
         graph.setDimConstraints(dimBindings.constraints());
         Map<Integer, TensorInfo> varInfos = new HashMap<>(paramInfos);
         dimBindings.preScan(stmts, start, varInfos, module);
@@ -364,7 +370,7 @@ final class HirTensorLifter {
             return null;
         }
         EGraph graph = new EGraph();
-        HirDimBindingTable dimBindings = new HirDimBindingTable(module);
+        HirDimBindingTable dimBindings = new HirDimBindingTable(facts);
         graph.setDimConstraints(dimBindings.constraints());
         Map<Integer, TensorInfo> varInfos = new HashMap<>(paramInfos);
         dimBindings.preScanExpr(expr, varInfos, module);

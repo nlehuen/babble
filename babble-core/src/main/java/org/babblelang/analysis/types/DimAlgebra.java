@@ -74,8 +74,19 @@ public final class DimAlgebra {
         }
     }
 
+    /** Whether {@code expr} is a single unknown, which has nothing to normalize. */
+    private static boolean isAtom(DimExpr expr) {
+        return expr instanceof DimExpr.Var || expr instanceof DimExpr.Path;
+    }
+
     /** Evaluates {@code expr} to a constant if its canonical form is a pure integer constant. */
     public static OptionalLong tryConstEval(DimExpr expr) {
+        if (expr instanceof DimExpr.Const c) {
+            return OptionalLong.of(c.value());
+        }
+        if (isAtom(expr)) {
+            return OptionalLong.empty();
+        }
         if (expr == null || expr.hasDyn()) {
             return OptionalLong.empty();
         }
@@ -91,6 +102,10 @@ public final class DimAlgebra {
      * Simplifies {@code expr} to a canonical {@link DimExpr} when static (preserves {@code dyn}).
      */
     public static DimExpr simplify(DimExpr expr) {
+        // Already canonical (a negative constant is not: it becomes `0 - n`).
+        if (isAtom(expr) || (expr instanceof DimExpr.Const c && c.value() >= 0L)) {
+            return expr;
+        }
         if (expr == null || expr.hasDyn()) {
             return expr;
         }
@@ -109,6 +124,9 @@ public final class DimAlgebra {
     public static boolean areEquivalent(DimExpr a, DimExpr b, List<DimConstraint> constraints) {
         if (a == null || b == null || a.hasDyn() || b.hasDyn()) {
             return false;
+        }
+        if ((isAtom(a) || a instanceof DimExpr.Const) && a.equals(b)) {
+            return true;
         }
         try {
             Poly pa = normalize(a);

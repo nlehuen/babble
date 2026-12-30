@@ -34,12 +34,12 @@ final class TensorO2Optimizer {
 
     static List<HirExpr> runEGraphOnStatements(
             List<HirExpr> stmts,
-            HirModule module,
+            HirTensorFacts facts,
             HirFunction fn,
             int ownerId,
             int[] nextVarId,
             int[] rewrites) {
-        HirTensorLifter lifter = new HirTensorLifter(module, fn, stmts);
+        HirTensorLifter lifter = new HirTensorLifter(facts, fn, stmts);
         List<HirExpr> out = null;
         int i = 0;
         while (i < stmts.size()) {
