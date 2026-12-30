@@ -372,7 +372,7 @@ assert(fs.get(0)() + fs.get(1)() + fs.get(2)() == 15)
 ```hir
 ;; hir -O0 top-level
 top-level:
-  (def fs (call (type-apply core-col(list))))
+  (def fs (core-new list))
   (for l in (array-new OF 4:long)
     (block
       (jcall List.add name(fs) (fn-ref <anon#0>))))
@@ -388,7 +388,7 @@ top-level:
 ```hir
 ;; hir -O1 top-level
 top-level:
-  (def fs (call (type-apply core-col(list))))
+  (def fs (core-new list))
   (for l in (array-new OF 4:long)
     (block
       (jcall List.add name(fs) (fn-ref <anon#0>))))
@@ -404,7 +404,7 @@ top-level:
 ```hir
 ;; hir -O2 top-level
 top-level:
-  (def fs (call (type-apply core-col(list))))
+  (def fs (core-new list))
   (for l in (array-new OF 4:long)
     (block
       (jcall List.add name(fs) (fn-ref <anon#0>))))
