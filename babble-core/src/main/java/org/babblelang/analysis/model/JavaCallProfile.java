@@ -30,6 +30,18 @@ public record JavaCallProfile(
         this(effects, receiverMode, paramModes, explicitNothrow, view, fresh, Set.of(), false);
     }
 
+    public JavaCallProfile asTerminating() {
+        return new JavaCallProfile(
+                effects.asTerminating(),
+                receiverMode,
+                paramModes,
+                explicitNothrow,
+                view,
+                fresh,
+                callingParams,
+                storesCallback);
+    }
+
     public JavaCallProfile(
             EffectSet effects,
             boolean mutReceiver,

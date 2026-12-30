@@ -273,6 +273,9 @@ final class JavaCallLowering {
             Type resType) {
         JavaCallProfile profile =
                 ec.javaResolver.resolveJavaConstructorProfile(rc.getDeclaringClass(), rc);
+        if (w.thrownJavaConstructors.contains(call.nodeId())) {
+            profile = profile.asTerminating();
+        }
         return applyJavaCall(
                 ec,
                 w,

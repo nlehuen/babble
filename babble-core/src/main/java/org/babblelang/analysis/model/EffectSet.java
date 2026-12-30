@@ -260,6 +260,23 @@ public final class EffectSet {
                         axiomatic);
     }
 
+    public EffectSet asTerminating() {
+        return terminating
+                ? this
+                : new EffectSet(
+                        effects,
+                        declared,
+                        mutThis,
+                        borrowThis,
+                        explicitSharedThis,
+                        uniqueResult,
+                        explicitUniqueResult,
+                        true,
+                        io,
+                        explicitVolatile,
+                        axiomatic);
+    }
+
     public boolean explicitUniqueResult() {
         return explicitUniqueResult;
     }

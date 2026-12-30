@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
@@ -15,7 +16,6 @@ import org.babblelang.ir.hir.HirVar;
 import org.babblelang.ir.hir.IrEffect;
 import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
-import org.babblelang.runtime.jvm.BabbleException;
 
 /**
  * Soundness-analysis and AST-inspection helpers for {@link HirPipelineLifter} ({@code BIP042-I3},
@@ -99,12 +99,12 @@ final class HirPipelineAnalysis {
 
     /**
      * Whether {@code expr} is pure, deterministic and terminating. Unlike {@link
-     * HirEffectAnalysis#effectOf}, accepts a {@code throw} of a text exception ({@link
-     * #isTextThrow}).
+     * HirEffectAnalysis#effectOf}, accepts a {@code throw} whose exception is one ({@link
+     * #isReorderableThrow}).
      */
     static boolean isReorderable(HirEffectAnalysis fx, HirExpr expr) {
         if (expr instanceof HirExpr.Throw t) {
-            return isTextThrow(fx, t);
+            return isReorderableThrow(fx, t);
         }
         if (!anyStmt(List.of(expr), HirExpr.Throw.class::isInstance)) {
             return fx.effectOf(expr).isReorderable();
@@ -118,15 +118,32 @@ final class HirPipelineAnalysis {
     }
 
     /**
-     * Whether {@code t} throws {@code exception(message)} with a message built from text and
-     * scalars. Other Java constructors may call back into their arguments, so they may not
-     * terminate.
+     * Whether {@code t} throws a new exception that is pure, deterministic and terminating to
+     * build. For a Babble record or class, the effect checker decides. The constructor of a Java
+     * exception is assumed to terminate.
      */
-    static boolean isTextThrow(HirEffectAnalysis fx, HirExpr.Throw t) {
-        return HirRewriter.unwrapTransparent(t.value()) instanceof HirExpr.Call c
+    static boolean isReorderableThrow(HirEffectAnalysis fx, HirExpr.Throw t) {
+        return isReorderableException(fx, t.value());
+    }
+
+    private static boolean isReorderableException(HirEffectAnalysis fx, HirExpr raw) {
+        HirExpr value = HirRewriter.unwrapTransparent(raw);
+        EffectSet effects = value.meta().effects();
+        if (effects == null || !effects.isPure() || !effects.isDeterministic()) {
+            return false;
+        }
+        if (value instanceof HirExpr.DirectNew n) {
+            return effects.terminating()
+                    && n.args().stream().allMatch(arg -> isReorderable(fx, arg));
+        }
+        return value instanceof HirExpr.Call c
                 && c.target() instanceof HirCallTarget.JavaConstructor ctor
-                && ctor.target().constructor().getDeclaringClass() == BabbleException.class
-                && c.argExprs().stream().allMatch(arg -> isPlainText(fx, arg));
+                && Throwable.class.isAssignableFrom(ctor.target().constructor().getDeclaringClass())
+                && c.argExprs().stream()
+                        .allMatch(arg ->
+                                isPlainText(fx, arg)
+                                        || isReorderable(fx, arg)
+                                        || isReorderableException(fx, arg));
     }
 
     /** A string, a scalar, or a concatenation of them: turning it into text calls no user code. */
@@ -151,7 +168,7 @@ final class HirPipelineAnalysis {
             return updatesOnly(fx, ((HirExpr.Call) expr).argExpr(0), locals, collections);
         }
         if (expr instanceof HirExpr.Throw t) {
-            return isTextThrow(fx, t);
+            return isReorderableThrow(fx, t);
         }
         boolean allowed;
         if (expr instanceof HirExpr.Def d) {
@@ -192,7 +209,7 @@ final class HirPipelineAnalysis {
         if (conflict[0]) {
             return;
         }
-        if (expr instanceof HirExpr.Throw t && isTextThrow(fx, t)) {
+        if (expr instanceof HirExpr.Throw t && isReorderableThrow(fx, t)) {
             return;
         }
         if (isCollectionAddOn(
@@ -255,7 +272,7 @@ final class HirPipelineAnalysis {
             scanProducerHeapReads(module, fx, ((HirExpr.Call) expr).argExpr(0), tempIds, out);
             return;
         }
-        if (expr instanceof HirExpr.Throw t && isTextThrow(fx, t)) {
+        if (expr instanceof HirExpr.Throw t && isReorderableThrow(fx, t)) {
             return;
         }
         HirExpr.Call dbCall = HirMatchers.asDirectBabble(expr);
