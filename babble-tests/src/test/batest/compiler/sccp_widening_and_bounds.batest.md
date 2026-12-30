@@ -361,7 +361,7 @@ fn remFacts (n:int, c:bool) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=remFacts
-fn remFacts (n:int, c:bool) -> int {pure unique}
+fn remFacts (n:int, c:bool) -> int {nothrow unique}
   (def a (array-new SIZE 4:int))
   (array-op SET var(a) 0:int 7:int)
   (def b (array-new SIZE 4:int))

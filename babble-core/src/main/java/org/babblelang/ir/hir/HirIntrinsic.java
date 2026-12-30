@@ -255,8 +255,40 @@ public sealed interface HirIntrinsic
                                         ? IrEffect.AliasClass.SHARED
                                         : aliasOf.apply(args.get(0)),
                                 false);
-                case COPY_OF, COPY_OF_STRICT, EQUALS, MISMATCH, HASH_CODE, TO_STRING ->
-                        IrEffect.IMPURE_THROW;
+                case COPY_OF ->
+                        IrEffect.read(
+                                aliasOf.apply(receiver),
+                                elemKind.isPrimitive()
+                                        && !elemKind.isHalfFloat()
+                                        && isNonNullReceiver.test(receiver)
+                                        && args.size() == 1
+                                        && isNonNegativeInt.test(args.get(0))
+                                        && !hasCheck,
+                                true,
+                                true);
+                case EQUALS, MISMATCH ->
+                        IrEffect.read(
+                                IrEffect.mergeAlias(
+                                        aliasOf.apply(receiver),
+                                        args.isEmpty()
+                                                ? IrEffect.AliasClass.SHARED
+                                                : aliasOf.apply(args.get(0))),
+                                elemKind.isPrimitive()
+                                        && isNonNullReceiver.test(receiver)
+                                        && args.size() == 1
+                                        && isNonNullReceiver.test(args.get(0))
+                                        && !hasCheck,
+                                true,
+                                true);
+                case HASH_CODE, TO_STRING ->
+                        IrEffect.read(
+                                aliasOf.apply(receiver),
+                                elemKind.isPrimitive()
+                                        && isNonNullReceiver.test(receiver)
+                                        && !hasCheck,
+                                true,
+                                true);
+                case COPY_OF_STRICT -> IrEffect.IMPURE_THROW;
             };
         }
     }
@@ -318,9 +350,13 @@ public sealed interface HirIntrinsic
                                 isNonNullReceiver.test(receiver) && !hasCheck,
                                 true,
                                 true);
-                case GET,
-                        GET_U8,
-                        GET_I16_LE,
+                case GET, GET_U8 ->
+                        IrEffect.read(
+                                aliasOf.apply(receiver),
+                                inBounds && isNonNullReceiver.test(receiver) && !hasCheck,
+                                true,
+                                true);
+                case GET_I16_LE,
                         GET_I16_BE,
                         GET_U16_LE,
                         GET_U16_BE,
@@ -332,11 +368,10 @@ public sealed interface HirIntrinsic
                         GET_F32_BE,
                         GET_F64_LE,
                         GET_F64_BE ->
-                        IrEffect.read(
-                                aliasOf.apply(receiver),
-                                inBounds && isNonNullReceiver.test(receiver) && !hasCheck,
-                                true,
-                                true);
+                        // Multi-byte endian reads require unit stride (`BIP108`
+                        // `requireUnitStride`), so `inBounds` elides the `[0, length - width]`
+                        // check without dropping/speculating the non-unit-stride check.
+                        IrEffect.read(aliasOf.apply(receiver), false, true, true);
                 case DOT ->
                         IrEffect.read(
                                 IrEffect.mergeAlias(
@@ -357,8 +392,14 @@ public sealed interface HirIntrinsic
                                 false,
                                 true,
                                 true);
-                case SET,
-                        SET_I16_LE,
+                case SET ->
+                        IrEffect.write(
+                                aliasOf.apply(receiver),
+                                elemKind.isPrimitive()
+                                        && inBounds
+                                        && isNonNullReceiver.test(receiver)
+                                        && !hasCheck);
+                case SET_I16_LE,
                         SET_I16_BE,
                         SET_I32_LE,
                         SET_I32_BE,
@@ -368,12 +409,8 @@ public sealed interface HirIntrinsic
                         SET_F32_BE,
                         SET_F64_LE,
                         SET_F64_BE ->
-                        IrEffect.write(
-                                aliasOf.apply(receiver),
-                                elemKind.isPrimitive()
-                                        && inBounds
-                                        && isNonNullReceiver.test(receiver)
-                                        && !hasCheck);
+                        // Multi-byte endian writes require unit stride (`BIP108`).
+                        IrEffect.write(aliasOf.apply(receiver), false);
                 case FILL_ALL ->
                         IrEffect.write(
                                 aliasOf.apply(receiver),
@@ -382,20 +419,48 @@ public sealed interface HirIntrinsic
                                         && !hasCheck);
                 case FILL_RANGE, COPY_TO, COPY_FROM_ARRAY, SCALE, AXPY, SCALE_RAW, AXPY_RAW ->
                         IrEffect.write(aliasOf.apply(receiver), false);
-                case OF_ARRAY,
-                        OF_RANGE,
+                case OF_ARRAY ->
+                        IrEffect.read(
+                                IrEffect.AliasClass.FROZEN,
+                                isNonNullReceiver.test(receiver) && !hasCheck,
+                                true,
+                                true);
+                case TO_ARRAY ->
+                        IrEffect.read(
+                                aliasOf.apply(receiver),
+                                isNonNullReceiver.test(receiver) && !hasCheck,
+                                true,
+                                true);
+                case EQUALS, MISMATCH ->
+                        IrEffect.read(
+                                IrEffect.mergeAlias(
+                                        aliasOf.apply(receiver),
+                                        args.isEmpty()
+                                                ? IrEffect.AliasClass.SHARED
+                                                : aliasOf.apply(args.get(0))),
+                                elemKind.isPrimitive()
+                                        && isNonNullReceiver.test(receiver)
+                                        && args.size() == 1
+                                        && isNonNullReceiver.test(args.get(0))
+                                        && !hasCheck,
+                                true,
+                                true);
+                case HASH_CODE, TO_STRING ->
+                        IrEffect.read(
+                                aliasOf.apply(receiver),
+                                elemKind.isPrimitive()
+                                        && isNonNullReceiver.test(receiver)
+                                        && !hasCheck,
+                                true,
+                                true);
+                case OF_RANGE,
                         OF_LEN,
                         SUB_RANGE,
                         SUB_LEN,
                         SPLIT_ARRAY_AT,
                         SPLIT_SLICE_AT,
                         CHUNKS_ARRAY,
-                        CHUNKS_SLICE,
-                        TO_ARRAY,
-                        EQUALS,
-                        MISMATCH,
-                        HASH_CODE,
-                        TO_STRING ->
+                        CHUNKS_SLICE ->
                         IrEffect.IMPURE_THROW;
             };
         }

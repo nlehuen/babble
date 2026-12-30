@@ -272,7 +272,12 @@ public final class WasmLinearCompareAndSliceEmitter {
                 int idx = ctx.newLocal("$lsIdx", WasmValType.I32);
                 fe.emitAs(in.args().get(0), PrimitiveKind.INT);
                 c.localSet(idx);
-                c.localGet(idx).localGet(slot.lenLocal()).i32Const(line).call(arrOps.fnCheckBounds);
+                if (!op.inBounds()) {
+                    c.localGet(idx)
+                            .localGet(slot.lenLocal())
+                            .i32Const(line)
+                            .call(arrOps.fnCheckBounds);
+                }
                 WasmLinearArrayEmitter.emitAddrPublic(c, slot, idx, shift);
                 WasmLinearArrayEmitter.emitLoadElemPublic(c, ek, mem);
                 ctx.stackKind = ek;
@@ -285,7 +290,12 @@ public final class WasmLinearCompareAndSliceEmitter {
                 c.localSet(idx);
                 fe.emitAs(in.args().get(1), ek);
                 c.localSet(val);
-                c.localGet(idx).localGet(slot.lenLocal()).i32Const(line).call(arrOps.fnCheckBounds);
+                if (!op.inBounds()) {
+                    c.localGet(idx)
+                            .localGet(slot.lenLocal())
+                            .i32Const(line)
+                            .call(arrOps.fnCheckBounds);
+                }
                 WasmLinearArrayEmitter.emitAddrPublic(c, slot, idx, shift);
                 c.localGet(val);
                 WasmLinearArrayEmitter.emitStoreElemPublic(c, ek, mem);
@@ -309,7 +319,7 @@ public final class WasmLinearCompareAndSliceEmitter {
                 LoweringTargets.ArrayOpKind ak =
                         LoweringTargets.ArrayOpKind.valueOf(op.kind().name());
                 HirIntrinsic.ArrayOp syntheticOp =
-                        new HirIntrinsic.ArrayOp(ak, "", ek, null, null, null, false);
+                        new HirIntrinsic.ArrayOp(ak, "", ek, null, null, null, op.inBounds());
                 WasmLinearArrayEmitter.emitByteBinaryReadPublic(fe, in, syntheticOp, slot, mem);
                 return true;
             }
@@ -326,7 +336,7 @@ public final class WasmLinearCompareAndSliceEmitter {
                 LoweringTargets.ArrayOpKind ak =
                         LoweringTargets.ArrayOpKind.valueOf(op.kind().name());
                 HirIntrinsic.ArrayOp syntheticOp =
-                        new HirIntrinsic.ArrayOp(ak, "", ek, null, null, null, false);
+                        new HirIntrinsic.ArrayOp(ak, "", ek, null, null, null, op.inBounds());
                 WasmLinearArrayEmitter.emitByteBinaryWritePublic(fe, in, syntheticOp, slot, mem);
                 return true;
             }

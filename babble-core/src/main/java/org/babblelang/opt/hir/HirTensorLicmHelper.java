@@ -19,6 +19,7 @@ import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.VariableKind;
 import org.babblelang.analysis.types.DimAlgebra;
 import org.babblelang.ir.hir.ExprMeta;
+import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
 import org.babblelang.ir.hir.HirFieldTarget;
 import org.babblelang.ir.hir.HirFunction;
@@ -638,15 +639,15 @@ final class HirTensorLicmHelper {
         Set<Integer> outerNullGuards = new HashSet<>();
         Set<Integer> outerBoundsGuards = new HashSet<>();
         if (lf.countedRange() != null) {
-            HirLicmPass.collectGuardTestedVarsInTree(
+            collectGuardTestedVarsInTree(
                     lf.countedRange().start(), outerNullGuards, outerBoundsGuards);
-            HirLicmPass.collectGuardTestedVarsInTree(
+            collectGuardTestedVarsInTree(
                     lf.countedRange().end(), outerNullGuards, outerBoundsGuards);
-            HirLicmPass.collectGuardTestedVarsInTree(
+            collectGuardTestedVarsInTree(
                     lf.countedRange().step(), outerNullGuards, outerBoundsGuards);
         }
         for (HirExpr s : lf.body()) {
-            HirLicmPass.collectGuardTestedVarsInTree(s, outerNullGuards, outerBoundsGuards);
+            collectGuardTestedVarsInTree(s, outerNullGuards, outerBoundsGuards);
         }
         return HirLicmPass.isInvariantTensorExpr(
                 target,
@@ -826,5 +827,244 @@ final class HirTensorLicmHelper {
 
     private static ExprMeta intReadMeta(int line) {
         return ExprMeta.of(line, PrimitiveKind.INT, true, false);
+    }
+
+    /**
+     * Collects single-assignment, non-cell local {@link HirExpr.Def} initializers in {@code stmts}
+     * so {@link HirLicmPass} resolves CSE-hoisted boolean conditions (such as {@code def $cse0 =
+     * (each != null)}) back to the underlying narrowed variables.
+     */
+    static Map<Integer, HirExpr> collectSingleDefs(List<HirExpr> stmts) {
+        Map<Integer, HirExpr> defs = new HashMap<>();
+        Set<Integer> multiOrReassigned = new HashSet<>();
+        for (HirExpr s : stmts) {
+            scanSingleDefs(s, defs, multiOrReassigned);
+        }
+        return defs;
+    }
+
+    private static void scanSingleDefs(
+            HirExpr expr, Map<Integer, HirExpr> defs, Set<Integer> multiOrReassigned) {
+        if (expr == null) {
+            return;
+        }
+        if (expr instanceof HirExpr.Def d && d.var() != null) {
+            int id = d.var().id();
+            if (d.var().cell() || d.value() == null || multiOrReassigned.contains(id)) {
+                defs.remove(id);
+            } else if (defs.containsKey(id)) {
+                defs.remove(id);
+                multiOrReassigned.add(id);
+            } else {
+                defs.put(id, d.value());
+            }
+        } else if (expr instanceof HirExpr.VarAssign a) {
+            int id = a.var().id();
+            defs.remove(id);
+            multiOrReassigned.add(id);
+        }
+        expr.forEachChild(c -> scanSingleDefs(c, defs, multiOrReassigned));
+    }
+
+    static boolean containsControlExit(HirExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr instanceof HirExpr.Return
+                || expr instanceof HirExpr.Break
+                || expr instanceof HirExpr.Continue
+                || expr instanceof HirExpr.Throw) {
+            return true;
+        }
+        boolean[] found = {false};
+        expr.forEachChild(c -> {
+            if (!found[0] && containsControlExit(c)) {
+                found[0] = true;
+            }
+        });
+        return found[0];
+    }
+
+    static boolean containsNonTrivialNarrow(HirExpr expr) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr instanceof HirExpr.Annotation a
+                && a.op() instanceof org.babblelang.ir.hir.AnnotationOp.Narrow n
+                && (n.narrowKind() == HirExpr.NarrowKind.BOUNDS
+                        || n.narrowKind() == HirExpr.NarrowKind.IS_TYPE
+                        || !HirEffectAnalysis.isNonNull(a.operand()))) {
+            return true;
+        }
+        boolean[] found = {false};
+        expr.forEachChild(c -> {
+            if (!found[0] && containsNonTrivialNarrow(c)) {
+                found[0] = true;
+            }
+        });
+        return found[0];
+    }
+
+    static void collectGuardTestedVarsInTree(
+            HirExpr expr, Set<Integer> nullTypeOut, Set<Integer> boundsOut) {
+        collectGuardTestedVarsInTree(expr, Map.of(), nullTypeOut, boundsOut);
+    }
+
+    static void collectGuardTestedVarsInTree(
+            HirExpr expr,
+            Map<Integer, HirExpr> singleDefs,
+            Set<Integer> nullTypeOut,
+            Set<Integer> boundsOut) {
+        if (expr == null) {
+            return;
+        }
+        switch (expr) {
+            case HirExpr.If i ->
+                    collectGuardTestedVars(i.cond(), singleDefs, nullTypeOut, boundsOut, 0);
+            case HirExpr.Logic l ->
+                    collectGuardTestedVars(l.left(), singleDefs, nullTypeOut, boundsOut, 0);
+            case HirExpr.While w ->
+                    collectGuardTestedVars(w.cond(), singleDefs, nullTypeOut, boundsOut, 0);
+            case HirExpr.Match m -> {
+                if (HirLicmPass.unwrapNarrow(m.scrutinee()) instanceof HirExpr.VarRead vr) {
+                    nullTypeOut.add(vr.var().id());
+                    boundsOut.add(vr.var().id());
+                }
+                for (HirExpr.MatchArm arm : m.arms()) {
+                    if (arm.guard() != null) {
+                        collectGuardTestedVars(arm.guard(), singleDefs, nullTypeOut, boundsOut, 0);
+                    }
+                }
+            }
+            case HirExpr.Binary b -> {
+                if ((b.op() == HirExpr.BinaryOp.FLOOR_DIV || b.op() == HirExpr.BinaryOp.MOD)
+                        && !HirEffectAnalysis.isProvenNonZeroInteger(b.right())
+                        && HirLicmPass.unwrapNarrow(b.right()) instanceof HirExpr.VarRead vr) {
+                    boundsOut.add(vr.var().id());
+                }
+            }
+            case HirExpr.Intrinsic in
+                    when in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayCreate ac -> {
+                if (ac.kind() == LoweringTargets.ArrayCreationKind.SIZE
+                        && in.args().size() == 1
+                        && !HirEffectAnalysis.isProvenNonNegativeInt(in.args().get(0))
+                        && HirLicmPass.unwrapNarrow(in.args().get(0))
+                                instanceof HirExpr.VarRead vr) {
+                    boundsOut.add(vr.var().id());
+                }
+            }
+            case HirExpr.Call c -> {
+                boolean isStep =
+                        c.args().size() == 1
+                                && switch (c.target()) {
+                                    case HirCallTarget.CoreMethod cm ->
+                                            "step".equals(cm.memberName());
+                                    case HirCallTarget.JavaMethod jm ->
+                                            "step".equals(jm.target().method().getName());
+                                    default -> false;
+                                };
+                if (isStep
+                        && HirLicmPass.unwrapNarrow(c.argExpr(0)) instanceof HirExpr.VarRead vr) {
+                    boundsOut.add(vr.var().id());
+                }
+            }
+            default -> {}
+        }
+        expr.forEachChild(c -> collectGuardTestedVarsInTree(c, singleDefs, nullTypeOut, boundsOut));
+    }
+
+    private static void collectGuardTestedVars(
+            HirExpr cond,
+            Map<Integer, HirExpr> singleDefs,
+            Set<Integer> nullTypeOut,
+            Set<Integer> boundsOut,
+            int depth) {
+        HirExpr cur = HirRewriter.unwrapTransparent(cond);
+        while (cur instanceof HirExpr.Unary u && u.op() == HirExpr.UnaryOp.NOT) {
+            cur = HirRewriter.unwrapTransparent(u.operand());
+        }
+        if (depth < 8 && cur instanceof HirExpr.VarRead vr) {
+            HirExpr defVal = singleDefs.get(vr.var().id());
+            if (defVal != null) {
+                collectGuardTestedVars(defVal, singleDefs, nullTypeOut, boundsOut, depth + 1);
+            }
+            return;
+        }
+        if (cur instanceof HirExpr.Logic l) {
+            collectGuardTestedVars(l.left(), singleDefs, nullTypeOut, boundsOut, depth + 1);
+            collectGuardTestedVars(l.right(), singleDefs, nullTypeOut, boundsOut, depth + 1);
+            return;
+        }
+        if (cur instanceof HirExpr.Binary b && b.op().isComparison()) {
+            HirExpr l = HirLicmPass.unwrapNarrow(b.left());
+            HirExpr r = HirLicmPass.unwrapNarrow(b.right());
+            if ((b.op() == HirExpr.BinaryOp.EQ || b.op() == HirExpr.BinaryOp.NEQ)) {
+                if (l instanceof HirExpr.VarRead vr
+                        && r instanceof HirExpr.Const c
+                        && c.value() == null) {
+                    nullTypeOut.add(vr.var().id());
+                } else if (r instanceof HirExpr.VarRead vr
+                        && l instanceof HirExpr.Const c
+                        && c.value() == null) {
+                    nullTypeOut.add(vr.var().id());
+                }
+            }
+            recordBoundsOperand(l, singleDefs, boundsOut);
+            recordBoundsOperand(r, singleDefs, boundsOut);
+            return;
+        }
+        if (cur instanceof HirExpr.Is isExpr) {
+            HirExpr l = HirLicmPass.unwrapNarrow(isExpr.left());
+            if (l instanceof HirExpr.VarRead vr) {
+                nullTypeOut.add(vr.var().id());
+            }
+            return;
+        }
+        if (cur instanceof HirExpr.Call c && c.args().isEmpty() && c.receiver() != null) {
+            boolean isEmptyCall =
+                    switch (c.target()) {
+                        case HirCallTarget.CoreMethod cm -> "isEmpty".equals(cm.memberName());
+                        case HirCallTarget.JavaMethod jm ->
+                                "isEmpty".equals(jm.target().method().getName());
+                        default -> false;
+                    };
+            if (isEmptyCall
+                    && HirLicmPass.unwrapNarrow(c.receiver()) instanceof HirExpr.VarRead vr) {
+                boundsOut.add(vr.var().id());
+            }
+            return;
+        }
+        if (cur instanceof HirExpr.Call c && c.args().size() == 1) {
+            boolean isContains =
+                    switch (c.target()) {
+                        case HirCallTarget.CoreMethod cm -> "contains".equals(cm.memberName());
+                        case HirCallTarget.JavaMethod jm ->
+                                jm.target().method().getName().startsWith("contains");
+                        default -> false;
+                    };
+            if (isContains
+                    && HirLicmPass.unwrapNarrow(c.argExpr(0)) instanceof HirExpr.VarRead vr) {
+                boundsOut.add(vr.var().id());
+            }
+        }
+    }
+
+    private static void recordBoundsOperand(
+            HirExpr operand, Map<Integer, HirExpr> singleDefs, Set<Integer> boundsOut) {
+        if (operand instanceof HirExpr.VarRead vr) {
+            boundsOut.add(vr.var().id());
+            HirExpr defVal = singleDefs.get(vr.var().id());
+            if (defVal != null) {
+                Integer arrId = HirRangeBounds.detectArraySizeExpr(defVal, Map.of());
+                if (arrId != null) {
+                    boundsOut.add(arrId);
+                }
+            }
+        } else {
+            Integer arrId = HirRangeBounds.detectArraySizeExpr(operand, Map.of());
+            if (arrId != null) {
+                boundsOut.add(arrId);
+            }
+        }
     }
 }

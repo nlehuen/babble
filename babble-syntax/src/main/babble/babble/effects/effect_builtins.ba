@@ -106,7 +106,7 @@ export def builtinMemberEffect = fn (recvT: shared m.TType, methodName: string):
                 )
                 case "array" or "slice" then (
                     match methodName
-                        case "size" or "length" or "isEmpty" or "iterator" or "equals" or "hashCode" or "toString" or "sum" then (
+                        case "size" or "length" or "isEmpty" or "iterator" or "equals" or "hashCode" or "toString" or "sum" or "asSlice" or "asSliceMut" then (
                             em.PURE_NOTHROW_FLAGS
                         )
                         case "at" or "set" or "slice" or "copyTo" or "copyFrom" or "swap" or "sort" or "fill" or "dot" or "axpy" then (
@@ -164,6 +164,15 @@ export def builtinMemberEffect = fn (recvT: shared m.TType, methodName: string):
                 )
             )
             null
+        )
+        case is m.TUnion then (
+            if core.members.isEmpty() then (return null)
+            var res: em.EffectFlags? = null
+            for mem in core.members do (
+                def sub = builtinMemberEffect(mem, methodName) otherwise (return null)
+                res = if res == null then (sub) else (em.combineEffects(res, sub))
+            )
+            res
         )
         else (null)
 )

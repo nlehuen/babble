@@ -63,12 +63,20 @@ public final class HirLicmPass implements HirPass {
                 HirEffectAnalysis fx = HirEffectAnalysis.forFunction(fn, module);
                 HirTensorLicmHelper.FunctionTensorContext fnCtx =
                         HirTensorLicmHelper.FunctionTensorContext.analyze(fn);
+                Map<Integer, HirExpr> singleDefs = HirTensorLicmHelper.collectSingleDefs(fn.body());
                 List<HirExpr> nb =
                         HirRewriter.rewriteList(
                                 fn.body(),
                                 stmt ->
                                         hoistInExpr(
-                                                stmt, List.of(), fnCtx, fnId, module, fx, nextVarId,
+                                                stmt,
+                                                List.of(),
+                                                fnCtx,
+                                                singleDefs,
+                                                fnId,
+                                                module,
+                                                fx,
+                                                nextVarId,
                                                 rewrites));
                 if (nb != fn.body()) {
                     changed = true;
@@ -96,6 +104,7 @@ public final class HirLicmPass implements HirPass {
             HirExpr expr,
             List<HirExpr.For> enclosingCountedFors,
             HirTensorLicmHelper.FunctionTensorContext fnCtx,
+            Map<Integer, HirExpr> singleDefs,
             int ownerFnId,
             HirModule module,
             HirEffectAnalysis fx,
@@ -111,6 +120,7 @@ public final class HirLicmPass implements HirPass {
                                     f.iterable(),
                                     enclosingCountedFors,
                                     fnCtx,
+                                    singleDefs,
                                     ownerFnId,
                                     module,
                                     fx,
@@ -124,6 +134,7 @@ public final class HirLicmPass implements HirPass {
                                 cr.start(),
                                 enclosingCountedFors,
                                 fnCtx,
+                                singleDefs,
                                 ownerFnId,
                                 module,
                                 fx,
@@ -134,6 +145,7 @@ public final class HirLicmPass implements HirPass {
                                 cr.end(),
                                 enclosingCountedFors,
                                 fnCtx,
+                                singleDefs,
                                 ownerFnId,
                                 module,
                                 fx,
@@ -145,6 +157,7 @@ public final class HirLicmPass implements HirPass {
                                         cr.step(),
                                         enclosingCountedFors,
                                         fnCtx,
+                                        singleDefs,
                                         ownerFnId,
                                         module,
                                         fx,
@@ -172,6 +185,7 @@ public final class HirLicmPass implements HirPass {
                                             stmt,
                                             finalBodyFors,
                                             fnCtx,
+                                            singleDefs,
                                             ownerFnId,
                                             module,
                                             fx,
@@ -194,6 +208,7 @@ public final class HirLicmPass implements HirPass {
                     curFor,
                     enclosingCountedFors,
                     fnCtx,
+                    singleDefs,
                     ownerFnId,
                     module,
                     fx,
@@ -209,6 +224,7 @@ public final class HirLicmPass implements HirPass {
                                         child,
                                         enclosingCountedFors,
                                         fnCtx,
+                                        singleDefs,
                                         ownerFnId,
                                         module,
                                         fx,
@@ -216,13 +232,14 @@ public final class HirLicmPass implements HirPass {
                                         rewrites));
 
         if (cur instanceof HirExpr.While w) {
-            return hoistFromWhile(w, ownerFnId, module, fx, nextVarId, rewrites);
+            return hoistFromWhile(w, singleDefs, ownerFnId, module, fx, nextVarId, rewrites);
         }
         return cur;
     }
 
     private HirExpr hoistFromWhile(
             HirExpr.While w,
+            Map<Integer, HirExpr> singleDefs,
             int ownerFnId,
             HirModule module,
             HirEffectAnalysis fx,
@@ -238,13 +255,16 @@ public final class HirLicmPass implements HirPass {
 
         Set<Integer> localGuardVars = new HashSet<>();
         Set<Integer> localBoundsGuardVars = new HashSet<>();
-        collectGuardTestedVarsInTree(w.cond(), localGuardVars, localBoundsGuardVars);
-        collectGuardTestedVarsInTree(w.body(), localGuardVars, localBoundsGuardVars);
+        HirTensorLicmHelper.collectGuardTestedVarsInTree(
+                w.cond(), singleDefs, localGuardVars, localBoundsGuardVars);
+        HirTensorLicmHelper.collectGuardTestedVarsInTree(
+                w.body(), singleDefs, localGuardVars, localBoundsGuardVars);
         // Any guard inside cond itself only guards cond's own RHS (e.g. s != null && s.length() >
         // i)
         Set<Integer> condGuardVars = new HashSet<>();
         Set<Integer> condBoundsGuardVars = new HashSet<>();
-        collectGuardTestedVarsInTree(w.cond(), condGuardVars, condBoundsGuardVars);
+        HirTensorLicmHelper.collectGuardTestedVarsInTree(
+                w.cond(), singleDefs, condGuardVars, condBoundsGuardVars);
 
         List<HirVar> hoistedVars = new ArrayList<>();
         List<HirExpr> hoistedDefs = new ArrayList<>();
@@ -253,6 +273,7 @@ public final class HirLicmPass implements HirPass {
                 extractInvariants(
                         w.cond(),
                         true,
+                        false,
                         modified,
                         barriers,
                         condGuardVars,
@@ -266,6 +287,7 @@ public final class HirLicmPass implements HirPass {
         HirExpr newBody =
                 extractInvariants(
                         w.body(),
+                        false,
                         false,
                         modified,
                         barriers,
@@ -291,6 +313,7 @@ public final class HirLicmPass implements HirPass {
             HirExpr.For f,
             List<HirExpr.For> enclosingCountedFors,
             HirTensorLicmHelper.FunctionTensorContext fnCtx,
+            Map<Integer, HirExpr> singleDefs,
             int ownerFnId,
             HirModule module,
             HirEffectAnalysis fx,
@@ -329,18 +352,20 @@ public final class HirLicmPass implements HirPass {
         Set<Integer> localGuardVars = new HashSet<>();
         Set<Integer> localBoundsGuardVars = new HashSet<>();
         if (f.iterable() != null) {
-            collectGuardTestedVarsInTree(f.iterable(), localGuardVars, localBoundsGuardVars);
+            HirTensorLicmHelper.collectGuardTestedVarsInTree(
+                    f.iterable(), singleDefs, localGuardVars, localBoundsGuardVars);
         }
         if (f.countedRange() != null) {
-            collectGuardTestedVarsInTree(
-                    f.countedRange().start(), localGuardVars, localBoundsGuardVars);
-            collectGuardTestedVarsInTree(
-                    f.countedRange().end(), localGuardVars, localBoundsGuardVars);
-            collectGuardTestedVarsInTree(
-                    f.countedRange().step(), localGuardVars, localBoundsGuardVars);
+            HirTensorLicmHelper.collectGuardTestedVarsInTree(
+                    f.countedRange().start(), singleDefs, localGuardVars, localBoundsGuardVars);
+            HirTensorLicmHelper.collectGuardTestedVarsInTree(
+                    f.countedRange().end(), singleDefs, localGuardVars, localBoundsGuardVars);
+            HirTensorLicmHelper.collectGuardTestedVarsInTree(
+                    f.countedRange().step(), singleDefs, localGuardVars, localBoundsGuardVars);
         }
         for (HirExpr s : f.body()) {
-            collectGuardTestedVarsInTree(s, localGuardVars, localBoundsGuardVars);
+            HirTensorLicmHelper.collectGuardTestedVarsInTree(
+                    s, singleDefs, localGuardVars, localBoundsGuardVars);
         }
 
         List<HirVar> hoistedVars = new ArrayList<>();
@@ -365,23 +390,31 @@ public final class HirLicmPass implements HirPass {
                                 hoistedDefs)
                         : f.body();
 
+        boolean[] afterExit = {false};
         List<HirExpr> newBody =
                 HirRewriter.rewriteList(
                         tensorBody,
-                        s ->
-                                extractInvariants(
-                                        s,
-                                        false,
-                                        modified,
-                                        barriers,
-                                        localGuardVars,
-                                        localBoundsGuardVars,
-                                        ownerFnId,
-                                        module,
-                                        fx,
-                                        nextVarId,
-                                        hoistedVars,
-                                        hoistedDefs));
+                        s -> {
+                            HirExpr out =
+                                    extractInvariants(
+                                            s,
+                                            false,
+                                            afterExit[0],
+                                            modified,
+                                            barriers,
+                                            localGuardVars,
+                                            localBoundsGuardVars,
+                                            ownerFnId,
+                                            module,
+                                            fx,
+                                            nextVarId,
+                                            hoistedVars,
+                                            hoistedDefs);
+                            if (!afterExit[0] && HirTensorLicmHelper.containsControlExit(s)) {
+                                afterExit[0] = true;
+                            }
+                            return out;
+                        });
         if (hoistedDefs.isEmpty() && tensorBody == f.body()) {
             return f;
         }
@@ -405,6 +438,7 @@ public final class HirLicmPass implements HirPass {
     private HirExpr extractInvariants(
             HirExpr expr,
             boolean inHeader,
+            boolean inInnerBranch,
             Set<Integer> modified,
             List<IrEffect> barriers,
             Set<Integer> localGuardVars,
@@ -424,6 +458,7 @@ public final class HirLicmPass implements HirPass {
         if (isWorthHoisting(expr, inHeader, fx)
                 && isLoopInvariant(
                         expr,
+                        inInnerBranch,
                         modified,
                         barriers,
                         localGuardVars,
@@ -444,7 +479,8 @@ public final class HirLicmPass implements HirPass {
                                     true,
                                     false,
                                     true)
-                            .withFlagSet(expr.meta().flagSet());
+                            .withFlagSet(expr.meta().flagSet())
+                            .withNonNullSlot(HirEffectAnalysis.isNonNull(expr));
             hoistedVars.add(var);
             ExprMeta defMeta =
                     new ExprMeta(
@@ -487,13 +523,51 @@ public final class HirLicmPass implements HirPass {
 
         // Do not hoist a loop-local guard's condition expression into a parent if it's a Logic
         // short-circuit where the RHS relies on the LHS narrowing; descending into children
-        // naturally respects localGuardVars.
+        // naturally respects localGuardVars and marks conditional sub-branches (`inInnerBranch`).
+        if (expr instanceof HirExpr.Block b) {
+            boolean[] branch = {inInnerBranch};
+            return HirRewriter.rewriteChildren(
+                    b,
+                    s -> {
+                        HirExpr out =
+                                extractInvariants(
+                                        s,
+                                        inHeader,
+                                        branch[0],
+                                        modified,
+                                        barriers,
+                                        localGuardVars,
+                                        localBoundsGuardVars,
+                                        ownerFnId,
+                                        module,
+                                        fx,
+                                        nextVarId,
+                                        hoistedVars,
+                                        hoistedDefs);
+                        if (!branch[0] && HirTensorLicmHelper.containsControlExit(s)) {
+                            branch[0] = true;
+                        }
+                        return out;
+                    });
+        }
+        HirExpr unconditionalChild =
+                switch (expr) {
+                    case HirExpr.If i -> i.cond();
+                    case HirExpr.Logic l -> l.left();
+                    case HirExpr.Match m -> m.scrutinee();
+                    default -> null;
+                };
+        boolean branchesChildren =
+                unconditionalChild != null
+                        || expr instanceof HirExpr.While
+                        || expr instanceof HirExpr.For;
         return HirRewriter.rewriteChildren(
                 expr,
                 child ->
                         extractInvariants(
                                 child,
                                 inHeader,
+                                inInnerBranch || (branchesChildren && child != unconditionalChild),
                                 modified,
                                 barriers,
                                 localGuardVars,
@@ -660,13 +734,15 @@ public final class HirLicmPass implements HirPass {
 
     private static boolean isLoopInvariant(
             HirExpr expr,
+            boolean inInnerBranch,
             Set<Integer> modified,
             List<IrEffect> barriers,
             Set<Integer> localGuardVars,
             Set<Integer> localBoundsGuardVars,
             HirModule module,
             HirEffectAnalysis fx) {
-        if (expr.meta().checkedType() != null) {
+        if (expr.meta().checkedType() != null
+                || (inInnerBranch && HirTensorLicmHelper.containsNonTrivialNarrow(expr))) {
             return false;
         }
         // Never hoist fresh mutable allocations or calls returning mutable objects.
@@ -1054,125 +1130,6 @@ public final class HirLicmPass implements HirPass {
             barriers.add(own);
         }
         expr.forEachChild(c -> collectLoopBarriers(c, fx, barriers));
-    }
-
-    static void collectGuardTestedVarsInTree(
-            HirExpr expr, Set<Integer> nullTypeOut, Set<Integer> boundsOut) {
-        if (expr == null) {
-            return;
-        }
-        switch (expr) {
-            case HirExpr.If i -> collectGuardTestedVars(i.cond(), nullTypeOut, boundsOut);
-            case HirExpr.Logic l -> collectGuardTestedVars(l.left(), nullTypeOut, boundsOut);
-            case HirExpr.While w -> collectGuardTestedVars(w.cond(), nullTypeOut, boundsOut);
-            case HirExpr.Match m -> {
-                if (unwrapNarrow(m.scrutinee()) instanceof HirExpr.VarRead vr) {
-                    nullTypeOut.add(vr.var().id());
-                    boundsOut.add(vr.var().id());
-                }
-                for (HirExpr.MatchArm arm : m.arms()) {
-                    if (arm.guard() != null) {
-                        collectGuardTestedVars(arm.guard(), nullTypeOut, boundsOut);
-                    }
-                }
-            }
-            case HirExpr.Binary b -> {
-                if ((b.op() == HirExpr.BinaryOp.FLOOR_DIV || b.op() == HirExpr.BinaryOp.MOD)
-                        && !HirEffectAnalysis.isProvenNonZeroInteger(b.right())
-                        && unwrapNarrow(b.right()) instanceof HirExpr.VarRead vr) {
-                    boundsOut.add(vr.var().id());
-                }
-            }
-            case HirExpr.Intrinsic in
-                    when in.op() instanceof org.babblelang.ir.hir.HirIntrinsic.ArrayCreate ac -> {
-                if (ac.kind() == LoweringTargets.ArrayCreationKind.SIZE
-                        && in.args().size() == 1
-                        && !HirEffectAnalysis.isProvenNonNegativeInt(in.args().get(0))
-                        && unwrapNarrow(in.args().get(0)) instanceof HirExpr.VarRead vr) {
-                    boundsOut.add(vr.var().id());
-                }
-            }
-            case HirExpr.Call c -> {
-                boolean isStep =
-                        c.args().size() == 1
-                                && switch (c.target()) {
-                                    case HirCallTarget.CoreMethod cm ->
-                                            "step".equals(cm.memberName());
-                                    case HirCallTarget.JavaMethod jm ->
-                                            "step".equals(jm.target().method().getName());
-                                    default -> false;
-                                };
-                if (isStep && unwrapNarrow(c.argExpr(0)) instanceof HirExpr.VarRead vr) {
-                    boundsOut.add(vr.var().id());
-                }
-            }
-            default -> {}
-        }
-        expr.forEachChild(c -> collectGuardTestedVarsInTree(c, nullTypeOut, boundsOut));
-    }
-
-    private static void collectGuardTestedVars(
-            HirExpr cond, Set<Integer> nullTypeOut, Set<Integer> boundsOut) {
-        HirExpr cur = HirRewriter.unwrapTransparent(cond);
-        while (cur instanceof HirExpr.Unary u && u.op() == HirExpr.UnaryOp.NOT) {
-            cur = HirRewriter.unwrapTransparent(u.operand());
-        }
-        if (cur instanceof HirExpr.Logic l) {
-            collectGuardTestedVars(l.left(), nullTypeOut, boundsOut);
-            collectGuardTestedVars(l.right(), nullTypeOut, boundsOut);
-            return;
-        }
-        if (cur instanceof HirExpr.Binary b && b.op().isComparison()) {
-            HirExpr l = unwrapNarrow(b.left());
-            HirExpr r = unwrapNarrow(b.right());
-            if ((b.op() == HirExpr.BinaryOp.EQ || b.op() == HirExpr.BinaryOp.NEQ)) {
-                if (l instanceof HirExpr.VarRead vr
-                        && r instanceof HirExpr.Const c
-                        && c.value() == null) {
-                    nullTypeOut.add(vr.var().id());
-                } else if (r instanceof HirExpr.VarRead vr
-                        && l instanceof HirExpr.Const c
-                        && c.value() == null) {
-                    nullTypeOut.add(vr.var().id());
-                }
-            }
-            if (l instanceof HirExpr.VarRead vr) {
-                boundsOut.add(vr.var().id());
-            } else {
-                Integer arrId = HirRangeBounds.detectArraySizeExpr(l, Map.of());
-                if (arrId != null) {
-                    boundsOut.add(arrId);
-                }
-            }
-            if (r instanceof HirExpr.VarRead vr) {
-                boundsOut.add(vr.var().id());
-            } else {
-                Integer arrId = HirRangeBounds.detectArraySizeExpr(r, Map.of());
-                if (arrId != null) {
-                    boundsOut.add(arrId);
-                }
-            }
-            return;
-        }
-        if (cur instanceof HirExpr.Is isExpr) {
-            HirExpr l = unwrapNarrow(isExpr.left());
-            if (l instanceof HirExpr.VarRead vr) {
-                nullTypeOut.add(vr.var().id());
-            }
-            return;
-        }
-        if (cur instanceof HirExpr.Call c && c.args().size() == 1) {
-            boolean isContains =
-                    switch (c.target()) {
-                        case HirCallTarget.CoreMethod cm -> "contains".equals(cm.memberName());
-                        case HirCallTarget.JavaMethod jm ->
-                                jm.target().method().getName().startsWith("contains");
-                        default -> false;
-                    };
-            if (isContains && unwrapNarrow(c.argExpr(0)) instanceof HirExpr.VarRead vr) {
-                boundsOut.add(vr.var().id());
-            }
-        }
     }
 
     static HirExpr unwrapNarrow(HirExpr expr) {

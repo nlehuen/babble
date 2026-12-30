@@ -409,7 +409,6 @@ fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {nothrow unique}
 ```hir
 ;; hir -O2 fn=checkNonNeg
 fn checkNonNeg (s:obj, xs:obj, x:int) -> bool {nothrow unique}
-  (>=:bool (jcall String.length var(s)) 0:int)
   true:bool
 ```
 

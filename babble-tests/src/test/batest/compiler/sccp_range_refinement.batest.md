@@ -78,7 +78,7 @@ fn sccpRng (a:obj, i:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=sccpRng
-fn sccpRng (a:obj, i:int) -> int {pure unique}
+fn sccpRng (a:obj, i:int) -> int {nothrow unique}
   (block
     (def $cse0 (array-op SIZE var(a)))
     (def r1 (range ..< 0:int var($cse0)))
@@ -128,16 +128,9 @@ fn bndMath (a:int, b:int, n:int) -> int {nothrow unique}
 ```hir
 ;; hir -O2 fn=bndMath
 fn bndMath (a:int, b:int, n:int) -> int {nothrow unique}
-  (def r1 (range ..< 1:int 10:int))
-  (def r2 (jcall IntRange.step (range ..< 0:int var(n)) 2:int))
   (def m (if (and (<:bool var(a) 3:int) (>:bool var(b) 5:int)) (+:int var(a) var(b)) 0:int))
   (def p (if (>=:bool var(a) 0:int) var(a) 0:int))
-  (block
-    (jcall IntRange.startInt var(r1))
-    (jcall IntRange.endInt var(r1))
-    (jcall IntRange.startInt var(r2))
-    (jcall Range.isEmpty var(r1))
-    (+:int (+:int var(m) var(p)) 12:int))
+  (+:int (+:int var(m) var(p)) 12:int)
 ```
 
 ## HirBoundsTransfer byte array fill and endian slice or array bounds

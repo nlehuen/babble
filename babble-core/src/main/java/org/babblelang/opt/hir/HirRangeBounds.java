@@ -245,8 +245,8 @@ record HirRangeBounds(
     }
 
     /**
-     * Returns the non-captured local array/slice variable ID if {@code expr} is {@code arr.size()}
-     * or {@code sl.size()}.
+     * Returns the non-captured local array/slice/string variable ID if {@code expr} is {@code
+     * arr.size()}, {@code sl.size()}, or {@code s.length()} (or an alias thereof).
      */
     static Integer detectArraySizeExpr(HirExpr expr, Map<Integer, Integer> arrayLenVar) {
         if (expr == null) {
@@ -265,6 +265,12 @@ record HirRangeBounds(
                     && !vr.var().cell()) {
                 return vr.var().id();
             }
+        }
+        if (HirBoundsTransferStrings.isStringLengthCall(cur)
+                && unwrap(((HirExpr.Call) cur).receiver()) instanceof HirExpr.VarRead vr
+                && !vr.var().isCaptured()
+                && !vr.var().cell()) {
+            return vr.var().id();
         }
         if (cur instanceof HirExpr.VarRead vr
                 && !vr.var().isCaptured()

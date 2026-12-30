@@ -431,6 +431,17 @@ public final class Slice implements Iterable<Object> {
         return ArraySupport.get(backing, idx);
     }
 
+    public Object getUnchecked(int i) {
+        int idx = offset + i * stride;
+        if (halfKind == HALF_F16) {
+            return Float16.fromBits(((short[]) backing)[idx]);
+        }
+        if (halfKind == HALF_BF16) {
+            return BFloat16.fromBits(((short[]) backing)[idx]);
+        }
+        return ArraySupport.get(backing, idx);
+    }
+
     /** Generic element write (used by Interpreter and polymorphic calls). */
     public Object set(int i, Object v) {
         checkElem(i, length);
@@ -440,6 +451,103 @@ public final class Slice implements Iterable<Object> {
             return null;
         }
         return ArraySupport.set(backing, idx, v);
+    }
+
+    // ---------------------------------------------------------------- unchecked element access
+    // (BIP096-I6: emitted only when SliceOp.inBounds() proves 0 <= i < length)
+
+    public float getFloatUnchecked(int i) {
+        return ((float[]) backing)[offset + i * stride];
+    }
+
+    public void setFloatUnchecked(int i, float v) {
+        ((float[]) backing)[offset + i * stride] = v;
+    }
+
+    public double getDoubleUnchecked(int i) {
+        return ((double[]) backing)[offset + i * stride];
+    }
+
+    public void setDoubleUnchecked(int i, double v) {
+        ((double[]) backing)[offset + i * stride] = v;
+    }
+
+    public int getIntUnchecked(int i) {
+        return ((int[]) backing)[offset + i * stride];
+    }
+
+    public void setIntUnchecked(int i, int v) {
+        ((int[]) backing)[offset + i * stride] = v;
+    }
+
+    public long getLongUnchecked(int i) {
+        return ((long[]) backing)[offset + i * stride];
+    }
+
+    public void setLongUnchecked(int i, long v) {
+        ((long[]) backing)[offset + i * stride] = v;
+    }
+
+    public byte getByteUnchecked(int i) {
+        return ((byte[]) backing)[offset + i * stride];
+    }
+
+    public void setByteUnchecked(int i, byte v) {
+        ((byte[]) backing)[offset + i * stride] = v;
+    }
+
+    public short getShortUnchecked(int i) {
+        return ((short[]) backing)[offset + i * stride];
+    }
+
+    public void setShortUnchecked(int i, short v) {
+        ((short[]) backing)[offset + i * stride] = v;
+    }
+
+    public char getCharUnchecked(int i) {
+        return ((char[]) backing)[offset + i * stride];
+    }
+
+    public void setCharUnchecked(int i, char v) {
+        ((char[]) backing)[offset + i * stride] = v;
+    }
+
+    public boolean getBoolUnchecked(int i) {
+        return ((boolean[]) backing)[offset + i * stride];
+    }
+
+    public void setBoolUnchecked(int i, boolean v) {
+        ((boolean[]) backing)[offset + i * stride] = v;
+    }
+
+    public Object getObjectUnchecked(int i) {
+        int idx = offset + i * stride;
+        if (halfKind == HALF_F16) {
+            return Float16.fromBits(((short[]) backing)[idx]);
+        }
+        if (halfKind == HALF_BF16) {
+            return BFloat16.fromBits(((short[]) backing)[idx]);
+        }
+        return ((Object[]) backing)[idx];
+    }
+
+    public void setObjectUnchecked(int i, Object v) {
+        int idx = offset + i * stride;
+        if (halfKind == HALF_F16) {
+            ((short[]) backing)[idx] =
+                    v instanceof Float16 f16
+                            ? f16.rawBits()
+                            : Float16.fromDoubleBits(((Number) v).doubleValue());
+            return;
+        }
+        if (halfKind == HALF_BF16) {
+            ((short[]) backing)[idx] =
+                    v instanceof BFloat16 bf16
+                            ? bf16.rawBits()
+                            : BFloat16.fromDoubleBits(((Number) v).doubleValue());
+            return;
+        }
+        ((Object[]) backing)[idx] = v;
     }
 
     // ---------------------------------------------------------------- bulk ops
@@ -903,6 +1011,120 @@ public final class Slice implements Iterable<Object> {
     public void setF64BE(int off, double val) {
         requireUnitStride();
         checkSub(off, 8);
+        ByteArrayLittleEndian.setF64BE((byte[]) backing, offset + off, val);
+    }
+
+    public int getU8Unchecked(int off) {
+        return ((byte[]) backing)[offset + off * stride] & 0xFF;
+    }
+
+    public int getI16LEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getI16LE((byte[]) backing, offset + off);
+    }
+
+    public int getI16BEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getI16BE((byte[]) backing, offset + off);
+    }
+
+    public int getU16LEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getU16LE((byte[]) backing, offset + off);
+    }
+
+    public int getU16BEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getU16BE((byte[]) backing, offset + off);
+    }
+
+    public int getI32LEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getI32LE((byte[]) backing, offset + off);
+    }
+
+    public int getI32BEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getI32BE((byte[]) backing, offset + off);
+    }
+
+    public long getI64LEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getI64LE((byte[]) backing, offset + off);
+    }
+
+    public long getI64BEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getI64BE((byte[]) backing, offset + off);
+    }
+
+    public float getF32LEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getF32LE((byte[]) backing, offset + off);
+    }
+
+    public float getF32BEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getF32BE((byte[]) backing, offset + off);
+    }
+
+    public double getF64LEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getF64LE((byte[]) backing, offset + off);
+    }
+
+    public double getF64BEUnchecked(int off) {
+        requireUnitStride();
+        return ByteArrayLittleEndian.getF64BE((byte[]) backing, offset + off);
+    }
+
+    public void setI16LEUnchecked(int off, int val) {
+        requireUnitStride();
+        ByteArrayLittleEndian.setI16LE((byte[]) backing, offset + off, val);
+    }
+
+    public void setI16BEUnchecked(int off, int val) {
+        requireUnitStride();
+        ByteArrayLittleEndian.setI16BE((byte[]) backing, offset + off, val);
+    }
+
+    public void setI32LEUnchecked(int off, int val) {
+        requireUnitStride();
+        ByteArrayLittleEndian.setI32LE((byte[]) backing, offset + off, val);
+    }
+
+    public void setI32BEUnchecked(int off, int val) {
+        requireUnitStride();
+        ByteArrayLittleEndian.setI32BE((byte[]) backing, offset + off, val);
+    }
+
+    public void setI64LEUnchecked(int off, long val) {
+        requireUnitStride();
+        ByteArrayLittleEndian.setI64LE((byte[]) backing, offset + off, val);
+    }
+
+    public void setI64BEUnchecked(int off, long val) {
+        requireUnitStride();
+        ByteArrayLittleEndian.setI64BE((byte[]) backing, offset + off, val);
+    }
+
+    public void setF32LEUnchecked(int off, float val) {
+        requireUnitStride();
+        ByteArrayLittleEndian.setF32LE((byte[]) backing, offset + off, val);
+    }
+
+    public void setF32BEUnchecked(int off, float val) {
+        requireUnitStride();
+        ByteArrayLittleEndian.setF32BE((byte[]) backing, offset + off, val);
+    }
+
+    public void setF64LEUnchecked(int off, double val) {
+        requireUnitStride();
+        ByteArrayLittleEndian.setF64LE((byte[]) backing, offset + off, val);
+    }
+
+    public void setF64BEUnchecked(int off, double val) {
+        requireUnitStride();
         ByteArrayLittleEndian.setF64BE((byte[]) backing, offset + off, val);
     }
 

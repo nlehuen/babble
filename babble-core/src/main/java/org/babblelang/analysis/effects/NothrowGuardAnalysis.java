@@ -1,6 +1,5 @@
 package org.babblelang.analysis.effects;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +55,9 @@ final class NothrowGuardAnalysis {
         Type eff = w.effectiveType(expr);
         IntBounds bounds = eff != null ? Type.effectiveIntBounds(eff) : null;
         if (bounds != null && bounds.isNonNegative()) {
+            return true;
+        }
+        if (isNonNegativeSizeExpr(w, expr)) {
             return true;
         }
         BindingId id = trackableBinding(w, expr);
@@ -203,7 +205,6 @@ final class NothrowGuardAnalysis {
             if (nonEmpty) {
                 w.flow.nonEmptyContainers.add(containerSize);
             }
-            return;
         }
         BindingId id = trackableBinding(w, lhs);
         if (id == null) {
@@ -383,28 +384,8 @@ final class NothrowGuardAnalysis {
     }
 
     static boolean isNonViewListExpr(CoreEffectAnalyzer w, TypedExpr expr) {
-        TypedExpr e = unwrapParenBlock(expr);
-        if (e == null) {
-            return false;
-        }
-        Type eff = Type.withoutNull(w.effectiveType(e));
-        if (eff instanceof JavaInstanceType ji && ji.type() == ArrayList.class) {
-            return true;
-        }
-        if (e instanceof TypedExpr.CollectionNew cn && cn.spec() == CoreCollectionSpec.LIST) {
-            return true;
-        }
-        if (e instanceof TypedExpr.CallJava cj
-                && cj.member() != null
-                && cj.member().isConstructor()
-                && cj.member().owner() == ArrayList.class) {
-            return true;
-        }
-        if (e instanceof TypedExpr.VarRef vr) {
-            BindingId id = trackableBinding(w, vr);
-            return id != null && w.flow.coreListBindings.contains(id);
-        }
-        return false;
+        return ConcreteCollectionNothrow.defaultCollectionKindOf(w, expr)
+                == CoreCollectionSpec.LIST;
     }
 
     static void onBindingAssigned(CoreEffectAnalyzer w, BindingId id) {
@@ -414,7 +395,9 @@ final class NothrowGuardAnalysis {
         w.flow.nonZeroBindings.remove(id);
         w.flow.nonNegativeBindings.remove(id);
         w.flow.nonEmptyContainers.remove(id);
-        w.flow.coreListBindings.remove(id);
+        w.flow.defaultCollections.remove(id);
+        w.flow.sizeAliasOf.remove(id);
+        removeContainerFromValueMap(w.flow.sizeAliasOf, id);
         w.flow.inBoundsOf.remove(id);
         w.flow.upperBoundOf.remove(id);
         removeContainerFromBoundMap(w.flow.inBoundsOf, id);
@@ -435,16 +418,24 @@ final class NothrowGuardAnalysis {
                         && !info.isMemberOrStaticDef();
         boolean nonZero = trackable && plainRhs != null && isProvenNonZero(w, plainRhs);
         boolean nonNeg = trackable && plainRhs != null && isProvenNonNegative(w, plainRhs);
-        boolean coreList = trackable && plainRhs != null && isNonViewListExpr(w, plainRhs);
+        CoreCollectionSpec defCol =
+                trackable && plainRhs != null
+                        ? ConcreteCollectionNothrow.defaultCollectionKindOf(w, plainRhs)
+                        : null;
+        BindingId sizeCont =
+                trackable && plainRhs != null ? containerOfSizeExpr(w, plainRhs) : null;
         onBindingAssigned(w, id);
         if (nonZero) {
             w.flow.nonZeroBindings.add(id);
         }
-        if (nonNeg) {
+        if (nonNeg || sizeCont != null) {
             addNonNegativeAndPromote(w, id);
         }
-        if (coreList) {
-            w.flow.coreListBindings.add(id);
+        if (defCol != null) {
+            w.flow.defaultCollections.put(id, defCol);
+        }
+        if (sizeCont != null && !sizeCont.equals(id)) {
+            w.flow.sizeAliasOf.put(id, sizeCont);
         }
     }
 
@@ -461,6 +452,8 @@ final class NothrowGuardAnalysis {
         Set<BindingId> evicted = new HashSet<>();
         collectMatchingListContainers(
                 w, w.flow.nonEmptyContainers, directId, targetNodes, unknownTarget, evicted);
+        collectMatchingListContainers(
+                w, w.flow.sizeAliasOf.values(), directId, targetNodes, unknownTarget, evicted);
         for (Set<BindingId> cs : w.flow.inBoundsOf.values()) {
             collectMatchingListContainers(w, cs, directId, targetNodes, unknownTarget, evicted);
         }
@@ -469,6 +462,7 @@ final class NothrowGuardAnalysis {
         }
         for (BindingId id : evicted) {
             w.flow.nonEmptyContainers.remove(id);
+            removeContainerFromValueMap(w.flow.sizeAliasOf, id);
             removeContainerFromBoundMap(w.flow.inBoundsOf, id);
             removeContainerFromBoundMap(w.flow.upperBoundOf, id);
         }
@@ -477,6 +471,11 @@ final class NothrowGuardAnalysis {
     static void onExternalOrUnknownMutation(CoreEffectAnalyzer w) {
         Set<BindingId> evicted = new HashSet<>();
         for (BindingId c : w.flow.nonEmptyContainers) {
+            if (isMutableTrackedList(w, c)) {
+                evicted.add(c);
+            }
+        }
+        for (BindingId c : w.flow.sizeAliasOf.values()) {
             if (isMutableTrackedList(w, c)) {
                 evicted.add(c);
             }
@@ -497,6 +496,7 @@ final class NothrowGuardAnalysis {
         }
         for (BindingId id : evicted) {
             w.flow.nonEmptyContainers.remove(id);
+            removeContainerFromValueMap(w.flow.sizeAliasOf, id);
             removeContainerFromBoundMap(w.flow.inBoundsOf, id);
             removeContainerFromBoundMap(w.flow.upperBoundOf, id);
         }
@@ -644,9 +644,17 @@ final class NothrowGuardAnalysis {
         }
     }
 
+    private static void removeContainerFromValueMap(
+            Map<BindingId, BindingId> map, BindingId containerId) {
+        if (map.isEmpty()) {
+            return;
+        }
+        map.values().removeIf(containerId::equals);
+    }
+
     private static void collectMatchingListContainers(
             CoreEffectAnalyzer w,
-            Set<BindingId> candidates,
+            Iterable<BindingId> candidates,
             BindingId directId,
             Set<NodeId> targetNodes,
             boolean unknownTarget,
@@ -693,7 +701,7 @@ final class NothrowGuardAnalysis {
         return info != null && isListType(info.type());
     }
 
-    private static BindingId trackableBinding(CoreEffectAnalyzer w, TypedExpr expr) {
+    static BindingId trackableBinding(CoreEffectAnalyzer w, TypedExpr expr) {
         TypedExpr inner = unwrapWiden(expr);
         if (!(inner instanceof TypedExpr.VarRef vr)) {
             return null;
@@ -742,14 +750,75 @@ final class NothrowGuardAnalysis {
                 || (t instanceof Type.CoreCollection cc && "list".equals(cc.kind()));
     }
 
+    private static boolean isNonNegativeSizeExpr(CoreEffectAnalyzer w, TypedExpr expr) {
+        TypedExpr e = unwrapWiden(expr);
+        if (e instanceof TypedExpr.CallCollection cc
+                && "size".equals(cc.methodName())
+                && !cc.safeNull()
+                && cc.args().isEmpty()
+                && cc.calleeCheckedType() == null) {
+            return ConcreteCollectionNothrow.defaultCollectionKindOf(w, cc.receiver()) != null;
+        }
+        if (e instanceof TypedExpr.CallJava cj
+                && cj.receiver() != null
+                && cj.member() != null
+                && "length".equals(cj.member().name())
+                && !cj.safeNull()
+                && cj.args().isEmpty()
+                && cj.checkedType() == null
+                && Type.withoutNull(w.effectiveType(cj.receiver())) == Type.STRING
+                && !Type.containsNull(w.effectiveType(cj.receiver()))) {
+            return true;
+        }
+        TypedExpr recv = null;
+        String m = null;
+        if (e instanceof TypedExpr.CallMethod cm
+                && !cm.safeNull()
+                && cm.args().isEmpty()
+                && cm.calleeCheckedType() == null
+                && TypedExpr.checkedTypeOf(cm) == null) {
+            recv = cm.receiver();
+            m = cm.methodName();
+        } else if (e instanceof TypedExpr.InvokeValue iv
+                && iv.args().isEmpty()
+                && !hasSafeNullOrChecked(iv, iv.args())) {
+            TypedExpr callee = unwrapTypeApply(iv.calleeExpr());
+            recv = selectorReceiver(callee);
+            m = selectorMemberName(callee);
+        } else if (e instanceof TypedExpr.CallBabble cb
+                && cb.args().isEmpty()
+                && !hasSafeNullOrChecked(cb, cb.args())) {
+            TypedExpr callee = unwrapTypeApply(cb.calleeExpr());
+            recv = selectorReceiver(callee);
+            m = selectorMemberName(callee);
+        }
+        if (recv != null && ("size".equals(m) || "length".equals(m))) {
+            Type rt = w.effectiveType(recv);
+            if (rt == null || Type.containsNull(rt)) {
+                return false;
+            }
+            return rt instanceof Type.Array
+                    || rt instanceof Type.Slice
+                    || rt instanceof org.babblelang.analysis.model.TupleType
+                    || rt instanceof Type.FlagSet
+                    || ("size".equals(m) && isNonViewListExpr(w, recv));
+        }
+        return false;
+    }
+
     private static BindingId containerOfSizeExpr(CoreEffectAnalyzer w, TypedExpr expr) {
         TypedExpr e = unwrapWiden(expr);
+        BindingId aliasId = trackableBinding(w, e);
+        if (aliasId != null) {
+            return w.flow.sizeAliasOf.get(aliasId);
+        }
         if (e instanceof TypedExpr.CallCollection cc
                 && cc.receiverKind() == TypedExpr.CollectionReceiverKind.LIST
                 && "size".equals(cc.methodName())
                 && !cc.safeNull()
                 && cc.args().isEmpty()
-                && cc.calleeCheckedType() == null) {
+                && cc.calleeCheckedType() == null
+                && isNonViewListExpr(w, cc.receiver())) {
             return trackableContainerBinding(w, cc.receiver());
         }
         if (e instanceof TypedExpr.CallJava cj
@@ -779,7 +848,9 @@ final class NothrowGuardAnalysis {
                 && cm.args().isEmpty()
                 && cm.calleeCheckedType() == null) {
             Type rt = Type.withoutNull(w.effectiveType(cm.receiver()));
-            if (rt instanceof Type.Array || rt instanceof Type.Slice || isListType(rt)) {
+            if (rt instanceof Type.Array
+                    || rt instanceof Type.Slice
+                    || (isListType(rt) && isNonViewListExpr(w, cm.receiver()))) {
                 return trackableContainerBinding(w, cm.receiver());
             }
         }
@@ -791,7 +862,9 @@ final class NothrowGuardAnalysis {
             String m = selectorMemberName(callee);
             if (recv != null && "size".equals(m)) {
                 Type rt = Type.withoutNull(w.effectiveType(recv));
-                if (rt instanceof Type.Array || rt instanceof Type.Slice || isListType(rt)) {
+                if (rt instanceof Type.Array
+                        || rt instanceof Type.Slice
+                        || (isListType(rt) && isNonViewListExpr(w, recv))) {
                     return trackableContainerBinding(w, recv);
                 }
             }
@@ -804,7 +877,9 @@ final class NothrowGuardAnalysis {
             String m = selectorMemberName(callee);
             if (recv != null && "size".equals(m)) {
                 Type rt = Type.withoutNull(w.effectiveType(recv));
-                if (rt instanceof Type.Array || rt instanceof Type.Slice || isListType(rt)) {
+                if (rt instanceof Type.Array
+                        || rt instanceof Type.Slice
+                        || (isListType(rt) && isNonViewListExpr(w, recv))) {
                     return trackableContainerBinding(w, recv);
                 }
             }
@@ -819,7 +894,8 @@ final class NothrowGuardAnalysis {
                 && "isEmpty".equals(cc.methodName())
                 && !cc.safeNull()
                 && cc.args().isEmpty()
-                && cc.calleeCheckedType() == null) {
+                && cc.calleeCheckedType() == null
+                && isNonViewListExpr(w, cc.receiver())) {
             return trackableContainerBinding(w, cc.receiver());
         }
         if (e instanceof TypedExpr.CallJava cj
@@ -839,7 +915,9 @@ final class NothrowGuardAnalysis {
                 && cm.args().isEmpty()
                 && cm.calleeCheckedType() == null) {
             Type rt = Type.withoutNull(w.effectiveType(cm.receiver()));
-            if (rt instanceof Type.Array || rt instanceof Type.Slice || isListType(rt)) {
+            if (rt instanceof Type.Array
+                    || rt instanceof Type.Slice
+                    || (isListType(rt) && isNonViewListExpr(w, cm.receiver()))) {
                 return trackableContainerBinding(w, cm.receiver());
             }
         }
@@ -851,7 +929,9 @@ final class NothrowGuardAnalysis {
             String m = selectorMemberName(callee);
             if (recv != null && "isEmpty".equals(m)) {
                 Type rt = Type.withoutNull(w.effectiveType(recv));
-                if (rt instanceof Type.Array || rt instanceof Type.Slice || isListType(rt)) {
+                if (rt instanceof Type.Array
+                        || rt instanceof Type.Slice
+                        || (isListType(rt) && isNonViewListExpr(w, recv))) {
                     return trackableContainerBinding(w, recv);
                 }
             }
@@ -1029,7 +1109,7 @@ final class NothrowGuardAnalysis {
         }
     }
 
-    private static TypedExpr unwrapParenBlock(TypedExpr expr) {
+    static TypedExpr unwrapParenBlock(TypedExpr expr) {
         TypedExpr cur = expr;
         while (cur instanceof TypedExpr.Block b
                 && b.statements().size() == 1

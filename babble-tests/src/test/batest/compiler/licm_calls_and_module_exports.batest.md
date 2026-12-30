@@ -378,11 +378,13 @@ fn runJavaF (n:int) -> int {io}
 fn runJavaF (n:int) -> int {io}
   (def d (jnew JavaClassDemo))
   (def s 0:int)
-  (for-range _ ..< 0:int var(n)
-    (block
-      (def f (get-jfield JavaClassDemo.label var(d)))
-      (def v (get-jfield VarArgsCtor.summary (jnew VarArgsCtor (if (>:bool var(n) 0:int) "p" "q") 1:int)))
-      (if (and (!=:bool var(f) null) (!=:bool var(v) null)) (box (set s += (+:int (jcall String.length (narrow.nonnull var(f))) (jcall String.length (narrow.nonnull var(v)))))))))
+  (block
+    (def $licm0 (get-jfield JavaClassDemo.label var(d)))
+    (for-range _ ..< 0:int var(n)
+      (block
+        (def f var($licm0))
+        (def v (get-jfield VarArgsCtor.summary (jnew VarArgsCtor (if (>:bool var(n) 0:int) "p" "q") 1:int)))
+        (if (and (!=:bool var(f) null) (!=:bool var(v) null)) (box (set s += (+:int (jcall String.length (narrow.nonnull var(f))) (jcall String.length (narrow.nonnull var(v))))))))))
   (if (<:bool var(n) 0:int) (tail-call runJavaF 0:int) var(s))
 ```
 
@@ -393,11 +395,13 @@ fn runJavaF (n:int) -> int {io}
     (def $cse0 name(Demo))
     (def d (jnew JavaClassDemo))
     (def s 0:int)
-    (for-range _ ..< 0:int var(n)
-      (block
-        (def f (get-jfield JavaClassDemo.label var(d)))
-        (def v (get-jfield VarArgsCtor.summary (jnew VarArgsCtor (if (>:bool var(n) 0:int) "p" "q") 1:int)))
-        (if (and (!=:bool var(f) null) (!=:bool var(v) null)) (box (set s += (+:int (jcall String.length (narrow.nonnull var(f))) (jcall String.length (narrow.nonnull var(v))))))))))
+    (block
+      (def $licm0 (get-jfield JavaClassDemo.label var(d)))
+      (for-range _ ..< 0:int var(n)
+        (block
+          (def f var($licm0))
+          (def v (get-jfield VarArgsCtor.summary (jnew VarArgsCtor (if (>:bool var(n) 0:int) "p" "q") 1:int)))
+          (if (and (!=:bool var($licm0) null) (!=:bool var(v) null)) (box (set s += (+:int (jcall String.length (narrow.nonnull var(f))) (jcall String.length (narrow.nonnull var(v)))))))))))
   (if (<:bool var(n) 0:int) (tail-call runJavaF 0:int) var(s))
 ```
 

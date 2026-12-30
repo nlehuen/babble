@@ -41,7 +41,7 @@ assert(sumPipeline(0) == 0 and sumPipeline(1) == 1 and sumPipeline(10) == 65)
 
 ```hir
 ;; hir -O0 fn=sumPipeline
-fn sumPipeline (n:int) -> int {pure unique}
+fn sumPipeline (n:int) -> int {nothrow unique}
   (def evens (core-new list))
   (for-range x ..< 0:int var(n)
     (block
@@ -59,7 +59,7 @@ fn sumPipeline (n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=sumPipeline
-fn sumPipeline (n:int) -> int {pure unique}
+fn sumPipeline (n:int) -> int {nothrow unique}
   (def evens (core-new list))
   (for-range x ..< 0:int var(n)
     (block
@@ -480,7 +480,7 @@ assert(fusionMutVar(1) == 311)
 
 ```hir
 ;; hir -O0 fn=fusionMutVar
-fn fusionMutVar (initBias:int) -> int {pure unique}
+fn fusionMutVar (initBias:int) -> int {nothrow unique}
   (def bias var(initBias))
   (if (>:bool var(initBias) 0:int) (box (block (set bias += 1:int))))
   (def shifted (core-new list))
@@ -497,7 +497,7 @@ fn fusionMutVar (initBias:int) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=fusionMutVar
-fn fusionMutVar (initBias:int) -> int {pure unique}
+fn fusionMutVar (initBias:int) -> int {nothrow unique}
   (def bias var(initBias))
   (if (>:bool var(initBias) 0:int) (box (set bias += 1:int)))
   (def shifted (core-new list))
@@ -514,7 +514,7 @@ fn fusionMutVar (initBias:int) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=fusionMutVar
-fn fusionMutVar (initBias:int) -> int {pure unique}
+fn fusionMutVar (initBias:int) -> int {nothrow unique}
   (def bias var(initBias))
   (if (>:bool var(initBias) 0:int) (box (set bias += 1:int)))
   (def shifted (core-new list))
@@ -547,7 +547,7 @@ assert(revPushAndLogic(10) == -120.0)
 
 ```hir
 ;; hir -O0 fn=revPushAndLogic
-fn revPushAndLogic (n:int) -> double {pure unique}
+fn revPushAndLogic (n:int) -> double {nothrow unique}
   (def shifted (core-new list))
   (for-range x .. 0:int var(n)
     (block
@@ -562,7 +562,7 @@ fn revPushAndLogic (n:int) -> double {pure unique}
 
 ```hir
 ;; hir -O1 fn=revPushAndLogic
-fn revPushAndLogic (n:int) -> double {pure unique}
+fn revPushAndLogic (n:int) -> double {nothrow unique}
   (def shifted (core-new list))
   (for-range x .. 0:int var(n)
     (block
@@ -616,7 +616,7 @@ assert(seqFold(20) == 10 and seqFold(3) == 6)
 
 ```hir
 ;; hir -O0 fn=seqFold
-fn seqFold (n:int) -> int {pure unique}
+fn seqFold (n:int) -> int {nothrow unique}
   (def tmp (core-new list))
   (for-range x .. 0:int var(n)
     (block
@@ -630,7 +630,7 @@ fn seqFold (n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=seqFold
-fn seqFold (n:int) -> int {pure unique}
+fn seqFold (n:int) -> int {nothrow unique}
   (def tmp (core-new list))
   (for-range x .. 0:int var(n)
     (block
@@ -801,7 +801,7 @@ assert(strPipe(" ok ", "no") == 1 and strPipe("ok", " ok ") == 2)
 
 ```hir
 ;; hir -O0 fn=strPipe
-fn strPipe (a:obj, b:obj) -> int {pure unique}
+fn strPipe (a:obj, b:obj) -> int {nothrow unique}
   (def tmp (core-new list))
   (for-range i .. 0:int 1:int
     (block
@@ -815,7 +815,7 @@ fn strPipe (a:obj, b:obj) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=strPipe
-fn strPipe (a:obj, b:obj) -> int {pure unique}
+fn strPipe (a:obj, b:obj) -> int {nothrow unique}
   (def tmp (core-new list))
   (for-range i .. 0:int 1:int
     (block
@@ -829,7 +829,7 @@ fn strPipe (a:obj, b:obj) -> int {pure unique}
 
 ```hir
 ;; hir -O2 fn=strPipe
-fn strPipe (a:obj, b:obj) -> int {pure unique}
+fn strPipe (a:obj, b:obj) -> int {nothrow unique}
   (def n 0:int)
   (for-range i .. 0:int 1:int
     (block
@@ -853,7 +853,7 @@ assert(negNotPipe(10) == -12)
 
 ```hir
 ;; hir -O0 fn=negNotPipe
-fn negNotPipe (n:int) -> int {pure unique}
+fn negNotPipe (n:int) -> int {nothrow unique}
   (def negs (core-new list))
   (for-range x .. 0:int var(n)
     (block
@@ -867,7 +867,7 @@ fn negNotPipe (n:int) -> int {pure unique}
 
 ```hir
 ;; hir -O1 fn=negNotPipe
-fn negNotPipe (n:int) -> int {pure unique}
+fn negNotPipe (n:int) -> int {nothrow unique}
   (def negs (core-new list))
   (for-range x .. 0:int var(n)
     (block
@@ -914,7 +914,7 @@ assert(distNest(10) == 255.0 and distNest(2) == 93.0)
 
 ```hir
 ;; hir -O0 fn=distNest
-fn distNest (n:int) -> double {pure unique}
+fn distNest (n:int) -> double {nothrow unique}
   (def vs (core-new list))
   (for-range x .. 0:int var(n)
     (block
@@ -934,7 +934,7 @@ fn distNest (n:int) -> double {pure unique}
 
 ```hir
 ;; hir -O1 fn=distNest
-fn distNest (n:int) -> double {pure unique}
+fn distNest (n:int) -> double {nothrow unique}
   (def vs (core-new list))
   (for-range x .. 0:int var(n)
     (block
@@ -955,7 +955,7 @@ fn distNest (n:int) -> double {pure unique}
 
 ```hir
 ;; hir -O2 fn=distNest
-fn distNest (n:int) -> double {pure unique}
+fn distNest (n:int) -> double {nothrow unique}
   (def seen (core-new set))
   (def tot 0.0:double)
   (block

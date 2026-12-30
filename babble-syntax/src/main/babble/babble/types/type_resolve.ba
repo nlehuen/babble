@@ -616,7 +616,7 @@ def lookupNominalMember = fn (
             ty = m.substituteDims(ty, freeze(dimEnv), map())
         )
         if ty != hit.ty then (
-            return m.MemberSig(hit.name, ty, hit.isMethod, hit.isVar, hit.isPrivate, hit.isStatic, hit.doc, hit.cap, hit.isMutMethod)
+            return m.MemberSig(hit.name, ty, hit.isMethod, hit.isVar, hit.isPrivate, hit.isStatic, hit.doc, hit.cap, hit.isMutMethod, hit.defaultCollectionKind)
         )
         return hit
     )
@@ -788,6 +788,24 @@ def collectStaticMembers = fn (
     freeze(out)
 )
 
+def extractFieldDefaultCollection = fn (v: ast.Expr?, cScope: env.TypeScope): string -> (
+    var cur = v
+    while cur != null do (
+        if cur is ast.BlockExpr and cur.exprs.size() == 1 then (
+            cur = cur.exprs.get(0)
+        ) else if cur is ast.TypeApplyExpr then (
+            cur = cur.target
+        ) else if cur is ast.CallExpr and cur.callee is ast.IdentExpr and cur.callee.name == "freeze" and cScope.lookupBindingConst("freeze") == null and cur.args.size() == 1 and not cur.args.get(0).spread then (
+            cur = cur.args.get(0).value
+        ) else (
+            break
+        )
+    )
+    if not (cur is ast.CallExpr) then (return "")
+    def made = if cur.callee is ast.TypeApplyExpr then (cur.callee.target) else (cur.callee)
+    if made is ast.IdentExpr and (made.name == "list" or made.name == "set" or made.name == "map" or made.name == "entry") and cScope.lookupBindingConst(made.name) == null then (made.name) else ("")
+)
+
 def hasPrivateInit = fn (ce: ast.ClassExpr): bool -> (
     var inits = 0
     var isPrivate = false
@@ -891,7 +909,8 @@ export def registerClassSkeleton = fn (
             var isMutM = false
             if mt is m.TFn and mt.mutThis then (isMutM = true)
             if mt is m.TOverload then (for alt in mt.alts do (if alt.mutThis then (isMutM = true)))
-            members.put(st.name, m.MemberSig(st.name, mt, isMeth, st.isVar, st.visibility == ast.Visibility.PRIVATE, false, "", fCap, isMutM))
+            def defCol = if not isMeth and not st.isVar and st.value != null then (extractFieldDefaultCollection(st.value, cScope)) else ("")
+            members.put(st.name, m.MemberSig(st.name, mt, isMeth, st.isVar, st.visibility == ast.Visibility.PRIVATE, false, "", fCap, isMutM, defCol))
         )
     )
     def statics = collectStaticMembers(ce.staticBody, cScope, h, diags, resilient)

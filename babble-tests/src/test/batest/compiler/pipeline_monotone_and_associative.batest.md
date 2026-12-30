@@ -48,7 +48,7 @@ assert(jointSat() == 13005.0)
 
 ```hir
 ;; hir -O0 fn=jointSat
-fn jointSat () -> double {pure unique}
+fn jointSat () -> double {nothrow unique}
   (def scores (core-new list))
   (for-range x .. 0:int 5000:int
     (block
@@ -62,7 +62,7 @@ fn jointSat () -> double {pure unique}
 
 ```hir
 ;; hir -O1 fn=jointSat
-fn jointSat () -> double {pure unique}
+fn jointSat () -> double {nothrow unique}
   (def scores (core-new list))
   (for-range x .. 0:int 5000:int
     (block
@@ -715,7 +715,7 @@ assert(expPipe(0) == 1.0 and expPipe(1) > 3.7 and expPipe(1) < 3.8)
 
 ```hir
 ;; hir -O0 fn=expPipe
-fn expPipe (k:int) -> double {pure unique}
+fn expPipe (k:int) -> double {nothrow unique}
   (def vals (core-new list))
   (for-range x .. 0:int 5:int
     (block
@@ -729,7 +729,7 @@ fn expPipe (k:int) -> double {pure unique}
 
 ```hir
 ;; hir -O1 fn=expPipe
-fn expPipe (k:int) -> double {pure unique}
+fn expPipe (k:int) -> double {nothrow unique}
   (def vals (core-new list))
   (for-range x .. 0:int 5:int
     (block
@@ -743,7 +743,7 @@ fn expPipe (k:int) -> double {pure unique}
 
 ```hir
 ;; hir -O2 fn=expPipe
-fn expPipe (k:int) -> double {pure unique}
+fn expPipe (k:int) -> double {nothrow unique}
   (def vals (core-new list))
   (for-range x .. 0:int 5:int
     (block
@@ -838,7 +838,7 @@ assert(flippedAndLong() == 189.0)
 
 ```hir
 ;; hir -O0 fn=flippedAndLong
-fn flippedAndLong () -> double {pure unique}
+fn flippedAndLong () -> double {nothrow unique}
   (def scores (core-new list))
   (for-range x .. 0:int 100:int
     (block
@@ -856,7 +856,7 @@ fn flippedAndLong () -> double {pure unique}
 
 ```hir
 ;; hir -O1 fn=flippedAndLong
-fn flippedAndLong () -> double {pure unique}
+fn flippedAndLong () -> double {nothrow unique}
   (def scores (core-new list))
   (for-range x .. 0:int 100:int
     (block

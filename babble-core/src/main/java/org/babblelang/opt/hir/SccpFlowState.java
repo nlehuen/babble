@@ -155,7 +155,7 @@ final class SccpFlowState {
         void addLtArrayLen(int idxVarId, int arrVarId, int guardId) {
             Set<Integer> set = ltArrayLen.computeIfAbsent(idxVarId, k -> new HashSet<>());
             if (set.add(arrVarId) && guardId > 0) {
-                guardedVars.putIfAbsent(idxVarId, guardId);
+                guardedVars.merge(idxVarId, guardId, Math::max);
             }
         }
 
@@ -171,7 +171,7 @@ final class SccpFlowState {
                 if (prev == null || margin > prev) {
                     map.put(arrVarId, margin);
                     if (guardId > 0) {
-                        guardedVars.putIfAbsent(idxVarId, guardId);
+                        guardedVars.merge(idxVarId, guardId, Math::max);
                     }
                 }
             }
@@ -237,7 +237,7 @@ final class SccpFlowState {
             if (prev == null || minLen > prev) {
                 minArrayLen.put(arrVarId, minLen);
                 if (guardId > 0) {
-                    guardedVars.putIfAbsent(arrVarId, guardId);
+                    guardedVars.merge(arrVarId, guardId, Math::max);
                 }
             }
         }
@@ -615,6 +615,10 @@ final class SccpFlowState {
                         if (cl != null) {
                             return IntBounds.exact(cl);
                         }
+                        int minLen = flow.minLengthOf(vr.var().id());
+                        if (minLen > 0) {
+                            return IntBounds.of(minLen, Integer.MAX_VALUE);
+                        }
                     }
                     return IntBounds.NON_NEGATIVE_INT;
                 }
@@ -630,6 +634,10 @@ final class SccpFlowState {
                         if (cl != null) {
                             return IntBounds.exact(cl);
                         }
+                        int minLen = flow.minLengthOf(vr.var().id());
+                        if (minLen > 0) {
+                            return IntBounds.of(minLen, Integer.MAX_VALUE);
+                        }
                     }
                     return IntBounds.NON_NEGATIVE_INT;
                 }
@@ -638,6 +646,20 @@ final class SccpFlowState {
                     return sb;
                 }
             }
+        }
+        if (HirBoundsTransferStrings.isStringLengthCall(u)) {
+            if (HirRangeBounds.unwrap(((HirExpr.Call) u).receiver()) instanceof HirExpr.VarRead vr
+                    && isTrackable(vr.var())) {
+                Integer cl = flow.constArrayLen.get(vr.var().id());
+                if (cl != null) {
+                    return IntBounds.exact(cl);
+                }
+                int minLen = flow.minLengthOf(vr.var().id());
+                if (minLen > 0) {
+                    return IntBounds.of(minLen, Integer.MAX_VALUE);
+                }
+            }
+            return IntBounds.NON_NEGATIVE_INT;
         }
         if (depth < 16
                 && u instanceof HirExpr.Binary bin
@@ -841,6 +863,9 @@ final class SccpFlowState {
             case HirExpr.Unary u -> u.withMeta(newMeta);
             case HirExpr.Binary b -> b.withMeta(newMeta);
             case HirExpr.Coerce c -> c.withMeta(newMeta);
+            case HirExpr.If i -> i.withMeta(newMeta);
+            case HirExpr.Block blk -> blk.withMeta(newMeta);
+            case HirExpr.Match m -> m.withMeta(newMeta);
             case HirExpr.Intrinsic in ->
                     (in.op() instanceof HirIntrinsic.ArrayOp
                                     || in.op() instanceof HirIntrinsic.SliceOp)
@@ -928,6 +953,21 @@ final class SccpFlowState {
             flow.guardedVars.put(var.id(), rhsGuard);
         }
         HirExpr ru = HirRangeBounds.unwrap(rhs.expr());
+        if (rhs.lat().isConst() && rhs.lat().value() instanceof String s) {
+            flow.recordConstArrayLen(var.id(), s.length());
+        } else if (ru instanceof HirExpr.Const c && c.value() instanceof String s) {
+            flow.recordConstArrayLen(var.id(), s.length());
+        } else if (HirBoundsTransferStrings.isStringSubstring2Call(ru)) {
+            HirExpr.Call subCall = (HirExpr.Call) ru;
+            IntBounds sb = exprBounds(subCall.argExpr(0), flow);
+            IntBounds eb = exprBounds(subCall.argExpr(1), flow);
+            if (sb != null && eb != null && sb.isConstant() && eb.isConstant()) {
+                long len = eb.min() - sb.min();
+                if (sb.min() >= 0L && len >= 0L && len <= Integer.MAX_VALUE) {
+                    flow.recordConstArrayLen(var.id(), (int) len);
+                }
+            }
+        }
         Integer lenOfArr = HirRangeBounds.detectArraySizeExpr(ru, flow.arrayLenVar);
         if (lenOfArr != null && var.primitiveKind() == PrimitiveKind.INT) {
             flow.recordArrayLenAlias(var.id(), lenOfArr);

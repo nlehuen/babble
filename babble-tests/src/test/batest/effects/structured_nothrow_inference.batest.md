@@ -154,13 +154,10 @@ error[E0307]: Function badListMut declared nothrow violates nothrow guarantee
  8 | |     s
  9 | | )
    | |^
- 5 |         xs.add(1)
-   |         --------- call to 'add' may throw
  6 |         s += xs.at(i)
    |              -------- index may be out of bounds
    |
    = help: iterate with 'for i in 0..<xs.size()' or guard with 'if i >= 0 and i < xs.size()'
-   = note: call to 'add' is not nothrow
    = note: 'xs.get' may throw IndexOutOfBoundsException (index not proven in bounds)
 ```
 

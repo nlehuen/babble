@@ -405,7 +405,12 @@ final class AssignEffectAnalyzer {
         boolean isArrayOrSlice =
                 unwrappedRecv instanceof Type.Array || unwrappedRecv instanceof Type.Slice;
         boolean isPrimitiveElem = Type.isPrimitiveScalar(iw.elemType());
-        if (!(isArrayOrSlice && isPrimitiveElem && inBoundsBeforeRhs && inBoundsAfterRhs)) {
+        boolean isConcreteList = NothrowGuardAnalysis.isNonViewListExpr(w, iw.receiver());
+        boolean indexWriteSafe =
+                inBoundsBeforeRhs
+                        && inBoundsAfterRhs
+                        && ((isArrayOrSlice && isPrimitiveElem) || isConcreteList);
+        if (!indexWriteSafe) {
             ThrowReason reason =
                     (isArrayOrSlice && inBoundsBeforeRhs && inBoundsAfterRhs && !isPrimitiveElem)
                             ? ThrowReason.CAST

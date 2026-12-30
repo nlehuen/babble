@@ -718,12 +718,36 @@ final class MatchEffectAnalyzer {
                                 valueRef,
                                 value != null ? w.capOf(value) : null)
                         == null) {
-                    applyJavaMembership(
-                            w,
-                            contType instanceof JavaInstanceType ji
-                                    ? ji.type()
-                                    : (map ? java.util.Map.class : java.util.Collection.class),
-                            method);
+                    org.babblelang.analysis.model.CoreCollectionSpec defSpec =
+                            ConcreteCollectionNothrow.defaultCollectionKindOf(w, container);
+                    Type keyOrElemT = ConcreteCollectionNothrow.containerTypeArg(contType, 0);
+                    Type valT = value != null ? w.effectiveType(value) : Type.NULLABLE_ANY;
+                    boolean concreteNothrow =
+                            switch (defSpec) {
+                                case LIST ->
+                                        !map
+                                                && keyOrElemT != null
+                                                && w.ec.javaResolver
+                                                        .equalityProfile(keyOrElemT, valT)
+                                                        .isNothrow();
+                                case SET ->
+                                        !map
+                                                && ConcreteCollectionNothrow.isNothrowHashEqKey(
+                                                        w.ec, keyOrElemT, valT);
+                                case MAP ->
+                                        map
+                                                && ConcreteCollectionNothrow.isNothrowHashEqKey(
+                                                        w.ec, keyOrElemT, valT);
+                                case null, default -> false;
+                            };
+                    if (!concreteNothrow) {
+                        applyJavaMembership(
+                                w,
+                                contType instanceof JavaInstanceType ji
+                                        ? ji.type()
+                                        : (map ? java.util.Map.class : java.util.Collection.class),
+                                method);
+                    }
                 }
             }
             case ARRAY -> {

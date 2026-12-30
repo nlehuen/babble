@@ -109,10 +109,12 @@ fn run (s:obj, flag:bool, n:int) -> int {nothrow unique}
 fn run (s:obj, flag:bool, n:int) -> int {nothrow unique}
   (def i 0:int)
   (def acc 0:int)
-  (while (<:bool var(i) var(n))
-    (block
-      (set acc += (+:int (+:int (jcall String.length var(s)) (if var(flag) 1:int 2:int)) (+:int 1:int 1:int)))
-      (set i += 1:int)))
+  (block
+    (def $licm0 (jcall String.length var(s)))
+    (while (<:bool var(i) var(n))
+      (block
+        (set acc += (+:int (+:int var($licm0) (if var(flag) 1:int 2:int)) (+:int 1:int 1:int)))
+        (set i += 1:int))))
   var(acc)
 ```
 
@@ -121,10 +123,12 @@ fn run (s:obj, flag:bool, n:int) -> int {nothrow unique}
 fn run (s:obj, flag:bool, n:int) -> int {nothrow unique}
   (def i 0:int)
   (def acc 0:int)
-  (while (<:bool var(i) var(n))
-    (block
-      (set acc += (+:int (+:int (jcall String.length var(s)) (if var(flag) 1:int 2:int)) 2:int))
-      (set i += 1:int)))
+  (block
+    (def $licm0 (jcall String.length var(s)))
+    (while (<:bool var(i) var(n))
+      (block
+        (set acc += (+:int (+:int var($licm0) (if var(flag) 1:int 2:int)) 2:int))
+        (set i += 1:int))))
   var(acc)
 ```
 

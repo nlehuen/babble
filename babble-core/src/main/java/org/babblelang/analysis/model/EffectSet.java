@@ -211,6 +211,51 @@ public final class EffectSet {
         return effects.contains(Effect.NOTHROW);
     }
 
+    /** Returns a copy of this summary with inferred {@link Effect#NOTHROW} added. */
+    public EffectSet withInferredNothrow() {
+        if (isNothrow()) {
+            return this;
+        }
+        EnumSet<Effect> next = copySet(effects);
+        next.add(Effect.NOTHROW);
+        return new EffectSet(
+                next,
+                declared,
+                mutThis,
+                borrowThis,
+                explicitSharedThis,
+                uniqueResult,
+                explicitUniqueResult,
+                terminating,
+                io,
+                explicitVolatile,
+                axiomatic);
+    }
+
+    /**
+     * Returns a copy of this summary with inferred {@link Effect#NOTHROW} and {@code terminating}
+     * added.
+     */
+    public EffectSet withInferredNothrowAndTerminating() {
+        if (isNothrow() && terminating) {
+            return this;
+        }
+        EnumSet<Effect> next = copySet(effects);
+        next.add(Effect.NOTHROW);
+        return new EffectSet(
+                next,
+                declared,
+                mutThis,
+                borrowThis,
+                explicitSharedThis,
+                uniqueResult,
+                explicitUniqueResult,
+                true,
+                io,
+                explicitVolatile,
+                axiomatic);
+    }
+
     public boolean isThreadsafe() {
         return effects.contains(Effect.THREADSAFE);
     }

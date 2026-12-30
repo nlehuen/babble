@@ -124,6 +124,16 @@ public final class WasmOpenCollectionGen {
         return hash >= 0 ? typeId.substring(hash + 1) : null;
     }
 
+    static boolean isOpenCollectionIfaceId(String typeId) {
+        String name = extractOpenExportName(typeId);
+        return "OpenList".equals(name)
+                || "OpenSet".equals(name)
+                || "OpenSortedSet".equals(name)
+                || "OpenMap".equals(name)
+                || "OpenSortedMap".equals(name)
+                || "OpenEntry".equals(name);
+    }
+
     private final WasmProgramLinker linker;
     private final WasmModule mod;
     private final WasmTypeSystem ts;

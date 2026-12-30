@@ -675,6 +675,9 @@ public final class JavaEffectResolver {
                 }
                 return acc;
             }
+            if (node.isInterface()) {
+                return interfaceHashCodeProfile(node, visiting);
+            }
             if (node.kind != ClassShape.Kind.VALUE_CLASS) {
                 return objectMethodProfile("hashCode");
             }
@@ -791,6 +794,36 @@ public final class JavaEffectResolver {
         }
         return UNKNOWN_EQUALITY;
     }
+
+    private EffectSet interfaceHashCodeProfile(TypeDescriptor node, Set<TypeDescriptor> visiting) {
+        if (!node.isSealed || node.permittedSubtypes.isEmpty()) {
+            return UNKNOWN_HASH;
+        }
+        if (!visiting.add(node)) {
+            return objectMethodProfile("hashCode");
+        }
+        try {
+            EffectSet acc = PURE_DETERMINISTIC_NOTHROW;
+            for (TypeDescriptor sub : node.permittedSubtypes) {
+                acc =
+                        acc.intersect(
+                                sub.typeParameters.isEmpty()
+                                        ? hashCodeProfile(new InstanceType(sub), visiting)
+                                        : UNKNOWN_HASH);
+            }
+            return acc;
+        } finally {
+            visiting.remove(node);
+        }
+    }
+
+    /**
+     * Hash of values of an unknown interface implementation: volatile, and a user override can
+     * throw.
+     */
+    private static final EffectSet UNKNOWN_HASH =
+            EffectSet.ofInferred(
+                    EnumSet.of(Effect.HERMETIC, Effect.THREADSAFE), false, true, false, false);
 
     /**
      * Equality of values known by an interface: any class may implement it, and the equality of a

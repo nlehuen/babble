@@ -184,7 +184,9 @@ fn lookup () -> bool {nothrow unique}
 ```hir
 ;; hir -O2 fn=lookup
 fn lookup () -> bool {nothrow unique}
-  (and (==:bool null null) (==:bool null null))
+  (block
+    (def $cse0 (==:bool null null))
+    (and var($cse0) var($cse0)))
 ```
 
 ## Universal `.value` injectivity (`fromValue(e.value) -> e`, `a.value == b.value -> a == b`)

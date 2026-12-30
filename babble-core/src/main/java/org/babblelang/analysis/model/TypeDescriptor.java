@@ -29,6 +29,7 @@ public final class TypeDescriptor {
         public boolean isOverload;
         public boolean exactOverload;
         public Capability capability = Capability.CONST_SHARED;
+        public CoreCollectionSpec defaultCollectionKind;
 
         public Member(String name, int flags, int index, boolean hasFunction, boolean isOverload) {
             this.name = name;
@@ -408,6 +409,7 @@ public final class TypeDescriptor {
     public final Map<String, PrimitiveKind> memberKinds = new LinkedHashMap<>();
     public final Map<String, String> memberNominalDescriptors = new LinkedHashMap<>();
     public final Set<String> definiteFields = new LinkedHashSet<>();
+    public final Set<String> nonNullFields = new LinkedHashSet<>();
     public final Map<String, LoweringTargets.FunctionSignature> methodSignatures =
             new LinkedHashMap<>();
     public final Map<String, LoweringTargets.FunctionSignature> overloadMethodSignatures =

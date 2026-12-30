@@ -3,6 +3,7 @@
 
 def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
+def env = import("babble/types/env.ba")
 def em = import("babble/effects/effect_model.ba")
 def emod = import("babble/effects/effect_modifiers.ba")
 
@@ -173,4 +174,280 @@ export def EvalAccum = class () (
 export def addTo = fn (index: mut shared map of (string, mut list of int), key: string, id: int): void -> (
     def ids = index.get(key)
     if ids != null then (ids.add(id)) else (index.put(key, list(id)))
+)
+
+# ---------------------------------------------------------------- ThrowSite formatting (BIP096-D11)
+
+export def shortLabel = fn (site: ThrowSite): string -> (
+    match site.reason
+        case ThrowReason.DIV_BY_ZERO then ("may divide by zero")
+        case ThrowReason.BOUNDS_CHECK then ("index may be out of bounds")
+        case ThrowReason.CALLEE or ThrowReason.JAVA_CALL then (
+            if site.detail.isEmpty() then ("call may throw") else ("call to '" + site.detail + "' may throw")
+        )
+        case ThrowReason.OPAQUE_CALLBACK then (
+            if site.detail.isEmpty() then ("callback may throw") else ("callback '" + site.detail + "' may throw")
+        )
+        case ThrowReason.EXPLICIT_THROW then ("explicit throw")
+        case ThrowReason.NON_NULL_ASSERT then ("non-null assertion '!' may throw")
+        case ThrowReason.CAST then ("cast 'as' may throw")
+        case ThrowReason.OTHER then (
+            if site.detail.isEmpty() then ("may throw") else (site.detail + " may throw")
+        )
+)
+
+export def noteText = fn (site: ThrowSite): string -> (
+    match site.reason
+        case ThrowReason.DIV_BY_ZERO then (
+            if site.detail.isEmpty() then (
+                "integer division may divide by zero (divisor is not proven non-zero)"
+            ) else (
+                "integer division may divide by zero (divisor '" + site.detail + "' is not proven non-zero)"
+            )
+        )
+        case ThrowReason.BOUNDS_CHECK then (
+            if site.detail.isEmpty() then (
+                "indexed access may throw IndexOutOfBoundsException"
+            ) else (
+                "'" + site.detail + "' may throw IndexOutOfBoundsException (index not proven in bounds)"
+            )
+        )
+        case ThrowReason.CALLEE then (
+            if site.detail.isEmpty() then ("called function is not nothrow") else ("call to '" + site.detail + "' is not nothrow")
+        )
+        case ThrowReason.JAVA_CALL then (
+            if site.detail.isEmpty() then ("Java call is not nothrow") else ("call to '" + site.detail + "' is not nothrow")
+        )
+        case ThrowReason.OPAQUE_CALLBACK then (
+            if site.detail.isEmpty() then ("callback is not declared nothrow") else ("callback '" + site.detail + "' is not declared nothrow")
+        )
+        case ThrowReason.EXPLICIT_THROW then ("explicit 'throw' is not caught locally")
+        case ThrowReason.NON_NULL_ASSERT then ("non-null assertion '!' throws if value is null")
+        case ThrowReason.CAST then ("runtime cast 'as' throws if value does not match target type")
+        case ThrowReason.OTHER then (
+            if site.detail.isEmpty() then ("operation is not proven nothrow") else (site.detail + " is not proven nothrow")
+        )
+)
+
+export def helpFor = fn (sites: list of ThrowSite): shared list of string -> (
+    if sites.isEmpty() then (return list())
+    var hasDiv = false
+    var hasBounds = false
+    var hasNonNull = false
+    var hasCast = false
+    var hasThrowOrCall = false
+    for site in sites do (
+        match site.reason
+            case ThrowReason.DIV_BY_ZERO then (hasDiv = true)
+            case ThrowReason.BOUNDS_CHECK then (hasBounds = true)
+            case ThrowReason.NON_NULL_ASSERT then (hasNonNull = true)
+            case ThrowReason.CAST then (hasCast = true)
+            case ThrowReason.EXPLICIT_THROW or ThrowReason.CALLEE or ThrowReason.JAVA_CALL or ThrowReason.OPAQUE_CALLBACK then (
+                hasThrowOrCall = true
+            )
+            case ThrowReason.OTHER then ()
+    )
+    if hasDiv and hasBounds then (return list("narrow divisor with 'int(!= 0)' or 'if x != 0', or iterate 'for i in 0..<xs.size()'"))
+    if hasDiv then (return list("narrow divisor with 'int(!= 0)' or guard with 'if x != 0'"))
+    if hasBounds then (return list("iterate with 'for i in 0..<xs.size()' or guard with 'if i >= 0 and i < xs.size()'"))
+    if hasNonNull then (return list("check for null with 'if x != null' or use 'otherwise' instead of '!'"))
+    if hasCast then (return list("guard with 'is' before casting or wrap in 'try ... catch'"))
+    if hasThrowOrCall then (return list("handle exceptions locally with 'try ... catch' or remove 'nothrow'"))
+    list()
+)
+
+export def buildNothrowDiag = fn (
+    msg: string,
+    primarySpan: Span,
+    sites: list of ThrowSite
+): env.TypeDiag -> (
+    if sites.isEmpty() then (return env.TypeDiag("E0307", false, msg, primarySpan))
+    def secs = list of env.RelatedSpan ()
+    def notes = list of string ()
+    for site in sites do (
+        if site.span.line > 0 then (
+            secs.add(env.RelatedSpan(site.span, shortLabel(site)))
+        )
+        notes.add(noteText(site))
+    )
+    env.TypeDiag("E0307", false, msg, primarySpan, "", helpFor(sites), freeze(secs), freeze(notes))
+)
+
+# ---------------------------------------------------------------- Flow snapshots & lattice
+
+export def NothrowSnapshot = record (
+    nonZero: set of string,
+    nonNegative: set of string,
+    inBoundsOf: map of (string, set of string),
+    upperBoundOf: map of (string, set of string),
+    nonEmpty: set of string,
+    sizeAliasOf: map of (string, string),
+    defaultCollections: map of (string, string)
+)
+
+export def freezeSetMap = fn (src: map of (string, mut shared set of string)): shared map of (string, shared set of string) -> (
+    def out = map of (string, shared set of string) ()
+    for ent in src.entrySet() do (
+        def v = ent.getValue()
+        if not v.isEmpty() then (out.put(ent.getKey(), freeze(v.copy())))
+    )
+    freeze(out)
+)
+
+def intersectSets = fn (a: set of string, b: set of string): shared set of string -> (
+    if a.isEmpty() or b.isEmpty() then (return set())
+    def out = set of string ()
+    for k in a do (if b.contains(k) then (out.add(k)))
+    freeze(out)
+)
+
+def intersectSetMaps = fn (
+    a: map of (string, set of string),
+    b: map of (string, set of string)
+): shared map of (string, shared set of string) -> (
+    if a.isEmpty() or b.isEmpty() then (return map())
+    def out = map of (string, shared set of string) ()
+    for ent in a.entrySet() do (
+        def sb = b.get(ent.getKey())
+        if sb != null and not sb.isEmpty() then (
+            def inter = intersectSets(ent.getValue(), sb)
+            if not inter.isEmpty() then (out.put(ent.getKey(), inter))
+        )
+    )
+    freeze(out)
+)
+
+def setsEqual = fn (a: set of string, b: set of string): bool -> (
+    if a.size() != b.size() then (return false)
+    for k in a do (if not b.contains(k) then (return false))
+    true
+)
+
+def setMapsEqual = fn (
+    a: map of (string, set of string),
+    b: map of (string, set of string)
+): bool -> (
+    if a.size() != b.size() then (return false)
+    for ent in a.entrySet() do (
+        def sb = b.get(ent.getKey())
+        if sb == null or not setsEqual(ent.getValue(), sb) then (return false)
+    )
+    true
+)
+
+def intersectValueMaps = fn (
+    a: map of (string, string),
+    b: map of (string, string)
+): shared map of (string, string) -> (
+    if a.isEmpty() or b.isEmpty() then (return map())
+    def out = map of (string, string) ()
+    for ent in a.entrySet() do (
+        def vb = b.get(ent.getKey())
+        if vb != null and vb == ent.getValue() then (out.put(ent.getKey(), vb))
+    )
+    freeze(out)
+)
+
+def valueMapsEqual = fn (
+    a: map of (string, string),
+    b: map of (string, string)
+): bool -> (
+    if a.size() != b.size() then (return false)
+    for ent in a.entrySet() do (
+        def vb = b.get(ent.getKey())
+        if vb == null or vb != ent.getValue() then (return false)
+    )
+    true
+)
+
+export def joinSnapshots = fn (a: NothrowSnapshot, b: NothrowSnapshot): NothrowSnapshot -> (
+    NothrowSnapshot(
+        intersectSets(a.nonZero, b.nonZero),
+        intersectSets(a.nonNegative, b.nonNegative),
+        intersectSetMaps(a.inBoundsOf, b.inBoundsOf),
+        intersectSetMaps(a.upperBoundOf, b.upperBoundOf),
+        intersectSets(a.nonEmpty, b.nonEmpty),
+        intersectValueMaps(a.sizeAliasOf, b.sizeAliasOf),
+        intersectValueMaps(a.defaultCollections, b.defaultCollections)
+    )
+)
+
+export def snapshotsEqual = fn (a: NothrowSnapshot, b: NothrowSnapshot): bool -> (
+    setsEqual(a.nonZero, b.nonZero) and
+        setsEqual(a.nonNegative, b.nonNegative) and
+        setMapsEqual(a.inBoundsOf, b.inBoundsOf) and
+        setMapsEqual(a.upperBoundOf, b.upperBoundOf) and
+        setsEqual(a.nonEmpty, b.nonEmpty) and
+        valueMapsEqual(a.sizeAliasOf, b.sizeAliasOf) and
+        valueMapsEqual(a.defaultCollections, b.defaultCollections)
+)
+
+export def joinWith = fn (a: NothrowSnapshot?, b: NothrowSnapshot): NothrowSnapshot -> (
+    if a == null then (b) else (joinSnapshots(a, b))
+)
+
+export def blank = fn (): NothrowSnapshot -> (NothrowSnapshot(set(), set(), map(), map(), set(), map(), map()))
+
+export def isBlank = fn (s: NothrowSnapshot): bool -> (snapshotsEqual(s, blank()))
+
+export def keepsIndex = fn (s: NothrowSnapshot, index: string, container: string): bool -> (
+    s.inBoundsOf.get(index)?.contains(container) otherwise false
+)
+
+def removeKeyFromSet = fn (s: set of string, id: string): shared set of string -> (
+    if not s.contains(id) then (return freeze(s.copy()))
+    def out = s.copy()
+    out.remove(id)
+    freeze(out)
+)
+
+def removeKeyFromMap = fn (
+    mp: map of (string, set of string),
+    id: string
+): shared map of (string, shared set of string) -> (
+    if mp.isEmpty() then (return map())
+    def out = map of (string, shared set of string) ()
+    for ent in mp.entrySet() do (
+        if ent.getKey() != id then (
+            def v = removeKeyFromSet(ent.getValue(), id)
+            if not v.isEmpty() then (out.put(ent.getKey(), v))
+        )
+    )
+    freeze(out)
+)
+
+def removeFromAliasMap = fn (
+    mp: map of (string, string),
+    id: string
+): shared map of (string, string) -> (
+    if mp.isEmpty() then (return map())
+    def out = map of (string, string) ()
+    for ent in mp.entrySet() do (
+        if ent.getKey() != id and ent.getValue() != id then (
+            out.put(ent.getKey(), ent.getValue())
+        )
+    )
+    freeze(out)
+)
+
+def removeKeyOnlyFromMap = fn (
+    mp: map of (string, string),
+    id: string
+): shared map of (string, string) -> (
+    if not mp.containsKey(id) then (return freeze(mp.copy()))
+    def out = mp.copy()
+    out.remove(id)
+    freeze(out)
+)
+
+export def withoutBindingFromSnap = fn (snap: NothrowSnapshot, id: string): NothrowSnapshot -> (
+    NothrowSnapshot(
+        removeKeyFromSet(snap.nonZero, id),
+        removeKeyFromSet(snap.nonNegative, id),
+        removeKeyFromMap(snap.inBoundsOf, id),
+        removeKeyFromMap(snap.upperBoundOf, id),
+        removeKeyFromSet(snap.nonEmpty, id),
+        removeFromAliasMap(snap.sizeAliasOf, id),
+        removeKeyOnlyFromMap(snap.defaultCollections, id)
+    )
 )

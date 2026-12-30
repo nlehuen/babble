@@ -75,6 +75,14 @@ final class SccpConditionRefiner {
             refineByComparison(b, truth, flow, guardId, clobbered);
             return;
         }
+        if (!truth && HirBoundsTransferStrings.isStringIsEmptyCall(cur)) {
+            if (HirRangeBounds.unwrap(((HirExpr.Call) cur).receiver()) instanceof HirExpr.VarRead vr
+                    && SccpFlowState.isTrackable(vr.var())
+                    && !clobbered.contains(vr.var().id())) {
+                flow.addMinArrayLen(vr.var().id(), 1, guardId);
+                return;
+            }
+        }
         if (cur instanceof HirExpr.Call c && c.args().size() == 1) {
             boolean isContains =
                     switch (c.target()) {
@@ -451,7 +459,9 @@ final class SccpConditionRefiner {
                 return new Eval(folded, HirSccpPass.Runner.latOfConst(folded));
             }
         }
-        return new Eval(rebuilt, resLat);
+        PrimitiveKind ik = rebuilt.meta().kind();
+        HirExpr annotated = SccpFlowState.attachBounds(rebuilt, resLat.boundsFor(ik), ik, true);
+        return new Eval(annotated, resLat);
     }
 
     private static Eval foldKnownIf(
@@ -508,7 +518,9 @@ final class SccpConditionRefiner {
                 (cond.expr() == i.cond() && nt == i.thenBranch() && ne == i.elseBranch())
                         ? i
                         : new HirExpr.If(cond.expr(), nt, ne, i.meta());
-        return new Eval(rebuilt, resLat);
+        PrimitiveKind ik = rebuilt.meta().kind();
+        HirExpr annotated = SccpFlowState.attachBounds(rebuilt, resLat.boundsFor(ik), ik, true);
+        return new Eval(annotated, resLat);
     }
 
     static Eval evalLogic(HirSccpPass.Runner r, HirExpr.Logic l, Flow flow, boolean rewriting) {

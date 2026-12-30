@@ -432,7 +432,7 @@ interface IOv
   (def calc (overload (fn-ref calc#1) (fn-ref calc#2)))
   fn calc (x:int, step:int=10:int) -> int {nothrow}
     (+:int var(x) var(step))
-  fn calc (s:obj) -> int {pure}
+  fn calc (s:obj) -> int {nothrow}
     (jcall String.length var(s))
 ```
 
@@ -442,7 +442,7 @@ interface IOv
   (def calc (overload (fn-ref calc#1) (fn-ref calc#2)))
   fn calc (x:int, step:int=10:int) -> int {nothrow}
     (+:int var(x) var(step))
-  fn calc (s:obj) -> int {pure}
+  fn calc (s:obj) -> int {nothrow}
     (jcall String.length var(s))
 ```
 
@@ -473,7 +473,7 @@ interface IOv
   (def plus (overload (fn-ref plus#1) (fn-ref plus#2)))
   fn plus (n:int) -> int {nothrow}
     (+:int var(n) 1:int)
-  fn plus (s:obj) -> int {pure}
+  fn plus (s:obj) -> int {nothrow}
     (jcall String.length var(s))
 ```
 
@@ -483,7 +483,7 @@ interface IOv
   (def plus (overload (fn-ref plus#1) (fn-ref plus#2)))
   fn plus (n:int) -> int {nothrow}
     (+:int var(n) 1:int)
-  fn plus (s:obj) -> int {pure}
+  fn plus (s:obj) -> int {nothrow}
     (jcall String.length var(s))
 ```
 

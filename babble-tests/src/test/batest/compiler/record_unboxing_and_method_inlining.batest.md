@@ -264,7 +264,7 @@ warning[W0016]: Unused catch variable 'e'
 
 ```hir
 ;; hir -O0 fn=heavyLoop
-fn heavyLoop (a:obj, s:int) -> double {pure unique}
+fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
   (def acc 0.0:double)
   (for k in (core-new list 1:int 2:int)
     (block
@@ -280,7 +280,7 @@ fn heavyLoop (a:obj, s:int) -> double {pure unique}
 
 ```hir
 ;; hir -O1 fn=heavyLoop
-fn heavyLoop (a:obj, s:int) -> double {pure unique}
+fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
   (def acc 0.0:double)
   (block
     (def $licm0 (get-field var(a).x))
@@ -302,7 +302,7 @@ fn heavyLoop (a:obj, s:int) -> double {pure unique}
 
 ```hir
 ;; hir -O2 fn=heavyLoop
-fn heavyLoop (a:obj, s:int) -> double {pure unique}
+fn heavyLoop (a:obj, s:int) -> double {nothrow unique}
   (def acc 0.0:double)
   (block
     (def $licm0 (get-field var(a).x))
@@ -412,14 +412,14 @@ assert(r() == 11.0)
 
 ```hir
 ;; hir -O0 fn=r
-fn r () -> double {pure unique}
+fn r () -> double {nothrow unique}
   (def a 3:int)
   (+:double (call-fn f var(a)) (call-fn f 1:int))
 ```
 
 ```hir
 ;; hir -O1 fn=r
-fn r () -> double {pure unique}
+fn r () -> double {nothrow unique}
   (block
     (def $try0
       (block
@@ -444,7 +444,7 @@ fn r () -> double {pure unique}
 
 ```hir
 ;; hir -O2 fn=r
-fn r () -> double {pure unique}
+fn r () -> double {nothrow unique}
   (block
     (def $try0
       (block

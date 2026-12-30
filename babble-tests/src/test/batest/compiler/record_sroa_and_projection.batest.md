@@ -383,7 +383,7 @@ warning[W0016]: Unused catch variable 'e'
 
 ```hir
 ;; hir -O0 fn=run
-fn run () -> double {pure unique}
+fn run () -> double {nothrow unique}
   (def s 0.0:double)
   (for i in (core-new list 1:int 2:int 3:int)
     (block
@@ -403,7 +403,7 @@ fn run () -> double {pure unique}
 
 ```hir
 ;; hir -O1 fn=run
-fn run () -> double {pure unique}
+fn run () -> double {nothrow unique}
   (def s 0.0:double)
   (for i in (core-new list 1:int 2:int 3:int)
     (block
@@ -429,7 +429,7 @@ fn run () -> double {pure unique}
 
 ```hir
 ;; hir -O2 fn=run
-fn run () -> double {pure unique}
+fn run () -> double {nothrow unique}
   (def s 0.0:double)
   (for i in (core-new list 1:int 2:int 3:int)
     (block

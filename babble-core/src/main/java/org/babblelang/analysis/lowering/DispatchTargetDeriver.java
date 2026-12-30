@@ -167,6 +167,7 @@ final class DispatchTargetDeriver {
                 Object rawConst = defInit ? targetMod.exportedConstant(me.exportName()) : null;
                 Object constVal =
                         isEligibleExportedConstant(me.exportType(), rawConst) ? rawConst : null;
+                boolean nonNullExport = isStrictlyNonNullType(me.exportType());
                 LoweringTargets.ModuleExportTarget target =
                         new LoweringTargets.ModuleExportTarget(
                                 me.exportIndex(),
@@ -174,7 +175,8 @@ final class DispatchTargetDeriver {
                                 targetMod.name(),
                                 targetMod.moduleKey(),
                                 defInit,
-                                constVal);
+                                constVal,
+                                nonNullExport);
                 lowering.setModuleExportTarget(nodeId, target);
                 sink.onModuleExportTarget(astOrigin, target);
             }
@@ -198,6 +200,15 @@ final class DispatchTargetDeriver {
     private static boolean isOwnedField(InstanceType inst, String name) {
         TypeDescriptor.Member member = inst.descriptor().findMember(name);
         return member != null && member.capability != null && member.capability.isUnique();
+    }
+
+    static boolean isStrictlyNonNullType(Type type) {
+        Type cur = type;
+        int guard = 0;
+        while (cur instanceof Type.TypeAlias ta && guard++ < 16) {
+            cur = ta.aliased();
+        }
+        return cur != null && cur != Type.ERROR && cur != Type.NOTHING && !Type.admitsNull(cur);
     }
 
     private void publishFieldWrite(
@@ -228,6 +239,10 @@ final class DispatchTargetDeriver {
         String fieldDesc =
                 owner.memberNominalDescriptors.getOrDefault(
                         name, NominalRefTypes.primitiveDesc(fk));
+        boolean nonNullField = fk.isPrimitive() || owner.nonNullFields.contains(name);
+        TypeDescriptor.Member member = owner.findMember(name);
+        org.babblelang.analysis.model.CoreCollectionSpec defaultColKind =
+                member != null ? member.defaultCollectionKind : null;
         LoweringTargets.ClassFieldTarget cft =
                 new LoweringTargets.ClassFieldTarget(
                         owner.id,
@@ -236,7 +251,9 @@ final class DispatchTargetDeriver {
                         fk,
                         immutableField,
                         defDefined,
-                        fieldDesc);
+                        fieldDesc,
+                        nonNullField,
+                        defaultColKind);
         lowering.setClassFieldTarget(nodeId, cft);
         sink.onClassFieldTarget(astOrigin, cft);
     }

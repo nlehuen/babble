@@ -10,6 +10,7 @@ import org.babblelang.analysis.interop.JavaCapabilityEnv;
 import org.babblelang.analysis.model.CallContract;
 import org.babblelang.analysis.model.CallableSummary;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.JavaCallProfile;
@@ -43,15 +44,26 @@ final class MapLookupEffectAnalyzer {
         } else {
             imm = false;
         }
+        CoreCollectionSpec defSpec =
+                ConcreteCollectionNothrow.defaultCollectionKindOf(w, receiverExpr);
+        boolean copyNothrow =
+                !NothrowGuardAnalysis.hasSafeNullOrChecked(call, List.of())
+                        && switch (defSpec) {
+                            case LIST -> true;
+                            case SET, MAP -> {
+                                Type kt = ConcreteCollectionNothrow.containerTypeArg(recvType, 0);
+                                yield ConcreteCollectionNothrow.isNothrowHashEqKey(ec, kt, kt);
+                            }
+                            case null, default -> false;
+                        };
+        EnumSet<Effect> copyFx =
+                EnumSet.of(Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE);
+        if (copyNothrow) {
+            copyFx.add(Effect.NOTHROW);
+        }
         CallContract copyContract =
                 new CallContract(
-                        EffectSet.ofInferred(
-                                EnumSet.of(
-                                        Effect.HERMETIC, Effect.DETERMINISTIC, Effect.THREADSAFE),
-                                false,
-                                true,
-                                true,
-                                true),
+                        EffectSet.ofInferred(copyFx, false, true, true, true),
                         false,
                         false,
                         false,
@@ -219,6 +231,17 @@ final class MapLookupEffectAnalyzer {
         if (threadsafe) {
             effs.add(Effect.THREADSAFE);
         }
+        TypedExpr keyExpr = argExprs[keyArgIdx];
+        ValueRef keyRef = argRefs[keyArgIdx];
+        Type keyArgType = w.effectiveType(keyExpr);
+        boolean concreteNothrowMap =
+                !NothrowGuardAnalysis.hasSafeNullOrChecked(call, args)
+                        && ConcreteCollectionNothrow.defaultCollectionKindOf(w, receiverExpr)
+                                == CoreCollectionSpec.MAP
+                        && ConcreteCollectionNothrow.isNothrowHashEqKey(ec, keyType, keyArgType);
+        if (concreteNothrowMap) {
+            effs.add(Effect.NOTHROW);
+        }
         EffectSet contractEffects = EffectSet.ofInferred(effs, mutRecv, true, false, true);
 
         CallContract.SlotMode recvMode =
@@ -227,10 +250,6 @@ final class MapLookupEffectAnalyzer {
                                 ? CallContract.SlotMode.SHALLOW_MUT
                                 : CallContract.SlotMode.MUT_BORROW)
                         : CallContract.SlotMode.CONST_BORROW;
-
-        TypedExpr keyExpr = argExprs[keyArgIdx];
-        ValueRef keyRef = argRefs[keyArgIdx];
-        Type keyArgType = w.effectiveType(keyExpr);
         boolean keyImm = ec.javaResolver.isDeeplyImmutable(keyType);
         CallContract.SlotMode keyMode =
                 fill
@@ -323,7 +342,7 @@ final class MapLookupEffectAnalyzer {
         CallContract contract =
                 new CallContract(
                         contractEffects,
-                        true,
+                        !concreteNothrowMap,
                         false,
                         false,
                         false,

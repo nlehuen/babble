@@ -164,3 +164,83 @@ export def callsLater = fn (ret: ast.TypeAst?, name: string): bool -> (
         )
         else (false)
 )
+
+export def isMethodDeclValue = fn (v: ast.Expr?): bool -> (
+    if v is ast.FnExpr then (return true)
+    if v is ast.OverloadExpr then (
+        for alt in v.alts do (if not (alt is ast.FnExpr) then (return false))
+        return true
+    )
+    false
+)
+
+def containsEagerThis = fn (e: ast.Expr?): bool -> (
+    if e == null then (return false)
+    match e
+        case is ast.ThisExpr then (true)
+        case is ast.FnExpr | ast.ClassExpr | ast.InterfaceExpr | ast.EnumExpr then (false)
+        case is ast.OverloadExpr then (
+            for alt in e.alts do (if containsEagerThis(alt) then (return true))
+            false
+        )
+        case is ast.BlockExpr then (
+            for st in e.exprs do (if containsEagerThis(st) then (return true))
+            false
+        )
+        case is ast.LiterallyExpr | ast.ForeverExpr then (containsEagerThis(e.body))
+        case is ast.DefExpr then (containsEagerThis(e.value))
+        case is ast.DefDestrExpr then (containsEagerThis(e.value))
+        case is ast.AssignExpr then (containsEagerThis(e.lhs) or containsEagerThis(e.value))
+        case is ast.MemberExpr | ast.NonNullExpr | ast.TypeApplyExpr then (containsEagerThis(e.target))
+        case is ast.CallExpr then (
+            if containsEagerThis(e.callee) then (return true)
+            for a in e.args do (if containsEagerThis(a.value) then (return true))
+            false
+        )
+        case is ast.BinaryExpr | ast.BoolOpExpr | ast.NullCoalesceExpr | ast.InExpr then (
+            containsEagerThis(e.left) or containsEagerThis(e.right)
+        )
+        case is ast.RangeExpr then (containsEagerThis(e.lo) or containsEagerThis(e.hi))
+        case is ast.NegateExpr | ast.BitNotExpr | ast.NotExpr then (containsEagerThis(e.operand))
+        case is ast.AsExpr | ast.IsExpr then (containsEagerThis(e.expr))
+        case is ast.IfExpr then (
+            containsEagerThis(e.test) or containsEagerThis(e.thenBlock) or containsEagerThis(e.elseBranch)
+        )
+        case is ast.MatchExpr then (
+            if containsEagerThis(e.scrutinee) then (return true)
+            for cc in e.cases do (
+                if containsEagerThis(cc.guard) or containsEagerThis(cc.body) then (return true)
+            )
+            e.elseClause != null and containsEagerThis(e.elseClause.body)
+        )
+        case is ast.WhileExpr then (containsEagerThis(e.test) or containsEagerThis(e.body))
+        case is ast.ForExpr then (containsEagerThis(e.iterable) or containsEagerThis(e.body))
+        case is ast.TryExpr then (
+            if containsEagerThis(e.tryBlock) then (return true)
+            for cc in e.catches do (if containsEagerThis(cc.body) then (return true))
+            containsEagerThis(e.finallyBlock)
+        )
+        case is ast.ReturnExpr then (containsEagerThis(e.value))
+        case is ast.BreakExpr then (containsEagerThis(e.value))
+        case is ast.ThrowExpr then (containsEagerThis(e.value))
+        else (false)
+)
+
+export def hasFieldInitThisRef = fn (ce: ast.ClassExpr): bool -> (
+    for cp in ce.params do (
+        if containsEagerThis(cp.defaultValue) then (return true)
+    )
+    var sawInitWithThis = false
+    var hasUninitField = false
+    for st in ce.body.exprs do (
+        if st is ast.DefExpr and not isMethodDeclValue(st.value) then (
+            if sawInitWithThis then (return true)
+            if st.value == null then (hasUninitField = true)
+            if containsEagerThis(st.value) then (return true)
+        ) else if st is ast.InitExpr and containsEagerThis(st.body) then (
+            if hasUninitField then (return true)
+            sawInitWithThis = true
+        )
+    )
+    false
+)
