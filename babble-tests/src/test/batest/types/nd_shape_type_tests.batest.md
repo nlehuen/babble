@@ -8,7 +8,7 @@ def Pt = record (x: int, y: int)
 ```
 
 ```skip
-babblebabble: rejects a valid program; reports a different diagnostic
+babblebabble: rejects a valid program; has no tensor runtime
 interpreter-lean: unsupported: 'array'; unsupported: function with array; unsupported: float literal
 ```
 

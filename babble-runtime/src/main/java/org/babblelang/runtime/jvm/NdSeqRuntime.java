@@ -226,6 +226,14 @@ public final class NdSeqRuntime {
         return base.subRangeObj(selectors[0]);
     }
 
+    /** What a loop over the first axis visits: an element of a 1-D sequence, else a view. */
+    public static Object crossSection(Object seq, int idx) {
+        Object raw = Values.unwrap(seq);
+        if (raw instanceof Slice sl) return sl.get(idx);
+        if (raw.getClass().isArray()) return ArraySupport.get(raw, idx);
+        return select(raw, 0, idx);
+    }
+
     public static Object sliceAxis(Object seq, int axis, Object rangeOrWildcard) {
         Object raw = Values.unwrap(seq);
         if (raw instanceof NdArray nd) return nd.sliceAxis(axis, rangeOrWildcard);

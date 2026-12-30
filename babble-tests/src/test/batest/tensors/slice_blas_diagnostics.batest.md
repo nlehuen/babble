@@ -11,7 +11,7 @@ def vec3 = fn (): mut unique array of (float, 3) -> ((array of (float, 3))())
 ```
 
 ```skip
-babblebabble: rejects a valid program; reports a different diagnostic
+babblebabble: reports a different diagnostic
 interpreter-lean: unsupported: 'array'; unsupported: float literal; expects a compile-time diagnostic
 ```
 

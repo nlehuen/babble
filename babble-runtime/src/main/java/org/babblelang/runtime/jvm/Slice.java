@@ -158,16 +158,6 @@ public final class Slice implements Iterable<Object> {
         return new Slice(raw, len == 0 ? 0 : start, len, 1, HALF_NONE);
     }
 
-    public static Slice ofRangeObj(Object arr, Object rangeOrWildcard) {
-        Object raw = requireArray(arr);
-        int bound = Array.getLength(raw);
-        int[] parsed = parseRangeSelector(rangeOrWildcard, bound);
-        int start = parsed[0];
-        int len = parsed[1];
-        int step = parsed[2];
-        return new Slice(raw, len == 0 ? 0 : start, len, step, HALF_NONE);
-    }
-
     public static Slice ofLen(Object arr, int start, int len) {
         Object raw = requireArray(arr);
         int bound = Array.getLength(raw);
@@ -374,26 +364,6 @@ public final class Slice implements Iterable<Object> {
     public void setShort(int i, short v) {
         checkElem(i, length);
         ((short[]) backing)[offset + i * stride] = v;
-    }
-
-    public short getHalfBits(int i) {
-        checkElem(i, length);
-        int idx = offset + i * stride;
-        if (halfKind != HALF_NONE) {
-            return ((short[]) backing)[idx];
-        }
-        Object v = ((Object[]) backing)[idx];
-        return v instanceof Float16 f16 ? f16.rawBits() : ((BFloat16) v).rawBits();
-    }
-
-    public void setHalfBits(int i, short bits, boolean bf16) {
-        checkElem(i, length);
-        int idx = offset + i * stride;
-        if (halfKind != HALF_NONE) {
-            ((short[]) backing)[idx] = bits;
-        } else {
-            ((Object[]) backing)[idx] = bf16 ? BFloat16.fromBits(bits) : Float16.fromBits(bits);
-        }
     }
 
     public char getChar(int i) {

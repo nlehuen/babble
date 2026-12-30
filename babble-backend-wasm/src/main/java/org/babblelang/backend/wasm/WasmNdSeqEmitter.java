@@ -228,7 +228,7 @@ final class WasmNdSeqEmitter {
                 fn.emitBoxed(recv);
                 int[] axes = plan.resolvedAxes();
                 if (args.isEmpty() && (axes == null || axes[0] < 0)) {
-                    c.i32Const(line).call(ndOps.fnTranspose2D);
+                    c.i32Const(line).call(ndOps.fnTransposeLast2);
                 } else {
                     if (axes != null) {
                         for (HirExpr a : args) fn.emitVoid(a);
@@ -333,7 +333,7 @@ final class WasmNdSeqEmitter {
                     int slLoc = ctx.newLocal("$ndctSl", WasmValType.ref(ts.sliceType));
                     int srcOffLoc = ctx.newLocal("$ndctSOff", WasmValType.I32);
                     fn.emitBoxed(recv);
-                    c.i32Const(line).call(ndOps.fnAsSlice).refCast(ts.sliceType).localTee(slLoc);
+                    c.i32Const(line).call(ndOps.fnAsSlice1D).localTee(slLoc);
                     fn.emitBoxed(args.get(0));
                     fn.emitAs(args.get(1), PrimitiveKind.INT);
                     if (args.size() >= 3) {
@@ -366,9 +366,9 @@ final class WasmNdSeqEmitter {
             case BLAS_DOT -> {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
                 fn.emitBoxed(recv);
-                c.i32Const(line).call(ndOps.fnAsSlice).refCast(ts.sliceType);
+                c.i32Const(line).call(ndOps.fnAsSlice1D);
                 fn.emitBoxed(args.get(0));
-                c.i32Const(line).call(ndOps.fnAsSlice).refCast(ts.sliceType);
+                c.i32Const(line).call(ndOps.fnAsSlice1D);
                 c.i32Const(line).call(ndBlas.ensureDotSlice(dbl));
                 ctx.stackKind = dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT;
             }
@@ -394,12 +394,12 @@ final class WasmNdSeqEmitter {
                 boolean dbl = ek == PrimitiveKind.DOUBLE;
                 PrimitiveKind sk = dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT;
                 fn.emitBoxed(recv);
-                c.i32Const(line).call(ndOps.fnAsSlice).refCast(ts.sliceType);
+                c.i32Const(line).call(ndOps.fnAsSlice1D);
                 fn.emitAs(args.get(0), sk);
                 fn.emitBoxed(args.get(1));
                 c.i32Const(line).call(ndOps.fnToNdSliceNorm);
                 fn.emitBoxed(args.get(2));
-                c.i32Const(line).call(ndOps.fnAsSlice).refCast(ts.sliceType);
+                c.i32Const(line).call(ndOps.fnAsSlice1D);
                 fn.emitAs(args.get(3), sk);
                 c.i32Const(line).call(ndBlas.ensureGemv(dbl));
                 c.refNull(ts.anyType);
@@ -412,9 +412,9 @@ final class WasmNdSeqEmitter {
                 c.i32Const(line).call(ndOps.fnToNdSliceNorm);
                 fn.emitAs(args.get(0), sk);
                 fn.emitBoxed(args.get(1));
-                c.i32Const(line).call(ndOps.fnAsSlice).refCast(ts.sliceType);
+                c.i32Const(line).call(ndOps.fnAsSlice1D);
                 fn.emitBoxed(args.get(2));
-                c.i32Const(line).call(ndOps.fnAsSlice).refCast(ts.sliceType);
+                c.i32Const(line).call(ndOps.fnAsSlice1D);
                 c.i32Const(line).call(ndBlas.ensureGer(dbl));
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;

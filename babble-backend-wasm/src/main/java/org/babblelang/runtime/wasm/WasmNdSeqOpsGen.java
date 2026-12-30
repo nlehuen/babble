@@ -71,11 +71,15 @@ public final class WasmNdSeqOpsGen {
     public final int fnSet;
 
     public final int fnAsSlice;
+
+    /** {@code fnAsSlice} for operands that must have one axis; throws for any other rank. */
+    public final int fnAsSlice1D;
+
     public final int fnLegacySlice1D;
     public final int fnSliceMulti;
     public final int fnSliceAxis;
     public final int fnSelect;
-    public final int fnTranspose2D;
+    public final int fnTransposeLast2;
     public final int fnTransposeAxes;
     public final int fnPermute;
     public final int fnFlattenView;
@@ -238,6 +242,12 @@ public final class WasmNdSeqOpsGen {
                         "nd_as_slice",
                         ts.internFuncType(List.of(anyNull, i32), List.of(anyRef)),
                         List.of("seq", "line"));
+        var dAsSlice1D =
+                mod.addFunction(
+                        "nd_as_slice_1d",
+                        ts.internFuncType(
+                                List.of(anyNull, i32), List.of(WasmValType.ref(ts.sliceType))),
+                        List.of("seq", "line"));
         var dLegSl =
                 mod.addFunction(
                         "nd_legacy_slice1d",
@@ -342,11 +352,12 @@ public final class WasmNdSeqOpsGen {
         this.fnAt = dAt.funcIndex();
         this.fnSet = dSet.funcIndex();
         this.fnAsSlice = dAsSlice.funcIndex();
+        this.fnAsSlice1D = dAsSlice1D.funcIndex();
         this.fnLegacySlice1D = dLegSl.funcIndex();
         this.fnSliceMulti = dSliceMulti.funcIndex();
         this.fnSliceAxis = dSliceAxis.funcIndex();
         this.fnSelect = dSelect.funcIndex();
-        this.fnTranspose2D = dTrans2D.funcIndex();
+        this.fnTransposeLast2 = dTrans2D.funcIndex();
         this.fnTransposeAxes = dTransAx.funcIndex();
         this.fnPermute = dPermute.funcIndex();
         this.fnFlattenView = dFlatten.funcIndex();
@@ -381,11 +392,12 @@ public final class WasmNdSeqOpsGen {
         emitAt(dAt);
         emitSet(dSet);
         emitAsSlice(dAsSlice);
+        emitAsSlice1D(dAsSlice1D);
         emitLegacySlice1D(dLegSl);
         vb.emitSliceMulti(dSliceMulti);
         vb.emitSliceAxis(dSliceAxis);
         vb.emitSelect(dSelect);
-        vb.emitTranspose2D(dTrans2D);
+        vb.emitTransposeLast2(dTrans2D);
         vb.emitTransposeAxes(dTransAx);
         vb.emitPermute(dPermute);
         vb.emitFlattenView(dFlatten);
@@ -1186,6 +1198,19 @@ public final class WasmNdSeqOpsGen {
     private void emitAsSlice(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         c.localGet(0).localGet(1).call(fnToNdSliceNorm).call(fnCollapseRank1);
+    }
+
+    private void emitAsSlice1D(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        int sl = fn.addLocal("sl", ts.anyRef(), 2);
+        c.localGet(0).localGet(1).call(fnAsSlice).localTee(sl);
+        c.refTest(ts.sliceType).op(SimpleOp.I32_EQZ).if_();
+        emitThrowJava(
+                c,
+                "java.lang.IllegalArgumentException: Expected 1-D slice or array, got N-D sequence",
+                1);
+        c.end();
+        c.localGet(sl).refCast(ts.sliceType);
     }
 
     private void emitLegacySlice1D(WasmModule.FuncDef fn) {
