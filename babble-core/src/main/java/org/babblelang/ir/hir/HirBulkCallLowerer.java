@@ -633,9 +633,9 @@ final class HirBulkCallLowerer {
     static HirExpr lowerSliceOp(
             HirBuilder builder,
             LoweringTargets.SliceOpTarget sliceOp,
+            HirExpr recv,
             HirCallLowerer.SelectorView sel,
             List<TypedExpr.CallArg> args,
-            LoweringTargets.SpreadAdapt[] spreadAdapts,
             List<HirExpr> defaultPosArgs,
             ExprMeta meta) {
         LoweringTargets.SliceOpKind kind = sliceOp.kind();
@@ -644,7 +644,6 @@ final class HirBulkCallLowerer {
                         sliceOp.elemKind(), null, false, 0, sliceOp.componentClass());
         int line = meta.line();
         if (kind == LoweringTargets.SliceOpKind.FILL_RANGE) {
-            HirExpr recv = builder.lowerExpr(sel.receiver());
             TypedExpr[] bound = bindNamedArgs(args, new String[] {"value", "start", "end"});
             HirExpr valExpr = builder.lowerExpr(bound[0]);
             if (bound[1] == null && bound[2] == null) {
@@ -711,7 +710,6 @@ final class HirBulkCallLowerer {
                     meta);
         }
         if (kind == LoweringTargets.SliceOpKind.COPY_TO) {
-            HirExpr recv = builder.lowerExpr(sel.receiver());
             TypedExpr[] bound =
                     bindNamedArgs(args, new String[] {"dst", "dstOff", "srcOff", "len"});
             HirExpr dstExpr = builder.lowerExpr(bound[0]);
@@ -787,7 +785,7 @@ final class HirBulkCallLowerer {
         }
         return HirExpr.Intrinsic.sliceOp(
                 kind,
-                builder.lowerExpr(sel.receiver()),
+                recv,
                 sel.receiverText(),
                 sliceOp.elemKind(),
                 elemType,
@@ -800,9 +798,9 @@ final class HirBulkCallLowerer {
     static HirExpr lowerArrayOp(
             HirBuilder builder,
             LoweringTargets.ArrayOpTarget arrOp,
+            HirExpr recv,
             HirCallLowerer.SelectorView sel,
             List<TypedExpr.CallArg> args,
-            LoweringTargets.SpreadAdapt[] spreadAdapts,
             List<HirExpr> defaultPosArgs,
             ExprMeta meta) {
         LoweringTargets.ArrayOpKind kind = arrOp.kind();
@@ -810,7 +808,6 @@ final class HirBulkCallLowerer {
                 HirArrayElementType.from(arrOp.elemKind(), null, false, 0, arrOp.componentClass());
         int line = meta.line();
         if (kind == LoweringTargets.ArrayOpKind.FILL_RANGE) {
-            HirExpr recv = builder.lowerExpr(sel.receiver());
             TypedExpr[] bound = bindNamedArgs(args, new String[] {"value", "start", "end"});
             HirExpr valExpr = builder.lowerExpr(bound[0]);
             if (bound[1] == null && bound[2] == null) {
@@ -879,7 +876,6 @@ final class HirBulkCallLowerer {
         }
         if (kind == LoweringTargets.ArrayOpKind.COPY_OF
                 || kind == LoweringTargets.ArrayOpKind.COPY_OF_STRICT) {
-            HirExpr recv = builder.lowerExpr(sel.receiver());
             TypedExpr[] bound = bindNamedArgs(args, new String[] {"newLength"});
             if (bound[0] != null) {
                 return HirExpr.Intrinsic.arrayOp(
@@ -928,7 +924,6 @@ final class HirBulkCallLowerer {
                     meta);
         }
         if (kind == LoweringTargets.ArrayOpKind.COPY_TO) {
-            HirExpr recv = builder.lowerExpr(sel.receiver());
             TypedExpr[] bound =
                     bindNamedArgs(args, new String[] {"dst", "dstOff", "srcOff", "len"});
             boolean dstMayBeSlice = !(Type.withoutNull(bound[0].type()) instanceof Type.Array);
@@ -1032,7 +1027,7 @@ final class HirBulkCallLowerer {
         }
         return HirExpr.Intrinsic.arrayOp(
                 kind,
-                builder.lowerExpr(sel.receiver()),
+                recv,
                 sel.receiverText(),
                 arrOp.elemKind(),
                 elemType,

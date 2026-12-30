@@ -3,7 +3,7 @@
 References: `BIP108` (`BIP108-D2`, `BIP108-D8`).
 
 ```skip
-babblebabble: rejects a valid program; has no tensor runtime
+babblebabble: rejects a valid program; has no tensor runtime; reports a different diagnostic; accepts an invalid program
 interpreter-lean: unsupported: 'tensor'; unsupported: 'array'; unsupported: float literal
 ```
 
@@ -253,4 +253,134 @@ def f = fn (a: (array of (float, 2))?): bool -> (
     t == null
 )
 assert(f(null) and not f(array.of(1.0f, 2.0f)))
+```
+
+## for loop reads each array of a list as a tensor
+
+```babble
+def rows = list((array of float).of(1.0f, 2.0f), (array of float).of(3.0f, 4.0f))
+var s = 0.0f
+for t: tensor of (float, 2) in rows do (
+    def second = fn (): float -> (t.at(1))
+    s += t.at(0) * second()
+)
+assert(s == 14.0f)
+```
+
+## for loop reads each row of an array and each chunk of an array as a tensor
+
+```babble
+var s = 0.0f
+def rows = array.of((array of float).of(1.0f, 2.0f), (array of float).of(3.0f, 4.0f))
+for t: tensor of (float, 2) in rows do (s += t.at(1))
+assert(s == 6.0f)
+for t: tensor of (float, dyn) in (array of float).of(1.0f, 2.0f, 3.0f).asSlice().chunks(2) do (
+    s += t.at(0)
+)
+assert(s == 10.0f)
+```
+
+## for loop with a nullable tensor variable keeps null elements
+
+```babble
+def row = fn (present: bool): shared (array of (float, 2))? -> (
+    if present then ((array of float).of(1.0f, 2.0f)) else (null)
+)
+def rows = list(row(true), row(false))
+var nulls = 0
+var s = 0.0f
+for t: (tensor of (float, 2))? in rows do (if t == null then (nulls += 1) else (s += t.at(1)))
+assert(nulls == 1 and s == 2.0f)
+```
+
+## for loop value that is an array becomes a tensor
+
+```babble
+def rows = fn (): list of (array of (float, 2)) -> (list((array of float).of(1.0f, 2.0f)))
+def last: (tensor of (float, 2))? = for a in rows() do (a)
+assert(last!.at(1) == 2.0f)
+def same: (tensor of (float, 2))? = for t: tensor of (float, 2) in rows() do (t)
+assert(same!.at(0) == 1.0f)
+```
+
+## Error: write to an array while the loop reads it as a tensor
+
+```babble
+def f = fn (rows: mut borrowed list of (mut shared array of (float, 2))): float -> (
+    var s = 0.0f
+    for t: tensor of (float, 2) in rows do (
+        rows.get(0).set(1, 9.0f)
+        s += t.at(1)
+    )
+    s
+)
+```
+
+```diagnostic
+error[E0306]: Cannot mutate buffer (mut method set) while borrowed as immutable tensor 't'
+  --> <input>:4:9
+   |
+ 4 |         rows.get(0).set(1, 9.0f)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^
+```
+
+## Error: tensor view of a mutable array leaves the loop
+
+```babble
+def f = fn (rows: mut borrowed list of (mut shared array of (float, 2))): shared tensor of (float, 2) -> (
+    for t: tensor of (float, 2) in rows do (return t)
+    (tensor of (float, 2)).zeros()
+)
+```
+
+```diagnostic
+error[E0306]: Cannot transfer const borrowed to const shared (return)
+  --> <input>:2:45
+   |
+ 2 |     for t: tensor of (float, 2) in rows do (return t)
+   |                                             ^^^^^^^^
+```
+
+## Array may change once the loop no longer reads the tensor
+
+```babble
+def f = fn (rows: mut borrowed list of (mut shared array of (float, 2))): float -> (
+    var s = 0.0f
+    for t: tensor of (float, 2) in rows do (
+        s += t.at(1)
+        rows.get(0).set(1, 9.0f)
+    )
+    s
+)
+def rows = list of (mut shared array of (float, 2)) ((array of float).of(1.0f, 2.0f))
+assert(f(rows) == 2.0f and rows.get(0).get(1) == 9.0f)
+```
+
+## Error: tensor called like a collection factory
+
+```babble
+def t = tensor(1.0f, 2.0f)
+```
+
+```diagnostic
+error[E0214]: tensor is not callable (use tensor.of(...))
+  --> <input>:1:9
+   |
+ 1 | def t = tensor(1.0f, 2.0f)
+   |         ^^^^^^^^^^^^^^^^^^
+```
+
+## Error: tensor called through a name
+
+```babble
+def make = tensor
+print(make())
+```
+
+```diagnostic
+error[E0214]: make is not callable (use tensor.of(...))
+  --> <input>:2:7
+   |
+ 2 | print(make())
+   |       ^^^^^^
 ```

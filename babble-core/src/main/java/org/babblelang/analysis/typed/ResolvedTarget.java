@@ -1,5 +1,6 @@
 package org.babblelang.analysis.typed;
 
+import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.CoreOpId;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.LoweringTargets;
@@ -39,6 +40,13 @@ public sealed interface ResolvedTarget {
             /** {@code this.f = v} of an owned field: yields null instead of {@code v}. */
             public static final String PUT = "put";
         }
+
+        /**
+         * A call of a core collection factory held by a value ({@code def mk = list of double} then
+         * {@code mk(3, f)}); {@code initFn} marks {@code (size, fn)}, which calls {@code fn} once
+         * per index.
+         */
+        record CollectionFactory(CoreCollectionSpec spec, boolean initFn) implements Call {}
 
         record ListToArray(Type.Array resultArray) implements Call {}
 

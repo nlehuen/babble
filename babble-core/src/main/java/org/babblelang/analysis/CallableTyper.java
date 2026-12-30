@@ -571,6 +571,7 @@ final class CallableTyper {
         checker.walk.tensorCoercions.remove(tree);
         if (tree instanceof AstExpr.For forCtx) {
             checker.walk.forElemSamTargets.remove(forCtx);
+            checker.walk.forElemTensorCoercions.remove(forCtx);
         }
         if (tree instanceof AstExpr.As asCtx) {
             checker.walk.asSamTargets.remove(asCtx);
@@ -754,38 +755,41 @@ final class CallableTyper {
     }
 
     void coerceTensor(AstNode site, Type actual, Type target) {
-        if (site == null
-                || actual == null
-                || target == null
-                || actual == Type.ERROR
-                || target == Type.ERROR) {
+        if (site == null) {
             return;
         }
-        Type nonNullTarget = Type.withoutNull(target);
-        if (!(nonNullTarget instanceof Type.Tensor targetTensor)) {
+        Type.Tensor targetTensor = tensorCoercionTarget(actual, target);
+        if (targetTensor == null) {
             return;
         }
-        boolean hasSeqMember = false;
+        AstNode exprSite =
+                site instanceof AstExpr.Def def && def.value() != null
+                        ? def.value()
+                        : site instanceof AstExpr.Assign assign && assign.value() != null
+                                ? assign.value()
+                                : site instanceof AstExpr.Return ret && ret.value() != null
+                                        ? ret.value()
+                                        : site;
+        checker.walk.tensorCoercions.put(exprSite, targetTensor);
+    }
+
+    /**
+     * The tensor type an {@code array} or {@code slice} value of type {@code actual} converts to
+     * when it flows into {@code target}, or null when no conversion applies.
+     */
+    Type.Tensor tensorCoercionTarget(Type actual, Type target) {
+        if (actual == null || target == null || actual == Type.ERROR || target == Type.ERROR) {
+            return null;
+        }
+        if (!(Type.withoutNull(target) instanceof Type.Tensor targetTensor)) {
+            return null;
+        }
         for (Type m : TypeAlgebra.alternatives(actual)) {
             if (m instanceof Type.Array || m instanceof Type.Slice) {
-                hasSeqMember = true;
-                break;
+                return checker.algebra.assignable(actual, target) ? targetTensor : null;
             }
         }
-        if (!hasSeqMember) {
-            return;
-        }
-        if (checker.algebra.assignable(actual, target)) {
-            AstNode exprSite =
-                    site instanceof AstExpr.Def def && def.value() != null
-                            ? def.value()
-                            : site instanceof AstExpr.Assign assign && assign.value() != null
-                                    ? assign.value()
-                                    : site instanceof AstExpr.Return ret && ret.value() != null
-                                            ? ret.value()
-                                            : site;
-            checker.walk.tensorCoercions.put(exprSite, targetTensor);
-        }
+        return null;
     }
 
     void coerceSam(AstNode site, Type actual, Type target) {

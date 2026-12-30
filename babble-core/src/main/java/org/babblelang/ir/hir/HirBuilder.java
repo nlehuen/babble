@@ -8,9 +8,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.SeqCallPlan;
 import org.babblelang.analysis.model.Type;
 import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.typed.BindingId;
@@ -1086,22 +1088,28 @@ public final class HirBuilder {
             int line = f.span().line();
             HirVar rawElemVar = freshTempVar("$forSeq", PrimitiveKind.NONE);
             ExprMeta objMeta = ExprMeta.of(line, PrimitiveKind.NONE);
-            org.babblelang.analysis.model.SeqCallPlan cPlan =
-                    org.babblelang.analysis.model.SeqCallPlan.coerceToTensor(
+            SeqCallPlan cPlan =
+                    SeqCallPlan.coerceToTensor(
                             elemTensorCoerce.element(), elemTensorCoerce.shape());
             PrimitiveKind cKind = PrimitiveKind.of(elemTensorCoerce.element());
+            UnaryOperator<HirExpr> coerce =
+                    elem ->
+                            HirExpr.Intrinsic.ndSeqOp(
+                                    cPlan,
+                                    cKind,
+                                    NdSeqHirBuilder.buildHirElementType(
+                                            elemTensorCoerce.element(), cKind, null),
+                                    null,
+                                    elem,
+                                    List.of(),
+                                    List.of(),
+                                    false,
+                                    objMeta);
+            HirExpr rawElem = new HirExpr.VarRead(rawElemVar, objMeta);
             HirExpr coerceExpr =
-                    HirExpr.Intrinsic.ndSeqOp(
-                            cPlan,
-                            cKind,
-                            NdSeqHirBuilder.buildHirElementType(
-                                    elemTensorCoerce.element(), cKind, null),
-                            null,
-                            new HirExpr.VarRead(rawElemVar, objMeta),
-                            List.of(),
-                            List.of(),
-                            false,
-                            objMeta);
+                    Type.containsNull(f.elemType())
+                            ? NdSeqHirBuilder.guardNull(this, rawElem, line, objMeta, coerce)
+                            : coerce.apply(rawElem);
             List<HirExpr> extBody = new ArrayList<>(body.size() + 1);
             extBody.add(
                     new HirExpr.Def(
@@ -1113,7 +1121,7 @@ public final class HirBuilder {
             extBody.addAll(body);
             body = extBody;
             List<HirVar> extDecls = new ArrayList<>(bodyDeclVars.size() + 1);
-            extDecls.add(loopVar);
+            extDecls.add(rawElemVar);
             extDecls.addAll(bodyDeclVars);
             bodyDeclVars = extDecls;
             loopVar = rawElemVar;

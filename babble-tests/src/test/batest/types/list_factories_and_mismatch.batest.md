@@ -464,3 +464,71 @@ error[E0220]: Type error: array initializer parameter must accept int, got strin
  1 | def bad = list of int (3, fn (s: string): int -> (1))
    |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
+
+## Parenthesized list factory builds from a size and a function
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def xs = (list of double)(3, fn (i: int): double -> (i * 1.5))
+assert(xs == list(0.0, 1.5, 3.0))
+def ys = ((list))(2, fn (i) -> (i + 1))
+assert(ys == list(1, 2))
+def square = fn (i: int): int -> (i * i)
+assert((list of int)(4, square) == list(0, 1, 4, 9))
+```
+
+## Parenthesized list factory fills from init
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+assert((list of double)(3, init: 1.0) == list(1.0, 1.0, 1.0))
+assert((list of int)(capacity: 3).isEmpty() and (list of int)(from: 0..<3).size() == 3)
+```
+
+## Collection factories held by a name
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def mk = list of int
+assert(mk(3, fn (i: int): int -> (i * 2)) == list(0, 2, 4))
+assert(mk(2, init: 7) == list(7, 7) and mk(5, 6) == list(5, 6))
+def words = set of string
+assert(words("a", "b").size() == 2 and words(capacity: 3).isEmpty())
+def ages = map of (string, int)
+assert(ages(entry("ada", 36)).get("ada") == 36)
+```
+
+## Collection factory returned by a function
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+def ints = fn () -> (list of int)
+assert(ints()(3, fn (i: int): int -> (i)) == list(0, 1, 2))
+```
+
+## Factory expression runs once, before the arguments
+
+```babble
+# skip interpreter-lean: unsupported: 'list'
+var log = ""
+def note = fn io (s: string): int -> (log += s; 2)
+def xs = (discard(note("f")); list of int)(note("a"), fn (i: int): int -> (i))
+assert(xs == list(0, 1) and log == "fa")
+def ys = (discard(note("g")); list of int)(note("b"), init: 0)
+assert(ys == list(0, 0) and log == "fagb")
+```
+
+## Effects of the factory expression count for the enclosing function
+
+```babble
+# skip interpreter-lean: expects a compile-time diagnostic
+def f = fn (): list of int -> ((print("PWNED!"); list of int)(1, 2))
+```
+
+```diagnostic
+error[E0301]: Function f violates pure guarantee (performs I/O or external mutation): mark function as io
+  --> <input>:1:9
+   |
+ 1 | def f = fn (): list of int -> ((print("PWNED!"); list of int)(1, 2))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+```

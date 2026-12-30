@@ -24,6 +24,7 @@ import org.babblelang.analysis.model.TypeDescriptor;
 import org.babblelang.analysis.model.TypeVar;
 import org.babblelang.analysis.typed.ArgumentBinder;
 import org.babblelang.analysis.typed.BindingId;
+import org.babblelang.analysis.typed.ResolvedTarget;
 import org.babblelang.analysis.typed.TypedCallable;
 import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedOverloadResolution;
@@ -361,8 +362,15 @@ final class CallTargetResolver {
             List<TypedExpr.CallArg> args,
             Type resType) {
         Type effCalleeType = w.effectiveType(calleeExpr);
-        if (effCalleeType instanceof Type.CoreCollection cc) {
-            return CollectionEffectAnalyzer.evalCoreCollectionCall(ec, w, cc.kind(), call, args);
+        if (effCalleeType instanceof Type.CoreCollection cc && !"tensor".equals(cc.kind())) {
+            w.eval(calleeExpr);
+            boolean initFn =
+                    call instanceof TypedExpr.InvokeValue iv
+                            && iv.resolvedTarget()
+                                    instanceof ResolvedTarget.Call.CollectionFactory factory
+                            && factory.initFn();
+            return CollectionEffectAnalyzer.evalCoreCollectionCall(
+                    ec, w, cc.kind(), call, args, initFn);
         }
         if (effCalleeType instanceof Type.ArrayOfFactory) {
             return CollectionEffectAnalyzer.evalArrayOfCall(ec, w, call, args);

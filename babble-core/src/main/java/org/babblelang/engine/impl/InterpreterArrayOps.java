@@ -4,6 +4,8 @@ import java.util.Locale;
 import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
+import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.types.JavaCallTargetResolver;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.common.CallSite;
 import org.babblelang.runtime.jvm.ArraySupport;
@@ -24,6 +26,7 @@ final class InterpreterArrayOps {
     static Object tryExecuteSpecialCall(
             Interpreter interp, AstExpr.Call ctx, ScopeAnalysis scopes, ScriptRuntime runtime) {
         if (scopes.lowering().isListInitFnCall(ctx)) {
+            interp.eval(ctx.callee());
             Object[] args = interp.arguments(ctx);
             interp.setLast(ctx);
             int len = ((Number) args[0]).intValue();
@@ -64,27 +67,52 @@ final class InterpreterArrayOps {
         Object method = Members.select(receiver, selector.member(), selector.member());
         Object[] args = interp.arguments(ctx);
         interp.setLast(ctx);
-        Object array = Values.unwrap(receiver);
-        if (op.kind() == LoweringTargets.ArrayOpKind.GET) {
-            return InterpreterAdTape.arrayGet(array, ((Number) args[0]).intValue());
-        }
-        if (op.kind() == LoweringTargets.ArrayOpKind.SET) {
-            InterpreterAdTape.arrayPut(array, ((Number) args[0]).intValue(), args[1]);
-        } else if (!op.kind().isQuery()) {
-            String operation = "array operation " + op.kind().name().toLowerCase(Locale.ROOT);
-            InterpreterAdTape.rejectTracked(operation, array);
-            InterpreterAdTape.rejectTracked(operation, args);
+        Object traced = traceOp(op.kind(), Values.unwrap(receiver), args);
+        if (traced != NOT_HANDLED) {
+            return traced;
         }
         CallSite site = interp.callSite(ctx);
         return Calls.callable(method, site).call(runtime, args, null, site);
     }
 
-    /** A call of {@code ?.} on an array has no derivative rule. */
-    static void rejectArrayCall(Object receiver, Object[] args) {
-        if (receiver.getClass().isArray()) {
-            InterpreterAdTape.rejectTracked("a call of an unknown function", receiver);
-            InterpreterAdTape.rejectTracked("a call of an unknown function", args);
+    /**
+     * The tracked result of {@code receiver?.m(args)} in a function that is being differentiated,
+     * or {@link #NOT_HANDLED} when the method has to run as usual.
+     */
+    static Object traceSafeCall(AstExpr.Call ctx, String name, Object receiver, Object[] args) {
+        Object array = Values.unwrap(receiver);
+        if (!InterpreterAdTape.isTracing() || !array.getClass().isArray()) {
+            return NOT_HANDLED;
         }
+        // Only the member and the shape of the call pick the operation, not the element type.
+        JavaCallTargetResolver.ResolvedArrayOp op =
+                JavaCallTargetResolver.resolveArrayOp(
+                        new Type.Array(Type.DOUBLE),
+                        false,
+                        name,
+                        false,
+                        ctx.args().stream().anyMatch(arg -> arg.label() != null),
+                        args.length);
+        if (op != null) {
+            return traceOp(op.target().kind(), array, args);
+        }
+        InterpreterAdTape.rejectTracked("an operation on arrays or slices", array);
+        InterpreterAdTape.rejectTracked("an operation on arrays or slices", args);
+        return NOT_HANDLED;
+    }
+
+    private static Object traceOp(LoweringTargets.ArrayOpKind kind, Object array, Object[] args) {
+        if (kind == LoweringTargets.ArrayOpKind.GET) {
+            return InterpreterAdTape.arrayGet(array, ((Number) args[0]).intValue());
+        }
+        if (kind == LoweringTargets.ArrayOpKind.SET) {
+            InterpreterAdTape.arrayPut(array, ((Number) args[0]).intValue(), args[1]);
+        } else if (!kind.isQuery()) {
+            String operation = "array operation " + kind.name().toLowerCase(Locale.ROOT);
+            InterpreterAdTape.rejectTracked(operation, array);
+            InterpreterAdTape.rejectTracked(operation, args);
+        }
+        return NOT_HANDLED;
     }
 
     static Object executeCreate(

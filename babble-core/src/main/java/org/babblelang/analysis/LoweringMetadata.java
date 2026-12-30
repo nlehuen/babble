@@ -68,6 +68,7 @@ public final class LoweringMetadata {
     private final Map<AstNode, org.babblelang.analysis.model.SeqCallPlan> seqPlans =
             new IdentityHashMap<>();
     private final Map<AstNode, Type.Tensor> tensorCoercions = new IdentityHashMap<>();
+    private final Map<AstExpr.For, Type.Tensor> forElemTensorCoercions = new IdentityHashMap<>();
     private final Map<AstNode, org.babblelang.analysis.model.AutogradPlan> autogradPlans =
             new IdentityHashMap<>();
     private final Map<AstExpr.Call, List<TensorShape.DimConstraint>> ctorWhereChecks =
@@ -390,6 +391,15 @@ public final class LoweringMetadata {
         if (target != null) {
             tensorCoercions.put(ctx, target);
         }
+    }
+
+    void setForElemTensorCoercion(AstExpr.For ctx, Type.Tensor target) {
+        forElemTensorCoercions.put(ctx, target);
+    }
+
+    /** The tensor each element of the loop converts to, or null when it needs no conversion. */
+    public Type.Tensor forElemTensorCoercion(AstExpr.For ctx) {
+        return forElemTensorCoercions.get(ctx);
     }
 
     public Type.Tensor tensorCoercion(AstNode ctx) {

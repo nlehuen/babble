@@ -2,6 +2,7 @@ package org.babblelang.ir.hir;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.SeqCallPlan;
@@ -55,11 +56,21 @@ final class NdSeqHirBuilder {
 
     /** {@code recv?.op(args)}: a null receiver yields null without evaluating the arguments. */
     private static HirExpr lowerNullSafe(HirBuilder b, TypedExpr.SeqOp op, SeqCallPlan plan) {
-        int line = op.span().line();
+        ExprMeta meta = b.metaOf(op);
+        return guardNull(
+                b,
+                b.lowerExpr(op.receiver()),
+                op.span().line(),
+                meta,
+                recv -> lowerPlan(b, op, plan, recv, meta));
+    }
+
+    /** Evaluates {@code recv} once: null when it is null, else {@code access} on its value. */
+    static HirExpr guardNull(
+            HirBuilder b, HirExpr recv, int line, ExprMeta meta, UnaryOperator<HirExpr> access) {
         ExprMeta objMeta = ExprMeta.of(line, PrimitiveKind.NONE);
         HirVar tmp = b.freshTempVar("$safeSeq", PrimitiveKind.NONE);
-        HirExpr def =
-                new HirExpr.Def(tmp.name(), LEXICAL_DEF, tmp, b.lowerExpr(op.receiver()), objMeta);
+        HirExpr def = new HirExpr.Def(tmp.name(), LEXICAL_DEF, tmp, recv, objMeta);
         HirExpr isNull =
                 new HirExpr.Binary(
                         HirExpr.BinaryOp.EQ,
@@ -68,11 +79,10 @@ final class NdSeqHirBuilder {
                         tmp.name(),
                         "null",
                         ExprMeta.of(line, PrimitiveKind.BOOL, true, false));
-        HirExpr call = lowerPlan(b, op, plan, new HirExpr.VarRead(tmp, objMeta), b.metaOf(op));
-        HirExpr guarded =
-                new HirExpr.If(isNull, new HirExpr.Const(null, objMeta), call, b.metaOf(op));
+        HirExpr call = access.apply(new HirExpr.VarRead(tmp, objMeta));
+        HirExpr guarded = new HirExpr.If(isNull, new HirExpr.Const(null, objMeta), call, meta);
         return new HirExpr.Block(
-                List.of(def, guarded), false, new String[0], List.of(tmp), -1, b.metaOf(op));
+                List.of(def, guarded), false, new String[0], List.of(tmp), -1, meta);
     }
 
     private static HirExpr lowerPlan(
