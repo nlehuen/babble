@@ -1,9 +1,7 @@
 package org.babblelang.runtime.jvm;
 
 import java.lang.reflect.Array;
-import java.util.Iterator;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.Set;
 import org.babblelang.common.CallSite;
 
@@ -146,28 +144,6 @@ public final class NdSeqRuntime {
         return true;
     }
 
-    public static Iterator<Object> iterator(Object seq) {
-        Object raw = Values.unwrap(seq);
-        if (raw instanceof NdArray nd) return nd.iterator();
-        if (raw instanceof NdSlice ns) return ns.iterator();
-        if (raw instanceof Slice sl) return sl.iterator();
-        int len = Array.getLength(raw);
-        return new Iterator<>() {
-            private int i = 0;
-
-            @Override
-            public boolean hasNext() {
-                return i < len;
-            }
-
-            @Override
-            public Object next() {
-                if (i >= len) throw new NoSuchElementException();
-                return ArraySupport.get(raw, i++);
-            }
-        };
-    }
-
     public static Object asSlice(Object seq) {
         Object raw = Values.unwrap(seq);
         if (raw instanceof NdArray nd) return nd.asSlice();
@@ -202,12 +178,6 @@ public final class NdSeqRuntime {
         }
         ArraySupport.set(raw, indices[0], value);
         return null;
-    }
-
-    public static Object legacySlice1D(Object seq, int start, int end) {
-        Object raw = Values.unwrap(seq);
-        if (raw instanceof Slice sl) return sl.subRange(start, end);
-        return Slice.ofRange(raw, start, end);
     }
 
     public static Object sliceMulti(Object seq, Object... selectors) {
@@ -345,11 +315,6 @@ public final class NdSeqRuntime {
         return ArraySupport.copyOfAny(raw, Array.getLength(raw), true);
     }
 
-    public static Object copyOf1D(Object seq, int newLen) {
-        Object raw = Values.unwrap(seq);
-        return ArraySupport.copyOfAny(raw, newLen, false);
-    }
-
     public static void copyTo(Object seq, Object dst) {
         Object raw = Values.unwrap(seq);
         if (raw instanceof NdArray nd) {
@@ -362,12 +327,6 @@ public final class NdSeqRuntime {
         }
         Slice src = raw instanceof Slice sl ? sl : Slice.ofArray(raw);
         src.copyTo(dst);
-    }
-
-    public static void copyTo1D(Object seq, Object dst, int dstOff, int srcOff, int len) {
-        Object raw = Values.unwrap(seq);
-        Slice src = raw instanceof Slice sl ? sl : Slice.ofArray(raw);
-        src.copyTo(dst, dstOff, srcOff, len);
     }
 
     public static Object toArray(Object seq) {

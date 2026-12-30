@@ -1,6 +1,7 @@
 package org.babblelang.ir.hir;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
@@ -131,10 +132,14 @@ final class TensorHirBuilder {
         if (callable == null) {
             return null;
         }
+        // A nullable parameter can hold null at run time: read a size from one only as a last
+        // resort.
+        List<TypedParam> params = new ArrayList<>(callable.params());
+        params.sort(Comparator.comparing(p -> Type.containsNull(p.type())));
         int line = span != null ? span.line() : 0;
         ExprMeta intMeta = ExprMeta.of(line, PrimitiveKind.INT, true, false);
         // Pass 1: linear axis inversion (direct Var, Const*Var, Var+Const, Var-Const)
-        for (TypedParam p : callable.params()) {
+        for (TypedParam p : params) {
             Type basePt = Type.withoutNull(p.type());
             TensorShape shape = rankedShapeOf(basePt);
             if (shape == null) {
@@ -171,7 +176,7 @@ final class TensorHirBuilder {
             }
         }
         // Pass 2: binary products where the other factor is derivable
-        for (TypedParam p : callable.params()) {
+        for (TypedParam p : params) {
             Type basePt = Type.withoutNull(p.type());
             TensorShape shape = rankedShapeOf(basePt);
             if (shape == null) {

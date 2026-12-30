@@ -125,14 +125,15 @@ final class InterpreterArrayOps {
     }
 
     static Object atGetMulti(Object target, int[] indices, ScriptRuntime runtime) {
-        if (indices.length == 1) {
-            Object unwrapped = org.babblelang.runtime.jvm.Values.unwrap(target);
-            if (!(unwrapped instanceof org.babblelang.runtime.jvm.NdArray
-                    || unwrapped instanceof org.babblelang.runtime.jvm.NdSlice)) {
-                return atGet(target, indices[0], runtime);
-            }
-        }
-        return org.babblelang.runtime.jvm.NdSeqRuntime.at(target, indices);
+        return indices.length != 1 || isNdSeq(target)
+                ? org.babblelang.runtime.jvm.NdSeqRuntime.at(target, indices)
+                : atGet(target, indices[0], runtime);
+    }
+
+    private static boolean isNdSeq(Object target) {
+        Object raw = org.babblelang.runtime.jvm.Values.unwrap(target);
+        return raw instanceof org.babblelang.runtime.jvm.NdArray
+                || raw instanceof org.babblelang.runtime.jvm.NdSlice;
     }
 
     /**
@@ -156,12 +157,8 @@ final class InterpreterArrayOps {
     }
 
     static Object atSetMulti(Object target, int[] indices, Object value, ScriptRuntime runtime) {
-        if (indices.length == 1) {
-            Object unwrapped = org.babblelang.runtime.jvm.Values.unwrap(target);
-            if (!(unwrapped instanceof org.babblelang.runtime.jvm.NdArray
-                    || unwrapped instanceof org.babblelang.runtime.jvm.NdSlice)) {
-                return atSet(target, indices[0], value, runtime);
-            }
+        if (indices.length == 1 && !isNdSeq(target)) {
+            return atSet(target, indices[0], value, runtime);
         }
         org.babblelang.runtime.jvm.NdSeqRuntime.set(target, indices, value);
         return value;

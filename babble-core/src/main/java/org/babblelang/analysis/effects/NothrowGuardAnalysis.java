@@ -587,8 +587,8 @@ final class NothrowGuardAnalysis {
                 case META_DIM -> "dim";
                 case META_SHAPE -> "shape";
                 case META_IS_CONTIGUOUS -> "isContiguous";
-                case VIEW_SLICE, VIEW_LEGACY_SLICE_1D -> "slice";
-                case VIEW_SLICE_MUT, VIEW_LEGACY_SLICE_1D_MUT -> "sliceMut";
+                case VIEW_SLICE -> "slice";
+                case VIEW_SLICE_MUT -> "sliceMut";
                 case VIEW_AS_SLICE -> "asSlice";
                 case VIEW_AS_SLICE_MUT -> "asSliceMut";
                 case OP_COPY_TO -> "copyTo";

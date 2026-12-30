@@ -1259,15 +1259,11 @@ final class ExpressionTyper {
         Type targetBase = Type.withoutNull(target);
         if (targetBase instanceof InstanceType inst && !inst.dimRefinements().isEmpty()) {
             checker.pass.analysis.lowering().setDimRefinements(ctx, inst.dimRefinements());
-        } else if (targetBase instanceof Type.Tensor ten
-                && PathDimTransforms.shapeHasPath(ten.shape())) {
-            checker.pass.analysis.lowering().setTensorCheckShape(ctx, ten.shape());
-        } else if (targetBase instanceof Type.Array arr
-                && PathDimTransforms.shapeHasPath(arr.shape())) {
-            checker.pass.analysis.lowering().setTensorCheckShape(ctx, arr.shape());
-        } else if (targetBase instanceof Type.Slice sl
-                && PathDimTransforms.shapeHasPath(sl.shape())) {
-            checker.pass.analysis.lowering().setTensorCheckShape(ctx, sl.shape());
+        } else {
+            checker.pass
+                    .analysis
+                    .lowering()
+                    .setTensorCheckShape(ctx, PathDimTransforms.runtimeCheckShape(targetBase));
         }
         return target;
     }

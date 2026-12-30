@@ -42,7 +42,6 @@ public final class WasmNdSeqOpsGen {
     private final WasmTypeSystem ts;
     private final WasmRuntimeGen rt;
     private final WasmArrayOpsGen arrays;
-    private final WasmSliceOpsGen slices;
     private final WasmTensorCoreGen tensorCore;
     private final WasmNdSeqBlasGen ndBlas;
 
@@ -75,7 +74,6 @@ public final class WasmNdSeqOpsGen {
     /** {@code fnAsSlice} for operands that must have one axis; throws for any other rank. */
     public final int fnAsSlice1D;
 
-    public final int fnLegacySlice1D;
     public final int fnSliceMulti;
     public final int fnSliceAxis;
     public final int fnSelect;
@@ -105,7 +103,6 @@ public final class WasmNdSeqOpsGen {
         this.ts = ts;
         this.rt = rt;
         this.arrays = arrays;
-        this.slices = slices;
         this.tensorCore = tensorCore;
         this.ndBlas = ndBlas;
         WasmNdSeqViewsAndBulkGen vb =
@@ -118,7 +115,6 @@ public final class WasmNdSeqOpsGen {
         WasmValType refArrBase = WasmValType.ref(ts.arrayBaseType);
         WasmValType refI32 = WasmValType.ref(ts.i32ArrType);
         WasmValType refAnyArr = WasmValType.ref(ts.anyArrType);
-        WasmValType refSlice = WasmValType.ref(ts.sliceType);
         WasmValType refNdArr = WasmValType.ref(ts.ndArrayType);
         WasmValType refNdSl = WasmValType.ref(ts.ndSliceType);
         WasmValType refIntArr = WasmValType.ref(ts.intArrayType);
@@ -248,11 +244,6 @@ public final class WasmNdSeqOpsGen {
                         ts.internFuncType(
                                 List.of(anyNull, i32), List.of(WasmValType.ref(ts.sliceType))),
                         List.of("seq", "line"));
-        var dLegSl =
-                mod.addFunction(
-                        "nd_legacy_slice1d",
-                        ts.internFuncType(List.of(anyNull, i32, i32, i32), List.of(refSlice)),
-                        List.of("seq", "start", "end", "line"));
         var dSliceMulti =
                 mod.addFunction(
                         "nd_slice_multi",
@@ -353,7 +344,6 @@ public final class WasmNdSeqOpsGen {
         this.fnSet = dSet.funcIndex();
         this.fnAsSlice = dAsSlice.funcIndex();
         this.fnAsSlice1D = dAsSlice1D.funcIndex();
-        this.fnLegacySlice1D = dLegSl.funcIndex();
         this.fnSliceMulti = dSliceMulti.funcIndex();
         this.fnSliceAxis = dSliceAxis.funcIndex();
         this.fnSelect = dSelect.funcIndex();
@@ -393,7 +383,6 @@ public final class WasmNdSeqOpsGen {
         emitSet(dSet);
         emitAsSlice(dAsSlice);
         emitAsSlice1D(dAsSlice1D);
-        emitLegacySlice1D(dLegSl);
         vb.emitSliceMulti(dSliceMulti);
         vb.emitSliceAxis(dSliceAxis);
         vb.emitSelect(dSelect);
@@ -1211,19 +1200,5 @@ public final class WasmNdSeqOpsGen {
                 1);
         c.end();
         c.localGet(sl).refCast(ts.sliceType);
-    }
-
-    private void emitLegacySlice1D(WasmModule.FuncDef fn) {
-        WasmCodeBuilder c = fn.code();
-        c.localGet(0).refTest(ts.sliceType).if_(WasmValType.ref(ts.sliceType));
-        c.localGet(0)
-                .refCast(ts.sliceType)
-                .localGet(1)
-                .localGet(2)
-                .localGet(3)
-                .call(slices.fnSliceSubRange);
-        c.else_();
-        c.localGet(0).localGet(1).localGet(2).localGet(3).call(slices.fnSliceOfRange);
-        c.end();
     }
 }

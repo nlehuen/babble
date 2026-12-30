@@ -20,6 +20,7 @@ import org.babblelang.analysis.model.TensorShape.ShapeItem;
 import org.babblelang.analysis.model.TupleElem;
 import org.babblelang.analysis.model.TupleType;
 import org.babblelang.analysis.model.Type;
+import org.babblelang.analysis.types.DimAlgebra;
 import org.babblelang.ast.AstNode;
 
 /**
@@ -588,6 +589,27 @@ final class PathDimTransforms {
             }
         }
         return false;
+    }
+
+    /**
+     * The shape that a type test on {@code type} compares axis by axis at run time, because its
+     * type descriptor cannot spell a symbolic size; null when the descriptor says it all.
+     */
+    static TensorShape runtimeCheckShape(Type type) {
+        TensorShape shape =
+                type instanceof Type.Tensor ten
+                        ? ten.shape()
+                        : ArraySliceCallTyping.seqShapeOf(type);
+        if (shape == null || !shape.isFixedRank()) {
+            return null;
+        }
+        for (ShapeItem it : shape.items()) {
+            DimExpr dim = ((ShapeItem.Axis) it).dim();
+            if (!(dim instanceof DimExpr.Dyn) && DimAlgebra.tryConstEval(dim).isEmpty()) {
+                return shape;
+            }
+        }
+        return null;
     }
 
     static boolean dimHasPath(DimExpr dim) {
