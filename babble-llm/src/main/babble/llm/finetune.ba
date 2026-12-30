@@ -1,0 +1,358 @@
+# Supervised QLoRA fine-tuning loop (`AdamW` + warmup-cosine LR schedule + global gradient clipping
+# + micro-batch gradient accumulation) and JSONL/plain-text SFT dataset loader (`BIP107-I6`).
+
+def ag = import("std/autograd")
+def io = import("std/io")
+def json = import("std/json")
+def math = import("std/math")
+def stdNn = import("std/nn")
+def text = import("std/text")
+def time = import("std/time")
+def lora = import("./lora.ba")
+def mdl = import("./model.ba")
+def tok = import("./tokenizer.ba")
+
+# Tokenized causal next-token prediction example with per-position loss mask (`0.0` on prompt
+# context tokens and `1.0` on assistant target tokens).
+export def SftExample = record (
+    inputIds: shared list of int,
+    targetIds: shared list of int,
+    lossMask: shared list of float,
+    activeTokens: int,
+)
+
+# Hyperparameters and execution options for `runFineTune`.
+export def FineTuneConfig = record (
+    rank: int = 8,
+    alpha: float = 16.0f,
+    targetMask: int = lora.TARGET_ATTN,
+    epochs: int = 3,
+    lr: double = 2.0e-4,
+    weightDecay: double = 1.0e-2,
+    gradClip: double = 1.0,
+    gradAccum: int = 1,
+    maxSeq: int = 512,
+    seed: int = 42,
+    useChat: bool = true,
+    reasoningEffort: string = "low",
+    quiet: bool = false,
+)
+
+# Summary metrics and trained `LoraAdapter` returned by `runFineTune`.
+export def FineTuneResult = record (
+    hiddenDim: dim,
+    ffnDim: dim,
+    numLayers: dim,
+    numHeads: dim,
+    numKvHeads: dim,
+    headDim: dim,
+    adapter: lora.LoraAdapter of (
+        hiddenDim = hiddenDim,
+        ffnDim = ffnDim,
+        numLayers = numLayers,
+        numHeads = numHeads,
+        numKvHeads = numKvHeads,
+        headDim = headDim,
+        qDim = numHeads * headDim,
+        kvDim = numKvHeads * headDim,
+    ),
+    initialLoss: float,
+    finalLoss: float,
+    steps: int,
+    totalTokens: int,
+    trainableParams: long,
+    savedBytes: long,
+)
+
+def buildMaskedExample = fn (
+    fullIds: list of int,
+    promptTokenCount: int,
+    maxSeq: int,
+): SftExample? -> (
+    def cap = if maxSeq > 1 then (maxSeq + 1) else (513)
+    def n = math.min(fullIds.size(), cap)
+    if n < 2 then (return null)
+    def seqLen = n - 1
+    def inIds = list of int ()
+    def tgtIds = list of int ()
+    def mask = list of float ()
+    var active = 0
+    for i in 0..<seqLen do (
+        inIds.add(fullIds.at(i))
+        tgtIds.add(fullIds.at(i + 1))
+        if i + 1 >= promptTokenCount then (
+            mask.add(1.0f)
+            active += 1
+        ) else (
+            mask.add(0.0f)
+        )
+    )
+    if active == 0 then (return null)
+    SftExample(freeze(inIds), freeze(tgtIds), freeze(mask), active)
+)
+
+def splitNonEmptyLines = fn (raw: string): shared list of string -> (
+    def out = list of string ()
+    def n = raw.length()
+    var start = 0
+    while start < n do (
+        var end = start
+        while end < n and raw.charAt(end) != '\n' do (
+            end += 1
+        )
+        var line = raw.substring(start, end)
+        if line.endsWith("\r") then (
+            line = line.substring(0, line.length() - 1)
+        )
+        def trimmed = line.trim()
+        if trimmed.length() > 0 then (
+            out.add(trimmed)
+        )
+        start = end + 1
+    )
+    freeze(out)
+)
+
+# Loads an SFT dataset from `.jsonl` (`{"prompt": "...", "response": "..."}` with assistant-only
+# response loss masking, or `{"text": "..."}`) or plain `.txt` lines.
+export def loadSftDataset = fn io (
+    path: string,
+    tokenizer: tok.Tokenizer,
+    formatPromptFn: fn (tok.Tokenizer, string, bool, string): string,
+    maxSeq: int = 512,
+    useChat: bool = true,
+    reasoningEffort: string = "low",
+): shared list of SftExample -> (
+    def content = io.fs.readText(path)
+    def lines = splitNonEmptyLines(content)
+    def isJsonl = text.toAsciiLower(path).endsWith(".jsonl")
+    def out = list of SftExample ()
+    def thinkClose = if tokenizer.tokenToId.containsKey("</think>") then ("</think>\n") else ("")
+    for line in lines do (
+        if isJsonl or line.startsWith("{") then (
+            def parsed = json.parse(line) otherwise (
+                throw exception("Invalid JSONL line in " + path + ": " + line)
+            )
+            def promptStr = json.getStr(parsed, "prompt")
+            def respStr = json.getStr(parsed, "response")
+            def textStr = json.getStr(parsed, "text")
+            if promptStr != null and respStr != null then (
+                def formattedPrompt = formatPromptFn(tokenizer, promptStr, useChat, reasoningEffort)
+                def promptIds = tokenizer.encode(formattedPrompt, true)
+                def respBody = if useChat and formattedPrompt.endsWith("<think>\n") and
+                    not respStr.startsWith("<think>") and not respStr.contains("</think>") then (
+                    thinkClose + respStr
+                ) else (
+                    respStr
+                )
+                def encodedFull = tokenizer.encode(formattedPrompt + respBody, true)
+                var promptLen = 0
+                def maxPrefix = math.min(promptIds.size(), encodedFull.size())
+                while promptLen < maxPrefix and
+                    promptIds.at(promptLen) == encodedFull.at(promptLen) do (
+                    promptLen += 1
+                )
+                def full = list of int ()
+                for id in encodedFull do (full.add(id))
+                if tokenizer.eosId >= 0 then (full.add(tokenizer.eosId))
+                def ex = buildMaskedExample(full, promptLen, maxSeq)
+                if ex != null then (out.add(ex))
+            ) else if textStr != null then (
+                def ids = tokenizer.encode(textStr, true)
+                def full = list of int ()
+                for id in ids do (full.add(id))
+                if tokenizer.eosId >= 0 then (full.add(tokenizer.eosId))
+                def ex = buildMaskedExample(full, 0, maxSeq)
+                if ex != null then (out.add(ex))
+            ) else (
+                throw exception(
+                    "JSONL record in " + path +
+                        " must contain either (\"prompt\", \"response\") or \"text\""
+                )
+            )
+        ) else (
+            def ids = tokenizer.encode(line, true)
+            def full = list of int ()
+            for id in ids do (full.add(id))
+            if tokenizer.eosId >= 0 then (full.add(tokenizer.eosId))
+            def ex = buildMaskedExample(full, 0, maxSeq)
+            if ex != null then (out.add(ex))
+        )
+    )
+    if out.isEmpty() then (
+        throw exception("SFT dataset has zero trainable examples: " + path)
+    )
+    freeze(out)
+)
+
+# Runs end-to-end QLoRA supervised fine-tuning on `model` using `std/autograd` and `std/nn.adamW`,
+# optionally persisting the trained `.balora` adapter to `savePath`.
+export def runFineTune = fn io (
+    model: mdl.TransformerModel,
+    examples: list of SftExample,
+    ftCfg: FineTuneConfig = FineTuneConfig(),
+    savePath: string = "",
+): FineTuneResult of (
+    hiddenDim = model.config.hiddenDim,
+    ffnDim = model.config.ffnDim,
+    numLayers = model.config.numLayers,
+    numHeads = model.config.numHeads,
+    numKvHeads = model.config.numKvHeads,
+    headDim = model.config.headDim,
+) -> (
+    if examples.isEmpty() then (
+        throw exception("Cannot run fine-tuning on an empty SFT dataset")
+    )
+    def initAdapter = lora.initLoraForModel(
+        model.config, ftCfg.rank, ftCfg.alpha, ftCfg.targetMask, ftCfg.seed,
+    )
+    def trainableParams = lora.countTrainableParams(initAdapter)
+    def lScale = lora.loraScale(initAdapter)
+    def accumSteps = math.max(1, ftCfg.gradAccum)
+    def numExamples = examples.size()
+    def totalMicroSteps = math.max(1, ftCfg.epochs * numExamples)
+    def totalOptSteps = math.max(1, (totalMicroSteps + accumSteps - 1) // accumSteps)
+    def warmupSteps = if totalOptSteps >= 10 then (math.max(1, totalOptSteps // 10)) else (0)
+    def schedule = stdNn.warmupCosineDecaySchedule(
+        ftCfg.lr, warmupSteps, totalOptSteps, initLr: 0.0, minLr: ftCfg.lr * 0.1,
+    )
+    def opt = stdNn.adamW(
+        lr: ftCfg.lr,
+        weightDecay: ftCfg.weightDecay,
+        schedule: schedule,
+    )
+
+    var curLayers = initAdapter.layers
+    var optState = stdNn.initAdamW(opt, curLayers)
+    var accumGrads = ag.zerosLike(curLayers)
+    var accumCount = 0
+    var accumLoss = 0.0
+    var accumTokens = 0
+    var optStep = 0
+    var totalTokens = 0
+    var initialLoss = -1.0f
+    var finalLoss = 0.0f
+
+    if not ftCfg.quiet then (
+        io.eprintln(
+            "[finetune] QLoRA r=" + string(ftCfg.rank) + " alpha=" +
+                text.formatFixed(double(ftCfg.alpha), 1) + " targets=" +
+                lora.formatTargetMask(ftCfg.targetMask) + " trainable=" +
+                string(trainableParams) + " params (" +
+                text.formatBytes(trainableParams * 4L) + " F32) | examples=" +
+                string(numExamples) + " epochs=" + string(ftCfg.epochs) +
+                " opt_steps=" + string(totalOptSteps)
+        )
+    )
+
+    var stepSw = time.stopwatch()
+    for epoch in 0..<ftCfg.epochs do (
+        for exIdx in 0..<numExamples do (
+            def ex = examples.at(exIdx)
+            def (loss, grads) = lora.sequenceLossAndGradLayers(
+                model, curLayers, lScale, ex.inputIds, ex.targetIds, ex.lossMask,
+            )
+            if initialLoss < 0.0f then (initialLoss = loss)
+            finalLoss = loss
+            accumGrads = if accumCount == 0 then (grads) else (ag.add(accumGrads, grads))
+            accumCount += 1
+            accumLoss += double(loss)
+            accumTokens += ex.inputIds.size()
+            totalTokens += ex.inputIds.size()
+
+            def isEpochLast = (epoch == ftCfg.epochs - 1) and (exIdx == numExamples - 1)
+            if accumCount >= accumSteps or isEpochLast then (
+                def meanGrads = if accumCount > 1 then (
+                    ag.scale(accumGrads, 1.0 / double(accumCount))
+                ) else (
+                    accumGrads
+                )
+                def meanLoss = float(accumLoss / double(accumCount))
+                finalLoss = meanLoss
+                def curLr = schedule(optStep)
+                def (clippedGrads, rawNorm) = if ftCfg.gradClip > 0.0 then (
+                    stdNn.clipByGlobalNorm(meanGrads, ftCfg.gradClip)
+                ) else (
+                    tuple(meanGrads, stdNn.globalNorm(meanGrads))
+                )
+                def (nextLayers, nextState) = stdNn.adamWStep(
+                    opt, curLayers, clippedGrads, optState,
+                )
+                curLayers = nextLayers
+                optState = nextState
+                optStep += 1
+
+                if not ftCfg.quiet then (
+                    def elapsedSec = stepSw.elapsed().inSecondsDouble()
+                    def tokPerSec = if elapsedSec > 0.0 then (
+                        double(accumTokens) / elapsedSec
+                    ) else (0.0)
+                    io.eprintln(
+                        "[finetune] step " + string(optStep) + "/" + string(totalOptSteps) +
+                            " (epoch " + string(epoch + 1) + "/" + string(ftCfg.epochs) +
+                            ") | loss=" + text.formatFixed(double(meanLoss), 4) +
+                            " | grad_norm=" + text.formatFixed(rawNorm, 4) +
+                            " | lr=" + text.formatFixed(curLr, 6) +
+                            " | " + text.formatFixed(tokPerSec, 1) + " tok/s"
+                    )
+                )
+                accumCount = 0
+                accumLoss = 0.0
+                accumTokens = 0
+                stepSw = time.stopwatch()
+            )
+        )
+    )
+
+    def trainedAdapter = lora.LoraAdapter(
+        model.config.arch,
+        model.config.hiddenDim,
+        model.config.ffnDim,
+        model.config.numLayers,
+        model.config.numHeads,
+        model.config.numKvHeads,
+        model.config.headDim,
+        (model.config.numHeads * model.config.headDim) as dim,
+        (model.config.numKvHeads * model.config.headDim) as dim,
+        ftCfg.rank,
+        ftCfg.alpha,
+        ftCfg.targetMask,
+        curLayers,
+    ) as lora.LoraAdapter of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    )
+    def savedBytes = if savePath.length() > 0 then (
+        def sz = lora.saveLoraAdapter(savePath, trainedAdapter)
+        if not ftCfg.quiet then (
+            io.eprintln(
+                "[finetune] saved adapter -> " + savePath + " (" + text.formatBytes(sz) +
+                    ", initial_loss=" + text.formatFixed(double(initialLoss), 4) +
+                    " -> final_loss=" + text.formatFixed(double(finalLoss), 4) + ")"
+            )
+        )
+        sz
+    ) else (0L)
+
+    FineTuneResult(
+        model.config.hiddenDim,
+        model.config.ffnDim,
+        model.config.numLayers,
+        model.config.numHeads,
+        model.config.numKvHeads,
+        model.config.headDim,
+        trainedAdapter,
+        initialLoss,
+        finalLoss,
+        optStep,
+        totalTokens,
+        trainableParams,
+        savedBytes,
+    )
+)

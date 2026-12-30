@@ -128,10 +128,32 @@ final class HirTensorLifter {
 
     private final HirModule module;
     private final Map<Integer, TensorInfo> paramInfos;
+    private final Map<Integer, Integer> externalUses;
+    private final Set<Integer> externalMutated;
 
     HirTensorLifter(HirModule module, HirFunction fn) {
+        this(module, fn, fn != null ? fn.body() : null);
+    }
+
+    HirTensorLifter(HirModule module, HirFunction fn, List<HirExpr> scopeStmts) {
         this.module = module;
         this.paramInfos = collectFunctionVarInfos(fn, module);
+        if (fn != null && scopeStmts != null && scopeStmts != fn.body()) {
+            Map<Integer, Integer> fnUses = countVarReadsInList(fn.body());
+            Map<Integer, Integer> localUses = countVarReadsInList(scopeStmts);
+            Map<Integer, Integer> ext = new HashMap<>();
+            for (Map.Entry<Integer, Integer> e : fnUses.entrySet()) {
+                int diff = e.getValue() - localUses.getOrDefault(e.getKey(), 0);
+                if (diff > 0) {
+                    ext.put(e.getKey(), diff);
+                }
+            }
+            this.externalUses = ext;
+            this.externalMutated = collectMutatedVars(fn.body());
+        } else {
+            this.externalUses = Map.of();
+            this.externalMutated = Set.of();
+        }
     }
 
     boolean isLiftable(HirExpr expr) {
@@ -177,7 +199,15 @@ final class HirTensorLifter {
      */
     LiftedSegment tryLiftSegment(List<HirExpr> stmts, int start) {
         Map<Integer, Integer> totalUses = countVarReadsInList(stmts);
+        if (!externalUses.isEmpty()) {
+            for (Map.Entry<Integer, Integer> e : externalUses.entrySet()) {
+                totalUses.merge(e.getKey(), e.getValue(), Integer::sum);
+            }
+        }
         Set<Integer> mutated = collectMutatedVars(stmts);
+        if (!externalMutated.isEmpty()) {
+            mutated.addAll(externalMutated);
+        }
 
         EGraph graph = new EGraph();
         HirDimBindingTable dimBindings = new HirDimBindingTable(module);

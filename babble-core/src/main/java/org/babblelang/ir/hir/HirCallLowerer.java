@@ -43,6 +43,19 @@ final class HirCallLowerer {
 
     HirExpr lowerCall(
             TypedExpr call, List<TypedExpr.CallArg> args, String calleeText, int ctorIndex) {
+        HirExpr lowered = lowerCallCore(call, args, calleeText, ctorIndex);
+        org.babblelang.analysis.model.AutogradPlan agPlan =
+                builder.lowering.autogradPlan(call.nodeId());
+        if (agPlan != null
+                && agPlan.kind()
+                        == org.babblelang.analysis.model.AutogradPlan.Kind.SPECIALIZED_TREE_CALL) {
+            return HirExpr.Intrinsic.autogradOp(agPlan, lowered, List.of(), lowered.meta());
+        }
+        return lowered;
+    }
+
+    private HirExpr lowerCallCore(
+            TypedExpr call, List<TypedExpr.CallArg> args, String calleeText, int ctorIndex) {
         int nodeId = call.nodeId();
         int line = call.span().line();
         EffectSet callFx = builder.lowering.callEffects(nodeId);
@@ -117,6 +130,14 @@ final class HirCallLowerer {
         }
 
         SelectorView sel = selectorView(call);
+
+        // 0c2. Functional autograd & static parameter-tree intrinsics (BIP107)
+        org.babblelang.analysis.model.AutogradPlan agPlan = builder.lowering.autogradPlan(nodeId);
+        if (agPlan != null
+                && agPlan.kind()
+                        != org.babblelang.analysis.model.AutogradPlan.Kind.SPECIALIZED_TREE_CALL) {
+            return AutogradHirBuilder.lower(builder, call, sel, args, agPlan, meta);
+        }
 
         // 0d. Synthetic map.getOrBuild / map.getOrFill (both . and ?.)
         if (sel != null && !hasSpread(args)) {

@@ -269,6 +269,15 @@ final class TypedTreeEmitter {
                 }
             }
         }
+        for (Map.Entry<AstNode, org.babblelang.analysis.model.AutogradPlan> e :
+                results.autogradPlans.entrySet()) {
+            astLowering.setAutogradPlan(e.getKey(), e.getValue());
+            TypedExpr ex = exprByCtx.get(e.getKey());
+            if (ex != null) {
+                int nid = ex instanceof TypedExpr.Widen w ? w.expr().nodeId() : ex.nodeId();
+                tree.lowering().setAutogradPlan(nid, e.getValue());
+            }
+        }
         for (AstNode listFnCtx : results.listInitFnCalls) {
             astLowering.markListInitFnCall(listFnCtx);
         }

@@ -1,0 +1,66 @@
+# Layer 1: Functional Neural Optimizers, Learning-Rate Schedules, Layers, and Losses (BIP107-D10).
+#
+# Pure portable neural-network building blocks composing directly with `std/autograd` (`grad`,
+# `valueAndGrad`, `vjp`, `jvp`, `checkpoint`, `customVjp`, `checkGrad`) and linear `const unique`
+# FBIP buffer reuse across JVM, wasm-js, and wasm-bare with zero host imports.
+
+def sched = import("./internal/nn_schedules.ba")
+def optim = import("./internal/nn_optim.ba")
+def ops = import("./internal/nn_ops.ba")
+
+# Learning-rate schedules
+export def Schedule = type sched.Schedule
+export def constantSchedule = sched.constantSchedule
+export def linearSchedule = sched.linearSchedule
+export def linearWarmupSchedule = sched.linearWarmupSchedule
+export def cosineDecaySchedule = sched.cosineDecaySchedule
+export def warmupCosineDecaySchedule = sched.warmupCosineDecaySchedule
+export def exponentialDecaySchedule = sched.exponentialDecaySchedule
+export def stepDecaySchedule = sched.stepDecaySchedule
+
+# Gradient norms & clipping
+export def globalNorm = optim.globalNorm
+export def clipByGlobalNorm = optim.clipByGlobalNorm
+export def clipByValue = optim.clipByValue
+
+# Functional parameter-tree optimizers
+export def Sgd = optim.Sgd
+export def SgdState = optim.SgdState
+export def sgd = optim.sgd
+export def initSgd = optim.initSgd
+export def sgdStep = optim.sgdStep
+
+export def Adam = optim.Adam
+export def AdamW = optim.AdamW
+export def AdamState = optim.AdamState
+export def adam = optim.adam
+export def adamW = optim.adamW
+export def initAdam = optim.initAdam
+export def initAdamW = optim.initAdamW
+export def adamStep = optim.adamStep
+export def adamWStep = optim.adamWStep
+
+export def Rmsprop = optim.Rmsprop
+export def RmspropState = optim.RmspropState
+export def rmsprop = optim.rmsprop
+export def initRmsprop = optim.initRmsprop
+export def rmspropStep = optim.rmspropStep
+
+# Differentiable activations, normalizations & functional layers
+export def relu = ops.relu
+export def leakyRelu = ops.leakyRelu
+export def elu = ops.elu
+export def softplus = ops.softplus
+export def softmax = ops.softmax
+export def logSoftmax = ops.logSoftmax
+export def rmsNorm = ops.rmsNorm
+export def layerNorm = ops.layerNorm
+export def linear = ops.linear
+export def embedding = ops.embedding
+
+# Differentiable loss functions
+export def mseLoss = ops.mseLoss
+export def l1Loss = ops.l1Loss
+export def huberLoss = ops.huberLoss
+export def binaryCrossEntropyWithLogits = ops.binaryCrossEntropyWithLogits
+export def crossEntropyLoss = ops.crossEntropyLoss

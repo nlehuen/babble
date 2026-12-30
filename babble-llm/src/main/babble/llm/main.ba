@@ -19,6 +19,8 @@ def nc = import("./nemochonk.ba")
 def smp = import("./sampler.ba")
 def nn = import("./nn.ba")
 def dl = import("./download.ba")
+def lora = import("./lora.ba")
+def ft = import("./finetune.ba")
 
 export def InferResult = record (
     promptTokens: shared list of int,
@@ -90,6 +92,16 @@ def prefillPrompt = fn (
     kvLen: int,
     kvCaches: mut list of (mut mdl.LayerKvCache),
     gpuLayers: int = -1,
+    adapter: lora.LoraAdapter? of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ) = null,
 ): tuple of (shared tensor? of (float, model.config.vocabSize), int) -> (
     def avail = kvLen - startPos
     def total = math.min(promptIds.size(), avail)
@@ -104,7 +116,7 @@ def prefillPrompt = fn (
             chunk.add(promptIds.get(idx + j))
         )
         def isLast = idx + chunkLen >= total
-        logits = mdl.runPrefillBatch(model, chunk, pos, kvCaches, isLast, gpuLayers)
+        logits = mdl.runPrefillBatch(model, chunk, pos, kvCaches, isLast, gpuLayers, adapter)
         pos = pos + chunkLen
         idx = idx + chunkLen
     )
@@ -148,6 +160,7 @@ export def runInference = fn io (
     seed: int = 42,
     maxSeq: int = 2048,
     gpuLayers: int = -1,
+    loraPath: string = "",
 ): InferResult -> (
     io.using(io.fs.mmapRead(modelPath), fn io (mf: mut io.MappedFile): InferResult -> (
         def meta = gguf.parseHeader(mf)
@@ -180,10 +193,13 @@ export def runInference = fn io (
 
         def cfg = mdl.readConfig(meta)
         def model = mdl.loadWeights(mf, meta, cfg)
+        def adapter = if loraPath.length() > 0 then (
+            lora.loadLoraForModel(loraPath, model.config)
+        ) else (null)
         def kvLen = effectiveKvLen(cfg.maxSeqLen, maxSeq)
         def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim, kvLen)
 
-        def pf = prefillPrompt(model, promptIds, 0, kvLen, kvCaches, gpuLayers)
+        def pf = prefillPrompt(model, promptIds, 0, kvLen, kvCaches, gpuLayers, adapter)
         var logits: shared tensor? of (float, model.config.vocabSize) = pf.get(0)
         var pos = pf.get(1)
 
@@ -193,7 +209,7 @@ export def runInference = fn io (
             def nextId = smp.sampleToken(logits, temperature, topK, topP, rng)
             generated.add(nextId)
             if nextId == tokenizer.eosId then (break)
-            logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true, gpuLayers)
+            logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true, gpuLayers, adapter)
             pos = pos + 1
         )
 
@@ -266,10 +282,20 @@ def runStreamingTurn = fn io (
     startPos: int,
     includeBos: bool,
     gpuLayers: int = -1,
+    adapter: lora.LoraAdapter? of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ) = null,
 ): int -> (
     def promptIds = tokenizer.encode(promptText, includeBos)
     def sw = time.stopwatch()
-    def pf = prefillPrompt(model, promptIds, startPos, kvLen, kvCaches, gpuLayers)
+    def pf = prefillPrompt(model, promptIds, startPos, kvLen, kvCaches, gpuLayers, adapter)
     gpu.sync()
     var logits: shared tensor? of (float, model.config.vocabSize) = pf.get(0)
     var pos = pf.get(1)
@@ -286,7 +312,7 @@ def runStreamingTurn = fn io (
         io.print(decoder.push(nextId))
         genCount = genCount + 1
         if genCount < maxTokens and pos < kvLen then (
-            logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true, gpuLayers)
+            logits = mdl.runForwardStep(model, nextId, pos, kvCaches, true, gpuLayers, adapter)
             pos = pos + 1
         )
     )
@@ -528,6 +554,17 @@ def buildCliParser = fn (): mut unique cli.ArgParser -> (
     p.option("gpu-layers", "", "-1", "Transformer layers offloaded to GPU (-1 = all, 0 = CPU)")
     p.option("vram-budget-mib", "", "0", "Advisory GPU VRAM budget in MiB (> 0)")
     p.option("reasoning-effort", "", "high", "Reasoning effort (low|high|max)")
+    p.option("finetune", "", "", "Path to SFT dataset (.jsonl or .txt) for QLoRA fine-tuning")
+    p.option("save-lora", "", "", "Output .balora adapter file path")
+    p.option("lora", "", "", "Path to .balora adapter file for inference")
+    p.option("lora-rank", "", "8", "LoRA adapter rank r (> 0)")
+    p.option("lora-alpha", "", "16.0", "LoRA scaling factor alpha")
+    p.option("lora-targets", "", "q,k,v,o", "Comma-separated target modules (q,k,v,o,gate,up,down,all)")
+    p.option("epochs", "", "3", "Number of fine-tuning epochs")
+    p.option("lr", "", "0.0002", "Peak AdamW learning rate")
+    p.option("weight-decay", "", "0.01", "Decoupled AdamW weight decay")
+    p.option("grad-clip", "", "1.0", "Global gradient L2 clipping threshold")
+    p.option("grad-accum", "", "1", "Gradient accumulation micro-steps")
     p
 )
 
@@ -557,6 +594,17 @@ def main = fn io (): void -> (
     def gpuLayers = parsed.getInt("gpu-layers", -1)
     def vramBudgetMib = parsed.getInt("vram-budget-mib", 0)
     def reasoningEffort = parsed.getString("reasoning-effort")
+    def finetunePath = parsed.getString("finetune")
+    def saveLoraPath = parsed.getString("save-lora")
+    def loraPath = parsed.getString("lora")
+    def loraRank = parsed.getInt("lora-rank", 8)
+    def loraAlpha = float(parsed.getDouble("lora-alpha", 16.0))
+    def loraTargets = parsed.getString("lora-targets")
+    def epochs = parsed.getInt("epochs", 3)
+    def lr = parsed.getDouble("lr", 2.0e-4)
+    def weightDecay = parsed.getDouble("weight-decay", 1.0e-2)
+    def gradClip = parsed.getDouble("grad-clip", 1.0)
+    def gradAccum = parsed.getInt("grad-accum", 1)
 
     if vramBudgetMib > 0 then (
         gpu.setVramBudgetBytes(long(vramBudgetMib) * 1024L * 1024L)
@@ -569,8 +617,11 @@ def main = fn io (): void -> (
         modelPath = dl.downloadModel(url, dest, forceDownload, false)
     )
 
-    if modelPath.length() == 0 then (return)
-    if not interactive and not benchMode and prompt.length() == 0 then (return)
+    if finetunePath.length() == 0 and not interactive and not benchMode and prompt.length() == 0 then (return)
+    if modelPath.length() == 0 then (
+        def cached = dl.defaultModelPath(presetName)
+        if io.fs.exists(cached) then (modelPath = cached) else (return)
+    )
 
     if gpu.isAvailable() and gpuLayers != 0 then (
         def glDesc = if gpuLayers < 0 then ("all") else (string(gpuLayers))
@@ -653,6 +704,49 @@ def main = fn io (): void -> (
         )
 
         def kvCaches = mdl.allocateKvCaches(cfg.numLayers, cfg.numKvHeads, cfg.headDim, kvLen)
+        var activeAdapter: lora.LoraAdapter? of (
+            hiddenDim = model.config.hiddenDim,
+            ffnDim = model.config.ffnDim,
+            numLayers = model.config.numLayers,
+            numHeads = model.config.numHeads,
+            numKvHeads = model.config.numKvHeads,
+            headDim = model.config.headDim,
+            qDim = model.config.numHeads * model.config.headDim,
+            kvDim = model.config.numKvHeads * model.config.headDim,
+        ) = if loraPath.length() > 0 then (
+            def loaded = lora.loadLoraForModel(loraPath, model.config)
+            io.eprintln(
+                "[llm] loaded LoRA adapter " + loraPath + " (r=" + string(loaded.rank) +
+                    ", alpha=" + text.formatFixed(double(loaded.alpha), 1) +
+                    ", targets=" + lora.formatTargetMask(loaded.targetMask) + ")"
+            )
+            loaded
+        ) else (null)
+
+        if finetunePath.length() > 0 then (
+            def targetMask = lora.parseTargetMask(loraTargets)
+            def examples = ft.loadSftDataset(
+                finetunePath, tokenizer, formatChatPrompt, maxSeq, useChat, reasoningEffort,
+            )
+            def ftCfg = ft.FineTuneConfig(
+                loraRank,
+                loraAlpha,
+                targetMask,
+                epochs,
+                lr,
+                weightDecay,
+                gradClip,
+                gradAccum,
+                maxSeq,
+                seed,
+                useChat,
+                reasoningEffort,
+                false,
+            )
+            def ftRes = ft.runFineTune(model, examples, ftCfg, saveLoraPath)
+            activeAdapter = ftRes.adapter
+            if not interactive and prompt.length() == 0 then (return null)
+        )
 
         if benchMode then (
             def baseFmt = if prompt.length() > 0 then (
@@ -685,7 +779,7 @@ def main = fn io (): void -> (
                     )
                     pos = runStreamingTurn(
                         model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
-                        kvCaches, pos, pos == 0, gpuLayers,
+                        kvCaches, pos, pos == 0, gpuLayers, activeAdapter,
                     )
                 )
             )
@@ -693,7 +787,7 @@ def main = fn io (): void -> (
             def formatted = formatChatPrompt(tokenizer, prompt, useChat, reasoningEffort)
             runStreamingTurn(
                 model, tokenizer, formatted, maxTokens, kvLen, temperature, topK, topP, rng,
-                kvCaches, 0, true, gpuLayers,
+                kvCaches, 0, true, gpuLayers, activeAdapter,
             )
         )
     ))

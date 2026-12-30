@@ -1014,8 +1014,15 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         Map<String, String> knownIfaces = new LinkedHashMap<>();
         Map<String, String> knownClasses = new LinkedHashMap<>();
         Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlines = new LinkedHashMap<>();
+        Map<String, org.babblelang.ir.hir.HirModule> importedRawHirs = new LinkedHashMap<>();
 
         class HirProgramBuilder {
+            void registerRawHir(String depKey, org.babblelang.ir.hir.HirModule raw) {
+                if (raw != null) {
+                    importedRawHirs.put(depKey, raw);
+                }
+            }
+
             void seedExisting(String key, Set<String> seeded) {
                 if (!seeded.add(key)) {
                     return;
@@ -1033,6 +1040,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                     knownIfaces.putAll(node.hirProgramModule().hir().ownInterfaceJvmNames());
                     knownClasses.putAll(node.hirProgramModule().hir().ownClassJvmNames());
                     crossModuleInlines.putAll(node.crossModuleInlines());
+                    registerRawHir(key, node.rawHir());
                 }
             }
 
@@ -1068,6 +1076,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                         knownIfaces.putAll(dep.hirProgramModule().hir().ownInterfaceJvmNames());
                         knownClasses.putAll(dep.hirProgramModule().hir().ownClassJvmNames());
                         crossModuleInlines.putAll(dep.crossModuleInlines());
+                        registerRawHir(depKey, dep.rawHir());
                     }
                     return shared.self().moduleInterface();
                 }
@@ -1152,8 +1161,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                         BabbleCompiler.className(
                                 embeddedStdPath != null ? embeddedStdPath : id.key(),
                                 scopes.typedTree());
-                org.babblelang.ir.hir.HirModule hir =
-                        BabbleCompiler.buildAndOptimizeHir(
+                BabbleCompiler.HirPipelineResult hirPipe =
+                        BabbleCompiler.buildAndOptimizeHirWithContext(
                                 BabbleScriptEngine.this,
                                 file,
                                 scopes,
@@ -1163,7 +1172,13 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                 knownIfaces,
                                 knownClasses,
                                 crossModuleInlines,
+                                importedRawHirs,
                                 target);
+                org.babblelang.ir.hir.HirModule hir = hirPipe.hir();
+                registerRawHir(id.key(), hirPipe.rawHir());
+                if (embeddedStdPath != null) {
+                    registerRawHir(embeddedStdPath, hirPipe.rawHir());
+                }
                 knownIfaces.putAll(hir.ownInterfaceJvmNames());
                 knownClasses.putAll(hir.ownClassJvmNames());
                 Map<String, org.babblelang.ir.hir.HirFunction> ownInlines =
@@ -1188,7 +1203,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                 built.put(id.key(), hpm);
                 if (newlyBuilt != null) {
                     newlyBuilt.put(
-                            id.key(), new EmbeddedStdCache.StdHirNode(id, mi, hpm, ownInlines));
+                            id.key(),
+                            new EmbeddedStdCache.StdHirNode(
+                                    id, mi, hpm, hirPipe.rawHir(), ownInlines));
                 }
                 if (newDeps != null) {
                     newDeps.put(id.key(), List.copyOf(depKeys));
@@ -1200,7 +1217,9 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
         try {
             new HirProgramBuilder().buildModule(rootName, rootId);
         } catch (BabbleException e) {
-            throw new ScriptException(e.getMessage());
+            ScriptException failure = new ScriptException(e.getMessage());
+            failure.initCause(e);
+            throw failure;
         }
     }
 
@@ -1738,12 +1757,15 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                     Map<String, String> knownClassJvmNames = new LinkedHashMap<>();
                     Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports =
                             new LinkedHashMap<>();
+                    Map<String, org.babblelang.ir.hir.HirModule> importedRawHirs =
+                            new LinkedHashMap<>();
                     collectCompileDependencies(
                             scopes,
                             dependencyLoaders,
                             knownInterfaceJvmNames,
                             knownClassJvmNames,
-                            crossModuleInlineExports);
+                            crossModuleInlineExports,
+                            importedRawHirs);
                     String moduleKey = module != null ? module.key() : null;
                     String embeddedStdPath =
                             (source instanceof StdModuleSource sms && module != null)
@@ -1764,6 +1786,7 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                                     knownInterfaceJvmNames,
                                     knownClassJvmNames,
                                     crossModuleInlineExports,
+                                    importedRawHirs,
                                     org.babblelang.analysis.model.CompilationTarget.JVM);
                     yield jvmBackend.compile(
                             this,
@@ -1785,7 +1808,8 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
             List<ClassLoader> dependencyLoaders,
             Map<String, String> knownInterfaceJvmNames,
             Map<String, String> knownClassJvmNames,
-            Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports) {
+            Map<String, org.babblelang.ir.hir.HirFunction> crossModuleInlineExports,
+            Map<String, org.babblelang.ir.hir.HirModule> importedRawHirs) {
         Queue<ModuleInterface> queue = new ArrayDeque<>();
         Set<ModuleInterface> visitedModules = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<ClassLoader> seenLoaders = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -1817,6 +1841,10 @@ public class BabbleScriptEngine extends AbstractScriptEngine implements Compilab
                             && cm.moduleInterface() == mod
                             && cm.script() instanceof CompiledJvmScript compiled) {
                         crossModuleInlineExports.putAll(compiled.crossModuleInlineExports());
+                        org.babblelang.ir.hir.HirModule raw = compiled.rawHirForAd();
+                        if (raw != null) {
+                            importedRawHirs.put(mod.moduleKey(), raw);
+                        }
                     }
                 }
                 for (ModuleInterface dep : mod.dependencies()) {

@@ -85,6 +85,7 @@ final class TensorTypes {
                     "gelu",
                     "sigmoid",
                     "silu",
+                    "sign",
                     "clamp",
                     // Elementwise comparisons & binary methods
                     "eq",
@@ -103,6 +104,7 @@ final class TensorTypes {
                     "argmax",
                     "topk",
                     "gather",
+                    "scatterAdd",
                     // Contractions
                     "matmul",
                     "matmulIndexed",

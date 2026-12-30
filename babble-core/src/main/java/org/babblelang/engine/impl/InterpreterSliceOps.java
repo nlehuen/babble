@@ -20,6 +20,8 @@ final class InterpreterSliceOps {
             String[] argNames,
             ScriptRuntime runtime) {
         Object raw = Values.unwrap(receiver);
+        InterpreterAdTape.rejectTracked("an operation on arrays or slices", raw);
+        InterpreterAdTape.rejectTracked("an operation on arrays or slices", args);
         return switch (target.kind()) {
             case OF_ARRAY -> Slice.ofArray(raw);
             case OF_RANGE ->

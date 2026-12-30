@@ -276,6 +276,7 @@ public final class WasmProgramLinker {
     private final org.babblelang.runtime.wasm.WasmNdSeqBridgeGen ndSeqBridge;
     private final org.babblelang.runtime.wasm.WasmGpuTensorGen gpuTensor;
     private final org.babblelang.runtime.wasm.WasmGpuMatmulGen gpuMatmul;
+    private final org.babblelang.runtime.wasm.WasmTensorAdOpsGen tensorAdOps;
     private final WasmObjectSystem objects;
     private final WasmEnumSystem enums;
     private final WasmFlagSetSystem flagSets;
@@ -379,6 +380,9 @@ public final class WasmProgramLinker {
                         ? new org.babblelang.runtime.wasm.WasmGpuMatmulGen(
                                 gpuRuntime, tensorCore, tensorViews, tensorOps, gpuTensor)
                         : null;
+        this.tensorAdOps =
+                new org.babblelang.runtime.wasm.WasmTensorAdOpsGen(
+                        mod, ts, rt, tensorCore, tensorViews, gpuTensor);
         this.ops.setCollections(colOps);
         this.ops.setTuples(tupleOps);
         this.objects = new WasmObjectSystem(this);
@@ -683,6 +687,10 @@ public final class WasmProgramLinker {
 
     public org.babblelang.runtime.wasm.WasmGpuMatmulGen gpuMatmul() {
         return gpuMatmul;
+    }
+
+    public org.babblelang.runtime.wasm.WasmTensorAdOpsGen tensorAdOps() {
+        return tensorAdOps;
     }
 
     public WasmObjectSystem objects() {

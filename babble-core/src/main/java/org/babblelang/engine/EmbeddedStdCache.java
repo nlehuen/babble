@@ -15,6 +15,7 @@ import org.babblelang.analysis.ModuleInterface;
 import org.babblelang.analysis.model.CompilationTarget;
 import org.babblelang.compiler.BabbleCompiler;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirModule;
 import org.babblelang.opt.hir.InlinePass;
 
 /**
@@ -37,6 +38,7 @@ final class EmbeddedStdCache {
             ModuleId id,
             ModuleInterface moduleInterface,
             BabbleScriptEngine.HirProgramModule hirProgramModule,
+            HirModule rawHir,
             Map<String, HirFunction> crossModuleInlines) {
         StdHirNode {
             crossModuleInlines =

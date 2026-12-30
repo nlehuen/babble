@@ -853,6 +853,10 @@ public final class WasmFuncEmitter {
                     case HirIntrinsic.SliceOp so -> linker.slices().emitSliceOp(this, in, so);
                     case HirIntrinsic.TensorOp to -> tensors.emitTensorOp(in, to);
                     case HirIntrinsic.NdSeqOp ns -> ndSeqs.emit(in, ns);
+                    case HirIntrinsic.AutogradOp ao ->
+                            throw new IllegalStateException(
+                                    "Unlowered HirIntrinsic.AutogradOp reached WasmFuncEmitter: "
+                                            + ao.plan().kind());
                     case HirIntrinsic.Range r -> core.emitRange(in, r);
                     case HirIntrinsic.EnumOp e -> linker.enums().emitEnumOp(this, in, e);
                     case HirIntrinsic.FlagSetOp fo -> linker.flagSets().emitFlagSetOp(this, in, fo);

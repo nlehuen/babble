@@ -118,6 +118,14 @@ public enum DiagnosticCode {
             Severity.ERROR,
             DiagnosticCategory.TYPE,
             "Invalid dependent parameter or escaping local dimension"),
+    E0246(
+            Severity.ERROR,
+            DiagnosticCategory.TYPE,
+            "Invalid autograd parameter, loss, or tangent type"),
+    E0247(
+            Severity.ERROR,
+            DiagnosticCategory.TYPE,
+            "Non-differentiable call or effectful expression in autograd"),
 
     // ---------------------------------------------------------------- E0300–E0399: Effects,
     // Capabilities, Ownership, Termination

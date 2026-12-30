@@ -1,0 +1,130 @@
+# Portable learning-rate schedule factories for `std/nn` (BIP107-D10).
+#
+# Every schedule maps a 0-based optimizer step index `step >= 0` to a `double` learning rate.
+# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+
+def math = import("std/math")
+
+# First-class learning-rate schedule mapping a 0-based optimizer step count to a `double` LR.
+export def Schedule = type shared fn (int): double
+
+# Returns a constant learning-rate schedule yielding `lr` at every step.
+export def constantSchedule = fn (
+    # Constant learning rate.
+    lr: double,
+): shared Schedule -> (
+    fn (step: int): double -> (
+        discard(step)
+        lr
+    )
+)
+
+# Linearly interpolates from `initLr` at `step = 0` to `endLr` at `step >= totalSteps`.
+export def linearSchedule = fn (
+    # Initial learning rate at step 0.
+    initLr: double,
+    # Final learning rate once `step >= totalSteps`.
+    endLr: double,
+    # Number of transition steps (clamped to `>= 1`).
+    totalSteps: int,
+): shared Schedule -> (
+    def span = if totalSteps > 1 then (totalSteps) else (1)
+    fn (step: int): double -> (
+        if step <= 0 then (return initLr)
+        if step >= span then (return endLr)
+        def t = double(step) / double(span)
+        initLr + (endLr - initLr) * t
+    )
+)
+
+# Linearly warms up from `initLr` at `step = 0` to `peakLr` at `step >= warmupSteps`.
+export def linearWarmupSchedule = fn (
+    # Target peak learning rate reached at `warmupSteps`.
+    peakLr: double,
+    # Number of warmup steps.
+    warmupSteps: int,
+    # Starting learning rate at step 0.
+    initLr: double = 0.0,
+): shared Schedule -> (
+    if warmupSteps <= 0 then (return constantSchedule(peakLr))
+    linearSchedule(initLr, peakLr, warmupSteps)
+)
+
+# Half-cosine decay from `initLr` at `step = 0` down to `minLr` at `step >= totalSteps`.
+export def cosineDecaySchedule = fn (
+    # Initial learning rate at step 0.
+    initLr: double,
+    # Number of decay steps (clamped to `>= 1`).
+    totalSteps: int,
+    # Minimum asymptotic learning rate at `step >= totalSteps`.
+    minLr: double = 0.0,
+): shared Schedule -> (
+    def span = if totalSteps > 1 then (totalSteps) else (1)
+    fn (step: int): double -> (
+        if step <= 0 then (return initLr)
+        if step >= span then (return minLr)
+        def progress = double(step) / double(span)
+        minLr + 0.5 * (initLr - minLr) * (1.0 + math.cos(math.PI * progress))
+    )
+)
+
+# Linear warmup from `initLr` to `peakLr` over `warmupSteps`, followed by half-cosine decay to
+# `minLr` at `totalSteps`.
+export def warmupCosineDecaySchedule = fn (
+    # Peak learning rate reached at the end of warmup.
+    peakLr: double,
+    # Number of linear warmup steps.
+    warmupSteps: int,
+    # Total training steps including warmup.
+    totalSteps: int,
+    # Initial learning rate at step 0.
+    initLr: double = 0.0,
+    # Final learning rate at `step >= totalSteps`.
+    minLr: double = 0.0,
+): shared Schedule -> (
+    def warm = if warmupSteps > 0 then (warmupSteps) else (0)
+    def decaySpan = if totalSteps - warm > 1 then (totalSteps - warm) else (1)
+    fn (step: int): double -> (
+        def s = if step > 0 then (step) else (0)
+        if warm > 0 and s < warm then (
+            return initLr + (peakLr - initLr) * (double(s) / double(warm))
+        )
+        def ds = s - warm
+        if ds >= decaySpan then (return minLr)
+        def progress = double(ds) / double(decaySpan)
+        minLr + 0.5 * (peakLr - minLr) * (1.0 + math.cos(math.PI * progress))
+    )
+)
+
+# Continuous exponential decay `initLr * decayRate^(step / decaySteps)`.
+export def exponentialDecaySchedule = fn (
+    # Initial learning rate at step 0.
+    initLr: double,
+    # Multiplicative decay factor per `decaySteps`.
+    decayRate: double,
+    # Decay period in steps (clamped to `>= 1`).
+    decaySteps: int,
+): shared Schedule -> (
+    def period = if decaySteps > 1 then (double(decaySteps)) else (1.0)
+    fn (step: int): double -> (
+        if step <= 0 then (return initLr)
+        initLr * math.pow(decayRate, double(step) / period)
+    )
+)
+
+# Piecewise-constant staircase decay `initLr * factor^(step // stepSize)`.
+export def stepDecaySchedule = fn (
+    # Initial learning rate during the first `stepSize` steps.
+    initLr: double,
+    # Multiplicative drop factor applied every `stepSize` steps.
+    factor: double,
+    # Number of steps per plateau (clamped to `>= 1`).
+    stepSize: int,
+): shared Schedule -> (
+    def period = if stepSize > 1 then (stepSize) else (1)
+    fn (step: int): double -> (
+        if step <= 0 then (return initLr)
+        def epochs = step // period
+        initLr * math.pow(factor, double(epochs))
+    )
+)

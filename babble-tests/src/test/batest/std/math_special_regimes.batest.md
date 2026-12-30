@@ -286,3 +286,14 @@ assert(m.doubleToRawBits(m.cbrt(165.5222652833911)) == 4617867870241127493L)
 assert(m.doubleToRawBits(m.cbrt(-0.0)) == -9223372036854775808L)
 assert(m.doubleToRawBits(m.hypot(1.0e-310, 1.0e-310)) == 28624001168207L)
 ```
+
+## log1p returns StrictMath's bits for large, small and negative arguments
+
+```babble
+assert(m.doubleToRawBits(m.log1p(1.0e17)) == 4630705838035610215L)
+assert(m.doubleToRawBits(m.log1p(1.5)) == 4606428432742539384L)
+assert(m.doubleToRawBits(m.log1p(1.0)) == 4604418534313441775L)
+assert(m.doubleToRawBits(m.log1p(-0.5)) == -4618953502541334033L)
+assert(m.doubleToRawBits(m.log1p(0.41)) == 4599861181776543877L)
+assert(m.doubleToRawBits(m.log1p(-1.0e-9)) == -4750965503222367407L)
+```

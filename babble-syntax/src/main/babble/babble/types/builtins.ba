@@ -382,6 +382,7 @@ export def builtinMembers = fn (t: shared m.TType): list of m.MemberSig -> (
                 out.add(meth("gelu", list(), core, "Elementwise GELU."))
                 out.add(meth("sigmoid", list(), core, "Elementwise sigmoid."))
                 out.add(meth("silu", list(), core, "Elementwise SiLU."))
+                out.add(meth("sign", list(), core, "Elementwise sign."))
                 out.add(meth("clamp", list(p("lo", m.T_ANY), p("hi", m.T_ANY)), core, "Clamps elements."))
                 # Elementwise comparisons & binary methods
                 out.add(meth("eq", list(p("other", m.T_ANY)), boolTensor, "Elementwise equality."))
@@ -400,6 +401,7 @@ export def builtinMembers = fn (t: shared m.TType): list of m.MemberSig -> (
                 out.add(meth("argmax", list(p("axis", m.T_ANY, true), p("keepDims", m.T_BOOL, true)), m.TGeneric("tensor", list(m.T_INT)), "Index of maximum."))
                 out.add(meth("topk", list(p("axis", m.T_ANY), p("k", m.T_INT)), m.TGeneric("tuple", list(dynTensor, m.TGeneric("tensor", list(m.T_INT)))), "Top-k values and indices."))
                 out.add(meth("gather", list(p("axis", m.T_ANY), p("indices", m.T_ANY)), dynTensor, "Gathers along axis."))
+                out.add(meth("scatterAdd", list(p("axis", m.T_ANY), p("indices", m.T_ANY), p("src", m.T_ANY)), core, "Scatters and adds along axis."))
                 # Contractions
                 out.add(meth("matmul", list(p("other", dynTensor)), dynTensor, "Matrix multiplication."))
                 out.add(meth("matmulAccum", list(p("other", dynTensor)), dynTensor, "Matrix multiplication with explicit accumulator."))

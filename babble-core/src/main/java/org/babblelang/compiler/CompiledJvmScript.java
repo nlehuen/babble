@@ -3,6 +3,7 @@ package org.babblelang.compiler;
 import java.util.Map;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.ir.hir.HirFunction;
+import org.babblelang.ir.hir.HirModule;
 
 /**
  * JVM-compiled script contract exposed to {@code babble-core} without depending on {@code
@@ -47,4 +48,9 @@ public interface CompiledJvmScript {
      * cross-module inlining.
      */
     Map<String, HirFunction> crossModuleInlineExports();
+
+    /** Pre-AD raw {@link HirModule} snapshot for cross-module automatic differentiation. */
+    default HirModule rawHirForAd() {
+        return null;
+    }
 }

@@ -108,11 +108,16 @@ public final class TensorOptPass implements HirPass {
         }
 
         // 2. -O2 E-graph tensor rewrite pass + FlashAttention GQA chain fusion
+        Map<Integer, Integer> extReads =
+                (fn != null && stmts != fn.body())
+                        ? computeExternalReads(fn.body(), stmts)
+                        : Map.of();
         if (isO2) {
             current =
                     TensorO2Optimizer.runEGraphOnStatements(
                             current, module, fn, ownerId, nextVarId, rewrites);
-            current = HirTensorFlashAttention.fuseStatements(current, module, fn, rewrites);
+            current =
+                    HirTensorFlashAttention.fuseStatements(current, module, fn, extReads, rewrites);
         }
 
         // 3. Direct view/metadata algebra + elementwise TensorFusedKernel fusion (incl. CLAMP &
@@ -122,7 +127,7 @@ public final class TensorOptPass implements HirPass {
         List<HirExpr> afterDirect =
                 HirRewriter.rewriteList(current, s -> optExpr(s, module, varInfos, rewrites));
         if (fn != null) {
-            afterDirect = fuseMultiUseDefs(afterDirect, module, rewrites);
+            afterDirect = fuseMultiUseDefs(afterDirect, extReads, module, rewrites);
         }
 
         // 4. -O2 Post-extraction dual-output residual+norm & sibling MATMUL_MULTI fusion
@@ -563,7 +568,22 @@ public final class TensorOptPass implements HirPass {
      * lim); c * c} into a single {@link HirExpr.TensorFusedKernel} sharing the producer step
      * without recomputation ({@code BIP090-I2}).
      */
-    private List<HirExpr> fuseMultiUseDefs(List<HirExpr> stmts, HirModule module, int[] rewrites) {
+    private static Map<Integer, Integer> computeExternalReads(
+            List<HirExpr> fnBody, List<HirExpr> scopeStmts) {
+        Map<Integer, Integer> fnReads = HirTensorInfoInference.countVarReadsInList(fnBody);
+        Map<Integer, Integer> localReads = HirTensorInfoInference.countVarReadsInList(scopeStmts);
+        Map<Integer, Integer> ext = new HashMap<>();
+        for (Map.Entry<Integer, Integer> e : fnReads.entrySet()) {
+            int diff = e.getValue() - localReads.getOrDefault(e.getKey(), 0);
+            if (diff > 0) {
+                ext.put(e.getKey(), diff);
+            }
+        }
+        return ext;
+    }
+
+    private List<HirExpr> fuseMultiUseDefs(
+            List<HirExpr> stmts, Map<Integer, Integer> extReads, HirModule module, int[] rewrites) {
         if (stmts.size() < 2) {
             return stmts;
         }
@@ -588,7 +608,8 @@ public final class TensorOptPass implements HirPass {
                     continue;
                 }
                 int varId = def.var().id();
-                if (readsVarInRange(cur, i + 2, cur.size(), varId)) {
+                if (extReads.getOrDefault(varId, 0) > 0
+                        || readsVarInRange(cur, i + 2, cur.size(), varId)) {
                     continue;
                 }
                 HirExpr nextStmt = cur.get(i + 1);
@@ -955,11 +976,16 @@ public final class TensorOptPass implements HirPass {
                     OP_REPEAT_INTERLEAVE,
                     OP_SLICE_UPDATE,
                     OP_UNARY,
+                    OP_SIGN,
                     OP_BINARY,
                     OP_CLAMP,
                     OP_CAST,
                     OP_REDUCE,
                     OP_GATHER,
+                    OP_SCATTER_ADD,
+                    OP_VIEW_BACKWARD,
+                    OP_TAKE_ALONG,
+                    OP_PUT_ALONG,
                     OP_MATMUL,
                     OP_MATMUL_ACCUM,
                     OP_MATMUL_INDEXED,

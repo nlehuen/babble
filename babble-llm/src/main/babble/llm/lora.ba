@@ -1,0 +1,511 @@
+# Differentiable pure-tensor QLoRA training forward pass with per-layer `std/autograd.checkpoint`
+# activation rematerialization and 16-token-chunked vocabulary cross-entropy (`BIP107-I6`).
+#
+# Base GGUF weights (`Q4_K`, `Q6_K`, `Q8_0`, `F32`) remain 100% frozen in `mmap` off-heap pages:
+# forward `lw.w.matmul(x)` executes `NativeQuantKernels` and reverse `lw.w^T.matmul(dY)` streams
+# through `CpuQuantizedBackwardKernels` (`BIP107-I1`) with zero full-matrix F32 dequantization.
+
+def ag = import("std/autograd")
+def math = import("std/math")
+def stdNn = import("std/nn")
+def gattn = import("./gpu_attn.ba")
+def lt = import("./lora_types.ba")
+def mdl = import("./model.ba")
+
+export def BALORA_MAGIC = lt.BALORA_MAGIC
+export def BALORA_VERSION = lt.BALORA_VERSION
+export def TARGET_Q = lt.TARGET_Q
+export def TARGET_K = lt.TARGET_K
+export def TARGET_V = lt.TARGET_V
+export def TARGET_O = lt.TARGET_O
+export def TARGET_GATE = lt.TARGET_GATE
+export def TARGET_UP = lt.TARGET_UP
+export def TARGET_DOWN = lt.TARGET_DOWN
+export def TARGET_ATTN = lt.TARGET_ATTN
+export def TARGET_ALL = lt.TARGET_ALL
+export def parseTargetMask = lt.parseTargetMask
+export def formatTargetMask = lt.formatTargetMask
+export def LoraProj = lt.LoraProj
+export def LoraLayerParams = lt.LoraLayerParams
+export def LoraAdapter = lt.LoraAdapter
+export def loraScale = lt.loraScale
+export def countTrainableParams = lt.countTrainableParams
+export def saveLoraAdapter = lt.saveLoraAdapter
+
+def LOSS_CHUNK: dim = 16
+
+# Initializes a `LoraAdapter` matched to `cfg`.
+export def initLoraForModel = fn (
+    cfg: mdl.ModelConfig,
+    rank: int = 8,
+    alpha: float = 16.0f,
+    targetMask: int = lt.TARGET_ATTN,
+    seed: int = 42,
+): lt.LoraAdapter of (
+    hiddenDim = cfg.hiddenDim,
+    ffnDim = cfg.ffnDim,
+    numLayers = cfg.numLayers,
+    numHeads = cfg.numHeads,
+    numKvHeads = cfg.numKvHeads,
+    headDim = cfg.headDim,
+    qDim = cfg.numHeads * cfg.headDim,
+    kvDim = cfg.numKvHeads * cfg.headDim,
+) -> (
+    lt.initLoraAdapter(
+        cfg.arch,
+        cfg.numLayers,
+        cfg.hiddenDim,
+        cfg.ffnDim,
+        cfg.numHeads,
+        cfg.numKvHeads,
+        cfg.headDim,
+        (cfg.numHeads * cfg.headDim) as dim,
+        (cfg.numKvHeads * cfg.headDim) as dim,
+        rank,
+        alpha,
+        targetMask,
+        seed,
+    ) as lt.LoraAdapter of (
+        hiddenDim = cfg.hiddenDim,
+        ffnDim = cfg.ffnDim,
+        numLayers = cfg.numLayers,
+        numHeads = cfg.numHeads,
+        numKvHeads = cfg.numKvHeads,
+        headDim = cfg.headDim,
+        qDim = cfg.numHeads * cfg.headDim,
+        kvDim = cfg.numKvHeads * cfg.headDim,
+    )
+)
+
+# Loads a `.balora` adapter file and validates its dimensions against `cfg`.
+export def loadLoraForModel = fn io (
+    path: string,
+    cfg: mdl.ModelConfig,
+): lt.LoraAdapter of (
+    hiddenDim = cfg.hiddenDim,
+    ffnDim = cfg.ffnDim,
+    numLayers = cfg.numLayers,
+    numHeads = cfg.numHeads,
+    numKvHeads = cfg.numKvHeads,
+    headDim = cfg.headDim,
+    qDim = cfg.numHeads * cfg.headDim,
+    kvDim = cfg.numKvHeads * cfg.headDim,
+) -> (
+    lt.loadLoraAdapter(
+        path,
+        cfg.arch,
+        cfg.numLayers,
+        cfg.hiddenDim,
+        cfg.ffnDim,
+        cfg.numHeads,
+        cfg.numKvHeads,
+        cfg.headDim,
+        (cfg.numHeads * cfg.headDim) as dim,
+        (cfg.numKvHeads * cfg.headDim) as dim,
+    ) as lt.LoraAdapter of (
+        hiddenDim = cfg.hiddenDim,
+        ffnDim = cfg.ffnDim,
+        numLayers = cfg.numLayers,
+        numHeads = cfg.numHeads,
+        numKvHeads = cfg.numKvHeads,
+        headDim = cfg.headDim,
+        qDim = cfg.numHeads * cfg.headDim,
+        kvDim = cfg.numKvHeads * cfg.headDim,
+    )
+)
+
+# Pre-packaged 16-token target & mask chunk for low-memory LM-head cross-entropy evaluation.
+def LossChunk = record (
+    colStart: int,
+    colEnd: int,
+    padCols: int,
+    targets: shared tensor of (int, 16),
+    mask: shared tensor of (float, 16),
+    chunkScale: float,
+)
+
+def buildLossChunks = fn (
+    targetIds: list of int,
+    lossMask: list of float,
+): shared list of LossChunk -> (
+    def seqLen = targetIds.size()
+    var totalWeight = 0.0
+    for i in 0..<seqLen do (
+        def w = lossMask.at(i)
+        if targetIds.at(i) >= 0 and w > 0.0f then (
+            totalWeight += double(w)
+        )
+    )
+    def out = list of LossChunk ()
+    if totalWeight <= 0.0 then (return freeze(out))
+    var start = 0
+    while start < seqLen do (
+        def end = math.min(start + int(LOSS_CHUNK), seqLen)
+        def width = end - start
+        def pad = int(LOSS_CHUNK) - width
+        def tBuf = array of int (int(LOSS_CHUNK))
+        def mBuf = array of float (int(LOSS_CHUNK))
+        var chunkW = 0.0
+        for j in 0..<width do (
+            def tid = targetIds.at(start + j)
+            def w = lossMask.at(start + j)
+            tBuf.at(j) = tid
+            if tid >= 0 and w > 0.0f then (
+                mBuf.at(j) = w
+                chunkW += double(w)
+            ) else (
+                mBuf.at(j) = 0.0f
+            )
+        )
+        for j in width..<int(LOSS_CHUNK) do (
+            tBuf.at(j) = -100
+            mBuf.at(j) = 0.0f
+        )
+        if chunkW > 0.0 then (
+            out.add(
+                LossChunk(
+                    start,
+                    end,
+                    pad,
+                    (tensor of (int, 16)).fromUnique(move(tBuf)),
+                    (tensor of (float, 16)).fromUnique(move(mBuf)),
+                    float(chunkW / totalWeight),
+                )
+            )
+        )
+        start = end
+    )
+    freeze(out)
+)
+
+def normCols of (D: dim, B: dim) = fn (
+    xMat: tensor of (float, D, B),
+    w: tensor of (float, D),
+    eps: float,
+    addsOne: bool,
+): shared tensor of (float, D, B) -> (
+    def sq = (xMat * xMat).mean(0, true)
+    def inv = (sq + eps).rsqrt()
+    def wEff = if addsOne then (w + 1.0f) else (w)
+    (xMat * inv.broadcast of (D, B) ()) * wEff.unsqueeze(1).broadcast of (D, B) ()
+)
+
+# Differentiable single Transformer layer over `[dModel, S]` feature-major activations.
+def trainLayer of (S: dim) = fn (
+    model: mdl.TransformerModel,
+    l: int,
+    xIn: shared tensor of (float, model.config.hiddenDim, S),
+    lp: lt.LoraLayerParams of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ),
+    lScale: float,
+    gCos: shared tensor of (float, S, model.config.headDim),
+    gSin: shared tensor of (float, S, model.config.headDim),
+    lCos: shared tensor of (float, S, model.config.headDim),
+    lSin: shared tensor of (float, S, model.config.headDim),
+    globalMask: shared tensor of (float, model.config.numKvHeads, S * model.config.groupSize, S),
+    localMask: shared tensor of (float, model.config.numKvHeads, S * model.config.groupSize, S),
+): shared tensor of (float, model.config.hiddenDim, S) -> (
+    def cfg = model.config
+    def nHeads: dim = cfg.numHeads
+    def nKv: dim = cfg.numKvHeads
+    def hDim: dim = cfg.headDim
+    def gDim: dim = cfg.groupSize
+    def attnScale = float(math.rsqrt(double(hDim)))
+    def eps = cfg.rmsEps
+    def addsOne = cfg.rmsAddsOne
+    def lw = model.layers.at(l)
+
+    def xNorm = normCols(xIn, lw.attnNorm, eps, addsOne)
+    var q0: shared tensor of (float, nHeads * hDim, S) =
+        lt.applyLora2D(lw.wq.matmul(xNorm), xNorm, lp.wq, lScale)
+    var k0: shared tensor of (float, nKv * hDim, S) =
+        lt.applyLora2D(lw.wk.matmul(xNorm), xNorm, lp.wk, lScale)
+    var v0: shared tensor of (float, nKv * hDim, S) =
+        lt.applyLora2D(lw.wv.matmul(xNorm), xNorm, lp.wv, lScale)
+    if lw.bq != null then (q0 = q0 + lw.bq.unsqueeze(1).broadcast of (nHeads * hDim, S) ())
+    if lw.bk != null then (k0 = k0 + lw.bk.unsqueeze(1).broadcast of (nKv * hDim, S) ())
+    if lw.bv != null then (v0 = v0 + lw.bv.unsqueeze(1).broadcast of (nKv * hDim, S) ())
+
+    var qFlat: shared tensor of (float, S * nHeads, hDim) =
+        q0.transpose(0, 1).contiguous().reshape of (S * nHeads, hDim) ()
+    var kFlat: shared tensor of (float, S * nKv, hDim) =
+        k0.transpose(0, 1).contiguous().reshape of (S * nKv, hDim) ()
+    def vTok = v0.transpose(0, 1).contiguous().reshape of (S, nKv, hDim) ()
+    if lw.qNorm != null then (
+        qFlat = gattn.applyHeadNorm(qFlat, lw.qNorm, eps, addsOne)
+    )
+    if lw.kNorm != null then (
+        kFlat = gattn.applyHeadNorm(kFlat, lw.kNorm, eps, addsOne)
+    )
+
+    def cosRows = if lw.isGlobal then (gCos) else (lCos)
+    def sinRows = if lw.isGlobal then (gSin) else (lSin)
+    def qRot = gattn.applyRopePrefill(
+        qFlat.reshape of (S, nHeads, hDim) (), model.ropePerm, cosRows, sinRows,
+    )
+    def kRot = gattn.applyRopePrefill(
+        kFlat.reshape of (S, nKv, hDim) (), model.ropePerm, cosRows, sinRows,
+    )
+
+    def qGrouped = qRot
+        .reshape of (S, nKv, gDim, hDim) ()
+        .transpose(0, 1).contiguous()
+        .reshape of (nKv, S * gDim, hDim) ()
+    def kHeads = kRot.transpose(0, 1).contiguous()
+    def vHeads = vTok.transpose(0, 1).contiguous()
+    def mask = if lw.isGlobal then (globalMask) else (localMask)
+    def scores = qGrouped.matmul(kHeads.transpose(1, 2)) * attnScale + mask
+    def probs = stdNn.softmax(scores)
+    def outGrouped = probs.matmul(vHeads)
+    def attnMat = outGrouped.reshape of (nKv, S, gDim, hDim) ()
+        .transpose(0, 1).contiguous()
+        .reshape of (S, nHeads * hDim) ()
+        .transpose(0, 1).contiguous()
+
+    var attnProj = lt.applyLora2D(lw.wo.matmul(attnMat), attnMat, lp.wo, lScale)
+    if lw.postAttnNorm != null then (
+        attnProj = normCols(attnProj, lw.postAttnNorm, eps, addsOne)
+    )
+    def xMid = xIn + attnProj
+    def ffnIn = normCols(xMid, lw.ffnNorm, eps, addsOne)
+
+    def gateRaw = lt.applyLora2D(lw.wGate.matmul(ffnIn), ffnIn, lp.wGate, lScale)
+    def upRaw = lt.applyLora2D(lw.wUp.matmul(ffnIn), ffnIn, lp.wUp, lScale)
+    def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
+    var ffnOut = lt.applyLora2D(lw.wDown.matmul(gated), gated, lp.wDown, lScale)
+    if lw.postFfnNorm != null then (
+        ffnOut = normCols(ffnOut, lw.postFfnNorm, eps, addsOne)
+    )
+    xMid + ffnOut
+)
+
+def buildFrozenEmbeddings = fn (
+    model: mdl.TransformerModel,
+    inputIds: list of int,
+    sDim: dim,
+): shared tensor of (float, model.config.hiddenDim, sDim) -> (
+    def cfg = model.config
+    def dModel: dim = cfg.hiddenDim
+    def embScale = float(math.sqrt(double(dModel)))
+    def xBuf = array of float (dModel * sDim)
+    for m in 0..<sDim do (
+        def row = model.tokenEmbd.index(0, inputIds.at(m)).contiguous()
+        if cfg.scaleEmbeddings then (
+            for r in 0..<dModel do (xBuf.at(r * sDim + m) = row.get(r) * embScale)
+        ) else (
+            for r in 0..<dModel do (xBuf.at(r * sDim + m) = row.get(r))
+        )
+    )
+    (tensor of (float, model.config.hiddenDim, sDim)).fromUnique(move(xBuf), dModel, sDim)
+)
+
+def forwardCheckpointedLayersLoss of (S: dim) = fn (
+    model: mdl.TransformerModel,
+    layers: list of (lt.LoraLayerParams of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    )),
+    lScale: float,
+    xInit: shared tensor of (float, model.config.hiddenDim, S),
+    gCos: shared tensor of (float, S, model.config.headDim),
+    gSin: shared tensor of (float, S, model.config.headDim),
+    lCos: shared tensor of (float, S, model.config.headDim),
+    lSin: shared tensor of (float, S, model.config.headDim),
+    globalMask: shared tensor of (float, model.config.numKvHeads, S * model.config.groupSize, S),
+    localMask: shared tensor of (float, model.config.numKvHeads, S * model.config.groupSize, S),
+    chunks: list of LossChunk,
+): float -> (
+    def cfg = model.config
+    def dModel: dim = cfg.hiddenDim
+    def ffnDim: dim = cfg.ffnDim
+    def nHeads: dim = cfg.numHeads
+    def nKv: dim = cfg.numKvHeads
+    def hDim: dim = cfg.headDim
+    var xMat: shared tensor of (float, dModel, S) = ag.stopGradient(xInit)
+    for l in 0..<cfg.numLayers do (
+        def lp = layers.at(l)
+        xMat = ag.checkpoint(
+            fn (inp: tuple of (
+                shared tensor of (float, dModel, S),
+                lt.LoraLayerParams of (
+                    hiddenDim = dModel,
+                    ffnDim = ffnDim,
+                    qDim = nHeads * hDim,
+                    kvDim = nKv * hDim,
+                ),
+            )): shared tensor of (float, dModel, S) -> (
+                trainLayer(
+                    model,
+                    l,
+                    inp.get(0),
+                    inp.get(1),
+                    lScale,
+                    gCos,
+                    gSin,
+                    lCos,
+                    lSin,
+                    globalMask,
+                    localMask,
+                )
+            ),
+            tuple(xMat, lp),
+        )
+    )
+    def xFinal = normCols(xMat, model.outputNorm, cfg.rmsEps, cfg.rmsAddsOne)
+    var totalLoss = 0.0f
+    for ci in 0..<chunks.size() do (
+        def ch = chunks.at(ci)
+        def rawSlice = xFinal.slice(1, ch.colStart, ch.colEnd)
+        def paddedCols = (if ch.padCols > 0 then (
+            def padDim: dim = ch.padCols
+            def padZeros = (tensor of (float, dModel, padDim)).zeros()
+            tensor.concat(1, rawSlice, padZeros)
+        ) else (
+            rawSlice
+        )) as tensor of (float, dModel, 16)
+        def chunkLoss = ag.checkpoint(
+            fn (xChunk: tensor of (float, dModel, 16)): float -> (
+                def logitsT = model.outputWeight.matmul(xChunk).transpose(0, 1).contiguous()
+                stdNn.crossEntropyLoss(logitsT, ch.targets, ch.mask)
+            ),
+            paddedCols,
+        )
+        totalLoss = totalLoss + chunkLoss * ch.chunkScale
+    )
+    totalLoss
+)
+
+# Evaluates the masked causal cross-entropy training loss for `(inputIds, targetIds, lossMask)`.
+export def forwardSequenceLoss = fn (
+    model: mdl.TransformerModel,
+    adapter: lt.LoraAdapter of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ),
+    inputIds: list of int,
+    targetIds: list of int,
+    lossMask: list of float,
+): float -> (
+    def seqLen = inputIds.size()
+    if seqLen <= 0 then (return 0.0f)
+    def sDim: dim = seqLen
+    def chunks = buildLossChunks(targetIds, lossMask)
+    if chunks.isEmpty() then (return 0.0f)
+    def cfg = model.config
+    def hDim: dim = cfg.headDim
+    def groupSize: dim = cfg.groupSize
+    def (gCos, gSin) = gattn.buildRopeTrigTables(
+        0, sDim, hDim, model.globalInvFreq, cfg.interleavedRope,
+    )
+    def (lCos, lSin) = if cfg.localRopeTheta == cfg.globalRopeTheta then (
+        tuple(gCos, gSin)
+    ) else (
+        gattn.buildRopeTrigTables(0, sDim, hDim, model.localInvFreq, cfg.interleavedRope)
+    )
+    def globalMask = gattn.buildPrefillMask(0, sDim, 0, sDim, cfg.numKvHeads, groupSize, 0)
+    def localMask = if cfg.slidingWindow > 0 then (
+        gattn.buildPrefillMask(
+            0, sDim, 0, sDim, cfg.numKvHeads, groupSize, cfg.slidingWindow,
+        )
+    ) else (globalMask)
+    def xInit = buildFrozenEmbeddings(model, inputIds, sDim)
+    forwardCheckpointedLayersLoss(
+        model,
+        adapter.layers,
+        lt.loraScale(adapter),
+        xInit,
+        gCos,
+        gSin,
+        lCos,
+        lSin,
+        globalMask,
+        localMask,
+        chunks,
+    )
+)
+
+# Evaluates `tuple(loss, gradLayers)` via reverse-mode AD over `adapter.layers` with per-layer
+# and per-chunk activation checkpointing.
+export def sequenceLossAndGradLayers = fn (
+    model: mdl.TransformerModel,
+    layers: list of (lt.LoraLayerParams of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    )),
+    lScale: float,
+    inputIds: list of int,
+    targetIds: list of int,
+    lossMask: list of float,
+): tuple of (
+    float,
+    shared list of (lt.LoraLayerParams of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    )),
+) -> (
+    def seqLen = inputIds.size()
+    def chunks = buildLossChunks(targetIds, lossMask)
+    if seqLen <= 0 or chunks.isEmpty() then (
+        return tuple(0.0f, ag.zerosLike(layers))
+    )
+    def sDim: dim = seqLen
+    def cfg = model.config
+    def dModel: dim = cfg.hiddenDim
+    def ffnDim: dim = cfg.ffnDim
+    def nHeads: dim = cfg.numHeads
+    def nKv: dim = cfg.numKvHeads
+    def hDim: dim = cfg.headDim
+    def groupSize: dim = cfg.groupSize
+    def (gCos, gSin) = gattn.buildRopeTrigTables(
+        0, sDim, hDim, model.globalInvFreq, cfg.interleavedRope,
+    )
+    def (lCos, lSin) = if cfg.localRopeTheta == cfg.globalRopeTheta then (
+        tuple(gCos, gSin)
+    ) else (
+        gattn.buildRopeTrigTables(0, sDim, hDim, model.localInvFreq, cfg.interleavedRope)
+    )
+    def globalMask = gattn.buildPrefillMask(0, sDim, 0, sDim, nKv, groupSize, 0)
+    def localMask = if cfg.slidingWindow > 0 then (
+        gattn.buildPrefillMask(0, sDim, 0, sDim, nKv, groupSize, cfg.slidingWindow)
+    ) else (globalMask)
+    def xInit = buildFrozenEmbeddings(model, inputIds, sDim)
+    ag.valueAndGrad(
+        fn (curLayers: list of (lt.LoraLayerParams of (
+            hiddenDim = dModel,
+            ffnDim = ffnDim,
+            qDim = nHeads * hDim,
+            kvDim = nKv * hDim,
+        ))): float -> (
+            forwardCheckpointedLayersLoss(
+                model,
+                curLayers,
+                lScale,
+                xInit,
+                gCos,
+                gSin,
+                lCos,
+                lSin,
+                globalMask,
+                localMask,
+                chunks,
+            )
+        ),
+        layers,
+    )
+)

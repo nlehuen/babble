@@ -178,6 +178,9 @@ public final class CoverageScopes {
         if (O2_OPTIMIZER_CLASSES.contains(topClass)) {
             return Scope.OPTIMIZER_O2;
         }
+        if (qualifiedClass.startsWith("org.babblelang.opt.hir.ad.")) {
+            return Scope.COMPILER;
+        }
         if (qualifiedClass.startsWith("org.babblelang.opt.")
                 || qualifiedClass.startsWith("org.babblelang.ir.egraph.")
                 || "org.babblelang.ir.hir.IrEffect".equals(topClass)

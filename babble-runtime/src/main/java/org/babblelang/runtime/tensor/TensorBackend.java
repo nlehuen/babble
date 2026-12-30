@@ -134,6 +134,15 @@ public interface TensorBackend {
 
     Tensor sliceUpdate(Tensor target, int axis, int start, Tensor value, boolean reuseFirstUnique);
 
+    default Tensor sign(Tensor x, boolean reuseFirstUnique) {
+        return TensorScatterKernels.sign(x, reuseFirstUnique);
+    }
+
+    default Tensor scatterAdd(
+            Tensor dst, int axis, Tensor indices, Tensor src, boolean reuseFirstUnique) {
+        return TensorScatterKernels.scatterAdd(dst, axis, indices, src, reuseFirstUnique);
+    }
+
     /** Materializes a strided or quantized tensor into a contiguous dense tensor. */
     default Tensor contiguous(Tensor x) {
         return x.copyContiguousCpu();

@@ -193,3 +193,15 @@ println(ps, " ", keep.size())
 ```stdout
 [1, 2, 3] 2
 ```
+
+## Whole copy of an array of strings
+
+```babble
+# skip interpreter-lean: unsupported: 'array'
+def a = array.of("a", "b")
+println(a.copyOf())
+```
+
+```stdout
+[a, b]
+```

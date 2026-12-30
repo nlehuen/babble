@@ -607,3 +607,41 @@ def run = fn (c: Cfg, x: tensor of (float, c.D)): int -> ( x.dim(0) )
 def c = makeCfg()
 run(c, (tensor of (float, c.D)).zeros())
 ```
+
+## E0246: Invalid autograd parameter, loss, or tangent type
+
+A `std/autograd` differentiation or parameter-tree transform received a type that is not a valid static parameter tree (`float`, `double`, `float16`, `bfloat16`, floating `tensor`, `tuple`, Babble `record`, optional `T?`, `list`, or `array` with passive non-floating metadata leaves), a parameter tree with zero floating-point leaves, an objective function returning a non-scalar or non-floating loss (only floating scalars and 0-D floating tensors are valid scalar losses for `grad`, `valueAndGrad`, and `checkGrad`), or mismatched primal/tangent/residual types.
+
+### Failing example
+
+```babble fail=E0246
+def ag = import("std/autograd")
+def g = ag.grad(fn (x: tensor of (float, 3)): tensor of (float, 3) -> ( x * 2.0f ), (tensor of (float, 3)).ones())
+```
+
+### Fixed example
+
+```babble ok
+def ag = import("std/autograd")
+def g = ag.grad(fn (x: tensor of (float, 3)): float -> ( (x * 2.0f).sum().item() ), (tensor of (float, 3)).ones())
+g.dim(0)
+```
+
+## E0247: Non-differentiable call or effectful expression in autograd
+
+Functions differentiated or transformed by `std/autograd` (`grad`, `valueAndGrad`, `vjp`, `jvp`, `checkpoint`, `customVjp`, `checkGrad`, `mapLeaves`, `zipLeaves2`..`zipLeaves4`) must be `pure`, deterministic, and free of outer frame mutations (`io`, `volatile`, unseeded `.rand()`, or writes to outer `var` bindings).
+
+### Failing example
+
+```babble fail=E0247
+def ag = import("std/autograd")
+def g = ag.grad(fn io (x: double): double -> ( println(x); x * x ), 3.0)
+```
+
+### Fixed example
+
+```babble ok
+def ag = import("std/autograd")
+def g = ag.grad(fn (x: double): double -> ( x * x ), 3.0)
+g
+```

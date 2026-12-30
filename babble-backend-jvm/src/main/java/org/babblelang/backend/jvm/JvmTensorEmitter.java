@@ -233,57 +233,14 @@ final class JvmTensorEmitter {
                 emitIntArray(dims);
                 mv.invokevirtual(TENSOR, "broadcast", "([I)" + TENSOR_DESC);
             }
-            case VIEW_SLICE -> {
+            case VIEW_SLICE,
+                    VIEW_SLICE_MULTI,
+                    VIEW_SLICE_AXIS,
+                    VIEW_SELECT,
+                    VIEW_INDEX,
+                    VIEW_UNFOLD -> {
                 emitTensor(target);
-                mv.loadConstant(plan.resolvedAxes()[0]);
-                emitter.emitAs(args.get(1), PrimitiveKind.INT);
-                emitter.emitAs(args.get(2), PrimitiveKind.INT);
-                if (args.size() >= 4) {
-                    emitter.emitAs(args.get(3), PrimitiveKind.INT);
-                } else {
-                    mv.loadConstant(1);
-                }
-                mv.invokevirtual(TENSOR, "slice", "(IIII)" + TENSOR_DESC);
-            }
-            case VIEW_SLICE_MULTI -> {
-                emitTensor(target);
-                emitObjectArray(args);
-                mv.invokevirtual(TENSOR, "sliceMulti", "([Ljava/lang/Object;)" + TENSOR_DESC);
-            }
-            case VIEW_SLICE_AXIS -> {
-                emitTensor(target);
-                if (plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0) {
-                    emitter.emitStmt(args.get(0));
-                    mv.loadConstant(plan.resolvedAxes()[0]);
-                } else {
-                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
-                }
-                emitter.emitBoxed(args.get(1));
-                mv.invokevirtual(TENSOR, "sliceRangeStrict", "(ILjava/lang/Object;)" + TENSOR_DESC);
-            }
-            case VIEW_INDEX -> {
-                emitTensor(target);
-                mv.loadConstant(plan.resolvedAxes()[0]);
-                emitter.emitAs(args.get(1), PrimitiveKind.INT);
-                mv.invokevirtual(TENSOR, "index", "(II)" + TENSOR_DESC);
-            }
-            case VIEW_SELECT -> {
-                emitTensor(target);
-                if (plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0) {
-                    emitter.emitStmt(args.get(0));
-                    mv.loadConstant(plan.resolvedAxes()[0]);
-                } else {
-                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
-                }
-                emitter.emitAs(args.get(1), PrimitiveKind.INT);
-                mv.invokevirtual(TENSOR, "selectStrict", "(II)" + TENSOR_DESC);
-            }
-            case VIEW_UNFOLD -> {
-                emitTensor(target);
-                mv.loadConstant(plan.resolvedAxes()[0]);
-                emitter.emitAs(args.get(1), PrimitiveKind.INT);
-                emitter.emitAs(args.get(2), PrimitiveKind.INT);
-                mv.invokevirtual(TENSOR, "unfold", "(III)" + TENSOR_DESC);
+                emitViewOfStackTop(plan.kind(), plan.resolvedAxes(), args);
             }
             // Readout & updates
             case OP_GET -> {
@@ -408,6 +365,11 @@ final class JvmTensorEmitter {
                 mv.invokestatic(
                         BRIDGE, "unary", "(" + TENSOR_DESC + "Ljava/lang/String;Z)" + TENSOR_DESC);
             }
+            case OP_SIGN -> {
+                emitTensor(target);
+                mv.invokevirtual(
+                        TENSOR, op.reuseFirstUnique() ? "signReuse" : "sign", "()" + TENSOR_DESC);
+            }
             case OP_BINARY -> {
                 if (plan.scalarOnLeft()) {
                     emitTensor(args.get(0));
@@ -486,6 +448,66 @@ final class JvmTensorEmitter {
                 mv.loadConstant(plan.resolvedAxes()[0]);
                 emitTensor(args.get(1));
                 mv.invokevirtual(TENSOR, "gather", "(I" + TENSOR_DESC + ")" + TENSOR_DESC);
+            }
+            case OP_SCATTER_ADD -> {
+                emitTensor(target);
+                mv.loadConstant(plan.resolvedAxes()[0]);
+                emitTensor(args.get(1));
+                emitTensor(args.get(2));
+                mv.invokevirtual(
+                        TENSOR,
+                        op.reuseFirstUnique() ? "scatterAddReuse" : "scatterAdd",
+                        "(I" + TENSOR_DESC + TENSOR_DESC + ")" + TENSOR_DESC);
+            }
+            case OP_VIEW_BACKWARD -> {
+                emitTensor(args.get(0));
+                mv.invokestatic(BRIDGE, "zerosLike", "(" + TENSOR_DESC + ")" + TENSOR_DESC);
+                mv.dup();
+                emitViewOfStackTop(
+                        OpKind.valueOf(plan.opDetail()),
+                        plan.resolvedAxes(),
+                        args.subList(1, args.size()));
+                emitTensor(target);
+                mv.invokestatic(
+                        BRIDGE,
+                        "addIntoView",
+                        "(" + TENSOR_DESC + TENSOR_DESC + TENSOR_DESC + ")" + TENSOR_DESC);
+            }
+            case OP_TAKE_ALONG -> {
+                emitTensor(target);
+                mv.loadConstant(plan.resolvedAxes()[0]);
+                emitTensor(args.get(0));
+                mv.invokestatic(
+                        BRIDGE,
+                        "takeAlong",
+                        "(" + TENSOR_DESC + "I" + TENSOR_DESC + ")" + TENSOR_DESC);
+            }
+            case OP_PUT_ALONG -> {
+                emitTensor(target);
+                emitTensor(args.get(1));
+                mv.invokevirtual(TENSOR, "shape", "()[I");
+                mv.loadConstant(plan.resolvedAxes()[0]);
+                emitTensor(args.get(0));
+                mv.invokestatic(
+                        BRIDGE,
+                        "putAlong",
+                        "(" + TENSOR_DESC + "[II" + TENSOR_DESC + ")" + TENSOR_DESC);
+            }
+            case OP_ZERO_TANGENT -> {
+                emitter.emitBoxed(args.get(0));
+                mv.invokestatic(BRIDGE, "zeroTangent", "(Ljava/lang/Object;)Ljava/lang/Object;");
+            }
+            case OP_RESHAPE_LIKE -> {
+                emitTensor(target);
+                emitTensor(args.get(0));
+                mv.invokevirtual(TENSOR, "shape", "()[I");
+                mv.invokevirtual(TENSOR, "reshape", "([I)" + TENSOR_DESC);
+            }
+            case OP_SUM_TO -> {
+                emitTensor(target);
+                emitTensor(args.get(0));
+                mv.invokevirtual(TENSOR, "shape", "()[I");
+                mv.invokestatic(BRIDGE, "sumTo", "(" + TENSOR_DESC + "[I)" + TENSOR_DESC);
             }
             // Contractions
             case OP_MATMUL -> {
@@ -680,6 +702,60 @@ final class JvmTensorEmitter {
     private void unboxIfNeeded(PrimitiveKind expected) {
         if (expected.isPrimitive()) {
             unboxOn(emitter.ctx.mv, expected);
+        }
+    }
+
+    /** Replaces the tensor on the stack by a view of it. */
+    private void emitViewOfStackTop(OpKind kind, int[] axes, List<HirExpr> args) {
+        JvmCodeWriter mv = emitter.ctx.mv;
+        switch (kind) {
+            case VIEW_SLICE -> {
+                mv.loadConstant(axes[0]);
+                emitter.emitAs(args.get(1), PrimitiveKind.INT);
+                emitter.emitAs(args.get(2), PrimitiveKind.INT);
+                if (args.size() >= 4) {
+                    emitter.emitAs(args.get(3), PrimitiveKind.INT);
+                } else {
+                    mv.loadConstant(1);
+                }
+                mv.invokevirtual(TENSOR, "slice", "(IIII)" + TENSOR_DESC);
+            }
+            case VIEW_SLICE_MULTI -> {
+                emitObjectArray(args);
+                mv.invokevirtual(TENSOR, "sliceMulti", "([Ljava/lang/Object;)" + TENSOR_DESC);
+            }
+            case VIEW_SLICE_AXIS -> {
+                if (axes != null && axes[0] >= 0) {
+                    emitter.emitStmt(args.get(0));
+                    mv.loadConstant(axes[0]);
+                } else {
+                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
+                }
+                emitter.emitBoxed(args.get(1));
+                mv.invokevirtual(TENSOR, "sliceRangeStrict", "(ILjava/lang/Object;)" + TENSOR_DESC);
+            }
+            case VIEW_INDEX -> {
+                mv.loadConstant(axes[0]);
+                emitter.emitAs(args.get(1), PrimitiveKind.INT);
+                mv.invokevirtual(TENSOR, "index", "(II)" + TENSOR_DESC);
+            }
+            case VIEW_SELECT -> {
+                if (axes != null && axes[0] >= 0) {
+                    emitter.emitStmt(args.get(0));
+                    mv.loadConstant(axes[0]);
+                } else {
+                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
+                }
+                emitter.emitAs(args.get(1), PrimitiveKind.INT);
+                mv.invokevirtual(TENSOR, "selectStrict", "(II)" + TENSOR_DESC);
+            }
+            case VIEW_UNFOLD -> {
+                mv.loadConstant(axes[0]);
+                emitter.emitAs(args.get(1), PrimitiveKind.INT);
+                emitter.emitAs(args.get(2), PrimitiveKind.INT);
+                mv.invokevirtual(TENSOR, "unfold", "(III)" + TENSOR_DESC);
+            }
+            default -> throw new IllegalStateException("Not a view: " + kind);
         }
     }
 }

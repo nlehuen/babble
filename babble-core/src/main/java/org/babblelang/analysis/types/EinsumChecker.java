@@ -259,7 +259,16 @@ public final class EinsumChecker {
             outItems.add(new ShapeItem.Axis(lbl, d));
         }
 
-        return new CheckResult(true, new TensorShape(outItems), arrow[0] + "->" + rhs, null);
+        String canonical = arrow[0] + "->" + rhs;
+        if (inputs.stream().allMatch(t -> t.shape().isFixedRank())) {
+            // One unused character for each axis, so that later stages need no shapes
+            StringBuilder axes = new StringBuilder();
+            for (int i = 0; ellipsisItems != null && i < ellipsisItems.size(); i++) {
+                axes.append((char) ('\u0100' + i));
+            }
+            canonical = canonical.replace("...", axes);
+        }
+        return new CheckResult(true, new TensorShape(outItems), canonical, null);
     }
 
     public static CheckResult checkContract(

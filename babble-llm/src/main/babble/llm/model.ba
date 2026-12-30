@@ -11,6 +11,7 @@ def gguf = import("./gguf.ba")
 def kv = import("./kvcache.ba")
 def attn = import("./attention.ba")
 def gattn = import("./gpu_attn.ba")
+def lt = import("./lora_types.ba")
 
 def GPU_ROPE_CACHE_CAP: int = 4096
 
@@ -401,6 +402,16 @@ def runForwardLayer = fn (
     localSin: shared array of float,
     qRot: mut array of float,
     kvCaches: mut list of (mut kv.LayerKvCache),
+    lora: lt.LoraAdapter? of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ) = null,
 ): tuple of (
     shared tensor of (float, model.config.hiddenDim),
     shared tensor of (float, model.config.hiddenDim),
@@ -418,7 +429,7 @@ def runForwardLayer = fn (
     def lw = model.layers.at(l)
 
     # Sibling Q/K/V projections auto-fused into OP_MATMUL_MULTI (with L1-hot bias epilogue)
-    def (qFlat, kFlat, vFlat) = if lw.bq != null and lw.bk != null and lw.bv != null then (
+    def (qBase, kBase, vBase) = if lw.bq != null and lw.bk != null and lw.bv != null then (
         def bq = lw.bq
         def bk = lw.bk
         def bv = lw.bv
@@ -435,6 +446,11 @@ def runForwardLayer = fn (
         if lw.bv != null then (v0 = v0 + lw.bv)
         tuple(q0, k0, v0)
     )
+    def lp = if lora != null then (lora.layers.at(l)) else (null)
+    def lScale = if lora != null then (lt.loraScale(lora)) else (0.0f)
+    def qFlat = if lp != null then (lt.applyLora1D(qBase, xNormIn, lp.wq, lScale)) else (qBase)
+    def kFlat = if lp != null then (lt.applyLora1D(kBase, xNormIn, lp.wk, lScale)) else (kBase)
+    def vFlat = if lp != null then (lt.applyLora1D(vBase, xNormIn, lp.wv, lScale)) else (vBase)
 
     def cosSlice = (if lw.isGlobal then (globalCos) else (localCos)).asSlice()
     def sinSlice = (if lw.isGlobal then (globalSin) else (localSin)).asSlice()
@@ -476,6 +492,7 @@ def runForwardLayer = fn (
     def attnOutArr = attn.computeLayerAttention(qRot, cache, startPos, pos, nHeads, groupSize, hDim, scale)
     def attnVec = (tensor of (float, nHeads * hDim)).fromUnique(move(attnOutArr))
     var attnProj = lw.wo.matmul(attnVec)
+    if lp != null then (attnProj = lt.applyLoraInto1D(move(attnProj), attnVec, lp.wo, lScale))
     if lw.postAttnNorm != null then (
         attnProj = applyNorm(attnProj, lw.postAttnNorm, rmsEps, rmsAddsOne)
     )
@@ -484,10 +501,15 @@ def runForwardLayer = fn (
     def ffnIn = applyNorm(xMid, ffnW, rmsEps, rmsAddsOne)
 
     # Fused Gate/Up GEMV + SwiGLU/GeGLU (FbipReusePass reuses gateRaw in place)
-    def gateRaw = lw.wGate.matmul(ffnIn)
-    def upRaw = lw.wUp.matmul(ffnIn)
+    var gateRaw = lw.wGate.matmul(ffnIn)
+    var upRaw = lw.wUp.matmul(ffnIn)
+    if lp != null then (
+        gateRaw = lt.applyLoraInto1D(move(gateRaw), ffnIn, lp.wGate, lScale)
+        upRaw = lt.applyLoraInto1D(move(upRaw), ffnIn, lp.wUp, lScale)
+    )
     def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
     var ffnOut = lw.wDown.matmul(gated)
+    if lp != null then (ffnOut = lt.applyLoraInto1D(move(ffnOut), gated, lp.wDown, lScale))
     if lw.postFfnNorm != null then (
         ffnOut = applyNorm(ffnOut, lw.postFfnNorm, rmsEps, rmsAddsOne)
     )
@@ -553,6 +575,16 @@ def runForwardLayerGpu = fn (
     pos: int,
     trig: GpuTrig of (rows = 1, headDim = model.config.headDim),
     kvCaches: mut list of (mut kv.LayerKvCache),
+    lora: lt.LoraAdapter? of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ) = null,
 ): tuple of (
     shared tensor of (float, model.config.hiddenDim),
     shared tensor of (float, model.config.hiddenDim),
@@ -591,9 +623,14 @@ def runForwardLayerGpu = fn (
         kOpt = move(k0)
         vOpt = move(v0)
     )
-    def qFlat = move(qOpt) otherwise (throw exception("Missing Q projection"))
-    def kFlat = move(kOpt) otherwise (throw exception("Missing K projection"))
-    def vFlat = move(vOpt) otherwise (throw exception("Missing V projection"))
+    def lp = if lora != null then (lora.layers.at(l)) else (null)
+    def lScale = if lora != null then (lt.loraScale(lora)) else (0.0f)
+    def qBase = move(qOpt) otherwise (throw exception("Missing Q projection"))
+    def kBase = move(kOpt) otherwise (throw exception("Missing K projection"))
+    def vBase = move(vOpt) otherwise (throw exception("Missing V projection"))
+    def qFlat = if lp != null then (lt.applyLoraInto1D(move(qBase), xNormIn, lp.wq, lScale)) else (move(qBase))
+    def kFlat = if lp != null then (lt.applyLoraInto1D(move(kBase), xNormIn, lp.wk, lScale)) else (move(kBase))
+    def vFlat = if lp != null then (lt.applyLoraInto1D(move(vBase), xNormIn, lp.wv, lScale)) else (move(vBase))
 
     var qHeads: shared tensor of (float, nHeads, hDim) = qFlat.reshape of (nHeads, hDim) ()
     var kHeads: shared tensor of (float, nKv, hDim) = kFlat.reshape of (nKv, hDim) ()
@@ -619,6 +656,7 @@ def runForwardLayerGpu = fn (
         gpuKv.attendDecode(gDim, qRot, startPos, pos + 1, scale)
         .reshape of (nHeads * hDim) ()
     var attnProj = lw.wo.matmul(attnVec)
+    if lp != null then (attnProj = lt.applyLoraInto1D(move(attnProj), attnVec, lp.wo, lScale))
     if lw.postAttnNorm != null then (
         attnProj = applyNorm(attnProj, lw.postAttnNorm, rmsEps, rmsAddsOne)
     )
@@ -626,10 +664,15 @@ def runForwardLayerGpu = fn (
     def xMid = xIn + move(attnProj)
     def ffnIn = applyNorm(xMid, ffnW, rmsEps, rmsAddsOne)
 
-    def gateRaw = lw.wGate.matmul(ffnIn)
-    def upRaw = lw.wUp.matmul(ffnIn)
+    var gateRaw = lw.wGate.matmul(ffnIn)
+    var upRaw = lw.wUp.matmul(ffnIn)
+    if lp != null then (
+        gateRaw = lt.applyLoraInto1D(move(gateRaw), ffnIn, lp.wGate, lScale)
+        upRaw = lt.applyLoraInto1D(move(upRaw), ffnIn, lp.wUp, lScale)
+    )
     def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
     var ffnOut = lw.wDown.matmul(gated)
+    if lp != null then (ffnOut = lt.applyLoraInto1D(move(ffnOut), gated, lp.wDown, lScale))
     if lw.postFfnNorm != null then (
         ffnOut = applyNorm(ffnOut, lw.postFfnNorm, rmsEps, rmsAddsOne)
     )
@@ -652,6 +695,16 @@ def runForwardStepCore = fn (
     kvCaches: mut list of (mut kv.LayerKvCache),
     computeLogits: bool,
     gpuLayers: int,
+    lora: lt.LoraAdapter? of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ) = null,
 ): const unique tensor? of (float, model.config.vocabSize) -> (
     def cfg = model.config
     def dModel: dim = cfg.hiddenDim
@@ -707,12 +760,13 @@ def runForwardStepCore = fn (
             def (xNext, xNormNext) = if gpuLayers >= 0 and l >= gpuLayers then (
                 literally (
                     runForwardLayer(
-                        model, l, x, xNorm, pos, globalCos, globalSin, localCos, localSin, qRot, kvCaches,
+                        model, l, x, xNorm, pos, globalCos, globalSin, localCos, localSin, qRot,
+                        kvCaches, lora,
                     )
                 )
             ) else (
                 runForwardLayerGpu(
-                    model, l, x, xNorm, pos, gpuTrig!, kvCaches,
+                    model, l, x, xNorm, pos, gpuTrig!, kvCaches, lora,
                 )
             )
             x = xNext
@@ -746,14 +800,26 @@ export def runForwardStep = fn (
     kvCaches: mut list of (mut kv.LayerKvCache),
     computeLogits: bool = true,
     gpuLayers: int = -1,
+    lora: lt.LoraAdapter? of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ) = null,
 ): const unique tensor? of (float, model.config.vocabSize) -> (
     if gpuLayers == 0 or not model.gpuActive then (
         if gpuLayers == 0 then (
-            return literally (runForwardStepCore(model, tokenId, pos, kvCaches, computeLogits, 0))
+            return literally (
+                runForwardStepCore(model, tokenId, pos, kvCaches, computeLogits, 0, lora)
+            )
         )
-        return runForwardStepCore(model, tokenId, pos, kvCaches, computeLogits, 0)
+        return runForwardStepCore(model, tokenId, pos, kvCaches, computeLogits, 0, lora)
     )
-    runForwardStepCore(model, tokenId, pos, kvCaches, computeLogits, gpuLayers)
+    runForwardStepCore(model, tokenId, pos, kvCaches, computeLogits, gpuLayers, lora)
 )
 
 # Batched prompt prefill: processes B prompt tokens simultaneously through [M, K] @ [K, B]
@@ -770,6 +836,16 @@ def runPrefillLayer of (B: dim) = fn (
     localCos: shared array of float,
     localSin: shared array of float,
     kvCaches: mut list of (mut kv.LayerKvCache),
+    lora: lt.LoraAdapter? of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ) = null,
 ): tuple of (
     shared tensor of (float, model.config.hiddenDim, B),
     shared tensor of (float, model.config.hiddenDim, B),
@@ -790,7 +866,7 @@ def runPrefillLayer of (B: dim) = fn (
     def lw = model.layers.at(l)
 
     # Sibling Q/K/V projections auto-fused into OP_MATMUL_MULTI (with L1-hot bias epilogue)
-    def (qRef, kRef, vRef) = if lw.bq != null and lw.bk != null and lw.bv != null then (
+    def (qBaseP, kBaseP, vBaseP) = if lw.bq != null and lw.bk != null and lw.bv != null then (
         def bqB = lw.bq.unsqueeze(1).broadcast of (nHeads * hDim, B) ()
         def bkB = lw.bk.unsqueeze(1).broadcast of (nKv * hDim, B) ()
         def bvB = lw.bv.unsqueeze(1).broadcast of (nKv * hDim, B) ()
@@ -807,6 +883,11 @@ def runPrefillLayer of (B: dim) = fn (
         if lw.bv != null then (v0 = v0 + lw.bv.unsqueeze(1).broadcast of (nKv * hDim, B) ())
         tuple(q0, k0, v0)
     )
+    def lp = if lora != null then (lora.layers.at(l)) else (null)
+    def lScale = if lora != null then (lt.loraScale(lora)) else (0.0f)
+    def qRef = if lp != null then (lt.applyLora2D(qBaseP, xNormIn, lp.wq, lScale)) else (qBaseP)
+    def kRef = if lp != null then (lt.applyLora2D(kBaseP, xNormIn, lp.wk, lScale)) else (kBaseP)
+    def vRef = if lp != null then (lt.applyLora2D(vBaseP, xNormIn, lp.wv, lScale)) else (vBaseP)
 
     def cosArr: shared array of float = if lw.isGlobal then (globalCos) else (localCos)
     def sinArr: shared array of float = if lw.isGlobal then (globalSin) else (localSin)
@@ -892,6 +973,7 @@ def runPrefillLayer of (B: dim) = fn (
     def attnMatBuf = attn.computePrefillAttention(qAll, cache, startPos, batch, nHeads, nKv, hDim, win, scale)
     def attnMat = (tensor of (float, nHeads * hDim, B)).fromUnique(move(attnMatBuf), nHeads * hDim, batch)
     var attnProj = lw.wo.matmul(attnMat)
+    if lp != null then (attnProj = lt.applyLoraInto2D(move(attnProj), attnMat, lp.wo, lScale))
     if lw.postAttnNorm != null then (
         attnProj = applyNormBatch(attnProj, lw.postAttnNorm, eps, addsOne)
     )
@@ -899,10 +981,15 @@ def runPrefillLayer of (B: dim) = fn (
     def xMid = xMatIn + move(attnProj)
     def ffnIn = applyNormBatch(xMid, ffnW, eps, addsOne)
 
-    def gateRaw = lw.wGate.matmul(ffnIn)
-    def upRaw = lw.wUp.matmul(ffnIn)
+    var gateRaw = lw.wGate.matmul(ffnIn)
+    var upRaw = lw.wUp.matmul(ffnIn)
+    if lp != null then (
+        gateRaw = lt.applyLoraInto2D(move(gateRaw), ffnIn, lp.wGate, lScale)
+        upRaw = lt.applyLoraInto2D(move(upRaw), ffnIn, lp.wUp, lScale)
+    )
     def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
     var ffnOut = lw.wDown.matmul(gated)
+    if lp != null then (ffnOut = lt.applyLoraInto2D(move(ffnOut), gated, lp.wDown, lScale))
     if lw.postFfnNorm != null then (
         ffnOut = applyNormBatch(ffnOut, lw.postFfnNorm, eps, addsOne)
     )
@@ -932,6 +1019,16 @@ def runPrefillLayerGpu of (B: dim) = fn (
     globalMask: tensor of (float, model.config.numKvHeads, B * model.config.groupSize, endPos),
     localMask: tensor? of (float, model.config.numKvHeads, B * model.config.groupSize, endPos - localKvStart),
     kvCaches: mut list of (mut kv.LayerKvCache),
+    lora: lt.LoraAdapter? of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ) = null,
 ): tuple of (
     shared tensor of (float, model.config.hiddenDim, B),
     shared tensor of (float, model.config.hiddenDim, B),
@@ -970,9 +1067,14 @@ def runPrefillLayerGpu of (B: dim) = fn (
         kOpt = move(k0)
         vOpt = move(v0)
     )
-    def qRef = move(qOpt) otherwise (throw exception("Missing Q projection"))
-    def kRef = move(kOpt) otherwise (throw exception("Missing K projection"))
-    def vRef = move(vOpt) otherwise (throw exception("Missing V projection"))
+    def lp = if lora != null then (lora.layers.at(l)) else (null)
+    def lScale = if lora != null then (lt.loraScale(lora)) else (0.0f)
+    def qBase = move(qOpt) otherwise (throw exception("Missing Q projection"))
+    def kBase = move(kOpt) otherwise (throw exception("Missing K projection"))
+    def vBase = move(vOpt) otherwise (throw exception("Missing V projection"))
+    def qRef = if lp != null then (lt.applyLoraInto2D(move(qBase), xNormIn, lp.wq, lScale)) else (move(qBase))
+    def kRef = if lp != null then (lt.applyLoraInto2D(move(kBase), xNormIn, lp.wk, lScale)) else (move(kBase))
+    def vRef = if lp != null then (lt.applyLoraInto2D(move(vBase), xNormIn, lp.wv, lScale)) else (move(vBase))
 
     var kFlat: shared tensor of (float, B * nKv, hDim) =
         kRef.transpose(0, 1).contiguous().reshape of (B * nKv, hDim) ()
@@ -1021,6 +1123,7 @@ def runPrefillLayerGpu of (B: dim) = fn (
     )
     def attnMat = attnRaw.reshape of (nHeads * hDim, B) ()
     var attnProj = lw.wo.matmul(attnMat)
+    if lp != null then (attnProj = lt.applyLoraInto2D(move(attnProj), attnMat, lp.wo, lScale))
     if lw.postAttnNorm != null then (
         attnProj = applyNormBatch(attnProj, lw.postAttnNorm, eps, addsOne)
     )
@@ -1028,10 +1131,15 @@ def runPrefillLayerGpu of (B: dim) = fn (
     def xMid = xMatIn + move(attnProj)
     def ffnIn = applyNormBatch(xMid, ffnW, eps, addsOne)
 
-    def gateRaw = lw.wGate.matmul(ffnIn)
-    def upRaw = lw.wUp.matmul(ffnIn)
+    var gateRaw = lw.wGate.matmul(ffnIn)
+    var upRaw = lw.wUp.matmul(ffnIn)
+    if lp != null then (
+        gateRaw = lt.applyLoraInto2D(move(gateRaw), ffnIn, lp.wGate, lScale)
+        upRaw = lt.applyLoraInto2D(move(upRaw), ffnIn, lp.wUp, lScale)
+    )
     def gated = if cfg.useSilu then (gateRaw.silu() * upRaw) else (gateRaw.gelu() * upRaw)
     var ffnOut = lw.wDown.matmul(gated)
+    if lp != null then (ffnOut = lt.applyLoraInto2D(move(ffnOut), gated, lp.wDown, lScale))
     if lw.postFfnNorm != null then (
         ffnOut = applyNormBatch(ffnOut, lw.postFfnNorm, eps, addsOne)
     )
@@ -1054,10 +1162,22 @@ def runPrefillBatchCore = fn (
     kvCaches: mut list of (mut kv.LayerKvCache),
     computeLastLogits: bool,
     gpuLayers: int,
+    lora: lt.LoraAdapter? of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ) = null,
 ): const unique tensor? of (float, model.config.vocabSize) -> (
     def batch: dim = tokenIds.size() as dim
     if batch == 1 then (
-        return runForwardStep(model, tokenIds.at(0), startPos, kvCaches, computeLastLogits, gpuLayers)
+        return runForwardStep(
+            model, tokenIds.at(0), startPos, kvCaches, computeLastLogits, gpuLayers, lora,
+        )
     )
     def cfg = model.config
     def dModel: dim = cfg.hiddenDim
@@ -1155,13 +1275,13 @@ def runPrefillBatchCore = fn (
                 literally (
                     runPrefillLayer(
                         model, l, xMat, xNorm, startPos, globalCos, globalSin, localCos, localSin,
-                        kvCaches,
+                        kvCaches, lora,
                     )
                 )
             ) else (
                 runPrefillLayerGpu(
                     model, l, xMat, xNorm, startPos, endPos, localKvStart, gpuTrig!,
-                    globalMask!, localMask, kvCaches,
+                    globalMask!, localMask, kvCaches, lora,
                 )
             )
             xMat = xNext
@@ -1203,14 +1323,28 @@ export def runPrefillBatch = fn (
     kvCaches: mut list of (mut kv.LayerKvCache),
     computeLastLogits: bool,
     gpuLayers: int = -1,
+    lora: lt.LoraAdapter? of (
+        hiddenDim = model.config.hiddenDim,
+        ffnDim = model.config.ffnDim,
+        numLayers = model.config.numLayers,
+        numHeads = model.config.numHeads,
+        numKvHeads = model.config.numKvHeads,
+        headDim = model.config.headDim,
+        qDim = model.config.numHeads * model.config.headDim,
+        kvDim = model.config.numKvHeads * model.config.headDim,
+    ) = null,
 ): const unique tensor? of (float, model.config.vocabSize) -> (
     if gpuLayers == 0 or not model.gpuActive then (
         if gpuLayers == 0 then (
             return literally (
-                runPrefillBatchCore(model, tokenIds, startPos, kvCaches, computeLastLogits, 0)
+                runPrefillBatchCore(
+                    model, tokenIds, startPos, kvCaches, computeLastLogits, 0, lora,
+                )
             )
         )
-        return runPrefillBatchCore(model, tokenIds, startPos, kvCaches, computeLastLogits, 0)
+        return runPrefillBatchCore(
+            model, tokenIds, startPos, kvCaches, computeLastLogits, 0, lora,
+        )
     )
-    runPrefillBatchCore(model, tokenIds, startPos, kvCaches, computeLastLogits, gpuLayers)
+    runPrefillBatchCore(model, tokenIds, startPos, kvCaches, computeLastLogits, gpuLayers, lora)
 )

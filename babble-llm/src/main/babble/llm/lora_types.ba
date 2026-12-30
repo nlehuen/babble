@@ -1,0 +1,475 @@
+# Dimensionally-safe Low-Rank Adaptation (`LoRA` / `QLoRA`) parameter-tree records, Kaiming/zero
+# initialization, forward projection helpers, and `.balora` binary adapter serialization (`BIP107-I6`).
+
+def bin = import("std/binary")
+def io = import("std/io")
+def math = import("std/math")
+def sys = import("std/sys")
+def text = import("std/text")
+
+export def BALORA_MAGIC: string = "BALORA01"
+export def BALORA_VERSION: int = 1
+
+export def TARGET_Q: int = 1
+export def TARGET_K: int = 2
+export def TARGET_V: int = 4
+export def TARGET_O: int = 8
+export def TARGET_GATE: int = 16
+export def TARGET_UP: int = 32
+export def TARGET_DOWN: int = 64
+export def TARGET_ATTN: int = 15
+export def TARGET_ALL: int = 127
+
+# Parses a comma-separated LoRA target specification (`"q,v"`, `"q,k,v,o"`, `"attn"`, `"all"`,
+# or subset of `q,k,v,o,gate,up,down`) into a bitmask.
+export def parseTargetMask = fn (spec: string): int -> (
+    def norm = text.toAsciiLower(spec.trim())
+    if norm == "all" then (return TARGET_ALL)
+    if norm == "attn" or norm == "qkvo" then (return TARGET_ATTN)
+    var mask = 0
+    def n = norm.length()
+    var start = 0
+    while start <= n do (
+        var end = start
+        while end < n and norm.charAt(end) != ',' do (
+            end += 1
+        )
+        def part = norm.substring(start, end).trim()
+        if part.length() > 0 then (
+            match part
+                case "q" or "wq" or "attn_q" then (mask = mask | TARGET_Q)
+                case "k" or "wk" or "attn_k" then (mask = mask | TARGET_K)
+                case "v" or "wv" or "attn_v" then (mask = mask | TARGET_V)
+                case "o" or "wo" or "attn_output" then (mask = mask | TARGET_O)
+                case "gate" or "wgate" or "ffn_gate" then (mask = mask | TARGET_GATE)
+                case "up" or "wup" or "ffn_up" then (mask = mask | TARGET_UP)
+                case "down" or "wdown" or "ffn_down" then (mask = mask | TARGET_DOWN)
+                else (
+                    throw exception(
+                        "Unknown LoRA target module: " + part +
+                            " (expected q,k,v,o,gate,up,down,attn,all)"
+                    )
+                )
+        )
+        start = end + 1
+    )
+    if mask == 0 then (
+        throw exception("LoRA target mask cannot be empty: " + spec)
+    )
+    mask
+)
+
+# Formats a LoRA target bitmask back into a human-readable comma-separated string.
+export def formatTargetMask = fn (mask: int): string -> (
+    def sb = text.StringBuilder()
+    def names = list("q", "k", "v", "o", "gate", "up", "down")
+    def bits = list(
+        TARGET_Q, TARGET_K, TARGET_V, TARGET_O, TARGET_GATE, TARGET_UP, TARGET_DOWN,
+    )
+    var first = true
+    for i in 0..<bits.size() do (
+        if (mask & bits.at(i)) != 0 then (
+            if not first then (sb.append(","))
+            sb.append(names.at(i))
+            first = false
+        )
+    )
+    sb.toString()
+)
+
+# Low-rank factor pair `(A, B)` representing `deltaW = (alpha / rank) * (B @ A)` with `A` of shape
+# `(rank, inDim)` and `B` of shape `(outDim, rank)`.
+export def LoraProj = record (
+    inDim: dim,
+    outDim: dim,
+    rank: dim,
+    a: tensor of (float, rank, inDim),
+    b: tensor of (float, outDim, rank),
+)
+
+# Per-layer optional LoRA projections across attention (`wq`, `wk`, `wv`, `wo`) and FFN
+# (`wGate`, `wUp`, `wDown`) matrices.
+export def LoraLayerParams = record (
+    hiddenDim: dim,
+    ffnDim: dim,
+    qDim: dim,
+    kvDim: dim,
+    wq: LoraProj? of (inDim = hiddenDim, outDim = qDim),
+    wk: LoraProj? of (inDim = hiddenDim, outDim = kvDim),
+    wv: LoraProj? of (inDim = hiddenDim, outDim = kvDim),
+    wo: LoraProj? of (inDim = qDim, outDim = hiddenDim),
+    wGate: LoraProj? of (inDim = hiddenDim, outDim = ffnDim),
+    wUp: LoraProj? of (inDim = hiddenDim, outDim = ffnDim),
+    wDown: LoraProj? of (inDim = ffnDim, outDim = hiddenDim),
+)
+
+# Full Transformer LoRA adapter metadata and layer-wise trainable parameter tree.
+export def LoraAdapter = record (
+    arch: string,
+    hiddenDim: dim,
+    ffnDim: dim,
+    numLayers: dim,
+    numHeads: dim,
+    numKvHeads: dim,
+    headDim: dim,
+    qDim: dim,
+    kvDim: dim,
+    rank: int,
+    alpha: float,
+    targetMask: int,
+    layers: shared list of (LoraLayerParams of (
+        hiddenDim = hiddenDim,
+        ffnDim = ffnDim,
+        qDim = qDim,
+        kvDim = kvDim,
+    )),
+)
+
+# Computes the effective LoRA scaling factor `alpha / rank`.
+export def loraScale = fn (adapter: LoraAdapter): float -> (
+    adapter.alpha / float(adapter.rank)
+)
+
+# Adds `scale * (B @ (A @ x))` to a 1-D single-token decode projection when `proj != null`.
+export def applyLora1D of (In: dim, Out: dim) = fn (
+    baseOut: shared tensor of (float, Out),
+    x: tensor of (float, In),
+    proj: LoraProj? of (inDim = In, outDim = Out),
+    scale: float,
+): shared tensor of (float, Out) -> (
+    if proj != null then (
+        baseOut + proj.b.matmul(proj.a.matmul(x)) * scale
+    ) else (
+        baseOut
+    )
+)
+
+# Adds `scale * (B @ (A @ xMat))` to a 2-D `[Out, S]` batched activation matrix when `proj != null`.
+export def applyLora2D of (In: dim, Out: dim, S: dim) = fn (
+    baseOut: shared tensor of (float, Out, S),
+    xMat: tensor of (float, In, S),
+    proj: LoraProj? of (inDim = In, outDim = Out),
+    scale: float,
+): shared tensor of (float, Out, S) -> (
+    if proj != null then (
+        baseOut + proj.b.matmul(proj.a.matmul(xMat)) * scale
+    ) else (
+        baseOut
+    )
+)
+
+# Like `applyLora1D`, but consumes `baseOut` so the adapter term can be added in place.
+export def applyLoraInto1D of (In: dim, Out: dim) = fn (
+    baseOut: const unique tensor of (float, Out),
+    x: tensor of (float, In),
+    proj: LoraProj? of (inDim = In, outDim = Out),
+    scale: float,
+): const unique tensor of (float, Out) -> (
+    if proj != null then (
+        move(baseOut) + proj.b.matmul(proj.a.matmul(x)) * scale
+    ) else (
+        move(baseOut)
+    )
+)
+
+# Like `applyLora2D`, but consumes `baseOut` so the adapter term can be added in place.
+export def applyLoraInto2D of (In: dim, Out: dim, S: dim) = fn (
+    baseOut: const unique tensor of (float, Out, S),
+    xMat: tensor of (float, In, S),
+    proj: LoraProj? of (inDim = In, outDim = Out),
+    scale: float,
+): const unique tensor of (float, Out, S) -> (
+    if proj != null then (
+        move(baseOut) + proj.b.matmul(proj.a.matmul(xMat)) * scale
+    ) else (
+        move(baseOut)
+    )
+)
+
+def makeInitProj = fn (
+    inDim: dim,
+    outDim: dim,
+    rankDim: dim,
+    enabled: bool,
+    rng: mut sys.Lcg32,
+): shared LoraProj? of (inDim = inDim, outDim = outDim) -> (
+    if not enabled then (return null)
+    def bound = float(1.0 / math.sqrt(double(inDim)))
+    def nA = rankDim * inDim
+    def aBuf = array of float (nA)
+    for i in 0..<nA do (
+        def u = float(rng.nextDouble() * 2.0 - 1.0)
+        aBuf.at(i) = u * bound
+    )
+    def aTen = (tensor of (float, rankDim, inDim)).fromUnique(move(aBuf), rankDim, inDim)
+    def bTen = (tensor of (float, outDim, rankDim)).zeros()
+    LoraProj(inDim, outDim, rankDim, aTen, bTen)
+)
+
+# Initializes a deterministic LoRA adapter with Kaiming-uniform `A` and exact-zero `B` so step-0
+# forward logits match the unadapted quantized base model bit-for-bit.
+export def initLoraAdapter = fn (
+    arch: string,
+    numLayers: dim,
+    hiddenDim: dim,
+    ffnDim: dim,
+    numHeads: dim,
+    numKvHeads: dim,
+    headDim: dim,
+    qDim: dim,
+    kvDim: dim,
+    rank: int,
+    alpha: float,
+    targetMask: int,
+    seed: int = 42,
+): LoraAdapter of (
+    hiddenDim = hiddenDim,
+    ffnDim = ffnDim,
+    numLayers = numLayers,
+    numHeads = numHeads,
+    numKvHeads = numKvHeads,
+    headDim = headDim,
+    qDim = qDim,
+    kvDim = kvDim,
+) -> (
+    if rank <= 0 then (throw exception("LoRA rank must be > 0, got " + rank))
+    def rDim: dim = rank
+    def rng = sys.Lcg32(seed)
+    def layers = list of (LoraLayerParams of (
+        hiddenDim = hiddenDim,
+        ffnDim = ffnDim,
+        qDim = qDim,
+        kvDim = kvDim,
+    )) ()
+    for _ in 0..<numLayers do (
+        layers.add(
+            LoraLayerParams(
+                hiddenDim,
+                ffnDim,
+                qDim,
+                kvDim,
+                makeInitProj(hiddenDim, qDim, rDim, (targetMask & TARGET_Q) != 0, rng),
+                makeInitProj(hiddenDim, kvDim, rDim, (targetMask & TARGET_K) != 0, rng),
+                makeInitProj(hiddenDim, kvDim, rDim, (targetMask & TARGET_V) != 0, rng),
+                makeInitProj(qDim, hiddenDim, rDim, (targetMask & TARGET_O) != 0, rng),
+                makeInitProj(hiddenDim, ffnDim, rDim, (targetMask & TARGET_GATE) != 0, rng),
+                makeInitProj(hiddenDim, ffnDim, rDim, (targetMask & TARGET_UP) != 0, rng),
+                makeInitProj(ffnDim, hiddenDim, rDim, (targetMask & TARGET_DOWN) != 0, rng),
+            )
+        )
+    )
+    LoraAdapter(
+        arch,
+        hiddenDim,
+        ffnDim,
+        numLayers,
+        numHeads,
+        numKvHeads,
+        headDim,
+        qDim,
+        kvDim,
+        rank,
+        alpha,
+        targetMask,
+        freeze(layers),
+    )
+)
+
+def projParamCount = fn (p: LoraProj?): long -> (
+    if p != null then (
+        long(p.rank) * long(p.inDim) + long(p.outDim) * long(p.rank)
+    ) else (0L)
+)
+
+# Counts the total number of trainable floating-point parameters across all active LoRA matrices.
+export def countTrainableParams = fn (adapter: LoraAdapter): long -> (
+    var total = 0L
+    for lp in adapter.layers do (
+        total += projParamCount(lp.wq)
+        total += projParamCount(lp.wk)
+        total += projParamCount(lp.wv)
+        total += projParamCount(lp.wo)
+        total += projParamCount(lp.wGate)
+        total += projParamCount(lp.wUp)
+        total += projParamCount(lp.wDown)
+    )
+    total
+)
+
+def writeProj = fn (buf: mut bin.ByteBuf, proj: LoraProj?): void -> (
+    if proj == null then (
+        buf.writeByte(0)
+        return
+    )
+    buf.writeByte(1)
+    buf.writeI32LE(proj.inDim)
+    buf.writeI32LE(proj.outDim)
+    buf.writeI32LE(proj.rank)
+    def aArr = proj.a.flatten().toArray()
+    for i in 0..<aArr.size() do (buf.writeF32LE(aArr.at(i)))
+    def bArr = proj.b.flatten().toArray()
+    for i in 0..<bArr.size() do (buf.writeF32LE(bArr.at(i)))
+)
+
+def readProj = fn (
+    rd: mut bin.BinaryReader,
+    expIn: dim,
+    expOut: dim,
+): shared LoraProj? of (inDim = expIn, outDim = expOut) -> (
+    def flag = rd.readU8()
+    if rd.failed() then (throw exception("Truncated .balora adapter file"))
+    if flag == 0 then (return null)
+    if flag != 1 then (throw exception("Invalid .balora projection flag: " + flag))
+    def fIn = rd.readI32LE()
+    def fOut = rd.readI32LE()
+    def fRank = rd.readI32LE()
+    if rd.failed() or fRank <= 0 then (
+        throw exception("Corrupt .balora projection header")
+    )
+    if fIn != int(expIn) or fOut != int(expOut) then (
+        throw exception(
+            ".balora projection shape mismatch: expected (" + expIn + " -> " + expOut +
+                "), got (" + fIn + " -> " + fOut + ")"
+        )
+    )
+    def rDim: dim = fRank
+    def nA = rDim * expIn
+    def nB = expOut * rDim
+    def aBuf = array of float (nA)
+    for i in 0..<nA do (aBuf.at(i) = rd.readF32LE())
+    def bBuf = array of float (nB)
+    for i in 0..<nB do (bBuf.at(i) = rd.readF32LE())
+    if rd.failed() then (throw exception("Truncated .balora tensor payload"))
+    def aTen = (tensor of (float, rDim, expIn)).fromUnique(move(aBuf), rDim, expIn)
+    def bTen = (tensor of (float, expOut, rDim)).fromUnique(move(bBuf), expOut, rDim)
+    LoraProj(expIn, expOut, rDim, aTen, bTen)
+)
+
+# Serializes `adapter` to a compact little-endian `.balora` binary file and returns its byte size.
+export def saveLoraAdapter = fn io (path: string, adapter: LoraAdapter): long -> (
+    def parent = io.Path(path).parent()
+    if parent != null then (io.fs.mkdirs(parent))
+    def estBytes = 128 + int(countTrainableParams(adapter) * 4L) + adapter.numLayers * 32
+    def buf = bin.ByteBuf(estBytes)
+    buf.writeFixedAscii(BALORA_MAGIC, 8)
+    buf.writeI32LE(BALORA_VERSION)
+    buf.writeFixedAscii(adapter.arch, 32)
+    buf.writeI32LE(adapter.numLayers)
+    buf.writeI32LE(adapter.hiddenDim)
+    buf.writeI32LE(adapter.ffnDim)
+    buf.writeI32LE(adapter.numHeads)
+    buf.writeI32LE(adapter.numKvHeads)
+    buf.writeI32LE(adapter.headDim)
+    buf.writeI32LE(adapter.rank)
+    buf.writeF32LE(adapter.alpha)
+    buf.writeI32LE(adapter.targetMask)
+    for lp in adapter.layers do (
+        writeProj(buf, lp.wq)
+        writeProj(buf, lp.wk)
+        writeProj(buf, lp.wv)
+        writeProj(buf, lp.wo)
+        writeProj(buf, lp.wGate)
+        writeProj(buf, lp.wUp)
+        writeProj(buf, lp.wDown)
+    )
+    def raw = buf.toBytes()
+    def sz = long(raw.size())
+    io.fs.writeBytes(path, raw)
+    sz
+)
+
+# Loads and validates a `.balora` binary adapter against a target base model's dimensions.
+export def loadLoraAdapter = fn io (
+    path: string,
+    expectedArch: string,
+    numLayers: dim,
+    hiddenDim: dim,
+    ffnDim: dim,
+    numHeads: dim,
+    numKvHeads: dim,
+    headDim: dim,
+    qDim: dim,
+    kvDim: dim,
+): LoraAdapter of (
+    hiddenDim = hiddenDim,
+    ffnDim = ffnDim,
+    numLayers = numLayers,
+    numHeads = numHeads,
+    numKvHeads = numKvHeads,
+    headDim = headDim,
+    qDim = qDim,
+    kvDim = kvDim,
+) -> (
+    def bytes = io.fs.readBytes(path)
+    def rd = bin.BinaryReader(freeze(bytes))
+    def magic = rd.readFixedAscii(8)
+    if magic != BALORA_MAGIC then (
+        throw exception("Invalid .balora magic in " + path + ": expected BALORA01")
+    )
+    def ver = rd.readI32LE()
+    if ver != BALORA_VERSION then (
+        throw exception("Unsupported .balora version in " + path + ": " + ver)
+    )
+    def arch = rd.readFixedAscii(32)
+    def fLayers = rd.readI32LE()
+    def fHidden = rd.readI32LE()
+    def fFfn = rd.readI32LE()
+    def fHeads = rd.readI32LE()
+    def fKvHeads = rd.readI32LE()
+    def fHeadDim = rd.readI32LE()
+    def rank = rd.readI32LE()
+    def alpha = rd.readF32LE()
+    def targetMask = rd.readI32LE()
+    if rd.failed() then (throw exception("Truncated .balora header in " + path))
+    if expectedArch.length() > 0 and arch != expectedArch then (
+        throw exception(
+            ".balora architecture mismatch: adapter is '" + arch +
+                "', model is '" + expectedArch + "'"
+        )
+    )
+    if fLayers != int(numLayers) or fHidden != int(hiddenDim) or fFfn != int(ffnDim) or
+        fHeads != int(numHeads) or fKvHeads != int(numKvHeads) or fHeadDim != int(headDim) then (
+        throw exception(
+            ".balora model shape mismatch: adapter=(" + fLayers + "L, d=" + fHidden +
+                "), model=(" + numLayers + "L, d=" + hiddenDim + ")"
+        )
+    )
+    def layers = list of (LoraLayerParams of (
+        hiddenDim = hiddenDim,
+        ffnDim = ffnDim,
+        qDim = qDim,
+        kvDim = kvDim,
+    )) ()
+    for _ in 0..<numLayers do (
+        layers.add(
+            LoraLayerParams(
+                hiddenDim,
+                ffnDim,
+                qDim,
+                kvDim,
+                readProj(rd, hiddenDim, qDim),
+                readProj(rd, hiddenDim, kvDim),
+                readProj(rd, hiddenDim, kvDim),
+                readProj(rd, qDim, hiddenDim),
+                readProj(rd, hiddenDim, ffnDim),
+                readProj(rd, hiddenDim, ffnDim),
+                readProj(rd, ffnDim, hiddenDim),
+            )
+        )
+    )
+    LoraAdapter(
+        arch,
+        hiddenDim,
+        ffnDim,
+        numLayers,
+        numHeads,
+        numKvHeads,
+        headDim,
+        qDim,
+        kvDim,
+        rank,
+        alpha,
+        targetMask,
+        freeze(layers),
+    )
+)

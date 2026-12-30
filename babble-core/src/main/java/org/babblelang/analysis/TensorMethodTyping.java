@@ -419,6 +419,31 @@ final class TensorMethodTyping {
                                 false));
                 yield t;
             }
+            case "sign" -> {
+                TensorCallTyping.requireArgCount(checker, name, args, 0, 0, ctx);
+                if (t.element() == Type.BOOL) {
+                    checker.warn("sign() is not supported on bool tensor: " + t, ctx);
+                    yield Type.ERROR;
+                }
+                checker.walk.tensorPlans.put(
+                        ctx,
+                        new TensorCallPlan(
+                                OpKind.OP_SIGN,
+                                null,
+                                dt,
+                                null,
+                                t.shape(),
+                                null,
+                                null,
+                                null,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false,
+                                false));
+                yield t;
+            }
             case "clamp" -> {
                 if (!TensorCallTyping.requireArgCount(checker, "clamp", args, 2, 2, ctx)) {
                     yield Type.ERROR;
@@ -504,6 +529,7 @@ final class TensorMethodTyping {
                     callReduceOrBinaryMinMax(checker, t, name, args, ctx);
             case "topk" -> callTopk(checker, t, args, ctx);
             case "gather" -> callGather(checker, t, args, ctx);
+            case "scatterAdd" -> callScatterAdd(checker, t, args, ctx);
             case "matmul", "matmulAccum" -> callMatmul(checker, t, tm, args, ctx);
             case "matmulIndexed" -> callMatmulIndexed(checker, t, tm, args, ctx);
             case "dot", "dotScalar" -> callDot(checker, t, "dotScalar".equals(name), args, ctx);
@@ -1379,6 +1405,90 @@ final class TensorMethodTyping {
                         false,
                         false));
         return new Type.Tensor(t.element(), outShape);
+    }
+
+    private static Type callScatterAdd(
+            TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
+        if (!TensorCallTyping.requireArgCount(checker, "scatterAdd", args, 3, 3, ctx)) {
+            return Type.ERROR;
+        }
+        if (t.element() == Type.BOOL) {
+            TensorCallTyping.synthAll(checker, args);
+            checker.warn("scatterAdd() is not supported on bool tensor: " + t, ctx);
+            return Type.ERROR;
+        }
+        Integer ax = TensorCallTyping.resolveAxis(checker, args.get(0).value(), t.shape());
+        if (ax == null) {
+            checker.synth(args.get(1).value());
+            checker.synth(args.get(2).value());
+            return Type.ERROR;
+        }
+        Type it = checker.synth(args.get(1).value());
+        Type st = checker.synth(args.get(2).value());
+        if (!(it instanceof Type.Tensor idx)
+                || (idx.element() != Type.INT && idx.element() != Type.LONG)) {
+            checker.warn("scatterAdd requires an int or long index tensor, got " + it, args.get(1));
+            return Type.ERROR;
+        }
+        if (!(st instanceof Type.Tensor src)) {
+            checker.warn("scatterAdd requires a source tensor operand, got " + st, args.get(2));
+            return Type.ERROR;
+        }
+        if (!src.element().equals(t.element())) {
+            checker.warn(
+                    "Tensor dtype mismatch in scatterAdd: " + t.element() + " vs " + src.element(),
+                    args.get(2));
+            return Type.ERROR;
+        }
+        if (t.shape().isFixedRank() && idx.shape().isFixedRank()) {
+            if (t.shape().fixedRank() == 0) {
+                checker.warn("scatterAdd requires a destination tensor of rank >= 1", ctx);
+                return Type.ERROR;
+            }
+            List<ShapeItem> expectedItems = new ArrayList<>();
+            for (int i = 0; i < ax; i++) {
+                expectedItems.add(t.shape().items().get(i));
+            }
+            expectedItems.addAll(idx.shape().items());
+            for (int i = ax + 1; i < t.shape().fixedRank(); i++) {
+                expectedItems.add(t.shape().items().get(i));
+            }
+            TensorShape expectedSrc = new TensorShape(expectedItems);
+            if (src.shape().isFixedRank()) {
+                TensorTypeAlgebra.ShapeCheck sc =
+                        TensorTypeAlgebra.checkShapeSubtype(
+                                src.shape().stripLabels(),
+                                expectedSrc.stripLabels(),
+                                checker.activeDimConstraints());
+                if (!sc.ok()) {
+                    checker.warn(
+                            "scatterAdd source shape mismatch: expected "
+                                    + expectedSrc
+                                    + ", got "
+                                    + src.shape(),
+                            args.get(2));
+                    return Type.ERROR;
+                }
+            }
+        }
+        checker.walk.tensorPlans.put(
+                ctx,
+                new TensorCallPlan(
+                        OpKind.OP_SCATTER_ADD,
+                        null,
+                        TensorTypes.dtypeNameOf(t.element()),
+                        null,
+                        t.shape(),
+                        new int[] {ax},
+                        null,
+                        null,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false));
+        return t;
     }
 
     private static Type callMatmul(

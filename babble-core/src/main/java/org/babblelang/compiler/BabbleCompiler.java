@@ -22,8 +22,10 @@ import org.babblelang.ir.IrObserver;
 import org.babblelang.ir.hir.HirBuilder;
 import org.babblelang.ir.hir.HirFunction;
 import org.babblelang.ir.hir.HirModule;
+import org.babblelang.ir.hir.HirVerifier;
 import org.babblelang.opt.PassContext;
 import org.babblelang.opt.PassManager;
+import org.babblelang.opt.hir.ad.HirAdPass;
 
 /**
  * Target-neutral compiler driver: resolves shared compilation switches ({@code babble.opt}, {@code
@@ -86,7 +88,19 @@ public final class BabbleCompiler {
 
     /** Result of building and optimizing a module's {@link HirModule}. */
     public record HirPipelineResult(
-            HirModule hir, PassContext passCtx, IrObserver observer, BuiltinAxioms activeAxioms) {}
+            HirModule hir,
+            HirModule rawHir,
+            PassContext passCtx,
+            IrObserver observer,
+            BuiltinAxioms activeAxioms) {
+        public HirPipelineResult(
+                HirModule hir,
+                PassContext passCtx,
+                IrObserver observer,
+                BuiltinAxioms activeAxioms) {
+            this(hir, hir, passCtx, observer, activeAxioms);
+        }
+    }
 
     /** Resolves the active optimization level ({@code 0}, {@code 1}, or {@code 2}). */
     public static int resolveOptLevel(BabbleScriptEngine engine) {
@@ -202,13 +216,15 @@ public final class BabbleCompiler {
                         knownInterfaceJvmNames,
                         knownClassJvmNames,
                         crossModuleInlineExports,
+                        Map.of(),
                         target)
                 .hir();
     }
 
     /**
-     * Lowers {@code file} to HIR and runs {@link PassManager} for {@code target}, returning the
-     * optimized {@link HirModule} together with its resolved {@link PassContext}.
+     * Lowers {@code file} to HIR and runs {@link HirAdPass} + {@link PassManager} for {@code
+     * target}, returning the optimized {@link HirModule} together with its pre-AD {@code rawHir}
+     * and resolved {@link PassContext}.
      */
     public static HirPipelineResult buildAndOptimizeHirWithContext(
             BabbleScriptEngine engine,
@@ -221,7 +237,33 @@ public final class BabbleCompiler {
             Map<String, String> knownClassJvmNames,
             Map<String, HirFunction> crossModuleInlineExports,
             CompilationTarget target) {
-        HirModule hir =
+        return buildAndOptimizeHirWithContext(
+                engine,
+                file,
+                scopes,
+                sourceName,
+                internalName,
+                moduleKey,
+                knownInterfaceJvmNames,
+                knownClassJvmNames,
+                crossModuleInlineExports,
+                Map.of(),
+                target);
+    }
+
+    public static HirPipelineResult buildAndOptimizeHirWithContext(
+            BabbleScriptEngine engine,
+            AstFile file,
+            ScopeAnalysis scopes,
+            String sourceName,
+            String internalName,
+            String moduleKey,
+            Map<String, String> knownInterfaceJvmNames,
+            Map<String, String> knownClassJvmNames,
+            Map<String, HirFunction> crossModuleInlineExports,
+            Map<String, HirModule> importedRawHirs,
+            CompilationTarget target) {
+        HirModule rawHir =
                 HirBuilder.build(
                         internalName,
                         sourceName,
@@ -240,6 +282,10 @@ public final class BabbleCompiler {
                     activeAxioms.registry(),
                     new PrintWriter(System.err, true, java.nio.charset.StandardCharsets.UTF_8));
         }
+        HirModule afterAd = HirAdPass.transform(rawHir, importedRawHirs);
+        if (verify && afterAd != rawHir) {
+            HirVerifier.verify(afterAd);
+        }
         IrObserver observer = resolveIrObserver(engine, dumpIr, internalName, optLevel);
         Map<String, HirFunction> inlineMap =
                 (optLevel > 0 && crossModuleInlineExports != null)
@@ -254,8 +300,8 @@ public final class BabbleCompiler {
                         inlineMap,
                         target,
                         scopes.typedTree().isSessionInput());
-        HirModule unoptimized = hir;
-        hir =
+        HirModule unoptimized = afterAd;
+        HirModule hir =
                 BuiltinAxioms.withCurrent(
                         activeAxioms,
                         () ->
@@ -271,7 +317,7 @@ public final class BabbleCompiler {
                     scopes.typedTree(),
                     hir);
         }
-        return new HirPipelineResult(hir, passCtx, observer, activeAxioms);
+        return new HirPipelineResult(hir, rawHir, passCtx, observer, activeAxioms);
     }
 
     /**

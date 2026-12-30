@@ -36,6 +36,24 @@ java --enable-native-access=ALL-UNNAMED -Xmx4g \
   --reasoning-effort high \
   --prompt "What is 2 + 2? Answer briefly." \
   --max-tokens 256
+
+# Supervised QLoRA fine-tuning on DeepSeek-R1-Distill-Qwen-1.5B inside -Xmx4g (BIP107)
+# Base Q4_K_M weights stay frozen off-heap in mmap; trains F32 LoRA adapters via std/autograd + std/nn.adamW
+java --enable-native-access=ALL-UNNAMED -Xmx4g \
+  -jar babble-llm/target/llm.jar \
+  --download --preset deepseek-r1-1.5b \
+  --finetune sft_dataset.jsonl \
+  --save-lora deepseek_1.5b.balora \
+  --lora-rank 8 --lora-alpha 16.0 --lora-targets q,k,v,o \
+  --epochs 8 --lr 0.0008 --max-seq 256
+
+# Run inference with a saved .balora adapter
+java --enable-native-access=ALL-UNNAMED -Xmx4g \
+  -jar babble-llm/target/llm.jar \
+  --download --preset deepseek-r1-1.5b \
+  --lora deepseek_1.5b.balora \
+  --prompt "Your fine-tuned question" \
+  --temp 0.0 --max-tokens 128
 ```
 
 ### Native Build & Runtime System Properties
@@ -72,6 +90,17 @@ java --enable-native-access=ALL-UNNAMED -Xmx4g \
 | `--bench`                  | off              | Run synchronized cold-startup, warmup, exact-token prefill, and fixed-length decode benchmark (`BENCH_READY` + `BENCH_JSON\|...`)                                                                                                                                                                                                               |
 | `--prompt-tokens <int>`    | `0`              | Exact prompt token count synthesized for `--bench` (`> 0`)                                                                                                                                                                                                                                                                                      |
 | `--force`                  | off              | Re-download even if a cached valid GGUF exists                                                                                                                                                                                                                                                                                                  |
+| `--finetune <path>`        | —                | Run QLoRA supervised fine-tuning on a `.jsonl` (`{"prompt","response"}` with assistant-only response loss masking, or `{"text"}`) or `.txt` dataset                                                                                                                                                                                             |
+| `--save-lora <path>`       | —                | Persist trained LoRA adapter weights in `.balora` (`BALORA01`) binary format                                                                                                                                                                                                                                                                    |
+| `--lora <path>`            | —                | Load a `.balora` adapter for single-shot or interactive inference                                                                                                                                                                                                                                                                               |
+| `--lora-rank <int>`        | `8`              | LoRA low-rank bottleneck dimension $r > 0$                                                                                                                                                                                                                                                                                                      |
+| `--lora-alpha <float>`     | `16.0`           | LoRA scaling numerator $\alpha$ (effective scale $\alpha / r$)                                                                                                                                                                                                                                                                                  |
+| `--lora-targets <csv>`     | `q,k,v,o`        | Comma-separated target projections (`q,k,v,o,gate,up,down` or `all`)                                                                                                                                                                                                                                                                            |
+| `--epochs <int>`           | `3`              | Number of fine-tuning passes over the SFT dataset                                                                                                                                                                                                                                                                                               |
+| `--lr <double>`            | `0.0002`         | Peak decoupled `AdamW` learning rate (`warmupCosineDecaySchedule`)                                                                                                                                                                                                                                                                              |
+| `--weight-decay <double>`  | `0.01`           | Decoupled `AdamW` weight decay                                                                                                                                                                                                                                                                                                                  |
+| `--grad-clip <double>`     | `1.0`            | Global Euclidean gradient L2 norm clipping threshold                                                                                                                                                                                                                                                                                            |
+| `--grad-accum <int>`       | `1`              | Micro-batch gradient accumulation steps per optimizer update                                                                                                                                                                                                                                                                                    |
 
 ## Architecture Highlights
 
@@ -80,6 +109,7 @@ java --enable-native-access=ALL-UNNAMED -Xmx4g \
 - **Lazy paged head-major KV cache & pure-Babble tiled FlashAttention GQA** ([model.ba](src/main/babble/llm/model.ba), [nn.ba](src/main/babble/llm/nn.ba)): allocates 64-token (32 KiB) head-major pages on demand, runs KV-head-grouped single-pass online-softmax tiled FlashAttention GQA (`std/parallel.map` over `SpinPool` with unrolled C2-auto-vectorizable `Q·K^T` / `P·V` loops and branchless pure-Babble Cody-Waite `fastExpF`), compiler-fused single-pass `rmsNorm` (`TensorOptPass` `-O2` e-graph rules), contiguous tensor LICM hoisting for parallel RoPE, and supports `llama` (`DeepSeek-R1-Distill-Llama-8B`), `qwen2` (`DeepSeek-R1-Distill-Qwen-1.5B` / `Qwen2.5`), and `gemma`.
 - **Mistral 5 Nano (`nemochonk`) hybrid architecture** ([nemochonk.ba](src/main/babble/llm/nemochonk.ba)): runs `mistralai/NemoChonk-Nano-95B-A7B-Preview` (95.2B total / 6.7B active) with 3-stream wide-residual hyper-connections, Gated DeltaProduct (GDP) linear attention (depthwise causal conv1d + SiLU, parallel 24-head $r=3$ Householder delta-net recurrence over cache-line-aligned in-place `slice` BLAS-1 state buffers, Mamba2 output gate + per-head RMSNorm), NoPE sparse MQA with DeepSeek-style Lightning Indexer top-k selection, clamped squared-ReLU dense FFNs, and latent shortcut MoE (512 zero-copy 3D `MXFP4` routed experts with top-10 normalized sigmoid routing + load-balancing bias + shared expert, overlapping GPU output/shared-expert dispatches with CPU routed experts via a single per-layer DMA sync on hybrid GPU budgets).
 - **Fast $O(V \log k)$ sampler & pure-Babble tokenizer** ([sampler.ba](src/main/babble/llm/sampler.ba), [tokenizer.ba](src/main/babble/llm/tokenizer.ba)): monotonic `top-k` primitive min-heap before softmax (`~0.05 ms/tok` on 128k–262k vocab), plus exact GPT-2 / Llama-3 and Mistral `tekken-num3` byte-level BPE (with O(1) prefix-bucketed `<...>` / `[...]` control token matching) alongside SentencePiece `spm`.
+- **Functional QLoRA supervised fine-tuning inside `-Xmx4g`** ([lora_types.ba](src/main/babble/llm/lora_types.ba), [lora.ba](src/main/babble/llm/lora.ba), [finetune.ba](src/main/babble/llm/finetune.ba)): freezes quantized `Q4_K`/`Q6_K`/`Q8_0` base GGUF weights off-heap in `mmap`, attaches refined `LoraProj` low-rank `B @ (A @ x)` adapters (`A` Kaiming-uniform, `B = 0` for exact step-0 logit identity), differentiates per-layer Transformer blocks + 16-token chunked 151k-vocab LM-head `std/nn.crossEntropyLoss` via `std/autograd.checkpoint` + `valueAndGrad` (capping active activation heap under ~120 MiB on 28-layer 1.5B models while streaming `W_quant^T @ dY` over `SpinPool`), updates adapters functionally with `std/nn.adamW` + `warmupCosineDecaySchedule` + `clipByGlobalNorm`, and serializes `.balora` (`BALORA01`) files for `--lora` inference.
 
 ## Benchmarks
 

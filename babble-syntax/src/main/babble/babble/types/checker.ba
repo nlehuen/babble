@@ -30,6 +30,7 @@ def operand = import("babble/types/operand_rules.ba")
 def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
 def dims = import("babble/types/dims.ba")
+def agChk = import("babble/types/autograd.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 def capChk = import("babble/capabilities/cap_check.ba")
 def effChk = import("babble/effects/effect_checker.ba")
@@ -1110,6 +1111,11 @@ export def Checker = class (
         )
         def rawCalleeT = this.checkExpr(e.callee, scope, null)
         def isSafeCall = e.callee is ast.MemberExpr and e.callee.safe
+        if e.callee is ast.MemberExpr and not isSafeCall then (
+            def agRecvT = this.receiverTypes.get(e.callee.span.end)
+            def agRes = agChk.tryCheckAutogradCall(this, e, agRecvT, scope, expected)
+            if agRes != null then (return this.recordExprType(e.span, agRes))
+        )
         def effCalleeT: shared m.TType = if isSafeCall then (m.stripNullable(rawCalleeT)) else (rawCalleeT)
         def savedBinDepth = this.integralBinDepth
         this.integralBinDepth = 0
@@ -1211,6 +1217,7 @@ export def Checker = class (
             case is m.TFn then (
                 if this.shouldEmitWarnings() then (hyg.checkSwappedCallArgs(calleeT, e.args, this.diags))
                 var ret = cc.checkFnCall(calleeT, e.args, argList, e.span, scope, this.hierarchy, this.diags, true) otherwise calleeT.ret
+                agChk.validateStdNnCall(this, e, callRecvT, argList)
                 # Refine (lo..hi).step(k) discrete range element bounds (BIP047-D4)
                 if not isSafeCall and ret is m.TGeneric and ret.base == "range" and ret.args.size() == 1 and
                     e.callee is ast.MemberExpr and not e.callee.safe and e.callee.member == "step" and e.args.size() == 1 and not e.args.get(0).spread then (

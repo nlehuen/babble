@@ -1301,7 +1301,7 @@ final class HirBulkCallLowerer {
             } else {
                 storedExpr =
                         new HirExpr.Binary(
-                                compoundBinaryOp(iw.compoundOp()),
+                                HirExpr.BinaryOp.ofSymbol(iw.compoundOp()),
                                 curRead,
                                 rhsExpr,
                                 recvText + ".at(...)",
@@ -1376,24 +1376,6 @@ final class HirBulkCallLowerer {
         stmts.add(writeExpr);
         stmts.add(new HirExpr.VarRead(valVar, resMeta));
         return new HirExpr.Block(stmts, false, new String[0], decls, -1, resMeta);
-    }
-
-    static HirExpr.BinaryOp compoundBinaryOp(String op) {
-        return switch (op) {
-            case "+" -> HirExpr.BinaryOp.ADD;
-            case "-" -> HirExpr.BinaryOp.SUB;
-            case "*" -> HirExpr.BinaryOp.MUL;
-            case "/" -> HirExpr.BinaryOp.DIV;
-            case "//" -> HirExpr.BinaryOp.FLOOR_DIV;
-            case "%" -> HirExpr.BinaryOp.MOD;
-            case "<<" -> HirExpr.BinaryOp.SHL;
-            case ">>" -> HirExpr.BinaryOp.SHR;
-            case ">>>" -> HirExpr.BinaryOp.USHR;
-            case "&" -> HirExpr.BinaryOp.BIT_AND;
-            case "^" -> HirExpr.BinaryOp.BIT_XOR;
-            case "|" -> HirExpr.BinaryOp.BIT_OR;
-            default -> throw new IllegalStateException("Unsupported compound op: " + op);
-        };
     }
 
     private static Class<?> primitiveArrayClass(PrimitiveKind k) {

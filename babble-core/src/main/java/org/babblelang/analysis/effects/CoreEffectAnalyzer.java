@@ -1020,7 +1020,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                                     bm.methodName(),
                                     tree.textOf(bm.receiverSpan()));
                     case TypedExpr.In inExpr -> MatchEffectAnalyzer.evalIn(this, inExpr);
-                    default -> calls.evalCall(expr);
+                    default -> evalCallOrAutograd(expr);
                 };
         boolean thisNothrow = accum.nothrow;
         boolean thisHermetic = accum.hermetic;
@@ -1773,5 +1773,15 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         BindingInfo info = tree.bindingInfo(decl);
         return info != null ? info.enclosingFunctionCallableId() : 0;
+    }
+
+    private EvalResult evalCallOrAutograd(TypedExpr call) {
+        var agPlan = tree.lowering().autogradPlan(call.nodeId());
+        if (agPlan != null
+                && agPlan.kind()
+                        != org.babblelang.analysis.model.AutogradPlan.Kind.SPECIALIZED_TREE_CALL) {
+            return AutogradEffectAnalyzer.evalAutogradCall(ec, this, call, agPlan);
+        }
+        return calls.evalCall(call);
     }
 }

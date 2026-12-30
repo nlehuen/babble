@@ -135,6 +135,15 @@ public sealed interface HirExpr
             return symbol;
         }
 
+        public static BinaryOp ofSymbol(String symbol) {
+            for (BinaryOp op : values()) {
+                if (op.symbol.equals(symbol)) {
+                    return op;
+                }
+            }
+            throw new IllegalArgumentException("Unknown binary operator: " + symbol);
+        }
+
         public boolean isComparison() {
             return switch (this) {
                 case LT, LTE, EQ, NEQ, GTE, GT -> true;
@@ -746,6 +755,14 @@ public sealed interface HirExpr
                     receiver,
                     HirIntrinsic.TensorOp.packArgs(dims, callArgs),
                     meta);
+        }
+
+        public static Intrinsic autogradOp(
+                org.babblelang.analysis.model.AutogradPlan plan,
+                HirExpr receiver,
+                List<HirExpr> args,
+                ExprMeta meta) {
+            return new Intrinsic(new HirIntrinsic.AutogradOp(plan), receiver, args, meta);
         }
 
         public static Intrinsic enumOp(

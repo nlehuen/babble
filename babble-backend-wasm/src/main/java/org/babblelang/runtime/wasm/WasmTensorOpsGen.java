@@ -117,6 +117,7 @@ public final class WasmTensorOpsGen {
     public final int fnDot;
     public final int fnDotScalar;
     public final int fnEinsumCompiled;
+    public final int fnEinsumSymbols;
     private final WasmModule.FuncDef dMatmulDef;
     private boolean matmulUsed;
     private boolean matmulNtUsed;
@@ -226,8 +227,8 @@ public final class WasmTensorOpsGen {
                 mod.addFunction(
                         "tensor_einsum_compiled",
                         ts.internFuncType(
-                                List.of(refAnyArr, refI32, refI32, i32, i32), List.of(refT)),
-                        List.of("inputs", "axisSyms", "offsets", "outRank", "totalSyms"));
+                                List.of(refAnyArr, refI32, refI32, refI32, i32), List.of(refT)),
+                        List.of("inputs", "axisSyms", "offsets", "outSyms", "totalSyms"));
 
         this.fnMathExp = dExp.funcIndex();
         this.fnMathLog = dLog.funcIndex();
@@ -244,6 +245,13 @@ public final class WasmTensorOpsGen {
         this.fnDot = dDot.funcIndex();
         this.fnDotScalar = dDotScalar.funcIndex();
         this.fnEinsumCompiled = dEinsum.funcIndex();
+        var dEinsumSymbols =
+                mod.addFunction(
+                        "tensor_einsum_symbols",
+                        ts.internFuncType(
+                                List.of(refI32, i32, refI32, i32, i32, i32), List.of(i32)),
+                        List.of("dst", "at", "syms", "ellipsis", "first", "count"));
+        this.fnEinsumSymbols = dEinsumSymbols.funcIndex();
 
         this.norm = new WasmTensorNormGen(mod, ts, rt, core, views, this);
         this.fused = new WasmTensorFusedGen(mod, ts, core, views, this, this.norm, simdKernels);
@@ -262,6 +270,7 @@ public final class WasmTensorOpsGen {
         emitDot(dDot);
         emitDotScalar(dDotScalar);
         emitEinsumCompiled(dEinsum);
+        emitEinsumSymbols(dEinsumSymbols);
     }
 
     public void markMatmulUsed() {
@@ -1726,7 +1735,8 @@ public final class WasmTensorOpsGen {
     }
 
     private void emitEinsumCompiled(WasmModule.FuncDef fn) {
-        // Params: (0: inputs $AnyArr, 1: axisSyms $I32Arr, 2: offsets $I32Arr, 3: outRank i32, 4:
+        // Params: (0: inputs $AnyArr, 1: axisSyms $I32Arr, 2: offsets $I32Arr, 3: outSyms $I32Arr,
+        // 4:
         // totalSyms i32)
         WasmCodeBuilder c = fn.code();
         int nIn = fn.addLocal("nIn", WasmValType.I32, 5);
@@ -1787,13 +1797,8 @@ public final class WasmTensorOpsGen {
         c.localGet(k).i32Const(1).op(SimpleOp.I32_ADD).localSet(k).br(0);
         c.end().end();
 
-        c.localGet(3).arrayNewDefault(ts.i32ArrType).localSet(outSh);
-        c.localGet(outSh)
-                .i32Const(0)
-                .localGet(symSizes)
-                .i32Const(0)
-                .localGet(3)
-                .arrayCopy(ts.i32ArrType, ts.i32ArrType);
+        c.localGet(3).arrayLen().arrayNewDefault(ts.i32ArrType).localSet(outSh);
+        emitPick(c, outSh, symSizes, ax);
         c.localGet(dt)
                 .localGet(outSh)
                 .call(core.fnZeros)
@@ -1803,7 +1808,7 @@ public final class WasmTensorOpsGen {
         c.localGet(out).structGet(ts.tensorType, 2).localSet(outSt);
         c.localGet(symSizes).call(core.fnTotalSize).localSet(totalIter);
         c.localGet(4).arrayNewDefault(ts.i32ArrType).localSet(symCoords);
-        c.localGet(3).arrayNewDefault(ts.i32ArrType).localSet(outCoords);
+        c.localGet(3).arrayLen().arrayNewDefault(ts.i32ArrType).localSet(outCoords);
 
         c.i32Const(0).localSet(it);
         c.block().loop();
@@ -1854,12 +1859,7 @@ public final class WasmTensorOpsGen {
         c.localGet(k).i32Const(1).op(SimpleOp.I32_ADD).localSet(k).br(0);
         c.end().end();
 
-        c.localGet(outCoords)
-                .i32Const(0)
-                .localGet(symCoords)
-                .i32Const(0)
-                .localGet(3)
-                .arrayCopy(ts.i32ArrType, ts.i32ArrType);
+        emitPick(c, outCoords, symCoords, ax);
         c.localGet(outCoords)
                 .localGet(outSt)
                 .i64Const(0L)
@@ -1880,5 +1880,45 @@ public final class WasmTensorOpsGen {
         c.localGet(it).i32Const(1).op(SimpleOp.I32_ADD).localSet(it).br(0);
         c.end().end();
         c.localGet(out);
+    }
+
+    /**
+     * Copies {@code syms} to {@code dst} from index {@code at}, with {@code count} symbols from
+     * {@code first} on in place of {@code ellipsis}. Returns the index after the last one.
+     */
+    private void emitEinsumSymbols(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        int i = fn.addLocal("i", WasmValType.I32, 6);
+        int sym = fn.addLocal("sym", WasmValType.I32, 6);
+        int left = fn.addLocal("left", WasmValType.I32, 6);
+        c.block().loop();
+        c.localGet(i).localGet(2).arrayLen().op(SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(2).localGet(i).arrayGet(ts.i32ArrType).localSet(sym);
+        c.i32Const(1).localSet(left);
+        c.localGet(sym).localGet(3).op(SimpleOp.I32_EQ).if_();
+        c.localGet(4).localSet(sym).localGet(5).localSet(left);
+        c.end();
+        c.block().loop();
+        c.localGet(left).i32Const(0).op(SimpleOp.I32_LE_S).brIf(1);
+        c.localGet(0).localGet(1).localGet(sym).arraySet(ts.i32ArrType);
+        c.localGet(1).i32Const(1).op(SimpleOp.I32_ADD).localSet(1);
+        c.localGet(sym).i32Const(1).op(SimpleOp.I32_ADD).localSet(sym);
+        c.localGet(left).i32Const(1).op(SimpleOp.I32_SUB).localSet(left).br(0);
+        c.end().end();
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        c.localGet(1);
+    }
+
+    /** Sets each {@code out[i]} to {@code perSym[outSyms[i]]}. */
+    private void emitPick(WasmCodeBuilder c, int out, int perSym, int i) {
+        c.i32Const(0).localSet(i);
+        c.block().loop();
+        c.localGet(i).localGet(3).arrayLen().op(SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(out).localGet(i);
+        c.localGet(perSym).localGet(3).localGet(i).arrayGet(ts.i32ArrType).arrayGet(ts.i32ArrType);
+        c.arraySet(ts.i32ArrType);
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
     }
 }

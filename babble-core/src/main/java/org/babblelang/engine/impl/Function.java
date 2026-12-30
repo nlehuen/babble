@@ -4,6 +4,7 @@ import org.babblelang.analysis.ScopeAnalysis;
 import org.babblelang.analysis.model.LoweringTargets;
 import org.babblelang.ast.AstExpr;
 import org.babblelang.common.CallSite;
+import org.babblelang.opt.hir.ad.HirAdScalarRules;
 import org.babblelang.runtime.jvm.Arguments;
 import org.babblelang.runtime.jvm.BabbleFunction;
 import org.babblelang.runtime.jvm.Faces;
@@ -27,6 +28,19 @@ public class Function implements BabbleFunction {
     @Override
     public Object invoke(
             Object thiz, ScriptRuntime rt, Object[] args, String[] names, CallSite site) {
+        if (InterpreterAdTape.isTracing()
+                && HirAdScalarRules.isElementary(
+                        interpreter.sourceName, interpreter.scopes().functionName(definition))) {
+            // std/math functions have derivative rules of their own
+            return InterpreterAdRules.mathCall(
+                    interpreter.scopes().functionName(definition),
+                    args,
+                    InterpreterAdTape.untraced(() -> run(thiz, rt, args, names)));
+        }
+        return run(thiz, rt, args, names);
+    }
+
+    private Object run(Object thiz, ScriptRuntime rt, Object[] args, String[] names) {
         InterpreterState prev = interpreter.pushState(closure);
         try {
             return InterpreterFrames.inFrame(
@@ -92,7 +106,7 @@ public class Function implements BabbleFunction {
             }
             int paramRank = interpreter.scopes().lowering().numericWideningRank(paramDecl);
             if (paramRank >= 0) {
-                value = Values.widenNumeric(value, paramRank);
+                value = InterpreterAutogradOps.cast(value, Values.widenNumeric(value, paramRank));
             }
             LoweringTargets.JavaSamTarget paramSam =
                     interpreter.scopes().lowering().javaSamTarget(paramDecl);
@@ -124,7 +138,7 @@ public class Function implements BabbleFunction {
         }
         int blockRank = interpreter.scopes().lowering().numericWideningRank(definition.body());
         if (blockRank >= 0) {
-            result = Values.widenNumeric(result, blockRank);
+            result = InterpreterAutogradOps.cast(result, Values.widenNumeric(result, blockRank));
         }
         LoweringTargets.JavaSamTarget blockSam =
                 interpreter.scopes().lowering().javaSamTarget(definition.body());

@@ -41,12 +41,22 @@ final class HirTensorFlashAttention {
     private HirTensorFlashAttention() {}
 
     static List<HirExpr> fuseStatements(
-            List<HirExpr> stmts, HirModule module, HirFunction fn, int[] rewrites) {
+            List<HirExpr> stmts,
+            HirModule module,
+            HirFunction fn,
+            Map<Integer, Integer> extReads,
+            int[] rewrites) {
         if (stmts.isEmpty()) {
             return stmts;
         }
         List<HirExpr> updated = new ArrayList<>(stmts);
         Map<Integer, Integer> readCounts = fn != null ? countVarReadsInList(updated) : Map.of();
+        if (fn != null && extReads != null && !extReads.isEmpty()) {
+            readCounts = new HashMap<>(readCounts);
+            for (Map.Entry<Integer, Integer> e : extReads.entrySet()) {
+                readCounts.merge(e.getKey(), e.getValue(), Integer::sum);
+            }
+        }
         Map<Integer, HirExpr> singleUseDefs = new HashMap<>();
         boolean changed = false;
 

@@ -219,6 +219,7 @@ public final class HirTryNormalize {
                             yield in;
                         }
                         case org.babblelang.ir.hir.HirIntrinsic.IntParseFallback ignored -> in;
+                        case org.babblelang.ir.hir.HirIntrinsic.AutogradOp ignored -> in;
                     };
             case HirExpr.TensorFusedKernel fk -> {
                 int lastTry = lastTryIndex(fk.inputs());
@@ -330,7 +331,12 @@ public final class HirTryNormalize {
                 int lastTry = lastTryIndex(r.args());
                 if (lastTry >= 0 || containsTryOrLoop(r.classRef())) {
                     Spill s = new Spill(ownerId, nextVarId);
-                    HirExpr ncr = r.classRef() != null ? s.hoist(r.classRef()) : null;
+                    HirExpr ncr =
+                            (r.classRef() != null
+                                            && !(r.classRef() instanceof HirExpr.Const cst
+                                                    && cst.value() == null))
+                                    ? s.hoist(r.classRef())
+                                    : r.classRef();
                     List<HirExpr> na = lastTry >= 0 ? s.hoistPrefix(r.args(), lastTry) : r.args();
                     yield s.wrap(r.withRefAndArgs(ncr, na), r.meta());
                 }

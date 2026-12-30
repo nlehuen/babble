@@ -1280,6 +1280,14 @@ public final class LoweringTargets {
         HASH_CODE,
         TO_STRING;
 
+        /** Whether the result is not made of elements. */
+        public boolean isQuery() {
+            return switch (this) {
+                case SIZE, EQUALS, MISMATCH, HASH_CODE, TO_STRING -> true;
+                default -> false;
+            };
+        }
+
         public boolean isVoidWrite() {
             return switch (this) {
                 case SET,

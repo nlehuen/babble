@@ -39,7 +39,7 @@ final class TensorO2Optimizer {
             int ownerId,
             int[] nextVarId,
             int[] rewrites) {
-        HirTensorLifter lifter = new HirTensorLifter(module, fn);
+        HirTensorLifter lifter = new HirTensorLifter(module, fn, stmts);
         List<HirExpr> out = null;
         int i = 0;
         while (i < stmts.size()) {

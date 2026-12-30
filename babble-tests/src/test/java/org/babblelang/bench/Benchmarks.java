@@ -488,6 +488,46 @@ public final class Benchmarks {
                         null,
                         true,
                         false));
+        // Functional AOT autograd + parameter-tree AdamW over a 2-layer MLP (BIP107).
+        benches.put(
+                "autograd: 2-layer MLP valueAndGrad + AdamW (16x64x16 x 20)",
+                new Bench(
+                        "def ag = import(\"std/autograd\")\n"
+                                + "def nn = import(\"std/nn\")\n"
+                                + "def Mlp = record (\n"
+                                + "    w1: tensor of (float, 64, 32),\n"
+                                + "    b1: tensor of (float, 64),\n"
+                                + "    w2: tensor of (float, 16, 64),\n"
+                                + "    b2: tensor of (float, 16),\n"
+                                + ")\n"
+                                + "def run = fn (): float -> (\n"
+                                + "    def x = (tensor of (float, 16, 32)).full(0.125f)\n"
+                                + "    def y = (tensor of (float, 16, 16)).full(0.25f)\n"
+                                + "    var p = Mlp(\n"
+                                + "        (tensor of (float, 64, 32)).full(0.05f),\n"
+                                + "        (tensor of (float, 64)).zeros(),\n"
+                                + "        (tensor of (float, 16, 64)).full(0.05f),\n"
+                                + "        (tensor of (float, 16)).zeros(),\n"
+                                + "    )\n"
+                                + "    def opt = nn.adamW(lr: 0.01, weightDecay: 0.01)\n"
+                                + "    var st = nn.initAdamW(opt, p)\n"
+                                + "    var loss = 0.0f\n"
+                                + "    for _ in 0..<20 do (\n"
+                                + "        def (l, g) = ag.valueAndGrad(fn (m: Mlp): float -> (\n"
+                                + "            def h = nn.relu(nn.linear(x, m.w1, m.b1))\n"
+                                + "            nn.mseLoss(nn.linear(h, m.w2, m.b2), y)\n"
+                                + "        ), p)\n"
+                                + "        loss = l\n"
+                                + "        def (np, ns) = nn.adamWStep(opt, p, g, st)\n"
+                                + "        p = np\n"
+                                + "        st = ns\n"
+                                + "    )\n"
+                                + "    loss\n"
+                                + ")\n"
+                                + "run()",
+                        null,
+                        true,
+                        false));
 
         String filter = args.length > 0 ? args[0] : "";
         List<String> modes =
