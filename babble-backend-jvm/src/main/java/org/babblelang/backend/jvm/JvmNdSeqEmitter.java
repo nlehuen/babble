@@ -157,20 +157,10 @@ final class JvmNdSeqEmitter {
             }
             case META_DIM -> {
                 emitter.emitBoxed(recv);
-                if (plan.resolvedAxes() != null) {
-                    mv.loadConstant(plan.resolvedAxes()[0]);
-                } else {
-                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
-                }
+                emitAxis(emitter, plan, args, 0);
                 mc.line(ln);
                 mv.invokestatic(ND_RUNTIME, "dim", "(Ljava/lang/Object;I)I");
                 finishScalar(mc, outKind, PrimitiveKind.INT);
-            }
-            case META_ITERATOR -> {
-                emitter.emitBoxed(recv);
-                mc.line(ln);
-                mv.invokestatic(ND_RUNTIME, "iterator", "(Ljava/lang/Object;)Ljava/util/Iterator;");
-                mc.stackKind = PrimitiveKind.NONE;
             }
             case OP_AT -> {
                 String fastOwner = known2DOwner(recv);
@@ -238,16 +228,6 @@ final class JvmNdSeqEmitter {
                 checkcastSliceShape(mv, plan.targetShape());
                 mc.stackKind = PrimitiveKind.NONE;
             }
-            case VIEW_LEGACY_SLICE_1D, VIEW_LEGACY_SLICE_1D_MUT -> {
-                emitter.emitBoxed(recv);
-                emitter.emitAs(args.get(0), PrimitiveKind.INT);
-                emitter.emitAs(args.get(1), PrimitiveKind.INT);
-                mc.line(ln);
-                mv.invokestatic(
-                        ND_RUNTIME, "legacySlice1D", "(Ljava/lang/Object;II)Ljava/lang/Object;");
-                mv.checkcast(SLICE);
-                mc.stackKind = PrimitiveKind.NONE;
-            }
             case VIEW_SLICE, VIEW_SLICE_MUT -> {
                 emitter.emitBoxed(recv);
                 emitObjectArray(emitter, args);
@@ -261,12 +241,7 @@ final class JvmNdSeqEmitter {
             }
             case VIEW_SLICE_AXIS, VIEW_SLICE_AXIS_MUT -> {
                 emitter.emitBoxed(recv);
-                if (plan.resolvedAxes() != null) {
-                    emitter.emitStmt(args.get(0));
-                    mv.loadConstant(plan.resolvedAxes()[0]);
-                } else {
-                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
-                }
+                emitAxis(emitter, plan, args, 0);
                 emitter.emitBoxed(args.get(1));
                 mc.line(ln);
                 mv.invokestatic(
@@ -278,12 +253,7 @@ final class JvmNdSeqEmitter {
             }
             case VIEW_SELECT, VIEW_SELECT_MUT -> {
                 emitter.emitBoxed(recv);
-                if (plan.resolvedAxes() != null) {
-                    emitter.emitStmt(args.get(0));
-                    mv.loadConstant(plan.resolvedAxes()[0]);
-                } else {
-                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
-                }
+                emitAxis(emitter, plan, args, 0);
                 emitter.emitAs(args.get(1), PrimitiveKind.INT);
                 mc.line(ln);
                 mv.invokestatic(ND_RUNTIME, "select", "(Ljava/lang/Object;II)Ljava/lang/Object;");
@@ -292,20 +262,13 @@ final class JvmNdSeqEmitter {
             }
             case VIEW_TRANSPOSE, VIEW_TRANSPOSE_MUT -> {
                 emitter.emitBoxed(recv);
-                int[] axes = plan.resolvedAxes();
-                if (args.isEmpty() && (axes == null || axes[0] < 0)) {
+                if (args.isEmpty() && plan.resolvedAxes()[0] < 0) {
                     mc.line(ln);
                     mv.invokestatic(
                             ND_RUNTIME, "transpose", "(Ljava/lang/Object;)Ljava/lang/Object;");
                 } else {
-                    if (axes != null) {
-                        for (HirExpr a : args) emitter.emitStmt(a);
-                        mv.loadConstant(axes[0]);
-                        mv.loadConstant(axes[1]);
-                    } else {
-                        emitter.emitAs(args.get(0), PrimitiveKind.INT);
-                        emitter.emitAs(args.get(1), PrimitiveKind.INT);
-                    }
+                    emitAxis(emitter, plan, args, 0);
+                    emitAxis(emitter, plan, args, 1);
                     mc.line(ln);
                     mv.invokestatic(
                             ND_RUNTIME, "transpose", "(Ljava/lang/Object;II)Ljava/lang/Object;");
@@ -328,17 +291,8 @@ final class JvmNdSeqEmitter {
             }
             case VIEW_FLATTEN, VIEW_FLATTEN_MUT -> {
                 emitter.emitBoxed(recv);
-                int[] axes = plan.resolvedAxes();
-                if (axes != null) {
-                    for (HirExpr a : args) emitter.emitStmt(a);
-                    mv.loadConstant(axes[0]);
-                    mv.loadConstant(axes[1]);
-                } else {
-                    if (!args.isEmpty()) emitter.emitAs(args.get(0), PrimitiveKind.INT);
-                    else mv.iconst_0();
-                    if (args.size() >= 2) emitter.emitAs(args.get(1), PrimitiveKind.INT);
-                    else mv.loadConstant(-1);
-                }
+                emitAxis(emitter, plan, args, 0);
+                emitAxis(emitter, plan, args, 1);
                 mc.line(ln);
                 mv.invokestatic(
                         ND_RUNTIME, "flattenView", "(Ljava/lang/Object;II)Ljava/lang/Object;");
@@ -357,12 +311,7 @@ final class JvmNdSeqEmitter {
             case VIEW_SPLIT_AT, VIEW_SPLIT_AT_MUT -> {
                 emitter.emitBoxed(recv);
                 if (args.size() == 2) {
-                    if (plan.resolvedAxes() != null) {
-                        emitter.emitStmt(args.get(0));
-                        mv.loadConstant(plan.resolvedAxes()[0]);
-                    } else {
-                        emitter.emitAs(args.get(0), PrimitiveKind.INT);
-                    }
+                    emitAxis(emitter, plan, args, 0);
                     emitter.emitAs(args.get(1), PrimitiveKind.INT);
                 } else {
                     mv.iconst_0();
@@ -375,12 +324,7 @@ final class JvmNdSeqEmitter {
             case VIEW_CHUNKS, VIEW_CHUNKS_MUT -> {
                 emitter.emitBoxed(recv);
                 if (args.size() == 2) {
-                    if (plan.resolvedAxes() != null) {
-                        emitter.emitStmt(args.get(0));
-                        mv.loadConstant(plan.resolvedAxes()[0]);
-                    } else {
-                        emitter.emitAs(args.get(0), PrimitiveKind.INT);
-                    }
+                    emitAxis(emitter, plan, args, 0);
                     emitter.emitAs(args.get(1), PrimitiveKind.INT);
                 } else {
                     mv.iconst_0();
@@ -402,52 +346,16 @@ final class JvmNdSeqEmitter {
             }
             case OP_COPY_OF -> {
                 emitter.emitBoxed(recv);
-                if (args.isEmpty()) {
-                    mc.line(ln);
-                    mv.invokestatic(ND_RUNTIME, "copyOf", "(Ljava/lang/Object;)Ljava/lang/Object;");
-                } else {
-                    emitter.emitAs(args.get(0), PrimitiveKind.INT);
-                    mc.line(ln);
-                    mv.invokestatic(
-                            ND_RUNTIME, "copyOf1D", "(Ljava/lang/Object;I)Ljava/lang/Object;");
-                }
+                mc.line(ln);
+                mv.invokestatic(ND_RUNTIME, "copyOf", "(Ljava/lang/Object;)Ljava/lang/Object;");
                 checkcastArrayShape(emitter, mv, plan.targetShape(), ek, null);
                 mc.stackKind = PrimitiveKind.NONE;
             }
             case OP_COPY_TO -> {
-                if (args.size() == 1) {
-                    emitter.emitBoxed(recv);
-                    emitter.emitBoxed(args.get(0));
-                    mc.line(ln);
-                    mv.invokestatic(
-                            ND_RUNTIME, "copyTo", "(Ljava/lang/Object;Ljava/lang/Object;)V");
-                } else {
-                    int recvLoc = mc.newLocal();
-                    emitter.emitBoxed(recv);
-                    mv.astore(recvLoc);
-                    mv.aload(recvLoc);
-                    emitter.emitBoxed(args.get(0));
-                    emitter.emitAs(args.get(1), PrimitiveKind.INT);
-                    int srcOffLoc = mc.newLocal(PrimitiveKind.INT);
-                    if (args.size() >= 3) {
-                        emitter.emitAs(args.get(2), PrimitiveKind.INT);
-                    } else {
-                        mv.iconst_0();
-                    }
-                    mv.dup();
-                    mv.istore(srcOffLoc);
-                    if (args.size() >= 4) {
-                        emitter.emitAs(args.get(3), PrimitiveKind.INT);
-                    } else {
-                        mv.aload(recvLoc);
-                        mv.invokestatic(ND_RUNTIME, "size", "(Ljava/lang/Object;)I");
-                        mv.iload(srcOffLoc);
-                        mv.insn(Opcode.ISUB);
-                    }
-                    mc.line(ln);
-                    mv.invokestatic(
-                            ND_RUNTIME, "copyTo1D", "(Ljava/lang/Object;Ljava/lang/Object;III)V");
-                }
+                emitter.emitBoxed(recv);
+                emitter.emitBoxed(args.get(0));
+                mc.line(ln);
+                mv.invokestatic(ND_RUNTIME, "copyTo", "(Ljava/lang/Object;Ljava/lang/Object;)V");
                 if (valueNeeded) {
                     mv.aconst_null();
                 }
@@ -766,6 +674,22 @@ final class JvmNdSeqEmitter {
             mv.aastore();
         }
         mv.invokestatic("java/util/Set", "of", "([Ljava/lang/Object;)Ljava/util/Set;", true);
+    }
+
+    /**
+     * Pushes axis {@code i} of a view: a constant when the type checker resolved it, else the
+     * argument, or the last axis when the argument is omitted.
+     */
+    private static void emitAxis(HirEmitter emitter, SeqCallPlan plan, List<HirExpr> args, int i) {
+        boolean given = i < args.size();
+        if (plan.resolvedAxes() == null && given) {
+            emitter.emitAs(args.get(i), PrimitiveKind.INT);
+            return;
+        }
+        if (given) {
+            emitter.emitStmt(args.get(i));
+        }
+        emitter.ctx.mv.loadConstant(plan.resolvedAxes() != null ? plan.resolvedAxes()[i] : -1);
     }
 
     private static void emitIntArray(HirEmitter emitter, List<HirExpr> exprs) {

@@ -70,7 +70,7 @@ final class InterpreterTensorOps {
         Object[] out = new Object[params.size()];
         for (int i = 0; i < params.size(); i++) {
             AstExpr valExpr = params.get(i).value();
-            if (InterpreterNdSeqOps.isWildcardUnderscore(interp.namespace(), valExpr)) {
+            if (isWildcardUnderscore(interp.namespace(), valExpr)) {
                 out[i] = null;
             } else {
                 out[i] = interp.widen(valExpr, interp.eval(valExpr));
@@ -185,7 +185,7 @@ final class InterpreterTensorOps {
             case VIEW_SLICE_MULTI -> ((Tensor) recv).sliceMulti(args);
             case VIEW_SLICE_AXIS -> {
                 int ax =
-                        plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0
+                        plan.resolvedAxes()[0] >= 0
                                 ? plan.resolvedAxes()[0]
                                 : ((Number) args[0]).intValue();
                 yield ((Tensor) recv).sliceRangeStrict(ax, args[1]);
@@ -194,7 +194,7 @@ final class InterpreterTensorOps {
                     ((Tensor) recv).index(plan.resolvedAxes()[0], ((Number) args[1]).intValue());
             case VIEW_SELECT -> {
                 int ax =
-                        plan.resolvedAxes() != null && plan.resolvedAxes()[0] >= 0
+                        plan.resolvedAxes()[0] >= 0
                                 ? plan.resolvedAxes()[0]
                                 : ((Number) args[0]).intValue();
                 yield ((Tensor) recv).selectStrict(ax, ((Number) args[1]).intValue());
@@ -433,6 +433,10 @@ final class InterpreterTensorOps {
                                 + ")");
             }
         }
+    }
+
+    private static boolean isWildcardUnderscore(Namespace ns, AstExpr expr) {
+        return expr instanceof AstExpr.Ident id && "_".equals(id.name()) && !ns.isDeclared("_");
     }
 
     private static int rankedDimAt(Object val, int axis) {

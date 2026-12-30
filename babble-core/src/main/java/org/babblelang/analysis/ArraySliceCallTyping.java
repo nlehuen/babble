@@ -96,7 +96,6 @@ final class ArraySliceCallTyping {
                     "ger",
                     "gemm",
                     "withDims",
-                    "iterator",
                     "equals",
                     "hashCode",
                     "toString");
@@ -698,7 +697,12 @@ final class ArraySliceCallTyping {
                 Integer ax = resolveSeqAxis(checker, args.getFirst().value(), shape);
                 if (ax == null) yield Type.ERROR;
                 checker.walk.seqPlans.put(
-                        ctx, metaPlan(OpKind.META_DIM, elem, shape, new int[] {ax}));
+                        ctx,
+                        metaPlan(
+                                OpKind.META_DIM,
+                                elem,
+                                shape,
+                                ArraySliceViewAndBlasTyping.staticAxes(shape, ax)));
                 if (shape.isFixedRank() && ax >= 0) {
                     DimExpr d = ((ShapeItem.Axis) shape.items().get(ax)).dim();
                     OptionalLong c = DimAlgebra.tryConstEval(d);
@@ -799,30 +803,11 @@ final class ArraySliceCallTyping {
             case "copyOf" -> {
                 if (!requirePositionalArgs(checker, name, args, 0, 1, ctx)) yield Type.ERROR;
                 if (args.size() == 1) {
-                    if (!shape.isFixedRank() || shape.fixedRank() != 1) {
-                        checker.warn(
-                                "1-arg copyOf(newLength) is only supported on 1-D arrays; use 0-arg"
-                                        + " copyOf() on N-D arrays",
-                                ctx);
-                        yield Type.ERROR;
-                    }
-                    Type lt = checker.check(args.getFirst().value(), Type.INT);
-                    checker.subsumes(args.getFirst().value(), lt, Type.INT);
-                    DimExpr newDim = extractSeqDim(checker, args.getFirst().value());
-                    TensorShape outS = new TensorShape(List.of(new ShapeItem.Axis(null, newDim)));
-                    checker.walk.seqPlans.put(
-                            ctx,
-                            new SeqCallPlan(
-                                    OpKind.OP_COPY_OF,
-                                    elem,
-                                    outS,
-                                    null,
-                                    null,
-                                    false,
-                                    false,
-                                    false,
-                                    false));
-                    yield new Type.Array(elem, outS, elemCap);
+                    checker.warn(
+                            "1-arg copyOf(newLength) is only supported on 1-D arrays; use 0-arg"
+                                    + " copyOf() on N-D arrays",
+                            ctx);
+                    yield Type.ERROR;
                 }
                 checker.walk.seqPlans.put(
                         ctx,
@@ -869,12 +854,6 @@ final class ArraySliceCallTyping {
                     ArraySliceViewAndBlasTyping.callBlasGemm(checker, elem, shape, args, ctx);
             case "withDims" ->
                     ArraySliceViewAndBlasTyping.callWithDims(checker, recv, args, ctx, expected);
-            case "iterator" -> {
-                if (!requirePositionalArgs(checker, name, args, 0, 0, ctx)) yield Type.ERROR;
-                Type iterElem = crossSectionElementType(elem, elemCap, shape);
-                checker.walk.seqPlans.put(ctx, metaPlan(OpKind.META_ITERATOR, elem, shape, null));
-                yield new JavaInstanceType(java.util.Iterator.class, List.of(iterElem));
-            }
             default -> {
                 TensorCallTyping.synthAll(checker, args);
                 checker.warn("No such name in " + recv + ": " + name, ctx);

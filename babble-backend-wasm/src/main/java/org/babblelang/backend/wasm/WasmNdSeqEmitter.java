@@ -149,19 +149,9 @@ final class WasmNdSeqEmitter {
             }
             case META_DIM -> {
                 fn.emitBoxed(recv);
-                if (plan.resolvedAxes() != null) {
-                    if (!args.isEmpty()) fn.emitVoid(args.get(0));
-                    c.i32Const(plan.resolvedAxes()[0]);
-                } else {
-                    fn.emitAs(args.get(0), PrimitiveKind.INT);
-                }
+                emitAxis(plan, args, 0);
                 c.i32Const(line).call(ndOps.fnDim);
                 ctx.stackKind = PrimitiveKind.INT;
-            }
-            case META_ITERATOR -> {
-                fn.emitBoxed(recv);
-                c.i32Const(line).call(ndOps.fnIter);
-                ctx.stackKind = PrimitiveKind.NONE;
             }
             case OP_AT -> {
                 fn.emitBoxed(recv);
@@ -187,13 +177,6 @@ final class WasmNdSeqEmitter {
                 c.i32Const(line).call(ndOps.fnAsSlice);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
-            case VIEW_LEGACY_SLICE_1D, VIEW_LEGACY_SLICE_1D_MUT -> {
-                fn.emitBoxed(recv);
-                fn.emitAs(args.get(0), PrimitiveKind.INT);
-                fn.emitAs(args.get(1), PrimitiveKind.INT);
-                c.i32Const(line).call(ndOps.fnLegacySlice1D);
-                ctx.stackKind = PrimitiveKind.NONE;
-            }
             case VIEW_SLICE, VIEW_SLICE_MUT -> {
                 fn.emitBoxed(recv);
                 emitBoxedArray(args);
@@ -202,41 +185,25 @@ final class WasmNdSeqEmitter {
             }
             case VIEW_SLICE_AXIS, VIEW_SLICE_AXIS_MUT -> {
                 fn.emitBoxed(recv);
-                if (plan.resolvedAxes() != null) {
-                    fn.emitVoid(args.get(0));
-                    c.i32Const(plan.resolvedAxes()[0]);
-                } else {
-                    fn.emitAs(args.get(0), PrimitiveKind.INT);
-                }
+                emitAxis(plan, args, 0);
                 fn.emitBoxed(args.get(1));
                 c.i32Const(line).call(ndOps.fnSliceAxis);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case VIEW_SELECT, VIEW_SELECT_MUT -> {
                 fn.emitBoxed(recv);
-                if (plan.resolvedAxes() != null) {
-                    fn.emitVoid(args.get(0));
-                    c.i32Const(plan.resolvedAxes()[0]);
-                } else {
-                    fn.emitAs(args.get(0), PrimitiveKind.INT);
-                }
+                emitAxis(plan, args, 0);
                 fn.emitAs(args.get(1), PrimitiveKind.INT);
                 c.i32Const(line).call(ndOps.fnSelect);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case VIEW_TRANSPOSE, VIEW_TRANSPOSE_MUT -> {
                 fn.emitBoxed(recv);
-                int[] axes = plan.resolvedAxes();
-                if (args.isEmpty() && (axes == null || axes[0] < 0)) {
+                if (args.isEmpty() && plan.resolvedAxes()[0] < 0) {
                     c.i32Const(line).call(ndOps.fnTransposeLast2);
                 } else {
-                    if (axes != null) {
-                        for (HirExpr a : args) fn.emitVoid(a);
-                        c.i32Const(axes[0]).i32Const(axes[1]);
-                    } else {
-                        fn.emitAs(args.get(0), PrimitiveKind.INT);
-                        fn.emitAs(args.get(1), PrimitiveKind.INT);
-                    }
+                    emitAxis(plan, args, 0);
+                    emitAxis(plan, args, 1);
                     c.i32Const(line).call(ndOps.fnTransposeAxes);
                 }
                 ctx.stackKind = PrimitiveKind.NONE;
@@ -254,16 +221,8 @@ final class WasmNdSeqEmitter {
             }
             case VIEW_FLATTEN, VIEW_FLATTEN_MUT -> {
                 fn.emitBoxed(recv);
-                int[] axes = plan.resolvedAxes();
-                if (axes != null) {
-                    for (HirExpr a : args) fn.emitVoid(a);
-                    c.i32Const(axes[0]).i32Const(axes[1]);
-                } else {
-                    if (!args.isEmpty()) fn.emitAs(args.get(0), PrimitiveKind.INT);
-                    else c.i32Const(0);
-                    if (args.size() >= 2) fn.emitAs(args.get(1), PrimitiveKind.INT);
-                    else c.i32Const(-1);
-                }
+                emitAxis(plan, args, 0);
+                emitAxis(plan, args, 1);
                 c.i32Const(line).call(ndOps.fnFlattenView);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
@@ -276,12 +235,7 @@ final class WasmNdSeqEmitter {
             case VIEW_SPLIT_AT, VIEW_SPLIT_AT_MUT -> {
                 fn.emitBoxed(recv);
                 if (args.size() == 2) {
-                    if (plan.resolvedAxes() != null) {
-                        fn.emitVoid(args.get(0));
-                        c.i32Const(plan.resolvedAxes()[0]);
-                    } else {
-                        fn.emitAs(args.get(0), PrimitiveKind.INT);
-                    }
+                    emitAxis(plan, args, 0);
                     fn.emitAs(args.get(1), PrimitiveKind.INT);
                 } else {
                     c.i32Const(0);
@@ -293,12 +247,7 @@ final class WasmNdSeqEmitter {
             case VIEW_CHUNKS, VIEW_CHUNKS_MUT -> {
                 fn.emitBoxed(recv);
                 if (args.size() == 2) {
-                    if (plan.resolvedAxes() != null) {
-                        fn.emitVoid(args.get(0));
-                        c.i32Const(plan.resolvedAxes()[0]);
-                    } else {
-                        fn.emitAs(args.get(0), PrimitiveKind.INT);
-                    }
+                    emitAxis(plan, args, 0);
                     fn.emitAs(args.get(1), PrimitiveKind.INT);
                 } else {
                     c.i32Const(0);
@@ -316,45 +265,13 @@ final class WasmNdSeqEmitter {
             }
             case OP_COPY_OF -> {
                 fn.emitBoxed(recv);
-                if (args.isEmpty()) {
-                    c.i32Const(line).call(ndOps.fnCopyOf);
-                } else {
-                    fn.emitAs(args.get(0), PrimitiveKind.INT);
-                    c.i32Const(line).call(ndOps.fnCopyOf1D);
-                }
+                c.i32Const(line).call(ndOps.fnCopyOf);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
             case OP_COPY_TO -> {
-                if (args.size() == 1) {
-                    fn.emitBoxed(recv);
-                    fn.emitBoxed(args.get(0));
-                    c.i32Const(line).call(ndOps.fnCopyTo);
-                } else {
-                    int slLoc = ctx.newLocal("$ndctSl", WasmValType.ref(ts.sliceType));
-                    int srcOffLoc = ctx.newLocal("$ndctSOff", WasmValType.I32);
-                    fn.emitBoxed(recv);
-                    c.i32Const(line).call(ndOps.fnAsSlice1D).localTee(slLoc);
-                    fn.emitBoxed(args.get(0));
-                    fn.emitAs(args.get(1), PrimitiveKind.INT);
-                    if (args.size() >= 3) {
-                        fn.emitAs(args.get(2), PrimitiveKind.INT);
-                    } else {
-                        c.i32Const(0);
-                    }
-                    c.localTee(srcOffLoc);
-                    if (args.size() >= 4) {
-                        fn.emitAs(args.get(3), PrimitiveKind.INT);
-                    } else {
-                        c.localGet(slLoc)
-                                .structGet(
-                                        ts.sliceType,
-                                        org.babblelang.runtime.wasm.WasmSliceOpsGen
-                                                .SLICE_LENGTH_FIELD)
-                                .localGet(srcOffLoc)
-                                .op(WasmInstr.SimpleOp.I32_SUB);
-                    }
-                    c.i32Const(line).call(fn.linker().slices().fnSliceCopyTo);
-                }
+                fn.emitBoxed(recv);
+                fn.emitBoxed(args.get(0));
+                c.i32Const(line).call(ndOps.fnCopyTo);
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;
             }
@@ -507,6 +424,20 @@ final class WasmNdSeqEmitter {
         emitIntArray(exprs);
         fn.ctx().code.localSet(loc);
         return loc;
+    }
+
+    /** Pushes axis {@code i} of a view; see {@code JvmNdSeqEmitter#emitAxis}. */
+    private void emitAxis(SeqCallPlan plan, List<HirExpr> args, int i) {
+        WasmCodeBuilder c = fn.ctx().code;
+        boolean given = i < args.size();
+        if (plan.resolvedAxes() == null && given) {
+            fn.emitAs(args.get(i), PrimitiveKind.INT);
+            return;
+        }
+        if (given) {
+            fn.emitVoid(args.get(i));
+        }
+        c.i32Const(plan.resolvedAxes() != null ? plan.resolvedAxes()[i] : -1);
     }
 
     private void emitIntArray(List<HirExpr> exprs) {

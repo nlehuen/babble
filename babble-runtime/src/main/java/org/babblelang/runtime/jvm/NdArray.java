@@ -252,28 +252,12 @@ public final class NdArray implements Iterable<Object> {
                                 babbleNestedDims,
                                 total)
                         : allocateFlat(componentType, halfKind, total);
-        if (babbleTypeId == null && componentType == null && halfKind == Slice.HALF_NONE) {
-            copyFirstRowElementTag(rows[0], backing);
-        }
         int dstPos = 0;
         for (int i = 0; i < m; i++) {
             copyRowInto(rows[i], backing, dstPos, rowElems, halfKind);
             dstPos += rowElems;
         }
         return new NdArray(backing, outShape, contiguousStrides(outShape), total, halfKind);
-    }
-
-    private static void copyFirstRowElementTag(Object row, Object dstBacking) {
-        Object raw = Values.unwrap(row);
-        if (raw instanceof NdArray nd) {
-            ArraySupport.copyElementTag(nd.backing, dstBacking);
-        } else if (raw instanceof NdSlice ns) {
-            ArraySupport.copyElementTag(ns.backing, dstBacking);
-        } else if (raw instanceof Slice sl) {
-            ArraySupport.copyElementTag(sl.backing, dstBacking);
-        } else if (raw != null && raw.getClass().isArray()) {
-            ArraySupport.copyElementTag(raw, dstBacking);
-        }
     }
 
     private static int[] extractRowShape(Object row) {
@@ -513,16 +497,8 @@ public final class NdArray implements Iterable<Object> {
                 backing, 0, resolved, contiguousStrides(resolved), true, halfKind);
     }
 
-    public Tuple splitAt(int mid) {
-        return asSlice().splitAtAxis(0, mid);
-    }
-
     public Tuple splitAtAxis(int axis, int mid) {
         return asSlice().splitAtAxis(axis, mid);
-    }
-
-    public List<NdSlice> chunks(int chunkSize) {
-        return asSlice().chunksAxis(0, chunkSize);
     }
 
     public List<NdSlice> chunksAxis(int axis, int chunkSize) {

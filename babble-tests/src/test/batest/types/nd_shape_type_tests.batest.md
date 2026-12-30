@@ -203,3 +203,45 @@ discard(v as array of (bfloat16, 2, 2))
 ```error
 Type error: expected array of (bfloat16, 2, 2), got array of (float16, 2, 2)
 ```
+
+## is compares an array with sizes named by a dim parameter
+
+```babble
+def f = fn of (n: dim) (like: array of (int, n), x: any): bool -> (x is array of (int, n, n))
+def v: array of (int, 2) = array.of(1, 2)
+assert(f(v, array of int (2, 2)) and not f(v, array of int (2, 3)) and not f(v, array of int (3, 2)))
+```
+
+## is compares a tensor with sizes named by a dim parameter
+
+```babble
+def f = fn of (n: dim) (like: array of (int, n), x: any): bool -> (x is tensor of (float, n, n))
+def v: array of (int, 2) = array.of(1, 2)
+assert(f(v, (tensor of (float, 2, 2)).ones()) and not f(v, (tensor of (float, 2, 3)).ones()))
+```
+
+## as rejects an array whose size differs from a dim parameter
+
+```babble
+def f = fn of (n: dim) (like: array of (int, n), x: any): int -> ((x as array of (int, n, dyn)).dim(1))
+def v: array of (int, 2) = array.of(1, 2)
+assert(f(v, array of int (2, 5)) == 5)
+def bad = try (f(v, array of int (3, 5))) catch (-1)
+assert(bad == -1)
+```
+
+## A dim parameter is read from the tensor that is not null
+
+```babble
+def f = fn of (n: dim) (a: (tensor of (float, n))?, b: tensor of (float, n)): int -> (n + (if a == null then (0) else (1)))
+def t = (tensor of (float, 3)).ones()
+assert(f(null, t) == 3 and f(t, t) == 4)
+```
+
+## A dim parameter is read from the slice that is not null
+
+```babble
+def f = fn of (n: dim) (a: (array of (int, n))?, b: slice of (int, n)): int -> (n + (if a == null then (0) else (1)))
+def v: array of (int, 3) = array.of(1, 2, 3)
+assert(f(null, v.asSlice()) == 3 and f(v, v.asSlice()) == 4)
+```

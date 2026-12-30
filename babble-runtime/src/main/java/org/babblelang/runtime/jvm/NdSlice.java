@@ -493,10 +493,6 @@ public final class NdSlice implements Iterable<Object> {
                 halfKind);
     }
 
-    public Tuple splitAt(int mid) {
-        return splitAtAxis(0, mid);
-    }
-
     private NdSlice sliceAxisRange(int ax, int start, int end) {
         int newLen = end - start;
         int[] ns = shape.clone();
@@ -516,10 +512,6 @@ public final class NdSlice implements Iterable<Object> {
         NdSlice left = sliceAxisRange(ax, 0, mid);
         NdSlice right = sliceAxisRange(ax, mid, bound);
         return Tuple.of(left, right);
-    }
-
-    public List<NdSlice> chunks(int chunkSize) {
-        return chunksAxis(0, chunkSize);
     }
 
     public List<NdSlice> chunksAxis(int axis, int chunkSize) {
@@ -782,22 +774,6 @@ public final class NdSlice implements Iterable<Object> {
         for (int i = 0; i < n; i++) {
             axpyDoubleAxis(axis + 1, dstOff + i * dstSt, alpha, x, xOff + i * xSt);
         }
-    }
-
-    public void gerFloat(float alpha, Slice x, Slice y) {
-        SliceBlas.gerFloat(this, alpha, x, y);
-    }
-
-    public void gerDouble(double alpha, Slice x, Slice y) {
-        SliceBlas.gerDouble(this, alpha, x, y);
-    }
-
-    public void gemmFloat(float alpha, NdSlice a, NdSlice b, float beta) {
-        SliceBlas.gemmFloat(this, alpha, a, b, beta);
-    }
-
-    public void gemmDouble(double alpha, NdSlice a, NdSlice b, double beta) {
-        SliceBlas.gemmDouble(this, alpha, a, b, beta);
     }
 
     // ---------------------------------------------------------------- Iterable & Object contract

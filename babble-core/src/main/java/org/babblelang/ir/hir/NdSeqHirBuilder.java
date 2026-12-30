@@ -29,10 +29,7 @@ final class NdSeqHirBuilder {
 
     static HirExpr lowerSeqOp(HirBuilder b, TypedExpr.SeqOp op) {
         SeqCallPlan plan = op.plan();
-        if (plan == null) {
-            return new HirExpr.Const(null, b.metaOf(op));
-        }
-        if (isNullSafe(op, plan)) {
+        if (isNullSafe(op)) {
             return lowerNullSafe(b, op, plan);
         }
         HirExpr fast1D = tryLowerRank1FastPath(b, op, plan);
@@ -48,11 +45,12 @@ final class NdSeqHirBuilder {
         return fsMeta != null ? HirExpr.Coerce.unboxFlagSet(ndExpr, fsMeta, b.metaOf(op)) : ndExpr;
     }
 
-    /** A nullable receiver only reaches a call through {@code ?.}; coercions map null to null. */
-    private static boolean isNullSafe(TypedExpr.SeqOp op, SeqCallPlan plan) {
-        return op.receiver() != null
-                && plan.kind() != OpKind.COERCE_TO_TENSOR
-                && Type.containsNull(op.receiver().type());
+    /**
+     * A nullable receiver reaches a call only through {@code ?.}, and a tensor coercion when its
+     * target is nullable too.
+     */
+    private static boolean isNullSafe(TypedExpr.SeqOp op) {
+        return op.receiver() != null && Type.containsNull(op.receiver().type());
     }
 
     /** {@code recv?.op(args)}: a null receiver yields null without evaluating the arguments. */
@@ -79,13 +77,9 @@ final class NdSeqHirBuilder {
 
     private static HirExpr lowerPlan(
             HirBuilder b, TypedExpr.SeqOp op, SeqCallPlan plan, HirExpr recv, ExprMeta callMeta) {
-        List<HirExpr> callArgs = new ArrayList<>(op.args().size());
-        for (TypedExpr.CallArg arg : op.args()) {
-            callArgs.add(b.lowerExpr(arg.expr()));
-        }
+        List<HirExpr> callArgs = lowerArgs(b, op);
         List<HirExpr> dims = buildStaticDimExprs(b, op, plan);
-        PrimitiveKind elemKind =
-                plan.elemType() != null ? PrimitiveKind.of(plan.elemType()) : PrimitiveKind.NONE;
+        PrimitiveKind elemKind = PrimitiveKind.of(plan.elemType());
         LoweringTargets.ArrayCreationTarget act = b.lowering.arrayCreationTarget(op.nodeId());
         HirArrayElementType hirElem = buildHirElementType(plan.elemType(), elemKind, act);
         boolean uniqueSource =
@@ -117,278 +111,66 @@ final class NdSeqHirBuilder {
         String recvText = b.tree.textOf(op.receiver().span());
         ExprMeta meta = b.metaOf(op);
 
-        if (isRank1Array) {
-            return switch (plan.kind()) {
-                case OP_AT ->
-                        op.args().size() == 1
-                                ? HirExpr.Intrinsic.arrayOp(
-                                        LoweringTargets.ArrayOpKind.GET,
-                                        b.lowerExpr(op.receiver()),
-                                        recvText,
-                                        elemKind,
-                                        hirElem,
-                                        arrCls,
-                                        compCls,
-                                        List.of(b.lowerExpr(op.args().getFirst().expr())),
-                                        meta)
-                                : null;
-                case OP_SET ->
-                        op.args().size() == 2
-                                ? HirExpr.Intrinsic.arrayOp(
-                                        LoweringTargets.ArrayOpKind.SET,
-                                        b.lowerExpr(op.receiver()),
-                                        recvText,
-                                        elemKind,
-                                        hirElem,
-                                        arrCls,
-                                        compCls,
-                                        List.of(
-                                                b.lowerExpr(op.args().get(0).expr()),
-                                                b.lowerExpr(op.args().get(1).expr())),
-                                        meta)
-                                : null;
-                case META_SIZE ->
-                        HirExpr.Intrinsic.arrayOp(
-                                LoweringTargets.ArrayOpKind.SIZE,
-                                b.lowerExpr(op.receiver()),
-                                recvText,
-                                elemKind,
-                                hirElem,
-                                arrCls,
-                                compCls,
-                                List.of(),
-                                meta);
-                case VIEW_AS_SLICE, VIEW_AS_SLICE_MUT ->
-                        HirExpr.Intrinsic.sliceOp(
-                                LoweringTargets.SliceOpKind.OF_ARRAY,
-                                b.lowerExpr(op.receiver()),
-                                recvText,
-                                elemKind,
-                                hirElem,
-                                arrCls,
-                                compCls,
-                                List.of(),
-                                meta);
-                case VIEW_LEGACY_SLICE_1D, VIEW_LEGACY_SLICE_1D_MUT ->
-                        HirExpr.Intrinsic.sliceOp(
-                                LoweringTargets.SliceOpKind.OF_RANGE,
-                                b.lowerExpr(op.receiver()),
-                                recvText,
-                                elemKind,
-                                hirElem,
-                                arrCls,
-                                compCls,
-                                List.of(
-                                        b.lowerExpr(op.args().get(0).expr()),
-                                        b.lowerExpr(op.args().get(1).expr())),
-                                meta);
-                case VIEW_SLICE, VIEW_SLICE_MUT -> {
-                    if (op.args().size() != 1) {
-                        yield null;
-                    }
-                    if (plan.selectorKinds() != null
-                            && plan.selectorKinds()[0] == SeqCallPlan.SEL_ALL) {
-                        yield HirExpr.Intrinsic.sliceOp(
-                                LoweringTargets.SliceOpKind.OF_ARRAY,
-                                b.lowerExpr(op.receiver()),
-                                recvText,
-                                elemKind,
-                                hirElem,
-                                arrCls,
-                                compCls,
-                                List.of(),
-                                meta);
-                    }
-                    TypedExpr arg0 = unwrapWiden(op.args().getFirst().expr());
-                    if (arg0 instanceof TypedExpr.RangeExpr rng && rng.exclusive()) {
-                        yield HirExpr.Intrinsic.sliceOp(
-                                LoweringTargets.SliceOpKind.OF_RANGE,
-                                b.lowerExpr(op.receiver()),
-                                recvText,
-                                elemKind,
-                                hirElem,
-                                arrCls,
-                                compCls,
-                                List.of(b.lowerExpr(rng.start()), b.lowerExpr(rng.end())),
-                                meta);
-                    }
-                    yield null;
-                }
-                case VIEW_SPLIT_AT, VIEW_SPLIT_AT_MUT ->
-                        op.args().size() == 1
-                                ? HirExpr.Intrinsic.sliceOp(
-                                        LoweringTargets.SliceOpKind.SPLIT_ARRAY_AT,
-                                        b.lowerExpr(op.receiver()),
-                                        recvText,
-                                        elemKind,
-                                        hirElem,
-                                        arrCls,
-                                        compCls,
-                                        List.of(b.lowerExpr(op.args().getFirst().expr())),
-                                        meta)
-                                : null;
-                case VIEW_CHUNKS, VIEW_CHUNKS_MUT ->
-                        op.args().size() == 1
-                                ? HirExpr.Intrinsic.sliceOp(
-                                        LoweringTargets.SliceOpKind.CHUNKS_ARRAY,
-                                        b.lowerExpr(op.receiver()),
-                                        recvText,
-                                        elemKind,
-                                        hirElem,
-                                        arrCls,
-                                        compCls,
-                                        List.of(b.lowerExpr(op.args().getFirst().expr())),
-                                        meta)
-                                : null;
-                default -> null;
-            };
+        LoweringTargets.SliceOpKind sliceOp = rank1ViewKind(plan.kind(), isRank1Array);
+        if (sliceOp == null) {
+            return null;
         }
-
-        // Rank-1 Slice fast paths
-        return switch (plan.kind()) {
-            case OP_AT ->
-                    op.args().size() == 1
-                            ? HirExpr.Intrinsic.sliceOp(
-                                    LoweringTargets.SliceOpKind.GET,
-                                    b.lowerExpr(op.receiver()),
-                                    recvText,
-                                    elemKind,
-                                    hirElem,
-                                    arrCls,
-                                    compCls,
-                                    List.of(b.lowerExpr(op.args().getFirst().expr())),
-                                    meta)
-                            : null;
-            case OP_SET ->
-                    op.args().size() == 2
-                            ? HirExpr.Intrinsic.sliceOp(
-                                    LoweringTargets.SliceOpKind.SET,
-                                    b.lowerExpr(op.receiver()),
-                                    recvText,
-                                    elemKind,
-                                    hirElem,
-                                    arrCls,
-                                    compCls,
-                                    List.of(
-                                            b.lowerExpr(op.args().get(0).expr()),
-                                            b.lowerExpr(op.args().get(1).expr())),
-                                    meta)
-                            : null;
-            case META_SIZE ->
-                    HirExpr.Intrinsic.sliceOp(
-                            LoweringTargets.SliceOpKind.SIZE,
-                            b.lowerExpr(op.receiver()),
-                            recvText,
-                            elemKind,
-                            hirElem,
-                            arrCls,
-                            compCls,
-                            List.of(),
-                            meta);
-            case OP_TO_ARRAY ->
-                    HirExpr.Intrinsic.sliceOp(
-                            LoweringTargets.SliceOpKind.TO_ARRAY,
-                            b.lowerExpr(op.receiver()),
-                            recvText,
-                            elemKind,
-                            hirElem,
-                            arrCls,
-                            compCls,
-                            List.of(),
-                            meta);
-            case VIEW_LEGACY_SLICE_1D, VIEW_LEGACY_SLICE_1D_MUT ->
-                    HirExpr.Intrinsic.sliceOp(
-                            LoweringTargets.SliceOpKind.SUB_RANGE,
-                            b.lowerExpr(op.receiver()),
-                            recvText,
-                            elemKind,
-                            hirElem,
-                            arrCls,
-                            compCls,
-                            List.of(
-                                    b.lowerExpr(op.args().get(0).expr()),
-                                    b.lowerExpr(op.args().get(1).expr())),
-                            meta);
-            case VIEW_SLICE, VIEW_SLICE_MUT -> {
-                if (op.args().size() != 1) {
-                    yield null;
-                }
-                TypedExpr arg0 = unwrapWiden(op.args().getFirst().expr());
-                if (arg0 instanceof TypedExpr.RangeExpr rng && rng.exclusive()) {
-                    yield HirExpr.Intrinsic.sliceOp(
-                            LoweringTargets.SliceOpKind.SUB_RANGE,
-                            b.lowerExpr(op.receiver()),
-                            recvText,
-                            elemKind,
-                            hirElem,
-                            arrCls,
-                            compCls,
-                            List.of(b.lowerExpr(rng.start()), b.lowerExpr(rng.end())),
-                            meta);
-                }
-                yield null;
+        if (op.args().size() > 1) {
+            return null;
+        }
+        List<HirExpr> args = List.of();
+        if (plan.kind() == OpKind.VIEW_SLICE || plan.kind() == OpKind.VIEW_SLICE_MUT) {
+            if (isRank1Array && plan.selectorKinds()[0] == SeqCallPlan.SEL_ALL) {
+                sliceOp = LoweringTargets.SliceOpKind.OF_ARRAY;
+            } else if (unwrapWiden(op.args().getFirst().expr()) instanceof TypedExpr.RangeExpr rng
+                    && rng.exclusive()) {
+                args = List.of(b.lowerExpr(rng.start()), b.lowerExpr(rng.end()));
+            } else {
+                return null;
             }
+        } else {
+            args = lowerArgs(b, op);
+        }
+        return HirExpr.Intrinsic.sliceOp(
+                sliceOp,
+                b.lowerExpr(op.receiver()),
+                recvText,
+                elemKind,
+                hirElem,
+                arrCls,
+                compCls,
+                args,
+                meta);
+    }
+
+    private static List<HirExpr> lowerArgs(HirBuilder b, TypedExpr.SeqOp op) {
+        List<HirExpr> out = new ArrayList<>(op.args().size());
+        for (TypedExpr.CallArg arg : op.args()) {
+            out.add(b.lowerExpr(arg.expr()));
+        }
+        return out;
+    }
+
+    /**
+     * The 1-D slice operation of a view on a rank-1 array or slice, or null when it has no fast
+     * path. Other rank-1 members are core members and never reach a {@code SeqCallPlan}.
+     */
+    private static LoweringTargets.SliceOpKind rank1ViewKind(OpKind kind, boolean onArray) {
+        return switch (kind) {
+            case VIEW_AS_SLICE, VIEW_AS_SLICE_MUT ->
+                    onArray ? LoweringTargets.SliceOpKind.OF_ARRAY : null;
+            case VIEW_SLICE, VIEW_SLICE_MUT ->
+                    onArray
+                            ? LoweringTargets.SliceOpKind.OF_RANGE
+                            : LoweringTargets.SliceOpKind.SUB_RANGE;
             case VIEW_SPLIT_AT, VIEW_SPLIT_AT_MUT ->
-                    op.args().size() == 1
-                            ? HirExpr.Intrinsic.sliceOp(
-                                    LoweringTargets.SliceOpKind.SPLIT_SLICE_AT,
-                                    b.lowerExpr(op.receiver()),
-                                    recvText,
-                                    elemKind,
-                                    hirElem,
-                                    arrCls,
-                                    compCls,
-                                    List.of(b.lowerExpr(op.args().getFirst().expr())),
-                                    meta)
-                            : null;
+                    onArray
+                            ? LoweringTargets.SliceOpKind.SPLIT_ARRAY_AT
+                            : LoweringTargets.SliceOpKind.SPLIT_SLICE_AT;
             case VIEW_CHUNKS, VIEW_CHUNKS_MUT ->
-                    op.args().size() == 1
-                            ? HirExpr.Intrinsic.sliceOp(
-                                    LoweringTargets.SliceOpKind.CHUNKS_SLICE,
-                                    b.lowerExpr(op.receiver()),
-                                    recvText,
-                                    elemKind,
-                                    hirElem,
-                                    arrCls,
-                                    compCls,
-                                    List.of(b.lowerExpr(op.args().getFirst().expr())),
-                                    meta)
-                            : null;
-            case BLAS_DOT ->
-                    HirExpr.Intrinsic.sliceOp(
-                            LoweringTargets.SliceOpKind.DOT,
-                            b.lowerExpr(op.receiver()),
-                            recvText,
-                            elemKind,
-                            hirElem,
-                            arrCls,
-                            compCls,
-                            List.of(b.lowerExpr(op.args().getFirst().expr())),
-                            meta);
-            case BLAS_SCALE ->
-                    HirExpr.Intrinsic.sliceOp(
-                            LoweringTargets.SliceOpKind.SCALE,
-                            b.lowerExpr(op.receiver()),
-                            recvText,
-                            elemKind,
-                            hirElem,
-                            arrCls,
-                            compCls,
-                            List.of(b.lowerExpr(op.args().getFirst().expr())),
-                            meta);
-            case BLAS_AXPY ->
-                    HirExpr.Intrinsic.sliceOp(
-                            LoweringTargets.SliceOpKind.AXPY,
-                            b.lowerExpr(op.receiver()),
-                            recvText,
-                            elemKind,
-                            hirElem,
-                            arrCls,
-                            compCls,
-                            List.of(
-                                    b.lowerExpr(op.args().get(0).expr()),
-                                    b.lowerExpr(op.args().get(1).expr())),
-                            meta);
+                    onArray
+                            ? LoweringTargets.SliceOpKind.CHUNKS_ARRAY
+                            : LoweringTargets.SliceOpKind.CHUNKS_SLICE;
             default -> null;
         };
     }

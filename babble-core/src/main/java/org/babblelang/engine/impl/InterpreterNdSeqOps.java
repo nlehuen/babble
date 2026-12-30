@@ -31,7 +31,7 @@ final class InterpreterNdSeqOps {
     }
 
     static Object coerceToTensor(Type.Tensor targetTensor, Object value) {
-        if (targetTensor == null || value == null) {
+        if (value == null) {
             return value;
         }
         String dt = TensorTypeAlgebra.dtypeNameOf(targetTensor.element());
@@ -71,20 +71,13 @@ final class InterpreterNdSeqOps {
         byte[] selKinds = plan.selectorKinds();
         for (int i = 0; i < callArgs.size(); i++) {
             AstExpr expr = callArgs.get(i).value();
-            if ((selKinds != null && i < selKinds.length && selKinds[i] == SeqCallPlan.SEL_ALL)
-                    || isWildcardUnderscore(interp.namespace(), expr)) {
+            if (selKinds != null && selKinds[i] == SeqCallPlan.SEL_ALL) {
                 out[i] = null;
             } else {
                 out[i] = interp.widen(expr, interp.eval(expr));
             }
         }
         return out;
-    }
-
-    static boolean isWildcardUnderscore(Namespace ns, AstExpr expr) {
-        return expr instanceof AstExpr.Ident id
-                && "_".equals(id.name())
-                && (ns == null || !ns.isDeclared("_"));
     }
 
     private static Object dispatch(
@@ -142,83 +135,41 @@ final class InterpreterNdSeqOps {
             case META_SIZE -> NdSeqRuntime.size(recv);
             case META_SHAPE -> NdSeqRuntime.shape(recv);
             case META_IS_CONTIGUOUS -> NdSeqRuntime.isContiguous(recv);
-            case META_DIM -> {
-                int ax =
-                        plan.resolvedAxes() != null
-                                ? plan.resolvedAxes()[0]
-                                : ((Number) args[0]).intValue();
-                yield NdSeqRuntime.dim(recv, ax);
-            }
-            case META_ITERATOR -> NdSeqRuntime.iterator(recv);
+            case META_DIM -> NdSeqRuntime.dim(recv, axis(plan, args));
             case OP_AT -> NdSeqRuntime.at(recv, toIntArray(args, args.length));
             case OP_SET ->
                     NdSeqRuntime.set(
                             recv, toIntArray(args, args.length - 1), args[args.length - 1]);
             case VIEW_AS_SLICE, VIEW_AS_SLICE_MUT -> NdSeqRuntime.asSlice(recv);
-            case VIEW_LEGACY_SLICE_1D, VIEW_LEGACY_SLICE_1D_MUT ->
-                    NdSeqRuntime.legacySlice1D(
-                            recv, ((Number) args[0]).intValue(), ((Number) args[1]).intValue());
             case VIEW_SLICE, VIEW_SLICE_MUT -> NdSeqRuntime.sliceMulti(recv, args);
             case VIEW_SLICE_AXIS, VIEW_SLICE_AXIS_MUT -> {
-                int ax =
-                        plan.resolvedAxes() != null
-                                ? plan.resolvedAxes()[0]
-                                : ((Number) args[0]).intValue();
+                int ax = axis(plan, args);
                 yield NdSeqRuntime.sliceAxis(recv, ax, args[1]);
             }
             case VIEW_SELECT, VIEW_SELECT_MUT -> {
-                int ax =
-                        plan.resolvedAxes() != null
-                                ? plan.resolvedAxes()[0]
-                                : ((Number) args[0]).intValue();
+                int ax = axis(plan, args);
                 yield NdSeqRuntime.select(recv, ax, ((Number) args[1]).intValue());
             }
             case VIEW_TRANSPOSE, VIEW_TRANSPOSE_MUT -> {
-                int[] axes = plan.resolvedAxes();
-                if (args.length == 0 && (axes == null || axes[0] < 0)) {
-                    yield NdSeqRuntime.transpose(recv);
-                }
-                int a0 = axes != null ? axes[0] : ((Number) args[0]).intValue();
-                int a1 = axes != null ? axes[1] : ((Number) args[1]).intValue();
-                yield NdSeqRuntime.transpose(recv, a0, a1);
+                int[] axes = axes(plan, args);
+                yield args.length == 0
+                        ? NdSeqRuntime.transpose(recv)
+                        : NdSeqRuntime.transpose(recv, axes[0], axes[1]);
             }
-            case VIEW_PERMUTE, VIEW_PERMUTE_MUT ->
-                    NdSeqRuntime.permute(
-                            recv,
-                            plan.resolvedAxes() != null
-                                    ? plan.resolvedAxes()
-                                    : toIntArray(args, args.length));
+            case VIEW_PERMUTE, VIEW_PERMUTE_MUT -> NdSeqRuntime.permute(recv, axes(plan, args));
             case VIEW_FLATTEN, VIEW_FLATTEN_MUT -> {
-                int[] axes = plan.resolvedAxes();
-                int s =
-                        axes != null
-                                ? axes[0]
-                                : (args.length >= 1 ? ((Number) args[0]).intValue() : 0);
-                int e =
-                        axes != null
-                                ? axes[1]
-                                : (args.length >= 2 ? ((Number) args[1]).intValue() : -1);
-                yield NdSeqRuntime.flattenView(recv, s, e);
+                int[] axes = axes(plan, args);
+                yield NdSeqRuntime.flattenView(recv, axes[0], axes.length == 2 ? axes[1] : -1);
             }
             case VIEW_RESHAPE, VIEW_RESHAPE_MUT ->
                     NdSeqRuntime.reshapeView(recv, resolveShape(ns, plan.targetShape()));
             case VIEW_SPLIT_AT, VIEW_SPLIT_AT_MUT -> {
-                int ax =
-                        args.length == 2
-                                ? (plan.resolvedAxes() != null
-                                        ? plan.resolvedAxes()[0]
-                                        : ((Number) args[0]).intValue())
-                                : 0;
+                int ax = args.length == 2 ? axis(plan, args) : 0;
                 int mid = ((Number) args[args.length - 1]).intValue();
                 yield NdSeqRuntime.splitAt(recv, ax, mid);
             }
             case VIEW_CHUNKS, VIEW_CHUNKS_MUT -> {
-                int ax =
-                        args.length == 2
-                                ? (plan.resolvedAxes() != null
-                                        ? plan.resolvedAxes()[0]
-                                        : ((Number) args[0]).intValue())
-                                : 0;
+                int ax = args.length == 2 ? axis(plan, args) : 0;
                 int cs = ((Number) args[args.length - 1]).intValue();
                 yield NdSeqRuntime.chunks(recv, ax, cs);
             }
@@ -226,22 +177,9 @@ final class InterpreterNdSeqOps {
                 NdSeqRuntime.fill(recv, args[0]);
                 yield null;
             }
-            case OP_COPY_OF ->
-                    args.length == 0
-                            ? NdSeqRuntime.copyOf(recv)
-                            : NdSeqRuntime.copyOf1D(recv, ((Number) args[0]).intValue());
+            case OP_COPY_OF -> NdSeqRuntime.copyOf(recv);
             case OP_COPY_TO -> {
-                if (args.length == 1) {
-                    NdSeqRuntime.copyTo(recv, args[0]);
-                } else {
-                    int dstOff = ((Number) args[1]).intValue();
-                    int srcOff = args.length >= 3 ? ((Number) args[2]).intValue() : 0;
-                    int len =
-                            args.length >= 4
-                                    ? ((Number) args[3]).intValue()
-                                    : NdSeqRuntime.size(recv) - srcOff;
-                    NdSeqRuntime.copyTo1D(recv, args[0], dstOff, srcOff, len);
-                }
+                NdSeqRuntime.copyTo(recv, args[0]);
                 yield null;
             }
             case OP_TO_ARRAY -> NdSeqRuntime.toArray(recv);
@@ -327,6 +265,19 @@ final class InterpreterNdSeqOps {
         };
     }
 
+    /** The leading axis argument of a view or {@code dim}, resolved by the type checker or not. */
+    private static int axis(SeqCallPlan plan, Object[] args) {
+        return plan.resolvedAxes() != null ? plan.resolvedAxes()[0] : ((Number) args[0]).intValue();
+    }
+
+    /**
+     * The axes of a view that takes only axes: fixed by the type checker, else the leading
+     * arguments.
+     */
+    private static int[] axes(SeqCallPlan plan, Object[] args) {
+        return plan.resolvedAxes() != null ? plan.resolvedAxes() : toIntArray(args, args.length);
+    }
+
     private static int[] toIntArray(Object[] args, int count) {
         int[] out = new int[count];
         for (int i = 0; i < count; i++) {
@@ -336,9 +287,6 @@ final class InterpreterNdSeqOps {
     }
 
     private static int[] resolveShape(Namespace ns, TensorShape shape) {
-        if (shape == null || !shape.isFixedRank()) {
-            return new int[0];
-        }
         int[] out = new int[shape.fixedRank()];
         for (int i = 0; i < out.length; i++) {
             out[i] =

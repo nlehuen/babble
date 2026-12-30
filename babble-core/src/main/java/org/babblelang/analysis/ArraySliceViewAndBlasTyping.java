@@ -154,6 +154,14 @@ final class ArraySliceViewAndBlasTyping {
         return new Type.Slice(elem, outShape, ArraySliceCallTyping.viewElemCap(elemCap, mut));
     }
 
+    /**
+     * Axes of a view when the rank is fixed; null when only the run-time rank can resolve them, in
+     * which case the plan evaluates the axis arguments.
+     */
+    static int[] staticAxes(TensorShape shape, int... axes) {
+        return shape.isFixedRank() ? axes : null;
+    }
+
     static Type callTranspose(
             TypeChecker checker,
             Type elem,
@@ -204,7 +212,7 @@ final class ArraySliceViewAndBlasTyping {
                         mut ? OpKind.VIEW_TRANSPOSE_MUT : OpKind.VIEW_TRANSPOSE,
                         elem,
                         outShape,
-                        new int[] {a, b},
+                        args.isEmpty() ? new int[] {a, b} : staticAxes(shape, a, b),
                         null,
                         true,
                         false,
@@ -232,7 +240,10 @@ final class ArraySliceViewAndBlasTyping {
             if (ax == null) {
                 return Type.ERROR;
             }
-            if (!seen.add(ax)) {
+            boolean known =
+                    shape.isFixedRank()
+                            || TensorCallTyping.extractConstInt(args.get(i).value()).isPresent();
+            if (known && !seen.add(ax)) {
                 checker.warn("Duplicate axis in " + name + ": " + ax, args.get(i));
                 return Type.ERROR;
             }
@@ -263,7 +274,7 @@ final class ArraySliceViewAndBlasTyping {
                         mut ? OpKind.VIEW_PERMUTE_MUT : OpKind.VIEW_PERMUTE,
                         elem,
                         outShape,
-                        perm,
+                        staticAxes(shape, perm),
                         null,
                         true,
                         false,
@@ -327,7 +338,7 @@ final class ArraySliceViewAndBlasTyping {
                         mut ? OpKind.VIEW_FLATTEN_MUT : OpKind.VIEW_FLATTEN,
                         elem,
                         outShape,
-                        new int[] {start, end},
+                        args.isEmpty() ? new int[] {start, end} : staticAxes(shape, start, end),
                         null,
                         true,
                         false,
@@ -553,21 +564,12 @@ final class ArraySliceViewAndBlasTyping {
             return Type.ERROR;
         }
         if (args.size() > 1) {
-            if (!shape.isFixedRank()
-                    || shape.fixedRank() != 1
-                    || (dstShape != null
-                            && (!dstShape.isFixedRank() || dstShape.fixedRank() != 1))) {
-                TensorCallTyping.synthAll(checker, args.subList(1, args.size()));
-                checker.warn(
-                        "Offset/length arguments on copyTo are only supported on 1-D arrays/slices;"
-                                + " slice N-D views first",
-                        ctx);
-                return Type.ERROR;
-            }
-            for (int i = 1; i < args.size(); i++) {
-                Type it = checker.check(args.get(i).value(), Type.INT);
-                checker.subsumes(args.get(i).value(), it, Type.INT);
-            }
+            TensorCallTyping.synthAll(checker, args.subList(1, args.size()));
+            checker.warn(
+                    "Offset/length arguments on copyTo are only supported on 1-D arrays/slices;"
+                            + " slice N-D views first",
+                    ctx);
+            return Type.ERROR;
         } else if (dstShape != null
                 && !ArraySliceCallTyping.checkCompatibleShapes(checker, shape, dstShape, ctx)) {
             return Type.ERROR;

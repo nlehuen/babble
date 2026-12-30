@@ -244,3 +244,13 @@ def far = literally (3)
 assert(fails(fn () -> (t.at(0, far))) and fails(fn () -> (t.select(1, far))))
 assert(fails(fn () -> (t.slice(far, _))) and fails(fn () -> (t.slice(_, 1..<4))))
 ```
+
+## A null array converts to a null tensor
+
+```babble
+def f = fn (a: (array of (float, 2))?): bool -> (
+    def t: (tensor of (float, 2))? = a
+    t == null
+)
+assert(f(null) and not f(array.of(1.0f, 2.0f)))
+```

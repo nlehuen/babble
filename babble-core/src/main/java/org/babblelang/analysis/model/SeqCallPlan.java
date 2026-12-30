@@ -34,7 +34,6 @@ public record SeqCallPlan(
         META_SHAPE,
         META_IS_CONTIGUOUS,
         META_DIM,
-        META_ITERATOR,
 
         // Element access
         OP_AT,
@@ -43,8 +42,6 @@ public record SeqCallPlan(
         // Views & slicing
         VIEW_AS_SLICE,
         VIEW_AS_SLICE_MUT,
-        VIEW_LEGACY_SLICE_1D,
-        VIEW_LEGACY_SLICE_1D_MUT,
         VIEW_SLICE,
         VIEW_SLICE_MUT,
         VIEW_SLICE_AXIS,
