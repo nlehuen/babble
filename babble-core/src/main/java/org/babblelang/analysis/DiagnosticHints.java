@@ -1057,7 +1057,8 @@ public final class DiagnosticHints {
                 "Local dimension cannot escape inside invariant type:")) {
             return DiagnosticCode.E0245;
         }
-        if (message.contains("mut")) {
+        // "permute" is a method name, not a mutability error
+        if (message.replace("permute", "").contains("mut")) {
             return DiagnosticCode.E0303;
         }
         // Types, generics, members, overloads
@@ -1096,6 +1097,7 @@ public final class DiagnosticHints {
                 "Array shape mismatch:",
                 "Slice rank mismatch:",
                 "Slice shape mismatch",
+                "permute expects ",
                 "reshapeView element-count mismatch:",
                 "reshapeView target shape must have rank >= 1",
                 "Sequence pattern destructuring requires a 1-D array",

@@ -32,11 +32,53 @@ final class NdSeqHirBuilder {
         if (plan == null) {
             return new HirExpr.Const(null, b.metaOf(op));
         }
+        if (isNullSafe(op, plan)) {
+            return lowerNullSafe(b, op, plan);
+        }
         HirExpr fast1D = tryLowerRank1FastPath(b, op, plan);
         if (fast1D != null) {
             return fast1D;
         }
         HirExpr recv = op.receiver() != null ? b.lowerExpr(op.receiver()) : null;
+        HirFlagSetMeta fsMeta =
+                plan.kind() == OpKind.OP_AT ? FlagSetHirBuilder.metaFor(b, plan.elemType()) : null;
+        ExprMeta callMeta =
+                fsMeta != null ? ExprMeta.of(op.span().line(), PrimitiveKind.NONE) : b.metaOf(op);
+        HirExpr ndExpr = lowerPlan(b, op, plan, recv, callMeta);
+        return fsMeta != null ? HirExpr.Coerce.unboxFlagSet(ndExpr, fsMeta, b.metaOf(op)) : ndExpr;
+    }
+
+    /** A nullable receiver only reaches a call through {@code ?.}; coercions map null to null. */
+    private static boolean isNullSafe(TypedExpr.SeqOp op, SeqCallPlan plan) {
+        return op.receiver() != null
+                && plan.kind() != OpKind.COERCE_TO_TENSOR
+                && Type.containsNull(op.receiver().type());
+    }
+
+    /** {@code recv?.op(args)}: a null receiver yields null without evaluating the arguments. */
+    private static HirExpr lowerNullSafe(HirBuilder b, TypedExpr.SeqOp op, SeqCallPlan plan) {
+        int line = op.span().line();
+        ExprMeta objMeta = ExprMeta.of(line, PrimitiveKind.NONE);
+        HirVar tmp = b.freshTempVar("$safeSeq", PrimitiveKind.NONE);
+        HirExpr def =
+                new HirExpr.Def(tmp.name(), LEXICAL_DEF, tmp, b.lowerExpr(op.receiver()), objMeta);
+        HirExpr isNull =
+                new HirExpr.Binary(
+                        HirExpr.BinaryOp.EQ,
+                        new HirExpr.VarRead(tmp, objMeta),
+                        new HirExpr.Const(null, objMeta),
+                        tmp.name(),
+                        "null",
+                        ExprMeta.of(line, PrimitiveKind.BOOL, true, false));
+        HirExpr call = lowerPlan(b, op, plan, new HirExpr.VarRead(tmp, objMeta), b.metaOf(op));
+        HirExpr guarded =
+                new HirExpr.If(isNull, new HirExpr.Const(null, objMeta), call, b.metaOf(op));
+        return new HirExpr.Block(
+                List.of(def, guarded), false, new String[0], List.of(tmp), -1, b.metaOf(op));
+    }
+
+    private static HirExpr lowerPlan(
+            HirBuilder b, TypedExpr.SeqOp op, SeqCallPlan plan, HirExpr recv, ExprMeta callMeta) {
         List<HirExpr> callArgs = new ArrayList<>(op.args().size());
         for (TypedExpr.CallArg arg : op.args()) {
             callArgs.add(b.lowerExpr(arg.expr()));
@@ -49,14 +91,8 @@ final class NdSeqHirBuilder {
         boolean uniqueSource =
                 plan.kind() == OpKind.COERCE_TO_TENSOR
                         && b.lowering.isUniqueTensorCoerce(op.nodeId());
-        HirFlagSetMeta fsMeta =
-                plan.kind() == OpKind.OP_AT ? FlagSetHirBuilder.metaFor(b, plan.elemType()) : null;
-        ExprMeta callMeta =
-                fsMeta != null ? ExprMeta.of(op.span().line(), PrimitiveKind.NONE) : b.metaOf(op);
-        HirExpr ndExpr =
-                HirExpr.Intrinsic.ndSeqOp(
-                        plan, elemKind, hirElem, act, recv, dims, callArgs, uniqueSource, callMeta);
-        return fsMeta != null ? HirExpr.Coerce.unboxFlagSet(ndExpr, fsMeta, b.metaOf(op)) : ndExpr;
+        return HirExpr.Intrinsic.ndSeqOp(
+                plan, elemKind, hirElem, act, recv, dims, callArgs, uniqueSource, callMeta);
     }
 
     private static HirExpr tryLowerRank1FastPath(

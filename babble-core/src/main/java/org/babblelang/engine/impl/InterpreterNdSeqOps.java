@@ -40,6 +40,9 @@ final class InterpreterNdSeqOps {
 
     static Object executeCall(Interpreter interp, AstExpr.Call ctx, SeqCallPlan plan) {
         Object recv = evalReceiver(interp, ctx, plan);
+        if (recv == null && isSafeCall(ctx)) {
+            return null;
+        }
         Object[] args = evalArgs(interp, ctx, plan);
         LoweringTargets.ArrayCreationTarget act =
                 interp.scopes().lowering().arrayCreationTarget(ctx);
@@ -51,11 +54,15 @@ final class InterpreterNdSeqOps {
         if (plan.isFactory()) {
             return null;
         }
-        AstExpr base = ctx.callee();
-        if (base instanceof AstExpr.TypeApply ta) {
-            base = ta.target();
-        }
-        return interp.eval(((AstExpr.Select) base).target());
+        return interp.eval(((AstExpr.Select) calleeSelector(ctx)).target());
+    }
+
+    private static boolean isSafeCall(AstExpr.Call ctx) {
+        return calleeSelector(ctx) instanceof AstExpr.Select sel && sel.safe();
+    }
+
+    private static AstExpr calleeSelector(AstExpr.Call ctx) {
+        return ctx.callee() instanceof AstExpr.TypeApply ta ? ta.target() : ctx.callee();
     }
 
     private static Object[] evalArgs(Interpreter interp, AstExpr.Call ctx, SeqCallPlan plan) {
