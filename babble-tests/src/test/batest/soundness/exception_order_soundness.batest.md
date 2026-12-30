@@ -282,3 +282,91 @@ println(try (g(0, 100)) catch _ ("caught"))
 false
 caught
 ```
+
+## A consumer filter does not skip an element its guard rejects
+
+```babble
+def f = fn (n: int): int -> (
+    def tmp = list of int ()
+    for x in 0..<n do (
+        if x == 3 then (throw exception("three"))
+        tmp.add(x)
+    )
+    var s = 0
+    for y in tmp do (if y < 3 then (s += y))
+    s
+)
+println(f(3))
+println(msg(fn () -> (f(5))))
+```
+
+```stdout
+3
+three
+```
+
+## A producer filter runs before its guard
+
+```babble
+def f = fn (n: int, bad: int): int -> (
+    def tmp = list of int ()
+    for x in 0..<n do (
+        if x != 3 then (
+            if x == bad then (throw exception("bad " + x))
+            tmp.add(10 // (x - 3))
+        )
+    )
+    var s = 0
+    for y in tmp do (s += y)
+    s
+)
+println(f(5, 3))
+println(msg(fn () -> (f(5, 4))))
+```
+
+```stdout
+-9
+bad 4
+```
+
+## An enclosing try never sees what a guard interrupted
+
+```babble
+def f = fn (n: int): int -> (
+    var s = 0
+    try (
+        def tmp = list of int ()
+        for x in 0..<n do (
+            if x > 3 then (throw exception("big"))
+            tmp.add(x)
+        )
+        for y in tmp do (s += y)
+    ) catch _ (())
+    s
+)
+println(f(4))
+println(f(9))
+```
+
+```stdout
+6
+0
+```
+
+## Printing waits for a producer that throws
+
+```babble
+def f = fn io (n: int): void -> (
+    def tmp = list of int ()
+    for x in 0..<n do (tmp.add(if x > 1 then (throw exception("big")) else (x)))
+    for y in tmp do (println(y))
+)
+try (f(3)) catch e: exception (println(e.getMessage()!))
+f(2)
+```
+
+```stdout
+big
+0
+1
+```

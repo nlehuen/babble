@@ -3,7 +3,7 @@
 References: BIP096-D4, org.babblelang.analysis.effects.AlgebraicVerifier
 
 A function that may throw is `commutative` when both sides also throw for the same arguments. Which of two
-exceptions they raise is left open.
+exceptions they raise is left open, so guards that throw may come in either order.
 
 ## Quotients of both parameters commute
 
@@ -51,6 +51,142 @@ f(-1, -2)
 ```error-any
 not positive: -1
 not positive: -2
+```
+
+## A guard on either parameter commutes
+
+```babble
+def add = fn commutative (x: int, y: int): int -> (
+    if x < 0 or y < 0 then (throw exception("negative"))
+    x + y
+)
+println(add(3, 4))
+add(-1, 2)
+```
+
+```stdout
+7
+```
+
+```error
+negative
+```
+
+## Two guards in a row commute
+
+```babble
+# skip verifier-lean: outside the fragment: exception with a computed message
+def add = fn commutative (x: int, y: int): int -> (
+    if x < 0 then (throw exception("x is " + x))
+    if y < 0 then (throw exception("y is " + y))
+    x + y
+)
+def f = fn (x: int, y: int): int -> (add(x, y) - add(y, x))
+println(f(3, 4))
+f(-1, -2)
+```
+
+```stdout
+0
+```
+
+```error-any
+x is -1
+x is -2
+y is -1
+y is -2
+```
+
+## Guards that throw in the other branch commute
+
+```babble
+def area = fn commutative (x: int, y: int): int -> (
+    if x > 0 and y > 0 then (x * y) else (throw exception("empty"))
+)
+def sum = fn commutative (x: int, y: int): int -> (
+    if not (x != 0 or y != 0) then (throw exception("both zero"))
+    x + y
+)
+println(area(3, 4), sum(0, 5))
+println(try (area(0, 4)) catch _ ("caught"))
+sum(0, 0)
+```
+
+```stdout
+125
+caught
+```
+
+```error
+both zero
+```
+
+## A guard on one parameter does not commute
+
+```babble
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
+def add = fn commutative (x: int, y: int): int -> (
+    if x < 0 then (throw exception("negative"))
+    x + y
+)
+```
+
+```diagnostic
+error[E0309]: Function add declared commutative violates commutative guarantee
+  --> <input>:1:11
+   |
+ 1 | | def add = fn commutative (x: int, y: int): int -> (
+ 2 | |     if x < 0 then (throw exception("negative"))
+ 3 | |     x + y
+ 4 | | )
+   | |^
+```
+
+## A skipped condition that may throw does not commute
+
+```babble
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
+def add = fn commutative (x: int, y: int): int -> (
+    if 10 // x > 9 and 10 // y > 9 then (throw exception("one"))
+    x + y
+)
+```
+
+```diagnostic
+error[E0309]: Function add declared commutative violates commutative guarantee
+  --> <input>:1:11
+   |
+ 1 | | def add = fn commutative (x: int, y: int): int -> (
+ 2 | |     if 10 // x > 9 and 10 // y > 9 then (throw exception("one"))
+ 3 | |     x + y
+ 4 | | )
+   | |^
+```
+
+## A guard after an early return does not commute
+
+```babble
+# skip babblebabble: expects an error outside the portable checker's scope
+# skip interpreter-lean: expects a front-end error
+def add = fn commutative (x: int, y: int): int -> (
+    if x == 0 then (return 0)
+    if x < 0 or y < 0 then (throw exception("negative"))
+    x * y
+)
+```
+
+```diagnostic
+error[E0309]: Function add declared commutative violates commutative guarantee
+  --> <input>:1:11
+   |
+ 1 | | def add = fn commutative (x: int, y: int): int -> (
+ 2 | |     if x == 0 then (return 0)
+ 3 | |     if x < 0 or y < 0 then (throw exception("negative"))
+ 4 | |     x * y
+ 5 | | )
+   | |^
 ```
 
 ## A throwing left operand does not commute

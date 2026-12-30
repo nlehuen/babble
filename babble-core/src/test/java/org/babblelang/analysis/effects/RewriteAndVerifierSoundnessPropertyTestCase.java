@@ -16,6 +16,7 @@ import org.babblelang.analysis.effects.AlgebraicVerifier.FieldTransition;
 import org.babblelang.analysis.effects.AlgebraicVerifier.Ite;
 import org.babblelang.analysis.effects.AlgebraicVerifier.Param;
 import org.babblelang.analysis.effects.AlgebraicVerifier.Term;
+import org.babblelang.analysis.effects.AlgebraicVerifier.Throw;
 import org.babblelang.analysis.effects.AlgebraicVerifier.Unary;
 import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.EffectSet;
@@ -909,10 +910,14 @@ public class RewriteAndVerifierSoundnessPropertyTestCase {
         int[] values = {-2, -1, 0, 1, 2, 3};
         Random random = new Random(96);
         int commutative = 0;
+        int guarded = 0;
         for (int round = 0; round < 4_000; round++) {
             Term body = randomMayThrowTerm(random, 3);
             if (round % 2 == 0) {
                 body = binary(randomOp(random), body, swapParams(body));
+            }
+            if (round % 3 == 0) {
+                body = randomGuards(random, body);
             }
             if (!AlgebraicVerifier.mayThrow(body)) {
                 continue;
@@ -921,6 +926,7 @@ public class RewriteAndVerifierSoundnessPropertyTestCase {
             AlgebraicVerifier.verifyPureProperties(
                     body, params, Type.INT, Type::equals, false, true, laws);
             commutative += laws.contains(Effect.COMMUTATIVE) ? 1 : 0;
+            guarded += round % 3 == 0 && laws.contains(Effect.COMMUTATIVE) ? 1 : 0;
             for (int a : values) {
                 for (int b : values) {
                     if (laws.contains(Effect.COMMUTATIVE)) {
@@ -938,6 +944,7 @@ public class RewriteAndVerifierSoundnessPropertyTestCase {
             }
         }
         assertTrue(commutative > 50, "only " + commutative + " commutative terms");
+        assertTrue(guarded > 50, "only " + guarded + " guarded commutative terms");
 
         // Without termination the exception that wins could be a divergence: infer nothing.
         Term quotients = binary(ENode.Op.ADD, quotient(0), quotient(1));
@@ -994,6 +1001,47 @@ public class RewriteAndVerifierSoundnessPropertyTestCase {
             ENode.Op.ADD, ENode.Op.MUL, ENode.Op.SUB, ENode.Op.FLOOR_DIV, ENode.Op.MOD
         };
         return ops[random.nextInt(ops.length)];
+    }
+
+    /** Wraps {@code body} in guards that throw, half of the time also with swapped parameters. */
+    private static Term randomGuards(Random random, Term body) {
+        Term cond = randomCondition(random, 2);
+        Term guarded = guard(random, cond, body);
+        return random.nextInt(4) == 0 ? guarded : guard(random, swapParams(cond), guarded);
+    }
+
+    private static Term guard(Random random, Term cond, Term body) {
+        return random.nextBoolean()
+                ? new Ite(cond, new Throw(), body, Type.INT, PrimitiveKind.INT)
+                : new Ite(cond, body, new Throw(), Type.INT, PrimitiveKind.INT);
+    }
+
+    private static Term randomCondition(Random random, int depth) {
+        int pick = depth == 0 ? 0 : random.nextInt(4);
+        if (pick == 1) {
+            return new Unary(
+                    ENode.Op.NOT,
+                    randomCondition(random, depth - 1),
+                    Type.BOOL,
+                    PrimitiveKind.BOOL);
+        }
+        if (pick >= 2) {
+            Term left = randomCondition(random, depth - 1);
+            Term right =
+                    random.nextBoolean() ? swapParams(left) : randomCondition(random, depth - 1);
+            return new Binary(
+                    pick == 2 ? ENode.Op.AND : ENode.Op.OR,
+                    left,
+                    right,
+                    Type.BOOL,
+                    PrimitiveKind.BOOL);
+        }
+        return new Binary(
+                random.nextBoolean() ? ENode.Op.LT : ENode.Op.EQ,
+                randomMayThrowTerm(random, 1),
+                randomMayThrowTerm(random, 1),
+                Type.BOOL,
+                PrimitiveKind.BOOL);
     }
 
     private static Term randomMayThrowTerm(Random random, int depth) {
@@ -1067,7 +1115,13 @@ public class RewriteAndVerifierSoundnessPropertyTestCase {
         return switch (term) {
             case Param p -> p.index() == 0 ? a : b;
             case Const c -> c.value();
+            case Unary u when u.op() == ENode.Op.NOT -> !((Boolean) evalTerm(u.operand(), a, b));
             case Unary u -> -((Integer) evalTerm(u.operand(), a, b));
+            case Binary n when n.op() == ENode.Op.AND ->
+                    (Boolean) evalTerm(n.left(), a, b) && (Boolean) evalTerm(n.right(), a, b);
+            case Binary n when n.op() == ENode.Op.OR ->
+                    (Boolean) evalTerm(n.left(), a, b) || (Boolean) evalTerm(n.right(), a, b);
+            case Throw _ -> throw new EvalDivByZeroException();
             case Binary n ->
                     evalBinaryOp(
                             n.op(), n.kind(), evalTerm(n.left(), a, b), evalTerm(n.right(), a, b));

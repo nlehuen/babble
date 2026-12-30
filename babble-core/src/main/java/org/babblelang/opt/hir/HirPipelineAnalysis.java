@@ -15,6 +15,7 @@ import org.babblelang.ir.hir.HirVar;
 import org.babblelang.ir.hir.IrEffect;
 import org.babblelang.opt.HirEffectAnalysis;
 import org.babblelang.opt.HirRewriter;
+import org.babblelang.runtime.jvm.BabbleException;
 
 /**
  * Soundness-analysis and AST-inspection helpers for {@link HirPipelineLifter} ({@code BIP042-I3},
@@ -97,6 +98,49 @@ final class HirPipelineAnalysis {
     }
 
     /**
+     * Whether {@code expr} is pure, deterministic and terminating. Unlike {@link
+     * HirEffectAnalysis#effectOf}, accepts a {@code throw} of a text exception ({@link
+     * #isTextThrow}).
+     */
+    static boolean isReorderable(HirEffectAnalysis fx, HirExpr expr) {
+        if (expr instanceof HirExpr.Throw t) {
+            return isTextThrow(fx, t);
+        }
+        if (!anyStmt(List.of(expr), HirExpr.Throw.class::isInstance)) {
+            return fx.effectOf(expr).isReorderable();
+        }
+        if (expr instanceof HirExpr.Try || !fx.shallowEffectOf(expr).isReorderable()) {
+            return false;
+        }
+        boolean[] ok = {true};
+        expr.forEachChild(child -> ok[0] = ok[0] && isReorderable(fx, child));
+        return ok[0];
+    }
+
+    /**
+     * Whether {@code t} throws {@code exception(message)} with a message built from text and
+     * scalars. Other Java constructors may call back into their arguments, so they may not
+     * terminate.
+     */
+    static boolean isTextThrow(HirEffectAnalysis fx, HirExpr.Throw t) {
+        return HirRewriter.unwrapTransparent(t.value()) instanceof HirExpr.Call c
+                && c.target() instanceof HirCallTarget.JavaConstructor ctor
+                && ctor.target().constructor().getDeclaringClass() == BabbleException.class
+                && c.argExprs().stream().allMatch(arg -> isPlainText(fx, arg));
+    }
+
+    /** A string, a scalar, or a concatenation of them: turning it into text calls no user code. */
+    private static boolean isPlainText(HirEffectAnalysis fx, HirExpr expr) {
+        if (HirRewriter.unwrapTransparent(expr) instanceof HirExpr.Binary b
+                && b.op() == HirExpr.BinaryOp.ADD
+                && !b.meta().kind().isPrimitive()) {
+            return isPlainText(fx, b.left()) && isPlainText(fx, b.right());
+        }
+        return (expr.meta().stringType() || expr.meta().kind().isPrimitive())
+                && isReorderable(fx, expr);
+    }
+
+    /**
      * Whether evaluating {@code expr} writes nothing but {@code locals} (extended with the locals
      * it declares) and {@code add}s to {@code collections}, and is deterministic, terminating and
      * free of jumps. It may throw.
@@ -105,6 +149,9 @@ final class HirPipelineAnalysis {
             HirEffectAnalysis fx, HirExpr expr, Set<Integer> locals, Set<Integer> collections) {
         if (isCollectionAddOn(expr, collections::contains)) {
             return updatesOnly(fx, ((HirExpr.Call) expr).argExpr(0), locals, collections);
+        }
+        if (expr instanceof HirExpr.Throw t) {
+            return isTextThrow(fx, t);
         }
         boolean allowed;
         if (expr instanceof HirExpr.Def d) {
@@ -143,6 +190,9 @@ final class HirPipelineAnalysis {
             Set<Integer> producerReadVars,
             boolean[] conflict) {
         if (conflict[0]) {
+            return;
+        }
+        if (expr instanceof HirExpr.Throw t && isTextThrow(fx, t)) {
             return;
         }
         if (isCollectionAddOn(
@@ -203,6 +253,9 @@ final class HirPipelineAnalysis {
             Set<IrEffect.AliasClass> out) {
         if (isCollectionAddOn(expr, tempIds::contains)) {
             scanProducerHeapReads(module, fx, ((HirExpr.Call) expr).argExpr(0), tempIds, out);
+            return;
+        }
+        if (expr instanceof HirExpr.Throw t && isTextThrow(fx, t)) {
             return;
         }
         HirExpr.Call dbCall = HirMatchers.asDirectBabble(expr);
@@ -272,12 +325,8 @@ final class HirPipelineAnalysis {
         return c.meta().checkedType() == null ? c.argExpr(0) : null;
     }
 
-    private static final Set<Class<?>> CONTROL_FLOW_EXIT_TYPES =
-            Set.of(
-                    HirExpr.Break.class,
-                    HirExpr.Continue.class,
-                    HirExpr.Return.class,
-                    HirExpr.Throw.class);
+    private static final Set<Class<?>> JUMP_TYPES =
+            Set.of(HirExpr.Break.class, HirExpr.Continue.class, HirExpr.Return.class);
 
     private static final Set<Class<?>> DECL_OR_CONTROL_FLOW_TYPES =
             Set.of(
@@ -392,8 +441,9 @@ final class HirPipelineAnalysis {
         return false;
     }
 
-    static boolean containsControlFlowExit(List<HirExpr> stmts) {
-        return anyStmt(stmts, e -> CONTROL_FLOW_EXIT_TYPES.contains(e.getClass()));
+    /** Whether {@code stmts} may leave the loop other than by an exception. */
+    static boolean containsJump(List<HirExpr> stmts) {
+        return anyStmt(stmts, e -> JUMP_TYPES.contains(e.getClass()));
     }
 
     static boolean containsNarrowOrRightNarrowed(HirExpr expr) {

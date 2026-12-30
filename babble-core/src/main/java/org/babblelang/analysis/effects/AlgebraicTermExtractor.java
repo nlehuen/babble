@@ -257,7 +257,7 @@ public final class AlgebraicTermExtractor {
             return null;
         }
         TypedExpr lastThen = unwrapSingleBlock(thenStmts.get(thenStmts.size() - 1));
-        if (!(lastThen instanceof TypedExpr.Return)) {
+        if (!(lastThen instanceof TypedExpr.Return || lastThen instanceof TypedExpr.Throw)) {
             return null;
         }
         AlgebraicVerifier.Term cond =
@@ -278,7 +278,8 @@ public final class AlgebraicTermExtractor {
         if (elseTerm == null || !consumeNode(budget)) {
             return null;
         }
-        Type resType = thenTerm.type();
+        Type resType =
+                thenTerm instanceof AlgebraicVerifier.Throw ? elseTerm.type() : thenTerm.type();
         return new AlgebraicVerifier.Ite(
                 cond, thenTerm, elseTerm, resType, AlgebraicVerifier.primitiveKindOf(resType));
     }
@@ -401,6 +402,7 @@ public final class AlgebraicTermExtractor {
                         extractExpr(tc.expr(), paramIndex, locals, stateField, budget);
                 yield sub != null ? new AlgebraicVerifier.Cast(sub, sub.type(), type, kind) : null;
             }
+            case TypedExpr.Throw _ -> new AlgebraicVerifier.Throw();
             case TypedExpr.If ifExpr -> extractIf(ifExpr, paramIndex, locals, stateField, budget);
             case TypedExpr.NewBabble nb ->
                     extractNewBabble(nb, paramIndex, locals, stateField, budget);
@@ -973,6 +975,7 @@ public final class AlgebraicTermExtractor {
                     c.args().stream().anyMatch(a -> termMentionsParam(a, paramIdx));
             case AlgebraicVerifier.Ctor c ->
                     c.args().stream().anyMatch(a -> termMentionsParam(a, paramIdx));
+            case AlgebraicVerifier.Throw ignored -> true;
         };
     }
 

@@ -643,4 +643,65 @@ theorem diverging_swap_not_imprecise :
   have := h.2.1.mpr rfl
   simp [Exp.eval, Outcome.bind] at this
 
+/-! ### Guards that throw
+
+`if c then throw x else e` returns the value of `e`, or throws. The verifier forgets which exception
+a guard raises and compares the two sides of a law by value. -/
+
+/-- `if c then (throw x) else e`. -/
+def guard {ε α : Type} (c : Outcome ε Bool) (x : ε) (e : Outcome ε α) : Outcome ε α :=
+  c.bind fun b => if b then .throw x else e
+
+/-- Short-circuit `or`. -/
+def orElse {ε : Type} (a b : Outcome ε Bool) : Outcome ε Bool :=
+  a.bind fun v => if v then .val true else b
+
+/-- Short-circuit `and`. -/
+def andThen {ε : Type} (a b : Outcome ε Bool) : Outcome ε Bool :=
+  a.bind fun v => if v then b else .val false
+
+/-- A guard on `or` is two guards in a row, exactly. -/
+theorem guard_or {ε α : Type} (a b : Outcome ε Bool) (x : ε) (e : Outcome ε α) :
+    guard (orElse a b) x e = guard a x (guard b x e) := by
+  cases a with
+  | val v => cases v <;> simp [guard, orElse, Outcome.bind]
+  | throw y => rfl
+  | diverge => rfl
+
+/-- `if a and b then e else throw` is two such tests in a row, exactly. -/
+theorem guard_and {ε α : Type} (a b : Outcome ε Bool) (x : ε) (e : Outcome ε α) :
+    ((andThen a b).bind fun v => if v then e else .throw x) =
+      a.bind fun v => if v then (b.bind fun w => if w then e else .throw x) else .throw x := by
+  cases a with
+  | val v => cases v <;> simp [andThen, Outcome.bind]
+  | throw y => rfl
+  | diverge => rfl
+
+/-- Two guards in a row swap when both conditions terminate: the same value, or some exception of
+the two guards or of the body. -/
+theorem guard_swap {ε α : Type} (a b : Outcome ε Bool) (x y : ε) (e : Outcome ε α)
+    (ha : a ≠ .diverge) (hb : b ≠ .diverge) :
+    ImpreciseEquiv
+      (fun z => a = .throw z ∨ b = .throw z ∨ z = x ∨ z = y ∨ e = .throw z)
+      (guard a x (guard b y e)) (guard b y (guard a x e)) := by
+  cases a with
+  | diverge => exact absurd rfl ha
+  | val v =>
+    cases b with
+    | diverge => exact absurd rfl hb
+    | val w => cases v <;> cases w <;> cases e <;> simp [guard, Outcome.bind, ImpreciseEquiv]
+    | throw z => cases v <;> simp [guard, Outcome.bind, ImpreciseEquiv]
+  | throw z =>
+    cases b with
+    | diverge => exact absurd rfl hb
+    | val w => cases w <;> simp [guard, Outcome.bind, ImpreciseEquiv]
+    | throw z' => simp [guard, Outcome.bind, ImpreciseEquiv]
+
+/-- Swapping the operands of `or` is unsound when the second one may throw: it was skipped. Hence
+the verifier swaps them only when both are total. -/
+theorem or_swap_not_imprecise :
+    ∃ a b : Outcome Unit Bool,
+      ¬ ImpreciseEquiv (fun _ => True) (orElse a b) (orElse b a) :=
+  ⟨.val true, .throw (), speculate_not_imprecise _ () true⟩
+
 end BabbleFormal.RewriteRules
