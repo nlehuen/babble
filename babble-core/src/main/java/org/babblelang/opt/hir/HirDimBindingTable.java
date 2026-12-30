@@ -42,15 +42,14 @@ final class HirDimBindingTable {
     private final Map<TypeVar, DimExpr> inlinedVarSubst = new HashMap<>();
     private final Set<DimExpr> positiveAtoms = new HashSet<>();
     private final Map<Integer, DimExpr> dimForVarId = new HashMap<>();
-    private final List<DimConstraint> constraints;
+    private final HirTensorFacts facts;
 
-    HirDimBindingTable(HirModule module) {
-        HirTensorSymMeta symMeta = module != null ? module.tensorSymMeta() : HirTensorSymMeta.EMPTY;
-        this.constraints = symMeta.dimConstraints();
+    HirDimBindingTable(HirTensorFacts facts) {
+        this.facts = facts;
     }
 
     List<DimConstraint> constraints() {
-        return constraints;
+        return facts.constraints();
     }
 
     /**
@@ -62,7 +61,7 @@ final class HirDimBindingTable {
         if (dim == null || dim.hasDyn() || runtimeExpr == null) {
             return;
         }
-        DimExpr canon = TensorSymbolicShape.canonicalizeDim(dim, constraints);
+        DimExpr canon = facts.canonicalizeDim(dim);
         if (TensorOptPass.isPureNothrowDims(List.of(runtimeExpr), module)) {
             HirExpr prev = exprForDim.get(canon);
             if (prev == null || (isMetaDimExpr(prev) && !isMetaDimExpr(runtimeExpr))) {
@@ -193,7 +192,7 @@ final class HirDimBindingTable {
         List<DimExpr> out = new ArrayList<>(raw.size());
         for (int i = 0; i < raw.size(); i++) {
             DimExpr d = applyInlinedSubst(raw.get(i));
-            DimExpr canon = TensorSymbolicShape.canonicalizeDim(d, constraints);
+            DimExpr canon = facts.canonicalizeDim(d);
             out.add(canon);
             if (runtimeDims != null && i < runtimeDims.size()) {
                 observeRuntimeDim(canon, runtimeDims.get(i), module, varInfos);
@@ -211,7 +210,7 @@ final class HirDimBindingTable {
         }
         List<DimExpr> out = new ArrayList<>(raw.size());
         for (DimExpr d : raw) {
-            out.add(TensorSymbolicShape.canonicalizeDim(applyInlinedSubst(d), constraints));
+            out.add(facts.canonicalizeDim(applyInlinedSubst(d)));
         }
         return List.copyOf(out);
     }
@@ -295,8 +294,7 @@ final class HirDimBindingTable {
                 if (ax >= 0 && ax < sym.size()) {
                     DimExpr d = sym.get(ax);
                     if (d != null && !d.hasDyn()) {
-                        return TensorSymbolicShape.canonicalizeDim(
-                                applyInlinedSubst(d), constraints);
+                        return facts.canonicalizeDim(applyInlinedSubst(d));
                     }
                 }
             }
@@ -309,8 +307,7 @@ final class HirDimBindingTable {
             if (module != null) {
                 DimRoot root = module.tensorSymMeta().varDimRoot(vr.var().id());
                 if (root != null) {
-                    return TensorSymbolicShape.canonicalizeDim(
-                            new DimExpr.Path(root, List.of()), constraints);
+                    return facts.canonicalizeDim(new DimExpr.Path(root, List.of()));
                 }
             }
             for (Map.Entry<DimExpr, HirExpr> e : exprForDim.entrySet()) {
@@ -326,7 +323,7 @@ final class HirDimBindingTable {
                         || fg.target() instanceof HirFieldTarget.DynamicMember)) {
             DimExpr pathDim = extractFieldChainDim(rt, module);
             if (pathDim != null) {
-                return TensorSymbolicShape.canonicalizeDim(pathDim, constraints);
+                return facts.canonicalizeDim(pathDim);
             }
         }
         return null;
@@ -380,7 +377,7 @@ final class HirDimBindingTable {
             return false;
         }
         for (DimExpr d : symDims) {
-            if (!HirTensorSymMeta.isDimStrictlyPositive(d, positiveAtoms, constraints)) {
+            if (!HirTensorSymMeta.isDimStrictlyPositive(d, positiveAtoms, facts.constraints())) {
                 return false;
             }
         }
@@ -423,14 +420,14 @@ final class HirDimBindingTable {
         if (direct != null) {
             return direct;
         }
-        DimExpr canon = TensorSymbolicShape.canonicalizeDim(dim, constraints);
+        DimExpr canon = facts.canonicalizeDim(dim);
         direct = exprForDim.get(canon);
         if (direct != null) {
             return direct;
         }
         // Check equivalent dims recorded in exprForDim under active `where` constraints
         for (Map.Entry<DimExpr, HirExpr> e : exprForDim.entrySet()) {
-            if (DimAlgebra.areEquivalent(canon, e.getKey(), constraints)) {
+            if (DimAlgebra.areEquivalent(canon, e.getKey(), facts.constraints())) {
                 return e.getValue();
             }
         }
@@ -495,7 +492,7 @@ final class HirDimBindingTable {
             int varId, HirExpr rhs, Map<Integer, TensorInfo> varInfos, HirModule module) {
         DimExpr d = inferDimFromRuntimeExpr(rhs, varInfos, module);
         if (d != null && !d.hasDyn()) {
-            DimExpr canon = TensorSymbolicShape.canonicalizeDim(d, constraints);
+            DimExpr canon = facts.canonicalizeDim(d);
             dimForVarId.putIfAbsent(varId, canon);
             if (rhs != null
                     && rhs.meta() != null

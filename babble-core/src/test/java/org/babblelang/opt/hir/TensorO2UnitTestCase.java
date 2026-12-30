@@ -423,7 +423,7 @@ class TensorO2UnitTestCase {
         HirVar xVar = varOf(1, "x", false);
         HirExpr xRead = new HirExpr.VarRead(xVar, OBJ_META);
         HirExpr checkedX = new HirExpr.VarRead(xVar, OBJ_META.withCheckedType("T1"));
-        HirTensorLifter lifter = new HirTensorLifter(emptyModule(), null);
+        HirTensorLifter lifter = new HirTensorLifter(new HirTensorFacts(emptyModule()), null, null);
 
         assertNull(lifter.tryLiftExpr(null));
         assertNull(lifter.tryLiftExpr(xRead));
@@ -744,7 +744,7 @@ class TensorO2UnitTestCase {
                         -1,
                         null,
                         false);
-        HirTensorLifter lifter = new HirTensorLifter(mod, fn);
+        HirTensorLifter lifter = new HirTensorLifter(new HirTensorFacts(mod), fn, null);
 
         HirVar vA = varOf(10, "a", false);
         HirVar vB = varOf(11, "b", false);
@@ -1457,12 +1457,16 @@ class TensorO2UnitTestCase {
             int ownerMethodId,
             int[] nextVarId) {
         return new HirTensorLowerer(
-                leaves, origOps, new HirDimBindingTable(null), ownerMethodId, nextVarId);
+                leaves,
+                origOps,
+                new HirDimBindingTable(new HirTensorFacts(null)),
+                ownerMethodId,
+                nextVarId);
     }
 
     @Test
     void dimBindingTableMaterializationAndPositivity() {
-        HirDimBindingTable db = new HirDimBindingTable(null);
+        HirDimBindingTable db = new HirDimBindingTable(new HirTensorFacts(null));
         org.babblelang.analysis.model.TensorShape.DimExpr d =
                 new org.babblelang.analysis.model.TensorShape.DimExpr.Path(
                         new org.babblelang.analysis.model.TensorShape.DimRoot.This("C"),

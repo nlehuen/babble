@@ -42,6 +42,33 @@ class DimAlgebraTestCase {
         return new TypeVar(new SymbolId("test"), name, idx, null, false, TypeVar.Kind.SHAPE);
     }
 
+    /** Single variables, paths, and constants take a shortcut: same answers as normalizing. */
+    @Test
+    void atomsAgreeWithTheirNormalizedForm() {
+        TypeVar h = dimVar("H", 0);
+        DimExpr path =
+                new DimExpr.Path(
+                        new TensorShape.DimRoot.Local(new SymbolId("m"), "m"), List.of("n"));
+        for (DimExpr atom : List.of(new DimExpr.Var(h), path, new DimExpr.Const(7))) {
+            DimExpr plusZero = new DimExpr.Add(atom, new DimExpr.Const(0));
+            assertEquals(atom, DimAlgebra.simplify(atom));
+            assertEquals(atom, DimAlgebra.simplify(plusZero));
+            assertEquals(DimAlgebra.tryConstEval(plusZero), DimAlgebra.tryConstEval(atom));
+            assertTrue(DimAlgebra.areEquivalent(atom, atom, List.of()));
+            assertTrue(DimAlgebra.areEquivalent(atom, plusZero, List.of()));
+        }
+        assertFalse(DimAlgebra.areEquivalent(path, new DimExpr.Var(h), List.of()));
+        assertEquals(
+                new DimExpr.Sub(new DimExpr.Const(0), new DimExpr.Const(3)),
+                DimAlgebra.simplify(new DimExpr.Const(-3)));
+        // Two different atoms can still be equal under a constraint.
+        assertTrue(
+                DimAlgebra.areEquivalent(
+                        path,
+                        new DimExpr.Var(h),
+                        List.of(new DimConstraint(new DimExpr.Var(h), path))));
+    }
+
     @Test
     void polynomialIdentitiesAndConvFormulas() {
         TypeVar h = dimVar("H", 0);

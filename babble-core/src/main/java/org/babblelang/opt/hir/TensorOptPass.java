@@ -62,15 +62,16 @@ public final class TensorOptPass implements HirPass {
         boolean isO2 = context.optLevel() >= 2;
         int[] nextVarId = {module.nextVarId()};
         int[] rewrites = {0};
+        HirTensorFacts facts = new HirTensorFacts(module);
         HirModule updated =
                 HirRewriter.rewriteModule(
                         module,
                         (ownerId, fnId, stmts) -> {
                             HirFunction fn = fnId >= 0 ? module.function(fnId) : null;
                             return rewriteStatements(
-                                    module, fn, ownerId, stmts, isO2, nextVarId, rewrites);
+                                    facts, fn, ownerId, stmts, isO2, nextVarId, rewrites);
                         },
-                        e -> optStandaloneExpr(e, module, null, -1, isO2, nextVarId, rewrites),
+                        e -> optStandaloneExpr(e, facts, null, -1, isO2, nextVarId, rewrites),
                         () -> nextVarId[0]);
         return updated == module || rewrites[0] == 0
                 ? Result.unchanged(module)
@@ -78,7 +79,7 @@ public final class TensorOptPass implements HirPass {
     }
 
     private List<HirExpr> rewriteStatements(
-            HirModule module,
+            HirTensorFacts facts,
             HirFunction fn,
             int ownerId,
             List<HirExpr> stmts,
@@ -88,11 +89,12 @@ public final class TensorOptPass implements HirPass {
         if (stmts.isEmpty()) {
             return stmts;
         }
+        HirModule module = facts.module();
         // 1. Recursively rewrite nested blocks/control-flow first
         List<HirExpr> rec = null;
         for (int i = 0; i < stmts.size(); i++) {
             HirExpr old = stmts.get(i);
-            HirExpr nw = rewriteNestedExpr(old, module, fn, ownerId, isO2, nextVarId, rewrites);
+            HirExpr nw = rewriteNestedExpr(old, facts, fn, ownerId, isO2, nextVarId, rewrites);
             if (nw != old) {
                 if (rec == null) {
                     rec = new ArrayList<>(stmts);
@@ -110,20 +112,19 @@ public final class TensorOptPass implements HirPass {
         // 2. -O2 E-graph tensor rewrite pass + FlashAttention GQA chain fusion
         Map<Integer, Integer> extReads =
                 (fn != null && stmts != fn.body())
-                        ? computeExternalReads(fn.body(), stmts)
+                        ? computeExternalReads(facts.bodyReads(fn), stmts)
                         : Map.of();
         if (isO2) {
             current =
                     TensorO2Optimizer.runEGraphOnStatements(
-                            current, module, fn, ownerId, nextVarId, rewrites);
+                            current, facts, fn, ownerId, nextVarId, rewrites);
             current =
                     HirTensorFlashAttention.fuseStatements(current, module, fn, extReads, rewrites);
         }
 
         // 3. Direct view/metadata algebra + elementwise TensorFusedKernel fusion (incl. CLAMP &
         // single-block dead-after-consumer multi-use def DAGs, BIP090-I2)
-        Map<Integer, TensorInfo> varInfos =
-                HirTensorInfoInference.collectFunctionVarInfos(fn, module);
+        Map<Integer, TensorInfo> varInfos = facts.varInfos(fn);
         List<HirExpr> afterDirect =
                 HirRewriter.rewriteList(current, s -> optExpr(s, module, varInfos, rewrites));
         if (fn != null) {
@@ -144,7 +145,7 @@ public final class TensorOptPass implements HirPass {
 
     private HirExpr rewriteNestedExpr(
             HirExpr expr,
-            HirModule module,
+            HirTensorFacts facts,
             HirFunction fn,
             int ownerId,
             boolean isO2,
@@ -156,7 +157,7 @@ public final class TensorOptPass implements HirPass {
         if (expr instanceof HirExpr.Block b) {
             List<HirExpr> nb =
                     rewriteStatements(
-                            module, fn, ownerId, b.statements(), isO2, nextVarId, rewrites);
+                            facts, fn, ownerId, b.statements(), isO2, nextVarId, rewrites);
             return nb == b.statements()
                     ? b
                     : new HirExpr.Block(
@@ -169,17 +170,16 @@ public final class TensorOptPass implements HirPass {
         }
         if (expr instanceof HirExpr.For f) {
             HirExpr iter =
-                    rewriteNestedExpr(f.iterable(), module, fn, ownerId, isO2, nextVarId, rewrites);
+                    rewriteNestedExpr(f.iterable(), facts, fn, ownerId, isO2, nextVarId, rewrites);
             HirExpr.CountedRangeLoop cr = f.countedRange();
             if (cr != null) {
                 HirExpr s =
                         rewriteNestedExpr(
-                                cr.start(), module, fn, ownerId, isO2, nextVarId, rewrites);
+                                cr.start(), facts, fn, ownerId, isO2, nextVarId, rewrites);
                 HirExpr e =
-                        rewriteNestedExpr(cr.end(), module, fn, ownerId, isO2, nextVarId, rewrites);
+                        rewriteNestedExpr(cr.end(), facts, fn, ownerId, isO2, nextVarId, rewrites);
                 HirExpr st =
-                        rewriteNestedExpr(
-                                cr.step(), module, fn, ownerId, isO2, nextVarId, rewrites);
+                        rewriteNestedExpr(cr.step(), facts, fn, ownerId, isO2, nextVarId, rewrites);
                 if (s != cr.start() || e != cr.end() || st != cr.step()) {
                     cr =
                             new HirExpr.CountedRangeLoop(
@@ -187,7 +187,7 @@ public final class TensorOptPass implements HirPass {
                 }
             }
             List<HirExpr> nb =
-                    rewriteStatements(module, fn, ownerId, f.body(), isO2, nextVarId, rewrites);
+                    rewriteStatements(facts, fn, ownerId, f.body(), isO2, nextVarId, rewrites);
             return (iter == f.iterable() && cr == f.countedRange() && nb == f.body())
                     ? f
                     : new HirExpr.For(
@@ -203,13 +203,12 @@ public final class TensorOptPass implements HirPass {
         }
         if (expr instanceof HirExpr.Try t) {
             List<HirExpr> tb =
-                    rewriteStatements(module, fn, ownerId, t.tryBody(), isO2, nextVarId, rewrites);
+                    rewriteStatements(facts, fn, ownerId, t.tryBody(), isO2, nextVarId, rewrites);
             List<HirExpr.HirCatch> nc = null;
             for (int i = 0; i < t.catches().size(); i++) {
                 HirExpr.HirCatch cc = t.catches().get(i);
                 List<HirExpr> cb =
-                        rewriteStatements(
-                                module, fn, ownerId, cc.body(), isO2, nextVarId, rewrites);
+                        rewriteStatements(facts, fn, ownerId, cc.body(), isO2, nextVarId, rewrites);
                 if (cb != cc.body()) {
                     if (nc == null) nc = new ArrayList<>(t.catches());
                     nc.set(
@@ -227,7 +226,7 @@ public final class TensorOptPass implements HirPass {
             }
             List<HirExpr> fb =
                     rewriteStatements(
-                            module, fn, ownerId, t.finallyBody(), isO2, nextVarId, rewrites);
+                            facts, fn, ownerId, t.finallyBody(), isO2, nextVarId, rewrites);
             if (tb == t.tryBody() && nc == null && fb == t.finallyBody()) {
                 return t;
             }
@@ -247,12 +246,12 @@ public final class TensorOptPass implements HirPass {
                     t.meta());
         }
         return HirRewriter.rewriteChildren(
-                expr, c -> rewriteNestedExpr(c, module, fn, ownerId, isO2, nextVarId, rewrites));
+                expr, c -> rewriteNestedExpr(c, facts, fn, ownerId, isO2, nextVarId, rewrites));
     }
 
     private HirExpr optStandaloneExpr(
             HirExpr expr,
-            HirModule module,
+            HirTensorFacts facts,
             HirFunction fn,
             int ownerId,
             boolean isO2,
@@ -260,12 +259,11 @@ public final class TensorOptPass implements HirPass {
             int[] rewrites) {
         HirExpr cur = expr;
         if (isO2 && containsAnyTensorOp(List.of(cur))) {
-            HirTensorLifter lifter = new HirTensorLifter(module, fn);
+            HirTensorLifter lifter = new HirTensorLifter(facts, fn, null);
             cur = TensorO2Optimizer.optEGraphInsideExpr(cur, lifter, ownerId, nextVarId, rewrites);
         }
-        Map<Integer, TensorInfo> varInfos =
-                HirTensorInfoInference.collectFunctionVarInfos(fn, module);
-        return optExpr(cur, module, varInfos, rewrites);
+        Map<Integer, TensorInfo> varInfos = facts.varInfos(fn);
+        return optExpr(cur, facts.module(), varInfos, rewrites);
     }
 
     // ---------------------------------------------------------------- -O1/-O2 direct expression
@@ -569,8 +567,7 @@ public final class TensorOptPass implements HirPass {
      * without recomputation ({@code BIP090-I2}).
      */
     private static Map<Integer, Integer> computeExternalReads(
-            List<HirExpr> fnBody, List<HirExpr> scopeStmts) {
-        Map<Integer, Integer> fnReads = HirTensorInfoInference.countVarReadsInList(fnBody);
+            Map<Integer, Integer> fnReads, List<HirExpr> scopeStmts) {
         Map<Integer, Integer> localReads = HirTensorInfoInference.countVarReadsInList(scopeStmts);
         Map<Integer, Integer> ext = new HashMap<>();
         for (Map.Entry<Integer, Integer> e : fnReads.entrySet()) {
