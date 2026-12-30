@@ -70,12 +70,12 @@ Avoid introducing unnecessary boxing, extra per-node/per-call allocations, deep 
 
 ### Milestone / PR gate (end of session)
 
-- **Multi-core workstations (`>= 8` CPUs)**: run the fast local parallel gate (plus `--argon` / `--dogfood` if touched) and let GitHub Actions enforce the 100% 7-scope JaCoCo + 11-engine (`BIP067`) matrix (or pass `--full --protect-batest` for local container parity inside `babble-ci:jdk25-node24`):
+- **Multi-core workstations (`>= 8` CPUs)**: use `./src/tools/ci_gate.sh --protect-batest` for broad inner-loop checks, then **before opening the PR**: (1) commit and push `origin/<branch>`, (2) run the JaCoCo coverage gate (`./src/tools/ci_gate.sh --coverage --protect-batest` inside `babble-ci:jdk25-node24`, or `./src/tools/ci_gate.sh --protect-batest` + `mvn -q verify -Pbatest`, plus `--argon` / `--dogfood` if touched), (3) close any coverage drop (with Java-value unit tests under `src/test/java` when `.batest.md` is frozen on Track B/C, or `-crib` probes via [`batest-coverage`](../../batest-coverage/SKILL.md) + `./src/tools/ci_gate.sh --coverage-scope <scope> --inspect <Classes>` when `.batest.md` is not frozen) and commit and push `origin/<branch>`, (4) rebase/squash onto fresh `origin/master`, push, and **only then** open the PR:
 
   ```bash
-  ./src/tools/ci_gate.sh --protect-batest
+  ./src/tools/ci_gate.sh --coverage --protect-batest
   ```
-- **Low-CPU hosts (`<= 2` CPUs, e.g., cloud devboxes)**: do **not** run broad local `./src/tools/ci_gate.sh` sweeps, full multi-mode `batest`, or standalone dogfood builds locally (they routinely hit 10-minute timeouts). Verify locally with `-crib` neighbor specs, single-leg unit/boundary tests, Spotless, `-format -check`, `audit_file_sizes.py --check-hard-limit`, and `scene.ppm`, then open a PR and watch GitHub Actions (`gh pr checks <N> --watch`).
+- **Low-CPU hosts (`<= 2` CPUs, e.g., cloud devboxes)**: do **not** run broad local `./src/tools/ci_gate.sh` sweeps, full multi-mode `batest`, or standalone dogfood builds locally (they routinely hit 10-minute timeouts). Verify locally with `-crib` neighbor specs, single-leg unit/boundary tests, Spotless, `-format -check`, `audit_file_sizes.py --check-hard-limit`, and `scene.ppm`, then **before opening the PR**: (1) commit and push `origin/<branch>`, (2) run `./src/tools/ci_gate.sh --coverage --protect-batest` (auto-dispatching `maven.yml` on `origin/<branch>`), (3) close any coverage drop locally (Java-value unit tests under `src/test/java` on Track B/C when `.batest.md` is frozen, or `-crib` probes when `.batest.md` is not frozen) and commit and push `origin/<branch>`, (4) rebase/squash onto fresh `origin/master`, push, and **only then** open the PR and watch GitHub Actions (`gh pr checks <N> --watch --fail-fast`).
 - **Checklist commands**:
 
   ```bash

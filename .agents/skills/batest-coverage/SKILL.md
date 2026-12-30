@@ -115,7 +115,7 @@ Removing dead code changes production code: do it only when the user asks, one s
 
 ## Step 5: Verify and report
 
-Before finishing (or opening a pull request), confirm every scope passes and parity holds: on multi-core workstations run `mvn -q verify -Pbatest`; on low-CPU hosts (`<= 2` CPUs), verify the modified files with the filtered `-Pbatest` check above and let `./src/tools/ci_gate.sh --full` (auto-delegating to GitHub Actions) or the PR's CI run the full 7-scope aggregate gate. Report:
+Before finishing or opening a pull request, commit and push `origin/<branch>`, then run the full 7-scope JaCoCo coverage gate to confirm every scope passes and parity holds (`mvn -q verify -Pbatest` or `./src/tools/ci_gate.sh --coverage` on multi-core workstations; on low-CPU hosts with `<= 2` CPUs, verify modified files with the filtered `-Pbatest` check above, then run `./src/tools/ci_gate.sh --coverage`, which auto-dispatches `maven.yml` on the pushed `origin/<branch>`—never defer the coverage gate until after opening the PR). If any scope still misses its threshold or floor, repeat the `-crib` probe loop (plus `./src/tools/ci_gate.sh --coverage-scope <scope> --inspect <Classes>` on multi-core), commit and push `origin/<branch>`, and re-verify; open the PR only once the coverage gate is green and pushed. Report:
 
 - the per-scope line and branch table, before and after;
 - the specs added, with the classes and lines each one covers;

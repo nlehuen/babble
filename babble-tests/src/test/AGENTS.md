@@ -74,7 +74,7 @@ When writing a bytecode/reflection or Java-API test, **keep it strictly focused 
 
 ## Fast inner loop vs full verification
 
-**Iterate on one narrow failing scope at a time** — never run the full CI gate on every edit. Skip Spotless during rapid edit/test cycles (`--skip-spotless` or `-Dspotless.check.skip=true`), and run `mvn spotless:apply` before committing. On multi-core hosts, **default fast `./src/tools/ci_gate.sh`** is the standard pre-PR local gate (reserve `--full` for explicit requests or offline full parity checks, and let GitHub Actions enforce the 100% 7-scope JaCoCo gate). When hill-climbing a failing coverage scope, use `./src/tools/ci_gate.sh --coverage-scope <scope> --inspect <Classes>` instead of looping `--full`. Note that plain `mvn test -pl babble-tests` runs 3 sequential Surefire legs (`interpret`, `-O1`, `-O0`), so prefer single-leg `./src/tools/ci_gate.sh --skip-build --mode O1 --test ...` while iterating, and separate multiple `-Dbatest.filter` patterns with commas (`,`), never `|`. On low-CPU hosts (`<= 2` CPUs), stop local runs after `-crib` (new + neighboring `.batest.md` specs) and fast single-leg unit checks, then push a branch/PR and let GitHub Actions run the parallel 26-job matrix (~9–10 min) instead of timing out locally:
+**Iterate on one narrow failing scope at a time** — never run the full CI gate on every edit. Skip Spotless during rapid edit/test cycles (`--skip-spotless` or `-Dspotless.check.skip=true`), and run `mvn spotless:apply` before committing. Use fast `./src/tools/ci_gate.sh` for broad multi-core inner-loop checks. **Before creating any non-docs PR**, (1) commit and push `origin/<branch>`, (2) run the JaCoCo coverage gate (`./src/tools/ci_gate.sh --coverage` or `mvn -q verify -Pbatest`; on `<= 2` CPUs `--coverage` auto-dispatches `maven.yml` on the pushed `origin/<branch>`), (3) hill-climb any missed coverage via `-crib` probes ([`batest-coverage`](../../../.agents/skills/batest-coverage/SKILL.md)) + `./src/tools/ci_gate.sh --coverage-scope <scope> --inspect <Classes>` (never loop `--full`), and commit and push the result, and (4) only then open the PR. Note that plain `mvn test -pl babble-tests` runs 3 sequential Surefire legs (`interpret`, `-O1`, `-O0`), so prefer single-leg `./src/tools/ci_gate.sh --skip-build --mode O1 --test ...` while iterating, and separate multiple `-Dbatest.filter` patterns with commas (`,`), never `|`. On low-CPU hosts (`<= 2` CPUs), stop local runs after `-crib` (new + neighboring `.batest.md` specs) and fast single-leg unit checks, then commit and push `origin/<branch>` and run `./src/tools/ci_gate.sh --coverage` so GitHub Actions runs the parallel 26-job matrix (~9–10 min) before you open the PR:
 
 ```bash
 # Tight single-mode host inner loop (~1–4s per cycle)
@@ -103,11 +103,11 @@ mvn -q -pl babble-tests surefire:test@compiled-tests -Dspotless.check.skip=true 
 ./src/tools/ci_gate.sh --skip-build --mode O1 --test JvmClassAndInterfaceBytecodeTestCase
 mvn -q -pl babble-tests test -Dspotless.check.skip=true -Dtest=ParserGrammarTestCase,FormatterTestCase
 
-# Fast local CI gate (multi-core host, 6 parallel jobs, no JaCoCo; on <= 2 CPUs push a PR to GitHub Actions instead)
+# Fast multi-core inner-loop CI gate (6 parallel jobs, no JaCoCo; skip on <= 2 CPUs)
 ./src/tools/ci_gate.sh
 
-# Full CI parity gate (JDK 25 + Node 24 container, all 12 parallel jobs + 7-scope JaCoCo coverage & BIP067 engine gate; auto-delegates to GitHub Actions on <= 2 CPUs)
-./src/tools/ci_gate.sh --full
+# Pre-PR full CI & 7-scope JaCoCo coverage gate (push origin/<branch> first; runs in JDK 25 + Node 24 container on multi-core, or auto-dispatches maven.yml on origin/<branch> on <= 2 CPUs)
+./src/tools/ci_gate.sh --coverage
 mvn -B package -PO2
 
 # Record one engine's outcomes and judge them against the specs' skip declarations (BIP067); add
