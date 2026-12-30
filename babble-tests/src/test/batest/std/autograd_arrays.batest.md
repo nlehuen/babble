@@ -226,17 +226,84 @@ tuple(6.0, 2.0, 2.0)
 ## Element of an array that can be null
 
 ```babble
+def f = fn (x: double): double -> (
+    def a: mut (array of (double, 1))? = array.of(x)
+    a?.set(0, 2.0 * x)
+    (a?.get(0) otherwise 0.0) * x + (a?.size() otherwise 0)
+)
+def (y, dy) = ag.jvp(f, 3.0, 1.0)
+println(tuple(y, dy, ag.grad(f, 3.0)))
+```
+
+```stdout
+tuple(19.0, 12.0, 12.0)
+```
+
+## Writes to a list and an array through a non-null assertion
+
+```babble
+def f = fn (x: double): double -> (
+    def l: mut (list of double)? = list(1.0)
+    def a: mut (array of double)? = array of double (1)
+    l!.set(0, 2.0 * x)
+    if x > 1.0 then (a!.set(0, l!.get(0)); ()) else ()
+    a!.get(0) * x
+)
+println(tuple(ag.jvp(f, 3.0, 1.0), ag.grad(f, 3.0)))
+```
+
+```stdout
+tuple(tuple(18.0, 12.0), 12.0)
+```
+
+## Writes in a loop to an array that can be null
+
+```babble
+def f = fn (x: double): double -> (
+    def a: mut (array of double)? = array of double (3)
+    for i in 0..<3 do (a?.set(i, x))
+    var s = 0.0
+    for i in 1..<3 do (s += (a?.get(i) otherwise 0.0) * x)
+    s
+)
+println(tuple(ag.jvp(f, 3.0, 1.0), ag.grad(f, 3.0)))
+```
+
+```stdout
+tuple(tuple(18.0, 12.0), 12.0)
+```
+
+## Write through another name of the array
+
+```babble
+def f = fn (x: double): double -> (
+    def a: mut array of double = array of double (1)
+    def b: mut array of double = a
+    b.set(0, 2.0 * x)
+    a.get(0) * x
+)
+println(tuple(ag.jvp(f, 3.0, 1.0), ag.grad(f, 3.0)))
+```
+
+```stdout
+tuple(tuple(18.0, 12.0), 12.0)
+```
+
+## Copy of an array that can be null
+
+```babble
 # skip wasm: rejected at compile time
 def f = fn (x: double): double -> (
     def a: (array of (double, 1))? = array.of(x)
-    (a?.get(0) otherwise 0.0) * x
+    def b = a?.copyOf()
+    (b?.get(0) otherwise 0.0) * x
 )
 println(ag.grad(f, 3.0))
 ```
 
 ```error
 # error regex
-Cannot differentiate a call of an unknown function at line \d+
+Cannot differentiate array operation copy_of at line \d+
 ```
 
 ## Array that is null

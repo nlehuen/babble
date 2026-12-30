@@ -3,6 +3,7 @@ package org.babblelang.ir.hir;
 import java.util.ArrayList;
 import java.util.List;
 import org.babblelang.analysis.interop.AxiomRegistry;
+import org.babblelang.analysis.model.CoreCollectionSpec;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.IntBounds;
@@ -18,6 +19,7 @@ import org.babblelang.analysis.typed.TypedExpr;
 import org.babblelang.analysis.typed.TypedLoweringData;
 import org.babblelang.analysis.typed.TypedParam;
 import org.babblelang.analysis.typed.TypedTypeDecl;
+import org.babblelang.analysis.types.JavaCallTargetResolver;
 import org.babblelang.common.CallSite;
 import org.babblelang.common.ClassShape;
 
@@ -151,6 +153,10 @@ final class HirCallLowerer {
 
         // 1. Safe call recv?.m(args)
         if (sel != null && sel.safeNull()) {
+            HirExpr safeSeq = tryLowerSafeSeqOp(call, sel, args, spreadAdapts, hasNamedArgs, meta);
+            if (safeSeq != null) {
+                return safeSeq;
+            }
             LoweringTargets.FunctionSignature typedSig =
                     binding != null || (!hasNamedArgs && !hasTupleSpread(args))
                             ? builder.lowering.babbleCallSignature(nodeId)
@@ -275,9 +281,9 @@ final class HirCallLowerer {
             return HirBulkCallLowerer.lowerArrayOp(
                     builder,
                     arrOp,
+                    builder.lowerExpr(sel.receiver()),
                     sel,
                     args,
-                    spreadAdapts,
                     lowerPositionalArgs(args, spreadAdapts),
                     meta);
         }
@@ -286,27 +292,37 @@ final class HirCallLowerer {
             return HirBulkCallLowerer.lowerSliceOp(
                     builder,
                     sliceOp,
+                    builder.lowerExpr(sel.receiver()),
                     sel,
                     args,
-                    spreadAdapts,
                     lowerPositionalArgs(args, spreadAdapts),
                     meta);
         }
 
         // 3. Core collection constructor
         if (call instanceof TypedExpr.CollectionNew cn) {
-            if (cn.spec() == org.babblelang.analysis.model.CoreCollectionSpec.LIST
-                    && args.size() == 2) {
-                if ("init".equals(args.get(1).namedParam())) {
-                    return HirBulkCallLowerer.lowerListFilled(builder, args, meta);
-                }
-                if (cn.initFn()) {
-                    return HirBulkCallLowerer.lowerListTabulate(
-                            builder, args, callSite(line, calleeText, args), meta);
-                }
-            }
-            return HirExpr.Call.coreCollection(
-                    cn.spec().kind(), lowerCallArgs(args, spreadAdapts), meta);
+            return lowerCollectionNew(
+                    cn.spec(),
+                    cn.initFn(),
+                    args,
+                    spreadAdapts,
+                    callSite(line, calleeText, args),
+                    meta);
+        }
+        if (call instanceof TypedExpr.InvokeValue iv
+                && iv.resolvedTarget()
+                        instanceof ResolvedTarget.Call.CollectionFactory(var spec, var initFn)) {
+            HirExpr factory = lowerCalleeExpr(call);
+            HirExpr collection =
+                    lowerCollectionNew(
+                            spec,
+                            initFn,
+                            args,
+                            spreadAdapts,
+                            callSite(line, calleeText, args),
+                            meta);
+            return new HirExpr.Block(
+                    List.of(factory, collection), false, new String[0], List.of(), -1, meta);
         }
 
         // 3b. Super call super.m(args)
@@ -713,6 +729,69 @@ final class HirCallLowerer {
             builder.nonCyclicImports.add(dc);
         }
         return dc;
+    }
+
+    private HirExpr lowerCollectionNew(
+            CoreCollectionSpec spec,
+            boolean initFn,
+            List<TypedExpr.CallArg> args,
+            LoweringTargets.SpreadAdapt[] spreadAdapts,
+            CallSite site,
+            ExprMeta meta) {
+        if (spec == CoreCollectionSpec.LIST && args.size() == 2) {
+            if ("init".equals(args.get(1).namedParam())) {
+                return HirBulkCallLowerer.lowerListFilled(builder, args, meta);
+            }
+            if (initFn) {
+                return HirBulkCallLowerer.lowerListTabulate(builder, args, site, meta);
+            }
+        }
+        return HirExpr.Call.coreCollection(spec.kind(), lowerCallArgs(args, spreadAdapts), meta);
+    }
+
+    /**
+     * {@code recv?.m(args)} where {@code m} is a built-in {@code array} or {@code slice} operation:
+     * a null receiver yields null without evaluating the arguments. Null when {@code m} has no
+     * static lowering.
+     */
+    private HirExpr tryLowerSafeSeqOp(
+            TypedExpr call,
+            SelectorView sel,
+            List<TypedExpr.CallArg> args,
+            LoweringTargets.SpreadAdapt[] spreadAdapts,
+            boolean hasNamedArgs,
+            ExprMeta meta) {
+        Type recvType = Type.withoutNull(TypedExpr.rawType(sel.receiver()));
+        boolean spread = hasSpread(args);
+        String name = sel.methodName();
+        int argc = args.size();
+        JavaCallTargetResolver.ResolvedArrayOp arrOp =
+                JavaCallTargetResolver.resolveArrayOp(
+                        recvType, false, name, spread, hasNamedArgs, argc);
+        JavaCallTargetResolver.ResolvedSliceOp sliceOp =
+                arrOp == null
+                        ? JavaCallTargetResolver.resolveSliceOp(
+                                recvType, false, name, spread, hasNamedArgs, argc)
+                        : null;
+        if (arrOp == null && sliceOp == null) {
+            return null;
+        }
+        Type resultType = Type.withoutNull(call.type());
+        HirFlagSetMeta fsMeta = FlagSetHirBuilder.metaFor(builder, resultType);
+        ExprMeta opMeta = fsMeta != null ? meta : meta.withKind(PrimitiveKind.of(resultType));
+        return NdSeqHirBuilder.guardNull(
+                builder,
+                builder.lowerExpr(sel.receiver()),
+                sel.line(),
+                meta,
+                recv -> {
+                    List<HirExpr> posArgs = lowerPositionalArgs(args, spreadAdapts);
+                    return arrOp != null
+                            ? HirBulkCallLowerer.lowerArrayOp(
+                                    builder, arrOp.target(), recv, sel, args, posArgs, opMeta)
+                            : HirBulkCallLowerer.lowerSliceOp(
+                                    builder, sliceOp.target(), recv, sel, args, posArgs, opMeta);
+                });
     }
 
     private SelectorView selectorView(TypedExpr call) {

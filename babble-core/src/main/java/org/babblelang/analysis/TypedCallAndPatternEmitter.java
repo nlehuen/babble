@@ -440,7 +440,7 @@ final class TypedCallAndPatternEmitter {
             return new TypedExpr.TensorOp(
                     b.nextNodeId++, recv, plan, args, callType, b.span(ctx), b.origin(ctx));
         }
-        if (calleeType instanceof Type.CoreCollection cc) {
+        if (calleeType instanceof Type.CoreCollection cc && !"tensor".equals(cc.kind())) {
             if ("array".equals(cc.kind())) {
                 Type elem = cc.typeArguments().isEmpty() ? Type.ANY : cc.typeArguments().get(0);
                 int callNid = b.nextNodeId++;
@@ -459,25 +459,41 @@ final class TypedCallAndPatternEmitter {
                         b.span(ctx),
                         b.origin(ctx));
             }
-            AstExpr directCallee =
-                    calleeExpr instanceof AstExpr.TypeApply ta ? ta.target() : calleeExpr;
+            AstExpr directCallee = CallableTyper.unwrapSingleExprBlocks(calleeExpr);
+            while (directCallee instanceof AstExpr.TypeApply ta) {
+                directCallee = CallableTyper.unwrapSingleExprBlocks(ta.target());
+            }
+            CoreCollectionSpec spec = CoreCollectionSpec.of(cc.kind());
+            boolean initFn = b.results.listInitFnCalls.contains(ctx);
             if (directCallee instanceof AstExpr.Ident id
                     && b.pass.analysis.lowering().builtinIdent(id)
                             == LoweringMetadata.BuiltinIdentKind.COLLECTION) {
-                CoreCollectionSpec spec = CoreCollectionSpec.of(cc.kind());
-                if (spec != null) {
-                    return new TypedExpr.CollectionNew(
-                            b.nextNodeId++,
-                            spec,
-                            cc.typeArguments(),
-                            calleeSpan,
-                            args,
-                            b.results.listInitFnCalls.contains(ctx),
-                            callType,
-                            b.span(ctx),
-                            b.origin(ctx));
-                }
+                return new TypedExpr.CollectionNew(
+                        b.nextNodeId++,
+                        spec,
+                        cc.typeArguments(),
+                        calleeSpan,
+                        args,
+                        initFn,
+                        callType,
+                        b.span(ctx),
+                        b.origin(ctx));
             }
+            TypedExpr factory = b.buildExpr(calleeExpr);
+            return new TypedExpr.InvokeValue(
+                    b.nextNodeId++,
+                    factory,
+                    calleeSpan,
+                    calleeLine,
+                    calleeCheckedType,
+                    args,
+                    null,
+                    spreadAdapts,
+                    new ResolvedTarget.Call.CollectionFactory(spec, initFn),
+                    checkedType,
+                    callType,
+                    b.span(ctx),
+                    b.origin(ctx));
         }
         if (b.pass.analysis.calls().isDelegatingThisCall(ctx)) {
             int ctorIdx = b.results.resolvedConstructorIndices.getOrDefault(ctx, 0);

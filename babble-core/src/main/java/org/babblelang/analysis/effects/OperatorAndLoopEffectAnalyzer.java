@@ -117,7 +117,10 @@ final class OperatorAndLoopEffectAnalyzer {
             w.flow.recordActiveTryUnwinds();
         }
         Object loopKey = ctx.binding() != null ? ctx.binding() : ctx;
-        Type loopVarType = ctx.varType();
+        // An array or slice element that converts to a tensor keeps the element's buffer: the loop
+        // variable borrows it (BIP108-D2).
+        final boolean tensorView = w.tree.lowering().forElemTensorCoerce(ctx.nodeId()) != null;
+        Type loopVarType = tensorView ? ctx.elemType() : ctx.varType();
         ValueRef elemRef;
         if (loopVarType == null || ec.javaResolver.isDeeplyImmutable(loopVarType)) {
             elemRef = ValueRef.EMPTY;
@@ -133,8 +136,11 @@ final class OperatorAndLoopEffectAnalyzer {
         Capability rawElemCap =
                 resolveForElementCapability(ec, w, iterType, iterEval.cap(), loopVarType, info);
         Type seqElemType = ec.host.extractSequenceElement(iterType);
+        final boolean tensorLoan = tensorView && rawElemCap != Capability.CONST_SHARED;
         final Capability loopElemCap =
-                EffectEscapeRules.adaptSamBranchCap(rawElemCap, seqElemType, loopVarType);
+                tensorLoan
+                        ? Capability.CONST_BORROWED
+                        : EffectEscapeRules.adaptSamBranchCap(rawElemCap, seqElemType, loopVarType);
         EffectFlowState.LoopBreakAcc breakAcc = new EffectFlowState.LoopBreakAcc();
         w.flow.loopBreaks.push(breakAcc);
         EffectFlowState.ActiveForLoop activeLoop =
@@ -165,6 +171,9 @@ final class OperatorAndLoopEffectAnalyzer {
                     cur -> {
                         w.flow.restore(cur);
                         w.flow.env.put(loopKey, loopElemRef);
+                        if (tensorLoan) {
+                            w.flow.markTensorLoanNodes(loopElemRef);
+                        }
                         if (loopKey != null) {
                             w.flow.setBindingCap(loopKey, loopElemCap);
                         }

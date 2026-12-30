@@ -181,6 +181,12 @@ final class CallSolver {
             return Type.union(results);
         }
         if (callee instanceof Type.CoreCollection cc) {
+            if ("tensor".equals(cc.kind())) {
+                checker.warn(
+                        AstText.compact(ctx.callee()) + " is not callable (use tensor.of(...))",
+                        ctx);
+                return Type.ERROR;
+            }
             return collections.coreCollectionCall(
                     cc.kind(),
                     cc.typeArguments().isEmpty() ? null : cc.typeArguments(),

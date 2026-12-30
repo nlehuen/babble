@@ -47,13 +47,11 @@ final class HirAdActivityAnalysis {
                         c.target() instanceof HirCallTarget.JavaMethod jm
                                 && ("add".equals(jm.target().method().getName())
                                         || "set".equals(jm.target().method().getName()))
-                                && c.receiver() instanceof HirExpr.VarRead vr
-                                && isVarActive(vr.var());
+                                && isVarActive(aliasedVar(c.receiver()));
                 case HirExpr.Intrinsic in ->
                         in.op() instanceof HirIntrinsic.ArrayOp ao
                                 && ao.kind() == LoweringTargets.ArrayOpKind.SET
-                                && in.receiver() instanceof HirExpr.VarRead vr
-                                && isVarActive(vr.var());
+                                && isVarActive(aliasedVar(in.receiver()));
                 default -> false;
             }
         };
@@ -107,6 +105,10 @@ final class HirAdActivityAnalysis {
                     case HirExpr.Def d -> {
                         if (any[0]) {
                             activate(d.var());
+                        } else if (isVarActive(d.var())
+                                && d.var().primitiveKind() == PrimitiveKind.NONE) {
+                            // A write through the new name also changes the object of the old one
+                            activateReceiver(d.value());
                         }
                         yield any[0];
                     }
@@ -148,9 +150,21 @@ final class HirAdActivityAnalysis {
     }
 
     private void activateReceiver(HirExpr receiver) {
-        if (receiver instanceof HirExpr.VarRead r) {
-            activate(r.var());
+        HirVar v = aliasedVar(receiver);
+        if (v != null) {
+            activate(v);
         }
+    }
+
+    /** The variable whose object {@code e} reads, such as {@code a} for {@code a!}, or null. */
+    private static HirVar aliasedVar(HirExpr e) {
+        return switch (e) {
+            case HirExpr.VarRead r -> r.var();
+            case HirExpr.Coerce c -> aliasedVar(c.operand());
+            case HirExpr.Annotation a -> aliasedVar(a.operand());
+            case HirExpr.As a -> aliasedVar(a.left());
+            case null, default -> null;
+        };
     }
 
     private static boolean isDifferentiable(TensorCallPlan plan) {

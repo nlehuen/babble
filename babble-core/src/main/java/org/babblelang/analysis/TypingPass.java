@@ -47,6 +47,7 @@ final class TypingPass {
     final Map<AstNode, LoweringTargets.JavaSamTarget> samTargets = new IdentityHashMap<>();
     final Map<AstExpr.For, LoweringTargets.JavaSamTarget> forElemSamTargets =
             new IdentityHashMap<>();
+    final Map<AstExpr.For, Type.Tensor> forElemTensorCoercions = new IdentityHashMap<>();
     final Map<AstExpr.As, LoweringTargets.JavaSamTarget> asSamTargets = new IdentityHashMap<>();
 
     final Set<AstNode> inProgress = Collections.newSetFromMap(new IdentityHashMap<>());

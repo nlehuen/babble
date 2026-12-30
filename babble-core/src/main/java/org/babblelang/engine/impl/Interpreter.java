@@ -1376,7 +1376,7 @@ public class Interpreter {
             elem = InterpreterAutogradOps.cast(elem, Values.widenNumeric(elem, elemRank));
         }
         org.babblelang.analysis.model.Type.Tensor elemCoerce =
-                scopes.lowering().tensorCoercion(ctx);
+                scopes.lowering().forElemTensorCoercion(ctx);
         if (elemCoerce != null) {
             elem = InterpreterNdSeqOps.coerceToTensor(elemCoerce, elem);
         }
@@ -1609,7 +1609,11 @@ public class Interpreter {
             Object[] raw = arguments(ctx);
             Object[] args = bindStaticArguments(ctx, raw);
             setLast(ctx);
-            InterpreterArrayOps.rejectArrayCall(receiver, args);
+            Object traced =
+                    InterpreterArrayOps.traceSafeCall(ctx, selector.member(), receiver, args);
+            if (traced != InterpreterArrayOps.NOT_HANDLED) {
+                return traced;
+            }
             return Types.check(
                     callable.call(runtime, args, effectiveCallNames(ctx, raw), site),
                     scopes.lowering().checkedType(ctx));

@@ -81,6 +81,7 @@ final class TypedTreeEmitter {
     final Map<BindingId, BindingInfo> bindingInfos = new LinkedHashMap<>();
     final Map<BindingId, Integer> boundCallableIds = new LinkedHashMap<>();
     final Map<AstNode, TypedExpr> exprByCtx = new IdentityHashMap<>();
+    private final Map<AstExpr.For, TypedExpr.For> forLoops = new IdentityHashMap<>();
 
     final Map<Integer, LoweringTargets.JavaSamTarget> exprSamTargets = new HashMap<>();
     final Map<Integer, LoweringTargets.OverloadSelection> exprOverloadSelections = new HashMap<>();
@@ -262,11 +263,12 @@ final class TypedTreeEmitter {
         }
         for (Map.Entry<AstNode, Type.Tensor> e : results.tensorCoercions.entrySet()) {
             astLowering.setTensorCoercion(e.getKey(), e.getValue());
-            if (e.getKey() instanceof AstExpr.For forAst) {
-                TypedExpr ex = exprByCtx.get(forAst);
-                if (ex != null) {
-                    tree.lowering().setForElemTensorCoerce(ex.nodeId(), e.getValue());
-                }
+        }
+        for (Map.Entry<AstExpr.For, Type.Tensor> e : results.forElemTensorCoercions.entrySet()) {
+            astLowering.setForElemTensorCoercion(e.getKey(), e.getValue());
+            TypedExpr.For loop = forLoops.get(e.getKey());
+            if (loop != null) {
+                tree.lowering().setForElemTensorCoerce(loop.nodeId(), e.getValue());
             }
         }
         for (Map.Entry<AstNode, org.babblelang.analysis.model.AutogradPlan> e :
@@ -314,11 +316,11 @@ final class TypedTreeEmitter {
         TypedExpr built = dispatchExpr(ctx);
         TypedExpr factTarget = built instanceof TypedExpr.Widen w ? w.expr() : built;
         recordExprFacts(ctx, factTarget);
-        boolean selfHandledWiden =
-                ctx instanceof AstExpr.For
-                        || ctx instanceof AstExpr.Def
+        boolean convertsOwnValue =
+                ctx instanceof AstExpr.Def
                         || (ctx instanceof AstExpr.Assign ac && !ac.op().isCompound());
-        if (!selfHandledWiden) {
+        // The widening rank of a loop is that of its variable.
+        if (!convertsOwnValue && !(ctx instanceof AstExpr.For)) {
             Integer rank = results.widened.get(ctx);
             if (rank != null && rank > 0) {
                 if (!(built instanceof TypedExpr.Widen existing
@@ -327,6 +329,8 @@ final class TypedTreeEmitter {
                     built = maybeWrapWiden(built, rank, ctx);
                 }
             }
+        }
+        if (!convertsOwnValue) {
             Type.Tensor coercedTensor = results.tensorCoercions.get(ctx);
             if (coercedTensor != null) {
                 built = maybeWrapTensorCoerce(built, coercedTensor, ctx);
@@ -723,23 +727,26 @@ final class TypedTreeEmitter {
         loopStack.push(lid);
         TypedExpr body = buildBlock(ctx.body(), false);
         loopStack.pop();
-        return new TypedExpr.For(
-                nextNodeId++,
-                lid,
-                binding,
-                ctx.name(),
-                declTypeOf(ctx),
-                iterable,
-                mapForProtocol(info),
-                forInfo,
-                info != null ? info.elemType() : Type.ANY,
-                results.widened.getOrDefault(ctx, 0),
-                results.forElemSamTargets.get(ctx),
-                null,
-                body,
-                typeOf(ctx),
-                span(ctx),
-                origin(ctx));
+        TypedExpr.For loop =
+                new TypedExpr.For(
+                        nextNodeId++,
+                        lid,
+                        binding,
+                        ctx.name(),
+                        declTypeOf(ctx),
+                        iterable,
+                        mapForProtocol(info),
+                        forInfo,
+                        info != null ? info.elemType() : Type.ANY,
+                        results.widened.getOrDefault(ctx, 0),
+                        results.forElemSamTargets.get(ctx),
+                        null,
+                        body,
+                        typeOf(ctx),
+                        span(ctx),
+                        origin(ctx));
+        forLoops.put(ctx, loop);
+        return loop;
     }
 
     private TypedExpr buildTry(AstExpr.Try ctx) {

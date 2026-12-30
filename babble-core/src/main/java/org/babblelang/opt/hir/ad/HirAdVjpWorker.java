@@ -103,6 +103,19 @@ final class HirAdVjpWorker {
         return tree instanceof ParamTreeNode.ListNode || tree instanceof ParamTreeNode.ArrayNode;
     }
 
+    /**
+     * Makes {@code alias}, another view of the object in {@code source}, use its cotangent when it
+     * is a container: an update in place through either name has to reach both.
+     */
+    private boolean sharesContainer(HirVar alias, HirVar source) {
+        if (!activity.isVarActive(source) || !isContainer(source) || !isContainer(alias)) {
+            return false;
+        }
+        cotVars.put(alias.id(), ensureCotVar(source));
+        aliases.put(alias.id(), source);
+        return true;
+    }
+
     /** Whether nothing has contributed to the cotangent of {@code primalVar} yet. */
     boolean isCotDead(HirVar primalVar) {
         HirVar cv = cotVars.get(primalVar.id());
@@ -614,6 +627,9 @@ final class HirAdVjpWorker {
                 HirVar opVar = lowerToTempVar(c.operand(), fwd, rev);
                 HirVar outVar =
                         freshActiveOutVar(c, c.withOperand(HirAdContext.varRead(opVar, line)), fwd);
+                if (sharesContainer(outVar, opVar)) {
+                    yield HirAdContext.varRead(outVar, line);
+                }
                 if (activity.isVarActive(opVar)) {
                     rev.add(() ->
                             emitIfCotLive(
@@ -633,6 +649,9 @@ final class HirAdVjpWorker {
                 HirVar opVar = lowerToTempVar(a.operand(), fwd, rev);
                 HirVar outVar =
                         freshActiveOutVar(a, a.withOperand(HirAdContext.varRead(opVar, line)), fwd);
+                if (sharesContainer(outVar, opVar)) {
+                    yield HirAdContext.varRead(outVar, line);
+                }
                 if (activity.isVarActive(opVar)) {
                     rev.add(() ->
                             emitIfCotLive(
@@ -654,6 +673,9 @@ final class HirAdVjpWorker {
                                         a.targetDescriptor(),
                                         a.meta()),
                                 fwd);
+                if (sharesContainer(outVar, opVar)) {
+                    yield HirAdContext.varRead(outVar, line);
+                }
                 if (activity.isVarActive(opVar)) {
                     rev.add(() ->
                             emitIfCotLive(
