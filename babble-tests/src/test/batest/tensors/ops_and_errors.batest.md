@@ -388,6 +388,7 @@ error[E0240]: Tensor reshape element-count mismatch: cannot reshape (2, 3) to (4
 ## Error: Reshape of a dynamic tensor to a fixed element count
 
 ```babble
+# skip babblebabble: has no tensor runtime
 def flat: tensor of (float, dyn) = (tensor of (float, 5)).ones()
 discard(flat.reshape of (2, 2) ())
 ```
@@ -399,6 +400,7 @@ Cannot reshape [5] to [2, 2]
 ## Error: Reshape of a dynamic tensor with an axis that cannot be inferred
 
 ```babble
+# skip babblebabble: has no tensor runtime
 def flat: tensor of (float, dyn) = (tensor of (float, 5)).ones()
 discard(flat.reshape of (2, dyn) ())
 ```
