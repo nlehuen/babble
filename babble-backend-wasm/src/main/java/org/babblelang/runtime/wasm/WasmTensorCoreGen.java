@@ -130,6 +130,7 @@ public final class WasmTensorCoreGen {
     public final int fnTensorHash;
     public final int fnTensorFmt;
     public final int fnTensorTypeCheck;
+    public final int fnFormatShape;
     public final WasmQuantDequantGen quant;
     private final WasmGpuRuntimeGen gpuRuntime;
 
@@ -363,6 +364,12 @@ public final class WasmTensorCoreGen {
                         "tensor_type_check",
                         ts.internFuncType(List.of(refAnyNull, i32, i32, refI32Arr), List.of(i32)),
                         List.of("v", "expDt", "expRank", "expDims"));
+        var dFormatShape =
+                mod.addFunction(
+                        "tensor_format_shape",
+                        ts.internFuncType(
+                                List.of(refI32Arr), List.of(WasmValType.ref(ts.stringType))),
+                        List.of("sh"));
 
         this.fnAllocStorage = dAlloc.funcIndex();
         this.fnReadF64 = dReadF64.funcIndex();
@@ -400,6 +407,7 @@ public final class WasmTensorCoreGen {
         this.fnTensorHash = dHash.funcIndex();
         this.fnTensorFmt = dFmt.funcIndex();
         this.fnTensorTypeCheck = dCheck.funcIndex();
+        this.fnFormatShape = dFormatShape.funcIndex();
 
         emitAllocStorage(dAlloc);
         emitReadF64(dReadF64);
@@ -438,6 +446,37 @@ public final class WasmTensorCoreGen {
         body.emitTensorHash(dHash);
         body.emitTensorFmt(dFmt);
         body.emitTensorTypeCheck(dCheck);
+        emitFormatShape(dFormatShape);
+    }
+
+    private void emitFormatShape(WasmModule.FuncDef fn) {
+        WasmCodeBuilder c = fn.code();
+        int len = fn.addLocal("len", WasmValType.I32, 1);
+        int i = fn.addLocal("i", WasmValType.I32, 1);
+        int res = fn.addLocal("res", WasmValType.ref(ts.stringType), 1);
+        rt.emitStringLit(c, "[");
+        c.localSet(res);
+        c.localGet(0).arrayLen().localSet(len);
+        c.i32Const(0).localSet(i);
+        c.block().loop();
+        c.localGet(i).localGet(len).op(SimpleOp.I32_GE_S).brIf(1);
+        c.localGet(i).i32Const(0).op(SimpleOp.I32_GT_S).if_();
+        c.localGet(res);
+        rt.emitStringLit(c, ", ");
+        c.call(rt.fnStrConcat).localSet(res);
+        c.end();
+        c.localGet(res)
+                .localGet(0)
+                .localGet(i)
+                .arrayGet(ts.i32ArrType)
+                .call(rt.fnIntToStr)
+                .call(rt.fnStrConcat)
+                .localSet(res);
+        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
+        c.end().end();
+        c.localGet(res);
+        rt.emitStringLit(c, "]");
+        c.call(rt.fnStrConcat);
     }
 
     void emitThrow(WasmCodeBuilder c, String msg) {

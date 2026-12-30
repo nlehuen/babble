@@ -28,7 +28,6 @@ public final class WasmTensorNormGen {
     public final int fnMatmulMulti;
     public final int fnMatmulIndexed;
     public final int fnClamp;
-    public final int fnFormatShape;
     public final int fnShapesEqual;
     public final int fnComputeBroadcastShape;
 
@@ -52,7 +51,6 @@ public final class WasmTensorNormGen {
         WasmValType refTNull = WasmValType.refNull(ts.tensorType);
         WasmValType refI32 = core.refI32Arr;
         WasmValType refAnyArr = core.refAnyArr;
-        WasmValType refStr = WasmValType.ref(ts.stringType);
 
         var dFastExp =
                 mod.addFunction(
@@ -106,11 +104,6 @@ public final class WasmTensorNormGen {
                                 List.of(refT, core.refAnyNull, core.refAnyNull, i32),
                                 List.of(refT)),
                         List.of("x", "lo", "hi", "reuse"));
-        var dFormatShape =
-                mod.addFunction(
-                        "tensor_format_shape",
-                        ts.internFuncType(List.of(refI32), List.of(refStr)),
-                        List.of("sh"));
         var dShapesEqual =
                 mod.addFunction(
                         "tensor_shapes_equal",
@@ -131,7 +124,6 @@ public final class WasmTensorNormGen {
         this.fnMatmulMulti = dMatmulMulti.funcIndex();
         this.fnMatmulIndexed = dMatmulIndexed.funcIndex();
         this.fnClamp = dClamp.funcIndex();
-        this.fnFormatShape = dFormatShape.funcIndex();
         this.fnShapesEqual = dShapesEqual.funcIndex();
         this.fnComputeBroadcastShape = dBroadcastShape.funcIndex();
 
@@ -144,7 +136,6 @@ public final class WasmTensorNormGen {
         emitMatmulMulti(dMatmulMulti);
         emitMatmulIndexed(dMatmulIndexed);
         emitClamp(dClamp);
-        emitFormatShape(dFormatShape);
         emitShapesEqual(dShapesEqual);
         emitComputeBroadcastShape(dBroadcastShape);
     }
@@ -1194,36 +1185,6 @@ public final class WasmTensorNormGen {
                 .structNew(ts.tensorType);
     }
 
-    private void emitFormatShape(WasmModule.FuncDef fn) {
-        WasmCodeBuilder c = fn.code();
-        int len = fn.addLocal("len", WasmValType.I32, 1);
-        int i = fn.addLocal("i", WasmValType.I32, 1);
-        int res = fn.addLocal("res", WasmValType.ref(ts.stringType), 1);
-        rt.emitStringLit(c, "[");
-        c.localSet(res);
-        c.localGet(0).arrayLen().localSet(len);
-        c.i32Const(0).localSet(i);
-        c.block().loop();
-        c.localGet(i).localGet(len).op(SimpleOp.I32_GE_S).brIf(1);
-        c.localGet(i).i32Const(0).op(SimpleOp.I32_GT_S).if_();
-        c.localGet(res);
-        rt.emitStringLit(c, ", ");
-        c.call(rt.fnStrConcat).localSet(res);
-        c.end();
-        c.localGet(res)
-                .localGet(0)
-                .localGet(i)
-                .arrayGet(ts.i32ArrType)
-                .call(rt.fnIntToStr)
-                .call(rt.fnStrConcat)
-                .localSet(res);
-        c.localGet(i).i32Const(1).op(SimpleOp.I32_ADD).localSet(i).br(0);
-        c.end().end();
-        c.localGet(res);
-        rt.emitStringLit(c, "]");
-        c.call(rt.fnStrConcat);
-    }
-
     private void emitShapesEqual(WasmModule.FuncDef fn) {
         WasmCodeBuilder c = fn.code();
         int len = fn.addLocal("len", WasmValType.I32, 2);
@@ -1305,10 +1266,10 @@ public final class WasmTensorNormGen {
                 .op(SimpleOp.I32_AND)
                 .if_();
         rt.emitStringLit(c, "Cannot broadcast shapes ");
-        c.localGet(0).call(fnFormatShape).call(rt.fnStrConcat);
+        c.localGet(0).call(core.fnFormatShape).call(rt.fnStrConcat);
         rt.emitStringLit(c, " and ");
         c.call(rt.fnStrConcat);
-        c.localGet(1).call(fnFormatShape).call(rt.fnStrConcat);
+        c.localGet(1).call(core.fnFormatShape).call(rt.fnStrConcat);
         c.i32Const(0).call(rt.fnThrowMsg).unreachable();
         c.end();
         c.localGet(outSh)
