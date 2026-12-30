@@ -108,12 +108,9 @@ public final class ConcreteCollectionNothrow {
         }
         if (cur instanceof TypedExpr.InvokeValue iv
                 && iv.calleeExpr().type() instanceof Type.CoreCollection cc) {
-            CoreCollectionSpec spec = CoreCollectionSpec.of(cc.kind());
-            if (spec == CoreCollectionSpec.LIST
-                    || spec == CoreCollectionSpec.SET
-                    || spec == CoreCollectionSpec.MAP
-                    || spec == CoreCollectionSpec.ENTRY) {
-                return spec;
+            String k = cc.kind();
+            if ("list".equals(k) || "set".equals(k) || "map".equals(k) || "entry".equals(k)) {
+                return CoreCollectionSpec.of(k);
             }
         }
         return null;
