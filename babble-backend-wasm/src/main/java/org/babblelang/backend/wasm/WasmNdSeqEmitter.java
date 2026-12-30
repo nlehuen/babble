@@ -385,6 +385,7 @@ final class WasmNdSeqEmitter {
                 fn.emitBoxed(recv);
                 fn.emitAs(args.get(0), dbl ? PrimitiveKind.DOUBLE : PrimitiveKind.FLOAT);
                 fn.emitBoxed(args.get(1));
+                c.i32Const(line).call(ndOps.fnAsSlice);
                 c.i32Const(line).call(ndBlas.ensureAxpyAny(dbl));
                 c.refNull(ts.anyType);
                 ctx.stackKind = PrimitiveKind.NONE;

@@ -325,7 +325,7 @@ t.permute(0)
 ```
 
 ```diagnostic
-error[E0303]: permute expects 2 axes, got 1
+error[E0240]: permute expects 2 axes, got 1
   --> <input>:2:1
    |
  2 | t.permute(0)

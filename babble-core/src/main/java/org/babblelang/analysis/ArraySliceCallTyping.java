@@ -1151,7 +1151,7 @@ final class ArraySliceCallTyping {
         if (shape.isFixedRank() && args.size() != shape.fixedRank()) {
             for (AstExpr.CallArg a : args) {
                 if (!isUnderscoreWildcard(checker, a.value())) {
-                    typeSelectorArg(checker, a.value(), shape, -1, false);
+                    typeSelectorArg(checker, a.value(), shape, -1, true);
                 } else {
                     checker.walk.types.put(a.value(), Type.NULL);
                 }

@@ -53,7 +53,7 @@ public final class NdArray implements Iterable<Object> {
         long prod = 1L;
         for (int d : dims) {
             if (d < 0) {
-                throw new NegativeArraySizeException("Negative array dimension: " + d);
+                throw new NegativeArraySizeException(String.valueOf(d));
             }
             prod = Math.multiplyExact(prod, (long) d);
             if (prod > (long) Integer.MAX_VALUE) {

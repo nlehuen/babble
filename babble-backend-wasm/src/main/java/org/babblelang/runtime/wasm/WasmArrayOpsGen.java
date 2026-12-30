@@ -1618,7 +1618,16 @@ public final class WasmArrayOpsGen {
                 .refCast(ts.arrayBaseType)
                 .structGet(ts.arrayBaseType, 0);
         emitTypeDescForJvmElemDesc(c, elemDesc);
-        c.call(fnTdSubtype).else_().i32Const(0).end();
+        c.call(fnTdSubtype).else_();
+        // Slices and rank-N arrays keep half-float elements in a packed backing array.
+        switch (elemDesc) {
+            case "Lorg.babblelang.runtime.jvm.Float16;" ->
+                    c.localGet(valLocal).refTest(ts.float16ArrayType);
+            case "Lorg.babblelang.runtime.jvm.BFloat16;" ->
+                    c.localGet(valLocal).refTest(ts.bfloat16ArrayType);
+            default -> c.i32Const(0);
+        }
+        c.end();
     }
 
     /**

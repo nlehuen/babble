@@ -371,7 +371,7 @@ final class TensorMethodTyping {
                         yield Type.ERROR;
                     }
                     checker.walk.tensorPlans.put(
-                            ctx, TensorCallPlan.simple(OpKind.OP_COPY_TO, dt, false));
+                            ctx, TensorCallPlan.simple(OpKind.OP_COPY_TO_SLICE, dt, false));
                     yield Type.NULL;
                 }
                 Type expectedArr = new Type.Array(t.element());
