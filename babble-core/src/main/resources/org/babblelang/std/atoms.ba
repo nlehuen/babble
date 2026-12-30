@@ -1,27 +1,88 @@
-# Layer 0: Compiler & Intrinsic Core (BIP051-D1, BIP051-D2, BIP051-D22).
-# Zero host dependencies; portable across JVM, wasm-js, and wasm-bare.
-# Auto-imported into the implicit prelude (BIP051-D6, BIP051-D22).
+# Core protocol type aliases, resource-disposal contract, and byte-memory allocation SPI.
+#
+# Every declaration in this module is automatically bound in the implicit prelude across JVM and
+# WebAssembly targets without an explicit module import.
 
+# Sequence of elements traversable by `for` loops and functional pipelines.
 export def Iterable of T = type java.lang.Iterable of T
+
+# Stateful forward cursor yielding elements via `hasNext()` and `next()`.
 export def Iterator of T = type java.util.Iterator of T
+
+# Natural total-ordering contract exposing `compareTo(other)` (negative, zero, or positive).
 export def Comparable of T = type java.lang.Comparable of T
+
+# External ordering contract comparing two values via `compare(a, b)`.
 export def Comparator of T = type java.util.Comparator of T
+
+# Character-sink contract accepting appended characters and character sequences.
 export def Appendable = type java.lang.Appendable
 
+# Deterministic resource-disposal contract for streams, sockets, libraries, and scoped FFI arenas.
+#
+# Implementations release underlying handles or invalidate borrowed views on the first `close()`
+# call; subsequent `close()` calls act as safe no-ops.
 export def Closer = interface (
+    # Releases underlying resources held by this handle (idempotent across repeated calls).
     def close: fn mut io (): void
 )
 
+# Bounds-checked random-access byte buffer backed by heap arrays, linear memory, or FFI views.
+#
+# All indices, offsets, and lengths are measured in bytes within `0..size()`. Out-of-bounds ranges
+# or accesses after the backing buffer or arena has been freed or closed throw an exception.
 export def MemoryBuffer = interface (
-    def size: fn (): int
-    def getByte: fn (index: int): byte
-    def setByte: fn mut (index: int, value: byte): void
-    def copyTo: fn (srcOff: int, dst: mut array of byte, dstOff: int, len: int): void
-    def copyFrom: fn mut (dstOff: int, src: array of byte, srcOff: int, len: int): void
+    # Returns the byte capacity of this buffer.
+    def size: fn (): int  # Total buffer length in bytes (`>= 0`).
+
+    # Reads the byte at `index`; throws if `index` falls outside `0..<size()` or the buffer was freed.
+    def getByte: fn (
+        index: int,  # 0-based byte offset in `0..<size()`.
+    ): byte          # Byte value stored at `index`.
+
+    # Writes `value` at `index`; throws if `index` falls outside `0..<size()` or the buffer was freed.
+    def setByte: fn mut (
+        index: int,   # 0-based byte offset in `0..<size()`.
+        value: byte,  # Byte value to store at `index`.
+    ): void
+
+    # Copies `len` bytes from this buffer into `dst`; throws if either range is out of bounds or freed.
+    def copyTo: fn (
+        srcOff: int,             # Starting 0-based byte offset in this buffer.
+        dst: mut array of byte,  # Destination buffer receiving copied bytes.
+        dstOff: int,             # Starting 0-based byte offset in `dst`.
+        len: int,                # Number of bytes to copy (`>= 0`).
+    ): void
+
+    # Copies `len` bytes from `src` into this buffer; throws if either range is out of bounds or freed.
+    def copyFrom: fn mut (
+        dstOff: int,         # Starting 0-based byte offset in this buffer.
+        src: array of byte,  # Source buffer providing bytes to copy.
+        srcOff: int,         # Starting 0-based byte offset in `src`.
+        len: int,            # Number of bytes to copy (`>= 0`).
+    ): void
 )
 
+# Explicit byte-buffer allocation, resizing, and reclamation service-provider interface.
+#
+# Standard allocators zero-initialize newly allocated and newly grown byte ranges, default `align`
+# to 8 bytes, and throw when a requested byte size is negative.
 export def Allocator = interface (
-    def alloc: fn mut (size: int, align: int = ...): mut unique MemoryBuffer
-    def free: fn mut (buf: mut unique MemoryBuffer): void
-    def realloc: fn mut (buf: mut unique MemoryBuffer, newSize: int, align: int = ...): mut unique MemoryBuffer
+    # Allocates a zero-initialized buffer of `size` bytes; throws if `size < 0`.
+    def alloc: fn mut (
+        size: int,              # Requested buffer length in bytes (`>= 0`).
+        align: int = ...,       # Requested byte alignment (defaults to 8 on standard allocators).
+    ): mut unique MemoryBuffer  # Newly allocated zero-initialized buffer.
+
+    # Consumes `buf` and reclaims its backing storage (a no-op on GC buffers; throws if already released).
+    def free: fn mut (
+        buf: mut unique MemoryBuffer,  # Buffer to reclaim (consumed by this call).
+    ): void
+
+    # Consumes `buf` and returns a `newSize`-byte buffer preserving prefix bytes; throws if `newSize < 0` or released.
+    def realloc: fn mut (
+        buf: mut unique MemoryBuffer,  # Existing buffer to resize (consumed by this call).
+        newSize: int,                  # Target length in bytes (`>= 0`); any grown tail is zero-filled.
+        align: int = ...,              # Requested byte alignment (defaults to 8 on standard allocators).
+    ): mut unique MemoryBuffer         # Resized buffer preserving `min(buf.size(), newSize)` prefix bytes.
 )

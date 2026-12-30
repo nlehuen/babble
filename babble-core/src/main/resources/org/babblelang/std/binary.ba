@@ -1,14 +1,20 @@
-# Layer 1: Pure Portable Binary Buffers, Checked Cursors, Bitstreams & Ring Buffers (BIP083-D2).
-# Zero host imports; safe on JVM, wasm-js, and wasm-bare.
+# Growable binary byte buffers, sticky-error binary cursors, LSB-first bitstreams, and sliding-window ring buffers.
+#
+# All codecs operate purely in memory with explicit little-endian (`LE`) and big-endian (`BE`) byte
+# order across JVM and WebAssembly targets.
 
 def text = import("std/text")
 
 def minInt = fn nothrow (a: int, b: int): int -> (if a < b then (a) else (b))
 def maxInt = fn nothrow (a: int, b: int): int -> (if a > b then (a) else (b))
 
-# Pack up to 4 ASCII characters into a little-endian 32-bit FourCC tag
-# (e.g. packFourCC("IWAD") matches data.getI32LE(0) for bytes ['I','W','A','D']).
-export def packFourCC = fn (s: string): int -> (
+# Packs up to 4 ASCII characters into a 32-bit little-endian FourCC tag.
+#
+# Characters are masked to 8 bits and placed from bits `0..7` (`s.charAt(0)`) up to bits `24..31`
+# (`s.charAt(3)`), zero-padding shorter strings and ignoring characters past index 3.
+export def packFourCC = fn (
+    s: string,  # Tag text of up to 4 ASCII characters (e.g., `"IWAD"`).
+): int -> (     # 32-bit little-endian tag matching `getI32LE(0)` on the 4 tag bytes.
     var out = 0
     var i = 0
     def n = s.length()
@@ -19,8 +25,10 @@ export def packFourCC = fn (s: string): int -> (
     out
 )
 
-# Unpack a little-endian 32-bit FourCC tag back to its ASCII string (skipping trailing/zero bytes).
-export def unpackFourCC = fn (v: int): string -> (
+# Unpacks a 32-bit little-endian FourCC tag back into its ASCII string, omitting zero bytes.
+export def unpackFourCC = fn (
+    v: int,     # 32-bit little-endian FourCC integer to decode.
+): string -> (  # Decoded string of 0..4 characters from low byte to high byte with `0x00` bytes skipped.
     def sb = text.StringBuilder(4)
     var i = 0
     while i < 4 do (
@@ -31,12 +39,17 @@ export def unpackFourCC = fn (v: int): string -> (
     sb.toString()
 )
 
-# Growable unboxed byte buffer with typed LE/BE writers and bulk copies.
-export def ByteBuf = class (initialCapacity: int = 64) (
+# Growable unboxed byte buffer with random access, zero-copy slice views, and endian scalar writers.
+export def ByteBuf = class (
+    initialCapacity: int = 64,  # Initial backing capacity in bytes (values below 16 clamp to 16).
+) (
     private var buf: mut array of byte = array of byte (if initialCapacity < 16 then (16) else (initialCapacity))
     private var len: int = 0
 
-    def ensure = fn mut (extra: int): void -> (
+    # Reserves backing capacity for at least `extra` additional bytes beyond `size()`; throws if `extra < 0`.
+    def ensure = fn mut (
+        extra: int,  # Additional byte capacity required beyond `size()` (`>= 0`).
+    ): void -> (
         if extra < 0 then (throw exception("Negative extra capacity: " + extra))
         def needed = this.len + extra
         if needed <= this.buf.size() then (return)
@@ -45,43 +58,69 @@ export def ByteBuf = class (initialCapacity: int = 64) (
         this.buf = this.buf.copyOf(newCap)
     )
 
+    # Number of bytes currently written in this buffer.
     def size = fn nothrow (): int -> (this.len)
+
+    # Reports whether zero bytes have been written (`size() == 0`).
     def isEmpty = fn nothrow (): bool -> (this.len == 0)
 
+    # Resets `size()` to `0` while keeping the allocated backing array for reuse.
     def clear = fn mut nothrow (): void -> (
         this.len = 0
     )
 
-    def get = fn (idx: int): byte -> (
+    # Reads the byte at `idx`; throws if `idx` falls outside `0..<size()`.
+    def get = fn (
+        idx: int,  # 0-based byte offset in `0..<size()`.
+    ): byte -> (
         if idx < 0 or idx >= this.len then (throw exception("ByteBuf index out of bounds: " + idx))
         this.buf.get(idx)
     )
 
-    def set = fn mut (idx: int, b: byte): void -> (
+    # Overwrites the byte at `idx` without changing `size()`; throws if `idx` falls outside `0..<size()`.
+    def set = fn mut (
+        idx: int,  # 0-based byte offset in `0..<size()`.
+        b: byte,   # Replacement byte value.
+    ): void -> (
         if idx < 0 or idx >= this.len then (throw exception("ByteBuf index out of bounds: " + idx))
         this.buf.set(idx, b)
     )
 
-    def sliceView = fn (off: int, n: int): slice of byte -> (
+    # Returns a zero-copy slice over `[off, off + n)` of the current backing array; throws if out of bounds.
+    def sliceView = fn (
+        off: int,          # Starting 0-based byte offset in `0..size()`.
+        n: int,            # Slice length in bytes (`>= 0`).
+    ): slice of byte -> (  # Zero-copy view sharing the current backing storage until reallocation.
         if off < 0 or n < 0 or off + n > this.len then (
             throw exception("ByteBuf sliceView out of bounds: off=" + off + ", len=" + n)
         )
         this.buf.sliceLen(off, n)
     )
 
-    def writeByte = fn mut (v: int): void -> (
+    # Appends the low 8 bits of `v` (`v & 0xFF`) as a single byte.
+    def writeByte = fn mut (
+        v: int,  # Value whose low 8 bits are appended.
+    ): void -> (
         this.ensure(1)
         this.buf.at(this.len) = byte.wrap(v)
         this.len += 1
     )
 
-    def writeRawByte = fn mut (b: byte): void -> (
+    # Appends `b` to the end of this buffer.
+    def writeRawByte = fn mut (
+        b: byte,  # Byte value to append.
+    ): void -> (
         this.ensure(1)
         this.buf.at(this.len) = b
         this.len += 1
     )
 
-    def writeBytes = fn mut (src: array of byte, off: int = 0, len: int = -1): void -> (
+    # Appends a range of `src`; throws if the resolved byte range falls outside `src`.
+    def writeBytes = fn mut (
+        src: array of byte,  # Source byte buffer to copy from.
+        off: int = 0,        # Starting 0-based byte offset in `src`.
+        len: int = -1,       # Number of bytes to append, or `< 0` for `src.size() - off`.
+    ): void -> (
         def actualLen = if len < 0 then (src.size() - off) else (len)
         if off < 0 or actualLen < 0 or off + actualLen > src.size() then (
             throw exception("Invalid source byte range: off=" + off + ", len=" + actualLen)
@@ -92,7 +131,10 @@ export def ByteBuf = class (initialCapacity: int = 64) (
         this.len += actualLen
     )
 
-    def writeBuf = fn mut (other: ByteBuf): void -> (
+    # Appends all `other.size()` written bytes from `other`.
+    def writeBuf = fn mut (
+        other: ByteBuf,  # Source buffer whose written bytes are appended.
+    ): void -> (
         if other.size() == 0 then (return)
         def n = other.size()
         this.ensure(n)
@@ -100,81 +142,121 @@ export def ByteBuf = class (initialCapacity: int = 64) (
         this.len += n
     )
 
-    def writeI16LE = fn mut (v: int): void -> (
+    # Appends the low 16 bits of `v` as 2 bytes in little-endian order.
+    def writeI16LE = fn mut (
+        v: int,  # Value whose low 16 bits are written little-endian.
+    ): void -> (
         this.ensure(2)
         this.buf.setI16LE(this.len, v)
         this.len += 2
     )
 
-    def writeI16BE = fn mut (v: int): void -> (
+    # Appends the low 16 bits of `v` as 2 bytes in big-endian order.
+    def writeI16BE = fn mut (
+        v: int,  # Value whose low 16 bits are written big-endian.
+    ): void -> (
         this.ensure(2)
         this.buf.setI16BE(this.len, v)
         this.len += 2
     )
 
-    def writeU24LE = fn mut (v: int): void -> (
+    # Appends the low 24 bits of `v` as 3 bytes in little-endian order.
+    def writeU24LE = fn mut (
+        v: int,  # Value whose low 24 bits are written little-endian.
+    ): void -> (
         this.ensure(3)
         this.buf.setI16LE(this.len, v)
         this.buf.at(this.len + 2) = byte.wrap(v >>> 16)
         this.len += 3
     )
 
-    def writeU24BE = fn mut (v: int): void -> (
+    # Appends the low 24 bits of `v` as 3 bytes in big-endian order.
+    def writeU24BE = fn mut (
+        v: int,  # Value whose low 24 bits are written big-endian.
+    ): void -> (
         this.ensure(3)
         this.buf.at(this.len) = byte.wrap(v >>> 16)
         this.buf.setI16BE(this.len + 1, v)
         this.len += 3
     )
 
-    def writeI32LE = fn mut (v: int): void -> (
+    # Appends 32-bit `v` as 4 bytes in little-endian order.
+    def writeI32LE = fn mut (
+        v: int,  # 32-bit value written little-endian.
+    ): void -> (
         this.ensure(4)
         this.buf.setI32LE(this.len, v)
         this.len += 4
     )
 
-    def writeI32BE = fn mut (v: int): void -> (
+    # Appends 32-bit `v` as 4 bytes in big-endian order.
+    def writeI32BE = fn mut (
+        v: int,  # 32-bit value written big-endian.
+    ): void -> (
         this.ensure(4)
         this.buf.setI32BE(this.len, v)
         this.len += 4
     )
 
-    def writeI64LE = fn mut (v: long): void -> (
+    # Appends 64-bit `v` as 8 bytes in little-endian order.
+    def writeI64LE = fn mut (
+        v: long,  # 64-bit value written little-endian.
+    ): void -> (
         this.ensure(8)
         this.buf.setI64LE(this.len, v)
         this.len += 8
     )
 
-    def writeI64BE = fn mut (v: long): void -> (
+    # Appends 64-bit `v` as 8 bytes in big-endian order.
+    def writeI64BE = fn mut (
+        v: long,  # 64-bit value written big-endian.
+    ): void -> (
         this.ensure(8)
         this.buf.setI64BE(this.len, v)
         this.len += 8
     )
 
-    def writeF32LE = fn mut (v: float): void -> (
+    # Appends IEEE-754 single-precision `v` as 4 bytes in little-endian order.
+    def writeF32LE = fn mut (
+        v: float,  # Single-precision value written little-endian.
+    ): void -> (
         this.ensure(4)
         this.buf.setF32LE(this.len, v)
         this.len += 4
     )
 
-    def writeF32BE = fn mut (v: float): void -> (
+    # Appends IEEE-754 single-precision `v` as 4 bytes in big-endian order.
+    def writeF32BE = fn mut (
+        v: float,  # Single-precision value written big-endian.
+    ): void -> (
         this.ensure(4)
         this.buf.setF32BE(this.len, v)
         this.len += 4
     )
 
-    def writeF64LE = fn mut (v: double): void -> (
+    # Appends IEEE-754 double-precision `v` as 8 bytes in little-endian order.
+    def writeF64LE = fn mut (
+        v: double,  # Double-precision value written little-endian.
+    ): void -> (
         this.ensure(8)
         this.buf.setF64LE(this.len, v)
         this.len += 8
     )
 
-    def writeF64BE = fn mut (v: double): void -> (
+    # Appends IEEE-754 double-precision `v` as 8 bytes in big-endian order.
+    def writeF64BE = fn mut (
+        v: double,  # Double-precision value written big-endian.
+    ): void -> (
         this.ensure(8)
         this.buf.setF64BE(this.len, v)
         this.len += 8
     )
 
-    def writeFixedAscii = fn mut (s: string, width: int): void -> (
+    # Appends a fixed-width `width`-byte 7-bit ASCII field, truncating longer strings and NUL-padding shorter ones.
+    def writeFixedAscii = fn mut (
+        s: string,   # Text whose characters are masked with `0x7F` up to `width` bytes.
+        width: int,  # Fixed field length in bytes (`<= 0` writes nothing).
+    ): void -> (
         if width <= 0 then (return)
         this.ensure(width)
         def n = s.length()
@@ -185,7 +267,13 @@ export def ByteBuf = class (initialCapacity: int = 64) (
         this.len += width
     )
 
-    def copyTo = fn (srcOff: int, dst: mut array of byte, dstOff: int, len: int): void -> (
+    # Copies `len` written bytes starting at `srcOff` into `dst` at `dstOff`; throws if either range is out of bounds.
+    def copyTo = fn (
+        srcOff: int,             # Starting 0-based byte offset in `0..size()`.
+        dst: mut array of byte,  # Destination buffer receiving copied bytes.
+        dstOff: int,             # Starting 0-based byte offset in `dst`.
+        len: int,                # Number of bytes to copy (`>= 0`).
+    ): void -> (
         if srcOff < 0 or dstOff < 0 or len < 0 or srcOff + len > this.len or dstOff + len > dst.size() then (
             throw exception("ByteBuf copyTo out of bounds")
         )
@@ -194,16 +282,21 @@ export def ByteBuf = class (initialCapacity: int = 64) (
         )
     )
 
-    def toBytes = fn (): mut unique array of byte -> (
+    # Copies all written bytes into a freshly allocated buffer of length `size()`.
+    def toBytes = fn (): mut unique array of byte -> (  # Fresh `size()`-byte copy of written contents.
         this.buf.copyOf(this.len)
     )
 )
 
-# Checked nothrow binary cursor with sticky error flag (BIP028, BIP051-D8).
+# Bounds-checked sequential binary cursor with a sticky `failed()` error flag instead of exceptions.
+#
+# Out-of-bounds window parameters or any read, skip, or alignment past `remaining()` never throws:
+# it marks `failed()` true, leaves the cursor unadvanced, and returns a zero or empty default value
+# (`0`, `0L`, `0.0f`, `0.0`, an empty byte array, or `""`) on that call and all subsequent reads.
 export def BinaryReader = class (
-    private def data: array of byte,
-    offset: int = 0,
-    len: int = -1
+    private def data: array of byte,  # Backing byte buffer to read from.
+    offset: int = 0,                  # Starting 0-based byte offset in `data` (invalid bounds set `failed()`).
+    len: int = -1,                    # Readable window length in bytes, or `< 0` for `data.size() - offset`.
 ) (
     private def startPos: int = if offset < 0 or offset > this.data.size() then (0) else (offset)
     private def endPos: int = if offset < 0 or offset > this.data.size() then (0) else (
@@ -213,9 +306,18 @@ export def BinaryReader = class (
     private var cur: int = this.startPos
     private var err: bool = offset < 0 or offset > this.data.size() or (len >= 0 and offset + len > this.data.size())
 
+    # Current byte cursor offset relative to `offset` (`0` at the start of the window).
     def pos = fn nothrow (): int -> (this.cur - this.startPos)
+
+    # Number of unread bytes remaining before the end of this reader's window.
     def remaining = fn nothrow (): int -> (this.endPos - this.cur)
-    def hasBytes = fn nothrow (n: int): bool -> (not this.err and n >= 0 and this.cur + n <= this.endPos)
+
+    # Reports whether `not failed()`, `n >= 0`, and at least `n` unread bytes remain.
+    def hasBytes = fn nothrow (
+        n: int,  # Required unread byte count (`>= 0`).
+    ): bool -> (not this.err and n >= 0 and this.cur + n <= this.endPos)
+
+    # Reports whether initial window bounds were invalid or any prior operation exceeded `remaining()`.
     def failed = fn nothrow (): bool -> (this.err)
 
     private def take = fn mut nothrow (n: int): int -> (
@@ -228,47 +330,60 @@ export def BinaryReader = class (
         p
     )
 
-    def skip = fn mut nothrow (n: int): void -> (
+    # Advances the cursor by `n` bytes, or sets `failed()` without advancing if `n < 0` or `remaining() < n`.
+    def skip = fn mut nothrow (
+        n: int,  # Number of bytes to skip (`>= 0`).
+    ): void -> (
         this.take(n)
     )
 
-    def alignTo = fn mut nothrow (align: int): void -> (
+    # Advances `pos()` (relative to `offset`) to the next multiple of `align` bytes, or sets `failed()` on truncation.
+    def alignTo = fn mut nothrow (
+        align: int,  # Byte alignment modulus relative to `offset` (`<= 1` is a no-op).
+    ): void -> (
         if this.err or align <= 1 then (return)
         def rel = this.cur - this.startPos
         def rem = rel % align
         if rem != 0 then (this.take(align - rem))
     )
 
+    # Reads 1 unsigned byte in `0..255`, or sets `failed()` and returns `0` on truncation.
     def readU8 = fn mut (): int -> (
         def p = this.take(1)
         if p < 0 then (0) else (this.data.getU8(p))
     )
 
+    # Reads 1 signed byte sign-extended to `-128..127`, or sets `failed()` and returns `0` on truncation.
     def readI8 = fn mut (): int -> (
         def p = this.take(1)
         if p < 0 then (0) else (int(this.data.get(p)))
     )
 
+    # Reads a 2-byte little-endian signed integer (`-32768..32767`), or sets `failed()` and returns `0` on truncation.
     def readI16LE = fn mut (): int -> (
         def p = this.take(2)
         if p < 0 then (0) else (int(this.data.getI16LE(p)))
     )
 
+    # Reads a 2-byte big-endian signed integer (`-32768..32767`), or sets `failed()` and returns `0` on truncation.
     def readI16BE = fn mut (): int -> (
         def p = this.take(2)
         if p < 0 then (0) else (int(this.data.getI16BE(p)))
     )
 
+    # Reads a 2-byte little-endian unsigned integer (`0..65535`), or sets `failed()` and returns `0` on truncation.
     def readU16LE = fn mut (): int -> (
         def p = this.take(2)
         if p < 0 then (0) else (this.data.getU16LE(p))
     )
 
+    # Reads a 2-byte big-endian unsigned integer (`0..65535`), or sets `failed()` and returns `0` on truncation.
     def readU16BE = fn mut (): int -> (
         def p = this.take(2)
         if p < 0 then (0) else (this.data.getU16BE(p))
     )
 
+    # Reads a 3-byte little-endian unsigned 24-bit integer (`0..16777215`), or sets `failed()` and returns `0` on truncation.
     def readU24LE = fn mut (): int -> (
         def p = this.take(3)
         if p < 0 then (0) else (
@@ -276,6 +391,7 @@ export def BinaryReader = class (
         )
     )
 
+    # Reads a 3-byte big-endian unsigned 24-bit integer (`0..16777215`), or sets `failed()` and returns `0` on truncation.
     def readU24BE = fn mut (): int -> (
         def p = this.take(3)
         if p < 0 then (0) else (
@@ -283,62 +399,78 @@ export def BinaryReader = class (
         )
     )
 
+    # Reads a 4-byte little-endian signed 32-bit integer, or sets `failed()` and returns `0` on truncation.
     def readI32LE = fn mut (): int -> (
         def p = this.take(4)
         if p < 0 then (0) else (this.data.getI32LE(p))
     )
 
+    # Reads a 4-byte big-endian signed 32-bit integer, or sets `failed()` and returns `0` on truncation.
     def readI32BE = fn mut (): int -> (
         def p = this.take(4)
         if p < 0 then (0) else (this.data.getI32BE(p))
     )
 
+    # Reads a 4-byte little-endian unsigned 32-bit integer (`0L..4294967295L`), or sets `failed()` and returns `0L` on truncation.
     def readU32LE = fn mut (): long -> (
         def p = this.take(4)
         if p < 0 then (0L) else (this.data.getI32LE(p).toUnsignedLong())
     )
 
+    # Reads a 4-byte big-endian unsigned 32-bit integer (`0L..4294967295L`), or sets `failed()` and returns `0L` on truncation.
     def readU32BE = fn mut (): long -> (
         def p = this.take(4)
         if p < 0 then (0L) else (this.data.getI32BE(p).toUnsignedLong())
     )
 
+    # Reads an 8-byte little-endian signed 64-bit integer, or sets `failed()` and returns `0L` on truncation.
     def readI64LE = fn mut (): long -> (
         def p = this.take(8)
         if p < 0 then (0L) else (this.data.getI64LE(p))
     )
 
+    # Reads an 8-byte big-endian signed 64-bit integer, or sets `failed()` and returns `0L` on truncation.
     def readI64BE = fn mut (): long -> (
         def p = this.take(8)
         if p < 0 then (0L) else (this.data.getI64BE(p))
     )
 
+    # Reads a 4-byte little-endian IEEE-754 single-precision float, or sets `failed()` and returns `0.0f` on truncation.
     def readF32LE = fn mut (): float -> (
         def p = this.take(4)
         if p < 0 then (0.0f) else (this.data.getF32LE(p))
     )
 
+    # Reads a 4-byte big-endian IEEE-754 single-precision float, or sets `failed()` and returns `0.0f` on truncation.
     def readF32BE = fn mut (): float -> (
         def p = this.take(4)
         if p < 0 then (0.0f) else (this.data.getF32BE(p))
     )
 
+    # Reads an 8-byte little-endian IEEE-754 double-precision float, or sets `failed()` and returns `0.0` on truncation.
     def readF64LE = fn mut (): double -> (
         def p = this.take(8)
         if p < 0 then (0.0) else (this.data.getF64LE(p))
     )
 
+    # Reads an 8-byte big-endian IEEE-754 double-precision float, or sets `failed()` and returns `0.0` on truncation.
     def readF64BE = fn mut (): double -> (
         def p = this.take(8)
         if p < 0 then (0.0) else (this.data.getF64BE(p))
     )
 
-    def readBytes = fn mut (n: int): mut unique array of byte -> (
+    # Copies `n` bytes into a freshly allocated buffer, or sets `failed()` and returns an empty buffer on truncation.
+    def readBytes = fn mut (
+        n: int,                       # Number of bytes to read (`>= 0`).
+    ): mut unique array of byte -> (  # Fresh `n`-byte copy, or a 0-length buffer when `failed()` is set.
         def p = this.take(n)
         if p < 0 then (array of byte (0)) else (this.data.sliceLen(p, n).toArray())
     )
 
-    def readFixedAscii = fn mut (width: int): string -> (
+    # Consumes a fixed `width`-byte field and decodes bytes up to the first `0x00` NUL byte, or sets `failed()` and returns `""`.
+    def readFixedAscii = fn mut (
+        width: int,  # Fixed field length in bytes to consume (`>= 0`).
+    ): string -> (   # Decoded string trimmed at the first NUL byte, or `""` on failure.
         def p = this.take(width)
         if p < 0 then (return "")
         def sb = text.StringBuilder(width)
@@ -351,14 +483,20 @@ export def BinaryReader = class (
     )
 )
 
-# General-purpose LSB-first forward bitstream reader (borrows src slice per call, nothrow).
+# Stateful LSB-first forward bitstream reader borrowing its source byte slice per call.
+#
+# Bits are extracted from bit 0 (least-significant bit) of byte 0 upward through a 64-bit bit
+# reservoir; pass the same `src` slice across successive `refill` and `readBits` calls on an instance.
 export def ForwardBitReader = class () (
     private var bytePos: int = 0
     private var bits: long = 0L
     private var bitsCount: int = 0
     private var totalConsumed: int = 0
 
-    def refill = fn mut (src: slice of byte): void -> (
+    # Buffers unread bytes from `src` into the 64-bit LSB-first reservoir while at least 8 bit slots remain free.
+    def refill = fn mut (
+        src: slice of byte,  # Source byte slice indexed by this reader's advancing byte cursor.
+    ): void -> (
         while this.bitsCount <= 56 and this.bytePos < src.size() do (
             def b = src.getU8(this.bytePos)
             this.bits = this.bits | (long(b) << this.bitsCount)
@@ -367,7 +505,11 @@ export def ForwardBitReader = class () (
         )
     )
 
-    def readBits = fn mut (src: slice of byte, n: int): int? -> (
+    # Consumes `n` bits (`0..32`) in LSB-first order, returning `null` without consuming bits on invalid width or exhaustion.
+    def readBits = fn mut (
+        src: slice of byte,  # Source byte slice supplying unread bytes when refilling.
+        n: int,              # Number of bits to read in `0..32` (`0` returns `0`; `32` wraps signed `int`).
+    ): int? -> (             # Extracted `n`-bit pattern, or `null` if `n` is outside `0..32` or fewer than `n` bits remain.
         if n < 0 or n > 32 then (return null)
         if n == 0 then (return 0)
         if this.bitsCount < n then (this.refill(src))
@@ -380,16 +522,27 @@ export def ForwardBitReader = class () (
         val
     )
 
+    # Total number of bits consumed across successful `readBits` calls.
     def bitsRead = fn nothrow (): int -> (this.totalConsumed)
+
+    # Minimum source byte count spanned by consumed bits (`ceil(bitsRead() / 8)`), excluding unconsumed lookahead bytes.
     def bytesRead = fn nothrow (): int -> ((this.totalConsumed + 7) >>> 3)
 )
 
-# General-purpose LSB-first forward bitstream writer (borrows dst ByteBuf per call).
+# Stateful LSB-first forward bitstream writer draining completed bytes into a caller-supplied `ByteBuf`.
+#
+# Bit groups pack from bit 0 (least-significant bit) upward within each byte; call `flush` after the
+# final `writeBits` call to zero-pad and emit any partial trailing byte.
 export def ForwardBitWriter = class () (
     private var bits: long = 0L
     private var bitsCount: int = 0
 
-    def writeBits = fn mut (out: mut ByteBuf, value: int, n: int): void -> (
+    # Appends the low `n` bits (`0..32`) of `value` in LSB-first order and drains completed bytes to `out`.
+    def writeBits = fn mut (
+        out: mut ByteBuf,  # Destination buffer receiving completed 8-bit bytes.
+        value: int,        # Bit pattern whose low `n` bits are packed LSB-first.
+        n: int,            # Number of bits to write in `0..32` (`<= 0` writes nothing).
+    ): void -> (
         if n <= 0 then (return)
         def mask = if n >= 32 then (0xFFFF_FFFFL) else ((1L << n) - 1L)
         this.bits = this.bits | ((long(value) & mask) << this.bitsCount)
@@ -401,7 +554,10 @@ export def ForwardBitWriter = class () (
         )
     )
 
-    def flush = fn mut (out: mut ByteBuf): void -> (
+    # Emits any pending `1..7` buffered bits to `out` with zero-padded high bits and resets the bit reservoir.
+    def flush = fn mut (
+        out: mut ByteBuf,  # Destination buffer receiving the zero-padded final byte when non-empty.
+    ): void -> (
         if this.bitsCount > 0 then (
             out.writeByte(int.wrap(this.bits & 255L))
             this.bits = 0L
@@ -410,17 +566,28 @@ export def ForwardBitWriter = class () (
     )
 )
 
-# Lazily-growing capped circular byte buffer retaining the last maxCapacity bytes.
-export def ByteRingBuffer = class (maxCapacity: int = 0) (
+# Lazily growing circular sliding-window byte buffer retaining at most the last `maxCapacity` bytes.
+#
+# Backing storage starts small (up to 16 bytes) and doubles on demand from 4 KiB up to `maxCapacity`,
+# supporting `O(1)` 1-based lookback queries for LZ77 and Zstandard history windows.
+export def ByteRingBuffer = class (
+    maxCapacity: int = 0,  # Maximum trailing byte count to retain (`< 0` clamps to `0`, disabling retention).
+) (
     private var cap: int = if maxCapacity < 0 then (0) else (maxCapacity)
     private var buf: mut array of byte = array of byte (if this.cap > 0 and this.cap < 16 then (this.cap) else (16))
     private var writePos: int = 0
     private var filled: int = 0
 
+    # Number of trailing bytes currently retained in the ring (`0..capacity()`).
     def size = fn nothrow (): int -> (this.filled)
+
+    # Maximum number of trailing bytes this ring buffer can retain (`>= 0`).
     def capacity = fn nothrow (): int -> (this.cap)
 
-    def reset = fn mut (newMaxCap: int = -1): void -> (
+    # Clears all retained bytes (`size() == 0`) and optionally updates `capacity()` when `newMaxCap >= 0`.
+    def reset = fn mut (
+        newMaxCap: int = -1,  # Replacement maximum byte capacity when `>= 0`, or `< 0` to keep `capacity()`.
+    ): void -> (
         if newMaxCap >= 0 then (this.cap = newMaxCap)
         this.writePos = 0
         this.filled = 0
@@ -429,7 +596,12 @@ export def ByteRingBuffer = class (maxCapacity: int = 0) (
         )
     )
 
-    def append = fn mut (src: array of byte, off: int = 0, len: int = -1): void -> (
+    # Appends bytes from `src` into the circular window, evicting oldest bytes beyond `capacity()`; throws if `src` range is out of bounds.
+    def append = fn mut (
+        src: array of byte,  # Source byte buffer providing history bytes.
+        off: int = 0,        # Starting 0-based byte offset in `src`.
+        len: int = -1,       # Number of bytes to append, or `< 0` for `src.size() - off` (`<= 0` is a no-op).
+    ): void -> (
         def actualLen = if len < 0 then (src.size() - off) else (len)
         if actualLen <= 0 or this.cap <= 0 then (return)
         if this.filled + actualLen > this.buf.size() and this.buf.size() < this.cap then (
@@ -461,7 +633,10 @@ export def ByteRingBuffer = class (maxCapacity: int = 0) (
         this.filled = minInt(this.filled + actualLen, this.cap)
     )
 
-    def getBack = fn (dist: int): byte -> (
+    # Reads the byte at 1-based lookback distance `dist` behind the latest byte; throws if `dist` falls outside `1..size()`.
+    def getBack = fn (
+        dist: int,  # 1-based lookback distance in `1..size()` (`1` = most recently appended byte).
+    ): byte -> (    # Retained byte `dist` positions behind the write cursor.
         if dist <= 0 or dist > this.filled then (
             throw exception("ByteRingBuffer getBack out of bounds: dist=" + dist + ", size=" + this.filled)
         )

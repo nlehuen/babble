@@ -1,6 +1,6 @@
-# JVM overlay for compute GPU telemetry, synchronization, and VRAM budget controls (BIP092-D10).
+# Compute GPU telemetry, synchronization, and VRAM budget controls.
 #
-# Delegates to the active org.babblelang.runtime.tensor.TensorBackend ServiceLoader provider.
+# On the JVM, delegates to the active `TensorBackend` provider, or reports no device when running on CPU.
 
 def TensorBackend = import("org").babblelang.runtime.tensor.TensorBackend
 
