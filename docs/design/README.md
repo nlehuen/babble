@@ -501,54 +501,93 @@ Implemented [BIP092](04-implemented/bip092_gpu-compute-tensor-backend.md) (`BIP0
 
 - Spans: `BIP092`, `BIP025`, `BIP033`, `BIP051`, `BIP053`, `BIP075`, `BIP085`, `BIP089`, `BIP090`, `BIP091`
 
+#### RM060 — Type algebra & axiom property suites, escape matrix (`BIP032-I1`, `BIP032-I2`)
+
+Finished the first half of [BIP032](03-in-progress/bip032_the-great-escape.md): white-box property suites for the type system and the Java axioms, and an escape matrix that runs in every build:
+- `BIP032-I1`: the eight property suites, ending with `AxiomSoundnessTestCase`, which checks curated axioms against what the Java methods really do.
+- `BIP032-I2`: `EscapeOracle` (runtime canaries and a comparison between engines) and `MatrixEscapeGenerator`, wired into `EscapeSmokeTestCase`. Each illegal probe names the error that must reject it.
+
+- Spans: `BIP032`, `BIP019`, `BIP041`, `BIP043`, `BIP044`, `BIP047`, `BIP053`, `BIP059`, `BIP067`
+
+#### RM082 — User implementations of the collection interfaces (`BIP106-I1`–`I3`)
+
+Delivered [BIP106](04-implemented/bip106_open-collection-interfaces.md): a Babble class can implement `list`, `set`, `sortedset`, `map`, `sortedmap` or `entry` and be used wherever that type is expected, on every target:
+- `BIP106-I1`: front end, interpreter and JVM, with the audit of assumed laws and equality by contents.
+- `BIP106-I2`: WebAssembly, `babble-syntax` and `babblebabble`.
+- `BIP106-I3`: the portable `std/collections` classes implement the interfaces.
+
+- Spans: `BIP106`, `BIP002`, `BIP011`, `BIP025`, `BIP032`, `BIP035`, `BIP051`, `BIP053`, `BIP067`, `BIP086`
+
+#### RM074 — Contextual collection, range & exception keywords (`BIP102-I1`–`I3`)
+
+Delivered [BIP102](04-implemented/bip102_contextual-collection-keywords.md): `list`, `set`, `sortedset`, `map`, `sortedmap`, `entry`, `array`, `tuple`, `tensor`, `range` and `exception` can name variables and parameters, and no variable can hide a built-in type:
+- `BIP102-I1`: `babble-core`.
+- `BIP102-I2`: `babble-syntax`, the formatter, the Lean lexer and `docs/GRAMMAR.md`.
+- `BIP102-I3`: specs for shadowing, factory calls, type applications, patterns and rejected type declarations.
+
+- Spans: `BIP102`, `BIP011`, `BIP015`, `BIP035`, `BIP046`, `BIP067`, `BIP069`, `BIP078`, `BIP082`, `BIP086`
+
+#### RM071 — Exact exception-aware optimization & stronger `nothrow` inference (`BIP096-I1`–`I3`)
+
+Delivered the exact part of [BIP096](04-implemented/bip096_exception-aware-optimizations-and-nothrow-inference.md): pure code that may throw is simplified without changing any result, and `nothrow` is proven in more cases:
+- `BIP096-I1`: `AeGraph` separates expressions that can be shared from those that can be dropped, and keeps discarded effects as a prefix.
+- `BIP096-I2`: `nothrow` for `SliceOp` and `ArrayOp` accesses proven in bounds, and the bottom-up `HirEffectRefinePass`.
+- `BIP096-I3`: flow-sensitive `nothrow` in the front end and in the portable effect checker, and notes that explain why a `fn nothrow` is rejected.
+
+- Spans: `BIP096`, `BIP028`, `BIP030`, `BIP047`, `BIP052`, `BIP054`, `BIP057`, `BIP062`, `BIP078`, `BIP091`, `BIP098`
+
+#### RM078 — Imprecise exception reordering (`BIP096-I4`, `BIP096-I5`)
+
+Completed [BIP096](04-implemented/bip096_exception-aware-optimizations-and-nothrow-inference.md) (`BIP096-I1`–`I5` all landed): when one pure expression can throw several exceptions, the optimizer may choose which one, but never drops an exception and never moves code that may not terminate:
+- `BIP096-I4`: `error-any` outcomes in `.batest.md` and the `ImpreciseEquiv` proofs in Lean.
+- `BIP096-I5`: reordering in `AeGraph`, algebraic laws for functions that may throw in `AlgebraicVerifier`, and fusion of `map` and `filter` stages that may throw. `literally (...)` still pins the order.
+
+- Spans: `BIP096`, `BIP028`, `BIP042`, `BIP046`, `BIP048`, `BIP057`, `BIP067`
+
 *(Direct BIP deliveries also landed without separate `RM###` milestone IDs: `-crib` server, JDWP coverage probes, and suite-baseline exact branch credit `BIP041-I1`–`I6`; scalar bounds Layer 1 `BIP047-I1`–`I5` prior to Layer 2 in `RM044`; Cranelift-style acyclic e-graph `BIP057-I1`–`I4`; `tuple` types and variadic type parameter packs `BIP059-I0`–`I7`; pure-Babble RFC 8878 Zstandard `babble-zstd` `BIP060-I1`–`I8`; profile-guided SROA, cross-module inlining, IEEE-754 scalar FP comparisons, and JVM/Wasm `$u0` codegen `BIP061-I1`–`I7` + `BIP036-I7`–`I8`; the unified 3-stage JVM performance & bytecode pipeline `BIP064-I1`–`I4`, `BIP065-I1`–`I5`, and `BIP063-I1`–`I2`; ErrorProne-inspired static bug & hygiene checks `BIP066-I1`–`I5`; the sharded eleven-engine `.batest.md` matrix `BIP067-I1`–`I6`; `BIP070-I1` effect-checker precision fixes; `BIP054-I1` declarative JDK axioms, `JavaErrorAnalyzer` `throwsJavaError` inference, and `AxiomParser`/`AxiomData` AST split closing `BIP036-I9`/`BIP036` alongside the `EffectChecker`/`CoreEffectAnalyzer`/`JavaTypeBridge` headroom splits; `BIP071-I1`–`I4`/`I6` WebAssembly `.wat` codegen and printer cleanups prior to `BIP071-I5` in `RM056`; and `BIP082-I1`–`I3` type-safe unboxed flagsets (`flagset of E`).)*
 
 ## Roadmap
 
-The milestones below sequence every remaining planned phase of the active BIPs in five waves, starting with `RM071` ([BIP096](04-implemented/bip096_exception-aware-optimizations-and-nothrow-inference.md)). Work that no BIP specifies yet is in the [backlog](#backlog-awaiting-a-bip); a milestone that needs one of those items starts by writing its BIP. The remaining phases, by BIP:
+The milestones below sequence every remaining planned phase of the active BIPs in five waves, starting with `RM083` ([BIP108](02-decided/bip108_multidimensional-arrays-and-slices.md)). Work that no BIP specifies yet is in the [backlog](#backlog-awaiting-a-bip); a milestone that needs one of those items starts by writing its BIP. The remaining phases, by BIP:
 
 - **Drafts:** `BIP050-P1`–`P5`, `BIP072-P1`–`P3` (`BIP072-P3` tentative), `BIP105-P1`–`P3`.
-- **Decided:** `BIP093-P1`–`P6`, `BIP094-P1`–`P6`, `BIP096-I1`–`I3`, `BIP096-I4`–`I5`, `BIP097-P1`–`P5`, `BIP102-I1`–`I3`, `BIP106-I1`–`I3`.
-- **In progress:** `BIP018-P1`, `BIP018-P2b`, `BIP018-P3`–`P4`, `BIP026-P2`–`P5`, `BIP032-I1`–`I2`, `BIP032-P3`–`P4`, `BIP046-P1`, `BIP046-P3`, `BIP054-P2`–`P4`, `BIP070-P2`–`P6` (`BIP070-P6` optional).
+- **Decided:** `BIP093-P1`–`P6`, `BIP094-P1`–`P6`, `BIP097-P1`–`P5`, `BIP108-P1`–`P5`.
+- **In progress:** `BIP018-P1`, `BIP018-P2b`, `BIP018-P3`–`P4`, `BIP026-P2`–`P5`, `BIP032-P3`–`P4`, `BIP046-P1`, `BIP046-P3`, `BIP054-P2`–`P4`, `BIP070-P2`–`P6` (`BIP070-P6` optional).
 
 Every milestone ends with `./src/tools/ci_gate.sh --full` green across all 11 `BatestEngine`s (`BIP067`: `interpreter-java-jvm`, `compiler-jvm-o0`/`-o1`/`-o2`, `compiler-wasm-o0`/`-o1`/`-o2`, `interpreter-babble-jvm-o2`, `interpreter-babble-wasm-o2`, `interpreter-lean`, and `verifier-lean`), plugin ITs, and standalone `examples/raytracer/pom.xml`, `examples/doom/pom.xml`, `examples/babblebabble/pom.xml`, `babble-llm/pom.xml`, and `babble-zstd/pom.xml`, `ParserGrammarTestCase`, `RuntimeBoundaryTestCase`, `ArchitectureBoundaryTestCase`, `AxiomsTestCase`, `./formal/verify.sh`, `-format -check`, `mvn spotless:check`, the 7-scope `-Pbatest` coverage gate + `BatestEngineGate` support floors, and a byte-identical render of `examples/raytracer/assets/scene.ppm`. The exit criteria below list only what each milestone adds.
 
 ### Sequencing principles
 
 - **Order inside a wave is priority.** Waves group milestones by priority, not by dependency: a later one can start early when its prerequisites in the graph have landed. Priorities favour, in this order, soundness, unblocking other BIPs, finishing what is in progress, value to users, and low cost.
-- **Wave 1: exception-aware optimization and contextual keywords (`RM071`, `RM074`).** With `RM073` and `RM075` (`BIP098-I1`–`I7`) landed, `TypeAlgebra`, `AliasHeap`, `EffectChecker` and `CoreMemberRegistry` have isolated packages and wide file-size headroom: `RM071` is ready end to end across both `HIR` and the front end, and `RM074` is a small self-contained delivery alongside it.
-- **Wave 2: soundness and interop (`RM060`, `RM058`, `RM082`).** Property suites come before the next changes to subtyping, and Java contracts build directly on the isolated `analysis.interop` package (`BIP098-I2`–`I3`). `RM082` opens the collection interfaces, which removes a type-checking difference between targets.
-- **Wave 3: language and proofs (`RM077`, `RM078`, `RM079`, `RM063`, `RM059`).** `RM077`, `RM063` and `RM059` each change the grammar, so run one of them at a time. `RM078` changes what the engines must agree on.
-- **Wave 4: parallelism, GPU and browser (`RM080`, `RM066`, `RM067`, `RM076`).** These are mostly independent of the compiler work above. `BIP094-P1`–`P3` can be brought forward whenever something visible to users matters more.
+- **Wave 1: shaped arrays and escape fuzzing (`RM083`, `RM079`).** `RM083` removes the two-integer `slice`, `sliceLen`, `fromUnique` and `fromArray` calls, so every tensor feature that lands before it adds code to migrate. `RM079` is mostly test and proof code. It runs alongside and looks for escapes while `RM083` changes the type system.
+- **Wave 2: Java interop (`RM058`).** Java contracts build directly on the isolated `analysis.interop` package (`BIP098-I2`–`I3`). It comes after wave 1 because its questions are still open.
+- **Wave 3: language (`RM077`, `RM063`, `RM059`).** Each of them changes the grammar, so run one at a time.
+- **Wave 4: parallelism, GPU and browser (`RM076`, `RM080`, `RM066`, `RM067`).** These are mostly independent of the compiler work above, but `RM076` and the array lessons of `RM080` are best written after `RM083`. `BIP094-P1`–`P3` can be brought forward whenever something visible to users matters more.
 - **Wave 5: frontier JDK and native (`RM061`, `RM064`).** `RM061` waits for JDK 28, and `RM064` for stable interop and FFI contracts.
 - **Not scheduled:** `BIP105-P1`–`P3`, until its questions are settled, and `BIP018-P0` and `BIP018-P2`. `BIP074` replaced `BIP018-P0`, and `BIP018-I2a` with `BIP018-P2b` replaced `BIP018-P2`.
 
 ```mermaid
 flowchart LR
-    subgraph W1["Wave 1: Exceptions & Keywords"]
-        RM071["RM071\nBIP096-P1..P3\nExact Exceptions & nothrow"]
-        RM074["RM074\nBIP102-P1..P3\nContextual Keywords"]
-    end
-
-    subgraph W2["Wave 2: Soundness & Interop"]
-        RM060["RM060\nBIP032-P1, P2\nProperty Suites & Escape Matrix"]
-        RM058["RM058\nBIP054-P2..P4\nJava Interop on Sound Core"]
-        RM082["RM082\nBIP106-P1..P3\nOpen Collection Interfaces"]
-    end
-
-    subgraph W3["Wave 3: Language & Proofs"]
-        RM077["RM077\nBIP097-P1..P5\nAdjoint Objects"]
-        RM078["RM078\nBIP096-P4, P5\nImprecise Exceptions"]
+    subgraph W1["Wave 1: Shaped Arrays & Fuzzing"]
+        RM083["RM083\nBIP108-P1..P5\nN-D Arrays & Slices"]
         RM079["RM079\nBIP032-P3, P4 + BIP046-P1, P3\nFuzzing & Lean Completion"]
+  end
+
+  subgraph W2["Wave 2: Interop"]
+        RM058["RM058\nBIP054-P2..P4\nJava Interop on Sound Core"]
+  end
+
+  subgraph W3["Wave 3: Language"]
+        RM077["RM077\nBIP097-P1..P5\nAdjoint Objects"]
         RM063["RM063\nBIP026-P2..P5\nString Templates"]
         RM059["RM059\nBIP018-P1, P2b\nlazy/scoped & std/ffi/c"]
-    end
+  end
 
-    subgraph W4["Wave 4: Parallelism, GPU & Browser"]
+  subgraph W4["Wave 4: Parallelism, GPU & Browser"]
+        RM076["RM076\nBIP093-P1..P6\nBrowser 3D Engine"]
         RM080["RM080\nBIP094-P1..P6\nCurriculum & Browser Labs"]
         RM066["RM066\nBIP070-P2..P6\nThreads in babblebabble"]
         RM067["RM067\nBIP072-P1..P3\nWasm Worker Pool"]
-        RM076["RM076\nBIP093-P1..P6\nBrowser 3D Engine"]
     end
 
     subgraph W5["Wave 5: Frontier JDK & Native"]
@@ -556,12 +595,11 @@ flowchart LR
         RM064["RM064\nBIP050-P1..P5\nNative Backend"]
     end
 
-    RM071 --> RM078
-    RM060 --> RM079
-    RM059 --> RM061
+        RM059 --> RM061
     RM058 --> RM064
     RM059 --> RM064
-    RM060 -.-> RM077
+    RM083 -.-> RM076
+  RM083 -.-> RM080
     RM063 -.-> RM064
 ```
 
@@ -569,58 +607,43 @@ flowchart LR
 
 ### Summary table
 
-| Wave  | Milestone |                  Slice                   |                 Remaining BIP work                 |                            Prerequisites                            |                                                           Notes                                                            |
-|-------|-----------|------------------------------------------|----------------------------------------------------|---------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
-| **1** | **RM071** | Exception-aware optimization & `nothrow` | `BIP096-I1`–`I3`                                   | —                                                                   | **Next.** `RM073`/`RM075` (`BIP098-I1`–`I7`) have landed; `BIP096-I3` also updates the portable effect checker.            |
-| **1** | **RM074** | Contextual collection keywords           | `BIP102-I1`–`I3`                                   | —                                                                   | Small. Ready now that `BIP095` has landed in the same `babble-syntax` files.                                               |
-| **2** | **RM060** | Property suites & escape matrix          | `BIP032-I1`, `BIP032-I2`                           | —                                                                   | Test code only. Protects later type algebra changes.                                                                       |
-| **2** | **RM058** | Java interop on the sound core           | `BIP054-P2`–`P4`                                   | — *(settle `BIP054-Q3` first)*                                      | Labels each Java fact verified or trusted, then gives unknown calls the strictest contract.                                |
-| **2** | **RM082** | Open collection interfaces               | `BIP106-I1`–`I3`                                   | —                                                                   | User classes can implement `list`, `set`, `map` and the other collections on every target.                                 |
-| **3** | **RM077** | Adjoint objects                          | `BIP097-P1`–`P5`                                   | — *(dashed from `RM060`)*                                           | A language change through every layer; `CoreMemberRegistry` and top-level `Type` records (`BIP098`) are ready.             |
-| **3** | **RM078** | Imprecise exception reordering           | `BIP096-I4`, `BIP096-I5`                           | `RM071`                                                             | Closes `BIP096`. Changes the engine parity contract.                                                                       |
-| **3** | **RM079** | Escape fuzzing & Lean core completion    | `BIP032-P3`, `BIP032-P4`, `BIP046-P1`, `BIP046-P3` | `RM060`                                                             | Closes `BIP032` and `BIP046`.                                                                                              |
-| **3** | **RM063** | String templates                         | `BIP026-P2`–`P5`                                   | — *(settle `BIP026-Q4`–`Q10`)*                                      | The parser half (`BIP015-I1`–`I5`) and top-level `Type` model (`BIP098-I1`) have landed.                                   |
-| **3** | **RM059** | `lazy`/`scoped` & `std/ffi/c`            | `BIP018-P1`, `BIP018-P2b`                          | —                                                                   | In progress (`BIP018-I2a` landed). Unblocks `RM061` and `RM064`.                                                           |
-| **4** | **RM080** | Curriculum & browser labs                | `BIP094-P1`–`P6`                                   | —                                                                   | `BIP094-P1`–`P3` are the best ready choice for something visible to users.                                                 |
-| **4** | **RM066** | Real threads in `babblebabble`           | `BIP070-P2`–`P5`; optional `BIP070-P6`             | — *(settle `BIP070-Q14` first)*                                     | Rewrites the evaluator.                                                                                                    |
-| **4** | **RM067** | Parallelism on WebAssembly               | `BIP072-P1`, `BIP072-P2`; tentative `BIP072-P3`    | — *(settle `BIP072-Q2`–`Q8`)*                                       | Worker pool for `std/parallel`, then `parallel (...)`.                                                                     |
-| **4** | **RM076** | Browser 3D game engine                   | `BIP093-P1`–`P6`                                   | —                                                                   | Ready: `BIP092-I1`–`I6` have landed.                                                                                       |
-| **5** | **RM061** | `Babble 28` & Valhalla value classes     | `BIP018-P3`, `BIP018-P4`                           | `RM059`                                                             | Waits for JDK 28.                                                                                                          |
-| **5** | **RM064** | Native backend revival                   | `BIP050-P1`–`P5`                                   | `RM058`, `RM059` *(dashed from `RM063`)*; settle `BIP050-Q10`–`Q16` | On hold by `BIP050`'s own decision until these land, except the `BIP050-Q10` compile-time measurements, which can run now. |
+| Wave  | Milestone |                 Slice                 |                 Remaining BIP work                 |                            Prerequisites                            |                                                           Notes                                                            |
+|-------|-----------|---------------------------------------|----------------------------------------------------|---------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
+| **1** | **RM083** | Multi-dimensional arrays & slices     | `BIP108-P1`–`P5`                                   | —                                                                   | **Next.** Every design question is settled. Makes `RM076` smaller.                                                         |
+| **1** | **RM079** | Escape fuzzing & Lean core completion | `BIP032-P3`, `BIP032-P4`, `BIP046-P1`, `BIP046-P3` | —                                                                   | Runs alongside `RM083`. Closes `BIP032` and `BIP046`.                                                                      |
+| **2** | **RM058** | Java interop on the sound core        | `BIP054-P2`–`P4`                                   | — *(settle `BIP054-Q3` first)*                                      | Labels each Java fact verified or trusted, then gives unknown calls the strictest contract.                                |
+| **3** | **RM077** | Adjoint objects                       | `BIP097-P1`–`P5`                                   | —                                                                   | A language change through every layer; `CoreMemberRegistry` and top-level `Type` records (`BIP098`) are ready.             |
+| **3** | **RM063** | String templates                      | `BIP026-P2`–`P5`                                   | — *(settle `BIP026-Q4`–`Q10`)*                                      | The parser half (`BIP015-I1`–`I5`) and top-level `Type` model (`BIP098-I1`) have landed.                                   |
+| **3** | **RM059** | `lazy`/`scoped` & `std/ffi/c`         | `BIP018-P1`, `BIP018-P2b`                          | —                                                                   | In progress (`BIP018-I2a` landed). Unblocks `RM061` and `RM064`.                                                           |
+| **4** | **RM076** | Browser 3D game engine                | `BIP093-P1`–`P6`                                   | — *(dashed from `RM083`)*                                           | `BIP092-I1`–`I6` have landed.                                                                                              |
+| **4** | **RM080** | Curriculum & browser labs             | `BIP094-P1`–`P6`                                   | —                                                                   | `BIP094-P1`–`P3` are the best ready choice for something visible to users.                                                 |
+| **4** | **RM066** | Real threads in `babblebabble`        | `BIP070-P2`–`P5`; optional `BIP070-P6`             | — *(settle `BIP070-Q14` first)*                                     | Rewrites the evaluator.                                                                                                    |
+| **4** | **RM067** | Parallelism on WebAssembly            | `BIP072-P1`, `BIP072-P2`; tentative `BIP072-P3`    | — *(settle `BIP072-Q2`–`Q8`)*                                       | Worker pool for `std/parallel`, then `parallel (...)`.                                                                     |
+| **5** | **RM061** | `Babble 28` & Valhalla value classes  | `BIP018-P3`, `BIP018-P4`                           | `RM059`                                                             | Waits for JDK 28.                                                                                                          |
+| **5** | **RM064** | Native backend revival                | `BIP050-P1`–`P5`                                   | `RM058`, `RM059` *(dashed from `RM063`)*; settle `BIP050-Q10`–`Q16` | On hold by `BIP050`'s own decision until these land, except the `BIP050-Q10` compile-time measurements, which can run now. |
 
 ---
 
-### RM071 — Exact exception-aware optimization & stronger `nothrow` inference (`BIP096-I1`–`I3`)
+### RM083 — Multi-dimensional arrays & slices (`BIP108-P1`–`P5`)
 
-**Start here.** Deliver the exact part of [BIP096](04-implemented/bip096_exception-aware-optimizations-and-nothrow-inference.md): simplify pure code that may throw without changing any result, and prove `nothrow` in more cases.
+**Start here.** Deliver [BIP108](02-decided/bip108_multidimensional-arrays-and-slices.md): `array` and `slice` with shapes of any rank, strided views, and conversion to and from `tensor` without copying.
 
-- **Spans:** `BIP096`, `BIP028`, `BIP030`, `BIP047`, `BIP052`, `BIP054`, `BIP057`, `BIP062`, `BIP078`, `BIP091`, `BIP098`
-- **Depends on:** nothing remaining (`RM073` and `RM075` `BIP098-I1`–`I7` have landed).
+- **Spans:** `BIP108`, `BIP020`, `BIP033`, `BIP043`, `BIP047`, `BIP053`, `BIP061`, `BIP067`, `BIP077`, `BIP078`, `BIP079`, `BIP086`, `BIP089`
+- **Depends on:** nothing remaining.
+- **Deliverables:** `BIP108-P1` (types, factories, `.at` and `.slice`, and removal of the old calls), `BIP108-P2` (runtime, interpreter, JVM, WebAssembly and matrix kernels on slices), `BIP108-P3` (scalar replacement, bounds checks and fusion), `BIP108-P4` (`std/parallel`, the Lean proof of disjoint views, `babble-syntax`, `babblebabble` and a `BIP032` round) and `BIP108-P5` (`babble-llm`, Doom and the ray tracer, and docs). The old calls may stay until `babble-syntax` and `babblebabble` support the new ones, but not beyond the milestone.
+- **Exit criteria:** matrix kernels agree bit for bit on every engine that supports them; no caller of the two-integer `slice`, `sliceLen`, `fromUnique` or `fromArray` is left.
+
+### RM079 — Automated escape fuzzing & Lean core completion (`BIP032-P3`, `BIP032-P4`, `BIP046-P1`, `BIP046-P3`)
+
+Finish [BIP032](03-in-progress/bip032_the-great-escape.md) and [BIP046](03-in-progress/bip046_formal-verification-strategies.md).
+
+- **Spans:** `BIP032`, `BIP046`, `BIP041`, `BIP044`, `BIP052`, `BIP053`, `BIP067`
+- **Depends on:** nothing remaining (the `BIP032-I2` oracles have landed). The Lean work is independent of the `BIP032` phases.
 - **Deliverables:**
-  - `BIP096-I1`: separate "can be shared" from "can be dropped" in `AeGraph`, keep discarded effects as a prefix, and canonicalize expressions with a single throw.
-  - `BIP096-I2`: `nothrow` for `SliceOp` and `ArrayOp` accesses proven in bounds, and the bottom-up `HirEffectRefinePass`.
-  - `BIP096-I3`: flow-sensitive `nothrow` in the front end, higher-order and bytecode upgrades, and notes that explain why a `fn nothrow` is rejected. The portable effect checker in `babble-syntax` (`BIP095-I4`) must follow the same new rules, or the two checkers would disagree.
-- **Exit criteria:** exact parity on all eleven engines, including negative `float`/`double` and non-terminating cases; `HIR` and `wat` goldens showing the removed checks.
-
-### RM074 — Contextual collection, range & exception keywords (`BIP102-I1`–`I3`)
-
-Deliver [BIP102](04-implemented/bip102_contextual-collection-keywords.md), so that `list`, `set`, `sortedset`, `map`, `sortedmap`, `entry`, `array`, `tuple`, `tensor`, `range` and `exception` can name variables and parameters, and no variable can hide a built-in type.
-
-- **Spans:** `BIP102`, `BIP011`, `BIP015`, `BIP035`, `BIP046`, `BIP067`, `BIP069`, `BIP078`, `BIP082`, `BIP086`
-- **Depends on:** nothing remaining. It is a small grammar change. `checker.ba` and `parser_types.ba` in `babble-syntax` are close to their size limit, so make room there first if `BIP102-I2` adds to them.
-- **Deliverables:** `BIP102-I1` (`babble-core`), `BIP102-I2` (`babble-syntax`, formatter, the Lean lexer and `docs/GRAMMAR.md`) and `BIP102-I3` (specs for shadowing, factory calls, type applications, patterns and rejected type declarations).
-- **Exit criteria:** every existing program still parses to the same tree; the shadowing specs pass on every engine that supports them.
-
-### RM060 — Type algebra & axiom property suites, escape matrix (`BIP032-I1`, `BIP032-I2`)
-
-Finish the first half of [BIP032](03-in-progress/bip032_the-great-escape.md): check the Java axioms by property tests (the type algebra suite has landed), and run a combinatorial escape matrix in every build. The type algebra suite protects later changes to subtyping, such as `BIP097`.
-
-- **Spans:** `BIP032`, `BIP019`, `BIP041`, `BIP043`, `BIP044`, `BIP047`, `BIP053`, `BIP059`, `BIP067`
-- **Depends on:** nothing remaining. It is test code, so it can run alongside any other milestone.
-- **Deliverables:**
-  - `BIP032-I1` *(remaining)*: `AxiomSoundnessTestCase`.
-  - `BIP032-I2`: runtime canary oracles, the multi-engine differential oracle, and the combinatorial escape matrix.
-- **Exit criteria:** all property suites green; the bounded escape matrix runs in `mvn test`; no confirmed escape left untriaged.
+  - `BIP032-P3`, `BIP032-P4`: random and corpus-based program generators, a delta-minimizer that writes `.batest.md` cases, the opt-in `-Pescape` soak, and fixes for confirmed escapes.
+  - `BIP046-P1` *(remaining)*: `SymbolicEffectSummary`, `CallContract` and `CallTransfer` laws, `AliasHeap` deep uniqueness implying a sound `freezeObj` (with the `BIP100` and `BIP101` rules for `const shared` subgraphs), `TypeVariance` and the core of `TypeAlgebra`.
+  - `BIP046-P3` *(remaining)*: typed objects, default and named arguments and `null` comparisons in `Featherweight/FromCore.lean`, and, if worthwhile, a simulation theorem between Babble Core and Featherweight Babble.
+- **Exit criteria:** `EscapeSmokeTestCase` in `mvn test`; no untriaged `S0` or `S1` escape after a soak; `formal/verify.sh` with zero `sorry`, `native_decide` and custom axioms; raised `verifier-lean` floor.
 
 ### RM058 — Java interop on the sound core (`BIP054-P2`, `BIP054-P3`, `BIP054-P4`)
 
@@ -633,44 +656,14 @@ Complete [BIP054](03-in-progress/bip054_java-interop-on-a-sound-core.md) (`BIP05
   - `BIP054-P2`, `BIP054-P3`, `BIP054-P4`: tier-labelled `VERIFIED`/`TRUSTED` contracts, top contract by default for unverified Java callees stated in `BIP053` capability and `BIP043` `Send`/`Sync`/`@THREADSAFE` terms (with `BIP062` `Diagnostic.notes()` surfacing why an unverified Java call widened effects/capabilities), and verification pockets (Babble-compiled classes in `babble.<path>.<stem>`, bytecode analysis, runtime boundary checks, curated axioms).
 - **Exit criteria:** `AxiomsTestCase` green; `-crib` `>= 90%` coverage and preemptive `BIP032` trials against the Java provider (`0` escapes) per phase; full CI gate and byte-identical `scene.ppm`.
 
-### RM082 — User implementations of the collection interfaces (`BIP106-I1`–`I3`)
-
-Deliver [BIP106](04-implemented/bip106_open-collection-interfaces.md), so that a Babble class can implement `list`, `set`, `sortedset`, `map`, `sortedmap` or `entry` and be used wherever that type is expected, on every target.
-
-- **Spans:** `BIP106`, `BIP002`, `BIP011`, `BIP025`, `BIP032`, `BIP035`, `BIP051`, `BIP053`, `BIP067`, `BIP086`
-- **Depends on:** nothing remaining (`RM073` has landed, so the subtyping and capability code that `BIP106-I1` extends has room to grow).
-- **Deliverables:** `BIP106-I1` (front end, interpreter and JVM, with the audit of assumed laws), `BIP106-I2` (Wasm, `babble-syntax` and `babblebabble`) and `BIP106-I3` (`std/collections` implements the interfaces, specs and docs).
-- **Exit criteria:** a user implementation of each of the six types passes the same specs as the default one on every engine that supports them; the portable `ArrayList` is accepted as a `list`; `wat` goldens of programs without a user implementation do not change.
-
 ### RM077 — Adjoint objects for third-party classes (`BIP097-P1`–`P5`)
 
 Deliver [BIP097](02-decided/bip097_adjoint-objects.md): typed data attached to instances of a class that another module owns.
 
 - **Spans:** `BIP097`, `BIP002`, `BIP035`, `BIP040`, `BIP043`, `BIP052`, `BIP053`, `BIP061`, `BIP067`, `BIP086`, `BIP091`, `BIP098`
-- **Depends on:** nothing remaining (`RM073` and `RM075` `BIP098-I1`–`I7` have landed, providing top-level `Type` records, `SubtypingDerivation` and `AliasHeap` headroom, and single-point `CoreMemberRegistry` handle-op registration). Complemented by `RM060` (type algebra suite).
+- **Depends on:** nothing remaining (`RM073` and `RM075` `BIP098-I1`–`I7` have landed, providing top-level `Type` records, `SubtypingDerivation` and `AliasHeap` headroom, and single-point `CoreMemberRegistry` handle-op registration). The type algebra suite (`BIP032-I1`) protects the subtyping changes.
 - **Deliverables:** `BIP097-P1` (syntax and typing), `BIP097-P2` (effects, aliasing and factory cycles), `BIP097-P3` (runtime, interpreter, `HIR` and JVM), `BIP097-P4` (closed-world flattening on the JVM and WebAssembly) and `BIP097-P5` (`babblebabble`, language server and a `BIP032` round).
 - **Exit criteria:** parity on every engine that supports the feature; programs without adjoints compile to byte-identical `.wasm`; no confirmed escape from the `BIP032` round.
-
-### RM078 — Imprecise exception reordering (`BIP096-I4`, `BIP096-I5`)
-
-Finish [BIP096](04-implemented/bip096_exception-aware-optimizations-and-nothrow-inference.md) by letting the optimizer choose which of several exceptions a pure expression throws. This changes what the engines must agree on, so it stays apart from `RM071`.
-
-- **Spans:** `BIP096`, `BIP028`, `BIP042`, `BIP046`, `BIP048`, `BIP057`, `BIP067`
-- **Depends on:** `RM071` (`BIP096-I1`).
-- **Deliverables:** `BIP096-I4` (`error-any` outcomes in `.batest.md`, an audit of existing double-throw cases, and `ImpreciseEquiv` in Lean), then `BIP096-I5` (reordering in `AeGraph`, `AlgebraicVerifier` and `map`/`filter` fusion).
-- **Exit criteria:** an exception is never dropped and non-termination never reordered; `literally (...)` still pins the order; `formal/verify.sh` stays free of `sorry` and custom axioms.
-
-### RM079 — Automated escape fuzzing & Lean core completion (`BIP032-P3`, `BIP032-P4`, `BIP046-P1`, `BIP046-P3`)
-
-Finish [BIP032](03-in-progress/bip032_the-great-escape.md) and [BIP046](03-in-progress/bip046_formal-verification-strategies.md).
-
-- **Spans:** `BIP032`, `BIP046`, `BIP041`, `BIP044`, `BIP052`, `BIP053`, `BIP067`
-- **Depends on:** `RM060` (`BIP032-I2` oracles) for the `BIP032` phases. The Lean work can start at any time.
-- **Deliverables:**
-  - `BIP032-P3`, `BIP032-P4`: random and corpus-based program generators, a delta-minimizer that writes `.batest.md` cases, the opt-in `-Pescape` soak, and fixes for confirmed escapes.
-  - `BIP046-P1` *(remaining)*: `SymbolicEffectSummary`, `CallContract` and `CallTransfer` laws, `AliasHeap` deep uniqueness implying a sound `freezeObj` (with the `BIP100` and `BIP101` rules for `const shared` subgraphs), `TypeVariance` and the core of `TypeAlgebra`.
-  - `BIP046-P3` *(remaining)*: typed objects, default and named arguments and `null` comparisons in `Featherweight/FromCore.lean`, and, if worthwhile, a simulation theorem between Babble Core and Featherweight Babble.
-- **Exit criteria:** `EscapeSmokeTestCase` in `mvn test`; no untriaged `S0` or `S1` escape after a soak; `formal/verify.sh` with zero `sorry`, `native_decide` and custom axioms; raised `verifier-lean` floor.
 
 ### RM063 — String templates (`BIP026-P2`–`P5`)
 
@@ -696,6 +689,15 @@ Deliver the simplified JDK 25 phases of [BIP018](03-in-progress/bip018_tracking-
   - `BIP018-P1` *(remaining)*: `TargetProfile` & `PlatformRuntime` frontier hooks (`newLazy`, `hasIdentity`) for future JDK 28+/Valhalla tiers.
   - `BIP018-P2b`: pure-`SLL` `lazy def` and `scoped def` + `with ... then (...)` requiring `const shared` + `Sync` directly on `ScopedValue` (zero `ThreadLocal` polyfill, with parity across all 11 `BIP067` engines), and unconditional JVM `std/ffi/c` (`BIP051-D12`) wired to `java.lang.foreign` FFM.
 - **Exit criteria:** identical results across `interpret`, `compile -O0`/`-O1`/`-O2`, WebAssembly 3.0, `babblebabble`, and Lean Babble Core; zero `org.ow2.asm` on the dependency graph; module boundary tests green.
+
+### RM076 — Browser 3D game engine (`BIP093-P1`–`P6`)
+
+Deliver [BIP093](02-decided/bip093_browser-3d-game-engine.md): a pure-Babble 3D engine rendering through WebGPU, with WebGL2 as a fallback.
+
+- **Spans:** `BIP093`, `BIP025`, `BIP051`, `BIP061`, `BIP078`, `BIP080`, `BIP082`, `BIP089`, `BIP092`
+- **Depends on:** nothing remaining (`RM081` `BIP092-I1`–`I6` have landed). Landing `RM083` (`BIP108`) before `BIP093-P1` avoids migrating the engine's math code.
+- **Deliverables:** `BIP093-P1` (memory bridge, 3D math and entity world), `BIP093-P2` (command buffer and both renderers), `BIP093-P3` (compute-to-render sharing), `BIP093-P4` (glTF, skinning and audio), `BIP093-P5` (physics and optional worker) and `BIP093-P6` (playable showcase, `BIP032` audit and docs).
+- **Exit criteria:** the showcase runs on both renderers in headless Chrome within `BIP093` §7.1's performance budgets.
 
 ### RM080 — Programming curriculum & browser labs (`BIP094-P1`–`P6`)
 
@@ -733,15 +735,6 @@ Deliver [BIP072](01-drafts/bip072_wasm-parallelism-on-workers.md) (`BIP072-D1`�
   - `BIP072-P2`: identity round trips (`BIP072-D5`), arbitrary `Send` results, combinators over `list` and reference arrays, `mapInPlace` / `forEachMut` chunk copy-back, and `WasmControlAndTypeEmitter` lowering of `parallel (...)` branches onto workers.
   - `BIP072-P3` *(tentative, gated on WebAssembly shared-everything threads stabilization in Node.js and browsers)*: map `Sync` types onto `shared` WasmGC structs/arrays and spawn threads in place, retiring serializers, back references, and per-worker global installation while keeping the worker pool, chunk protocol, and compile-time eligibility.
 - **Exit criteria:** `BIP072` §9: every `.batest.md` case passes on the Wasm engines with forced offloading (one-element chunks, four workers) and matches sequential outcomes; new specs pin fallbacks (no isolation, nested fork, fork during module init), multi-chunk exceptions, identity round trips (`BIP072-P2`), and unordered `forEach` output; `BIP032` rounds probe cross-worker aliasing/identity; `examples/raytracer` renders byte-identical `scene.ppm` at least `2×` faster on four workers on Node.js 24; programs without offloadable sites emit byte-identical `.wasm`.
-
-### RM076 — Browser 3D game engine (`BIP093-P1`–`P6`)
-
-Deliver [BIP093](02-decided/bip093_browser-3d-game-engine.md): a pure-Babble 3D engine rendering through WebGPU, with WebGL2 as a fallback.
-
-- **Spans:** `BIP093`, `BIP025`, `BIP051`, `BIP061`, `BIP078`, `BIP080`, `BIP082`, `BIP089`, `BIP092`
-- **Depends on:** nothing remaining (`RM081` `BIP092-I1`–`I6` have landed). Landing `BIP108` before `BIP093-P1` avoids migrating the engine's math code.
-- **Deliverables:** `BIP093-P1` (memory bridge, 3D math and entity world), `BIP093-P2` (command buffer and both renderers), `BIP093-P3` (compute-to-render sharing), `BIP093-P4` (glTF, skinning and audio), `BIP093-P5` (physics and optional worker) and `BIP093-P6` (playable showcase, `BIP032` audit and docs).
-- **Exit criteria:** the showcase runs on both renderers in headless Chrome within `BIP093` §7.1's performance budgets.
 
 ### RM061 — `Babble 28` (`StructuredTaskScope` & Leyden AOT) & Valhalla value classes (`BIP018-P3`, `BIP018-P4`)
 
