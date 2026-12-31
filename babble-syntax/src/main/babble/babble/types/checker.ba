@@ -942,6 +942,9 @@ export def Checker = class (
             def st = blk.exprs.get(i)
             def isLast = i == blk.exprs.size() - 1
             lastT = this.checkExpr(st, sc, if isLast then (expected) else (null), false)
+            # Only this scope knows the bounds of a function body's locals (BIP047-D10). Like the
+            # compiler, a branch block that ends in a local of its own is not refined.
+            if isLast and expected != null and parentScope.isFunction then (lastT = se.refineForTarget(st, lastT, expected, sc, this.hierarchy))
             if isLast and st is ast.DefExpr then (
                 def lb = sc.bindings.get(st.name)
                 if lb != null then (lb.used = true)
