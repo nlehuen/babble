@@ -1,18 +1,20 @@
-# Layer 1: Unified Functional Pipelines & Combinators (BIP051-D11, BIP053-D12, BIP053-D13).
-# Pure portable Babble; works identically across JVM, wasm-js, and wasm-bare.
-# At -O2, HirPipelineLifter fuses func.seq(...) chains and inlined top-level helpers into
-# zero-allocation BIP042 PIPE_* loops.
+# Eager collection combinators, lazy `Seq` pipelines, function composition, and memoization.
+#
+# Operates identically across JVM and WebAssembly targets over any `Iterable` or `array`, fusing
+# fluent `seq(...)` chains and eager combinators into allocation-free loops at `-O2`.
 
 def colAlgos = import("./internal/col_algos.ba")
 
+# Immutable two-element value pair produced by `zip` and `partition`.
 export def Pair of (A, B) = record (
-    first: A,
-    second: B
+    first: A,  # First element of the pair.
+    second: B  # Second element of the pair.
 )
 
+# Element paired with its zero-based position in iteration order, yielded by `Seq.enumerate`.
 export def Indexed of T = record (
-    index: int,
-    value: T
+    index: int,  # Zero-based position in the enumerated sequence.
+    value: T     # Element at `index`.
 )
 
 def Box of T = class (def value: T)
@@ -582,7 +584,11 @@ def firstOf of T = fn (xs: Iterable of T): T? -> (
     null
 )
 
-def findOf of T = fn calling pred (xs: Iterable of T, pred: fn (borrowed T): bool): T? -> (
+# Returns the first element of `xs` satisfying `pred`, or `null` when no element matches.
+def findOf of T = fn calling pred (
+    xs: Iterable of T,           # Sequence to search in iteration order.
+    pred: fn (borrowed T): bool  # Predicate tested on each element until one matches.
+): T? -> (                       # First matching element, or `null` if none satisfies `pred`.
     for x in xs do (
         if pred(x) then (return x)
     )
@@ -591,7 +597,11 @@ def findOf of T = fn calling pred (xs: Iterable of T, pred: fn (borrowed T): boo
 
 export def find = findOf
 
-export def findIndex of T = fn calling pred (xs: Iterable of T, pred: fn (borrowed T): bool): int -> (
+# Returns the zero-based index of the first element of `xs` satisfying `pred`, or `-1` if none matches.
+export def findIndex of T = fn calling pred (
+    xs: Iterable of T,           # Sequence to search in iteration order.
+    pred: fn (borrowed T): bool  # Predicate tested on each element until one matches.
+): int -> (                      # Zero-based index of the first match, or `-1` when absent.
     var idx = 0
     for x in xs do (
         if pred(x) then (return idx)
@@ -600,7 +610,11 @@ export def findIndex of T = fn calling pred (xs: Iterable of T, pred: fn (borrow
     -1
 )
 
-export def chunked of T = fn (xs: Iterable of shared T, size: int): mut unique list of (list of T) -> (
+# Splits `xs` into consecutive non-empty chunks of up to `size` elements; throws if `size <= 0`.
+export def chunked of T = fn (
+    xs: Iterable of shared T,            # Elements to partition in iteration order.
+    size: int                            # Maximum elements per chunk (`> 0`).
+): mut unique list of (list of T) -> (   # Ordered chunks; the trailing chunk may hold fewer than `size` elements.
     if size <= 0 then (throw exception("chunked size must be positive"))
     def out = list of (list of T) ()
     var cur = list of T ()
@@ -615,7 +629,11 @@ export def chunked of T = fn (xs: Iterable of shared T, size: int): mut unique l
     out
 )
 
-export def reduceNonEmpty of T = fn calling op (xs: Iterable of T, op: fn (T, T): T): T? -> (
+# Left-folds `xs` starting from its first element using `op`, or returns `null` when `xs` is empty.
+export def reduceNonEmpty of T = fn calling op (
+    xs: Iterable of T,  # Elements to combine from left to right.
+    op: fn (T, T): T    # Binary combiner taking `(accumulator, element)`.
+): T? -> (              # Combined value, or `null` if `xs` yields no elements.
     def it = xs.iterator()
     if not it.hasNext() then (return null)
     var acc = it.next()
@@ -625,8 +643,11 @@ export def reduceNonEmpty of T = fn calling op (xs: Iterable of T, op: fn (T, T)
     acc
 )
 
-# Balanced O(log N)-depth pairwise reduction (ideal for CSG/tree combining, BIP083-D5).
-export def reduceBalanced of T = fn calling op (xs: Iterable of shared T, op: fn (shared T, shared T): shared T): shared T? -> (
+# Combines `xs` pairwise in a balanced `O(log N)`-depth tree using `op`, or returns `null` when `xs` is empty.
+export def reduceBalanced of T = fn calling op (
+    xs: Iterable of shared T,              # Elements to merge level by level; odd trailing elements carry forward.
+    op: fn (shared T, shared T): shared T  # Associative pairwise combiner applied to adjacent elements in each pass.
+): shared T? -> (                          # Root combined value, or `null` if `xs` is empty.
     var layer = list of T ()
     for x in xs do (layer.add(x))
     if layer.isEmpty() then (return null)
@@ -672,9 +693,13 @@ def maxByOf of (T, K: Comparable of K) = fn calling key (xs: Iterable of T, key:
     bestX
 )
 
-# Top-level helpers (symmetric with std/parallel; inlineable into BIP042 loops)
+# Eager collection and function combinators
 
-export def map of (T, R) = fn calling f (xs: Iterable of T, f: fn (T): shared R): mut unique list of R -> (
+# Applies `f` to each element of `xs` in iteration order and collects the results into a new list.
+export def map of (T, R) = fn calling f (
+    xs: Iterable of T,   # Input elements to transform.
+    f: fn (T): shared R  # Mapping function applied to each element.
+): mut unique list of R -> (  # Fresh list containing `f(x)` for each `x` in `xs`.
     def out = list of R ()
     for x in xs do (
         out.add(f(x))
@@ -682,7 +707,11 @@ export def map of (T, R) = fn calling f (xs: Iterable of T, f: fn (T): shared R)
     out
 )
 
-export def filter of T = fn calling pred (xs: Iterable of shared T, pred: fn (T): bool): mut unique list of T -> (
+# Collects all elements of `xs` satisfying `pred` into a new list in iteration order.
+export def filter of T = fn calling pred (
+    xs: Iterable of shared T,  # Input elements to test.
+    pred: fn (T): bool         # Predicate selecting elements to keep.
+): mut unique list of T -> (   # Fresh list of elements for which `pred` returned `true`.
     def out = list of T ()
     for x in xs do (
         if pred(x) then (out.add(x))
@@ -690,7 +719,11 @@ export def filter of T = fn calling pred (xs: Iterable of shared T, pred: fn (T)
     out
 )
 
-export def flatMap of (T, R) = fn calling f (xs: Iterable of T, f: fn (T): Iterable of shared R): mut unique list of R -> (
+# Maps each element of `xs` to a sequence with `f` and concatenates all results into a new list.
+export def flatMap of (T, R) = fn calling f (
+    xs: Iterable of T,               # Outer input elements.
+    f: fn (T): Iterable of shared R  # Function producing zero or more output elements per input.
+): mut unique list of R -> (         # Flattened list of all elements yielded by `f`.
     def out = list of R ()
     for x in xs do (
         for y in f(x) do (
@@ -700,7 +733,12 @@ export def flatMap of (T, R) = fn calling f (xs: Iterable of T, f: fn (T): Itera
     out
 )
 
-export def reduce of (T, R) = fn calling op (xs: Iterable of T, initial: R, op: fn (R, T): R): R -> (
+# Left-folds `xs` in iteration order starting from `initial` using `op`.
+export def reduce of (T, R) = fn calling op (
+    xs: Iterable of T,  # Elements to fold from left to right.
+    initial: R,         # Starting accumulator value (returned unchanged if `xs` is empty).
+    op: fn (R, T): R    # Step function combining `(accumulator, element)`.
+): R -> (               # Final accumulated value after traversing `xs`.
     var acc = initial
     for x in xs do (
         acc = op(acc, x)
@@ -708,7 +746,12 @@ export def reduce of (T, R) = fn calling op (xs: Iterable of T, initial: R, op: 
     acc
 )
 
-export def fold of (T, R) = fn calling op (xs: Iterable of T, initial: R, op: fn (R, T): R): R -> (
+# Left-folds `xs` in iteration order from `initial` using `op` (synonym for `reduce`).
+export def fold of (T, R) = fn calling op (
+    xs: Iterable of T,  # Elements to fold from left to right.
+    initial: R,         # Starting accumulator value (returned unchanged if `xs` is empty).
+    op: fn (R, T): R    # Step function combining `(accumulator, element)`.
+): R -> (               # Final accumulated value after traversing `xs`.
     var acc = initial
     for x in xs do (
         acc = op(acc, x)
@@ -716,14 +759,22 @@ export def fold of (T, R) = fn calling op (xs: Iterable of T, initial: R, op: fn
     acc
 )
 
-export def forEach of T = fn calling f (xs: Iterable of T, f: fn (T): any?): void -> (
+# Invokes `f` on each element of `xs` in iteration order, discarding `f`'s return value.
+export def forEach of T = fn calling f (
+    xs: Iterable of T,  # Elements to visit in order.
+    f: fn (T): any?     # Callback executed for each element.
+): void -> (
     for x in xs do (
         f(x)
     )
     null
 )
 
-def anyOf of T = fn calling pred (xs: Iterable of T, pred: fn (T): bool): bool -> (
+# Reports whether at least one element of `xs` satisfies `pred` (`false` when `xs` is empty).
+def anyOf of T = fn calling pred (
+    xs: Iterable of T,  # Elements to test in iteration order.
+    pred: fn (T): bool  # Predicate tested until an element matches.
+): bool -> (            # `true` on the first match, or `false` if none matches.
     for x in xs do (
         if pred(x) then (return true)
     )
@@ -732,17 +783,22 @@ def anyOf of T = fn calling pred (xs: Iterable of T, pred: fn (T): bool): bool -
 
 export def any = anyOf
 
-export def all of T = fn calling pred (xs: Iterable of T, pred: fn (T): bool): bool -> (
+# Reports whether every element of `xs` satisfies `pred` (vacuously `true` when `xs` is empty).
+export def all of T = fn calling pred (
+    xs: Iterable of T,  # Elements to test in iteration order.
+    pred: fn (T): bool  # Predicate required to hold for every element.
+): bool -> (            # `true` if all elements match, or `false` on the first mismatch.
     for x in xs do (
         if not pred(x) then (return false)
     )
     true
 )
 
+# Pairs corresponding elements of `xs` and `ys` into a new list, stopping when the shorter sequence ends.
 export def zip of (A, B) = fn (
-    xs: Iterable of shared A,
-    ys: Iterable of shared B
-): mut unique list of (Pair of (A, B)) -> (
+    xs: Iterable of shared A,                # First sequence supplying each `Pair.first`.
+    ys: Iterable of shared B                 # Second sequence supplying each `Pair.second`.
+): mut unique list of (Pair of (A, B)) -> (  # Ordered pairs up to the shorter input length.
     def out = list of (Pair of (A, B)) ()
     def itA = xs.iterator()
     def itB = ys.iterator()
@@ -752,7 +808,10 @@ export def zip of (A, B) = fn (
     out
 )
 
-export def distinct of T = fn (xs: Iterable of shared T): mut unique list of T -> (
+# Returns a new list containing the distinct elements of `xs` in first-seen order.
+export def distinct of T = fn (
+    xs: Iterable of shared T  # Input sequence to deduplicate.
+): mut unique list of T -> (  # Fresh list with duplicate occurrences removed.
     def seen = set of T ()
     def out = list of T ()
     for x in xs do (
@@ -761,10 +820,11 @@ export def distinct of T = fn (xs: Iterable of shared T): mut unique list of T -
     out
 )
 
+# Splits `xs` into a `Pair` of `(matching, nonMatching)` lists according to `pred`, preserving order.
 export def partition of T = fn calling pred (
-    xs: Iterable of shared T,
-    pred: fn (T): bool
-): Pair of (list of T, list of T) -> (
+    xs: Iterable of shared T,           # Elements to classify in iteration order.
+    pred: fn (T): bool                  # Predicate routing matches to `first` and non-matches to `second`.
+): Pair of (list of T, list of T) -> (  # `Pair` whose `first` holds matches and `second` holds non-matches.
     def yes = list of T ()
     def no = list of T ()
     for x in xs do (
@@ -773,10 +833,11 @@ export def partition of T = fn calling pred (
     Pair(freeze(yes), freeze(no))
 )
 
+# Groups elements of `xs` by `keyFn`, preserving first-seen key order and per-key element order.
 export def groupBy of (T, K) = fn calling keyFn (
-    xs: Iterable of shared T,
-    keyFn: fn (T): shared K
-): mut unique map of (K, list of T) -> (
+    xs: Iterable of shared T,            # Elements to group in iteration order.
+    keyFn: fn (T): shared K              # Key extractor evaluated once per element.
+): mut unique map of (K, list of T) -> (  # Map from each distinct key to its ordered non-empty element list.
     def items = list of T ()
     def prevIdx = list of int ()
     def keyOrder = list of K ()
@@ -813,7 +874,10 @@ export def groupBy of (T, K) = fn calling keyFn (
     out
 )
 
-export def flatten of T = fn (xs: Iterable of (list of T)): mut unique list of T -> (
+# Concatenates a sequence of lists one level deep into a single new list in iteration order.
+export def flatten of T = fn (
+    xs: Iterable of (list of T)  # Outer sequence of inner lists to concatenate.
+): mut unique list of T -> (     # Fresh list containing all inner elements in order.
     def out = list of T ()
     for inner in xs do (
         for x in inner do (
@@ -823,32 +887,36 @@ export def flatten of T = fn (xs: Iterable of (list of T)): mut unique list of T
     out
 )
 
+# Composes `f` followed by `g` into a function evaluating `g(f(...args))`.
 export def compose of (Args..., B, C) = fn (
-    f: fn (Args...): B,
-    g: fn (B): C
-): fn calling (f, g) (Args...): C -> (
+    f: fn (Args...): B,                # First function applied to the input arguments.
+    g: fn (B): C                       # Second function applied to `f`'s result.
+): fn calling (f, g) (Args...): C -> (  # Composed function forwarding `f`'s output into `g`.
     fn calling (f, g) (args: Args...): C -> (g(f(...args)))
 )
 
+# Partially applies `f` by binding its leading positional argument to `first`.
 export def partial of (A, Rest..., R) = fn (
-    f: fn (A, Rest...): R,
-    first: shared A
-): fn calling f (Rest...): R -> (
+    f: fn (A, Rest...): R,        # Target function taking `first` followed by remaining arguments.
+    first: shared A               # Value bound to `f`'s first parameter.
+): fn calling f (Rest...): R -> (  # Function invoking `f(first, ...rest)`.
     fn calling f (rest: Rest...): R -> (f(first, ...rest))
 )
 
+# Memoizes pure function `f` in an unbounded argument-tuple cache (including `null` results), for single-threaded use.
 export def memo of (Args..., R) = fn (
-    f: shared fn (Args...): shared R
-): mut shared fn (shared Args...): shared R -> (
+    f: shared fn (Args...): shared R              # Pure deterministic function to cache by argument tuple.
+): mut shared fn (shared Args...): shared R -> (  # Cached wrapper evaluating each distinct argument tuple at most once.
     def cache = colAlgos.emptyMap of (tuple of (Args...), Box of R) ()
     fn axiom pure (args: shared Args...): shared R -> (
         cache.getOrFill(args, fn () -> (Box(f(...args)))).value
     )
 )
 
+# Builds a memoized recursive function from open-recursion `step`, caching subproblems (including `null`) by argument tuple.
 export def memoFix of (Args..., R) = fn (
-    step: shared fn (fn (shared Args...): shared R, Args...): shared R
-): mut shared fn (shared Args...): shared R -> (
+    step: shared fn (fn (shared Args...): shared R, Args...): shared R  # Open recursive body receiving the memoized self-callback first.
+): mut shared fn (shared Args...): shared R -> (                        # Memoized fixed-point function for single-threaded use.
     def cache = colAlgos.emptyMap of (tuple of (Args...), Box of R) ()
     def rec: mut shared fn (shared Args...): shared R = fn axiom pure (args: shared Args...): shared R -> (
         def hit = cache.get(args)
@@ -861,20 +929,30 @@ export def memoFix of (Args..., R) = fn (
     rec
 )
 
+# Hermetic capability-tracked memoization cache wrapping `f` with explicit `mut` state.
 export def Memo of (Args..., R) = class (
-    private def f: shared fn (Args...): shared R
+    private def f: shared fn (Args...): shared R  # Underlying function evaluated on cache misses.
 ) (
     private def cache: mut map of (tuple of (Args...), Box of R) = colAlgos.emptyMap of (tuple of (Args...), Box of R) ()
-    def apply = fn mut (args: shared Args...): shared R -> (
+
+    # Returns the cached result for `args`, evaluating and storing `f(...args)` (including `null`) on a miss.
+    def apply = fn mut (
+        args: shared Args...  # Arguments forming the cache lookup tuple.
+    ): shared R -> (          # Cached or newly computed result for `args`.
         this.cache.getOrFill(args, fn () -> (Box(this.f(...args)))).value
     )
 )
 
+# Hermetic capability-tracked recursive memoizer passing `mut MemoFix` to `step` for subproblem calls.
 export def MemoFix of (Args..., R) = class (
-    private def step: shared fn (mut MemoFix of (Args..., R), Args...): shared R
+    private def step: shared fn (mut MemoFix of (Args..., R), Args...): shared R  # Open recursive step calling `.apply(...)` on its first argument.
 ) (
     private def cache: mut map of (tuple of (Args...), Box of R) = colAlgos.emptyMap of (tuple of (Args...), Box of R) ()
-    def apply = fn mut (args: shared Args...): shared R -> (
+
+    # Returns the cached result for `args`, evaluating and storing `step(this, ...args)` (including `null`) on a miss.
+    def apply = fn mut (
+        args: shared Args...  # Subproblem arguments forming the cache lookup tuple.
+    ): shared R -> (          # Cached or newly computed result for `args`.
         def hit = this.cache.get(args)
         if hit != null then (hit.value) else (
             def v = this.step(this, ...args)
@@ -884,71 +962,145 @@ export def MemoFix of (Args..., R) = class (
     )
 )
 
-export def identity of T = fn (x: T): T -> (x)
+# Returns `x` unchanged.
+export def identity of T = fn (
+    x: T      # Value to return as-is.
+): T -> (     # Input value `x` unchanged.
+    x
+)
 
+# Lazy, composable single-pass sequence pipeline over an `Iterable` source.
+#
+# Intermediate operations wrap upstream sources without allocating intermediate collections;
+# terminal operations consume the pipeline in a single pass.
 export def Seq of T = class (
-    private def src: Iterable of T
+    private def src: Iterable of T  # Backing iterable source traversed on terminal evaluation.
 ) implements Iterable of T (
+    # Returns a forward iterator traversing elements produced by this pipeline.
     def iterator = fn (): mut borrowed Iterator of T -> (this.src.iterator())
 
-    def map of R = fn (f: shared fn (borrowed T): R): shared Seq of R -> (
+    # Lazily transforms each element by applying `f`.
+    def map of R = fn (
+        f: shared fn (borrowed T): R  # Mapping function applied to each element on demand.
+    ): shared Seq of R -> (           # Lazy sequence yielding transformed elements.
         Seq(MapSource(this.src, f))
     )
 
-    def filter = fn (pred: shared fn (borrowed T): bool): shared Seq of T -> (
+    # Lazily retains only elements for which `pred` returns `true`.
+    def filter = fn (
+        pred: shared fn (borrowed T): bool  # Predicate tested against each upstream element.
+    ): shared Seq of T -> (                 # Lazy sequence yielding only matching elements.
         Seq(FilterSource(this.src, pred))
     )
 
-    def flatMap of R = fn (f: shared fn (borrowed T): Iterable of shared R): shared Seq of R -> (
+    # Lazily maps each element to an `Iterable` via `f` and flattens the resulting sequences in order.
+    def flatMap of R = fn (
+        f: shared fn (borrowed T): Iterable of shared R  # Function expanding each element into a sub-sequence.
+    ): shared Seq of R -> (                              # Lazy sequence yielding flattened sub-sequence elements.
         Seq(FlatMapSource(this.src, f))
     )
 
-    def distinct = fn (): shared Seq of T -> (
+    # Lazily yields unique elements in first-seen encounter order using `==` equality.
+    def distinct = fn (): shared Seq of T -> (  # Lazy sequence yielding first-seen distinct elements.
         Seq(DistinctSource(this.src))
     )
 
-    def take = fn (n: int): shared Seq of T -> (
+    # Lazily yields at most the first `n` elements, or an empty sequence when `n <= 0`.
+    def take = fn (
+        n: int  # Maximum number of leading elements to yield (`<= 0` yields none).
+    ): shared Seq of T -> (  # Lazy sequence bounded to at most `n` leading elements.
         Seq(TakeSource(this.src, n))
     )
 
-    def drop = fn (n: int): shared Seq of T -> (
+    # Lazily skips the first `n` elements (or none when `n <= 0`) and yields the remainder.
+    def drop = fn (
+        n: int  # Number of leading elements to discard (`<= 0` discards none).
+    ): shared Seq of T -> (  # Lazy sequence omitting up to `n` leading elements.
         Seq(DropSource(this.src, n))
     )
 
-    def takeWhile = fn (pred: shared fn (borrowed T): bool): shared Seq of T -> (
+    # Lazily yields leading elements while `pred` returns `true`, stopping at the first mismatch.
+    def takeWhile = fn (
+        pred: shared fn (borrowed T): bool  # Predicate continuing traversal while `true`.
+    ): shared Seq of T -> (                 # Lazy prefix sequence stopping at the first non-matching element.
         Seq(TakeWhileSource(this.src, pred))
     )
 
-    def dropWhile = fn (pred: shared fn (borrowed T): bool): shared Seq of T -> (
+    # Lazily skips leading elements while `pred` returns `true`, then yields all remaining elements.
+    def dropWhile = fn (
+        pred: shared fn (borrowed T): bool  # Predicate discarding leading elements while `true`.
+    ): shared Seq of T -> (                 # Lazy suffix sequence starting at the first non-matching element.
         Seq(DropWhileSource(this.src, pred))
     )
 
-    def zip of U = fn (other: shared Iterable of U): shared Seq of (Pair of (T, U)) -> (
+    # Lazily pairs corresponding elements of this sequence and `other`, stopping when either ends.
+    def zip of U = fn (
+        other: shared Iterable of U  # Companion sequence paired positionally with this sequence.
+    ): shared Seq of (Pair of (T, U)) -> (  # Lazy sequence of positional pairs up to the shorter length.
         Seq(ZipSource(this.src, other))
     )
 
-    def enumerate = fn (): shared Seq of (Indexed of T) -> (
+    # Lazily pairs each element with its zero-based encounter index in an `Indexed` record.
+    def enumerate = fn (): shared Seq of (Indexed of T) -> (  # Lazy sequence of zero-based `(index, value)` records.
         Seq(EnumerateSource(this.src))
     )
 
-    def chunked = fn (size: int): shared Seq of (list of T) -> (
+    # Groups elements into non-empty lists of up to `size` elements; throws if `size <= 0`.
+    def chunked = fn (
+        size: int  # Maximum elements per chunk (must be `> 0`; final chunk may be smaller).
+    ): shared Seq of (list of T) -> (  # Lazy sequence of non-empty chunks of up to `size` elements.
         if size <= 0 then (throw exception("chunked size must be positive"))
         Seq(ChunkedSource(this.src, size))
     )
 
+    # Collects all elements in encounter order into a new mutable list.
     def toList = fn (): mut unique list of T -> (toListOf(this))
+    # Collects all unique elements into a new mutable set.
     def toSet = fn (): mut unique set of T -> (toSetOf(this))
-    def forEach = fn calling f (f: fn (borrowed T): any?): void -> (forEach(this, f))
-    def reduce of R = fn calling op (initial: R, op: fn (R, borrowed T): R): R -> (reduce(this, initial, op))
-    def fold of R = fn calling op (initial: R, op: fn (R, borrowed T): R): R -> (fold(this, initial, op))
-    def any = fn calling pred (pred: fn (borrowed T): bool): bool -> (anyOf(this, pred))
-    def all = fn calling pred (pred: fn (borrowed T): bool): bool -> (all(this, pred))
-    def none = fn calling pred (pred: fn (borrowed T): bool): bool -> (not anyOf(this, pred))
+    # Invokes `f` for its side effects on each element in encounter order.
+    def forEach = fn calling f (
+        f: fn (borrowed T): any?  # Callback executed once per element; its return value is discarded.
+    ): void -> (forEach(this, f))
+    # Left-folds elements from `initial` using `op`, returning `initial` when empty.
+    def reduce of R = fn calling op (
+        initial: R,                # Starting accumulator value returned if the sequence is empty.
+        op: fn (R, borrowed T): R  # Combining step folding the running accumulator with each element.
+    ): R -> (reduce(this, initial, op))
+    # Left-folds elements from `initial` using `op` (alias of `reduce`), returning `initial` when empty.
+    def fold of R = fn calling op (
+        initial: R,                # Starting accumulator value returned if the sequence is empty.
+        op: fn (R, borrowed T): R  # Combining step folding the running accumulator with each element.
+    ): R -> (fold(this, initial, op))
+    # Reports whether `pred` returns `true` for at least one element, short-circuiting on the first match (`false` when empty).
+    def any = fn calling pred (
+        pred: fn (borrowed T): bool  # Predicate tested until an element satisfies it.
+    ): bool -> (anyOf(this, pred))
+    # Reports whether `pred` returns `true` for every element, short-circuiting on the first mismatch (`true` when empty).
+    def all = fn calling pred (
+        pred: fn (borrowed T): bool  # Predicate required to hold for every element.
+    ): bool -> (all(this, pred))
+    # Reports whether `pred` returns `false` for every element, short-circuiting on the first match (`true` when empty).
+    def none = fn calling pred (
+        pred: fn (borrowed T): bool  # Predicate that must not match any element.
+    ): bool -> (not anyOf(this, pred))
+    # Consumes the sequence and returns the total number of elements.
     def count = fn (): int -> (countOf(this))
+    # Returns the first element of this sequence, or `null` if the sequence is empty.
     def first = fn (): T? -> (firstOf(this))
-    def find = fn calling pred (pred: fn (borrowed T): bool): T? -> (findOf(this, pred))
-    def findIndex = fn calling pred (pred: fn (borrowed T): bool): int -> (findIndex(this, pred))
-    def joinToString = fn io (sep: string = ", ", prefix: string = "", suffix: string = ""): string -> (
+    # Returns the first element satisfying `pred`, or `null` if no element matches.
+    def find = fn calling pred (
+        pred: fn (borrowed T): bool  # Predicate selecting the first matching element.
+    ): T? -> (findOf(this, pred))
+    # Returns the zero-based index of the first element satisfying `pred`, or `-1` if none matches.
+    def findIndex = fn calling pred (
+        pred: fn (borrowed T): bool  # Predicate selecting the target element.
+    ): int -> (findIndex(this, pred))
+    # Formats elements into a single string separated by `sep` and enclosed in `prefix` and `suffix`.
+    def joinToString = fn io (
+        sep: string = ", ",   # Delimiter inserted between consecutive elements.
+        prefix: string = "",  # Text prepended before the first element.
+        suffix: string = ""   # Text appended after the last element.
+    ): string -> (            # Concatenated text of all elements with delimiter and affixes.
         var out = prefix
         var first = true
         for x in this do (
@@ -958,44 +1110,99 @@ export def Seq of T = class (
         )
         out + suffix
     )
-    def minBy of (K: Comparable of K) = fn calling key (key: fn (borrowed T): K): T? -> (minByOf(this, key))
-    def maxBy of (K: Comparable of K) = fn calling key (key: fn (borrowed T): K): T? -> (maxByOf(this, key))
-    def groupBy of K = fn calling keyFn (keyFn: fn (borrowed T): shared K): mut unique map of (K, list of T) -> (groupBy(this, keyFn))
+    # Returns the first element minimizing `key(x)` under `compareTo`, or `null` if empty.
+    def minBy of (K: Comparable of K) = fn calling key (
+        key: fn (borrowed T): K  # Comparable key extractor evaluated once per element.
+    ): T? -> (minByOf(this, key))
+    # Returns the first element maximizing `key(x)` under `compareTo`, or `null` if empty.
+    def maxBy of (K: Comparable of K) = fn calling key (
+        key: fn (borrowed T): K  # Comparable key extractor evaluated once per element.
+    ): T? -> (maxByOf(this, key))
+    # Partitions elements into a mutable map of lists keyed by `keyFn(x)`, preserving first-seen key and element order.
+    def groupBy of K = fn calling keyFn (
+        keyFn: fn (borrowed T): shared K  # Key selector assigning each element to its group bucket.
+    ): mut unique map of (K, list of T) -> (groupBy(this, keyFn))
 )
 
 # Seq constructors
 
+# Wraps an `Iterable`, collection, range, or array in a lazy `Seq` pipeline.
+#
+# Primitive array overloads read elements through specialized unboxed array iterators.
 export def seq = overload (
-    fn of T (xs: shared Iterable of T): shared Seq of T -> (Seq(IterableSource(xs))),
-    fn (xs: shared array of int): shared Seq of int -> (Seq(IntArraySource(xs))),
-    fn (xs: shared array of long): shared Seq of long -> (Seq(LongArraySource(xs))),
-    fn (xs: shared array of double): shared Seq of double -> (Seq(DoubleArraySource(xs))),
-    fn (xs: shared array of float): shared Seq of float -> (Seq(FloatArraySource(xs))),
-    fn (xs: shared array of byte): shared Seq of byte -> (Seq(ByteArraySource(xs))),
-    fn (xs: shared array of char): shared Seq of char -> (Seq(CharArraySource(xs))),
-    fn (xs: shared array of bool): shared Seq of bool -> (Seq(BoolArraySource(xs))),
-    fn of T (xs: shared array of T): shared Seq of T -> (Seq(ArraySource(xs)))
+    fn of T (
+        xs: shared Iterable of T  # Source iterable, collection, or range to traverse lazily.
+    ): shared Seq of T -> (Seq(IterableSource(xs))),  # Wraps an `Iterable`, collection, or range.
+    fn (
+        xs: shared array of int  # Source `int` array traversed without element boxing.
+    ): shared Seq of int -> (Seq(IntArraySource(xs))),  # Wraps an `int` array.
+    fn (
+        xs: shared array of long  # Source `long` array traversed without element boxing.
+    ): shared Seq of long -> (Seq(LongArraySource(xs))),  # Wraps a `long` array.
+    fn (
+        xs: shared array of double  # Source `double` array traversed without element boxing.
+    ): shared Seq of double -> (Seq(DoubleArraySource(xs))),  # Wraps a `double` array.
+    fn (
+        xs: shared array of float  # Source `float` array traversed without element boxing.
+    ): shared Seq of float -> (Seq(FloatArraySource(xs))),  # Wraps a `float` array.
+    fn (
+        xs: shared array of byte  # Source `byte` array traversed without element boxing.
+    ): shared Seq of byte -> (Seq(ByteArraySource(xs))),  # Wraps a `byte` array.
+    fn (
+        xs: shared array of char  # Source `char` array traversed without element boxing.
+    ): shared Seq of char -> (Seq(CharArraySource(xs))),  # Wraps a `char` array.
+    fn (
+        xs: shared array of bool  # Source `bool` array traversed without element boxing.
+    ): shared Seq of bool -> (Seq(BoolArraySource(xs))),  # Wraps a `bool` array.
+    fn of T (
+        xs: shared array of T  # Source reference or element array to traverse lazily.
+    ): shared Seq of T -> (Seq(ArraySource(xs)))  # Wraps a generic `array of T`.
 )
 
+# Wraps a primitive or generic `array` in a lazy `Seq` pipeline using specialized array iterators.
 export def seqArray = overload (
-    fn (xs: shared array of int): shared Seq of int -> (Seq(IntArraySource(xs))),
-    fn (xs: shared array of long): shared Seq of long -> (Seq(LongArraySource(xs))),
-    fn (xs: shared array of double): shared Seq of double -> (Seq(DoubleArraySource(xs))),
-    fn (xs: shared array of float): shared Seq of float -> (Seq(FloatArraySource(xs))),
-    fn (xs: shared array of byte): shared Seq of byte -> (Seq(ByteArraySource(xs))),
-    fn (xs: shared array of char): shared Seq of char -> (Seq(CharArraySource(xs))),
-    fn (xs: shared array of bool): shared Seq of bool -> (Seq(BoolArraySource(xs))),
-    fn of T (xs: shared array of T): shared Seq of T -> (Seq(ArraySource(xs)))
+    fn (
+        xs: shared array of int  # Source `int` array traversed without element boxing.
+    ): shared Seq of int -> (Seq(IntArraySource(xs))),  # Wraps an `int` array.
+    fn (
+        xs: shared array of long  # Source `long` array traversed without element boxing.
+    ): shared Seq of long -> (Seq(LongArraySource(xs))),  # Wraps a `long` array.
+    fn (
+        xs: shared array of double  # Source `double` array traversed without element boxing.
+    ): shared Seq of double -> (Seq(DoubleArraySource(xs))),  # Wraps a `double` array.
+    fn (
+        xs: shared array of float  # Source `float` array traversed without element boxing.
+    ): shared Seq of float -> (Seq(FloatArraySource(xs))),  # Wraps a `float` array.
+    fn (
+        xs: shared array of byte  # Source `byte` array traversed without element boxing.
+    ): shared Seq of byte -> (Seq(ByteArraySource(xs))),  # Wraps a `byte` array.
+    fn (
+        xs: shared array of char  # Source `char` array traversed without element boxing.
+    ): shared Seq of char -> (Seq(CharArraySource(xs))),  # Wraps a `char` array.
+    fn (
+        xs: shared array of bool  # Source `bool` array traversed without element boxing.
+    ): shared Seq of bool -> (Seq(BoolArraySource(xs))),  # Wraps a `bool` array.
+    fn of T (
+        xs: shared array of T  # Source reference or element array to traverse lazily.
+    ): shared Seq of T -> (Seq(ArraySource(xs)))  # Wraps a generic `array of T`.
 )
 
-export def empty of T = fn (): shared Seq of T -> (
+# Returns an empty `Seq` yielding zero elements.
+export def empty of T = fn (): shared Seq of T -> (  # Empty lazy sequence.
     Seq(EmptySource())
 )
 
-export def iterate of T = fn (seed: shared T, step: shared fn (T): shared T): shared Seq of T -> (
+# Returns an infinite lazy `Seq` yielding `seed`, `step(seed)`, `step(step(seed))`, and so on; bound with `take` or `takeWhile` before terminal evaluation.
+export def iterate of T = fn (
+    seed: shared T,                # Initial element yielded first by each iterator.
+    step: shared fn (T): shared T  # Transition function computing the next element from the previous one.
+): shared Seq of T -> (            # Infinite lazy sequence starting at `seed`.
     Seq(IterateSource(seed, step))
 )
 
-export def generate of T = fn (f: shared fn (): T): shared Seq of T -> (
+# Returns an infinite lazy `Seq` yielding `f()` on each demand; bound with `take` or `takeWhile` before terminal evaluation.
+export def generate of T = fn (
+    f: shared fn (): T   # Zero-argument supplier invoked once for each requested element.
+): shared Seq of T -> (  # Infinite lazy sequence invoking `f` on demand.
     Seq(GenerateSource(f))
 )

@@ -1,57 +1,84 @@
-# Token/comment stream helpers, multiline string & comment formatting, and result types for babble/format.
-# Pure portable Babble (WASM_BARE-clean).
+# Unified token-and-comment stream helpers, multiline literal and comment layout, and formatter result types.
 
 def text = import("std/text")
 def tok = import("babble/syntax/token.ba")
 def strs = import("babble/syntax/strings.ba")
 def trivia = import("babble/syntax/trivia.ba")
 
+# Spaces per indentation level in formatted Babble source.
 export def INDENT: int = 4
+
+# Minimum spaces inserted before a trailing same-line `#` comment.
 export def BEFORE_COMMENT: int = 2
 
+# Unified lexical token or comment item in a merged formatter stream.
 export def FTok = record (
-    kind: tok.TokenKind,
-    text: string,
-    start: int,
-    end: int,
-    line: int,
-    col: int,
-    isBlockComment: bool
+    kind: tok.TokenKind,  # Token kind, or `TK_COMMENT` for line and block comments.
+    text: string,         # Exact raw source slice covered by this token or comment.
+    start: int,           # Inclusive zero-based start character offset in source.
+    end: int,             # Exclusive zero-based end character offset in source.
+    line: int,            # One-based starting line number.
+    col: int,             # Zero-based starting column offset on `line`.
+    isBlockComment: bool  # True when `kind` is `TK_COMMENT` from a block comment.
 )
 
+# Outcome of formatting a Babble source buffer, carrying either formatted text or structured failure details.
 export def FormatResult = record (
-    formatted: string?,
-    errorMessage: string?,
-    errorLine: int,
-    errorCol: int,
-    isInternalBug: bool = false
+    formatted: string?,          # Formatted source text on success, or `null` when formatting failed.
+    errorMessage: string?,       # Diagnostic message when formatting failed, or `null` on success.
+    errorLine: int,              # One-based failure line number, or `-1` when unavailable.
+    errorCol: int,               # One-based failure column number, or `-1` when unavailable.
+    isInternalBug: bool = false  # True when `check.verify` or post-sort re-parse detected a formatter bug.
 )
 
-export def okResult = fn (formatted: string): FormatResult -> (
+# Constructs a successful `FormatResult` wrapping canonical formatted source text.
+export def okResult = fn (
+    formatted: string  # Canonical formatted Babble source text.
+): FormatResult -> (
     FormatResult(formatted, null, -1, -1, false)
 )
 
-export def errResult = fn (message: string, line: int, col: int): FormatResult -> (
+# Constructs a user-facing `FormatResult` failure for a lexical, syntax, or directive error.
+export def errResult = fn (
+    message: string,  # Diagnostic message describing why formatting failed.
+    line: int,        # One-based source line number of the error.
+    col: int          # One-based source column number of the error.
+): FormatResult -> (
     FormatResult(null, message, line, col, false)
 )
 
-export def bugResult = fn (sourceName: string): FormatResult -> (
+# Constructs an internal-bug `FormatResult` when formatting would alter program meaning (`BIP084-D7`).
+export def bugResult = fn (
+    sourceName: string  # Display name or path of the source buffer named in the bug message.
+): FormatResult -> (
     FormatResult(null, "babblefmt would change what " + sourceName + " means: this is a bug of babblefmt", -1, -1, true)
 )
 
-export def isCommentTok = fn (t: FTok): bool -> (
+# Reports whether `t` is either a single-line comment or a block comment.
+export def isCommentTok = fn (
+    t: FTok  # Stream item to inspect.
+): bool -> (
     t.kind == tok.TokenKind.TK_COMMENT
 )
 
-export def isLineCommentTok = fn (t: FTok): bool -> (
+# Reports whether `t` is a single-line `#` comment (including `#!` shebangs and `#@` directives).
+export def isLineCommentTok = fn (
+    t: FTok  # Stream item to inspect.
+): bool -> (
     t.kind == tok.TokenKind.TK_COMMENT and not t.isBlockComment
 )
 
-export def isBlockCommentTok = fn (t: FTok): bool -> (
+# Reports whether `t` is a block comment.
+export def isBlockCommentTok = fn (
+    t: FTok  # Stream item to inspect.
+): bool -> (
     t.kind == tok.TokenKind.TK_COMMENT and t.isBlockComment
 )
 
-export def stripTrailingHoriz = fn (s: string): string -> (
+# Strips trailing ASCII spaces and horizontal tabs from `s`, preserving leading whitespace.
+export def stripTrailingHoriz = fn (
+    s: string  # Single-line text to trim on the right.
+): string -> (
     var end = s.length()
     while end > 0 do (
         def c = s.charAt(end - 1)
@@ -60,7 +87,10 @@ export def stripTrailingHoriz = fn (s: string): string -> (
     if end == s.length() then (s) else (s.substring(0, end))
 )
 
-export def repeatSpaces = fn (n: int): string -> (
+# Builds a string of `n` ASCII space characters (or `""` when `n <= 0`).
+export def repeatSpaces = fn (
+    n: int  # Number of space characters to emit.
+): string -> (
     if n <= 0 then (return "")
     def sb = text.StringBuilder(n)
     var i = 0
@@ -68,7 +98,10 @@ export def repeatSpaces = fn (n: int): string -> (
     sb.toString()
 )
 
-export def repeatNewlines = fn (n: int): string -> (
+# Builds a string of `n` LF (`\n`) newline characters (or `""` when `n <= 0`).
+export def repeatNewlines = fn (
+    n: int  # Number of newline characters to emit.
+): string -> (
     if n <= 0 then (return "")
     def sb = text.StringBuilder(n)
     var i = 0
@@ -76,12 +109,18 @@ export def repeatNewlines = fn (n: int): string -> (
     sb.toString()
 )
 
-export def normalizeNewlines = fn (s: string): string -> (
+# Normalizes all `\r\n` and bare `\r` line endings in `s` to `\n`.
+export def normalizeNewlines = fn (
+    s: string  # Text whose line endings should be normalized.
+): string -> (
     if s.indexOf("\r") < 0 then (return s)
     s.replace("\r\n", "\n").replace("\r", "\n")
 )
 
-export def splitLinesRaw = fn (s: string): shared list of string -> (
+# Normalizes line endings to `\n` and splits `s` on every `\n` without dropping trailing empty lines.
+export def splitLinesRaw = fn (
+    s: string  # Text to split into `\n`-delimited lines.
+): shared list of string -> (
     def norm = normalizeNewlines(s)
     def out = list of string ()
     var start = 0
@@ -97,7 +136,11 @@ export def splitLinesRaw = fn (s: string): shared list of string -> (
     freeze(out)
 )
 
-export def lineStartOffset = fn (source: string, offset: int): int -> (
+# Finds the zero-based character offset where the line containing `offset` begins in `source`.
+export def lineStartOffset = fn (
+    source: string,  # Full source buffer.
+    offset: int      # Zero-based character offset within `source` (clamped to `source.length()`).
+): int -> (          # Zero-based character offset of the line start.
     var i = if offset < source.length() then (offset) else (source.length())
     while i > 0 do (
         def c = source.charAt(i - 1)
@@ -107,7 +150,12 @@ export def lineStartOffset = fn (source: string, offset: int): int -> (
     i
 )
 
-export def isHorizontalWhitespace = fn (source: string, from: int, to: int): bool -> (
+# Reports whether every character in `source` across `[from, to)` is an ASCII space or tab.
+export def isHorizontalWhitespace = fn (
+    source: string,  # Source buffer to inspect.
+    from: int,       # Inclusive zero-based start character offset.
+    to: int          # Exclusive zero-based end character offset.
+): bool -> (
     var i = from
     while i < to do (
         def c = source.charAt(i)
@@ -149,8 +197,14 @@ def strippedBlockLines = fn (lines: list of string, shift: int): string -> (
     sb.toString()
 )
 
-# A multiline comment starting a line moves its continuation lines by the same shift as its opening line.
-export def formatMultilineComment = fn (source: string, t: FTok, column: int, atLineStart: bool): string -> (
+# Formats a block comment, trimming trailing horizontal whitespace and shifting continuation lines
+# by the same visual column delta as a line-starting opening delimiter.
+export def formatMultilineComment = fn (
+    source: string,    # Full original source buffer (used to measure `t`'s original opening indent).
+    t: FTok,           # Block-comment token to format.
+    column: int,       # Target zero-based visual column where `t` is emitted.
+    atLineStart: bool  # True when `t` is the first item on its formatted output line.
+): string -> (
     def lines = splitLinesRaw(t.text)
     if not atLineStart or lines.size() <= 1 then (
         return strippedBlockLines(lines, 0)
@@ -160,8 +214,12 @@ export def formatMultilineComment = fn (source: string, t: FTok, column: int, at
     strippedBlockLines(lines, column - indentWidth(before, before.length()))
 )
 
-# Canonicalizes a valid multiline string literal matching StringLiterals.layout + Formatter.formatMultilineString.
-export def formatMultilineString = fn (t: FTok, targetIndent: int): string -> (
+# Re-indents a `"""..."""` or `r"""..."""` multiline string literal to `targetIndent` spaces while
+# preserving its decoded string value (`BIP026`).
+export def formatMultilineString = fn (
+    t: FTok,           # Multiline or raw-multiline string token to canonicalize.
+    targetIndent: int  # Target indentation width in spaces for content lines and closing `"""`.
+): string -> (
     def isRaw = t.kind == tok.TokenKind.TK_RAW_MULTILINE_STRING
     def openDelim = if isRaw then ("r\"\"\"") else ("\"\"\"")
     def norm = normalizeNewlines(t.text)
@@ -215,9 +273,10 @@ export def formatMultilineString = fn (t: FTok, targetIndent: int): string -> (
     out.toString()
 )
 
+# Merges lexical tokens and comment trivia in ascending source-offset order ahead of `TK_EOF`.
 export def mergeTokensAndComments = fn (
-    tokens: list of tok.Token,
-    comments: list of trivia.CommentTrivia
+    tokens: list of tok.Token,              # Lexical tokens in source order (ending with `TK_EOF`).
+    comments: list of trivia.CommentTrivia  # Line and block comments in source order.
 ): shared list of FTok -> (
     def out = list of FTok ()
     var ti = 0
@@ -246,7 +305,10 @@ export def mergeTokensAndComments = fn (
     freeze(out)
 )
 
-export def hasCodeTokens = fn (tokens: list of FTok): bool -> (
+# Reports whether `tokens` contains any executable token beyond comments, newlines, semicolons, and `TK_EOF`.
+export def hasCodeTokens = fn (
+    tokens: list of FTok  # Merged token and comment stream to inspect.
+): bool -> (
     for t in tokens do (
         if t.kind != tok.TokenKind.TK_COMMENT and t.kind != tok.TokenKind.TK_NL and
             t.kind != tok.TokenKind.TK_SEMICOLON and t.kind != tok.TokenKind.TK_EOF then (
@@ -256,7 +318,10 @@ export def hasCodeTokens = fn (tokens: list of FTok): bool -> (
     false
 )
 
-export def countComments = fn (tokens: list of FTok): int -> (
+# Counts all `TK_COMMENT` items in `tokens`.
+export def countComments = fn (
+    tokens: list of FTok  # Merged token and comment stream to count.
+): int -> (
     var n = 0
     for t in tokens do (
         if t.kind == tok.TokenKind.TK_COMMENT then (n += 1)
@@ -264,7 +329,10 @@ export def countComments = fn (tokens: list of FTok): int -> (
     n
 )
 
-export def findEofIndex = fn (tokens: list of FTok): int -> (
+# Returns the zero-based index of the trailing `TK_EOF` token, or `tokens.size()` when absent.
+export def findEofIndex = fn (
+    tokens: list of FTok  # Merged token and comment stream.
+): int -> (               # Zero-based `TK_EOF` index, or `tokens.size()` when absent.
     if tokens.isEmpty() then (return 0)
     def lastIdx = tokens.size() - 1
     if tokens.get(lastIdx).kind == tok.TokenKind.TK_EOF then (lastIdx) else (tokens.size())

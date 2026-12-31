@@ -1,5 +1,8 @@
-# Layer 1: Pure Portable Text, StringBuilder, UTF-8, Parsing, and Codecs (BIP051-D1).
-# Zero host imports; 100% portable across JVM, wasm-js, and wasm-bare.
+# Text building, ASCII classification, UTF-8 codecs, non-throwing scalar parsers, string formatting,
+# hexadecimal and Base64 codecs, and lexical scanning.
+#
+# Strings are indexed by 16-bit UTF-16 code units (`char`), while UTF-8 helpers convert between
+# UTF-16 text and byte arrays identically across JVM, `wasm-js`, and `wasm-bare`.
 
 def fromChars = fn (buf: array of char, offset: int, count: int): string -> (
     java.lang.String.copyValueOf(buf, offset, count)
@@ -7,9 +10,14 @@ def fromChars = fn (buf: array of char, offset: int, count: int): string -> (
 
 def u8 = fn axiom pure nothrow threadsafe (v: int): byte -> (byte((v << 24) >> 24))
 
-# Mutable O(n) char-buffer StringBuilder
-export def StringBuilder = class (initialCapacity: int = 16) (
+# Growable mutable UTF-16 character buffer for amortized linear-time string assembly.
+export def StringBuilder = class (
+    initialCapacity: int = 16  # Initial backing capacity in UTF-16 `char` units (values `<= 0` clamp to `16`).
+) (
+    # Backing UTF-16 code-unit storage; reallocated on growth (`0..<len` holds active content).
     var buf: mut array of char = array of char (if initialCapacity > 0 then (initialCapacity) else (16))
+
+    # Number of UTF-16 code units currently stored in `buf`.
     var len: int = 0
 
     private def ensure = fn mut (extra: int): void -> (
@@ -20,20 +28,30 @@ export def StringBuilder = class (initialCapacity: int = 16) (
         this.buf = this.buf.copyOf(nextCap)
     )
 
+    # Number of UTF-16 `char` code units currently buffered.
     def length = fn nothrow (): int -> (this.len)
+
+    # Reports whether this builder contains zero characters (`length() == 0`).
     def isEmpty = fn nothrow (): bool -> (this.len == 0)
 
+    # Resets `length()` to `0` while retaining the allocated backing array for reuse.
     def clear = fn mut nothrow (): void -> (
         this.len = 0
     )
 
-    def appendChar = fn mut (c: char): void -> (
+    # Appends a single UTF-16 code unit to the end of this builder.
+    def appendChar = fn mut (
+        c: char  # UTF-16 code unit to append.
+    ): void -> (
         this.ensure(1)
         this.buf.set(this.len, c)
         this.len += 1
     )
 
-    def append = fn mut (s: string): void -> (
+    # Appends all UTF-16 code units of `s` to the end of this builder.
+    def append = fn mut (
+        s: string  # Text whose code units are appended in order.
+    ): void -> (
         def n = s.length()
         if n > 0 then (
             this.ensure(n)
@@ -48,7 +66,12 @@ export def StringBuilder = class (initialCapacity: int = 16) (
         )
     )
 
-    def appendSlice = fn mut (s: string, start: int, end: int): void -> (
+    # Appends the half-open UTF-16 range `[start, end)` of `s`; throws if `start < 0`, `end < start`, or `end > s.length()`.
+    def appendSlice = fn mut (
+        s: string,   # Source string to slice.
+        start: int,  # Inclusive 0-based start offset in UTF-16 code units.
+        end: int     # Exclusive 0-based end offset in UTF-16 code units (`start..s.length()`).
+    ): void -> (
         if start < 0 or end < start or end > s.length() then (
             throw exception("Invalid appendSlice range: " + start + ".." + end)
         )
@@ -64,7 +87,11 @@ export def StringBuilder = class (initialCapacity: int = 16) (
         )
     )
 
-    def appendRepeat = fn mut (c: char, count: int): void -> (
+    # Appends `c` repeated `count` times; counts `<= 0` are a no-op.
+    def appendRepeat = fn mut (
+        c: char,    # UTF-16 code unit to repeat.
+        count: int  # Number of copies to append (`<= 0` appends nothing).
+    ): void -> (
         if count <= 0 then (return)
         this.ensure(count)
         def dst = this.buf
@@ -75,23 +102,38 @@ export def StringBuilder = class (initialCapacity: int = 16) (
         this.len = base + count
     )
 
-    def appendInt = fn mut (v: int): void -> (
+    # Appends `v` formatted in signed base-10 decimal.
+    def appendInt = fn mut (
+        v: int  # Signed 32-bit integer to format in base 10.
+    ): void -> (
         this.append(formatInt(v, 10))
     )
 
-    def appendLong = fn mut (v: long): void -> (
+    # Appends `v` formatted in signed base-10 decimal.
+    def appendLong = fn mut (
+        v: long  # Signed 64-bit integer to format in base 10.
+    ): void -> (
         this.append(formatLong(v, 10))
     )
 
-    def appendDouble = fn mut (v: double): void -> (
+    # Appends the standard string representation of `v` (`"" + v`).
+    def appendDouble = fn mut (
+        v: double  # IEEE-754 value to format (including `NaN` and signed infinities).
+    ): void -> (
         this.append("" + v)
     )
 
-    def appendBool = fn mut (b: bool): void -> (
+    # Appends `"true"` when `b` is true or `"false"` otherwise.
+    def appendBool = fn mut (
+        b: bool  # Boolean value rendered as `"true"` or `"false"`.
+    ): void -> (
         this.append(if b then ("true") else ("false"))
     )
 
-    def appendCodePoint = fn mut (cp: int): void -> (
+    # Appends Unicode code point `cp` as 1 BMP `char` (`0..0xFFFF`) or a UTF-16 surrogate pair (`0x10000..0x10FFFF`); throws if outside `0..0x10FFFF`.
+    def appendCodePoint = fn mut (
+        cp: int  # Unicode code point in `0..0x10FFFF`.
+    ): void -> (
         if cp < 0 or cp > 0x10_FFFF then (
             throw exception("Invalid Unicode code point: " + cp)
         )
@@ -104,37 +146,91 @@ export def StringBuilder = class (initialCapacity: int = 16) (
         )
     )
 
-    def appendLine = fn mut (s: string = ""): void -> (
+    # Appends `s` followed by a trailing LF (`'\n'`) newline character.
+    def appendLine = fn mut (
+        s: string = ""  # Line content to write before `'\n'`.
+    ): void -> (
         this.append(s)
         this.appendChar('\n')
     )
 
+    # Copies the buffered `[0, length())` UTF-16 code units into a new `string` without clearing this builder.
     def toString = fn (): string -> (fromChars(this.buf, 0, this.len))
 )
 
-export def stringBuilder = fn (initialCapacity: int = 16): mut unique StringBuilder -> (
+# Creates an empty `StringBuilder` pre-sized for `initialCapacity` UTF-16 code units.
+export def stringBuilder = fn (
+    initialCapacity: int = 16  # Initial backing capacity in UTF-16 `char` units (values `<= 0` clamp to `16`).
+): mut unique StringBuilder -> (
     StringBuilder(initialCapacity)
 )
 
-# ASCII and whitespace character predicates (zero Unicode table overhead)
-export def isAsciiDigit = fn nothrow (c: char): bool -> (c >= '0' and c <= '9')
-export def isAsciiBinDigit = fn nothrow (c: char): bool -> (c == '0' or c == '1')
-export def isAsciiOctDigit = fn nothrow (c: char): bool -> (c >= '0' and c <= '7')
-export def isAsciiLower = fn nothrow (c: char): bool -> (c >= 'a' and c <= 'z')
-export def isAsciiUpper = fn nothrow (c: char): bool -> (c >= 'A' and c <= 'Z')
-export def isAsciiAlpha = fn nothrow (c: char): bool -> (isAsciiLower(c) or isAsciiUpper(c))
-export def isAsciiAlnum = fn nothrow (c: char): bool -> (isAsciiAlpha(c) or isAsciiDigit(c))
-export def isAsciiHexDigit = fn nothrow (c: char): bool -> (
+# --- ASCII character classification and case conversion ---
+
+# Reports whether `c` is an ASCII decimal digit (`'0'..'9'`).
+export def isAsciiDigit = fn nothrow (
+    c: char  # UTF-16 code unit to classify.
+): bool -> (c >= '0' and c <= '9')
+
+# Reports whether `c` is an ASCII binary digit (`'0'` or `'1'`).
+export def isAsciiBinDigit = fn nothrow (
+    c: char  # UTF-16 code unit to classify.
+): bool -> (c == '0' or c == '1')
+
+# Reports whether `c` is an ASCII octal digit (`'0'..'7'`).
+export def isAsciiOctDigit = fn nothrow (
+    c: char  # UTF-16 code unit to classify.
+): bool -> (c >= '0' and c <= '7')
+
+# Reports whether `c` is an ASCII lowercase letter (`'a'..'z'`).
+export def isAsciiLower = fn nothrow (
+    c: char  # UTF-16 code unit to classify.
+): bool -> (c >= 'a' and c <= 'z')
+
+# Reports whether `c` is an ASCII uppercase letter (`'A'..'Z'`).
+export def isAsciiUpper = fn nothrow (
+    c: char  # UTF-16 code unit to classify.
+): bool -> (c >= 'A' and c <= 'Z')
+
+# Reports whether `c` is an ASCII letter (`'a'..'z'` or `'A'..'Z'`).
+export def isAsciiAlpha = fn nothrow (
+    c: char  # UTF-16 code unit to classify.
+): bool -> (isAsciiLower(c) or isAsciiUpper(c))
+
+# Reports whether `c` is an ASCII letter or decimal digit (`'a'..'z'`, `'A'..'Z'`, or `'0'..'9'`).
+export def isAsciiAlnum = fn nothrow (
+    c: char  # UTF-16 code unit to classify.
+): bool -> (isAsciiAlpha(c) or isAsciiDigit(c))
+
+# Reports whether `c` is an ASCII hexadecimal digit (`'0'..'9'`, `'a'..'f'`, or `'A'..'F'`).
+export def isAsciiHexDigit = fn nothrow (
+    c: char  # UTF-16 code unit to classify.
+): bool -> (
     isAsciiDigit(c) or (c >= 'a' and c <= 'f') or (c >= 'A' and c <= 'F')
 )
-export def isNewline = fn nothrow (c: char): bool -> (c == '\n' or c == '\r')
-export def isWhitespace = fn nothrow (c: char): bool -> (
+
+# Reports whether `c` is an ASCII line break (`'\n'` or `'\r'`).
+export def isNewline = fn nothrow (
+    c: char  # UTF-16 code unit to classify.
+): bool -> (c == '\n' or c == '\r')
+
+# Reports whether `c` is ASCII whitespace (`' '`, `'\t'`, `'\n'`, `'\r'`, or `'\f'`).
+export def isWhitespace = fn nothrow (
+    c: char  # UTF-16 code unit to classify.
+): bool -> (
     c == ' ' or c == '\t' or c == '\n' or c == '\r' or c == '\f'
 )
 
+# Converts ASCII lowercase letters (`'a'..'z'`) to uppercase (`'A'..'Z'`), leaving all other code units unchanged.
 export def toAsciiUpper = overload (
-    fn axiom pure nothrow threadsafe (c: char): char -> (if c >= 'a' and c <= 'z' then (char(int(c) - 32)) else (c)),
-    fn (s: string): string -> (
+    # Maps `'a'..'z'` to `'A'..'Z'`, or returns `c` unchanged.
+    fn axiom pure nothrow threadsafe (
+        c: char  # UTF-16 code unit to convert.
+    ): char -> (if c >= 'a' and c <= 'z' then (char(int(c) - 32)) else (c)),
+    # Maps `'a'..'z'` to `'A'..'Z'` across `s`, returning `s` without allocation when already uppercase.
+    fn (
+        s: string  # Input text converted code unit by code unit.
+    ): string -> (
         def n = s.length()
         var changed = false
         for i in 0..<n do (
@@ -151,9 +247,16 @@ export def toAsciiUpper = overload (
     )
 )
 
+# Converts ASCII uppercase letters (`'A'..'Z'`) to lowercase (`'a'..'z'`), leaving all other code units unchanged.
 export def toAsciiLower = overload (
-    fn axiom pure nothrow threadsafe (c: char): char -> (if c >= 'A' and c <= 'Z' then (char(int(c) + 32)) else (c)),
-    fn (s: string): string -> (
+    # Maps `'A'..'Z'` to `'a'..'z'`, or returns `c` unchanged.
+    fn axiom pure nothrow threadsafe (
+        c: char  # UTF-16 code unit to convert.
+    ): char -> (if c >= 'A' and c <= 'Z' then (char(int(c) + 32)) else (c)),
+    # Maps `'A'..'Z'` to `'a'..'z'` across `s`, returning `s` without allocation when already lowercase.
+    fn (
+        s: string  # Input text converted code unit by code unit.
+    ): string -> (
         def n = s.length()
         var changed = false
         for i in 0..<n do (
@@ -170,14 +273,22 @@ export def toAsciiLower = overload (
     )
 )
 
-export def digitValue = fn nothrow (c: char, radix: int = 36): int -> (
+# Converts an ASCII alphanumeric digit (`'0'..'9'`, `'a'..'z'`, `'A'..'Z'`) to `0..<radix`, or `-1` if out of range or `radix` is outside `2..36`.
+export def digitValue = fn nothrow (
+    c: char,         # Candidate ASCII digit character (case-insensitive for `'a'..'z'`).
+    radix: int = 36  # Number base in `2..36`; values outside `2..36` yield `-1`.
+): int -> (
     if radix < 2 or radix > 36 then (return -1)
     def d = if c >= '0' and c <= '9' then (int(c) - 48) else if c >= 'a' and c <= 'z' then (int(c) - 87) else if c >= 'A' and c <= 'Z' then (int(c) - 55) else (-1)
     if d >= radix then (-1) else (d)
 )
 
-# UTF-8 encoding and decoding
-export def utf8Length = fn axiom pure nothrow threadsafe (s: string): int -> (
+# --- UTF-8 encoding and decoding ---
+
+# Computes the exact UTF-8 byte length of `s`, counting unpaired UTF-16 surrogates as 3-byte `U+FFFD` replacements.
+export def utf8Length = fn axiom pure nothrow threadsafe (
+    s: string  # Input UTF-16 text whose encoded UTF-8 byte count is computed.
+): int -> (
     def n = s.length()
     var bytes: int = 0
     var i: int = 0
@@ -203,7 +314,12 @@ export def utf8Length = fn axiom pure nothrow threadsafe (s: string): int -> (
     bytes
 )
 
-export def encodeUtf8Into = fn (s: string, dst: mut array of byte, offset: int = 0): int -> (
+# Encodes `s` as UTF-8 into `dst` starting at `offset` (replacing unpaired surrogates with `U+FFFD`) and returns the number of bytes written; throws if `dst` cannot hold the encoded bytes.
+export def encodeUtf8Into = fn (
+    s: string,               # Source UTF-16 text to encode.
+    dst: mut array of byte,  # Destination byte buffer with at least `offset + utf8Length(s)` capacity.
+    offset: int = 0          # Zero-based starting byte index in `dst`.
+): int -> (
     def n = s.length()
     var pos: int = offset
     var i: int = 0
@@ -248,7 +364,10 @@ export def encodeUtf8Into = fn (s: string, dst: mut array of byte, offset: int =
     pos - offset
 )
 
-export def encodeUtf8 = fn (s: string): mut unique array of byte -> (
+# Encodes `s` into a newly allocated UTF-8 byte array, replacing any unpaired UTF-16 surrogates with `U+FFFD`.
+export def encodeUtf8 = fn (
+    s: string  # Source UTF-16 text to encode.
+): mut unique array of byte -> (
     def len = utf8Length(s)
     def out = array of byte (len)
     encodeUtf8Into(s, out, 0)
@@ -344,19 +463,34 @@ def decodeUtf8Core = fn (bytes: array of byte, offset: int, len: int, lossy: boo
     fromChars(chars, 0, outLen)
 )
 
-export def decodeUtf8 = fn (bytes: array of byte, offset: int = 0, len: int = -1): string? -> (
+# Strictly decodes a UTF-8 byte range into a UTF-16 `string`, returning `null` on out-of-bounds slices or any malformed, overlong, surrogate, or truncated byte sequence.
+export def decodeUtf8 = fn (
+    bytes: array of byte,  # Source UTF-8 byte buffer.
+    offset: int = 0,       # Zero-based starting byte index in `bytes`.
+    len: int = -1          # Number of bytes to decode, or `< 0` to read `bytes.size() - offset` bytes.
+): string? -> (
     def n = if len < 0 then (bytes.size() - offset) else (len)
     decodeUtf8Core(bytes, offset, n, false)
 )
 
-export def decodeUtf8Lossy = fn (bytes: array of byte, offset: int = 0, len: int = -1): string -> (
+# Decodes a UTF-8 byte range into a UTF-16 `string`, substituting `U+FFFD` per invalid byte (and returning `""` on out-of-bounds slices).
+export def decodeUtf8Lossy = fn (
+    bytes: array of byte,  # Source UTF-8 byte buffer.
+    offset: int = 0,       # Zero-based starting byte index in `bytes`.
+    len: int = -1          # Number of bytes to decode, or `< 0` to read `bytes.size() - offset` bytes.
+): string -> (
     def n = if len < 0 then (bytes.size() - offset) else (len)
     def r = decodeUtf8Core(bytes, offset, n, true)
     r otherwise ""
 )
 
-# Safe nothrow scalar parsers (T?)
-export def parseLong = fn axiom pure nothrow threadsafe (s: string, radix: int = 10): long? -> (
+# --- Scalar parsers ---
+
+# Parses a signed 64-bit integer in base `radix` (optional leading `'+'` or `'-'`, no whitespace or `_`); returns `null` on malformed text, `radix` outside `2..36`, or 64-bit overflow.
+export def parseLong = fn axiom pure nothrow threadsafe (
+    s: string,       # Exact integer text without surrounding whitespace or base prefixes.
+    radix: int = 10  # Number base in `2..36`.
+): long? -> (
     if radix < 2 or radix > 36 then (return null)
     def n = s.length()
     if n == 0 then (return null)
@@ -386,30 +520,47 @@ export def parseLong = fn axiom pure nothrow threadsafe (s: string, radix: int =
     if neg then (acc) else (-acc)
 )
 
-export def parseInt = fn axiom pure nothrow threadsafe (s: string, radix: int = 10): int? -> (
+# Parses a signed 32-bit integer in base `radix` (optional leading `'+'` or `'-'`, no whitespace or `_`); returns `null` on malformed text, `radix` outside `2..36`, or 32-bit overflow.
+export def parseInt = fn axiom pure nothrow threadsafe (
+    s: string,       # Exact integer text without surrounding whitespace or base prefixes.
+    radix: int = 10  # Number base in `2..36`.
+): int? -> (
     def v = parseLong(s, radix)
     if v == null then (return null)
     if v < -2147483648L or v > 2147483647L then (return null)
     int(v)
 )
 
-export def parseDouble = fn axiom pure nothrow threadsafe (s: string): double? -> (
+# Parses an IEEE-754 double-precision number after trimming surrounding whitespace, returning `null` if blank or malformed.
+export def parseDouble = fn axiom pure nothrow threadsafe (
+    s: string  # Decimal, scientific, `NaN`, or `Infinity` text (leading/trailing whitespace ignored).
+): double? -> (
     def trimmed = s.trim()
     if trimmed.isEmpty() then (return null)
     try (double(trimmed)) catch _: exception (null)
 )
 
-export def parseFloat = fn axiom pure nothrow threadsafe (s: string): float? -> (
+# Parses an IEEE-754 single-precision number after trimming surrounding whitespace, returning `null` if blank or malformed.
+export def parseFloat = fn axiom pure nothrow threadsafe (
+    s: string  # Decimal, scientific, `NaN`, or `Infinity` text (leading/trailing whitespace ignored).
+): float? -> (
     def trimmed = s.trim()
     if trimmed.isEmpty() then (return null)
     try (float(trimmed)) catch _: exception (null)
 )
 
-export def parseBool = fn nothrow (s: string): bool? -> (
+# Parses exact lowercase `"true"` or `"false"` without trimming whitespace or folding case, returning `null` for any other string.
+export def parseBool = fn nothrow (
+    s: string  # Candidate boolean literal (`"true"` or `"false"`).
+): bool? -> (
     if s == "true" then (true) else if s == "false" then (false) else (null)
 )
 
-export def parseUnsignedLong = fn axiom pure nothrow threadsafe (s: string, radix: int = 10): long? -> (
+# Parses an unsigned 64-bit integer (`0..2^64 - 1`) in base `radix` into its two's-complement `long` bit pattern (optional `'+'`, no `'-'` or whitespace); returns `null` on malformed text, bad `radix`, or `>= 2^64` overflow.
+export def parseUnsignedLong = fn axiom pure nothrow threadsafe (
+    s: string,       # Exact non-negative integer text without surrounding whitespace or base prefixes.
+    radix: int = 10  # Number base in `2..36`.
+): long? -> (
     if radix < 2 or radix > 36 then (return null)
     def n = s.length()
     if n == 0 then (return null)
@@ -439,15 +590,22 @@ export def parseUnsignedLong = fn axiom pure nothrow threadsafe (s: string, radi
     acc
 )
 
-export def parseUnsignedInt = fn axiom pure nothrow threadsafe (s: string, radix: int = 10): int? -> (
+# Parses an unsigned 32-bit integer (`0..2^32 - 1`) in base `radix` into its two's-complement `int` bit pattern (optional `'+'`, no `'-'` or whitespace); returns `null` on malformed text, bad `radix`, or `>= 2^32` overflow.
+export def parseUnsignedInt = fn axiom pure nothrow threadsafe (
+    s: string,       # Exact non-negative integer text without surrounding whitespace or base prefixes.
+    radix: int = 10  # Number base in `2..36`.
+): int? -> (
     def v = parseUnsignedLong(s, radix)
     if v == null then (return null)
     if (v >>> 32) != 0L then (return null)
     int.wrap(v)
 )
 
-# Wasm-portable IEEE-754 hexadecimal floating-point parser (e.g. "0x1.8p1", "-0x1.fp-3")
-export def parseHexDouble = fn axiom pure nothrow threadsafe (s: string): double? -> (
+# Parses an IEEE-754 hexadecimal floating-point literal (`[+-]0x<hex>[.<hex>]p[+-]<dec>`), ignoring surrounding whitespace.
+# Rounds to nearest-even (overflowing to signed `Infinity` and underflowing to signed `0.0`), or returns `null` on invalid syntax.
+export def parseHexDouble = fn axiom pure nothrow threadsafe (
+    s: string  # Hex-float text with `0x`/`0X` prefix and `p`/`P` binary exponent (such as `"0x1.8p1"` or `"-0x1.fp-3"`).
+): double? -> (
     def trimmed = s.trim()
     def n = trimmed.length()
     if n < 4 then (return null)
@@ -551,8 +709,14 @@ export def parseHexDouble = fn axiom pure nothrow threadsafe (s: string): double
     java.lang.Double.longBitsToDouble(bits)
 )
 
-# Splitting, trimming, affixes, and tabs
-export def split = fn (s: string, sep: string): mut unique list of string -> (
+# --- Splitting, trimming, affixes, and tabs ---
+
+# Splits `s` around every non-overlapping occurrence of `sep`, preserving empty leading, interior, and trailing segments.
+# When `sep` is empty, splits `s` into single-`char` strings (returning an empty list when both `s` and `sep` are empty).
+export def split = fn (
+    s: string,   # Text to split.
+    sep: string  # Literal delimiter; empty splits into individual UTF-16 `char` strings.
+): mut unique list of string -> (
     def out = list of string ()
     def n = s.length()
     def sepLen = sep.length()
@@ -573,7 +737,11 @@ export def split = fn (s: string, sep: string): mut unique list of string -> (
     out
 )
 
-export def splitLines = fn (s: string): mut unique list of string -> (
+# Splits `s` on `"\n"`, `"\r\n"`, and `"\r"` line breaks without retaining the line terminators.
+# Always returns at least one element, preserving a trailing `""` element when `s` ends with a line break.
+export def splitLines = fn (
+    s: string  # Text to split into lines.
+): mut unique list of string -> (
     def out = list of string ()
     def n = s.length()
     var start = 0
@@ -591,7 +759,10 @@ export def splitLines = fn (s: string): mut unique list of string -> (
     out
 )
 
-export def normalizeNewlines = fn (s: string): string -> (
+# Replaces every `"\r\n"` pair and standalone `'\r'` in `s` with `'\n'`, returning `s` unchanged when no `'\r'` is present.
+export def normalizeNewlines = fn (
+    s: string  # Text whose line endings to normalize to `'\n'`.
+): string -> (
     if s.indexOf("\r") < 0 then (return s)
     def n = s.length()
     def sb = StringBuilder(n)
@@ -610,34 +781,56 @@ export def normalizeNewlines = fn (s: string): string -> (
     sb.toString()
 )
 
-export def trimStart = fn (s: string): string -> (
+# Strips leading ASCII whitespace (`' '`, `'\t'`, `'\n'`, `'\r'`, `'\f'`) from `s`.
+export def trimStart = fn (
+    s: string  # Text to trim at the start.
+): string -> (
     def n = s.length()
     var i = 0
     while i < n and isWhitespace(s.charAt(i)) do (i += 1)
     if i == 0 then (s) else (s.substring(i))
 )
 
-export def trimEnd = fn (s: string): string -> (
+# Strips trailing ASCII whitespace (`' '`, `'\t'`, `'\n'`, `'\r'`, `'\f'`) from `s`.
+export def trimEnd = fn (
+    s: string  # Text to trim at the end.
+): string -> (
     var end = s.length()
     while end > 0 and isWhitespace(s.charAt(end - 1)) do (end -= 1)
     if end == s.length() then (s) else (s.substring(0, end))
 )
 
-export def trimEndHorizontal = fn (s: string): string -> (
+# Strips trailing spaces (`' '`) and horizontal tabs (`'\t'`) from `s`, preserving trailing line breaks.
+export def trimEndHorizontal = fn (
+    s: string  # Line or text whose trailing spaces and tabs to remove.
+): string -> (
     var end = s.length()
     while end > 0 and (s.charAt(end - 1) == ' ' or s.charAt(end - 1) == '\t') do (end -= 1)
     if end == s.length() then (s) else (s.substring(0, end))
 )
 
-export def stripPrefix = fn (s: string, prefix: string): string? -> (
+# Removes `prefix` from the start of `s`, or returns `null` when `s` does not start with `prefix`.
+export def stripPrefix = fn (
+    s: string,      # Input text to inspect.
+    prefix: string  # Exact leading substring to remove.
+): string? -> (
     if s.startsWith(prefix) then (s.substring(prefix.length())) else (null)
 )
 
-export def stripSuffix = fn (s: string, suffix: string): string? -> (
+# Removes `suffix` from the end of `s`, or returns `null` when `s` does not end with `suffix`.
+export def stripSuffix = fn (
+    s: string,      # Input text to inspect.
+    suffix: string  # Exact trailing substring to remove.
+): string? -> (
     if s.endsWith(suffix) then (s.substring(0, s.length() - suffix.length())) else (null)
 )
 
-export def expandTabs = fn (s: string, tabWidth: int = 4): string -> (
+# Replaces `'\t'` characters with spaces aligned to `tabWidth`-column tab stops, resetting column `0` after `'\n'` or `'\r'`.
+# Returns `s` unchanged when `tabWidth <= 0` or `s` contains no tabs.
+export def expandTabs = fn (
+    s: string,         # Text containing tabs to expand.
+    tabWidth: int = 4  # Columns per tab stop (`<= 0` leaves tabs unexpanded).
+): string -> (
     if tabWidth <= 0 or s.indexOf("\t") < 0 then (return s)
     def n = s.length()
     def sb = StringBuilder(n)
@@ -656,8 +849,13 @@ export def expandTabs = fn (s: string, tabWidth: int = 4): string -> (
     sb.toString()
 )
 
-# Formatting and string utilities
-export def join = fn (items: Iterable of string, sep: string): string -> (
+# --- Formatting and string utilities ---
+
+# Concatenates the strings in `items` with `sep` inserted between adjacent elements, returning `""` when `items` is empty.
+export def join = fn (
+    items: Iterable of string,  # Strings to concatenate in iteration order.
+    sep: string                 # Delimiter inserted between adjacent strings.
+): string -> (
     def sb = StringBuilder()
     var first: bool = true
     for item in items do (
@@ -668,8 +866,15 @@ export def join = fn (items: Iterable of string, sep: string): string -> (
     sb.toString()
 )
 
+# Joins elements of `items` into a single string separated by `sep` and enclosed in `prefix` and `suffix`.
 export def joinToString = overload (
-    fn of T io (items: Iterable of T, sep: string = ", ", prefix: string = "", suffix: string = ""): string -> (
+    # Formats each element using default `"" + item` string conversion.
+    fn of T io (
+        items: Iterable of T,  # Elements to join in iteration order.
+        sep: string = ", ",    # Delimiter inserted between adjacent elements.
+        prefix: string = "",   # Text prepended once before the first element.
+        suffix: string = ""    # Text appended once after the last element.
+    ): string -> (
         def sb = StringBuilder()
         sb.append(prefix)
         var first: bool = true
@@ -681,12 +886,13 @@ export def joinToString = overload (
         sb.append(suffix)
         sb.toString()
     ),
+    # Formats each element by calling `transform`.
     fn of T calling transform (
-        items: Iterable of T,
-        transform: fn (borrowed T): string,
-        sep: string = ", ",
-        prefix: string = "",
-        suffix: string = ""
+        items: Iterable of T,                # Elements to join in iteration order.
+        transform: fn (borrowed T): string,  # Formatter mapping each element to text.
+        sep: string = ", ",                  # Delimiter inserted between adjacent elements.
+        prefix: string = "",                 # Text prepended once before the first element.
+        suffix: string = ""                  # Text appended once after the last element.
     ): string -> (
         def sb = StringBuilder()
         sb.append(prefix)
@@ -701,9 +907,18 @@ export def joinToString = overload (
     )
 )
 
+# Concatenates `n` copies of a string or character, returning `""` when `n <= 0`.
 export def repeat = overload (
-    fn (s: string, n: int): string -> (if n <= 0 or s.isEmpty() then ("") else (s.repeat(n))),
-    fn (c: char, n: int): string -> (
+    # Repeats string `s` `n` times.
+    fn (
+        s: string,  # Substring to repeat.
+        n: int      # Repetition count (`<= 0` returns `""`).
+    ): string -> (if n <= 0 or s.isEmpty() then ("") else (s.repeat(n))),
+    # Builds a length-`n` string filled with character `c`.
+    fn (
+        c: char,  # Character to repeat.
+        n: int    # Repetition count (`<= 0` returns `""`).
+    ): string -> (
         if n <= 0 then (return "")
         def chars = array of char (n)
         chars.fill(c)
@@ -711,7 +926,12 @@ export def repeat = overload (
     )
 )
 
-export def formatLong = fn (n: long, radix: int = 10): string -> (
+# Formats a signed 64-bit integer in base `radix` using lowercase `'0'..'9'` and `'a'..'z'`.
+# Throws `exception` if `radix` is outside `2..36`.
+export def formatLong = fn (
+    n: long,         # Signed value to format (including `-9223372036854775808L`).
+    radix: int = 10  # Number base in `2..36`.
+): string -> (
     if radix < 2 or radix > 36 then (throw exception("Invalid radix: " + radix))
     if n == 0L then (return "0")
     def digits = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -753,7 +973,12 @@ export def formatLong = fn (n: long, radix: int = 10): string -> (
     fromChars(out, 0, total)
 )
 
-export def formatInt = fn (n: int, radix: int = 10): string -> (
+# Formats a signed 32-bit integer in base `radix` using lowercase `'0'..'9'` and `'a'..'z'`.
+# Throws `exception` if `radix` is outside `2..36`.
+export def formatInt = fn (
+    n: int,          # Signed value to format.
+    radix: int = 10  # Number base in `2..36`.
+): string -> (
     formatLong(long(n), radix)
 )
 
@@ -785,12 +1010,28 @@ def formatHexLong = fn (n: long, width: int = 0, upper: bool = false): string ->
     fromChars(out, 0, pad + count)
 )
 
+# Formats the unsigned two's-complement bit pattern of an integer in hexadecimal without a `"0x"` prefix.
 export def formatHex = overload (
-    fn (n: int, width: int = 0, upper: bool = false): string -> (formatHexLong(n.toUnsignedLong(), width, upper)),
-    fn (n: long, width: int = 0, upper: bool = false): string -> (formatHexLong(n, width, upper))
+    # Formats `n` as an unsigned 32-bit hexadecimal value (`1..8` natural digits).
+    fn (
+        n: int,              # Signed 32-bit integer treated as unsigned (`-1` formats as `"ffffffff"`).
+        width: int = 0,      # Minimum character width left-padded with `'0'` (never truncates).
+        upper: bool = false  # Uses `'A'..'F'` when `true`, or `'a'..'f'` when `false`.
+    ): string -> (formatHexLong(n.toUnsignedLong(), width, upper)),
+    # Formats `n` as an unsigned 64-bit hexadecimal value (`1..16` natural digits).
+    fn (
+        n: long,             # Signed 64-bit integer treated as unsigned (`-1L` formats as 16 `'f'` digits).
+        width: int = 0,      # Minimum character width left-padded with `'0'` (never truncates).
+        upper: bool = false  # Uses `'A'..'F'` when `true`, or `'a'..'f'` when `false`.
+    ): string -> (formatHexLong(n, width, upper))
 )
 
-export def formatFixed = fn (value: double, decimals: int): string -> (
+# Formats `value` in fixed-point decimal notation with `decimals` fractional digits (clamped to `0..12`), rounding half-up on magnitude.
+# Returns `"NaN"`, `"Infinity"`, or `"-Infinity"` for non-finite values, and omits `'-'` when the rounded result is zero.
+export def formatFixed = fn (
+    value: double,  # Floating-point number to format.
+    decimals: int   # Digits after `'.'` (clamped to `0..12`; `<= 0` omits `'.'`).
+): string -> (
     if java.lang.Double.isNaN(value) then (return "NaN")
     if java.lang.Double.isInfinite(value) then (return if value < 0.0 then ("-Infinity") else ("Infinity"))
     def dec = if decimals < 0 then (0) else if decimals > 12 then (12) else (decimals)
@@ -812,7 +1053,11 @@ export def formatFixed = fn (value: double, decimals: int): string -> (
     sb.toString()
 )
 
-export def formatBytes = fn (bytes: long): string -> (
+# Formats a byte count using binary IEC multiples (`B`, `KiB` and `MiB` to 1 decimal place, `GiB` and `TiB` to 2 decimal places).
+# Preserves a leading `'-'` sign on negative byte deltas.
+export def formatBytes = fn (
+    bytes: long  # Byte count or signed byte delta (`1 KiB = 1024 B`).
+): string -> (
     def neg = bytes < 0L
     def absB = if neg then (-bytes) else (bytes)
     def prefix = if neg then ("-") else ("")
@@ -824,7 +1069,12 @@ export def formatBytes = fn (bytes: long): string -> (
     prefix + formatFixed(d / 1099511627776.0, 2) + " TiB"
 )
 
-export def padLeft = fn (s: string, width: int, pad: char = ' '): string -> (
+# Prepends `pad` characters until `s` reaches at least `width` UTF-16 `char` units, returning `s` unchanged when `s.length() >= width`.
+export def padLeft = fn (
+    s: string,       # Text to right-align.
+    width: int,      # Minimum target length in `char` units (never truncates `s`).
+    pad: char = ' '  # Fill character prepended on the left.
+): string -> (
     def rem = width - s.length()
     if rem <= 0 then (return s)
     def sb = StringBuilder(width)
@@ -837,7 +1087,12 @@ export def padLeft = fn (s: string, width: int, pad: char = ' '): string -> (
     sb.toString()
 )
 
-export def padRight = fn (s: string, width: int, pad: char = ' '): string -> (
+# Appends `pad` characters until `s` reaches at least `width` UTF-16 `char` units, returning `s` unchanged when `s.length() >= width`.
+export def padRight = fn (
+    s: string,       # Text to left-align.
+    width: int,      # Minimum target length in `char` units (never truncates `s`).
+    pad: char = ' '  # Fill character appended on the right.
+): string -> (
     def rem = width - s.length()
     if rem <= 0 then (return s)
     def sb = StringBuilder(width)
@@ -850,7 +1105,14 @@ export def padRight = fn (s: string, width: int, pad: char = ' '): string -> (
     sb.toString()
 )
 
-export def formatIntInto = fn (n: int, dst: mut array of byte, offset: int = 0, radix: int = 10): int -> (
+# Writes the signed base-`radix` ASCII representation of `n` (lowercase `'0'..'9'`, `'a'..'z'`) into `dst` at `offset`, returning the byte count written.
+# Throws `exception` if `radix` is outside `2..36` or if `dst` cannot hold the formatted bytes (up to `33` bytes in base `2`).
+export def formatIntInto = fn (
+    n: int,                  # Signed 32-bit value to format.
+    dst: mut array of byte,  # Destination buffer receiving ASCII digit bytes.
+    offset: int = 0,         # Starting byte index in `dst`.
+    radix: int = 10          # Number base in `2..36`.
+): int -> (
     if radix < 2 or radix > 36 then (throw exception("Invalid radix: " + radix))
     def digits = "0123456789abcdefghijklmnopqrstuvwxyz"
     def tmp = array of byte (33)
@@ -884,8 +1146,12 @@ export def formatIntInto = fn (n: int, dst: mut array of byte, offset: int = 0, 
     pos - offset
 )
 
-# Hexadecimal codec
-export def encodeHex = fn (bytes: array of byte): string -> (
+# --- Hexadecimal codec ---
+
+# Encodes raw bytes as a lowercase hexadecimal string of length `2 * bytes.size()` (`""` when empty).
+export def encodeHex = fn (
+    bytes: array of byte  # Raw byte sequence to encode (high nibble first per byte).
+): string -> (
     def hex = "0123456789abcdef"
     def n = bytes.size()
     def chars = array of char (n * 2)
@@ -899,7 +1165,10 @@ export def encodeHex = fn (bytes: array of byte): string -> (
     fromChars(chars, 0, n * 2)
 )
 
-export def decodeHex = fn (s: string): mut unique array? of byte -> (
+# Decodes an even-length case-insensitive hexadecimal string into raw bytes, or returns `null` on odd length or any non-hex character (`0x` prefixes and whitespace are rejected).
+export def decodeHex = fn (
+    s: string  # Even-length ASCII hex digits (`0-9`, `a-f`, `A-F`) without prefix or separators.
+): mut unique array? of byte -> (
     def n = s.length()
     if (n & 1) != 0 then (return null)
     def out = array of byte (n >>> 1)
@@ -914,8 +1183,12 @@ export def decodeHex = fn (s: string): mut unique array? of byte -> (
     out
 )
 
-# Standard RFC 4648 Base64 codec
-export def encodeBase64 = fn (bytes: array of byte): string -> (
+# --- Standard RFC 4648 Base64 codec ---
+
+# Encodes raw bytes into single-line RFC 4648 standard Base64 (`+` and `/`) with `=` padding (`""` when empty).
+export def encodeBase64 = fn (
+    bytes: array of byte  # Raw byte sequence to encode.
+): string -> (
     def alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     def n = bytes.size()
     if n == 0 then (return "")
@@ -944,7 +1217,10 @@ def base64Val = fn nothrow (c: char): int -> (
     if c >= 'A' and c <= 'Z' then (int(c) - 65) else if c >= 'a' and c <= 'z' then (int(c) - 71) else if c >= '0' and c <= '9' then (int(c) + 4) else if c == '+' then (62) else if c == '/' then (63) else (-1)
 )
 
-export def decodeBase64 = fn (s: string): mut unique array? of byte -> (
+# Decodes padded single-line RFC 4648 standard Base64 text into raw bytes, returning `null` if the length is not divisible by 4 or if whitespace, `-`/`_`, misplaced `=`, or any non-alphabet character appears.
+export def decodeBase64 = fn (
+    s: string  # Padded RFC 4648 Base64 text (`A-Z`, `a-z`, `0-9`, `+`, `/`, trailing `=`).
+): mut unique array? of byte -> (
     def n = s.length()
     if n == 0 then (return array of byte (0))
     if (n & 3) != 0 then (return null)
@@ -990,8 +1266,13 @@ export def decodeBase64 = fn (s: string): mut unique array? of byte -> (
     out
 )
 
-# RFC 4648 §5 URL-safe Base64 codec (`-`/`_`, optional `=` padding, BIP104-I2)
-export def encodeBase64Url = fn (bytes: array of byte, pad: bool = false): string -> (
+# --- RFC 4648 section 5 URL-safe Base64 codec ---
+
+# Encodes raw bytes into single-line RFC 4648 section 5 URL-safe Base64 (`-` and `_`), omitting `=` padding by default (`""` when empty).
+export def encodeBase64Url = fn (
+    bytes: array of byte,  # Raw byte sequence to encode.
+    pad: bool = false      # Whether to append trailing `=` padding to a 4-character boundary.
+): string -> (
     def alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
     def n = bytes.size()
     if n == 0 then (return "")
@@ -1022,7 +1303,10 @@ def base64UrlVal = fn nothrow (c: char): int -> (
     if c >= 'A' and c <= 'Z' then (int(c) - 65) else if c >= 'a' and c <= 'z' then (int(c) - 71) else if c >= '0' and c <= '9' then (int(c) + 4) else if c == '-' then (62) else if c == '_' then (63) else (-1)
 )
 
-export def decodeBase64Url = fn (s: string): mut unique array? of byte -> (
+# Decodes padded or unpadded single-line RFC 4648 section 5 URL-safe Base64 text (`-` and `_`), returning `null` on a 1-character trailing quantum (`len % 4 == 1`), malformed `=` padding, whitespace, `+`/`/`, or any non-alphabet character.
+export def decodeBase64Url = fn (
+    s: string  # Padded or unpadded URL-safe Base64 text without whitespace.
+): mut unique array? of byte -> (
     def n = s.length()
     if n == 0 then (return array of byte (0))
     var eff = n
@@ -1065,7 +1349,9 @@ export def decodeBase64Url = fn (s: string): mut unique array? of byte -> (
     out
 )
 
-# Incremental streaming UTF-8 decoder with strict continuation-byte validation (BIP083-D3).
+# Incremental streaming UTF-8 decoder that reassembles multi-byte code points split across arbitrary byte-chunk boundaries.
+#
+# Complete code points decode immediately via `drain()`, malformed bytes or invalid continuation bytes are replaced with `U+FFFD`, and trailing incomplete multi-byte prefixes (`1..3` bytes) stay buffered until completed or finalized with `flush()`.
 export def Utf8Decoder = class () (
     private var buf: mut array of byte = array of byte (32)
     private var len: int = 0
@@ -1078,19 +1364,29 @@ export def Utf8Decoder = class () (
         this.buf = this.buf.copyOf(newCap)
     )
 
+    # Number of buffered bytes currently awaiting decoding or additional continuation bytes.
     def pendingCount = fn nothrow (): int -> (this.len)
 
+    # Discards all buffered pending bytes without decoding them, resetting the stream while retaining capacity.
     def clear = fn mut nothrow (): void -> (
         this.len = 0
     )
 
-    def pushByte = fn mut (b: byte): void -> (
+    # Appends a single raw UTF-8 byte to the pending buffer.
+    def pushByte = fn mut (
+        b: byte  # Next raw UTF-8 byte from the input stream.
+    ): void -> (
         this.ensure(1)
         this.buf.set(this.len, b)
         this.len += 1
     )
 
-    def pushBytes = fn mut (src: array of byte, offset: int = 0, len: int = -1): void -> (
+    # Appends a byte range from `src` to the pending buffer; throws if the resolved slice falls outside `src`.
+    def pushBytes = fn mut (
+        src: array of byte,  # Source buffer containing incoming UTF-8 bytes.
+        offset: int = 0,     # Zero-based starting byte offset in `src`.
+        len: int = -1        # Number of bytes to append, or negative to read through `src.size()`.
+    ): void -> (
         def actualLen = if len < 0 then (src.size() - offset) else (len)
         if offset < 0 or actualLen < 0 or offset + actualLen > src.size() then (
             throw exception("Invalid UTF-8 byte slice")
@@ -1101,6 +1397,7 @@ export def Utf8Decoder = class () (
         this.len += actualLen
     )
 
+    # Decodes and consumes all complete UTF-8 sequences (replacing malformed bytes with `U+FFFD`), keeping any trailing incomplete multi-byte prefix (`0..3` bytes) buffered for the next chunk.
     def drain = fn mut (): string -> (
         if this.len == 0 then (return "")
         var validEnd = 0
@@ -1149,6 +1446,7 @@ export def Utf8Decoder = class () (
         decoded
     )
 
+    # Finalizes the stream at end-of-input by decoding all remaining buffered bytes (replacing any truncated trailing sequence with `U+FFFD`) and resetting `pendingCount()` to `0`.
     def flush = fn mut (): string -> (
         if this.len == 0 then (return "")
         def decoded = decodeUtf8Lossy(this.buf, 0, this.len)
@@ -1157,40 +1455,58 @@ export def Utf8Decoder = class () (
     )
 )
 
-# Lightweight character cursor for lexical/tokenizer scanning (BIP083-D3).
+# Forward-only lexical cursor over a string indexed in 0-based UTF-16 `char` code units (`0..length()`).
 export def StringScanner = class (
-    private def src: string
+    private def src: string  # Source text scanned from index `0` to `src.length()`.
 ) (
     private var idx: int = 0
 
+    # Current 0-based UTF-16 code-unit cursor position in `0..length()`.
     def pos = fn nothrow (): int -> (this.idx)
+
+    # Total length of the scanned source string in UTF-16 code units.
     def length = fn nothrow (): int -> (this.src.length())
+
+    # Number of unread UTF-16 code units remaining from `pos()` to `length()` (`0` at `eof()`).
     def remaining = fn nothrow (): int -> (this.src.length() - this.idx)
+
+    # Reports whether the cursor has reached the end of the source string (`pos() >= length()`).
     def eof = fn nothrow (): bool -> (this.idx >= this.src.length())
 
+    # Returns the UTF-16 code unit at `pos()` without advancing; throws if `eof()`.
     def peek = fn (): char -> (
         this.src.charAt(this.idx)
     )
 
-    def peekAt = fn (offset: int): char? -> (
+    # Returns the UTF-16 code unit at `pos() + offset` without moving the cursor, or `null` when out of bounds.
+    def peekAt = fn (
+        offset: int  # Relative UTF-16 code-unit offset from `pos()` (negative, zero, or positive).
+    ): char? -> (
         def p = this.idx + offset
         if p < 0 or p >= this.src.length() then (null) else (this.src.charAt(p))
     )
 
+    # Consumes and returns the UTF-16 code unit at `pos()`, advancing by `1`; throws if `eof()`.
     def advance = fn mut (): char -> (
         def c = this.src.charAt(this.idx)
         this.idx += 1
         c
     )
 
-    def skip = fn mut (n: int): void -> (
+    # Advances the cursor by up to `n` UTF-16 code units, clamping at `length()` (`n <= 0` is a no-op).
+    def skip = fn mut (
+        n: int  # Number of UTF-16 code units to advance (`<= 0` leaves `pos()` unchanged).
+    ): void -> (
         if n > 0 then (
             this.idx += n
             if this.idx > this.src.length() then (this.idx = this.src.length())
         )
     )
 
-    def startsWith = fn (prefix: string): bool -> (
+    # Reports whether the unread suffix at `pos()` starts with `prefix`, without moving the cursor (`true` for `""` even at `eof()`).
+    def startsWith = fn (
+        prefix: string  # Literal prefix tested at `pos()`.
+    ): bool -> (
         def pLen = prefix.length()
         if this.idx + pLen > this.src.length() then (return false)
         for i in 0..<pLen do (
@@ -1199,7 +1515,10 @@ export def StringScanner = class (
         true
     )
 
-    def takeWhile = fn mut calling pred (pred: fn (char): bool): string -> (
+    # Consumes and returns the contiguous run of UTF-16 code units from `pos()` satisfying `pred`, leaving the cursor at the first non-matching character or `eof()`.
+    def takeWhile = fn mut calling pred (
+        pred: fn (char): bool  # Predicate tested on each UTF-16 code unit in order.
+    ): string -> (
         def start = this.idx
         def n = this.src.length()
         while this.idx < n and pred(this.src.charAt(this.idx)) do (
@@ -1208,7 +1527,11 @@ export def StringScanner = class (
         this.src.substring(start, this.idx)
     )
 
-    def takeWhileMax = fn mut calling pred (maxLen: int, pred: fn (char): bool): string -> (
+    # Consumes and returns up to `maxLen` contiguous UTF-16 code units from `pos()` satisfying `pred`, leaving the cursor at the stop point.
+    def takeWhileMax = fn mut calling pred (
+        maxLen: int,           # Maximum UTF-16 code units to consume (`0` returns `""`; negative means unbounded).
+        pred: fn (char): bool  # Predicate tested on each UTF-16 code unit in order.
+    ): string -> (
         def start = this.idx
         def n = this.src.length()
         def limit = if maxLen < 0 or start + maxLen > n then (n) else (start + maxLen)

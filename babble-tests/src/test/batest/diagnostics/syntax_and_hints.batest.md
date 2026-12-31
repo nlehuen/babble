@@ -465,13 +465,13 @@ error[E0201]: Type error: expected string, got int
   2 | m.utf8Length(123)
     |              ^^^
     |
-   ::: std/text:180:1
+   ::: std/text:289:1
     |
-180 | | export def utf8Length = fn axiom pure nothrow threadsafe (s: string): int -> (
-181 | |     def n = s.length()
+289 | | export def utf8Length = fn axiom pure nothrow threadsafe (
+290 | |     s: string  # Input UTF-16 text whose encoded UTF-8 byte count is computed.
     | ...
-203 | |     bytes
-204 | | )
+314 | |     bytes
+315 | | )
     | |- 'utf8Length' declared here
 ```
 
