@@ -612,9 +612,9 @@ export def findIndex of T = fn calling pred (
 
 # Splits `xs` into consecutive non-empty chunks of up to `size` elements; throws if `size <= 0`.
 export def chunked of T = fn (
-    xs: Iterable of shared T,            # Elements to partition in iteration order.
-    size: int                            # Maximum elements per chunk (`> 0`).
-): mut unique list of (list of T) -> (   # Ordered chunks; the trailing chunk may hold fewer than `size` elements.
+    xs: Iterable of shared T,           # Elements to partition in iteration order.
+    size: int                           # Maximum elements per chunk (`> 0`).
+): mut unique list of (list of T) -> (  # Ordered chunks; the trailing chunk may hold fewer than `size` elements.
     if size <= 0 then (throw exception("chunked size must be positive"))
     def out = list of (list of T) ()
     var cur = list of T ()
@@ -697,8 +697,8 @@ def maxByOf of (T, K: Comparable of K) = fn calling key (xs: Iterable of T, key:
 
 # Applies `f` to each element of `xs` in iteration order and collects the results into a new list.
 export def map of (T, R) = fn calling f (
-    xs: Iterable of T,   # Input elements to transform.
-    f: fn (T): shared R  # Mapping function applied to each element.
+    xs: Iterable of T,        # Input elements to transform.
+    f: fn (T): shared R       # Mapping function applied to each element.
 ): mut unique list of R -> (  # Fresh list containing `f(x)` for each `x` in `xs`.
     def out = list of R ()
     for x in xs do (
@@ -835,8 +835,8 @@ export def partition of T = fn calling pred (
 
 # Groups elements of `xs` by `keyFn`, preserving first-seen key order and per-key element order.
 export def groupBy of (T, K) = fn calling keyFn (
-    xs: Iterable of shared T,            # Elements to group in iteration order.
-    keyFn: fn (T): shared K              # Key extractor evaluated once per element.
+    xs: Iterable of shared T,             # Elements to group in iteration order.
+    keyFn: fn (T): shared K               # Key extractor evaluated once per element.
 ): mut unique map of (K, list of T) -> (  # Map from each distinct key to its ordered non-empty element list.
     def items = list of T ()
     def prevIdx = list of int ()
@@ -889,16 +889,16 @@ export def flatten of T = fn (
 
 # Composes `f` followed by `g` into a function evaluating `g(f(...args))`.
 export def compose of (Args..., B, C) = fn (
-    f: fn (Args...): B,                # First function applied to the input arguments.
-    g: fn (B): C                       # Second function applied to `f`'s result.
+    f: fn (Args...): B,                 # First function applied to the input arguments.
+    g: fn (B): C                        # Second function applied to `f`'s result.
 ): fn calling (f, g) (Args...): C -> (  # Composed function forwarding `f`'s output into `g`.
     fn calling (f, g) (args: Args...): C -> (g(f(...args)))
 )
 
 # Partially applies `f` by binding its leading positional argument to `first`.
 export def partial of (A, Rest..., R) = fn (
-    f: fn (A, Rest...): R,        # Target function taking `first` followed by remaining arguments.
-    first: shared A               # Value bound to `f`'s first parameter.
+    f: fn (A, Rest...): R,         # Target function taking `first` followed by remaining arguments.
+    first: shared A                # Value bound to `f`'s first parameter.
 ): fn calling f (Rest...): R -> (  # Function invoking `f(first, ...rest)`.
     fn calling f (rest: Rest...): R -> (f(first, ...rest))
 )
@@ -964,15 +964,16 @@ export def MemoFix of (Args..., R) = class (
 
 # Returns `x` unchanged.
 export def identity of T = fn (
-    x: T      # Value to return as-is.
-): T -> (     # Input value `x` unchanged.
+    x: T   # Value to return as-is.
+): T -> (  # Input value `x` unchanged.
     x
 )
 
 # Lazy, composable single-pass sequence pipeline over an `Iterable` source.
 #
-# Intermediate operations wrap upstream sources without allocating intermediate collections;
-# terminal operations consume the pipeline in a single pass.
+# Intermediate operations wrap upstream sources without allocating intermediate collections, except
+# `chunked`, which collects all its chunks when traversal starts, and `distinct`, which remembers the
+# elements seen so far; terminal operations consume the pipeline in a single pass.
 export def Seq of T = class (
     private def src: Iterable of T  # Backing iterable source traversed on terminal evaluation.
 ) implements Iterable of T (
@@ -1007,14 +1008,14 @@ export def Seq of T = class (
 
     # Lazily yields at most the first `n` elements, or an empty sequence when `n <= 0`.
     def take = fn (
-        n: int  # Maximum number of leading elements to yield (`<= 0` yields none).
+        n: int               # Maximum number of leading elements to yield (`<= 0` yields none).
     ): shared Seq of T -> (  # Lazy sequence bounded to at most `n` leading elements.
         Seq(TakeSource(this.src, n))
     )
 
     # Lazily skips the first `n` elements (or none when `n <= 0`) and yields the remainder.
     def drop = fn (
-        n: int  # Number of leading elements to discard (`<= 0` discards none).
+        n: int               # Number of leading elements to discard (`<= 0` discards none).
     ): shared Seq of T -> (  # Lazy sequence omitting up to `n` leading elements.
         Seq(DropSource(this.src, n))
     )
@@ -1035,7 +1036,7 @@ export def Seq of T = class (
 
     # Lazily pairs corresponding elements of this sequence and `other`, stopping when either ends.
     def zip of U = fn (
-        other: shared Iterable of U  # Companion sequence paired positionally with this sequence.
+        other: shared Iterable of U         # Companion sequence paired positionally with this sequence.
     ): shared Seq of (Pair of (T, U)) -> (  # Lazy sequence of positional pairs up to the shorter length.
         Seq(ZipSource(this.src, other))
     )
@@ -1046,9 +1047,11 @@ export def Seq of T = class (
     )
 
     # Groups elements into non-empty lists of up to `size` elements; throws if `size <= 0`.
+    #
+    # Traversal reads the whole upstream sequence before yielding the first chunk, so bound an infinite sequence before calling `chunked`.
     def chunked = fn (
-        size: int  # Maximum elements per chunk (must be `> 0`; final chunk may be smaller).
-    ): shared Seq of (list of T) -> (  # Lazy sequence of non-empty chunks of up to `size` elements.
+        size: int                      # Maximum elements per chunk (must be `> 0`; final chunk may be smaller).
+    ): shared Seq of (list of T) -> (  # Sequence of non-empty chunks of up to `size` elements.
         if size <= 0 then (throw exception("chunked size must be positive"))
         Seq(ChunkedSource(this.src, size))
     )
@@ -1128,62 +1131,62 @@ export def Seq of T = class (
 
 # Wraps an `Iterable`, collection, range, or array in a lazy `Seq` pipeline.
 #
-# Primitive array overloads read elements through specialized unboxed array iterators.
+# Primitive array overloads read elements through iterators specialized for the element type.
 export def seq = overload (
     fn of T (
-        xs: shared Iterable of T  # Source iterable, collection, or range to traverse lazily.
+        xs: shared Iterable of T                      # Source iterable, collection, or range to traverse lazily.
     ): shared Seq of T -> (Seq(IterableSource(xs))),  # Wraps an `Iterable`, collection, or range.
     fn (
-        xs: shared array of int  # Source `int` array traversed without element boxing.
+        xs: shared array of int                         # Source `int` array to traverse lazily.
     ): shared Seq of int -> (Seq(IntArraySource(xs))),  # Wraps an `int` array.
     fn (
-        xs: shared array of long  # Source `long` array traversed without element boxing.
+        xs: shared array of long                          # Source `long` array to traverse lazily.
     ): shared Seq of long -> (Seq(LongArraySource(xs))),  # Wraps a `long` array.
     fn (
-        xs: shared array of double  # Source `double` array traversed without element boxing.
+        xs: shared array of double                            # Source `double` array to traverse lazily.
     ): shared Seq of double -> (Seq(DoubleArraySource(xs))),  # Wraps a `double` array.
     fn (
-        xs: shared array of float  # Source `float` array traversed without element boxing.
+        xs: shared array of float                           # Source `float` array to traverse lazily.
     ): shared Seq of float -> (Seq(FloatArraySource(xs))),  # Wraps a `float` array.
     fn (
-        xs: shared array of byte  # Source `byte` array traversed without element boxing.
+        xs: shared array of byte                          # Source `byte` array to traverse lazily.
     ): shared Seq of byte -> (Seq(ByteArraySource(xs))),  # Wraps a `byte` array.
     fn (
-        xs: shared array of char  # Source `char` array traversed without element boxing.
+        xs: shared array of char                          # Source `char` array to traverse lazily.
     ): shared Seq of char -> (Seq(CharArraySource(xs))),  # Wraps a `char` array.
     fn (
-        xs: shared array of bool  # Source `bool` array traversed without element boxing.
+        xs: shared array of bool                          # Source `bool` array to traverse lazily.
     ): shared Seq of bool -> (Seq(BoolArraySource(xs))),  # Wraps a `bool` array.
     fn of T (
-        xs: shared array of T  # Source reference or element array to traverse lazily.
+        xs: shared array of T                     # Source reference or element array to traverse lazily.
     ): shared Seq of T -> (Seq(ArraySource(xs)))  # Wraps a generic `array of T`.
 )
 
 # Wraps a primitive or generic `array` in a lazy `Seq` pipeline using specialized array iterators.
 export def seqArray = overload (
     fn (
-        xs: shared array of int  # Source `int` array traversed without element boxing.
+        xs: shared array of int                         # Source `int` array to traverse lazily.
     ): shared Seq of int -> (Seq(IntArraySource(xs))),  # Wraps an `int` array.
     fn (
-        xs: shared array of long  # Source `long` array traversed without element boxing.
+        xs: shared array of long                          # Source `long` array to traverse lazily.
     ): shared Seq of long -> (Seq(LongArraySource(xs))),  # Wraps a `long` array.
     fn (
-        xs: shared array of double  # Source `double` array traversed without element boxing.
+        xs: shared array of double                            # Source `double` array to traverse lazily.
     ): shared Seq of double -> (Seq(DoubleArraySource(xs))),  # Wraps a `double` array.
     fn (
-        xs: shared array of float  # Source `float` array traversed without element boxing.
+        xs: shared array of float                           # Source `float` array to traverse lazily.
     ): shared Seq of float -> (Seq(FloatArraySource(xs))),  # Wraps a `float` array.
     fn (
-        xs: shared array of byte  # Source `byte` array traversed without element boxing.
+        xs: shared array of byte                          # Source `byte` array to traverse lazily.
     ): shared Seq of byte -> (Seq(ByteArraySource(xs))),  # Wraps a `byte` array.
     fn (
-        xs: shared array of char  # Source `char` array traversed without element boxing.
+        xs: shared array of char                          # Source `char` array to traverse lazily.
     ): shared Seq of char -> (Seq(CharArraySource(xs))),  # Wraps a `char` array.
     fn (
-        xs: shared array of bool  # Source `bool` array traversed without element boxing.
+        xs: shared array of bool                          # Source `bool` array to traverse lazily.
     ): shared Seq of bool -> (Seq(BoolArraySource(xs))),  # Wraps a `bool` array.
     fn of T (
-        xs: shared array of T  # Source reference or element array to traverse lazily.
+        xs: shared array of T                     # Source reference or element array to traverse lazily.
     ): shared Seq of T -> (Seq(ArraySource(xs)))  # Wraps a generic `array of T`.
 )
 

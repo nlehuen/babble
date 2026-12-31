@@ -494,7 +494,7 @@ def sortStringRange = fn (
 
 # Stably sorts the half-open subrange `[from, to)` of a primitive or `string` array in place in ascending natural order.
 #
-# Overloaded for `int`, `long`, `float`, `double`, `byte`, `short`, `char`, and `string` arrays; throws an exception if `from < 0`, `to < from`, or `to > arr.size()`.
+# Overloaded for `int`, `long`, `float`, `double`, `byte`, `short`, `char`, and `string` arrays; throws an exception if `from < 0`, `to < from`, or `to > arr.size()`. The resulting order is unspecified for `float` and `double` ranges containing `NaN`, and `-0.0` and `0.0` compare as equal.
 export def sortArrayRange = overload (
     sortIntRange,
     sortLongRange,
@@ -507,6 +507,8 @@ export def sortArrayRange = overload (
 )
 
 # Stably sorts an entire primitive or `string` array in place in ascending natural order using bottom-up merge sort.
+#
+# The resulting order is unspecified for `float` and `double` arrays containing `NaN`, and `-0.0` and `0.0` compare as equal.
 export def sortArray = overload (
     # Stably sorts an `int` array in ascending order.
     fn (

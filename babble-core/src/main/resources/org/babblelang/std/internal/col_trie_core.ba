@@ -155,7 +155,7 @@ export def StepResult = record (
     remCount: int  # Number of unconsumed CESU-8 bytes (`0..2`) left to verify against the leaf tail.
 )
 
-# Advances from internal state `s` across the 1 to 3 CESU-8 bytes of UTF-16 code unit `u` without allocating.
+# Advances from internal state `s` across the 1 to 3 CESU-8 bytes of UTF-16 code unit `u`.
 # Stops early when a byte transition misses or lands on a separate leaf slot (`base[t] < 0`).
 export def stepChar = fn (
     base: array of int,   # Double-array `BASE` table.
