@@ -34,7 +34,7 @@ def sceneId: registry.SceneId = if parsedScene != null then (parsedScene) else (
 def width: int = cli.argInt(1, 200)
 def samples: int = cli.argInt(2, 8)
 def maxDepth: int = cli.argInt(3, 12)
-def gridRadius: int = cli.argInt(4, 3)
+def gridRadius = cli.argInt(4, 3) as int(>= 0)
 
 def scene = registry.buildScene(
     sceneId: sceneId,

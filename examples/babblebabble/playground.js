@@ -93,53 +93,431 @@ doom.launch(
     category: 'Language Tour',
     title: 'Records, Match & Tail Recursion',
     source: `def Point = record (x: int, y: int) (
+    def plus = fn (o: Point): Point -> (Point(this.x + o.x, this.y + o.y))
     def norm2 = fn (): int -> (this.x * this.x + this.y * this.y)
 )
 
-def sumTail = fn (n: int, acc: int): int -> (
+# \`recurse\` in tail position is a loop: a million steps use one stack frame.
+# \`n\` counts down to exactly 0 because its type rules out negative numbers.
+def sumTail = fn (n: int(>= 0), acc: int = 0): int -> (
     if n == 0 then (acc) else (recurse(n - 1, acc + n))
 )
 
-def p = Point(3, 4)
-def tag = match p
-    case is Point(3, def y) then ("x=3, y=" + y)
-    else ("other")
+def describe = fn (p: Point): string -> (
+    match p
+        case is Point(0, 0) then ("the origin")
+        case is Point(3, def y) then ("x=3, y=" + y)
+        case is Point(def x, def y) if x == y then ("on the diagonal")
+        else ("somewhere else")
+)
 
+def p = Point(3, 4)
 println("Point=", p)
+println("p + p=", p + p)
 println("norm2=", p.norm2())
-println("match=", tag)
-println("sumTail(100)=", sumTail(100, 0))
-p.norm2() + sumTail(10, 0)`,
+for q in list(p, Point(0, 0), Point(7, 7), Point(1, 2)) do (
+    println(q, " is ", describe(q))
+)
+println("sumTail(100)=", sumTail(100))
+p.norm2() + sumTail(10)`,
+  },
+  {
+    path: 'examples/bounded_ints.ba',
+    category: 'Language Tour',
+    title: 'Bounded Integers (BIP047)',
+    source: `# An integer type can say which values it allows. The compiler proves every bound,
+# and at run time a bounded integer is still a plain machine integer.
+def Percent = type int(0..100)
+def Die = type int(1..6)
+
+# Each branch narrows \`x\`, so the result fits in 0..100 without a cast.
+def clamp = fn (x: int): Percent -> (
+    if x < 0 then (0) else if x > 100 then (100) else (x)
+)
+
+# \`% 6\` gives 0..5, and \`+ 1\` moves the bounds to 1..6.
+def roll = fn (seed: int): Die -> (seed % 6 + 1)
+
+# These cases cover every Die, so \`match\` needs no \`else\`.
+def face = fn (d: Die): string -> (
+    match d
+        case 1 then ("one")
+        case 2..5 then ("some")
+        case 6 then ("six!")
+)
+
+# The divisor cannot be 0, so this function can promise never to throw.
+def average = fn nothrow (total: int, count: int(> 0)): int -> (total // count)
+
+println("clamp: ", clamp(-5), " ", clamp(42), " ", clamp(900))
+for seed in -3..3 do (
+    println("seed ", seed, " rolls ", roll(seed), " (", face(roll(seed)), ")")
+)
+
+# Testing a plain \`int\` is enough to use it as a bounded one.
+def mean = fn (scores: list of int): int? -> (
+    var total = 0
+    for s in scores do (total += s)
+    def count = scores.size()
+    if count > 0 then (average(total, count)) else (null)
+)
+println("mean: ", mean(list(70, 85, 100)), ", ", mean(list()) otherwise "no scores")
+
+# Uncomment a line to see what the compiler says:
+# average(10, 0)
+# def p: Percent = 101
+# def d: Die = roll(3) + 1
+clamp(1234)`,
+  },
+  {
+    path: 'examples/sealed_match.ba',
+    category: 'Language Tour',
+    title: 'Sealed Interfaces & Exhaustive Match (BIP099)',
+    source: `# A sealed interface lists all its cases in one module, so \`match\` can check that none is missing.
+def Expr = sealed interface ()
+def Num = record (value: int) implements Expr
+def Var = record (name: string) implements Expr
+def Add = record (left: Expr, right: Expr) implements Expr
+def Mul = record (left: Expr, right: Expr) implements Expr
+
+def show = fn (e: Expr): string -> (
+    match e
+        case is Num(def n) then ("" + n)
+        case is Var(def name) then (name)
+        case is Add(def l, def r) then ("(" + show(l) + " + " + show(r) + ")")
+        case is Mul(def l, def r) then (show(l) + " * " + show(r))
+)
+
+# Patterns look inside nested records: x * 0 is 0, x * 1 and x + 0 are x.
+def simplify = fn (e: Expr): shared Expr -> (
+    match e
+        case is Add(def l, def r) then (
+            def (a, b) = tuple(simplify(l), simplify(r))
+            if a == Num(0) then (b) else if b == Num(0) then (a) else (Add(a, b))
+        )
+        case is Mul(def l, def r) then (
+            def (a, b) = tuple(simplify(l), simplify(r))
+            if a == Num(0) or b == Num(0) then (
+                Num(0)
+            ) else if a == Num(1) then (b) else if b == Num(1) then (a) else (Mul(a, b))
+        )
+        else (e)
+)
+
+# An unknown variable is an expected outcome, so the result is \`int?\` rather than an exception.
+def eval = fn (e: Expr, env: map of (string, int)): int? -> (
+    match e
+        case is Num(def n) then (n)
+        case is Var(def name) then (env.get(name))
+        case is Add(def l, def r) then (
+            (eval(l, env) otherwise (return null)) + (eval(r, env) otherwise (return null))
+        )
+        case is Mul(def l, def r) then (
+            (eval(l, env) otherwise (return null)) * (eval(r, env) otherwise (return null))
+        )
+)
+
+def x = Var("x")
+def e = Add(Mul(Num(1), x), Mul(Add(x, Num(2)), Add(Num(3), Num(0))))
+def env = map(entry("x", 5))
+println(show(e), "  simplifies to  ", show(simplify(e)))
+println("x = 5 gives ", eval(e, env))
+println("without x: ", eval(e, map of (string, int) ()) otherwise "unknown variable")
+
+# Delete a \`case\` above and the program no longer compiles.
+eval(simplify(e), env)`,
+  },
+  {
+    path: 'examples/enums.ba',
+    category: 'Language Tour',
+    title: 'Enums & Flagsets (BIP056, BIP082)',
+    source: `# Enums are closed sets of constants. They can carry a value and have methods.
+def Suit = enum of string (
+    def CLUBS = "♣"
+    def DIAMONDS = "♦"
+    def HEARTS = "♥"
+    def SPADES = "♠"
+
+    def isRed = fn (): bool -> (
+        match this
+            case Suit.DIAMONDS or Suit.HEARTS then (true)
+            case Suit.CLUBS or Suit.SPADES then (false)
+    )
+)
+
+for s in Suit.values() do (
+    println(s.value, " ", s.name, if s.isRed() then (" is red") else (" is black"))
+)
+println("fromValue: ", Suit.fromValue("♥"), ", ", Suit.fromValue("?") otherwise "no such suit")
+
+# A flagset packs a set of enum constants into the bits of one integer.
+def Perm = enum (
+    def READ
+    def WRITE
+    def EXECUTE
+)
+
+var perms = flagset(Perm.READ, Perm.WRITE)
+perms |= Perm.EXECUTE
+perms = perms.without(Perm.WRITE)
+println(perms, " has bits ", perms.bits)
+println("can write? ", Perm.WRITE in perms)
+for p in perms do (println("- ", p.name))
+
+# \`size()\` is an \`int(0..3)\`: there are only three permissions, so these cases are all of them.
+match perms.size()
+    case 0 then ("locked")
+    case 1..2 then ("restricted")
+    case 3 then ("full access")`,
+  },
+  {
+    path: 'examples/generics.ba',
+    category: 'Language Tour',
+    title: 'Generics, Closures & Overloads',
+    source: `# \`of T\` makes a definition generic. \`T: Comparable of T\` asks for an ordering.
+def largest of (T: Comparable of T) = fn (xs: list of T): T? -> (
+    var best: T? = null
+    for x in xs do (
+        def b = best
+        if b == null or x.compareTo(b) > 0 then (best = x)
+    )
+    best
+)
+
+def Pair of (A, B) = record (first: A, second: B) (
+    def swap = fn (): Pair of (B, A) -> (Pair(this.second, this.first))
+)
+
+# \`calling f\` gives \`each\` the effects of the function it receives: printing makes it \`io\`,
+# adding up a local variable leaves it pure.
+def each of T = fn calling f (xs: Iterable of T, f: fn (T): any?): void -> (
+    for x in xs do (f(x))
+)
+
+println("largest int: ", largest(list(3, 9, 4)))
+println("largest string: ", largest(list("pear", "apple", "zucchini")))
+println("largest of nothing: ", largest(list of int ()) otherwise "none")
+println(Pair("answer", 42).swap())
+
+def sum = fn (xs: list of int): int -> (
+    var total = 0
+    each(xs, fn (n: int) -> (total += n))
+    total
+)
+each(list("a", "b"), fn io (s: string) -> (println("item ", s)))
+
+# Overloads are closed sets that the compiler resolves, and arguments can be named.
+def show = overload (
+    fn (n: int): string -> ("int " + n),
+    fn (s: string): string -> ("string " + s)
+)
+println(show(1), ", ", show("one"))
+
+def greet = fn (name: string, greeting: string = "Hello", excited: bool = false): string -> (
+    greeting + ", " + name + (if excited then ("!") else ("."))
+)
+println(greet("Ada", excited: true))
+sum(list(1, 2, 3))`,
+  },
+  {
+    path: 'examples/ownership.ba',
+    category: 'Language Tour',
+    title: 'Mutability & Ownership (BIP053)',
+    source: `# Values are immutable unless a type says \`mut\`, and functions are pure unless they say \`io\`.
+def Cents = type int(0..1_000_000)
+
+def Account = class (def owner: string, private var cents: Cents = 0) (
+    # Only a \`fn mut\` method may change \`this\`. Without the check, \`total\` could be out of
+    # range and the assignment would not compile.
+    def deposit = fn mut (amount: Cents): bool -> (
+        def total = this.cents + amount
+        if total > 1_000_000 then (return false)
+        this.cents = total
+        true
+    )
+
+    def withdraw = fn mut (amount: Cents): bool -> (
+        def rest = this.cents - amount
+        if rest < 0 then (return false)
+        this.cents = rest
+        true
+    )
+
+    def balance = fn (): Cents -> (this.cents)
+)
+
+# A plain parameter is a read-only loan: calling \`a.deposit(1)\` here would not compile.
+def report = fn (a: Account): string -> (a.owner + " has " + a.balance() + " cents")
+
+def ada = Account("Ada")
+println("deposit 500: ", ada.deposit(500))
+println("withdraw 200: ", ada.withdraw(200))
+println("withdraw 900: ", ada.withdraw(900))
+println(report(ada))
+
+# Build a list with full access, then \`freeze\` it: from there on it can be shared safely,
+# because nobody can change it. The function is still pure, since nothing outside sees the work.
+def squares = fn (n: int(>= 0)): shared list of int -> (
+    def out = list of int ()
+    for i in 1..n do (out.add(i * i))
+    freeze(out)
+)
+
+def shared5 = squares(5)
+println(shared5)
+
+# Uncomment a line to see what the compiler says:
+# shared5.add(36)
+# ada.deposit(-1)
+shared5.size()`,
   },
   {
     path: 'examples/bitwise.ba',
     category: 'Language Tour',
-    title: 'Bitwise & Closures (BIP051)',
-    source: `def makeAdder = fn (base: int): fn (int): int -> (
-    fn (x: int): int -> (base + x)
+    title: 'Bitwise Color Packing (BIP051)',
+    source: `# Pack a color into one integer and back. Masking with 0xFF gives an \`int(0..255)\`,
+# so \`unpack\` can build a Color without a check or a cast.
+def Color = record (r: int(0..255), g: int(0..255), b: int(0..255)) (
+    def pack = fn (): int(0..0xFFFFFF) -> (this.r << 16 | this.g << 8 | this.b)
+
+    # A function that takes or returns functions works like any other value.
+    def map = fn (f: fn (int(0..255)): int(0..255)): Color -> (Color(f(this.r), f(this.g), f(this.b)))
+) static (
+    def unpack = fn (rgb: int): Color -> (
+        this((rgb >>> 16) & 0xFF, (rgb >>> 8) & 0xFF, rgb & 0xFF)
+    )
 )
-def add10 = makeAdder(10)
-def mask = ((0xF0 & 0x3C) | 0x05) ^ 0x01
-println("add10(32)=", add10(32))
-println("mask=", mask)
-println("shifted=", mask << 2)
-add10(mask)`,
+
+# \`makeBrighter(40)\` returns a new function that remembers \`amount\`.
+def makeBrighter = fn (amount: int(0..255)): shared fn (int(0..255)): int(0..255) -> (
+    fn (c: int(0..255)): int(0..255) -> (
+        def sum = c + amount
+        if sum > 255 then (255) else (sum)
+    )
+)
+
+def orange = Color(230, 126, 34)
+def packed = orange.pack()
+println("packed   ", packed)
+println("unpacked ", Color.unpack(packed))
+println("inverted ", Color.unpack(~packed))
+println("brighter ", orange.map(makeBrighter(40)))
+Color.unpack(packed) == orange`,
   },
   {
     path: 'examples/exceptions.ba',
     category: 'Language Tour',
-    title: 'Try / Catch / Finally (BIP028)',
-    source: `def log = list of string ()
-try (
-    log.add("try")
-    throw exception("handled in Wasm!")
-) catch e: exception (
-    log.add("catch:" + e.getMessage())
-) finally (
-    log.add("finally")
+    title: 'Errors: Otherwise, Try & Catch (BIP028)',
+    source: `def text = import("std/text")
+
+# For an expected failure, return \`T?\` and let \`otherwise\` pick the fallback.
+def port = fn (raw: string): int -> (text.parseInt(raw) otherwise 8080)
+println("port: ", port("9000"), ", ", port("oops"))
+
+# For a real error, throw. Any record can be thrown, and \`catch\` selects it by type.
+def Rejected = record (line: int, reason: string)
+
+def check = fn (line: int, word: string): string -> (
+    if word.isEmpty() then (throw Rejected(line, "empty word"))
+    if word.length() > 8 then (throw exception("too long: " + word))
+    word
+)
+
+def log = list of string ()
+def words = list("babble", "", "incomprehensible", "wasm")
+for i in 0..<words.size() do (
+    def result = try (
+        check(i + 1, words.at(i))
+    ) catch e: Rejected (
+        "line " + e.line + " rejected, " + e.reason
+    ) catch e: exception (
+        "failed, " + e.getMessage()
+    ) finally (
+        log.add("checked " + (i + 1))
+    )
+    println(result)
 )
 println(log)
 log.size()`,
+  },
+  {
+    path: 'examples/life.ba',
+    category: 'Language Tour',
+    title: 'Game of Life',
+    source: `# Conway's Game of Life on a torus: a glider that wraps around the edges.
+def text = import("std/text")
+
+def WIDTH = 24
+def HEIGHT = 10
+
+# \`%\` never returns a negative number in Babble, so -1 wraps to the opposite edge, and the
+# compiler knows that the result is a valid column or row.
+def column = fn (x: int): int(0..<24) -> (x % WIDTH)
+def row = fn (y: int): int(0..<10) -> (y % HEIGHT)
+
+def Grid = class () (
+    private def cells: mut array of bool = array of bool (WIDTH * HEIGHT)
+
+    def alive = fn (x: int, y: int): bool -> (this.cells.at(row(y) * WIDTH + column(x)))
+
+    def set = fn mut (x: int, y: int, on: bool): void -> (
+        this.cells.at(row(y) * WIDTH + column(x)) = on
+    )
+
+    def neighbors = fn (x: int, y: int): int -> (
+        var n = 0
+        for dy in -1..1 do (
+            for dx in -1..1 do (
+                if (dx != 0 or dy != 0) and this.alive(x + dx, y + dy) then (n += 1)
+            )
+        )
+        n
+    )
+
+    # Returns the next generation and leaves this one as it is.
+    def next = fn (): mut unique Grid -> (
+        def out = Grid()
+        for y in 0..<HEIGHT do (
+            for x in 0..<WIDTH do (
+                match this.neighbors(x, y)
+                    case 2 then (out.set(x, y, this.alive(x, y)))
+                    case 3 then (out.set(x, y, true))
+                    else ()
+            )
+        )
+        out
+    )
+
+    def population = fn (): int -> (
+        var n = 0
+        for on in this.cells do (if on then (n += 1))
+        n
+    )
+
+    def draw = fn (): string -> (
+        def sb = text.StringBuilder()
+        for y in 0..<HEIGHT do (
+            for x in 0..<WIDTH do (sb.append(if this.alive(x, y) then ("██") else ("· ")))
+            sb.append("\\n")
+        )
+        sb.toString()
+    )
+)
+
+var grid = Grid()
+for cell in list(tuple(20, 6), tuple(21, 7), tuple(19, 8), tuple(20, 8), tuple(21, 8)) do (
+    def (x, y) = cell
+    grid.set(x, y, true)
+)
+
+for generation in 0..16 do (
+    if generation % 8 == 0 then (
+        println("generation ", generation)
+        println(grid.draw())
+    )
+    grid = grid.next()
+)
+grid.population()`,
   },
 ];
 

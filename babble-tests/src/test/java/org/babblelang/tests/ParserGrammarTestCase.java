@@ -783,12 +783,14 @@ public class ParserGrammarTestCase extends BabbleTestBase {
         Path playgroundJs = RepoPaths.resolve("examples/babblebabble/playground.js");
         String js = Files.readString(playgroundJs);
         java.util.regex.Matcher matcher =
-                java.util.regex.Pattern.compile("(?s)\\b([a-zA-Z_][a-zA-Z0-9_]*):\\s*`([^`]+)`")
+                java.util.regex.Pattern.compile(
+                                "(?s)\\b([a-zA-Z_][a-zA-Z0-9_]*):\\s*`((?:[^`\\\\]++|\\\\.)++)`")
                         .matcher(js);
         int count = 0;
         while (matcher.find()) {
             String presetName = matcher.group(1);
-            String code = matcher.group(2);
+            // Undo the template literal's escaped backquotes and backslashes.
+            String code = matcher.group(2).replaceAll("\\\\([`\\\\])", "$1");
             count++;
             Assertions.assertDoesNotThrow(
                     () -> parsePureSll(code), "Pure SLL failed on playground preset " + presetName);
