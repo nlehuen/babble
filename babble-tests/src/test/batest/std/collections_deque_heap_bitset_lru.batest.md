@@ -132,6 +132,36 @@ def pb = col.PriorityQueue of Box(); pb.push(Box(1))
 assert(throws(fn io (): any? -> (pb.push(Box(2)))))
 ```
 
+## `PriorityQueue` is unchanged when a comparison throws
+
+```babble
+def cmp = fn (a: int, b: int): int -> (
+    if a == 99 or b == 99 then (throw exception("bad"))
+    a - b
+)
+def pq = col.PriorityQueue of int(cmp)
+for x in list(5, 3, 8, 1, 2) do (pq.push(x))
+assert(throws(fn io (): any? -> (pq.push(99))) and pq.size() == 5 and pq.peek() == 1)
+def out = list of int ()
+while not pq.isEmpty() do (out.add(pq.pop()!))
+assert(out == list(1, 2, 3, 5, 8))
+```
+
+## `PriorityQueue.pop` keeps every element when a comparison throws
+
+```babble
+# 2 and 3 are incomparable, which only shows when `pop` compares them.
+def cmp = fn (a: int, b: int): int -> (
+    if a + b == 5 then (throw exception("bad"))
+    a - b
+)
+def pq = col.PriorityQueue of int(cmp)
+for x in list(1, 2, 3) do (pq.push(x))
+assert(throws(fn io (): any? -> (pq.pop())) and pq.size() == 3 and pq.peek() == 1)
+pq.push(0)
+assert(pq.pop() == 0 and pq.size() == 3 and pq.peek() == 1)
+```
+
 ## `Deque.pushFirst` grow, `BitSet(0)`, and `LruCache` head-hit paths
 
 ```babble
