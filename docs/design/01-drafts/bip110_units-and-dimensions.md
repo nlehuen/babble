@@ -4,10 +4,10 @@
 |-------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **BIP**           | 110                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Date**          | 2026-12-31                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| **Status**        | Draft (`BIP110-D9`, `BIP110-D14` and `BIP110-D16`–`D18` settled; `BIP110-D1`–`D8`, `BIP110-D10`–`D13` and `BIP110-D15` proposed; `BIP110-Q6` and `BIP110-Q8` open; `BIP110-P1`–`P7` planned)                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Status**        | Draft (`BIP110-D9`, `BIP110-D14` and `BIP110-D16`–`D19` settled; `BIP110-D1`–`D8`, `BIP110-D10`–`D13` and `BIP110-D15` proposed; `BIP110-Q8` open; `BIP110-P1`–`P7` planned)                                                                                                                                                                                                                                                                                                                                                                                                   |
 | **Depends on**    | Core scalars ([bip011_core-types.md](../04-implemented/bip011_core-types.md)), type aliases ([bip023_type-aliases.md](../04-implemented/bip023_type-aliases.md)), `dim` parameters and dimension expressions ([bip033_tensors.md](../04-implemented/bip033_tensors.md), [bip079_existential-dim-packing-for-records.md](../04-implemented/bip079_existential-dim-packing-for-records.md)), scalar bounds ([bip047_scalar-bounds.md](../04-implemented/bip047_scalar-bounds.md)), standard library ([bip051_standard-library.md](../04-implemented/bip051_standard-library.md)) |
 | **Scope**         | Numbers whose static type carries a unit (`double of m`, `decimal of EUR`), declared dimensions and units, generic code over units, exact conversions, `std/units`, and an exact `decimal` number type for money. The first application is a dimensionally safe `examples/raytracer`: lengths, angles, light and color.                                                                                                                                                                                                                                                        |
-| **Compatibility** | Additive for programs that use no unit. `unit`, `dimension` and `decimal` become reserved words, still usable as member names. Units are erased, so generated code does not change.                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Compatibility** | Additive for programs that use no unit, except that `std/time`'s `Duration` is replaced (`BIP110-D19`). `unit`, `dimension` and `decimal` become reserved words, still usable as member names. Units are erased, so generated code does not change.                                                                                                                                                                                                                                                                                                                            |
 
 ---
 
@@ -55,7 +55,7 @@ This is visible. With a sphere 0.005 in front of the ray's origin and `tmin` at 
 
 ### 2.2 Why a library is not enough
 
-- **Records per quantity** (`Meters`, `Seconds`) catch wrong arguments, but every product needs its own operator: `Meters / Seconds`, `Meters * Meters`, and so on without end. `std/time`'s `Duration` works because time is rarely multiplied by anything else.
+- **Records per quantity** (`Meters`, `Seconds`) catch wrong arguments, but every product needs its own operator: `Meters / Seconds`, `Meters * Meters`, and so on without end. `std/time`'s `Duration` record only works because it never meets another quantity: a distance cannot be divided by it.
 - **Encoding exponents in `dim` parameters** (`Q of (L: dim, T: dim)`) does not work today. `L + L2` in a method's return type is not inferred at the call (`E0206`), and tensor dimensions cannot be negative, so `1 / s` has no encoding. `BIP033`'s dimensions are sizes with addition and floor division. Units need a multiplicative group with inverses.
 
 ### 2.3 Goals and non-goals
@@ -334,6 +334,21 @@ A `double` cannot hold 0.10: `0.1 + 0.2` is `0.30000000000000004`, and `19.99 * 
 
 Units have integer exponents only, so the square root of a length is an error where it is written. Fractional exponents would let every `sqrt` compile and report the mistake later, where the result is used. The cost is that noise densities such as `V / sqrt(Hz)` have no unit. Fractional exponents can be allowed later without breaking programs.
 
+### 4.17 `BIP110-D19` (settled, from `BIP110-Q6`): `Duration` becomes `long of ns`
+
+The `Duration` record of `std/time` is removed, and an elapsed time is a plain `long of ns`. `distance / elapsed` is then a speed without a conversion. `Instant` stays a record, since it is a point in time: subtracting two gives a `long of ns`, and adding a `long of ns` gives an `Instant`.
+
+|               Today               |               Replacement               |
+|-----------------------------------|-----------------------------------------|
+| `Duration.millis(500L)`           | `(500L * ms).to(ns)`                    |
+| `d.inNanos()`                     | `d.value(ns)`                           |
+| `d.inMillis()`, rounded down      | `d // (1L * ms).to(ns)`, a plain `long` |
+| `d.inMillisDouble()`              | `double(d).value(ms)`                   |
+| `Duration.ZERO`, `d.isNegative()` | `0L`, `d < 0L`                          |
+| `a.compareTo(b) < 0`              | `a < b`                                 |
+
+Functions such as `sleep` and `connect(timeout:)` take a `long of ns`, so callers convert with `.to(ns)`: `500L * ms` alone is an error, because nothing converts implicitly (`BIP110-D7`). The change covers 11 `.ba` and `.batest.md` files, in the same commit and without a compatibility alias.
+
 ## 5. First Application: `examples/raytracer`
 
 ### 5.1 The quantities
@@ -477,7 +492,6 @@ export def encode = fn (c: Color of 1): EncodedRgb -> (...)
 
 |       ID        |                                                                                                                                                   Question                                                                                                                                                    |
 |-----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`BIP110-Q6`** | **Should `Duration` become `long of ns`?** It would work with speeds and rates, and drop a record. It is used by `std/net` and `std/time`. *Leaning:* keep the record, and add conversions to and from `std/units`.                                                                                           |
 | **`BIP110-Q8`** | **What should `decimal` do beyond 34 digits?** Rounding silently, as in §4.14, lets divisions and long products work. Throwing would guarantee that `+`, `-` and `*` are always exact, but a chain of rates could fail on unlucky input. *Leaning:* round, since 34 digits exceed any amount of money by far. |
 
 ## 9. Planned Phases
@@ -487,7 +501,7 @@ export def encode = fn (c: Color of 1): EncodedRgb -> (...)
 - **`BIP110-P3` (self-hosted checker):** the same rules in `babble-syntax`, so that the editor and the playground report unit errors.
 - **`BIP110-P4` (ray tracer):** unit directions and the split of `DirectSample.weight` with regenerated images, then the units and `Point3` of §5 with identical images, in `examples/raytracer` and its playground copy.
 - **`BIP110-P5` (`decimal`):** the scalar on every engine, its literals, `std/decimal`, and the checker of `babble-syntax`. It does not depend on units and can run beside the other phases.
-- **`BIP110-P6` (money and time):** currencies, `std/money` with `exchange` and `split`, and conversions with `std/time`. Needs `BIP110-P2` and `BIP110-P5`.
+- **`BIP110-P6` (money and time):** currencies, `std/money` with `exchange` and `split`, and the replacement of `Duration` in `std/time`, `std/net` and their callers. Needs `BIP110-P2` and `BIP110-P5`.
 - **`BIP110-P7` (formal and docs):** the unit algebra and erasure in Featherweight Babble, a `BIP032` round, and the `babble-language` skill.
 
 `BIP110-P1` and `BIP110-P2` are useful on their own. The ray tracer needs `BIP110-P1` and `BIP110-P2`.
