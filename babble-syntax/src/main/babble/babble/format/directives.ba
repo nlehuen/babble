@@ -1,32 +1,45 @@
-# Parser and validator for Babble's #@ formatter directives (BIP084-D1..D3, D6).
-# Pure portable Babble (WASM_BARE-clean).
+# Scans and validates `#@` formatter directives into verbatim `formatter:off` spans and `keep-sorted` list slices.
+# Enforces standalone-line syntax, toggle pairing, per-list item boundaries, and span orthogonality.
 
 def tok = import("babble/syntax/token.ba")
 def ast = import("babble/syntax/ast.ba")
 def ft = import("babble/format/tokens.ba")
 
+# Recognized `#@` formatter directive kinds and their exact comment text.
 export def DirectiveKind = enum of string (
-    def KEEP_SORTED_ON = "#@ keep-sorted:on"
-    def KEEP_SORTED_OFF = "#@ keep-sorted:off"
-    def FORMATTER_ON = "#@ formatter:on"
-    def FORMATTER_OFF = "#@ formatter:off"
+    def KEEP_SORTED_ON = "#@ keep-sorted:on"    # Enables lexicographical sorting of the enclosing syntactic list.
+    def KEEP_SORTED_OFF = "#@ keep-sorted:off"  # Ends an active `keep-sorted` region in the enclosing list.
+    def FORMATTER_ON = "#@ formatter:on"        # Re-enables formatting after `#@ formatter:off`.
+    def FORMATTER_OFF = "#@ formatter:off"      # Preserves subsequent lines verbatim until `#@ formatter:on` or EOF.
 )
 
-export def DirectiveToken = record (kind: DirectiveKind, tokIdx: int, token: ft.FTok)
+# Validated standalone `#@` directive comment paired with its token-stream index.
+export def DirectiveToken = record (
+    kind: DirectiveKind,  # Parsed directive kind.
+    tokIdx: int,          # Zero-based index of the comment in the merged token stream.
+    token: ft.FTok        # Underlying merged comment token.
+)
 
-export def DisabledSpan = record (openTokenIdx: int, closeTokenIdx: int, closedByEof: bool)
+# Verbatim source region disabled by `#@ formatter:off`.
+export def DisabledSpan = record (
+    openTokenIdx: int,   # Token index of the opening `#@ formatter:off` comment.
+    closeTokenIdx: int,  # Token index of the closing `#@ formatter:on` comment (or `TK_EOF`).
+    closedByEof: bool    # Whether the span runs to EOF without `#@ formatter:on`.
+)
 
+# Homogeneous syntactic AST list eligible for `#@ keep-sorted:on` ordering.
 export def SortableList = record (
-    id: int,
-    kind: ast.SyntaxListKind,
-    isTopLevelFile: bool,
-    hasOpenTail: bool,
-    rangeStartTok: int,
-    rangeEndTok: int,
-    itemStarts: list of int,
-    itemStops: list of int,
-    commaTokens: list of int
+    id: int,                   # Unique zero-based list identifier in AST discovery order.
+    kind: ast.SyntaxListKind,  # Item separator grammar (`SEP`, `COMMA`, or `CLAUSE`).
+    isTopLevelFile: bool,      # Whether this list is the file root (allowing EOF auto-close).
+    hasOpenTail: bool,         # Whether the list lacks an explicit closing delimiter token.
+    rangeStartTok: int,        # Inclusive start token index of the list interior.
+    rangeEndTok: int,          # Exclusive end token index of the list interior.
+    itemStarts: list of int,   # First code-token index of each item in source order.
+    itemStops: list of int,    # Inclusive last code-token index of each item in source order.
+    commaTokens: list of int   # Following `TK_COMMA` index per item (`-1` when absent, empty for non-`COMMA` lists).
 ) (
+    # Returns the exclusive upper token bound where `#@ keep-sorted:on` may bind to this list.
     def strictEndTok = fn (): int -> (
         if not this.hasOpenTail or this.itemStops.isEmpty() then (
             this.rangeEndTok
@@ -35,7 +48,10 @@ export def SortableList = record (
         )
     )
 
-    def straddlesAnyItem = fn (tokIdx: int): bool -> (
+    # Reports whether a directive token falls strictly inside any item of this list.
+    def straddlesAnyItem = fn (
+        tokIdx: int  # Merged token-stream index to test.
+    ): bool -> (
         var i = 0
         while i < this.itemStarts.size() do (
             if this.itemStarts.get(i) < tokIdx and tokIdx < this.itemStops.get(i) then (
@@ -47,30 +63,42 @@ export def SortableList = record (
     )
 )
 
+# Validated item range inside a `SortableList` governed by `#@ keep-sorted:on`.
 export def KeepSortedSlice = record (
-    listObj: SortableList,
-    openTokenIdx: int,
-    closeTokenIdx: int,
-    closedByEof: bool,
-    fromItem: int,
-    toItem: int,
-    depth: int,
-    enclosedByFormatterOff: bool
+    listObj: SortableList,        # Enclosing homogeneous syntactic list owning this sorted region.
+    openTokenIdx: int,            # Token index of the opening `#@ keep-sorted:on` comment.
+    closeTokenIdx: int,           # Token index of the closing `#@ keep-sorted:off` comment (or `TK_EOF`).
+    closedByEof: bool,            # Whether a top-level region auto-closed at EOF without `#@ keep-sorted:off`.
+    fromItem: int,                # Inclusive start item index in `listObj` (`[fromItem, toItem)`).
+    toItem: int,                  # Exclusive end item index in `listObj` (`[fromItem, toItem)`).
+    depth: int,                   # Number of outer `KeepSortedSlice` regions strictly enclosing this slice.
+    enclosedByFormatterOff: bool  # Whether an outer `#@ formatter:off` span covers the entire slice.
 )
 
-export def DirectiveError = record (message: string, line: int, col: int)
+# Validation failure reported for a malformed or misplaced `#@` formatter directive.
+export def DirectiveError = record (
+    message: string,  # Human-readable diagnostic reason.
+    line: int,        # One-based source line of the offending directive.
+    col: int          # One-based source column of the offending directive.
+)
 
+# Validated formatter directive plan containing verbatim spans, `keep-sorted` slices, or a validation error.
 export def DirectivePlan = record (
-    disabledSpans: list of DisabledSpan,
-    slices: list of KeepSortedSlice,
-    error: DirectiveError? = null
+    disabledSpans: list of DisabledSpan,  # Verbatim `#@ formatter:off` spans in source order.
+    slices: list of KeepSortedSlice,      # Validated `#@ keep-sorted:on` list slices in closing order.
+    error: DirectiveError? = null         # First directive validation failure, or `null` when valid.
 ) (
+    # Reports whether this plan contains at least one `keep-sorted` slice.
     def hasKeepSorted = fn (): bool -> (not this.slices.isEmpty())
 )
 
+# Shared empty directive plan for files with no `#@` directive comments.
 export def EMPTY_PLAN: DirectivePlan = DirectivePlan(list(), list(), null)
 
-export def hasAnyDirectiveComment = fn (tokens: list of ft.FTok): bool -> (
+# Reports whether `tokens` contains any `#@` single-line directive comment.
+export def hasAnyDirectiveComment = fn (
+    tokens: list of ft.FTok  # Merged token and comment stream to inspect.
+): bool -> (
     for t in tokens do (
         if ft.isLineCommentTok(t) and t.text.startsWith("#@") then (return true)
     )
@@ -921,7 +949,11 @@ def validateDisabledOrthogonality = fn (
     OrthoResult(enclosed, null)
 )
 
-export def plan = fn (tokens: shared list of ft.FTok, file: ast.FileAst?): DirectivePlan -> (
+# Scans `#@` directives in `tokens`, binds `keep-sorted` regions to homogeneous AST lists, and checks orthogonality.
+export def plan = fn (
+    tokens: shared list of ft.FTok,  # Merged token and comment stream for the source file.
+    file: ast.FileAst?               # Parsed file AST, or `null` for comment-only sources.
+): DirectivePlan -> (                # `EMPTY_PLAN` when no directives exist, or populated spans, slices, or `DirectiveError`.
     def scanned = scanDirectives(tokens)
     if scanned.error != null then (
         return DirectivePlan(list(), list(), scanned.error)

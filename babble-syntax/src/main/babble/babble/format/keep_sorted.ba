@@ -1,5 +1,4 @@
-# Bottom-up lexicographical token-stream sorter for #@ keep-sorted:on regions (BIP084-D4).
-# Pure portable Babble (WASM_BARE-clean).
+# Bottom-up lexicographical token-stream sorter for `#@ keep-sorted:on` regions (`BIP084-D4`).
 
 def text = import("std/text")
 def cols = import("std/collections")
@@ -38,8 +37,10 @@ def GapSplit = record (
     separator: SlotSeparator?
 )
 
-# Marks every trailing comma token immediately before ')' (ignoring NL and comments).
-export def collectTrailingCommas = fn (tokens: list of ft.FTok): shared set of int -> (
+# Collects zero-based token indices of trailing commas immediately preceding `)` (ignoring newlines and comments).
+export def collectTrailingCommas = fn (
+    tokens: list of ft.FTok  # Merged token and comment stream to scan.
+): shared set of int -> (    # Zero-based `tokens` indices of trailing `TK_COMMA` tokens.
     def trailing = set of int ()
     var i = 0
     while i < tokens.size() do (
@@ -62,12 +63,13 @@ export def collectTrailingCommas = fn (tokens: list of ft.FTok): shared set of i
     freeze(trailing)
 )
 
+# Builds the lexicographical comparison key of code-token texts for a list item (`BIP084-D4`).
 export def sortKey = fn (
-    startTok: int,
-    stopTok: int,
-    tokens: list of ft.FTok,
-    trailingCommas: set of int
-): shared list of string -> (
+    startTok: int,              # Inclusive first token index of the item.
+    stopTok: int,               # Inclusive last token index of the item.
+    tokens: list of ft.FTok,    # Merged token and comment stream.
+    trailingCommas: set of int  # Token indices of trailing commas excluded from comparison.
+): shared list of string -> (   # Code-token texts in source order, omitting trivia, semicolons, and trailing commas.
     def key = list of string ()
     var i = startTok
     while i <= stopTok and i < tokens.size() do (
@@ -83,7 +85,11 @@ export def sortKey = fn (
     freeze(key)
 )
 
-export def compareKeys = fn (a: list of string, b: list of string): int -> (
+# Compares two token-text sort keys lexicographically, ordering shorter prefixes first.
+export def compareKeys = fn (
+    a: list of string,  # Left sort key of code-token texts.
+    b: list of string   # Right sort key of code-token texts.
+): int -> (             # Negative when `a < b`, zero when equal, positive when `a > b`.
     def n = if a.size() < b.size() then (a.size()) else (b.size())
     var i = 0
     while i < n do (
@@ -94,7 +100,11 @@ export def compareKeys = fn (a: list of string, b: list of string): int -> (
     if a.size() < b.size() then (-1) else if a.size() > b.size() then (1) else (0)
 )
 
-export def isSorted = fn (tokens: list of ft.FTok, plan: dir.DirectivePlan): bool -> (
+# Reports whether every `#@ keep-sorted:on` slice in `plan` is already in non-decreasing key order.
+export def isSorted = fn (
+    tokens: list of ft.FTok,  # Merged token and comment stream of the file.
+    plan: dir.DirectivePlan   # Validated formatter directive plan containing target slices.
+): bool -> (
     if not plan.hasKeepSorted() then (return true)
     def trailingCommas = collectTrailingCommas(tokens)
     for slice in plan.slices do (
@@ -482,8 +492,11 @@ def applyLevel = fn (
     out.toString()
 )
 
-# Sorts every keep-sorted slice bottom-up (deepest nesting level first).
-export def sort = fn (source: string): string -> (
+# Sorts all `#@ keep-sorted:on` slices in `source` bottom-up from deepest nesting level outward,
+# moving attached item comments and returning `source` unchanged if unparseable or already sorted.
+export def sort = fn (
+    source: string  # Babble source text whose `#@ keep-sorted:on` regions should be ordered.
+): string -> (
     var current = source
     def lex0 = lexMod.lexResilient(current)
     def tokens0 = ft.mergeTokensAndComments(lex0.tokens, lex0.comments)

@@ -1,33 +1,64 @@
-# Internal portable primitive array overloads for std/parallel (BIP077-D6):
-# float, byte, short, char, and bool arrays.
+# Portable sequential primitive-array worker functions backing `std/parallel` overloads.
+#
+# Covers `float`, `byte`, `short`, `char`, and `bool` arrays with identical signatures to the multi-threaded JVM overlay.
 
 # --- map ---
 
-export def mapFloatArray of (U: Send) = fn threadsafe calling f (arr: array of float, f: fn threadsafe (float): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+# Maps each element of `float` array `arr` through `f` into a fresh mutable list in index order.
+export def mapFloatArray of (U: Send) = fn threadsafe calling f (
+    arr: array of float,                 # Source `float` array to map.
+    f: fn threadsafe (float): shared U,  # Element mapping function applied to each `float` value.
+    threads: int = 0,                    # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                   # Elements per work chunk, or `<= 0` for adaptive chunking.
+): mut unique list of U -> (             # Fresh mutable list of mapped results in index order.
     def out = list of U ()
     for i in 0..<arr.size() do (out.add(f(arr.get(i))))
     out
 )
 
-export def mapByteArray of (U: Send) = fn threadsafe calling f (arr: array of byte, f: fn threadsafe (byte): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+# Maps each element of `byte` array `arr` through `f` into a fresh mutable list in index order.
+export def mapByteArray of (U: Send) = fn threadsafe calling f (
+    arr: array of byte,                 # Source `byte` array to map.
+    f: fn threadsafe (byte): shared U,  # Element mapping function applied to each `byte` value.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): mut unique list of U -> (            # Fresh mutable list of mapped results in index order.
     def out = list of U ()
     for i in 0..<arr.size() do (out.add(f(arr.get(i))))
     out
 )
 
-export def mapShortArray of (U: Send) = fn threadsafe calling f (arr: array of short, f: fn threadsafe (short): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+# Maps each element of `short` array `arr` through `f` into a fresh mutable list in index order.
+export def mapShortArray of (U: Send) = fn threadsafe calling f (
+    arr: array of short,                 # Source `short` array to map.
+    f: fn threadsafe (short): shared U,  # Element mapping function applied to each `short` value.
+    threads: int = 0,                    # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                   # Elements per work chunk, or `<= 0` for adaptive chunking.
+): mut unique list of U -> (             # Fresh mutable list of mapped results in index order.
     def out = list of U ()
     for i in 0..<arr.size() do (out.add(f(arr.get(i))))
     out
 )
 
-export def mapCharArray of (U: Send) = fn threadsafe calling f (arr: array of char, f: fn threadsafe (char): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+# Maps each element of `char` array `arr` through `f` into a fresh mutable list in index order.
+export def mapCharArray of (U: Send) = fn threadsafe calling f (
+    arr: array of char,                 # Source `char` array to map.
+    f: fn threadsafe (char): shared U,  # Element mapping function applied to each `char` value.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): mut unique list of U -> (            # Fresh mutable list of mapped results in index order.
     def out = list of U ()
     for i in 0..<arr.size() do (out.add(f(arr.get(i))))
     out
 )
 
-export def mapBoolArray of (U: Send) = fn threadsafe calling f (arr: array of bool, f: fn threadsafe (bool): shared U, threads: int = 0, chunkSize: int = 0): mut unique list of U -> (
+# Maps each element of `bool` array `arr` through `f` into a fresh mutable list in index order.
+export def mapBoolArray of (U: Send) = fn threadsafe calling f (
+    arr: array of bool,                 # Source `bool` array to map.
+    f: fn threadsafe (bool): shared U,  # Element mapping function applied to each `bool` value.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): mut unique list of U -> (            # Fresh mutable list of mapped results in index order.
     def out = list of U ()
     for i in 0..<arr.size() do (out.add(f(arr.get(i))))
     out
@@ -35,31 +66,61 @@ export def mapBoolArray of (U: Send) = fn threadsafe calling f (arr: array of bo
 
 # --- filter ---
 
-export def filterFloatArray = fn threadsafe calling pred (arr: array of float, pred: fn threadsafe (float): bool, threads: int = 0, chunkSize: int = 0): mut unique list of float -> (
+# Retains elements of `float` array `arr` satisfying `pred` in a fresh mutable list in index order.
+export def filterFloatArray = fn threadsafe calling pred (
+    arr: array of float,                 # Source `float` array to filter.
+    pred: fn threadsafe (float): bool,   # Predicate returning `true` for elements to keep.
+    threads: int = 0,                    # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                   # Elements per work chunk, or `<= 0` for adaptive chunking.
+): mut unique list of float -> (         # Fresh mutable list of matching elements in index order.
     def out = list of float ()
     for i in 0..<arr.size() do (def v = arr.get(i); if pred(v) then (out.add(v)))
     out
 )
 
-export def filterByteArray = fn threadsafe calling pred (arr: array of byte, pred: fn threadsafe (byte): bool, threads: int = 0, chunkSize: int = 0): mut unique list of byte -> (
+# Retains elements of `byte` array `arr` satisfying `pred` in a fresh mutable list in index order.
+export def filterByteArray = fn threadsafe calling pred (
+    arr: array of byte,                 # Source `byte` array to filter.
+    pred: fn threadsafe (byte): bool,   # Predicate returning `true` for elements to keep.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): mut unique list of byte -> (         # Fresh mutable list of matching elements in index order.
     def out = list of byte ()
     for i in 0..<arr.size() do (def v = arr.get(i); if pred(v) then (out.add(v)))
     out
 )
 
-export def filterShortArray = fn threadsafe calling pred (arr: array of short, pred: fn threadsafe (short): bool, threads: int = 0, chunkSize: int = 0): mut unique list of short -> (
+# Retains elements of `short` array `arr` satisfying `pred` in a fresh mutable list in index order.
+export def filterShortArray = fn threadsafe calling pred (
+    arr: array of short,                 # Source `short` array to filter.
+    pred: fn threadsafe (short): bool,   # Predicate returning `true` for elements to keep.
+    threads: int = 0,                    # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                   # Elements per work chunk, or `<= 0` for adaptive chunking.
+): mut unique list of short -> (         # Fresh mutable list of matching elements in index order.
     def out = list of short ()
     for i in 0..<arr.size() do (def v = arr.get(i); if pred(v) then (out.add(v)))
     out
 )
 
-export def filterCharArray = fn threadsafe calling pred (arr: array of char, pred: fn threadsafe (char): bool, threads: int = 0, chunkSize: int = 0): mut unique list of char -> (
+# Retains elements of `char` array `arr` satisfying `pred` in a fresh mutable list in index order.
+export def filterCharArray = fn threadsafe calling pred (
+    arr: array of char,                 # Source `char` array to filter.
+    pred: fn threadsafe (char): bool,   # Predicate returning `true` for elements to keep.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): mut unique list of char -> (         # Fresh mutable list of matching elements in index order.
     def out = list of char ()
     for i in 0..<arr.size() do (def v = arr.get(i); if pred(v) then (out.add(v)))
     out
 )
 
-export def filterBoolArray = fn threadsafe calling pred (arr: array of bool, pred: fn threadsafe (bool): bool, threads: int = 0, chunkSize: int = 0): mut unique list of bool -> (
+# Retains elements of `bool` array `arr` satisfying `pred` in a fresh mutable list in index order.
+export def filterBoolArray = fn threadsafe calling pred (
+    arr: array of bool,                 # Source `bool` array to filter.
+    pred: fn threadsafe (bool): bool,   # Predicate returning `true` for elements to keep.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): mut unique list of bool -> (         # Fresh mutable list of matching elements in index order.
     def out = list of bool ()
     for i in 0..<arr.size() do (def v = arr.get(i); if pred(v) then (out.add(v)))
     out
@@ -67,61 +128,136 @@ export def filterBoolArray = fn threadsafe calling pred (arr: array of bool, pre
 
 # --- reduce ---
 
-export def reduceFloatArrayDirect = fn threadsafe calling combine (arr: array of float, seed: float, combine: fn threadsafe associative (float, float): float, threads: int = 0, chunkSize: int = 0): float -> (
+# Folds `float` array `arr` deterministically from `seed` using associative operator `combine`.
+export def reduceFloatArrayDirect = fn threadsafe calling combine (
+    arr: array of float,                                        # Source `float` array to reduce.
+    seed: float,                                                # Initial left-hand accumulator value (returned when `arr` is empty).
+    combine: fn threadsafe associative (float, float): float,   # Associative binary reduction operator.
+    threads: int = 0,                                           # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                                          # Elements per work chunk, or `<= 0` for adaptive chunking.
+): float -> (                                                   # Deterministically combined reduction result.
     var acc = seed
     for i in 0..<arr.size() do (acc = combine(acc, arr.get(i)))
     acc
 )
 
-export def reduceByteArrayDirect = fn threadsafe calling combine (arr: array of byte, seed: byte, combine: fn threadsafe associative (byte, byte): byte, threads: int = 0, chunkSize: int = 0): byte -> (
+# Folds `byte` array `arr` deterministically from `seed` using associative operator `combine`.
+export def reduceByteArrayDirect = fn threadsafe calling combine (
+    arr: array of byte,                                       # Source `byte` array to reduce.
+    seed: byte,                                               # Initial left-hand accumulator value (returned when `arr` is empty).
+    combine: fn threadsafe associative (byte, byte): byte,    # Associative binary reduction operator.
+    threads: int = 0,                                         # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                                        # Elements per work chunk, or `<= 0` for adaptive chunking.
+): byte -> (                                                  # Deterministically combined reduction result.
     var acc = seed
     for i in 0..<arr.size() do (acc = combine(acc, arr.get(i)))
     acc
 )
 
-export def reduceShortArrayDirect = fn threadsafe calling combine (arr: array of short, seed: short, combine: fn threadsafe associative (short, short): short, threads: int = 0, chunkSize: int = 0): short -> (
+# Folds `short` array `arr` deterministically from `seed` using associative operator `combine`.
+export def reduceShortArrayDirect = fn threadsafe calling combine (
+    arr: array of short,                                        # Source `short` array to reduce.
+    seed: short,                                                # Initial left-hand accumulator value (returned when `arr` is empty).
+    combine: fn threadsafe associative (short, short): short,   # Associative binary reduction operator.
+    threads: int = 0,                                           # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                                          # Elements per work chunk, or `<= 0` for adaptive chunking.
+): short -> (                                                   # Deterministically combined reduction result.
     var acc = seed
     for i in 0..<arr.size() do (acc = combine(acc, arr.get(i)))
     acc
 )
 
-export def reduceCharArrayDirect = fn threadsafe calling combine (arr: array of char, seed: char, combine: fn threadsafe associative (char, char): char, threads: int = 0, chunkSize: int = 0): char -> (
+# Folds `char` array `arr` deterministically from `seed` using associative operator `combine`.
+export def reduceCharArrayDirect = fn threadsafe calling combine (
+    arr: array of char,                                       # Source `char` array to reduce.
+    seed: char,                                               # Initial left-hand accumulator value (returned when `arr` is empty).
+    combine: fn threadsafe associative (char, char): char,    # Associative binary reduction operator.
+    threads: int = 0,                                         # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                                        # Elements per work chunk, or `<= 0` for adaptive chunking.
+): char -> (                                                  # Deterministically combined reduction result.
     var acc = seed
     for i in 0..<arr.size() do (acc = combine(acc, arr.get(i)))
     acc
 )
 
-export def reduceBoolArrayDirect = fn threadsafe calling combine (arr: array of bool, seed: bool, combine: fn threadsafe associative (bool, bool): bool, threads: int = 0, chunkSize: int = 0): bool -> (
+# Folds `bool` array `arr` deterministically from `seed` using associative operator `combine`.
+export def reduceBoolArrayDirect = fn threadsafe calling combine (
+    arr: array of bool,                                       # Source `bool` array to reduce.
+    seed: bool,                                               # Initial left-hand accumulator value (returned when `arr` is empty).
+    combine: fn threadsafe associative (bool, bool): bool,    # Associative binary reduction operator.
+    threads: int = 0,                                         # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                                        # Elements per work chunk, or `<= 0` for adaptive chunking.
+): bool -> (                                                  # Deterministically combined reduction result.
     var acc = seed
     for i in 0..<arr.size() do (acc = combine(acc, arr.get(i)))
     acc
 )
 
-export def reduceFloatArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of float, seed: R, mapper: fn threadsafe (float): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+# Maps elements of `float` array `arr` with `mapper` and folds results deterministically from `seed` using `combine`.
+export def reduceFloatArray of (R: Send) = fn threadsafe calling (mapper, combine) (
+    arr: array of float,                           # Source `float` array to map and reduce.
+    seed: R,                                       # Initial left-hand accumulator value (returned when `arr` is empty).
+    mapper: fn threadsafe (float): R,              # Function projecting each `float` element into accumulator domain `R`.
+    combine: fn threadsafe associative (R, R): R,  # Associative binary operator combining projected and partial results.
+    threads: int = 0,                              # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                             # Elements per work chunk, or `<= 0` for adaptive chunking.
+): R -> (                                          # Deterministically combined map-reduce result.
     var acc = seed
     for i in 0..<arr.size() do (acc = combine(acc, mapper(arr.get(i))))
     acc
 )
 
-export def reduceByteArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of byte, seed: R, mapper: fn threadsafe (byte): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+# Maps elements of `byte` array `arr` with `mapper` and folds results deterministically from `seed` using `combine`.
+export def reduceByteArray of (R: Send) = fn threadsafe calling (mapper, combine) (
+    arr: array of byte,                            # Source `byte` array to map and reduce.
+    seed: R,                                       # Initial left-hand accumulator value (returned when `arr` is empty).
+    mapper: fn threadsafe (byte): R,               # Function projecting each `byte` element into accumulator domain `R`.
+    combine: fn threadsafe associative (R, R): R,  # Associative binary operator combining projected and partial results.
+    threads: int = 0,                              # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                             # Elements per work chunk, or `<= 0` for adaptive chunking.
+): R -> (                                          # Deterministically combined map-reduce result.
     var acc = seed
     for i in 0..<arr.size() do (acc = combine(acc, mapper(arr.get(i))))
     acc
 )
 
-export def reduceShortArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of short, seed: R, mapper: fn threadsafe (short): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+# Maps elements of `short` array `arr` with `mapper` and folds results deterministically from `seed` using `combine`.
+export def reduceShortArray of (R: Send) = fn threadsafe calling (mapper, combine) (
+    arr: array of short,                           # Source `short` array to map and reduce.
+    seed: R,                                       # Initial left-hand accumulator value (returned when `arr` is empty).
+    mapper: fn threadsafe (short): R,              # Function projecting each `short` element into accumulator domain `R`.
+    combine: fn threadsafe associative (R, R): R,  # Associative binary operator combining projected and partial results.
+    threads: int = 0,                              # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                             # Elements per work chunk, or `<= 0` for adaptive chunking.
+): R -> (                                          # Deterministically combined map-reduce result.
     var acc = seed
     for i in 0..<arr.size() do (acc = combine(acc, mapper(arr.get(i))))
     acc
 )
 
-export def reduceCharArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of char, seed: R, mapper: fn threadsafe (char): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+# Maps elements of `char` array `arr` with `mapper` and folds results deterministically from `seed` using `combine`.
+export def reduceCharArray of (R: Send) = fn threadsafe calling (mapper, combine) (
+    arr: array of char,                            # Source `char` array to map and reduce.
+    seed: R,                                       # Initial left-hand accumulator value (returned when `arr` is empty).
+    mapper: fn threadsafe (char): R,               # Function projecting each `char` element into accumulator domain `R`.
+    combine: fn threadsafe associative (R, R): R,  # Associative binary operator combining projected and partial results.
+    threads: int = 0,                              # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                             # Elements per work chunk, or `<= 0` for adaptive chunking.
+): R -> (                                          # Deterministically combined map-reduce result.
     var acc = seed
     for i in 0..<arr.size() do (acc = combine(acc, mapper(arr.get(i))))
     acc
 )
 
-export def reduceBoolArray of (R: Send) = fn threadsafe calling (mapper, combine) (arr: array of bool, seed: R, mapper: fn threadsafe (bool): R, combine: fn threadsafe associative (R, R): R, threads: int = 0, chunkSize: int = 0): R -> (
+# Maps elements of `bool` array `arr` with `mapper` and folds results deterministically from `seed` using `combine`.
+export def reduceBoolArray of (R: Send) = fn threadsafe calling (mapper, combine) (
+    arr: array of bool,                            # Source `bool` array to map and reduce.
+    seed: R,                                       # Initial left-hand accumulator value (returned when `arr` is empty).
+    mapper: fn threadsafe (bool): R,               # Function projecting each `bool` element into accumulator domain `R`.
+    combine: fn threadsafe associative (R, R): R,  # Associative binary operator combining projected and partial results.
+    threads: int = 0,                              # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                             # Elements per work chunk, or `<= 0` for adaptive chunking.
+): R -> (                                          # Deterministically combined map-reduce result.
     var acc = seed
     for i in 0..<arr.size() do (acc = combine(acc, mapper(arr.get(i))))
     acc
@@ -129,73 +265,169 @@ export def reduceBoolArray of (R: Send) = fn threadsafe calling (mapper, combine
 
 # --- forEach ---
 
-export def forEachFloatArray = fn io threadsafe calling f (arr: array of float, f: fn io threadsafe (float): any?, threads: int = 0, chunkSize: int = 0): void -> (
+# Invokes side-effecting callback `f` on every element of `float` array `arr`.
+export def forEachFloatArray = fn io threadsafe calling f (
+    arr: array of float,                 # Source `float` array to visit.
+    f: fn io threadsafe (float): any?,   # Side-effecting callback invoked for each element.
+    threads: int = 0,                    # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                   # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<arr.size() do (f(arr.get(i)))
 )
 
-export def forEachByteArray = fn io threadsafe calling f (arr: array of byte, f: fn io threadsafe (byte): any?, threads: int = 0, chunkSize: int = 0): void -> (
+# Invokes side-effecting callback `f` on every element of `byte` array `arr`.
+export def forEachByteArray = fn io threadsafe calling f (
+    arr: array of byte,                 # Source `byte` array to visit.
+    f: fn io threadsafe (byte): any?,   # Side-effecting callback invoked for each element.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<arr.size() do (f(arr.get(i)))
 )
 
-export def forEachShortArray = fn io threadsafe calling f (arr: array of short, f: fn io threadsafe (short): any?, threads: int = 0, chunkSize: int = 0): void -> (
+# Invokes side-effecting callback `f` on every element of `short` array `arr`.
+export def forEachShortArray = fn io threadsafe calling f (
+    arr: array of short,                 # Source `short` array to visit.
+    f: fn io threadsafe (short): any?,   # Side-effecting callback invoked for each element.
+    threads: int = 0,                    # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                   # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<arr.size() do (f(arr.get(i)))
 )
 
-export def forEachCharArray = fn io threadsafe calling f (arr: array of char, f: fn io threadsafe (char): any?, threads: int = 0, chunkSize: int = 0): void -> (
+# Invokes side-effecting callback `f` on every element of `char` array `arr`.
+export def forEachCharArray = fn io threadsafe calling f (
+    arr: array of char,                 # Source `char` array to visit.
+    f: fn io threadsafe (char): any?,   # Side-effecting callback invoked for each element.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<arr.size() do (f(arr.get(i)))
 )
 
-export def forEachBoolArray = fn io threadsafe calling f (arr: array of bool, f: fn io threadsafe (bool): any?, threads: int = 0, chunkSize: int = 0): void -> (
+# Invokes side-effecting callback `f` on every element of `bool` array `arr`.
+export def forEachBoolArray = fn io threadsafe calling f (
+    arr: array of bool,                 # Source `bool` array to visit.
+    f: fn io threadsafe (bool): any?,   # Side-effecting callback invoked for each element.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<arr.size() do (f(arr.get(i)))
 )
 
 # --- fill ---
 
-export def fillFloatArray = fn threadsafe calling f (dst: mut array of float, f: fn threadsafe (int): float, threads: int = 0, chunkSize: int = 0): void -> (
+# Populates every existing slot `i` (`0..<dst.size()`) of mutable `float` array `dst` in place with `f(i)`.
+export def fillFloatArray = fn threadsafe calling f (
+    dst: mut array of float,          # Destination `float` array populated in place.
+    f: fn threadsafe (int): float,    # Index-to-value generator invoked for each zero-based slot.
+    threads: int = 0,                 # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<dst.size() do (dst.set(i, f(i)))
 )
 
-export def fillByteArray = fn threadsafe calling f (dst: mut array of byte, f: fn threadsafe (int): byte, threads: int = 0, chunkSize: int = 0): void -> (
+# Populates every existing slot `i` (`0..<dst.size()`) of mutable `byte` array `dst` in place with `f(i)`.
+export def fillByteArray = fn threadsafe calling f (
+    dst: mut array of byte,          # Destination `byte` array populated in place.
+    f: fn threadsafe (int): byte,    # Index-to-value generator invoked for each zero-based slot.
+    threads: int = 0,                # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0               # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<dst.size() do (dst.set(i, f(i)))
 )
 
-export def fillShortArray = fn threadsafe calling f (dst: mut array of short, f: fn threadsafe (int): short, threads: int = 0, chunkSize: int = 0): void -> (
+# Populates every existing slot `i` (`0..<dst.size()`) of mutable `short` array `dst` in place with `f(i)`.
+export def fillShortArray = fn threadsafe calling f (
+    dst: mut array of short,          # Destination `short` array populated in place.
+    f: fn threadsafe (int): short,    # Index-to-value generator invoked for each zero-based slot.
+    threads: int = 0,                 # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<dst.size() do (dst.set(i, f(i)))
 )
 
-export def fillCharArray = fn threadsafe calling f (dst: mut array of char, f: fn threadsafe (int): char, threads: int = 0, chunkSize: int = 0): void -> (
+# Populates every existing slot `i` (`0..<dst.size()`) of mutable `char` array `dst` in place with `f(i)`.
+export def fillCharArray = fn threadsafe calling f (
+    dst: mut array of char,          # Destination `char` array populated in place.
+    f: fn threadsafe (int): char,    # Index-to-value generator invoked for each zero-based slot.
+    threads: int = 0,                # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0               # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<dst.size() do (dst.set(i, f(i)))
 )
 
-export def fillBoolArray = fn threadsafe calling f (dst: mut array of bool, f: fn threadsafe (int): bool, threads: int = 0, chunkSize: int = 0): void -> (
+# Populates every existing slot `i` (`0..<dst.size()`) of mutable `bool` array `dst` in place with `f(i)`.
+export def fillBoolArray = fn threadsafe calling f (
+    dst: mut array of bool,          # Destination `bool` array populated in place.
+    f: fn threadsafe (int): bool,    # Index-to-value generator invoked for each zero-based slot.
+    threads: int = 0,                # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0               # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<dst.size() do (dst.set(i, f(i)))
 )
 
 # --- mapInPlace ---
 
-export def mapInPlaceFloatArray = fn threadsafe calling f (xs: mut array of float, f: fn threadsafe (float): float, threads: int = 0, chunkSize: int = 0): void -> (
+# Replaces every element `xs.at(i)` of mutable `float` array `xs` in place with `f(xs.at(i))`.
+export def mapInPlaceFloatArray = fn threadsafe calling f (
+    xs: mut array of float,             # Mutable `float` array transformed in place.
+    f: fn threadsafe (float): float,    # Element endomorphism applied to each slot.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<xs.size() do (xs.set(i, f(xs.get(i))))
 )
 
-export def mapInPlaceByteArray = fn threadsafe calling f (xs: mut array of byte, f: fn threadsafe (byte): byte, threads: int = 0, chunkSize: int = 0): void -> (
+# Replaces every element `xs.at(i)` of mutable `byte` array `xs` in place with `f(xs.at(i))`.
+export def mapInPlaceByteArray = fn threadsafe calling f (
+    xs: mut array of byte,             # Mutable `byte` array transformed in place.
+    f: fn threadsafe (byte): byte,     # Element endomorphism applied to each slot.
+    threads: int = 0,                  # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                 # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<xs.size() do (xs.set(i, f(xs.get(i))))
 )
 
-export def mapInPlaceShortArray = fn threadsafe calling f (xs: mut array of short, f: fn threadsafe (short): short, threads: int = 0, chunkSize: int = 0): void -> (
+# Replaces every element `xs.at(i)` of mutable `short` array `xs` in place with `f(xs.at(i))`.
+export def mapInPlaceShortArray = fn threadsafe calling f (
+    xs: mut array of short,             # Mutable `short` array transformed in place.
+    f: fn threadsafe (short): short,    # Element endomorphism applied to each slot.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<xs.size() do (xs.set(i, f(xs.get(i))))
 )
 
-export def mapInPlaceCharArray = fn threadsafe calling f (xs: mut array of char, f: fn threadsafe (char): char, threads: int = 0, chunkSize: int = 0): void -> (
+# Replaces every element `xs.at(i)` of mutable `char` array `xs` in place with `f(xs.at(i))`.
+export def mapInPlaceCharArray = fn threadsafe calling f (
+    xs: mut array of char,             # Mutable `char` array transformed in place.
+    f: fn threadsafe (char): char,     # Element endomorphism applied to each slot.
+    threads: int = 0,                  # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                 # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<xs.size() do (xs.set(i, f(xs.get(i))))
 )
 
-export def mapInPlaceBoolArray = fn threadsafe calling f (xs: mut array of bool, f: fn threadsafe (bool): bool, threads: int = 0, chunkSize: int = 0): void -> (
+# Replaces every element `xs.at(i)` of mutable `bool` array `xs` in place with `f(xs.at(i))`.
+export def mapInPlaceBoolArray = fn threadsafe calling f (
+    xs: mut array of bool,             # Mutable `bool` array transformed in place.
+    f: fn threadsafe (bool): bool,     # Element endomorphism applied to each slot.
+    threads: int = 0,                  # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                 # Elements per work chunk, or `<= 0` for adaptive chunking.
+): void -> (
     for i in 0..<xs.size() do (xs.set(i, f(xs.get(i))))
 )
 
 # --- forEachChunkMut (BIP078-D3) ---
 
-export def forEachChunkMutFloatArray = fn threadsafe calling f (dst: mut array of float, chunkSize: int, f: fn threadsafe (int, mut slice of float): any?, threads: int = 0): void -> (
+# Partitions mutable `float` array `dst` into non-overlapping mutable slices of `chunkSize` and invokes `f(chunkIdx, chunk)`; throws if `chunkSize <= 0`.
+export def forEachChunkMutFloatArray = fn threadsafe calling f (
+    dst: mut array of float,                              # Destination `float` array partitioned into disjoint mutable slices.
+    chunkSize: int,                                       # Positive maximum number of elements per slice.
+    f: fn threadsafe (int, mut slice of float): any?,     # Worker callback receiving zero-based chunk index and mutable slice.
+    threads: int = 0                                      # Requested worker count, or `<= 0` to use available processors.
+): void -> (
     if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
     def n = dst.size()
     var c = 0
@@ -209,7 +441,13 @@ export def forEachChunkMutFloatArray = fn threadsafe calling f (dst: mut array o
     )
 )
 
-export def forEachChunkMutByteArray = fn threadsafe calling f (dst: mut array of byte, chunkSize: int, f: fn threadsafe (int, mut slice of byte): any?, threads: int = 0): void -> (
+# Partitions mutable `byte` array `dst` into non-overlapping mutable slices of `chunkSize` and invokes `f(chunkIdx, chunk)`; throws if `chunkSize <= 0`.
+export def forEachChunkMutByteArray = fn threadsafe calling f (
+    dst: mut array of byte,                              # Destination `byte` array partitioned into disjoint mutable slices.
+    chunkSize: int,                                      # Positive maximum number of elements per slice.
+    f: fn threadsafe (int, mut slice of byte): any?,     # Worker callback receiving zero-based chunk index and mutable slice.
+    threads: int = 0                                     # Requested worker count, or `<= 0` to use available processors.
+): void -> (
     if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
     def n = dst.size()
     var c = 0
@@ -223,7 +461,13 @@ export def forEachChunkMutByteArray = fn threadsafe calling f (dst: mut array of
     )
 )
 
-export def forEachChunkMutShortArray = fn threadsafe calling f (dst: mut array of short, chunkSize: int, f: fn threadsafe (int, mut slice of short): any?, threads: int = 0): void -> (
+# Partitions mutable `short` array `dst` into non-overlapping mutable slices of `chunkSize` and invokes `f(chunkIdx, chunk)`; throws if `chunkSize <= 0`.
+export def forEachChunkMutShortArray = fn threadsafe calling f (
+    dst: mut array of short,                              # Destination `short` array partitioned into disjoint mutable slices.
+    chunkSize: int,                                       # Positive maximum number of elements per slice.
+    f: fn threadsafe (int, mut slice of short): any?,     # Worker callback receiving zero-based chunk index and mutable slice.
+    threads: int = 0                                      # Requested worker count, or `<= 0` to use available processors.
+): void -> (
     if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
     def n = dst.size()
     var c = 0
@@ -237,7 +481,13 @@ export def forEachChunkMutShortArray = fn threadsafe calling f (dst: mut array o
     )
 )
 
-export def forEachChunkMutCharArray = fn threadsafe calling f (dst: mut array of char, chunkSize: int, f: fn threadsafe (int, mut slice of char): any?, threads: int = 0): void -> (
+# Partitions mutable `char` array `dst` into non-overlapping mutable slices of `chunkSize` and invokes `f(chunkIdx, chunk)`; throws if `chunkSize <= 0`.
+export def forEachChunkMutCharArray = fn threadsafe calling f (
+    dst: mut array of char,                              # Destination `char` array partitioned into disjoint mutable slices.
+    chunkSize: int,                                      # Positive maximum number of elements per slice.
+    f: fn threadsafe (int, mut slice of char): any?,     # Worker callback receiving zero-based chunk index and mutable slice.
+    threads: int = 0                                     # Requested worker count, or `<= 0` to use available processors.
+): void -> (
     if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
     def n = dst.size()
     var c = 0
@@ -251,7 +501,13 @@ export def forEachChunkMutCharArray = fn threadsafe calling f (dst: mut array of
     )
 )
 
-export def forEachChunkMutBoolArray = fn threadsafe calling f (dst: mut array of bool, chunkSize: int, f: fn threadsafe (int, mut slice of bool): any?, threads: int = 0): void -> (
+# Partitions mutable `bool` array `dst` into non-overlapping mutable slices of `chunkSize` and invokes `f(chunkIdx, chunk)`; throws if `chunkSize <= 0`.
+export def forEachChunkMutBoolArray = fn threadsafe calling f (
+    dst: mut array of bool,                              # Destination `bool` array partitioned into disjoint mutable slices.
+    chunkSize: int,                                      # Positive maximum number of elements per slice.
+    f: fn threadsafe (int, mut slice of bool): any?,     # Worker callback receiving zero-based chunk index and mutable slice.
+    threads: int = 0                                     # Requested worker count, or `<= 0` to use available processors.
+): void -> (
     if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
     def n = dst.size()
     var c = 0

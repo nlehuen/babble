@@ -1,5 +1,5 @@
-# Pure-Babble Babble code formatter with full BIP084 directives and BIP084-D7 self-verification.
-# Pure portable Babble (WASM_BARE-clean).
+# Babble source code formatter for full files and line ranges.
+# Enforces canonical indentation, spacing, trailing-comment alignment, `#@` directives (`BIP084`), and AST/comment self-verification.
 
 def text = import("std/text")
 def tok = import("babble/syntax/token.ba")
@@ -1082,9 +1082,11 @@ def BabbleFormatter = class (
     )
 )
 
-# Formats Babble source with full BIP084 directives and BIP084-D7 self-verification,
-# returning structured error location on failure.
-export def formatSourceDetailed = fn io (source: string, sourceName: string = "<input>"): ft.FormatResult -> (
+# Formats Babble source code with `#@` directive handling and AST/comment self-verification.
+export def formatSourceDetailed = fn io (
+    source: string,                 # Babble source text to format.
+    sourceName: string = "<input>"  # Source label reported if self-verification detects a semantic mismatch.
+): ft.FormatResult -> (             # Formatted output on success, or one-based error coordinates and `isInternalBug` flag on failure.
     def lexRes = lexMod.lexResilient(source)
     if not lexRes.errors.isEmpty() then (
         def firstErr = lexRes.errors.get(0)
@@ -1141,8 +1143,10 @@ export def formatSourceDetailed = fn io (source: string, sourceName: string = "<
     ft.okResult(result)
 )
 
-# Formats Babble source, returning null on any lexical, syntax, directive, or self-check error.
-export def formatSource = fn io (source: string): string? -> (
+# Formats Babble source code, returning `null` on any lexical, syntax, `#@` directive, or self-check error.
+export def formatSource = fn io (
+    source: string  # Babble source text to format.
+): string? -> (     # Formatted source text, or `null` if formatting fails.
     formatSourceDetailed(source, "<input>").formatted
 )
 
@@ -1163,9 +1167,13 @@ def splitLinesRaw = fn (s: string): list of string -> (
     freeze(lines)
 )
 
-# Formats only lines [startLine..endLine] (0-based inclusive) while preserving the rest of the file,
-# for LSP textDocument/rangeFormatting (BIP086-I8). Returns full updated document text or null.
-export def formatRange = fn io (source: string, startLine: int, endLine: int): string? -> (
+# Formats the zero-based inclusive line range `[startLine..endLine]` while leaving surrounding lines untouched.
+# Falls back to full-document formatting when formatting changes the total line count.
+export def formatRange = fn io (
+    source: string,  # Full Babble document text.
+    startLine: int,  # First zero-based line to format (inclusive; clamped to `0`).
+    endLine: int     # Last zero-based line to format (inclusive; clamped to the last line).
+): string? -> (      # Updated full document text, or `null` if formatting fails.
     def formatted = formatSource(source)
     if formatted == null then (return null)
     def origLines = splitLinesRaw(source)

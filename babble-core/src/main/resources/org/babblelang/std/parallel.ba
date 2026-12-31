@@ -1,11 +1,12 @@
-# Layer 3: Structured Parallel Combinators (BIP043-I5).
-# Pure portable sequential implementation (WASM_JS, WASM_BARE, babblebabble, forcePortable).
-# JVM and Interpreter load std/parallel.jvm.ba for multi-threaded execution via PlatformRuntime.
+# Data-race-free structured parallel combinators for ranges, lists, and arrays.
+#
+# Runs deterministically in sequential order on portable and WebAssembly targets while preserving identical capability-checked signatures across all backends.
 
 def prim = import("internal/parallel_prim.ba")
 
 # --- map ---
 
+# Maps each integer in `r` through `f` into a fresh mutable list in range order.
 def mapRange of (U: Send) = fn threadsafe calling f (
     r: range of int,
     f: fn threadsafe (int): shared U,
@@ -19,12 +20,15 @@ def mapRange of (U: Send) = fn threadsafe calling f (
     out
 )
 
+# Applies `f` to every value in a `long` range and returns a fresh mutable list of results in range order.
+#
+# On multi-threaded targets, `threads <= 0` uses available processors and `chunkSize <= 0` selects adaptive dynamic chunking; throws if the range length exceeds `2^31 - 1`.
 def mapLongRange of (U: Send) = fn threadsafe calling f (
-    r: range of long,
-    f: fn threadsafe (long): shared U,
-    threads: int = 0,
-    chunkSize: int = 0
-): mut unique list of U -> (
+    r: range of long,                   # Source `long` range to traverse.
+    f: fn threadsafe (long): shared U,  # Element mapping function applied to each `long` value.
+    threads: int = 0,                   # Requested worker count, or `<= 0` to use available processors.
+    chunkSize: int = 0                  # Elements per work chunk, or `<= 0` for adaptive chunking.
+): mut unique list of U -> (            # Fresh mutable list containing mapped results in exact range order.
     def out = list of U ()
     for x in r do (
         out.add(f(x))
@@ -32,6 +36,7 @@ def mapLongRange of (U: Send) = fn threadsafe calling f (
     out
 )
 
+# Maps each element of list `xs` through `f` into a fresh mutable list in index order.
 def mapList of (T: Sync, U: Send) = fn threadsafe calling f (
     xs: list of T,
     f: fn threadsafe (T): shared U,
@@ -48,6 +53,7 @@ def mapList of (T: Sync, U: Send) = fn threadsafe calling f (
     out
 )
 
+# Maps each element of generic array `arr` through `f` into a fresh mutable list in index order.
 def mapArray of (T: Sync, U: Send) = fn threadsafe calling f (
     arr: array of T,
     f: fn threadsafe (T): shared U,
@@ -64,6 +70,7 @@ def mapArray of (T: Sync, U: Send) = fn threadsafe calling f (
     out
 )
 
+# Maps each element of `int` array `arr` through `f` into a fresh mutable list in index order.
 def mapIntArray of (U: Send) = fn threadsafe calling f (
     arr: array of int,
     f: fn threadsafe (int): shared U,
@@ -80,6 +87,7 @@ def mapIntArray of (U: Send) = fn threadsafe calling f (
     out
 )
 
+# Maps each element of `long` array `arr` through `f` into a fresh mutable list in index order.
 def mapLongArray of (U: Send) = fn threadsafe calling f (
     arr: array of long,
     f: fn threadsafe (long): shared U,
@@ -96,6 +104,7 @@ def mapLongArray of (U: Send) = fn threadsafe calling f (
     out
 )
 
+# Maps each element of `double` array `arr` through `f` into a fresh mutable list in index order.
 def mapDoubleArray of (U: Send) = fn threadsafe calling f (
     arr: array of double,
     f: fn threadsafe (double): shared U,
@@ -114,6 +123,9 @@ def mapDoubleArray of (U: Send) = fn threadsafe calling f (
 
 export def mapLong = mapLongRange
 
+# Applies `f` to every element of an `int` range, list, or array and returns a fresh mutable list in input order.
+#
+# Overloaded for `range of int`, `list of T`, `array of T`, and all primitive scalar arrays; `threads <= 0` uses available processors and `chunkSize <= 0` selects adaptive dynamic chunking on multi-threaded targets.
 export def map = overload (
     mapRange,
     mapList,
@@ -130,6 +142,7 @@ export def map = overload (
 
 # --- filter ---
 
+# Retains integers in `r` satisfying `pred` in a fresh mutable list in range order.
 def filterRange = fn threadsafe calling pred (
     r: range of int,
     pred: fn threadsafe (int): bool,
@@ -145,6 +158,7 @@ def filterRange = fn threadsafe calling pred (
     out
 )
 
+# Retains elements of list `xs` satisfying `pred` in a fresh mutable list in index order.
 def filterList of (T: Send & Sync) = fn threadsafe calling pred (
     xs: list of shared T,
     pred: fn threadsafe (T): bool,
@@ -164,6 +178,7 @@ def filterList of (T: Send & Sync) = fn threadsafe calling pred (
     out
 )
 
+# Retains elements of generic array `arr` satisfying `pred` in a fresh mutable list in index order.
 def filterArray of (T: Send & Sync) = fn threadsafe calling pred (
     arr: array of shared T,
     pred: fn threadsafe (T): bool,
@@ -183,6 +198,7 @@ def filterArray of (T: Send & Sync) = fn threadsafe calling pred (
     out
 )
 
+# Retains elements of `int` array `arr` satisfying `pred` in a fresh mutable list in index order.
 def filterIntArray = fn threadsafe calling pred (
     arr: array of int,
     pred: fn threadsafe (int): bool,
@@ -202,6 +218,7 @@ def filterIntArray = fn threadsafe calling pred (
     out
 )
 
+# Retains elements of `long` array `arr` satisfying `pred` in a fresh mutable list in index order.
 def filterLongArray = fn threadsafe calling pred (
     arr: array of long,
     pred: fn threadsafe (long): bool,
@@ -221,6 +238,7 @@ def filterLongArray = fn threadsafe calling pred (
     out
 )
 
+# Retains elements of `double` array `arr` satisfying `pred` in a fresh mutable list in index order.
 def filterDoubleArray = fn threadsafe calling pred (
     arr: array of double,
     pred: fn threadsafe (double): bool,
@@ -240,6 +258,9 @@ def filterDoubleArray = fn threadsafe calling pred (
     out
 )
 
+# Returns a fresh mutable list containing the elements of an `int` range, list, or array for which `pred` returns `true`, preserving input order.
+#
+# Overloaded for `range of int`, `list of shared T`, `array of shared T`, and all primitive scalar arrays; `threads <= 0` uses available processors and `chunkSize <= 0` selects adaptive dynamic chunking on multi-threaded targets.
 export def filter = overload (
     filterRange,
     filterList,
@@ -256,6 +277,7 @@ export def filter = overload (
 
 # --- reduce ---
 
+# Folds integer range `r` deterministically from `seed` with associative operator `combine`.
 def reduceRangeDirect = fn threadsafe calling combine (
     r: range of int,
     seed: int,
@@ -270,6 +292,7 @@ def reduceRangeDirect = fn threadsafe calling combine (
     acc
 )
 
+# Folds list `xs` deterministically from `seed` with associative operator `combine`.
 def reduceListDirect of (T: Send & Sync) = fn threadsafe calling combine (
     xs: list of T,
     seed: T,
@@ -287,6 +310,7 @@ def reduceListDirect of (T: Send & Sync) = fn threadsafe calling combine (
     acc
 )
 
+# Folds generic array `arr` deterministically from `seed` with associative operator `combine`.
 def reduceArrayDirect of (T: Send & Sync) = fn threadsafe calling combine (
     arr: array of T,
     seed: T,
@@ -304,6 +328,7 @@ def reduceArrayDirect of (T: Send & Sync) = fn threadsafe calling combine (
     acc
 )
 
+# Folds `int` array `arr` deterministically from `seed` with associative operator `combine`.
 def reduceIntArrayDirect = fn threadsafe calling combine (
     arr: array of int,
     seed: int,
@@ -321,6 +346,7 @@ def reduceIntArrayDirect = fn threadsafe calling combine (
     acc
 )
 
+# Folds `long` array `arr` deterministically from `seed` with associative operator `combine`.
 def reduceLongArrayDirect = fn threadsafe calling combine (
     arr: array of long,
     seed: long,
@@ -338,6 +364,7 @@ def reduceLongArrayDirect = fn threadsafe calling combine (
     acc
 )
 
+# Folds `double` array `arr` deterministically from `seed` with associative operator `combine`.
 def reduceDoubleArrayDirect = fn threadsafe calling combine (
     arr: array of double,
     seed: double,
@@ -355,6 +382,7 @@ def reduceDoubleArrayDirect = fn threadsafe calling combine (
     acc
 )
 
+# Maps integers in `r` with `mapper` and folds results from `seed` with associative operator `combine`.
 def reduceRange of (R: Send) = fn threadsafe calling (mapper, combine) (
     r: range of int,
     seed: R,
@@ -370,6 +398,7 @@ def reduceRange of (R: Send) = fn threadsafe calling (mapper, combine) (
     acc
 )
 
+# Maps elements of list `xs` with `mapper` and folds results from `seed` with associative operator `combine`.
 def reduceList of (T: Sync, R: Send) = fn threadsafe calling (mapper, combine) (
     xs: list of T,
     seed: R,
@@ -388,6 +417,7 @@ def reduceList of (T: Sync, R: Send) = fn threadsafe calling (mapper, combine) (
     acc
 )
 
+# Maps elements of generic array `arr` with `mapper` and folds results from `seed` with associative operator `combine`.
 def reduceArray of (T: Sync, R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of T,
     seed: R,
@@ -406,6 +436,7 @@ def reduceArray of (T: Sync, R: Send) = fn threadsafe calling (mapper, combine) 
     acc
 )
 
+# Maps elements of `int` array `arr` with `mapper` and folds results from `seed` with associative operator `combine`.
 def reduceIntArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of int,
     seed: R,
@@ -424,6 +455,7 @@ def reduceIntArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     acc
 )
 
+# Maps elements of `long` array `arr` with `mapper` and folds results from `seed` with associative operator `combine`.
 def reduceLongArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of long,
     seed: R,
@@ -442,6 +474,7 @@ def reduceLongArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     acc
 )
 
+# Maps elements of `double` array `arr` with `mapper` and folds results from `seed` with associative operator `combine`.
 def reduceDoubleArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     arr: array of double,
     seed: R,
@@ -460,6 +493,9 @@ def reduceDoubleArray of (R: Send) = fn threadsafe calling (mapper, combine) (
     acc
 )
 
+# Folds an `int` range, list, or array deterministically with an associative `combine` operator (and optional element `mapper`) starting from `seed`.
+#
+# Returns `seed` when the input is empty and applies `seed` once on the left of the combined chunk results so `seed` need not be a two-sided identity; `threads <= 0` uses available processors and `chunkSize <= 0` selects adaptive dynamic chunking.
 export def reduce = overload (
     reduceRangeDirect,
     reduceListDirect,
@@ -487,6 +523,7 @@ export def reduce = overload (
 
 # --- forEach ---
 
+# Invokes side-effecting callback `f` on each integer in range `r`.
 def forEachRange = fn io threadsafe calling f (
     r: range of int,
     f: fn io threadsafe (int): any?,
@@ -499,6 +536,7 @@ def forEachRange = fn io threadsafe calling f (
     null
 )
 
+# Invokes side-effecting callback `f` on each element of list `xs`.
 def forEachList of (T: Sync) = fn io threadsafe calling f (
     xs: list of T,
     f: fn io threadsafe (T): any?,
@@ -514,6 +552,7 @@ def forEachList of (T: Sync) = fn io threadsafe calling f (
     null
 )
 
+# Invokes side-effecting callback `f` on each element of generic array `arr`.
 def forEachArray of (T: Sync) = fn io threadsafe calling f (
     arr: array of T,
     f: fn io threadsafe (T): any?,
@@ -529,6 +568,7 @@ def forEachArray of (T: Sync) = fn io threadsafe calling f (
     null
 )
 
+# Invokes side-effecting callback `f` on each element of `int` array `arr`.
 def forEachIntArray = fn io threadsafe calling f (
     arr: array of int,
     f: fn io threadsafe (int): any?,
@@ -544,6 +584,7 @@ def forEachIntArray = fn io threadsafe calling f (
     null
 )
 
+# Invokes side-effecting callback `f` on each element of `long` array `arr`.
 def forEachLongArray = fn io threadsafe calling f (
     arr: array of long,
     f: fn io threadsafe (long): any?,
@@ -559,6 +600,7 @@ def forEachLongArray = fn io threadsafe calling f (
     null
 )
 
+# Invokes side-effecting callback `f` on each element of `double` array `arr`.
 def forEachDoubleArray = fn io threadsafe calling f (
     arr: array of double,
     f: fn io threadsafe (double): any?,
@@ -574,6 +616,9 @@ def forEachDoubleArray = fn io threadsafe calling f (
     null
 )
 
+# Invokes side-effecting callback `f` on every element of an `int` range, list, or array and waits for all tasks to complete.
+#
+# Overloaded for `range of int`, `list of T`, `array of T`, and all primitive scalar arrays; execution order across elements is unspecified on multi-threaded targets, with `threads <= 0` and `chunkSize <= 0` selecting default pool sizing and adaptive chunking.
 export def forEach = overload (
     forEachRange,
     forEachList,
@@ -590,6 +635,7 @@ export def forEach = overload (
 
 # --- fill ---
 
+# Populates each existing slot `i` of mutable list `dst` with `f(i)`.
 def fillList of (T: Send) = fn threadsafe calling f (
     dst: mut list of T,
     f: fn threadsafe (int): shared T,
@@ -605,6 +651,7 @@ def fillList of (T: Send) = fn threadsafe calling f (
     null
 )
 
+# Populates each existing slot `i` of mutable generic array `dst` with `f(i)`.
 def fillArray of (T: Send) = fn threadsafe calling f (
     dst: mut array of T,
     f: fn threadsafe (int): shared T,
@@ -620,6 +667,7 @@ def fillArray of (T: Send) = fn threadsafe calling f (
     null
 )
 
+# Populates each existing slot `i` of mutable `int` array `dst` with `f(i)`.
 def fillIntArray = fn threadsafe calling f (
     dst: mut array of int,
     f: fn threadsafe (int): int,
@@ -635,6 +683,7 @@ def fillIntArray = fn threadsafe calling f (
     null
 )
 
+# Populates each existing slot `i` of mutable `long` array `dst` with `f(i)`.
 def fillLongArray = fn threadsafe calling f (
     dst: mut array of long,
     f: fn threadsafe (int): long,
@@ -650,6 +699,7 @@ def fillLongArray = fn threadsafe calling f (
     null
 )
 
+# Populates each existing slot `i` of mutable `double` array `dst` with `f(i)`.
 def fillDoubleArray = fn threadsafe calling f (
     dst: mut array of double,
     f: fn threadsafe (int): double,
@@ -665,6 +715,9 @@ def fillDoubleArray = fn threadsafe calling f (
     null
 )
 
+# Populates every existing slot `i` (`0..<dst.size()`) of a mutable list or array in place with `f(i)` without resizing `dst`.
+#
+# Overloaded for `mut list of T`, `mut array of T`, and all primitive scalar arrays; writes are disjoint by index, and `threads <= 0` and `chunkSize <= 0` select default worker count and adaptive chunking.
 export def fill = overload (
     fillList,
     fillArray,
@@ -680,6 +733,7 @@ export def fill = overload (
 
 # --- mapInPlace ---
 
+# Replaces each element of mutable list `xs` in place with `f(element)`.
 def mapInPlaceList of (T: Send & Sync) = fn threadsafe calling f (
     xs: mut list of T,
     f: fn threadsafe (T): shared T,
@@ -695,6 +749,7 @@ def mapInPlaceList of (T: Send & Sync) = fn threadsafe calling f (
     null
 )
 
+# Replaces each element of mutable generic array `xs` in place with `f(element)`.
 def mapInPlaceArray of (T: Send & Sync) = fn threadsafe calling f (
     xs: mut array of T,
     f: fn threadsafe (T): shared T,
@@ -710,6 +765,7 @@ def mapInPlaceArray of (T: Send & Sync) = fn threadsafe calling f (
     null
 )
 
+# Replaces each element of mutable `int` array `xs` in place with `f(element)`.
 def mapInPlaceIntArray = fn threadsafe calling f (
     xs: mut array of int,
     f: fn threadsafe (int): int,
@@ -725,6 +781,7 @@ def mapInPlaceIntArray = fn threadsafe calling f (
     null
 )
 
+# Replaces each element of mutable `long` array `xs` in place with `f(element)`.
 def mapInPlaceLongArray = fn threadsafe calling f (
     xs: mut array of long,
     f: fn threadsafe (long): long,
@@ -740,6 +797,7 @@ def mapInPlaceLongArray = fn threadsafe calling f (
     null
 )
 
+# Replaces each element of mutable `double` array `xs` in place with `f(element)`.
 def mapInPlaceDoubleArray = fn threadsafe calling f (
     xs: mut array of double,
     f: fn threadsafe (double): double,
@@ -755,6 +813,9 @@ def mapInPlaceDoubleArray = fn threadsafe calling f (
     null
 )
 
+# Replaces every element `xs.at(i)` of a mutable list or array in place with `f(xs.at(i))`.
+#
+# Overloaded for `mut list of T`, `mut array of T`, and all primitive scalar arrays; slot updates are disjoint by index, and `threads <= 0` and `chunkSize <= 0` select default worker count and adaptive chunking.
 export def mapInPlace = overload (
     mapInPlaceList,
     mapInPlaceArray,
@@ -770,6 +831,7 @@ export def mapInPlace = overload (
 
 # --- forEachMut ---
 
+# Mutates each element of uniquely owned list `xs` in place via `f` and returns `xs`.
 def forEachMutList of (T: Send) = fn threadsafe calling f (
     xs: mut unique list of mut T,
     f: fn threadsafe (mut T): any?,
@@ -785,6 +847,7 @@ def forEachMutList of (T: Send) = fn threadsafe calling f (
     xs
 )
 
+# Mutates each element of uniquely owned array `xs` in place via `f` and returns `xs`.
 def forEachMutArray of (T: Send) = fn threadsafe calling f (
     xs: mut unique array of mut T,
     f: fn threadsafe (mut T): any?,
@@ -800,10 +863,14 @@ def forEachMutArray of (T: Send) = fn threadsafe calling f (
     xs
 )
 
+# Mutates each element of a uniquely owned list or array of mutable `T` values in place via `f` and returns the mutated container.
+#
+# Consumes sole ownership of `xs` (`move(xs)`) so elements can be mutated concurrently when distinct slots do not alias; `threads <= 0` uses available processors and `chunkSize <= 0` selects adaptive dynamic chunking.
 export def forEachMut = overload (forEachMutList, forEachMutArray)
 
 # --- forEachChunkMut (BIP078-D3) ---
 
+# Partitions mutable `int` array `dst` into non-overlapping slices of `chunkSize` and invokes `f`.
 def forEachChunkMutIntArray = fn threadsafe calling f (
     dst: mut array of int,
     chunkSize: int,
@@ -823,6 +890,7 @@ def forEachChunkMutIntArray = fn threadsafe calling f (
     )
 )
 
+# Partitions mutable `long` array `dst` into non-overlapping slices of `chunkSize` and invokes `f`.
 def forEachChunkMutLongArray = fn threadsafe calling f (
     dst: mut array of long,
     chunkSize: int,
@@ -842,6 +910,7 @@ def forEachChunkMutLongArray = fn threadsafe calling f (
     )
 )
 
+# Partitions mutable `double` array `dst` into non-overlapping slices of `chunkSize` and invokes `f`.
 def forEachChunkMutDoubleArray = fn threadsafe calling f (
     dst: mut array of double,
     chunkSize: int,
@@ -861,6 +930,7 @@ def forEachChunkMutDoubleArray = fn threadsafe calling f (
     )
 )
 
+# Partitions mutable shared-element array `dst` into non-overlapping slices of `chunkSize` and invokes `f`.
 def forEachChunkMutSharedArray of (T: Send & Sync) = fn threadsafe calling f (
     dst: mut array of shared T,
     chunkSize: int,
@@ -880,12 +950,15 @@ def forEachChunkMutSharedArray of (T: Send & Sync) = fn threadsafe calling f (
     )
 )
 
+# Partitions a uniquely owned array of mutable elements into non-overlapping mutable slices of `chunkSize` and invokes `f(chunkIdx, chunk)` on each slice.
+#
+# Consumes `dst` to prove disjoint element ownership across workers and returns the mutated array; `chunkIdx` is the zero-based chunk index starting at element offset `chunkIdx * chunkSize` (with the final slice shorter when `dst.size()` is not a multiple of `chunkSize`), and `chunkSize <= 0` throws an exception.
 export def forEachChunkMutUnique of (T: Send) = fn threadsafe calling f (
-    dst: mut unique array of mut T,
-    chunkSize: int,
-    f: fn threadsafe (int, mut slice of mut T): any?,
-    threads: int = 0
-): mut shared array of mut T -> (
+    dst: mut unique array of mut T,                    # Uniquely owned array partitioned into disjoint mutable slices.
+    chunkSize: int,                                    # Positive maximum number of elements per slice.
+    f: fn threadsafe (int, mut slice of mut T): any?,  # Worker callback receiving zero-based chunk index and mutable slice.
+    threads: int = 0                                   # Requested worker count, or `<= 0` to use available processors.
+): mut shared array of mut T -> (                      # The mutated destination array after all chunk callbacks complete.
     if chunkSize <= 0 then (throw exception("chunkSize must be positive: " + chunkSize))
     def n = dst.size()
     var c = 0
@@ -900,6 +973,9 @@ export def forEachChunkMutUnique of (T: Send) = fn threadsafe calling f (
     dst
 )
 
+# Partitions a mutable primitive or shared-element array into non-overlapping mutable slices of `chunkSize` and invokes `f(chunkIdx, chunk)` on each slice.
+#
+# Overloaded for `mut array of shared T` and all primitive scalar arrays; `chunkIdx` is the zero-based chunk index starting at element offset `chunkIdx * chunkSize` (with the final slice shorter when `dst.size()` is not a multiple of `chunkSize`), `threads <= 0` uses available processors, and `chunkSize <= 0` throws an exception.
 export def forEachChunkMut = overload (
     forEachChunkMutIntArray,
     forEachChunkMutLongArray,

@@ -1,5 +1,4 @@
-# Permutation-aware parse-tree & token-stream equivalence self-check (BIP084-D7).
-# Pure portable Babble (WASM_BARE-clean).
+# Permutation-aware token and AST equivalence self-check for formatted Babble source (`BIP084-D7`).
 
 def text = import("std/text")
 def cols = import("std/collections")
@@ -254,13 +253,13 @@ def computeShape = fn (
     out.toString()
 )
 
-# Verifies formatted output preserves lexical validity, exact comment count, sortedness, and
-# permutation-aware token/AST shape (BIP084-D7).
+# Reports whether `result` preserves lexical and syntactic validity, exact comment count,
+# `#@ keep-sorted` ordering, and permutation-aware token/AST shape (`BIP084-D7`).
 export def verify = fn (
-    sourceTokens: shared list of ft.FTok,
-    sourceFile: ast.FileAst?,
-    sourcePlan: dir.DirectivePlan,
-    result: string
+    sourceTokens: shared list of ft.FTok,  # Merged token and comment stream of the original source.
+    sourceFile: ast.FileAst?,              # Parsed AST of the original source, or `null` when comment-only.
+    sourcePlan: dir.DirectivePlan,         # Validated formatter directive plan of the original source.
+    result: string                         # Candidate formatted source text to verify.
 ): bool -> (
     def lexRes = lexMod.lexResilient(result)
     if not lexRes.errors.isEmpty() then (return false)
