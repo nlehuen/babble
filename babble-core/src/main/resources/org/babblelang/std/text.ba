@@ -375,7 +375,7 @@ export def encodeUtf8 = fn (
 )
 
 def decodeUtf8Core = fn (bytes: array of byte, offset: int, len: int, lossy: bool): string? -> (
-    if offset < 0 or len < 0 or offset + len > bytes.size() then (
+    if offset < 0 or len < 0 or len > bytes.size() - offset then (
         if lossy then (return "") else (return null)
     )
     def chars = array of char (len)
@@ -1028,6 +1028,7 @@ export def formatHex = overload (
 
 # Formats `value` in fixed-point decimal notation with `decimals` fractional digits (clamped to `0..12`), rounding half-up on magnitude.
 # Returns `"NaN"`, `"Infinity"`, or `"-Infinity"` for non-finite values, and omits `'-'` when the rounded result is zero.
+# Digits are computed in 64-bit arithmetic: the result saturates once `|value| * 10^decimals` exceeds the `long` range (about `9.2e18`).
 export def formatFixed = fn (
     value: double,  # Floating-point number to format.
     decimals: int   # Digits after `'.'` (clamped to `0..12`; `<= 0` omits `'.'`).
@@ -1446,7 +1447,7 @@ export def Utf8Decoder = class () (
         decoded
     )
 
-    # Finalizes the stream at end-of-input by decoding all remaining buffered bytes (replacing any truncated trailing sequence with `U+FFFD`) and resetting `pendingCount()` to `0`.
+    # Finalizes the stream at end-of-input by decoding all remaining buffered bytes (replacing each byte of a truncated trailing sequence with `U+FFFD`) and resetting `pendingCount()` to `0`.
     def flush = fn mut (): string -> (
         if this.len == 0 then (return "")
         def decoded = decodeUtf8Lossy(this.buf, 0, this.len)
@@ -1498,8 +1499,8 @@ export def StringScanner = class (
         n: int  # Number of UTF-16 code units to advance (`<= 0` leaves `pos()` unchanged).
     ): void -> (
         if n > 0 then (
-            this.idx += n
-            if this.idx > this.src.length() then (this.idx = this.src.length())
+            def rest = this.src.length() - this.idx
+            this.idx += if n < rest then (n) else (rest)
         )
     )
 
@@ -1534,7 +1535,7 @@ export def StringScanner = class (
     ): string -> (
         def start = this.idx
         def n = this.src.length()
-        def limit = if maxLen < 0 or start + maxLen > n then (n) else (start + maxLen)
+        def limit = if maxLen < 0 or maxLen > n - start then (n) else (start + maxLen)
         while this.idx < limit and pred(this.src.charAt(this.idx)) do (
             this.idx += 1
         )

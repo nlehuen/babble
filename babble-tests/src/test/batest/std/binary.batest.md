@@ -103,6 +103,29 @@ assert(r.readBytes(2).size() == 0 and r.readFixedAscii(4) == "")
 assert(bin.BinaryReader(data, -1, 4).failed() and bin.BinaryReader(data, 5, 10).failed())
 ```
 
+## `BinaryReader` rejects byte counts close to `2^31`
+
+```babble
+def reader = fn (): mut unique bin.BinaryReader -> (
+    def r = bin.BinaryReader(freeze((array of byte).of(byte(1), byte(2), byte(3), byte(4))))
+    r.skip(1)
+    r
+)
+def r = reader()
+assert(not r.hasBytes(2_147_483_647) and r.hasBytes(3) and not r.failed())
+r.skip(2_147_483_647); assert(r.failed() and r.pos() == 1 and r.remaining() == 3)
+```
+
+## `BinaryReader` reads and windows with lengths close to `2^31`
+
+```babble
+def data = freeze((array of byte).of(byte(1), byte(2)))
+def huge = 2_147_483_647
+def rb = bin.BinaryReader(data); rb.skip(1); assert(rb.readBytes(huge).size() == 0 and rb.failed())
+def ra = bin.BinaryReader(data); ra.skip(1); assert(ra.readFixedAscii(huge) == "" and ra.failed())
+def rw = bin.BinaryReader(data, 1, huge); assert(rw.failed() and rw.remaining() == 0)
+```
+
 ## `ForwardBitWriter` and `ForwardBitReader` roundtrip & underflow
 
 ```babble

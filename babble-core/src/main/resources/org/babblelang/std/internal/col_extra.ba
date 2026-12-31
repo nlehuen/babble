@@ -193,55 +193,68 @@ export def PriorityQueue of T = class (
         if this.len == 0 then (null) else (this.heap.get(0)!.value)
     )
 
-    # Inserts an element into the heap; throws if natural ordering is active and elements are not comparable.
+    # Inserts an element into the heap.
+    #
+    # If comparing it with a queued element throws (such as natural ordering over incomparable
+    # elements), the exception propagates and the queue is left unchanged.
     def push = fn mut (
         value: T  # Element to insert.
     ): void -> (
         if this.len >= this.heap.size() then (this.grow())
-        var idx = this.len
-        this.len += 1
         def box = colList.Box(value)
-        while idx > 0 do (
-            def parent = (idx - 1) >>> 1
-            def pBox = this.heap.get(parent)!
-            if this.compareItems(box.value, pBox.value) < 0 then (
-                this.heap.set(idx, pBox)
-                idx = parent
-            ) else (
-                break
-            )
+        # Finds the slot with comparisons only, since they may throw, then shifts the ancestors down.
+        var slot = this.len
+        while slot > 0 do (
+            def parent = (slot - 1) >>> 1
+            if this.compareItems(box.value, this.heap.get(parent)!.value) >= 0 then (break)
+            slot = parent
         )
-        this.heap.set(idx, box)
+        var idx = this.len
+        while idx > slot do (
+            def parent = (idx - 1) >>> 1
+            this.heap.set(idx, this.heap.get(parent))
+            idx = parent
+        )
+        this.heap.set(slot, box)
+        this.len += 1
         null
     )
 
     # Removes and returns the minimum element, or returns `null` if the queue is empty.
+    #
+    # If a comparison throws, the exception propagates and the queue is left unchanged.
     def pop = fn mut (): T? -> (
         if this.len == 0 then (return null)
         def top = this.heap.get(0)!.value
-        this.len -= 1
-        def last = this.heap.get(this.len)!
-        this.heap.set(this.len, null)
-        if this.len > 0 then (
-            var idx = 0
-            def half = this.len >>> 1
-            while idx < half do (
-                var child = (idx << 1) + 1
-                var cBox = this.heap.get(child)!
-                def right = child + 1
-                if right < this.len then (
-                    def rBox = this.heap.get(right)!
-                    if this.compareItems(rBox.value, cBox.value) < 0 then (
-                        child = right
-                        cBox = rBox
-                    )
+        def n = this.len - 1
+        def last = this.heap.get(n)!
+        # Finds the slot with comparisons only, since they may throw, then shifts its ancestors up.
+        var slot = 0
+        def half = n >>> 1
+        while slot < half do (
+            var child = (slot << 1) + 1
+            var cBox = this.heap.get(child)!
+            def right = child + 1
+            if right < n then (
+                def rBox = this.heap.get(right)!
+                if this.compareItems(rBox.value, cBox.value) < 0 then (
+                    child = right
+                    cBox = rBox
                 )
-                if this.compareItems(last.value, cBox.value) <= 0 then (break)
-                this.heap.set(idx, cBox)
-                idx = child
             )
-            this.heap.set(idx, last)
+            if this.compareItems(last.value, cBox.value) <= 0 then (break)
+            slot = child
         )
+        var carry = last
+        while slot > 0 do (
+            def moved = this.heap.get(slot)!
+            this.heap.set(slot, carry)
+            carry = moved
+            slot = (slot - 1) >>> 1
+        )
+        this.heap.set(0, carry)
+        this.heap.set(n, null)
+        this.len = n
         top
     )
 
@@ -472,7 +485,7 @@ export def BitSet = class (
 
 # Fixed-capacity cache that evicts the least-recently-used entry when full.
 #
-# Value lookups (`get`, `getOrDefault`, `getOrBuild`, `getOrFill`) require `mut` access because cache hits promote the accessed entry to most-recently-used order, whereas `containsKey` inspects membership without changing recency.
+# Value lookups (`get`, `getOrDefault`, `getOrBuild`, `getOrFill`) require `mut` access because cache hits promote the accessed entry to most-recently-used order, whereas `containsKey` inspects membership without changing recency. Key lookups scan entries linearly from most- to least-recently-used (`O(size())`), so the cache suits small capacities.
 export def LruCache of (K, V) = class (
     cap: int  # Maximum number of entries retained before evicting the least-recently-used entry; throws if `cap <= 0`.
 ) (

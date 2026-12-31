@@ -189,6 +189,32 @@ assert(bad("-") and bad("1.") and bad("1e") and bad("1e+") and bad("1E-"))
 assert(bad("99999999999999999999999999999"))
 ```
 
+## Leading zeros and numbers beyond the `double` range return `null`
+
+```babble
+def bad = fn (s: string): bool -> (json.parse(s) == null)
+assert(bad("01") and bad("-007.5") and bad("[1, 02]"))
+assert(bad("1e999") and bad("-1e999") and bad("{\"a\": 1e999}"))
+assert(tag(json.parse("0")!) == "i:0" and tag(json.parse("-0.5")!) == "f:-0.5" and tag(json.parse("10")!) == "i:10")
+assert(json.asFloat(json.parse("1e308"))! == 1e308 and json.asFloat(json.parse("0e0"))! == 0.0)
+```
+
+## Nesting is limited to 64 levels
+
+```babble
+def nested = fn (n: int): string -> ("[".repeat(n) + "]".repeat(n))
+def objects = fn (n: int): string -> ("{\"a\":".repeat(n) + "1" + "}".repeat(n))
+assert(json.parse(nested(64)) != null and json.parse(nested(65)) == null)
+assert(json.parse(objects(64)) != null and json.parse(objects(65)) == null)
+```
+
+## Very deep input returns `null` and siblings do not count as nesting
+
+```babble
+assert(json.parse("[".repeat(100_000) + "]".repeat(100_000)) == null and json.parse("[".repeat(100_000)) == null)
+assert(json.asArr(json.parse("[" + "[],".repeat(600) + "[]]"))!.size() == 601)
+```
+
 ## Truncated and malformed JSON object syntax
 
 ```babble

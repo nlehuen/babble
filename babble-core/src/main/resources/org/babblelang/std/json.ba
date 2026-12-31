@@ -1,4 +1,4 @@
-# Portable RFC 8259 JSON value tree, serializer, and non-throwing parser.
+# Portable RFC 8259 JSON value tree, serializer, and parser returning `null` on malformed text.
 #
 # JSON values are modeled by the closed `JsonVal` algebraic data type with deeply immutable leaf
 # records (`JNull` through `JRaw`) suitable for sharing across threads and targets.
@@ -23,7 +23,7 @@ export def JInt = record (
 
 # IEEE-754 double-precision floating-point JSON number node.
 export def JFloat = record (
-    value: double,  # Finite IEEE-754 floating-point payload.
+    value: double,  # IEEE-754 floating-point payload (should be finite to serialize as valid JSON).
 ) implements JsonVal
 
 # Unescaped UTF-16 JSON string node.
@@ -370,6 +370,9 @@ def hexValLocal = fn (c: char): int -> (
     if c >= '0' and c <= '9' then (int(c) - int('0')) else if c >= 'a' and c <= 'f' then (int(c) - int('a') + 10) else if c >= 'A' and c <= 'F' then (int(c) - int('A') + 10) else (-1)
 )
 
+# Deepest nesting of arrays and objects accepted by `parse`, which recurses once per level.
+def MAX_DEPTH = 64
+
 def JsonParser = class (private def src: string) (
     private def len: int = this.src.length()
     private var pos: int = 0
@@ -451,12 +454,13 @@ def JsonParser = class (private def src: string) (
         if this.pos < this.len and this.src.charAt(this.pos) == '-' then (
             this.pos += 1
         )
+        def leadingZero = this.pos < this.len and this.src.charAt(this.pos) == '0'
         var digits = 0
         while this.pos < this.len and text.isAsciiDigit(this.src.charAt(this.pos)) do (
             this.pos += 1
             digits += 1
         )
-        if digits == 0 then (
+        if digits == 0 or (leadingZero and digits > 1) then (
             this.failed = true
             return JNULL
         )
@@ -492,14 +496,15 @@ def JsonParser = class (private def src: string) (
         def raw = this.src.substring(start, this.pos)
         if isFloat then (
             def d = text.parseDouble(raw)
-            if d == null then (this.failed = true; JNULL) else (JsonFloat(d))
+            if d == null or java.lang.Double.isInfinite(d) then (this.failed = true; JNULL) else (JsonFloat(d))
         ) else (
             def l = text.parseLong(raw)
             if l == null then (this.failed = true; JNULL) else (JsonInt(l))
         )
     )
 
-    def parseVal = fn mut (): shared JsonVal -> (
+    # Parses one value nested inside `depth` arrays and objects.
+    def parseVal = fn mut (depth: int): shared JsonVal -> (
         this.skipWs()
         if this.pos >= this.len then (
             this.failed = true
@@ -508,6 +513,10 @@ def JsonParser = class (private def src: string) (
         def c = this.src.charAt(this.pos)
         if c == '"' then (
             return JsonStr(this.parseStr())
+        )
+        if (c == '{' or c == '[') and depth >= MAX_DEPTH then (
+            this.failed = true
+            return JNULL
         )
         if c == '{' then (
             this.pos += 1
@@ -530,7 +539,7 @@ def JsonParser = class (private def src: string) (
                     return JNULL
                 )
                 this.pos += 1
-                def v = this.parseVal()
+                def v = this.parseVal(depth + 1)
                 obj.put(key, v)
                 this.skipWs()
                 if this.pos < this.len and this.src.charAt(this.pos) == ',' then (
@@ -556,7 +565,7 @@ def JsonParser = class (private def src: string) (
                 return JsonArr(freeze(arr))
             )
             while this.pos < this.len and not this.failed do (
-                arr.add(this.parseVal())
+                arr.add(this.parseVal(depth + 1))
                 this.skipWs()
                 if this.pos < this.len and this.src.charAt(this.pos) == ',' then (
                     this.pos += 1
@@ -597,17 +606,20 @@ def JsonParser = class (private def src: string) (
     )
 )
 
-# Parses an RFC 8259 JSON document into an immutable `JsonVal` tree without throwing.
+# Parses an RFC 8259 JSON document into an immutable `JsonVal` tree, or returns `null` on malformed text.
 #
 # Numbers without a decimal point or exponent parse as `JInt` (returning `null` on 64-bit `long`
-# overflow), while fractional or exponential numbers parse as `JFloat`. Duplicate object keys keep
+# overflow), while fractional or exponential numbers parse as `JFloat` (returning `null` when the
+# magnitude exceeds the `double` range, as in `1e999`). Duplicate object keys keep
 # the last value, standard `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, and `\uXXXX` escapes are
 # decoded, and `null` is returned on empty input, malformed syntax, unescaped control characters
-# below `U+0020`, trailing commas, or non-whitespace trailing tokens after the root value.
+# below `U+0020`, leading zeros such as `01`, trailing commas, or non-whitespace trailing tokens after the root value.
+#
+# Arrays and objects may be nested at most 64 levels deep; deeper input returns `null`.
 export def parse = fn (
     src: string,  # Complete JSON document text (surrounding RFC 8259 whitespace is ignored).
 ): shared JsonVal? -> (
     def p = JsonParser(src)
-    def v = p.parseVal()
+    def v = p.parseVal(0)
     if p.failed or not p.atEnd() then (null) else (v)
 )

@@ -290,9 +290,10 @@ export def ByteBuf = class (
 
 # Bounds-checked sequential binary cursor with a sticky `failed()` error flag instead of exceptions.
 #
-# Out-of-bounds window parameters or any read, skip, or alignment past `remaining()` never throws:
-# it marks `failed()` true, leaves the cursor unadvanced, and returns a zero or empty default value
-# (`0`, `0L`, `0.0f`, `0.0`, an empty byte array, or `""`) on that call and all subsequent reads.
+# Out-of-bounds window parameters or any read, skip, or alignment past `remaining()` marks `failed()`
+# true, leaves the cursor unadvanced, and returns a zero or empty default value (`0`, `0L`, `0.0f`,
+# `0.0`, an empty byte array, or `""`) on that call and all subsequent reads. Any `int` is safe as a
+# byte count, so lengths read from untrusted input need no separate check.
 export def BinaryReader = class (
     private def data: array of byte,  # Backing byte buffer to read from.
     offset: int = 0,                  # Starting 0-based byte offset in `data` (invalid bounds set `failed()`).
@@ -301,10 +302,10 @@ export def BinaryReader = class (
     private def startPos: int = if offset < 0 or offset > this.data.size() then (0) else (offset)
     private def endPos: int = if offset < 0 or offset > this.data.size() then (0) else (
         def rawLen = if len < 0 then (this.data.size() - offset) else (len)
-        if rawLen < 0 or offset + rawLen > this.data.size() then (offset) else (offset + rawLen)
+        if rawLen < 0 or rawLen > this.data.size() - offset then (offset) else (offset + rawLen)
     )
     private var cur: int = this.startPos
-    private var err: bool = offset < 0 or offset > this.data.size() or (len >= 0 and offset + len > this.data.size())
+    private var err: bool = offset < 0 or offset > this.data.size() or (len >= 0 and len > this.data.size() - offset)
 
     # Current byte cursor offset relative to `offset` (`0` at the start of the window).
     def pos = fn nothrow (): int -> (this.cur - this.startPos)
@@ -315,13 +316,13 @@ export def BinaryReader = class (
     # Reports whether `not failed()`, `n >= 0`, and at least `n` unread bytes remain.
     def hasBytes = fn nothrow (
         n: int,  # Required unread byte count (`>= 0`).
-    ): bool -> (not this.err and n >= 0 and this.cur + n <= this.endPos)
+    ): bool -> (not this.err and n >= 0 and n <= this.endPos - this.cur)
 
     # Reports whether initial window bounds were invalid or any prior operation exceeded `remaining()`.
     def failed = fn nothrow (): bool -> (this.err)
 
     private def take = fn mut nothrow (n: int): int -> (
-        if this.err or n < 0 or this.cur + n > this.endPos then (
+        if this.err or n < 0 or n > this.endPos - this.cur then (
             this.err = true
             return -1
         )
@@ -596,7 +597,10 @@ export def ByteRingBuffer = class (
         )
     )
 
-    # Appends bytes from `src` into the circular window, evicting oldest bytes beyond `capacity()`; throws if `src` range is out of bounds.
+    # Appends bytes from `src` into the circular window, evicting oldest bytes beyond `capacity()`.
+    #
+    # Throws if a byte to retain lies outside `src`; skipped leading bytes (when the range exceeds
+    # `capacity()`) and ranges passed while `capacity() == 0` are not bounds-checked.
     def append = fn mut (
         src: array of byte,  # Source byte buffer providing history bytes.
         off: int = 0,        # Starting 0-based byte offset in `src`.

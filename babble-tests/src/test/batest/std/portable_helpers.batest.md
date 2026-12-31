@@ -117,6 +117,18 @@ assert(sc.takeWhileMax(2, t.isAsciiAlpha) == "oo" and sc.takeWhile(t.isAsciiDigi
 sc.skip(10); assert(sc.eof() and not sc.startsWith("x"))
 ```
 
+## `std/text` `StringScanner` and `decodeUtf8` with lengths close to `2^31`
+
+```babble
+def t = import("std/text")
+def huge = 2_147_483_647
+def sc = t.StringScanner("abc123"); sc.skip(1)
+assert(sc.takeWhileMax(huge, t.isAsciiAlpha) == "bc" and sc.pos() == 3)
+sc.skip(huge); assert(sc.pos() == 6 and sc.eof() and sc.remaining() == 0)
+def bytes = t.encodeUtf8("abc")
+assert(t.decodeUtf8(bytes, 1, huge) == null and t.decodeUtf8Lossy(bytes, 1, huge) == "")
+```
+
 ## `std/collections` `DaTrie.*At`, algorithms, `BitSet.of`, `IntBuf`, `ShortBuf`, `HandleTable`, and `sortArray*`
 
 ```babble
