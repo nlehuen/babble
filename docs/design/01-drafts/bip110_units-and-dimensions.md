@@ -24,8 +24,9 @@ def speed = distance / time                        # double of (u.m / u.s)
 
 distance + time                                    # error: metres plus seconds
 distance + 3.0 * u.ft                              # error: metres plus feet, convert first
-distance + (3.0 * u.ft).to of (u.m) ()             # fine
-def inKmh = speed.to of (u.km / u.h) ()            # 37.578...
+distance + (3.0 * u.ft).to(u.m)                    # fine
+def inKmh = speed.to(u.km / u.h)                   # double of (u.km / u.h)
+println(speed.value(u.km / u.h), " km/h")          # a plain number, 37.578...
 
 def price = 1999L * u.eur_cent                     # long of (u.eur_cent)
 def rate = 1.08 * u.USD / u.EUR                    # double of (u.USD / u.EUR)
@@ -145,7 +146,7 @@ def n = 5L * eur_cent                              # long of eur_cent
 def raw: double = d / m                            # 5.0
 ```
 
-The unit takes the numeric type of the other operand. Multiplying or dividing by it is exact and is removed at compile time. A unit parameter `U` can be used in the same way, which gives generic code a visible way to make a constant: `math.INFINITY * U`. A unit cannot be used alone as a value, so `def m = u.m` always declares a unit.
+The unit takes the numeric type of the other operand. Multiplying or dividing by it is exact and is removed at compile time. A unit parameter `U` can be used in the same way, which gives generic code a visible way to make a constant: `math.INFINITY * U`. Apart from the argument of `to` and `value` (`BIP110-D7`), a unit cannot be used alone as a value, so `def m = u.m` always declares a unit.
 
 ### 4.6 `BIP110-D6`: generic code takes `unit` parameters
 
@@ -182,11 +183,20 @@ As for types, a function is generic over units only when it says so.
 
 ### 4.7 `BIP110-D7`: conversions are explicit and exact
 
-`x.to of ft ()` converts to another unit of the same dimension, following `tensor`'s `cast of float ()`.
+Two methods convert to another unit of the same dimension. They differ in whether the result keeps the unit:
+
+|     Call      | Result for `x: double of m`  |                            Use                            |
+|---------------|------------------------------|-----------------------------------------------------------|
+| `x.to(ft)`    | `double of ft`               | Keep computing with units                                 |
+| `x.value(ft)` | `double`, the number of feet | Print, store, or pass to Java or a function without units |
+
+`x.value(ft)` equals `x.to(ft) / ft`. It names the unit where the unit is dropped, so a reader never has to guess what the plain number means.
+
+The argument is a unit (`BIP110-D5`), so `speed.value(km / h)` needs no other syntax. It is read at compile time: a computed number is an error. An earlier draft wrote `x.to of ft ()`, which reads badly.
 
 - **Floating point:** the compiler computes the ratio exactly. It multiplies by the ratio or divides by its inverse if one of them is exactly representable, and otherwise multiplies by the nearest representable value. All engines give the same bits.
 - **Integers:** allowed when the ratio is a whole number, such as kilometres to metres. The other direction loses digits and is an error that suggests converting to `double` first.
-- **Unit parameters:** both units must be known. A generic function cannot convert, because units do not exist at run time.
+- **Unit parameters:** both units must be known. A generic function cannot convert, because units do not exist at run time. The exception is `x.value(U)` on a `double of U`, which needs no ratio.
 - **No fixed ratio:** see `BIP110-D8`.
 
 Nothing converts implicitly, not even metres to millimetres.
@@ -200,7 +210,7 @@ export def USD = unit of Money
 export def eur_cent = unit EUR / 100
 ```
 
-`EUR` and `USD` are both amounts of money, but no constant links them. So `x.to of USD ()` on euros is an error that asks for a rate, and a rate is an ordinary number of type `double of (USD / EUR)`. Using a rate upside down gives `EUR * EUR / USD`, which no price accepts.
+`EUR` and `USD` are both amounts of money, but no constant links them. So `x.to(USD)` on euros is an error that asks for a rate, and a rate is an ordinary number of type `double of (USD / EUR)`. Using a rate upside down gives `EUR * EUR / USD`, which no price accepts.
 
 ```babble
 def exchange of (A: Money, B: Money) = fn (amount: long of A, rate: double of (B / A)): long of B -> (
