@@ -344,9 +344,9 @@ export def buildList = fn (): mut unique rt.HittableList -> (
 )
 
 export def build = fn (
-    imageWidth: int = 400,
-    samplesPerPixel: int = 16,
-    maxDepth: int = 5,
+    imageWidth: int(> 0) = 400,
+    samplesPerPixel: int(> 0) = 16,
+    maxDepth: int(> 0) = 5,
     seed: int = 42
 ): rt.Scene -> (
     def worldList = buildList()

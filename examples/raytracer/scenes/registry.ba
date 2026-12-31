@@ -32,7 +32,7 @@ export def SceneId = enum of string (
     )
 )
 
-def orDefault = fn (value: int, fallback: int): int -> (
+def orDefault = fn (value: int, fallback: int(> 0)): int(> 0) -> (
     if value > 0 then (value) else (fallback)
 )
 
@@ -41,7 +41,7 @@ export def buildScene = fn (
     imageWidth: int = 0,
     samplesPerPixel: int = 0,
     maxDepth: int = 0,
-    gridRadius: int = 11,
+    gridRadius: int(>= 0) = 11,
     adaptiveTolerance: double = 0.0,
     adaptiveMinSamples: int = 16
 ): Scene -> (
@@ -62,7 +62,7 @@ def buildFixed = fn (
     imageWidth: int,
     samplesPerPixel: int,
     maxDepth: int,
-    gridRadius: int
+    gridRadius: int(>= 0)
 ): Scene -> (
     match sceneId
         #@ keep-sorted:on

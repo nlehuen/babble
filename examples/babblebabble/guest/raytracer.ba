@@ -555,7 +555,7 @@ export def RaymarchedSdf = record (
     sdf: Sdf,
     mat: Material,
     materialField: MaterialField? = null,
-    maxSteps: int = 128,
+    maxSteps: int(> 0) = 128,
     hitEps: double = 0.0005,
     normalEps: double = 0.00025,
     stepScale: double = 1.0,
@@ -602,9 +602,9 @@ export def SolidBackground = record (color: Color) implements Background
 
 export def Camera = record (
     aspectRatio: double = 16.0 / 9.0,
-    imageWidth: int = 320,
-    samplesPerPixel: int = 64,
-    maxDepth: int = 10,
+    imageWidth: int(> 0) = 320,
+    samplesPerPixel: int(> 0) = 64,
+    maxDepth: int(> 0) = 10,
     vfov: double = 20.0,
     lookFrom: Vec3 = Vec3(13.0, 2.0, 3.0),
     lookAt: Vec3 = Vec3(0.0, 0.0, 0.0),
@@ -911,11 +911,11 @@ export def render = fn io (
     target: Scene | Hittable | list of Hittable,
     camera: Camera? = null,
     background: Background? = null,
-    width: int = 0,
-    aspectRatio: double = 0.0,
-    samples: int = 0,
-    maxDepth: int = 0,
-    seed: int = -1
+    width: int(> 0)? = null,
+    aspectRatio: double? = null,
+    samples: int(> 0)? = null,
+    maxDepth: int(> 0)? = null,
+    seed: int? = null
 ): string -> (
     wasm.raytracer.reset()
     def cache = MatCache(list(), list())
@@ -979,17 +979,11 @@ export def render = fn io (
         baseCam.focusDist
     )
 
-    def effWidth: int = if width > 0 then (width) else (baseCam.imageWidth)
-    def effAspect: double = if aspectRatio > 0.0 then (aspectRatio) else (baseCam.aspectRatio)
-    def effSamples: int = if samples > 0 then (samples) else (baseCam.samplesPerPixel)
-    def effDepth: int = if maxDepth > 0 then (maxDepth) else (baseCam.maxDepth)
-    def effSeed: int = if seed >= 0 then (
-        seed
-    ) else if target is Scene then (
-        target.defaultSeed
-    ) else (
-        2026
-    )
+    def effWidth = width otherwise baseCam.imageWidth
+    def effAspect = aspectRatio otherwise baseCam.aspectRatio
+    def effSamples = samples otherwise baseCam.samplesPerPixel
+    def effDepth = maxDepth otherwise baseCam.maxDepth
+    def effSeed = seed otherwise (if target is Scene then (target.defaultSeed) else (2026))
 
     def height = checked(
         "the image size",

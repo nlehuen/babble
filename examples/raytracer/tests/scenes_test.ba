@@ -155,19 +155,20 @@ export def suite = test.suite("raytracer.scenes", fn (s: mut test.SuiteBuilder):
 
     s.test("fractal terrain FBM, hydraulic erosion, and scanline render", fn (t: mut test.Context): void -> (
         t.assertTrue(fractalTerrain.ridgeFbm(6, 0.4, -0.3, 1.0, 1.0, 0.0, 2026) > 0.0, "ridgeFbm")
-        def testGridStride: int = 10
+        def testGridStride: int(> 8) = 10
         def testHeights = array of double (testGridStride * testGridStride)
         for tz in 0..<testGridStride do (
             for tx in 0..<testGridStride do (
                 def dx: double = tx - 4.5
                 def dz: double = tz - 4.5
-                testHeights.set(tz * testGridStride + tx, 1.5 - 0.08 * (dx * dx + dz * dz))
+                testHeights.at(tz * testGridStride + tx) = 1.5 - 0.08 * (dx * dx + dz * dz)
             )
         )
-        def erosionDone: int = fractalTerrain.erodeDroplets(
-            testHeights, testGridStride, Rng(77), 5000, 28, 4.5, 4.5, 0.0, 0.0, 1.0, 1.0, 0.0, 0
+        def before = testHeights.copyOf()
+        fractalTerrain.erodeDroplets(
+            testHeights, testGridStride, Rng(77), 5000, fractalTerrain.Droplet(4.5, 4.5, 28)
         )
-        t.assertEq(erosionDone, 5000)
+        t.assertTrue(testHeights.mismatch(before) >= 0, "erosion moves sediment")
 
         def terrainScene: core.Scene = registry.buildScene(
             registry.SceneId.FRACTAL_TERRAIN, imageWidth: 16, samplesPerPixel: 2, maxDepth: 4
