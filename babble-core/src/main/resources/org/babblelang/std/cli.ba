@@ -302,7 +302,7 @@ export def ArgParser = class (
         ParsedArgs(freeze(flags), freeze(opts), freeze(pos), helpReq)
     )
 
-    # Formats multi-line `--help` usage text listing the program synopsis, description, registered options with non-empty defaults, and `-h, --help`.
+    # Formats multi-line `--help` usage text listing the program synopsis, description, all registered options (with their default when non-empty), and `-h, --help`.
     def usage = fn (
         progName: string,  # Program or subcommand name rendered on the `Usage:` header line.
     ): string -> (
