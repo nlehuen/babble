@@ -65,7 +65,7 @@ Goals: reject every addition, comparison, assignment and call that mixes units; 
 Non-goals:
 
 - **Distinguishing quantities with the same unit.** Torque and energy are both `kg * m * m / (s * s)`. Wrap one in a `record` when that matters.
-- **Offset scales.** Degrees Celsius and calendar dates are points, not amounts. `K` is a unit for temperature differences, and `Instant` stays a record.
+- **Offset scales.** Degrees Celsius and calendar dates are points, not amounts. They stay `record`s, as `Instant` is today; `BIP110-D4` shows one for Celsius.
 - **Units on tensors** and `std/autograd`. A tensor keeps a plain element type.
 - **Units chosen at run time.** A currency code read from a file cannot become a type. That needs a record holding an amount and a currency.
 
@@ -135,6 +135,23 @@ Diagnostics print units with the names the program used, and add the normal form
 Widening keeps the unit: `int of m` converts to `long of m` and `double of m`. So do the conversion functions: `float(x)` of a `double of m` is a `float of m`. A number without a unit never converts to one with a unit, nor the reverse. Overflow, rounding and the bounds of `BIP047` behave as without units.
 
 **A literal zero has every unit.** `x > 0.0`, `math.max(0.0, x)` and `var total: double of m = 0.0` are accepted, because zero metres is zero feet. This holds for the literals only, not for constants or computed values.
+
+The rule is safe because a unit is always a pure ratio (`BIP110-D1`), so all units of a dimension share the same zero. Temperature scales do not: 0 °C is 273.15 K. That is why degrees Celsius and Fahrenheit cannot be declared as units, and `K` is the temperature unit of `std/units`. A temperature in Celsius is a point on a scale, like a date, so it is a `record`:
+
+```babble
+export def Celsius = record (degrees: double) (
+    def kelvin = fn (): double of K -> ((this.degrees + 273.15) * K)
+    def minus = fn (o: Celsius): double of K -> ((this.degrees - o.degrees) * K)
+    def plus = fn (d: double of K): Celsius -> (Celsius(this.degrees + d.value(K)))
+) static (
+    def of = fn (t: double of K): Celsius -> (this(t.value(K) - 273.15))
+)
+
+Celsius(25.0) - Celsius(20.0)                      # 5.0, a double of K
+Celsius(20.0) + 5.0 * K                            # Celsius(25.0)
+Celsius(20.0) + Celsius(20.0)                      # error: a sum of two points has no meaning
+def t: Celsius = 0.0                               # error: a literal zero is not a Celsius
+```
 
 ### 4.5 `BIP110-D5`: a unit's name is also a value
 
