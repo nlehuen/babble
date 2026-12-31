@@ -565,3 +565,91 @@ def h = fn of T (x: T, orElse: T? = null, xs: list of int = list(), k: fn (int):
 assert(g() == 5.0)
 assert(h("a") == 1)
 ```
+
+## Modulo and masking bound a value about which nothing is known
+
+```babble
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
+def next = fn (x: int): int -> (x * 31 + 7)
+def percent = fn (x: double): int(0..<100) -> (int(x) % 100)
+def bucket = fn (x: int): int(0..<8) -> (next(x) % 8)
+def lowByte = fn (x: int): int(0..255) -> (next(x) & 0xFF)
+assert(percent(-1.0) == 99 and bucket(-3) == 2 and lowByte(-3) == 170)
+```
+
+## Masking with a negative number does not bound the result
+
+```babble
+# skip interpreter-lean: expects a front-end error
+def next = fn (x: int): int -> (x * 31 + 7)
+def f = fn (x: int): int(>= 0) -> (next(x) & -2)
+```
+
+```diagnostic
+error[E0201]: Type error: expected int(>= 0), got int
+  --> <input>:2:36
+   |
+ 2 | def f = fn (x: int): int(>= 0) -> (next(x) & -2)
+   |                                    ^^^^^^^^^^^^
+```
+
+## Arithmetic on fields follows their bounds
+
+```babble
+def Color = record (r: int(0..255), g: int(0..255), b: int(0..255)) (
+    def pack = fn (): int(0..0xFFFFFF) -> (this.r << 16 | this.g << 8 | this.b)
+)
+def redAndGreen = fn (c: Color): int(0..510) -> (c.r + c.g)
+assert(Color(1, 2, 3).pack() == 0x010203 and redAndGreen(Color(255, 255, 0)) == 510)
+```
+
+## A checked sum can be stored back in a bounded field
+
+```babble
+def Counter = class () (
+    private var n: int(0..3) = 0
+    def bump = fn mut (): bool -> (
+        def up = this.n + 1
+        if up > 3 then (return false)
+        this.n = up
+        true
+    )
+)
+def c = Counter()
+for _ in 0..<3 do (assert(c.bump()))
+assert(not c.bump())
+```
+
+## Arithmetic on fields that can leave the bounds is rejected
+
+```babble
+# skip interpreter-lean: expects a front-end error
+def Color = record (r: int(0..255), g: int(0..255))
+def f = fn (c: Color): int(0..255) -> (c.r + c.g)
+```
+
+```diagnostic
+error[E0201]: Type error: expected int(0..255), got int
+  --> <input>:2:40
+   |
+ 2 | def f = fn (c: Color): int(0..255) -> (c.r + c.g)
+   |                                        ^^^^^^^^^
+```
+
+## The last expression of a function uses the bounds of its locals
+
+```babble
+# skip interpreter-lean: outside the fragment: bounded scalar types
+# skip verifier-lean: Babble Core does not pass this case
+def Size = record (w: int(0..9), h: int(0..9))
+def sum = fn (s: Size): int(0..18) -> (
+    def Size(w, h) = s
+    w + h
+)
+def next = fn (n: int(0..9)): int(1..10) -> (
+    def m = n
+    m + 1
+)
+assert(sum(Size(4, 5)) == 9 and next(9) == 10 and next(0) == 1)
+```

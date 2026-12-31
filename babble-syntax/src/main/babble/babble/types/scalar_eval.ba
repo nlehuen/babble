@@ -56,14 +56,38 @@ def exprChainKeyLocal = fn (e: ast.Expr): string? -> (
         else (null)
 )
 
-def inferStaticExprKind = fn (e: ast.Expr, scope: env.TypeScope): string? -> (
+# The declared or narrowed type of a variable, of `this`, or of a field reached from one (`a.b.c`).
+def staticPathType = fn (e: ast.Expr, scope: env.TypeScope, h: sub.NominalHierarchy): shared m.TType? -> (
+    def cur = unwrapSingleBlock(e)
+    match cur
+        case is ast.ThisExpr then (
+            def info = h.lookup(scope.enclosingNominal() otherwise (return null)) otherwise (return null)
+            if scope.inStaticContext() then (null) else (m.TNominal(info.id, info.name, info.kind))
+        )
+        case is ast.IdentExpr then (
+            scope.lookupNarrowed(cur.name) otherwise scope.lookupBindingConst(cur.name)?.ty
+        )
+        case is ast.MemberExpr then (
+            if cur.safe then (return null)
+            def key = exprChainKeyLocal(cur)
+            def narrowed = if key != null then (scope.lookupNarrowed(key)) else (null)
+            if narrowed != null then (return narrowed)
+            def target = staticPathType(cur.target, scope, h) otherwise (return null)
+            if not (target is m.TNominal) then (return null)
+            def sig = h.lookupMember(target.id, cur.member) otherwise (return null)
+            if sig.isMethod then (null) else (sig.ty)
+        )
+        else (null)
+)
+
+def inferStaticExprKind = fn (e: ast.Expr, scope: env.TypeScope, h: sub.NominalHierarchy): string? -> (
     def cur = unwrapSingleBlock(e)
     match cur
         case is ast.IntLit then ("int")
         case is ast.LongLit then ("long")
         case is ast.CharLit then ("char")
-        case is ast.NegateExpr then (inferStaticExprKind(cur.operand, scope))
-        case is ast.BitNotExpr then (inferStaticExprKind(cur.operand, scope))
+        case is ast.NegateExpr then (inferStaticExprKind(cur.operand, scope, h))
+        case is ast.BitNotExpr then (inferStaticExprKind(cur.operand, scope, h))
         case is ast.IdentExpr then (
             def nt = scope.lookupNarrowed(cur.name)
             if nt != null and nt is m.TPrim and bnd.isDiscreteName(nt.name) then (return nt.name)
@@ -75,8 +99,8 @@ def inferStaticExprKind = fn (e: ast.Expr, scope: env.TypeScope): string? -> (
             null
         )
         case is ast.BinaryExpr then (
-            def lk = inferStaticExprKind(cur.left, scope)
-            def rk = inferStaticExprKind(cur.right, scope)
+            def lk = inferStaticExprKind(cur.left, scope, h)
+            def rk = inferStaticExprKind(cur.right, scope, h)
             if lk == "long" or rk == "long" then (return "long")
             if lk != null or rk != null then (return "int")
             null
@@ -85,6 +109,10 @@ def inferStaticExprKind = fn (e: ast.Expr, scope: env.TypeScope): string? -> (
             if cur.callee is ast.IdentExpr and bnd.isDiscreteName(cur.callee.name) then (return cur.callee.name)
             if cur.callee is ast.CoreScalarRef and bnd.isDiscreteName(cur.callee.kind.value) then (return cur.callee.kind.value)
             null
+        )
+        case is ast.MemberExpr then (
+            def pathT = staticPathType(cur, scope, h)
+            if pathT != null and pathT is m.TPrim and bnd.isDiscreteName(pathT.name) then (pathT.name) else (null)
         )
         else (null)
 )
@@ -127,22 +155,25 @@ def evalBoundsRec = fn (
                 def v = bnd.parseCheckedLong(op.text, true) otherwise (return null)
                 return bnd.exactIntervals(v)
             )
-            def effKind = inferStaticExprKind(op, scope) otherwise hintKind
+            def effKind = inferStaticExprKind(op, scope, h) otherwise hintKind
             def inner = evalBoundsRec(op, scope, h, effKind, activeNames, depth + 1) otherwise (return null)
             return bnd.negate(inner, if effKind == "long" then ("long") else ("int"))
         )
         case is ast.BitNotExpr then (
-            def effKind = inferStaticExprKind(cur.operand, scope) otherwise hintKind
+            def effKind = inferStaticExprKind(cur.operand, scope, h) otherwise hintKind
             def inner = evalBoundsRec(cur.operand, scope, h, effKind, activeNames, depth + 1) otherwise (return null)
             return bnd.bitNot(inner, if effKind == "long" then ("long") else ("int"))
         )
         case is ast.BinaryExpr then (
             def op = cur.op
-            def lk = inferStaticExprKind(cur.left, scope)
-            def rk = inferStaticExprKind(cur.right, scope)
+            def lk = inferStaticExprKind(cur.left, scope, h)
+            def rk = inferStaticExprKind(cur.right, scope, h)
             def effKind = if lk == "long" or rk == "long" or hintKind == "long" then ("long") else ("int")
-            def lb = evalBoundsRec(cur.left, scope, h, effKind, activeNames, depth + 1) otherwise (return null)
+            def leftB = evalBoundsRec(cur.left, scope, h, effKind, activeNames, depth + 1)
             def rb = evalBoundsRec(cur.right, scope, h, effKind, activeNames, depth + 1) otherwise (return null)
+            # `x % n` and `x & n` (with `n >= 0`) are bounded by `n` even when nothing is known about `x`.
+            def boundedByRight = op == "%" or (op == "&" and bnd.minVal(rb) >= 0L)
+            def lb = leftB otherwise (if boundedByRight then (bnd.fullIntervals(effKind)) else (return null))
             def res: shared list? of long = match op
                 case "+" then (bnd.add(lb, rb, effKind))
                 case "-" then (bnd.sub(lb, rb, effKind))
@@ -183,11 +214,9 @@ def evalBoundsRec = fn (
             return curB
         )
         case is ast.MemberExpr then (
-            def ck = exprChainKeyLocal(cur)
-            if ck != null then (
-                def nt = scope.lookupNarrowed(ck)
-                if nt != null then (return effectiveBounds(nt))
-            )
+            def pathT = staticPathType(cur, scope, h)
+            def pathB = if pathT != null then (effectiveBounds(pathT)) else (null)
+            if pathB != null and not (cur.member == "ordinal" and bnd.isFull(pathB, "int")) then (return pathB)
             if cur.member == "ordinal" then (
                 return bnd.rangeIntervals(0L, bnd.INT_MAX)
             )
@@ -203,7 +232,10 @@ def evalBoundsRec = fn (
                 null
             )
             if convName != null and bnd.isDiscreteName(convName) and cur.args.size() == 1 and cur.args.get(0).label == null and not cur.args.get(0).spread then (
-                def inner = evalBoundsRec(cur.args.get(0).value, scope, h, convName, activeNames, depth + 1) otherwise (return null)
+                # The checked conversion of any other value (such as a `double`) is still a `convName`.
+                def inner = evalBoundsRec(cur.args.get(0).value, scope, h, convName, activeNames, depth + 1) otherwise (
+                    return bnd.fullIntervals(convName)
+                )
                 def conv = bnd.convert(inner, convName)
                 return if not bnd.isEmpty(conv) then (conv) else (null)
             )
@@ -228,7 +260,7 @@ def evalBoundsRec = fn (
                     )
                 )
                 if mem == "toUnsignedInt" then (
-                    def rk = inferStaticExprKind(cur.callee.target, scope)
+                    def rk = inferStaticExprKind(cur.callee.target, scope, h)
                     if rk == "byte" then (return bnd.rangeIntervals(0L, 255L))
                     if rk == "short" then (return bnd.rangeIntervals(0L, 65535L))
                     return bnd.rangeIntervals(0L, 65535L)
