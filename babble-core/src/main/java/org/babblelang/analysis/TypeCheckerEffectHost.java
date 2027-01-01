@@ -379,6 +379,11 @@ final class TypeCheckerEffectHost implements EffectHost {
                     }
 
                     @Override
+                    public boolean exposesMutableParam(TypeDescriptor node, int paramIndex) {
+                        return checker.variance.exposesMutableParam(node, paramIndex);
+                    }
+
+                    @Override
                     public boolean isJavaParamCovariant(
                             Class<?> raw, int paramIndex, boolean readOnly) {
                         return checker.variance.isJavaParamCovariant(raw, paramIndex, readOnly);

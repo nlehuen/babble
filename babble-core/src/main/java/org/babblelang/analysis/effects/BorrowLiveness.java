@@ -97,8 +97,9 @@ final class BorrowLiveness {
     /**
      * Returns the subset of nodes reachable from {@code targetRoots} that belong to {@code target}
      * itself (its root nodes, owned {@code UNIQUE}/{@code LOCAL_FRESH} sub-nodes, and projections
-     * rooted at them), excluding pre-existing {@code SHARED}/{@code This}/{@code Param}/{@code
-     * External} nodes that {@code target} merely points to as elements or fields.
+     * rooted at them), excluding pre-existing nodes that {@code target} merely points to as
+     * elements or fields: {@code SHARED} ones, and those rooted at another {@code This}/{@code
+     * Param}/{@code External} unless they are {@code UNIQUE}.
      */
     private static Set<NodeId> ownedReachable(AliasHeap heap, Set<NodeId> targetRoots) {
         Set<NodeId> all = heap.reachable(targetRoots, false);
@@ -108,13 +109,13 @@ final class BorrowLiveness {
                 owned.add(id);
                 continue;
             }
-            NodeId root = AliasHeapModel.rootOf(id);
-            if (root != null && !targetRoots.contains(root)) {
-                // Node is rooted at This/Param/External/OuterBinding, not owned by target.
-                continue;
-            }
             HeapNode n = heap.node(id);
-            if (n == null || n.ownership() != Ownership.SHARED) {
+            Ownership own = n == null ? null : n.ownership();
+            NodeId root = AliasHeapModel.rootOf(id);
+            // A node rooted at another This/Param/External/OuterBinding is the target's only if
+            // it is UNIQUE: then the target holds the one reference to it (BIP046-I1).
+            boolean foreign = root != null && !targetRoots.contains(root);
+            if (own == Ownership.UNIQUE || (!foreign && own != Ownership.SHARED)) {
                 owned.add(id);
             }
         }
