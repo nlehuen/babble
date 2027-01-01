@@ -630,6 +630,7 @@ fn boundsGet (a:obj, b:obj) -> int {pure unique}
 ;; hir -O1 fn=boundsGet
 fn boundsGet (a:obj, b:obj) -> int {pure unique}
   (if (or (<:bool (array-op SIZE var(a)) 2:int) (<:bool (array-op SIZE var(b)) 1:int)) (return 0:int))
+  (def z 1:int)
   (literally (block (set z 0:int)))
   (block
     (def $sl_s$base var(a))
@@ -650,6 +651,7 @@ fn boundsGet (a:obj, b:obj) -> int {nothrow unique}
   (block
     (def $cse0 (array-op SIZE var(a)))
     (if (or (<:bool var($cse0) 2:int) (<:bool (array-op SIZE var(b)) 1:int)) (return 0:int))
+    (def z 1:int)
     (literally (block (set z 0:int)))
     (block
       (def $sl_end (%:int (array-op GET var(b) 0:int) 2:int))

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -354,6 +355,31 @@ final class TypeChecker {
         TypeNode node = pass.typeNode(desc);
         Resolution res = pass.analysis.resolution();
         return res != null && node != null && node.ctx != null && !res.captured(node.ctx).isEmpty();
+    }
+
+    /**
+     * The parameters of the primary constructor of {@code desc} that its instances keep without a
+     * field: the ones its methods name.
+     */
+    List<CallableParam> keptParameters(TypeDescriptor desc) {
+        TypeNode node = pass.typeNode(desc);
+        Resolution res = pass.analysis.resolution();
+        if (res != null && node != null && node.ctx instanceof AstExpr.ClassDef cls) {
+            Set<String> names = new LinkedHashSet<>();
+            for (AstExpr.ClassParam p : cls.params()) {
+                Resolution.Variable v = cls.isRecord() || p.hasBinding() ? null : res.variable(p);
+                if (v != null && v.isKept()) {
+                    names.add(v.name());
+                }
+            }
+            desc.keptParams = names;
+        }
+        if (desc.keptParams.isEmpty()) {
+            return List.of();
+        }
+        return constructorParameters(desc, 0).stream()
+                .filter(p -> desc.keptParams.contains(p.name()))
+                .toList();
     }
 
     boolean capturesOnlyBorrowedMethodThis(TypeDescriptor desc) {
@@ -981,25 +1007,23 @@ final class TypeChecker {
                                 scopeOf(declaration),
                                 Capability.Position.PARAM);
                 declared = qt.type();
+                // Each argument is lent like an ordinary one, so a loop over them must not store
+                // it (BIP032).
+                Capability elemCap =
+                        qt.capability().isMut()
+                                ? Capability.MUT_SHARED
+                                : qt.capability().isBorrowed()
+                                        ? Capability.CONST_BORROWED
+                                        : Capability.CONST_SHARED;
                 if (declared instanceof TypeVar tv && tv.isVariadic()) {
-                    Capability elemCap =
-                            qt.capability().isMut()
-                                    ? Capability.MUT_SHARED
-                                    : qt.capability().isBorrowed()
-                                            ? Capability.CONST_BORROWED
-                                            : Capability.CONST_SHARED;
                     declared = new TupleType(List.of(new TupleElem(tv, elemCap, true)));
                 } else if (declared != Type.ERROR) {
                     if (ScopeAnalysis.isParamRestNullable(declaration)) {
                         declared = Type.nullable(declared);
                     }
-                    Capability storedElemCap =
-                            qt.capability().isMut()
-                                    ? Capability.MUT_SHARED
-                                    : Capability.CONST_SHARED;
                     declared =
                             new JavaInstanceType(
-                                    Iterable.class, List.of(declared), List.of(storedElemCap));
+                                    Iterable.class, List.of(declared), List.of(elemCap));
                 }
             } else {
                 declared = annotator.declaredType(declaration);

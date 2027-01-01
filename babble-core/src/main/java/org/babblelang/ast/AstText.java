@@ -171,6 +171,14 @@ public final class AstText {
                     appendExpr(i.elseBranch(), sb);
                 }
             }
+            case AstExpr.Literally l -> {
+                sb.append("literally");
+                appendExpr(l.body(), sb);
+            }
+            case AstExpr.Throw t -> {
+                sb.append("throw");
+                appendExpr(t.value(), sb);
+            }
             case AstExpr.Fn ignored -> sb.append("fn(...)");
             case AstExpr.Overload o -> {
                 sb.append("overload(");

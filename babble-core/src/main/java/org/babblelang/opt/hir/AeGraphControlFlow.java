@@ -182,6 +182,14 @@ final class AeGraphControlFlow {
                 int maxLeaf = lastRes[0] != null ? lastRes[0].maxLeafId() : lastVal[0];
                 return AeGraphBuilder.Res.pure(nb, lastVal[0], cost, maxLeaf);
             }
+            // An obligation may be emitted outside the block, where a store to one of its variables
+            // has no slot.
+            if (storesAnyVar(rawLastObs, nb.declaredVars())
+                    || keptPerStmt.stream()
+                            .anyMatch(kept ->
+                                    kept != null && storesAnyVar(kept, nb.declaredVars()))) {
+                return b.pinStatementResult(nb, lastVal[0], state);
+            }
             int costSum = 0;
             for (int i = 0; i < prefixLimit; i++) {
                 List<AeGraphExtractor.SubExpr> items = keptPerStmt.get(i);
@@ -237,6 +245,28 @@ final class AeGraphControlFlow {
             out.add(va.var().id());
         }
         expr.forEachChild(c -> collectReferencedVars(c, out));
+    }
+
+    private static boolean storesAnyVar(List<AeGraphExtractor.SubExpr> subs, List<HirVar> vars) {
+        if (vars.isEmpty()) {
+            return false;
+        }
+        Set<Integer> ids = new HashSet<>();
+        vars.forEach(v -> ids.add(v.id()));
+        return subs.stream().anyMatch(s -> storesAnyVar(s.expr(), ids));
+    }
+
+    private static boolean storesAnyVar(HirExpr expr, Set<Integer> ids) {
+        if (expr == null) {
+            return false;
+        }
+        if ((expr instanceof HirExpr.Def d && d.var() != null && ids.contains(d.var().id()))
+                || (expr instanceof HirExpr.VarAssign a && ids.contains(a.var().id()))) {
+            return true;
+        }
+        boolean[] found = {false};
+        expr.forEachChild(c -> found[0] |= storesAnyVar(c, ids));
+        return found[0];
     }
 
     private static boolean readsOrWritesAnyVar(HirExpr expr, Set<Integer> ids) {

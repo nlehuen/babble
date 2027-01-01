@@ -791,6 +791,11 @@ final class HirEmitter {
     private void emitProvenConvert(HirExpr.Coerce c, CoerceOp.ProvenConvert pv) {
         PrimitiveKind from = c.operand().meta().kind();
         PrimitiveKind to = pv.targetKind();
+        if (!from.isPrimitive()) {
+            // The operand always throws, such as 0 % 0 once it is folded.
+            emitAs(c.operand(), to);
+            return;
+        }
         emitAs(c.operand(), from);
         emitRawPrimitiveConvert(ctx.mv, from, to);
         ctx.stackKind = to;
@@ -800,7 +805,7 @@ final class HirEmitter {
     }
 
     private void emitConvert(HirExpr.Coerce c, CoerceOp.Convert cv) {
-        if (!cv.isChecked()) {
+        if (!cv.isChecked() || !c.operand().meta().kind().isPrimitive()) {
             emitAs(c.operand(), cv.targetKind());
             return;
         }

@@ -4,8 +4,10 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.IntersectionType;
@@ -162,6 +164,14 @@ public final class ModalKindTable {
          */
         default boolean capturesEnclosing(TypeDescriptor node) {
             return false;
+        }
+
+        /**
+         * The parameters of the primary constructor that the methods of {@code node} name, without
+         * a field: an instance keeps these arguments as a closure keeps its captures.
+         */
+        default List<CallableParam> keptParameters(TypeDescriptor node) {
+            return List.of();
         }
 
         /**
@@ -466,6 +476,13 @@ public final class ModalKindTable {
                     break;
                 }
             }
+            if (!kind.isNever()) {
+                for (CallableParam p : types.keptParameters(node)) {
+                    if (!p.capability().guaranteesDeepImmutability()) {
+                        kind = kind.meet(kindOf(p.type()));
+                    }
+                }
+            }
         } finally {
             inProgress.remove(node);
         }
@@ -721,6 +738,11 @@ public final class ModalKindTable {
                 return member.name;
             }
         }
+        for (CallableParam p : types.keptParameters(node)) {
+            if (!sendKindOf(p.type()).crossesWhenever(assumption)) {
+                return p.name();
+            }
+        }
         return null;
     }
 
@@ -751,6 +773,15 @@ public final class ModalKindTable {
             ModalKind kind = mutField ? syncKindOf(mt) : sendKindOf(mt);
             if (!kind.crossesWhenever(assumption)) {
                 return member.name;
+            }
+        }
+        for (CallableParam p : types.keptParameters(node)) {
+            ModalKind kind =
+                    p.capability().guaranteesDeepImmutability()
+                            ? sendKindOf(p.type())
+                            : syncKindOf(p.type());
+            if (!kind.crossesWhenever(assumption)) {
+                return p.name();
             }
         }
         return null;
@@ -982,6 +1013,11 @@ public final class ModalKindTable {
                 kind = mt == Type.ERROR ? ModalKind.NEVER : kind.meet(sendKindOf(mt));
                 if (kind.isNever()) {
                     break;
+                }
+            }
+            if (!kind.isNever()) {
+                for (CallableParam p : types.keptParameters(node)) {
+                    kind = kind.meet(sendKindOf(p.type()));
                 }
             }
         } finally {
@@ -1284,6 +1320,15 @@ public final class ModalKindTable {
                 }
                 if (kind.isNever()) {
                     break;
+                }
+            }
+            if (!kind.isNever()) {
+                for (CallableParam p : types.keptParameters(node)) {
+                    kind =
+                            kind.meet(
+                                    p.capability().guaranteesDeepImmutability()
+                                            ? sendKindOf(p.type())
+                                            : syncKindOf(p.type()));
                 }
             }
         } finally {

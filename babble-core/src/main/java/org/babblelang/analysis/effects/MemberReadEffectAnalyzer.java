@@ -277,8 +277,9 @@ final class MemberReadEffectAnalyzer {
                 TypeDescriptor.Member member = w.ec.host.findMember(inst.descriptor(), fieldName);
                 if (member != null) {
                     Capability fieldCap = member.capability;
-                    // BIP053-D11: generic class field of bare class TypeVar T holds cap(T).
-                    if ((fieldCap == null || !fieldCap.isUnique())
+                    // BIP053-D11: generic class field of bare class TypeVar T holds cap(T), but a
+                    // field declared `mut T` holds a writable alias whatever T is.
+                    if ((fieldCap == null || !(fieldCap.isUnique() || fieldCap.isMut()))
                             && !inst.typeArgCapabilities().isEmpty()) {
                         Type rawFieldType = w.ec.host.memberType(inst.descriptor(), member);
                         if (Type.withoutNull(rawFieldType) instanceof TypeVar tv) {

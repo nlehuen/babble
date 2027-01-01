@@ -2,6 +2,7 @@ package org.babblelang.ir.hir;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import org.babblelang.analysis.model.PrimitiveKind;
 import org.babblelang.analysis.model.TensorCallPlan;
@@ -30,6 +31,10 @@ final class TensorHirBuilder {
         List<HirExpr> args = new ArrayList<>(op.args().size());
         for (TypedExpr.CallArg arg : op.args()) {
             args.add(b.lowerExpr(arg.expr()));
+        }
+        if (plan.kind() == OpKind.FACTORY_EINSUM) {
+            // The plan holds the constant subscripts, and a later pass may move these to locals.
+            args.removeIf(a -> a.meta().stringType());
         }
         HirExpr slice = TensorSliceHirBuilder.lower(b, op, target, args);
         if (slice != null) {
@@ -106,7 +111,37 @@ final class TensorHirBuilder {
     }
 
     static HirExpr lowerDimParamReadByName(HirBuilder b, TypedExpr.VarRef vr) {
-        return deriveDimByName(b, vr.name(), vr.span(), 0);
+        int current = b.currentCallableId;
+        List<Integer> inner = new ArrayList<>();
+        try {
+            while (true) {
+                HirExpr dim = deriveDimByName(b, vr.name(), vr.span(), 0);
+                if (dim != null) {
+                    return inner.isEmpty() ? dim : capturedBy(b, inner, dim);
+                }
+                TypedCallable fn =
+                        b.currentCallableId > 0 ? b.tree.callable(b.currentCallableId) : null;
+                if (fn == null || fn.ownerTypeDeclId() >= 0) {
+                    return null;
+                }
+                inner.add(b.currentCallableId);
+                b.currentCallableId = fn.enclosingCallableId();
+            }
+        } finally {
+            b.currentCallableId = current;
+        }
+    }
+
+    /** {@code expr}, whose variables the closures {@code callableIds} then capture. */
+    private static HirExpr capturedBy(HirBuilder b, List<Integer> callableIds, HirExpr expr) {
+        if (expr instanceof HirExpr.VarRead r) {
+            HirVar captured = r.var().asCapturedByValue();
+            for (int cid : callableIds) {
+                b.dimCaptures.computeIfAbsent(cid, _ -> new LinkedHashSet<>()).add(captured);
+            }
+            return new HirExpr.VarRead(captured, r.meta());
+        }
+        return expr.mapChildren(c -> capturedBy(b, callableIds, c));
     }
 
     /**

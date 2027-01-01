@@ -328,6 +328,11 @@ final class HirAdVjpControlFlow {
         if (expr == null) {
             return null;
         }
+        if (expr instanceof HirExpr.Block b
+                && !b.statements().isEmpty()
+                && isRead(b.statements().getLast())) {
+            return captureObjectsAtTheEnd(b, captures);
+        }
         HirExpr e = expr.mapChildren(c -> instrumentBranchCaptures(c, captures));
         HirVar var =
                 switch (e) {
@@ -348,6 +353,46 @@ final class HirAdVjpControlFlow {
                 List.of(),
                 e.meta().kind(),
                 line);
+    }
+
+    /**
+     * Captures the objects that {@code b} defines after it has filled them, such as the tape of a
+     * loop. The reverse of this code, for a second derivative, then hands the cotangent of the
+     * capture to the object before it reaches the code that filled it.
+     */
+    private static HirExpr captureObjectsAtTheEnd(HirExpr.Block b, Map<Integer, HirVar> captures) {
+        List<HirExpr> stmts = new ArrayList<>();
+        List<HirExpr> atEnd = new ArrayList<>();
+        for (HirExpr st : b.statements()) {
+            HirVar capture =
+                    st instanceof HirExpr.Def d
+                                    && !d.var().mutable()
+                                    && !d.var().primitiveKind().isPrimitive()
+                            ? captures.get(d.var().id())
+                            : null;
+            if (capture == null) {
+                stmts.add(instrumentBranchCaptures(st, captures));
+                continue;
+            }
+            int line = st.meta().line();
+            HirVar var = ((HirExpr.Def) st).var();
+            stmts.add(st.mapChildren(c -> instrumentBranchCaptures(c, captures)));
+            atEnd.add(HirAdContext.assign(capture, HirAdContext.varRead(var, line), line));
+        }
+        stmts.addAll(stmts.size() - 1, atEnd);
+        return new HirExpr.Block(
+                stmts,
+                b.opensNamespaceScope(),
+                b.declaredNames(),
+                b.declaredVars(),
+                b.innerWideningRank(),
+                b.meta());
+    }
+
+    private static boolean isRead(HirExpr e) {
+        return e instanceof HirExpr.VarRead
+                || e instanceof HirExpr.Const
+                || (e instanceof HirExpr.Coerce c && isRead(c.operand()));
     }
 
     private static void collectDefinedVarIds(List<HirExpr> stmts, Set<Integer> out) {

@@ -137,9 +137,23 @@ public final class HirVerifier {
             int enclosingFunctionId,
             int loopDepth,
             VarTracker vars) {
+        VarTracker reachable = vars;
         for (HirExpr stmt : stmts) {
-            verifyExpr(module, stmt, enclosingFunctionId, loopDepth, vars);
+            verifyExpr(module, stmt, enclosingFunctionId, loopDepth, reachable);
+            reachable = after(stmt, reachable);
         }
+    }
+
+    /** What tracks the code after {@code done}: a pass may drop what only dead code reads. */
+    private static VarTracker after(HirExpr done, VarTracker vars) {
+        return vars != null && vars.reads() != null && HirJumps.always(done)
+                ? new VarTracker(vars.defined(), null)
+                : vars;
+    }
+
+    /** A constant folded to a {@code throw}, such as {@code 0 % 0}, has no value to convert. */
+    private static boolean isPrimitiveOrJump(HirExpr operand) {
+        return operand.meta().kind().isPrimitive() || HirJumps.always(operand);
     }
 
     private static void verifyExpr(
@@ -254,6 +268,10 @@ public final class HirVerifier {
                                     "HirVerifier: FieldGet cannot target ThisFieldInit");
                 }
             }
+            case HirExpr.Block b -> {
+                verifyStatements(module, b.statements(), enclosingFunctionId, loopDepth, vars);
+                return;
+            }
             case HirExpr.Match m -> {
                 if (m.scrutineeVar() == null) {
                     throw new IllegalStateException(
@@ -263,6 +281,7 @@ public final class HirVerifier {
                     vars.recordDef(m.scrutineeVar());
                 }
                 verifyExpr(module, m.scrutinee(), enclosingFunctionId, loopDepth, vars);
+                VarTracker inArms = after(m.scrutinee(), vars);
                 for (HirExpr.MatchArm arm : m.arms()) {
                     if (arm == null) {
                         throw new IllegalStateException(
@@ -273,17 +292,26 @@ public final class HirVerifier {
                             vars.recordDef(bv);
                         }
                     }
-                    verifyPattern(module, arm.pattern(), enclosingFunctionId, loopDepth, vars);
+                    verifyPattern(module, arm.pattern(), enclosingFunctionId, loopDepth, inArms);
                     if (arm.guard() != null) {
-                        verifyExpr(module, arm.guard(), enclosingFunctionId, loopDepth, vars);
+                        verifyExpr(module, arm.guard(), enclosingFunctionId, loopDepth, inArms);
                     }
-                    verifyExpr(module, arm.body(), enclosingFunctionId, loopDepth, vars);
+                    verifyExpr(module, arm.body(), enclosingFunctionId, loopDepth, inArms);
                 }
                 if (m.elseArm() != null) {
                     if (vars != null) {
                         vars.recordDef(m.elseArm().var());
                     }
-                    verifyExpr(module, m.elseArm().body(), enclosingFunctionId, loopDepth, vars);
+                    verifyExpr(module, m.elseArm().body(), enclosingFunctionId, loopDepth, inArms);
+                }
+                return;
+            }
+            case HirExpr.If i -> {
+                verifyExpr(module, i.cond(), enclosingFunctionId, loopDepth, vars);
+                VarTracker inBranches = after(i.cond(), vars);
+                verifyExpr(module, i.thenBranch(), enclosingFunctionId, loopDepth, inBranches);
+                if (i.elseBranch() != null) {
+                    verifyExpr(module, i.elseBranch(), enclosingFunctionId, loopDepth, inBranches);
                 }
                 return;
             }
@@ -545,7 +573,7 @@ public final class HirVerifier {
                         }
                         if (cv.isChecked()
                                 && (!cv.targetKind().isPrimitive()
-                                        || !c.operand().meta().kind().isPrimitive())) {
+                                        || !isPrimitiveOrJump(c.operand()))) {
                             throw new IllegalStateException(
                                     "HirVerifier: checked Convert requires primitive operand &"
                                             + " target: "
@@ -560,7 +588,7 @@ public final class HirVerifier {
                                             + c);
                         }
                         verifyExpr(module, c.operand(), enclosingFunctionId, loopDepth, vars);
-                        if (!c.operand().meta().kind().isPrimitive()) {
+                        if (!isPrimitiveOrJump(c.operand())) {
                             throw new IllegalStateException(
                                     "HirVerifier: ProvenConvert requires primitive operand: " + c);
                         }
@@ -628,7 +656,11 @@ public final class HirVerifier {
             }
             default -> {}
         }
-        expr.forEachChild(child -> verifyExpr(module, child, enclosingFunctionId, loopDepth, vars));
+        VarTracker[] reachable = {vars};
+        expr.forEachChild(child -> {
+            verifyExpr(module, child, enclosingFunctionId, loopDepth, reachable[0]);
+            reachable[0] = after(child, reachable[0]);
+        });
     }
 
     private static void verifyPattern(

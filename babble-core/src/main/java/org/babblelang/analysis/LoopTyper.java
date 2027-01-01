@@ -21,7 +21,7 @@ final class LoopTyper {
             Type expected,
             TypeChecker.Role role,
             boolean borrowExpected) {
-        checker.walk.env = checker.narrowing.evictForLoop(checker.walk.env, ctx);
+        checker.walk.env = checker.narrowing.evictMutatedBy(checker.walk.env, ctx);
         checker.synth(ctx.test());
         TypeEnv afterTest = checker.walk.env;
         TypeEnv.Refinement refinement = checker.narrowing.extractRefinement(ctx.test());
@@ -87,7 +87,7 @@ final class LoopTyper {
             }
         }
         checker.walk.declarationTypes.put(ctx, loopVarType);
-        checker.walk.env = checker.narrowing.evictForLoop(checker.walk.env, ctx);
+        checker.walk.env = checker.narrowing.evictMutatedBy(checker.walk.env, ctx);
         TypeEnv beforeLoop = checker.walk.env;
         Type blockExpected =
                 (expected == Type.ANY || expected == Type.NULLABLE_ANY) ? expected : null;

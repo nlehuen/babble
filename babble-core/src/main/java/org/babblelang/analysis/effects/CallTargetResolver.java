@@ -1273,6 +1273,8 @@ final class CallTargetResolver {
                             && !w.isUnattachedUniqueOrImmutable(
                                     argRefs[i], w.effectiveType(argExprs[i]), argExprs[i])) {
                         w.accum.ctorStoredParams.or(w.flow.heap.exposes(argRefs[i]).params());
+                    } else if (pIdx >= 0 && cs.returnParams().get(pIdx)) {
+                        w.accum.returnParams.or(w.flow.heap.exposes(argRefs[i]).params());
                     }
                 }
                 Set<Integer> forwarded = contracts.constructorForwardedParams(td, ctorIdx);
@@ -1392,6 +1394,15 @@ final class CallTargetResolver {
                                 w.flow.heap.writeElement(
                                         ctorRef, null, argRefs[i], false, Set.of());
                     }
+                } else if (!imm
+                        && !argRefs[i].isEmpty()
+                        && pIdx >= 0
+                        && cs.returnParams().get(pIdx)
+                        && !w.capOf(argExprs[i]).guaranteesDeepImmutability()) {
+                    // The instance keeps the argument, as a closure keeps what it captures.
+                    w.flow.heap =
+                            w.flow.heap.writeElement(
+                                    ctorRef, null, argRefs[i], false, w.pinnedNodesAt(call));
                 }
             }
             Set<Integer> forwarded = contracts.constructorForwardedParams(clsDecl, ctorIdx);

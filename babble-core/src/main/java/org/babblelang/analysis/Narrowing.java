@@ -70,7 +70,8 @@ final class Narrowing {
 
     private final Map<AstNode, LoopMutationSummary> loopMutations = new IdentityHashMap<>();
 
-    TypeEnv evictForLoop(TypeEnv env, AstNode ctx) {
+    /** Evicts what running any part of {@code ctx}, any number of times, may invalidate. */
+    TypeEnv evictMutatedBy(TypeEnv env, AstNode ctx) {
         env = env.evictAll(assignedLocals(ctx));
         if (!env.hasVarFieldNarrowings()) {
             return env;
@@ -163,6 +164,14 @@ final class Narrowing {
         }
         for (CallableParam p : fn.parameters()) {
             if (p.mut()) {
+                return false;
+            }
+        }
+        // A `calling` function also does what its callbacks do.
+        for (AstExpr.CallArg arg : call.args()) {
+            Type argType = checker.walk.types.get(arg.value());
+            if (argType instanceof FunctionType callback
+                    && (!callback.effects().isHermetic() || callback.effects().has(Effect.MUT))) {
                 return false;
             }
         }

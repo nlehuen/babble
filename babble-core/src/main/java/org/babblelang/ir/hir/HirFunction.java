@@ -1,6 +1,10 @@
 package org.babblelang.ir.hir;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.PrimitiveKind;
 
@@ -278,6 +282,41 @@ public record HirFunction(
                 bodyWideningRank,
                 effects,
                 newBody,
+                line,
+                sourceModule,
+                returnNominalDescriptor,
+                isInterfaceDefault,
+                ownerInterfaceId,
+                lambdaOwnerJvmName,
+                lambdaOwnerIsInterface,
+                returnFlagSet);
+    }
+
+    /** This function, which also captures {@code more}. */
+    public HirFunction withMoreCaptures(Collection<HirVar> more) {
+        Set<HirVar> all = new LinkedHashSet<>(capturedVars);
+        if (!all.addAll(more)) {
+            return this;
+        }
+        return new HirFunction(
+                id,
+                name,
+                jvmMethodName,
+                ownerClassId,
+                memberName,
+                namespaceScope,
+                declaredNames,
+                declaredVars,
+                new ArrayList<>(all),
+                params,
+                requiredParams,
+                keywordOnlyStart,
+                restIndex,
+                packRestIndex,
+                returnKind,
+                bodyWideningRank,
+                effects,
+                body,
                 line,
                 sourceModule,
                 returnNominalDescriptor,
