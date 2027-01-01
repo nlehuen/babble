@@ -460,6 +460,14 @@ def addDefaultedMembers (ms : List Core.Member) : TM Unit := do
   for m in ms do
     if let some (.fn f) := m.value then addDefaulted (some ("." ++ m.name)) f.params
 
+/-- `c` with each method's literal named as a call names it, for `TState.defaulted`. -/
+def nameMethods (c : Core.ClassDef) : Core.ClassDef :=
+  let name (m : Core.Member) : Core.Member :=
+    match m.value with
+    | some (.fn f) => if m.mutable then m else { m with value := some (.fn { f with name := "." ++ m.name }) }
+    | _ => m
+  { c with members := c.members.map name, statics := c.statics.map name }
+
 /-- Whether a call of a function with default arguments may have been translated without them. -/
 def TState.underApplied (s : TState) : Bool :=
   s.defaulted.any fun (name, need, total) =>
@@ -1474,6 +1482,7 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
         pure (seqE (.assign (.var "%bk") (.int 2)) (.throw nullE), .unknown)
       else throw "continue"
     | .classE c => do
+      let c := nameMethods c
       if (← get).staticObj then
         -- An interface whose definition has no effect is dead until something uses it.
         let inert := c.kind == .iface && c.statics.isEmpty && c.members.all fun m =>

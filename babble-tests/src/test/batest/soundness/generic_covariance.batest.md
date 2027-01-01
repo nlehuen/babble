@@ -15,6 +15,7 @@ def cats: mut shared list of Cat = list(Cat(1))
 ## A borrowed source of objects stays covariant
 
 ```babble
+# skip interpreter-lean: unsupported: 'list'
 def Src of T = class (def get: fn volatile (): mut T)
 def first = fn volatile (x: Src of Animal): int -> (x.get().n())
 println(first(Src(fn volatile (): mut Cat -> (Cat(3)))))
@@ -27,6 +28,7 @@ println(first(Src(fn volatile (): mut Cat -> (Cat(3)))))
 ## A record stays covariant, and so does the interface it implements
 
 ```babble
+# skip interpreter-lean: unsupported: 'list'
 def Opt of T = sealed interface (def get: fn (): T)
 def Some of T = record (v: T) implements Opt of T (def get = fn (): T -> (this.v))
 def Pair of T = record (xs: list of T, ys: array of T)

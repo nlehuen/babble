@@ -398,7 +398,6 @@ fn goU2 (u:obj) -> int {nothrow unique}
 ## Unboxed companion bailout: default parameter and borrow escape
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def P = record (a: int, b: int)
 def U = interface ( def dm: fn (P, int): int; def em: fn (P): int )
 def hold = fn (p: P): int -> ( p.a )
