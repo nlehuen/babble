@@ -7,8 +7,8 @@ def math = import("std/math")
 def par = import("std/parallel")
 def kv = import("./kvcache.ba")
 
-def GQA_DECODE_TILE_K: int = 32
-def GQA_PREFILL_TILE_K: int = 16
+def GQA_DECODE_TILE_K: dim = 32
+def GQA_PREFILL_TILE_K: dim = 16
 def GQA_MIN_SCORE: float = -1.0e30f
 
 # Local scratch bundle for prefill attention blocks (reused across all mBlocks in a worker stripe).
@@ -21,24 +21,25 @@ def PrefillScratch = class (wTotal: int) (
 )
 
 # Folds keys `s0..<sEnd` of one page into the running softmax of each query head, one tile of keys at a time.
-def computeDecodePageTiled = fn threadsafe (
-    qGroup: slice of (float, dyn, dyn),
-    kp: array of (float, dyn, dyn),
-    vp: array of (float, dyn, dyn),
+def computeDecodePageTiled of (P: dim, G: dim, D: dim) = fn threadsafe (
+    qGroup: slice of (float, G, D),
+    kp: array of (float, P, D),
+    vp: array of (float, P, D),
     s0: int,
     sEnd: int,
     scale: float,
-    scores: mut array of (float, dyn, dyn),
+    scores: mut array of (float, G, GQA_DECODE_TILE_K),
     mRun: mut array of float,
     lRun: mut array of float,
-    acc: mut array of (float, dyn, dyn)
+    acc: mut array of (float, G, D)
 ): void -> (
     var slot = s0
     while slot < sEnd do (
-        def slotEnd = math.min(slot + GQA_DECODE_TILE_K, sEnd)
-        def p = scores.sliceMut(_, 0..<slotEnd - slot)
-        p.gemm(scale, qGroup, kp.slice(slot..<slotEnd, _).transpose(), 0.0f)
-        for g in 0..<qGroup.dim(0) do (
+        def j0 = slot as dim
+        def tk: dim = math.min(GQA_DECODE_TILE_K, sEnd - j0) as dim
+        def p = scores.sliceMut(_, 0..<tk)
+        p.gemm(scale, qGroup, kp.slice(j0..<j0 + tk, _).transpose(), 0.0f)
+        for g in 0..<G do (
             def row = p.sliceMut(g, _)
             var tileMax = GQA_MIN_SCORE
             for j in 0..<row.size() do (
@@ -58,32 +59,33 @@ def computeDecodePageTiled = fn threadsafe (
             mRun.at(g) = mNew
             if alpha != 1.0f then (acc.sliceMut(g, _).scale(alpha))
         )
-        acc.asSliceMut().gemm(1.0f, p, vp.slice(slot..<slotEnd, _), 1.0f)
-        slot = slotEnd
+        acc.asSliceMut().gemm(1.0f, p, vp.slice(j0..<j0 + tk, _), 1.0f)
+        slot = j0 + tk
     )
 )
 
 # Unnormalized decode state of one KV head over a range of keys: the softmax maximum and sum of each query head, and its
 # weighted values. Ranges computed in parallel merge by rescaling to the larger maximum.
-def PartialDecodeState = record (
+def PartialDecodeState of (D: dim) = record (
+    groupSize: dim,
     mRun: shared array of float,
     lRun: shared array of float,
-    acc: shared array of (float, dyn, dyn)
+    acc: shared array of (float, groupSize, D)
 )
 
-def computeDecodeGroup = fn threadsafe (
-    qGroup: slice of (float, dyn, dyn),
-    cache: kv.LayerKvCache,
+def computeDecodeGroup of (D: dim) = fn threadsafe (
+    groupSize: dim,
+    qGroup: slice of (float, groupSize, D),
+    cache: kv.LayerKvCache of (headDim = D),
     kh: int,
     startPos: int,
     endPos: int,
     scale: float
-): PartialDecodeState -> (
-    def groupSize = qGroup.dim(0)
+): PartialDecodeState of (D, groupSize = groupSize) -> (
     def scores = array of float (groupSize, GQA_DECODE_TILE_K)
     def mRun = array of float (groupSize)
     def lRun = array of float (groupSize)
-    def acc = array of float (groupSize, qGroup.dim(1))
+    def acc = array of float (groupSize, D)
     mRun.fill(GQA_MIN_SCORE)
     def firstPage = startPos // kv.KV_PAGE_SIZE
     def lastPage = endPos // kv.KV_PAGE_SIZE
@@ -93,52 +95,56 @@ def computeDecodeGroup = fn threadsafe (
         def sEnd = if p == lastPage then (endPos - pStart + 1) else (kv.KV_PAGE_SIZE)
         computeDecodePageTiled(qGroup, cache.keyPage(kh, p), cache.valuePage(kh, p), s0, sEnd, scale, scores, mRun, lRun, acc)
     )
-    PartialDecodeState(freeze(mRun), freeze(lRun), freeze(acc))
+    PartialDecodeState(groupSize, freeze(mRun), freeze(lRun), freeze(acc))
 )
 
 # Attention of one KV head's query heads over keys `startPos..endPos`, written to `out`.
-def computeDecodeGroupInto = fn threadsafe (
-    qGroup: slice of (float, dyn, dyn),
-    cache: kv.LayerKvCache,
+def computeDecodeGroupInto of (D: dim) = fn threadsafe (
+    groupSize: dim,
+    qGroup: slice of (float, groupSize, D),
+    cache: kv.LayerKvCache of (headDim = D),
     kh: int,
     startPos: int,
     endPos: int,
     scale: float,
-    out: mut slice of (float, dyn, dyn)
+    out: mut slice of (float, groupSize, D)
 ): void -> (
-    def state = computeDecodeGroup(qGroup, cache, kh, startPos, endPos, scale)
+    def state = computeDecodeGroup(groupSize, qGroup, cache, kh, startPos, endPos, scale)
     state.acc.copyTo(out)
-    for g in 0..<out.dim(0) do (out.sliceMut(g, _).scale(1.0f / state.lRun.at(g)))
+    for g in 0..<groupSize do (out.sliceMut(g, _).scale(1.0f / state.lRun.at(g)))
 )
 
 # Attention of the rotated query heads `qRot` (`[H, D]`) over the cached keys `startPos..endPos`.
 export def computeLayerAttention of (H: dim, D: dim) = fn (
     qRot: slice of (float, H, D),
-    cache: kv.LayerKvCache,
+    cache: kv.LayerKvCache of (headDim = D),
     startPos: int,
     endPos: int,
     groupSize: dim,
     scale: float
 ): mut unique array of (float, H, D) -> (
     def nHeads = H
-    def nKv = nHeads // groupSize
+    def nKv: dim = (nHeads // groupSize) as dim
     def seqLen = endPos - startPos + 1
     def out = array of float (H, D)
     def nChunks = if seqLen >= 128 and nKv <= 2 then (4) else if seqLen >= 256 and nKv <= 4 then (4) else if seqLen >= 256 and nKv <= 8 then (2) else (1)
     if nChunks == 1 then (
         # Each KV head borrows `qRot` and the cache, and writes its own rows of `out`.
         def threads = if seqLen < kv.KV_PAGE_SIZE then (1) else (0)
-        par.forEachTileMut(out, groupSize, D, fn threadsafe (i, _, tile: mut slice of (float, dyn, dyn)) -> (
-            computeDecodeGroupInto(qRot.slice(i..<i + groupSize, _), cache, i // groupSize, startPos, endPos, scale, tile)
+        def groups = (out.asSliceMut() as mut slice of (float, nKv * groupSize, D)).reshapeViewMut of (nKv, groupSize, D) ()
+        par.forEachSliceMut(groups, fn threadsafe (kh, heads: mut slice of (float, groupSize, D)) -> (
+            def h0 = (kh * groupSize) as dim
+            computeDecodeGroupInto(groupSize, qRot.slice(h0..<h0 + groupSize, _), cache, kh, startPos, endPos, scale, heads)
         ), threads: threads)
         return out
     )
-    def chunkOuts = par.map(0..<nKv * nChunks, fn threadsafe (task: int): PartialDecodeState -> (
+    def chunkOuts = par.map(0..<nKv * nChunks, fn threadsafe (task: int): PartialDecodeState of (D, groupSize = groupSize) -> (
         def kh = task // nChunks
         def c = task % nChunks
         def cStart = startPos + (c * seqLen) // nChunks
         def cEnd = startPos + ((c + 1) * seqLen) // nChunks - 1
-        computeDecodeGroup(qRot.slice(kh * groupSize..<(kh + 1) * groupSize, _), cache, kh, cStart, cEnd, scale)
+        def h0 = (kh * groupSize) as dim
+        computeDecodeGroup(groupSize, qRot.slice(h0..<h0 + groupSize, _), cache, kh, cStart, cEnd, scale)
     ))
     for h in 0..<nHeads do (
         def first = h // groupSize * nChunks
@@ -159,12 +165,12 @@ export def computeLayerAttention of (H: dim, D: dim) = fn (
 )
 
 # Prefill online-softmax tile helper using branchless math.max + branchless math.fastExp.
-def prefillSoftmaxTile = fn threadsafe (
-    scores: mut slice of (float, dyn, dyn),
+def prefillSoftmaxTile of (T: dim, W: dim) = fn threadsafe (
+    scores: mut slice of (float, T, W),
     st: mut PrefillScratch
 ): void -> (
-    def tk = scores.dim(0)
-    def wTotal = scores.dim(1)
+    def tk = T
+    def wTotal = W
     if tk <= 0 then (return)
     def first = scores.sliceMut(0, _)
     def mRun = st.mRun
@@ -204,33 +210,33 @@ def prefillSoftmaxTile = fn threadsafe (
 )
 
 # Folds one tile of keys that every query row may see into the running softmax.
-def computePrefillFullTile = fn threadsafe (
-    scores: mut slice of (float, dyn, dyn),
-    values: slice of (float, dyn, dyn),
-    acc: mut slice of (float, dyn, dyn),
+def computePrefillFullTile of (T: dim, W: dim, D: dim) = fn threadsafe (
+    scores: mut slice of (float, T, W),
+    values: slice of (float, T, D),
+    acc: mut slice of (float, W, D),
     st: mut PrefillScratch
 ): void -> (
     prefillSoftmaxTile(scores, st)
-    for w in 0..<acc.dim(0) do (if st.alpha.at(w) != 1.0f then (acc.sliceMut(w, _).scale(st.alpha.at(w))))
+    for w in 0..<W do (if st.alpha.at(w) != 1.0f then (acc.sliceMut(w, _).scale(st.alpha.at(w))))
     acc.gemm(1.0f, scores.transpose(), values, 1.0f)
 )
 
 # The same for a tile where the causal mask or the sliding window hides some keys: the row of query position
 # `firstPos + m` sees the keys `firstKey..` that lie in its window.
-def computePrefillMaskedTile = fn threadsafe (
-    scores: mut slice of (float, dyn, dyn),
-    values: slice of (float, dyn, dyn),
-    acc: mut slice of (float, dyn, dyn),
+def computePrefillMaskedTile of (T: dim, W: dim, D: dim) = fn threadsafe (
+    scores: mut slice of (float, T, W),
+    values: slice of (float, T, D),
+    acc: mut slice of (float, W, D),
     firstPos: int,
     firstKey: int,
     groupSize: dim,
     win: int,
     st: mut PrefillScratch
 ): void -> (
-    def tk = scores.dim(0)
+    def tk = T
     def mRun = st.mRun
     def lRun = st.lRun
-    for w in 0..<acc.dim(0) do (
+    for w in 0..<W do (
         def pos = firstPos + w // groupSize
         def mWin = if win > 0 and pos - win + 1 > 0 then (pos - win + 1) else (0)
         def jStart = math.max(mWin - firstKey, 0)
@@ -257,11 +263,17 @@ def computePrefillMaskedTile = fn threadsafe (
     )
 )
 
-# Causal GQA of KV head `kh` for a strided worker stripe of query blocks, which balances the causal work. Returns
-# `[groupSize, hDim, tokens of the stripe]`.
-def computePrefillStripeTiled = fn threadsafe (
-    qAll: slice of (float, dyn, dyn, dyn),
-    cache: kv.LayerKvCache,
+# Attention of one KV head's query heads for the `tokens` queries of a worker stripe.
+def PrefillStripe of (D: dim) = record (
+    groupSize: dim,
+    tokens: dim,
+    out: shared array of (float, groupSize, D, tokens)
+)
+
+# Causal GQA of KV head `kh` for a strided worker stripe of query blocks, which balances the causal work.
+def computePrefillStripeTiled of (B: dim, H: dim, D: dim) = fn threadsafe (
+    qAll: slice of (float, B, H, D),
+    cache: kv.LayerKvCache of (headDim = D),
     kh: int,
     groupSize: dim,
     stripe: int,
@@ -270,9 +282,8 @@ def computePrefillStripeTiled = fn threadsafe (
     startPos: int,
     win: int,
     scale: float
-): shared array of (float, dyn, dyn, dyn) -> (
-    def batch = qAll.dim(0)
-    def hDim = qAll.dim(2)
+): PrefillStripe of (D, groupSize = groupSize) -> (
+    def batch = B
     def nMBlocks = (batch + bq - 1) // bq
     var stripeTokens = 0
     var mbCount = stripe
@@ -280,12 +291,14 @@ def computePrefillStripeTiled = fn threadsafe (
         stripeTokens = stripeTokens + math.min(bq, batch - mbCount * bq)
         mbCount = mbCount + stripesPerKv
     )
-    def qBuf = array of float (hDim * bq * groupSize)
+    def qBuf = array of float (D * bq * groupSize)
     def scoreBuf = array of float (GQA_PREFILL_TILE_K, bq * groupSize)
-    def accBuf = array of float (bq * groupSize, hDim)
+    def accBuf = array of float (bq * groupSize, D)
     def st = PrefillScratch(bq * groupSize)
-    def stripeOut = array of float (groupSize, hDim, stripeTokens)
-    def heads = qAll.slice(_, kh * groupSize..<(kh + 1) * groupSize, _)
+    def tokens: dim = stripeTokens as dim
+    def stripeOut = array of float (groupSize, D, tokens)
+    def h0 = (kh * groupSize) as dim
+    def heads = qAll.slice(_, h0..<h0 + groupSize, _)
 
     var tokOff = 0
     var mBlock = stripe
@@ -294,9 +307,9 @@ def computePrefillStripeTiled = fn threadsafe (
         def mCount = math.min(bq, batch - mStart) as dim
         def wTotal = mCount * groupSize
         # Queries as columns: `gemm` runs along them for each key.
-        def qTile = qBuf.sliceMut(0..<hDim * mCount * groupSize)
-        heads.slice(mStart..<mStart + mCount, _, _).permute(2, 0, 1).copyTo(qTile.reshapeViewMut of (hDim, mCount, groupSize) ())
-        def q = qTile.reshapeView of (hDim, mCount * groupSize) ()
+        def qTile = qBuf.sliceMut(0..<D * mCount * groupSize)
+        heads.slice(mStart..<mStart + mCount, _, _).permute(2, 0, 1).copyTo(qTile.reshapeViewMut of (D, mCount, groupSize) ())
+        def q = qTile.reshapeView of (D, mCount * groupSize) ()
         def acc = accBuf.sliceMut(0..<mCount * groupSize, _)
         st.mRun.fill(GQA_MIN_SCORE)
         st.lRun.fill(0.0f)
@@ -317,32 +330,33 @@ def computePrefillStripeTiled = fn threadsafe (
             def sEnd = if p == lastPage then (maxPos - pStart + 1) else (kv.KV_PAGE_SIZE)
             var slot = s0
             while slot < sEnd do (
-                def slotEnd = math.min(slot + GQA_PREFILL_TILE_K, sEnd)
-                def scores = scoreBuf.sliceMut(0..<slotEnd - slot, 0..<wTotal)
-                def values = vp.slice(slot..<slotEnd, _)
-                scores.gemm(scale, kp.slice(slot..<slotEnd, _), q, 0.0f)
-                if pStart + slotEnd - 1 <= minPos and (win <= 0 or pStart + slot >= maxWinStart) then (
+                def j0 = slot as dim
+                def tk: dim = math.min(GQA_PREFILL_TILE_K, sEnd - j0) as dim
+                def scores = scoreBuf.sliceMut(0..<tk, 0..<mCount * groupSize)
+                def values = vp.slice(j0..<j0 + tk, _)
+                scores.gemm(scale, kp.slice(j0..<j0 + tk, _), q, 0.0f)
+                if pStart + j0 + tk - 1 <= minPos and (win <= 0 or pStart + j0 >= maxWinStart) then (
                     computePrefillFullTile(scores, values, acc, st)
                 ) else (
-                    computePrefillMaskedTile(scores, values, acc, minPos, pStart + slot, groupSize, win, st)
+                    computePrefillMaskedTile(scores, values, acc, minPos, pStart + j0, groupSize, win, st)
                 )
-                slot = slotEnd
+                slot = j0 + tk
             )
         )
 
         for w in 0..<wTotal do (acc.sliceMut(w, _).scale(1.0f / st.lRun.at(w)))
-        acc.reshapeView of (mCount, groupSize, hDim) ().permute(1, 2, 0).copyTo(stripeOut.sliceMut(_, _, tokOff..<tokOff + mCount))
+        acc.reshapeView of (mCount, groupSize, D) ().permute(1, 2, 0).copyTo(stripeOut.sliceMut(_, _, tokOff..<tokOff + mCount))
         tokOff = tokOff + mCount
         mBlock = mBlock + stripesPerKv
     )
-    freeze(stripeOut)
+    PrefillStripe(groupSize, tokens, freeze(stripeOut))
 )
 
 # Causal attention of a prompt's rotated query heads `qAll` (`[B, H, D]`) over the cached keys up to each
 # query's own position. Returns `[H, D, B]`.
 export def computePrefillAttention of (B: dim, H: dim, D: dim) = fn (
     qAll: slice of (float, B, H, D),
-    cache: kv.LayerKvCache,
+    cache: kv.LayerKvCache of (headDim = D),
     startPos: int,
     groupSize: dim,
     win: int,
@@ -354,14 +368,14 @@ export def computePrefillAttention of (B: dim, H: dim, D: dim) = fn (
     def nMBlocks = (batch + bq - 1) // bq
     def targetTasks = 16
     def stripesPerKv = math.min(nMBlocks, math.max(1, targetTasks // nKv))
-    def stripeOuts = par.map(0..<nKv * stripesPerKv, fn threadsafe (task: int): shared array of (float, dyn, dyn, dyn) -> (
+    def stripeOuts = par.map(0..<nKv * stripesPerKv, fn threadsafe (task: int): PrefillStripe of (D, groupSize = groupSize) -> (
         computePrefillStripeTiled(qAll, cache, task // stripesPerKv, groupSize, task % stripesPerKv, stripesPerKv, bq, startPos, win, scale)
     ))
     def out = array of float (H, D, B)
     def threads = if out.size() >= 65536 then (0) else (1)
-    par.forEachSliceMut(out, fn threadsafe (h, head: mut slice of (float, dyn, dyn)) -> (
+    par.forEachSliceMut(out, fn threadsafe (h, head: mut slice of (float, D, B)) -> (
         for stripe in 0..<stripesPerKv do (
-            def part = stripeOuts.at(h // groupSize * stripesPerKv + stripe)
+            def part = stripeOuts.at(h // groupSize * stripesPerKv + stripe).out
             var tokOff = 0
             var mStart = stripe * bq
             while mStart < batch do (
