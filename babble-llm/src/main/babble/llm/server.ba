@@ -24,7 +24,10 @@ export def ServerConfig = record (
     sampling: ses.Sampling,
     # Whether the model expects an empty thought channel before an answer without reasoning
     emptyThoughtChannel: bool,
-    quiet: bool = false
+    quiet: bool = false,
+    # Longest silence of a streamed answer before the server sends an SSE comment, or zero for no comments. Clients
+    # ignore the comment, but it keeps them from giving up while the model reads a long prompt or writes a tool call.
+    keepAlive: time.Duration = time.Duration.seconds(10L)
 )
 
 # A request that the client has to fix.
@@ -306,10 +309,20 @@ def choice = fn (part: string, value: shared json.JsonVal, finishReason: string?
 )
 
 # Sends an answer as server-sent events while the model writes it.
-def EventSink = class (private def stream: mut shared net.TcpStream, private def head: ResponseHead) implements ses.AnswerSink (
+def EventSink = class (
+    private def stream: mut shared net.TcpStream,
+    private def head: ResponseHead,
+    private def keepAlive: time.Duration
+) implements ses.AnswerSink (
     private var calls: int = 0
+    private def sinceLastSend: mut shared time.Stopwatch = time.stopwatch()
 
-    def event = fn mut io (body: json.JsonVal): void -> (sendText(this.stream, "data: " + json.stringify(body) + "\n\n"))
+    private def send = fn mut io (s: string): void -> (
+        sendText(this.stream, s)
+        this.sinceLastSend.reset()
+    )
+
+    def event = fn mut io (body: json.JsonVal): void -> (this.send("data: " + json.stringify(body) + "\n\n"))
 
     private def delta = fn mut io (name: string, value: shared json.JsonVal): void -> (
         this.event(this.head.wrap("chat.completion.chunk", choice("delta", object(list(tuple(name, value))), null), null))
@@ -325,6 +338,12 @@ def EventSink = class (private def stream: mut shared net.TcpStream, private def
     def onToolCall = fn mut io (call: chat.ToolCall): void -> (
         this.delta("tool_calls", array1(toolCallJson(this.head.id + "-" + this.calls, this.calls, call)))
         this.calls = this.calls + 1
+    )
+
+    # The send also fails when the client is gone, which stops the answer.
+    def onProgress = fn mut io (): void -> (
+        def limit = this.keepAlive.inNanos()
+        if limit > 0L and this.sinceLastSend.elapsed().inNanos() >= limit then (this.send(": keep-alive\n\n"))
     )
 
     def finish = fn mut io (answer: ses.Answer, includeUsage: bool): void -> (
@@ -347,6 +366,8 @@ def MessageSink = class (private def id: string) implements ses.AnswerSink (
     def onToolCall = fn mut io (call: chat.ToolCall): void -> (
         this.calls.add(toolCallJson(this.id + "-" + this.calls.size(), this.calls.size(), call))
     )
+
+    def onProgress = fn mut io (): void -> ()
 
     def message = fn (): shared json.JsonVal -> (
         def body = this.content.toString()
@@ -376,7 +397,7 @@ def completeChat = fn io (
     def millis = time.clock.epochMillis()
     def head = ResponseHead("chatcmpl-" + millis, millis // 1000L, config.modelName)
     if request.stream then (
-        def sink = EventSink(stream, head)
+        def sink = EventSink(stream, head, config.keepAlive)
         sink.begin()
         # The status line is out, so an error can only be one more event.
         return try (

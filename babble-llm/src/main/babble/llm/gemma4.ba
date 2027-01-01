@@ -772,6 +772,11 @@ def runBatch = fn (
     if gpuLayers >= cfg.numLayers then (outputLogits(model, last)) else (literally (outputLogits(model, last)))
 )
 
+# The most tokens that run together.
+export def batchSize = fn (model: Gemma4Model, gpuLayers: int = -1): int -> (
+    if layersOnGpu(model, gpuLayers) > 0 then (GPU_BATCH_SIZE) else (mdl.PREFILL_BATCH_SIZE)
+)
+
 # Runs `tokenIds` after the tokens in `state`. Returns the logits after the last of them, or `null` without
 # `computeLogits` or tokens. `gpuLayers` is the number of layers that run on the GPU (`-1`: all).
 export def runTokens = fn (
@@ -782,7 +787,7 @@ export def runTokens = fn (
     gpuLayers: int = -1
 ): shared tensor? of (float, model.config.vocabSize) -> (
     def onGpu = layersOnGpu(model, gpuLayers)
-    def maxBatch = if onGpu > 0 then (GPU_BATCH_SIZE) else (mdl.PREFILL_BATCH_SIZE)
+    def maxBatch = batchSize(model, gpuLayers)
     var logits: shared tensor? of (float, model.config.vocabSize) = null
     var next = 0
     while next < tokenIds.size() do (

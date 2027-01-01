@@ -24,6 +24,9 @@ export def AnswerSink = interface (
     def onContent: fn mut io (s: string): void
     def onReasoning: fn mut io (s: string): void
     def onToolCall: fn mut io (call: chat.ToolCall): void
+    # Called after every batch of the prompt and every token of the answer, even when there is nothing to show yet. An
+    # exception stops the answer.
+    def onProgress: fn mut io (): void
 )
 
 export def Answer = record (
@@ -128,6 +131,24 @@ export def Gemma4Session = class (
         logits
     )
 
+    # Runs the new tokens of a prompt. Each batch is complete before `onProgress`, so an exception there keeps its work.
+    private def runPrompt = fn mut io (ids: list of int, sink: mut AnswerSink): shared tensor? of (float, this.model.config.vocabSize) -> (
+        def batchSize = g4.batchSize(this.model, this.gpuLayers)
+        var logits: shared tensor? of (float, this.model.config.vocabSize) = null
+        var next = 0
+        while next < ids.size() do (
+            def end = math.min(next + batchSize, ids.size())
+            def batch = list of int ()
+            for i in next..<end do (batch.add(ids.at(i)))
+            logits = g4.runTokens(this.model, batch, this.state, end == ids.size(), this.gpuLayers)
+            gpu.sync()
+            for id in batch do (this.cached.add(id))
+            sink.onProgress()
+            next = end
+        )
+        logits
+    )
+
     # Writes the model's answer to `promptIds`, of at most `maxTokens` tokens, to `sink`. `forcedCall` is the start of a
     # tool call at the end of the prompt (see `PromptOptions`).
     def answer = fn mut io (
@@ -145,8 +166,7 @@ export def Gemma4Session = class (
         def reused = this.reuse(promptIds)
         def fresh = list of int ()
         for i in reused..<promptIds.size() do (fresh.add(promptIds.at(i)))
-        var logits = this.run(fresh)
-        gpu.sync()
+        var logits = this.runPrompt(fresh, sink)
         # The next prompt usually continues this one, and not what the model writes now.
         this.state.dropOld(0)
         def prefillTime = watch.elapsed()
@@ -176,6 +196,7 @@ export def Gemma4Session = class (
                     sink.onToolCall(call)
                 )
             )
+            sink.onProgress()
             if not ended and generated < limit and not filter.hit then (logits = this.run(list(id)))
         )
         def rest = filter.finish()

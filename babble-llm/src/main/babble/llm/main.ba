@@ -5,7 +5,7 @@
 #        [--max-seq 2048] [--temp 0.6] [--top-k 40] [--top-p 0.95] [--seed 42]
 #        [--reasoning-effort none|low|high|max] [--raw]
 #        [--kv-cache <dir>]   (Gemma 4 only, see kvstore.ba)
-#        [--serve [--host 127.0.0.1] [--port 8080]]   (Gemma 4 only, see server.ba)
+#        [--serve [--host 127.0.0.1] [--port 8080] [--keep-alive 10]]   (Gemma 4 only, see server.ba)
 
 def cli = import("std/cli")
 def gpu = import("std/gpu")
@@ -549,6 +549,7 @@ def ConsoleSink = class () implements ses.AnswerSink (
     )
     def onReasoning = fn mut io (s: string): void -> (io.eprint(s))
     def onToolCall = fn mut io (call: chat.ToolCall): void -> (this.onContent(call.name + call.arguments))
+    def onProgress = fn mut io (): void -> ()
 
     def message = fn (): shared json.JsonVal -> (chatMessage("assistant", this.content.toString()))
 )
@@ -647,7 +648,9 @@ def runGemma4 = fn io (
     if serving then (
         def fileName = io.Path(modelPath).fileName() otherwise modelPath
         def name = text.stripSuffix(fileName, ".gguf") otherwise fileName
-        server.serve(parsed.getString("host"), parsed.getInt("port", 8080), server.ServerConfig(name, sampling, emptyThoughtChannel), session)
+        def keepAlive = time.Duration.seconds(long(parsed.getInt("keep-alive", 10)))
+        def config = server.ServerConfig(name, sampling, emptyThoughtChannel, keepAlive: keepAlive)
+        server.serve(parsed.getString("host"), parsed.getInt("port", 8080), config, session)
         return
     )
 
@@ -711,6 +714,7 @@ def buildCliParser = fn (): mut unique cli.ArgParser -> (
     p.option("host", "", "127.0.0.1", "Address that --serve listens on")
     p.option("kv-cache", "", "", "Directory that keeps the KV cache of the last conversation for the next start (Gemma 4)")
     p.option("port", "", "8080", "Port that --serve listens on")
+    p.option("keep-alive", "", "10", "Longest silence of a streamed answer in seconds before --serve sends a comment (0: none)")
     p.flag("raw", "", "Disable chat prompt template")
     p.flag("chat", "", "Enable chat prompt template")
     p.option("preset", "", dl.DEFAULT_PRESET, "Model preset name")

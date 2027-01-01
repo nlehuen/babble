@@ -400,6 +400,7 @@ class LlmGemma4TestCase {
                 """
                 def io = import("std/io")
                 def net = import("std/net")
+                def time = import("std/time")
                 def gguf = import("./gguf.ba")
                 def tok = import("./tokenizer.ba")
                 def g4 = import("./gemma4.ba")
@@ -410,7 +411,7 @@ class LlmGemma4TestCase {
                     def model = g4.loadWeights(mf, meta, g4.readConfig(meta))
                     def session = ses.Gemma4Session(model, tok.fromGguf(meta), 256)
                     def greedy = ses.Sampling(0.0f, 1, 1.0f, 1)
-                    def config = server.ServerConfig("tiny", greedy, true, true)
+                    def config = server.ServerConfig("tiny", greedy, true, true, time.Duration(1L))
                     def listener = net.net.listen(net.SocketAddr("127.0.0.1", %d))
                     for _ in 0..<9 do (server.serveOne(listener, config, session))
                     listener.close()
@@ -466,6 +467,10 @@ class LlmGemma4TestCase {
         Assertions.assertTrue(stream.body().contains("{\"role\":\"assistant\"}"), stream.body());
         Assertions.assertTrue(stream.body().contains("\"total_tokens\":"), stream.body());
         Assertions.assertTrue(stream.body().endsWith("data: [DONE]\n\n"), stream.body());
+        // With a limit of 1 ns, a comment follows the prompt before the first token of the answer.
+        String[] events = stream.body().split("\n\n");
+        Assertions.assertTrue(events[0].contains("{\"role\":\"assistant\"}"), stream.body());
+        Assertions.assertEquals(": keep-alive", events[1]);
 
         Assertions.assertEquals(404, send(port, "/v1/nothing", null).statusCode());
         Assertions.assertEquals(405, send(port, chat, null).statusCode());
