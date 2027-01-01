@@ -89,7 +89,7 @@ assert(sums == 15)
 ### 3.1 `BIP097-D1`: Target Eligibility & Strict Opacity (`BIP097-Q1`)
 
 - **Eligible targets:** Only **top-level named Babble `class`es** (`ClassShape.Kind.CLASS`, declared at module top level or inside a module-level `static` block) may carry adjoints.
-- **Excluded targets (rejected with `E0246`):**
+- **Excluded targets (rejected with `E0248`):**
   - `record` (`ClassShape.Kind.VALUE_CLASS`): preserves structural value equality (`==`/`hashCode`), `ScalarReplacePass` SROA unboxing (`$u0` bridges), `RecordReuse` (FBIP), and future Valhalla identity-less value classes (`BIP018-P4`, `BIP065-I3`).
   - `enum` (`ClassShape.Kind.ENUM`), `interface`, core scalars/collections/tuples/arrays/slices/tensors/flagsets, Java classes, and local/anonymous `class` expressions inside functions.
 - **Strict opacity:** Adjoints are invisible to `Target` and to any module without the handle. They never participate in `obj.x` member resolution (`BIP002-D2`), `toString()`, `==` / `hashCode()`, `same(a, b)`, or `classof(obj)`.
@@ -209,9 +209,9 @@ Every adjoint handle is itself deeply immutable (`ModalKind.ALWAYS`, `const shar
   export def cache of (T, U) = adjoint var for Box of (T, U) (fn (b) -> (...))
   ```
 
-  - The target's type arguments must bind every type parameter of `Target` to a distinct type parameter declared on the `def` header (no concrete specialization like `for Box of int`, no repeated variable like `for Pair of (T, T)`, no partial application; rejected with `E0246`).
+  - The target's type arguments must bind every type parameter of `Target` to a distinct type parameter declared on the `def` header (no concrete specialization like `for Box of int`, no repeated variable like `for Pair of (T, T)`, no partial application; rejected with `E0248`).
   - `V` may mention any subset of `(T, U)` (including none, e.g., attaching an `int` tag to any `Box of T`).
-  - Type bounds on `T` declared on `Target` are inherited automatically; additional tighter bounds on `def meta of (T: Comparable)` that `Target` itself does not enforce are rejected (`E0246`) because the eager factory runs for *every* `Box of T` instantiation at runtime.
+  - Type bounds on `T` declared on `Target` are inherited automatically; additional tighter bounds on `def meta of (T: Comparable)` that `Target` itself does not enforce are rejected (`E0248`) because the eager factory runs for *every* `Box of T` instantiation at runtime.
 - **Erased runtime slot:** All instantiations of `Box of T` share one runtime `slotIndex` on `Box`'s class descriptor. Type safety follows from parametricity: the factory is type-checked parametrically in `T`, so it constructs a valid `V` for every possible `T`.
 - **Use-site inference & variance (anti-heap-pollution):**
   - At call sites `cache.get(boxOfInt)`, `T` is inferred from `boxOfInt` (or passed explicitly as `(cache of int).get(boxOfInt)`).
@@ -283,7 +283,7 @@ In closed-world AOT builds (`JvmAotCompiler` when no dynamic `import(expr)` is p
 - **Engine parity (`BIP067`):** Implemented identically across `interpreter-java-jvm`, `compiler-jvm-o0`/`-o1`/`-o2`, `compiler-wasm-o0`/`-o1`/`-o2`, and `interpreter-babble-jvm-o2`/`interpreter-babble-wasm-o2` (`babblebabble`, plus `babble-syntax` parser/formatter/Hierarchy-1 type checker and `babble-lsp` hover/go-to-definition/completion from `BIP086`).
 - **Lean 4 engines:** Deferred initially (`# skip lean: adjoints (BIP097)` on adjoint specs), with a clean path to mechanize the `freeze(obj)` + owned-adjoint deep-uniqueness proof in `formal/BabbleFormal/` under `BIP046` later.
 - **Java interop boundary:** Adjoints are Babble-only—never exposed as public Java fields on compiled classes. Java consumers interact with adjoints via exported Babble functions or handles, preserving `babble-runtime`'s strict `java.base`-only boundary (`RuntimeBoundaryTestCase`).
-- **Diagnostics (`BIP062`):** Reuses existing codes (`E0107`, `E0120`, `E0126`, `E0201`, `E0205`, `E0301`, `E0302`, `E0303`, `E0304`, `E0307`, `E0308`, `E0312`, `E0313`) and adds one new code `E0246` (*Invalid adjoint declaration or target*, covering non-`class` targets, specialized generic targets like `Box of int`, extra type-parameter bounds, and invalid factory signatures) with doctested `--explain E0246` documentation.
+- **Diagnostics (`BIP062`):** Reuses existing codes (`E0107`, `E0120`, `E0126`, `E0201`, `E0205`, `E0301`, `E0302`, `E0303`, `E0304`, `E0307`, `E0308`, `E0312`, `E0313`) and adds one new code `E0248` (*Invalid adjoint declaration or target*, covering non-`class` targets, specialized generic targets like `Box of int`, extra type-parameter bounds, and invalid factory signatures) with doctested `--explain E0248` documentation.
 
 ---
 
@@ -317,7 +317,7 @@ In closed-world AOT builds (`JvmAotCompiler` when no dynamic `import(expr)` is p
 ```mermaid
 flowchart TB
     SRC["Babble Source\nexport def cache = adjoint var for Box of T (fn (b) -> (...))"] --> PARSE["AstLexer / AstParser + TypeParser (BIP015)\n& babble-syntax (BIP086)"]
-    PARSE --> FE["Front-End Analysis\n• BlockScopes: top-level/static placement (E0107)\n• TypeChecker: target class, parametric T, variance (E0246)\n• EffectChecker: pure+nothrow+threadsafe+@TERMINATING\n• ModalKindTable: ALWAYS & Send checks\n• AliasHeap + BorrowLiveness: unique/shared store, FieldProj borrow\n• Static direct-cycle check (E0120)"]
+    PARSE --> FE["Front-End Analysis\n• BlockScopes: top-level/static placement (E0107)\n• TypeChecker: target class, parametric T, variance (E0248)\n• EffectChecker: pure+nothrow+threadsafe+@TERMINATING\n• ModalKindTable: ALWAYS & Send checks\n• AliasHeap + BorrowLiveness: unique/shared store, FieldProj borrow\n• Static direct-cycle check (E0120)"]
     FE --> TT["AST-Free TypedTree & TypedModuleSummary (BIP053)"]
     FE --> INT["Interpreter\n(InterpretedInstance.$adjoints + AdjointSupport)"]
     TT --> HIR["Orthogonal Core HIR (BIP091)\nHirExpr.Intrinsic(HirIntrinsic.AdjointOp)"]
@@ -395,8 +395,8 @@ flowchart LR
 - **`BIP097-P1` — Grammar, AST, `babble-syntax` & Front-End Typing (`BIP097-D1`, `BIP097-D2`, `BIP097-D8`, `BIP097-D9`):**
   - Add `ADJOINT` token to `TokenKind`, `AstLexer`, `AstParser` (`adjointExpr`), `TypeParser` (`adjointType`), `org.babblelang.ast` sealed records, `docs/GRAMMAR.md`, and mirror in `babble-syntax` (`babble/syntax/` parser + `babble/format/` formatter + `babble/types/` Hierarchy-1 type checker).
   - Add `Type.Adjoint(Type.Instance target, Type value, boolean writable)` to `org.babblelang.analysis.model.Type` (and `TypeDisplay`, `TypeWalk`, `TypeAlgebra` subtyping `adjoint var <: adjoint`, and `TypedModuleSummary` cross-module serialization).
-  - Enforce placement (`E0107`), `class`-only targets, parametric generic targets without specialization or extra bounds (`E0246`), factory signature/parameter inference, and `get`/`set`/`replace`/`readOnly` member typing and generic variance in `TypeChecker` + `TypedTreeEmitter`.
-  - Register `E0246` in `DiagnosticCode` with `--explain E0246` documentation and doctests.
+  - Enforce placement (`E0107`), `class`-only targets, parametric generic targets without specialization or extra bounds (`E0248`), factory signature/parameter inference, and `get`/`set`/`replace`/`readOnly` member typing and generic variance in `TypeChecker` + `TypedTreeEmitter`.
+  - Register `E0248` in `DiagnosticCode` with `--explain E0248` documentation and doctests.
 - **`BIP097-P2` — Effect Checker, `AliasHeap`/`BorrowLiveness`, `ModalKindTable` & Static Cycles (`BIP097-D5`, `BIP097-D6`, `BIP097-D7`, `BIP097-D10`):**
   - Enforce strictly `pure` + `nothrow` + `threadsafe` + `@TERMINATING` on adjoint factories in `EffectChecker` (`E0301`/`E0302`/`E0304`/`E0307`/`E0308`).
   - Enforce `ModalKind.ALWAYS` (`def`-only classes reject `adjoint var` with `E0313`), owned `unique V` / `const shared V` storage (`E0304`/`E0312`), and `V: Send` when `Target: Send` (`E0312`, parametric in `ModalKindTable`).
@@ -436,4 +436,4 @@ Every phase is validated through `-crib` (`BIP041`) and the multi-engine CI matr
    - Attempting to mutate or move `obj` while a `mut borrowed V` from `adj.get(obj)` is still live (`E0306` `BorrowLiveness`).
    - Direct static adjoint cycles (`E0120`) and indirect first-class handle cycles (`BabbleException: Cyclic adjoint initialization`), plus stress-testing concurrent `parallel (...)` lazy backfill with zero false cycle errors and zero races.
 3. **Unit & boundary suites:**
-   - `RuntimeBoundaryTestCase` (`babble-runtime` stays `java.base`-only), `ArchitectureBoundaryTestCase`, `BabbleSession` REPL re-extension tests, multi-eval isolation tests (confirming two `BabbleScriptEngine.eval` calls never share adjoint slots), and `DiagnosticExplainTestCase` doctest for `E0246`.
+   - `RuntimeBoundaryTestCase` (`babble-runtime` stays `java.base`-only), `ArchitectureBoundaryTestCase`, `BabbleSession` REPL re-extension tests, multi-eval isolation tests (confirming two `BabbleScriptEngine.eval` calls never share adjoint slots), and `DiagnosticExplainTestCase` doctest for `E0248`.
