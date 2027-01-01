@@ -724,7 +724,6 @@ warning[W0023]: Chaining constructor parameter 'height' matches target 'height' 
 
 ```babble
 # skip babblebabble: reports a different diagnostic
-# skip verifier-lean: outside the fragment: named arguments
 def Box = record (width: int, height: int) (
     def resize = fn (width: int, height: int): int -> (width * 10 + height)
 )

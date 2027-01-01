@@ -1029,7 +1029,7 @@ error[E0301]: Function exploit violates pure guarantee (performs I/O or external
 ## Valid binary operator with optional default parameter must compile and run on Wasm
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of an operator method
 def Adder = class () (
     def plus = fn (x: int, bonus: int = 10): int -> ( x + bonus )
 )

@@ -370,7 +370,6 @@ fn run (b:obj, xs:obj) -> int {unique}
 
 ```babble
 # skip babblebabble: reports a different diagnostic
-# skip verifier-lean: outside the fragment: default arguments
 def fnDef = fn (a: int = (def d = 1; 1 + 2), b: int = (def e = 2; 3 + 4)): int -> (
     def unused: int? = null
     a + b

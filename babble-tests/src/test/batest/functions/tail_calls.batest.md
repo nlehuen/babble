@@ -14,7 +14,6 @@ def deep = 1000000
 ## The default value is evaluated again for each activation: the last one has n == 0.
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def f = fn (n: int, seen: int = n * 10): int -> (if n == 0 then (seen) else (recurse(n - 1)))
 assert(f(deep) == 0)
 assert(f(0, 7) == 7)
@@ -23,7 +22,6 @@ assert(f(0, 7) == 7)
 ## Case 2
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
 def sum = fn (n: int, acc: int): int -> (if n == 0 then (acc) else (sum(acc: acc + 1, n: n - 1)))
 assert(sum(deep, 0) == deep)
 ```
@@ -151,7 +149,7 @@ error[E0010]: Syntax error: unexpected 'recurse'
 ## More than 8 parameters, reordered by name: the arguments go through an array.
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: Featherweight out of fuel
 def many = fn (n: int, a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int): int -> (
     if n == 0 then (a + h) else (recurse(h: h, g: g, f: f, e: e, d: d, c: c, b: b, a: a, n: n - 1))
 )
@@ -161,7 +159,7 @@ assert(many(deep, 1, 2, 3, 4, 5, 6, 7, 8) == 9)
 ## An omitted optional parameter of an unboxed signature: its mask is passed again, so the
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: Featherweight out of fuel
 # tail call takes the default step of 1 even after a first call with 3.
 def f = fn (n: int, step: int = 1): int -> (if n <= 0 then (n) else (recurse(n - step)))
 assert(f(deep) == 0)
@@ -287,7 +285,6 @@ error[E0308]: Recursion without a base case: f. If this is intended, wrap the ex
 ## Empty block or if without else does not trigger endless recursion error
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def f = fn (n: int): any? -> ( if n > 0 then ( recurse(n - 1) ) )
 def g = fn (n: int): any? -> ( if n > 0 then ( () ) else ( recurse(n - 1) ) )
 assert(f(3) == null and g(1) == null)
@@ -407,7 +404,6 @@ assert(skipAll(deep, list.of(1, 2)) == 0)
 ## Self tail call by function name with boxed nullable parameter
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def countDown = fn (n: int?, seen: string): string -> (
     if n == null or n == 0 then ( seen ) else ( countDown(n - 1, "x") )
 )

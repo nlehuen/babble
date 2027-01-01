@@ -274,7 +274,6 @@ error[E0312]: Type error: expected list(mut Box), got list(shared Box)
 ## Mode-crossing branch joins preserve capability alongside null and scalars
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def pick = fn (flag: bool, b: mut shared Box): mut shared Box? -> (
     if flag then (b) else (null)
 )

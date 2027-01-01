@@ -130,7 +130,6 @@ top-level:
 ## SelectCache requireMemberDefined on union primitive field on 2nd call (fast path)
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def UB = class (def late: int = 7)
 def UA = class (def a: int = 1) (
     def peek = fn (u: UA | UB): int -> ( u.late )

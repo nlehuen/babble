@@ -795,7 +795,6 @@ fn doCse (o:obj) -> int {nothrow unique}
 ## AEGraph convert simplification: preserves local VarAssign inside box(set local (narrow ...)) at -O2
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def f = fn (s: bool, k: int, v: long): long -> (
     var w = 0L; if not s then (w = 1024L)
     var c: long? = null; if k == 1 then (c = v) else if k == 2 then (c = v + 256L)

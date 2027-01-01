@@ -24,7 +24,6 @@ assert(fmt(null) == "nil")
 ## Case 2
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 var maybe: (int | string)? = 7
 assert(maybe == 7)
 maybe = "hi"
@@ -69,7 +68,6 @@ error[E0212]: Not a scope: c
 ## Late null reassignment widens an inferred non-null local to T?
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 var x = 10
 assert(x == 10)
 x = null

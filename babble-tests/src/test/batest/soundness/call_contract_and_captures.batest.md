@@ -481,7 +481,6 @@ error[E0306]: Cannot pass const borrowed value to mut borrowed parameter
 ## Union callable with frame-local closures joins frame read and write owners (BIP052-D1)
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def run = fn io (c: bool): int -> (
     var a = 1
     var b = 2
@@ -514,7 +513,6 @@ assert(ok(false) == 7)
 ## Union of symbolic HOFs joins callback arg flows and return sinks (BIP052-D3, BIP052-D13)
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Box = class (var x: int)
 def h1 = fn (x: Box, f: fn (Box): Box): Box -> ( f(x) )
 def h2 = fn (x: Box, f: fn (Box): Box): Box? -> ( def _ = f(x); x )
@@ -771,7 +769,7 @@ assert(ok(xs) and xs.size() == 1)
 ## Inherited Babble interface default method with optional parameter is checked against Object axioms (BIP032 round 21)
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def Named = interface (
     def toString = fn (suffix: string = ""): string -> ( "named" + suffix )
 )
@@ -1022,7 +1020,7 @@ error[E0306]: Exclusivity error: mut target c aliases default value of parameter
 ## Omitted defaults that do not alias the mut argument stay legal (BIP007-D9)
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments that name other variables
 def Counter = class (var n: int)
 def c = Counter(1)
 def d = Counter(5)

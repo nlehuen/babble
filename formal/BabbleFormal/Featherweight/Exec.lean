@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Featherweight.Exec
-  An executable Featherweight Babble (`BIP046-P3`): `step` computes the small-step relation
+  An executable Featherweight Babble (`BIP046-I3`): `step` computes the small-step relation
   `Step`, over an array heap so that allocation and writes cost constant time, and `eval` runs a
   term until it is a value, an uncaught `throw`, stuck, or out of fuel.
 
@@ -15,17 +15,6 @@ namespace BabbleFormal.Featherweight
 
 /-- Heaps as arrays, for execution. -/
 abbrev AHeap := Array HObj
-
-def Expr.isValue : Expr → Bool
-  | .int _ | .bool _ | .lit _ | .exn _ | .loc _ | .lam .. => true
-  | _ => false
-
-theorem Expr.isValue_iff {e : Expr} : e.isValue = true ↔ Value e := by
-  constructor
-  · intro h
-    cases e <;> simp [Expr.isValue] at h
-    all_goals first | exact .int | exact .bool | exact .lit | exact .exn | exact .loc | exact .lam
-  · intro h; cases h <;> rfl
 
 theorem Expr.isValue_false {e : Expr} : e.isValue = false ↔ ¬ Value e := by
   rw [← Expr.isValue_iff]; simp

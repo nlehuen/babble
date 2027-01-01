@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Featherweight.Typing
-  The typing judgments of Featherweight Babble (`BIP046-P3`): `W; S; Γ ⊢ e : T` over a store
+  The typing judgments of Featherweight Babble (`BIP046-I3`): `W; S; Γ ⊢ e : T` over a store
   typing `S` (a cell type, or a class and a capability, for each location) and a region permission
   `W` (the `freeze` region whose objects may be written through `mut unique` references), heap
   typing `S ⊢ μ`, and the structural lemmas type safety rests on: store and context weakening,

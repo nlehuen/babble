@@ -79,7 +79,7 @@ assert(sumBag(B(array.of(4, 5))) == 6)
 ## A nullable string field holds null
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: Babble Core does not pass this case
 # skip interpreter-lean: unsupported: member length of string
 def Named = interface ( def name: string? )
 def N = record (name: string?) implements Named

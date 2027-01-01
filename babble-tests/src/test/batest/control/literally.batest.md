@@ -5,7 +5,6 @@ References: `BIP048-D1`–`D4`, `D9`, `D10` ([bip048](../../../../../docs/design
 ## The value of literally is the value of its block
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def x = literally (3 + 4)
 assert(x == 7)
 def z = literally (

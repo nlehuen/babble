@@ -1,5 +1,5 @@
 /-
-  `babble-core`: run Babble programs with the Lean reference interpreter (`BIP046-P3`).
+  `babble-core`: run Babble programs with the Lean reference interpreter (`BIP046-I3`).
 
     lake exe babble-core [--fuel N] script.ba
     lake exe babble-core --batest [--verbose] [--min-pass N]
@@ -15,7 +15,7 @@
   skipped cases. It exits with code 1 if a case fails or if fewer than `--min-pass` cases pass.
 
   `--featherweight` also runs every case that Babble Core passes through the translation to
-  Featherweight Babble and its executable semantics (`BIP046-P3`), and compares the two
+  Featherweight Babble and its executable semantics (`BIP046-I3`), and compares the two
   interpreters' standard output and uncaught exceptions. It exits with code 1 if they disagree
   on a case, or if they agree on fewer than `--min-agree` cases. It also runs the verified type
   checker on each agreeing translation, and exits with code 1 if fewer than `--min-typed` are

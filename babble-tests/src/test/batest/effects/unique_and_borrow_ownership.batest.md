@@ -1039,7 +1039,6 @@ error[E0306]: Exclusivity error: mut target alias aliases argument p.a
 ## Reachability PathKey.append truncates five-level field chains cleanly
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Link = class (def next: Link?)
 def read5 = fn (n: Link): bool -> (
     def a = n.next; if a == null then ( false ) else (

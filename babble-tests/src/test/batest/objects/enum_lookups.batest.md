@@ -1,6 +1,6 @@
 # Enum lookups, aliases, built-in members and statics
 
-References: `BIP056` (enums: `valueOf`, `fromValue`, aliases, `compareTo`, static blocks), `BIP002` (interface default methods), `BIP046-P3` (Babble Core and the Featherweight Babble translation run these cases against each other: a constant is an instance laid out statically, and a lookup compared with a constant compares ordinals).
+References: `BIP056` (enums: `valueOf`, `fromValue`, aliases, `compareTo`, static blocks), `BIP002` (interface default methods), `BIP046-I3` (Babble Core and the Featherweight Babble translation run these cases against each other: a constant is an instance laid out statically, and a lookup compared with a constant compares ordinals).
 
 ## `fromValue` and `valueOf` compared with constants, aliases and `null`
 

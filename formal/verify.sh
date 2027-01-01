@@ -45,7 +45,7 @@ if [ -n "$BAD_AXIOMS" ]; then
     exit 1
 fi
 
-# 4. Babble Core reference interpreter (BIP046-P3) against the .batest.md specifications, and
+# 4. Babble Core reference interpreter (BIP046-I3) against the .batest.md specifications, and
 #    Featherweight Babble against Babble Core on the cases they share (--featherweight), whose
 #    translations the verified type checker must accept (--min-typed). The counts are ratchets
 #    (BIP067-D8) kept in babble-tests/src/test/engine-support.properties, beside the floors of the

@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Featherweight.Check
-  A type checker for Featherweight Babble (`BIP046-P3`), proven sound: `tc CT Γ e exp` infers
+  A type checker for Featherweight Babble (`BIP046-I3`), proven sound: `tc CT Γ e exp` infers
   the type of `e` (`exp = none`) or checks it against `exp`, and `tc_sound` proves that what it
   returns is a typing of `HasType`, outside any `freeze` region and under any store typing. It
   checks source terms: locations and `freeze` are not checked. A term it accepts is therefore

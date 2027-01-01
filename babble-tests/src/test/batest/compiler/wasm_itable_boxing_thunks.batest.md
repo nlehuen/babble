@@ -100,7 +100,7 @@ fn Node.go (x:int) -> int {pure unique}
 ## Default parameters keep an adapting thunk (BIP025-D7)
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def D = interface (
     def f: fn (n: int): int
 )

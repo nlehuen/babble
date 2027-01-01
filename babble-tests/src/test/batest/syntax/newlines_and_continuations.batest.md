@@ -67,7 +67,6 @@ assert(-a + b == -2)
 ## Semicolons and empty block with any? annotation evaluate to null
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def e: any? = ()
 def x = 1; def y = 2; ; def z = x + y
 assert(e == null)

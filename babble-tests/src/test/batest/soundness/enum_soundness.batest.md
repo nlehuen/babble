@@ -105,7 +105,6 @@ Duplicate enum value: 1
 ## Nullable backing type: `fromValue(null)` matches `null`-valued constant, missing returns `null`
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Opt = enum of int? ( def NONE = null; def ONE = 1; def TWO = 2 )
 assert(Opt.NONE.value == null)
 assert(Opt.fromValue(null) == Opt.NONE)
@@ -396,7 +395,7 @@ println("" + f(E.B) + ":" + g())
 ## Enum custom toString with default parameter must work identically on Wasm
 
 ```babble
-# skip verifier-lean: Featherweight output Featherweight cannot render
+# skip verifier-lean: outside the fragment: default arguments of an operator method
 def E = enum (
     def A
     def toString = fn (p: string = "p:"): string -> ( p + this.name )

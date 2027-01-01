@@ -19,7 +19,6 @@ assert(f(Out(null, 2)) == 3)
 ## Immutable def field-chain narrowing with otherwise (return) and this.f
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def Layer = record (bq: int?, sc: int)
 def Box = class (def v: int?) (
     def f = fn (fb: int): int -> (this.v otherwise (return fb); this.v + 1)
@@ -510,7 +509,6 @@ assert(arr.at(0) == 8)
 ## Field-chain narrowing on `this.field` and tuple destructure unknown type annotation
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def W = class (def x: int?) (
     def getOr = fn (d: int): int -> (if this.x != null then (this.x) else (d))
 )

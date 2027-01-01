@@ -1,7 +1,7 @@
 /-
   BabbleFormal.Core.Eval
   The Babble Core evaluator: a big-step, fuel-indexed definitional interpreter that mirrors
-  `org.babblelang.engine.impl.Interpreter` (`BIP046-P3`).
+  `org.babblelang.engine.impl.Interpreter` (`BIP046-I3`).
 
   * `eval fuel env e` is total: it recurses structurally on `fuel`, and every loop runs at most
     `fuel` iterations, so running out of fuel is an explicit `Signal.outOfFuel`, never a hang.

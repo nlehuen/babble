@@ -141,7 +141,6 @@ interface IFold
 ## HirRewriter & ConstFoldPass: folded default parameter, break value, super arg, and recurse arg
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def IBase = interface (def g = fn (k: int): int -> (k + 1))
 def Sub = class () implements IBase (def callSup = fn (): int -> (super.g(1 + 2)))
 def withDef = fn (x: int = 1 + 2): int -> (x)

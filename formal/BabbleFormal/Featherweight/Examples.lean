@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Featherweight.Examples
-  Checks that the theorems are not vacuous (`BIP046-P3`): values do not step, an ill-typed term
+  Checks that the theorems are not vacuous (`BIP046-I3`): values do not step, an ill-typed term
   really is stuck, and a program with a closure sharing a captured `var` cell is well typed.
   `const shared` objects can be built and read, a `mut` field reads as `const shared` through
   them, and `mut shared` objects really are written. A `mut shared` object can be lent as a

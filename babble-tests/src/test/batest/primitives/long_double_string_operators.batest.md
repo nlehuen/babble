@@ -1,6 +1,6 @@
 # `long`, `double` and `string` operators, widening and concatenation
 
-References: `BIP008` (numeric widening at declarations, assignments, parameters, returns and members), `BIP046-P3` (Babble Core and the Featherweight Babble translation run these cases against each other: Featherweight's scalar operators are Babble Core's).
+References: `BIP008` (numeric widening at declarations, assignments, parameters, returns and members), `BIP046-I3` (Babble Core and the Featherweight Babble translation run these cases against each other: Featherweight's scalar operators are Babble Core's).
 
 ## Annotations widen at declarations and assignments
 

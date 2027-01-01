@@ -5,7 +5,6 @@ References: BIP002 (object model; `object` keyword retired)
 ## Inline anonymous class instantiation
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def counter = (class () (
     private var n = 0
     def inc = fn mut (k: int = 1): int -> ( this.n += k; this.n )

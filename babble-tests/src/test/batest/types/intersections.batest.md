@@ -196,7 +196,7 @@ error[E0201]: Nullable inside an intersection: Named? (write (Shape & Named)?)
 ## Case 13
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: safe navigation
 var m: (Shape & Named)? = null
 assert(m == null)
 m = Tile()

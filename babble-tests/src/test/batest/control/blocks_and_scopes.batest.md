@@ -103,7 +103,6 @@ Name used before definition: a
 ## Empty, single-expression, and semicolon-separated blocks
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def a: any? = ( ; ; )
 def b = ( 7 )
 def c = ( discard(1); discard(2); 3 )
@@ -304,7 +303,6 @@ error[E0202]: Missing type: x
 ## Multi-variable narrowing eviction and branch joins preserve surviving narrowings
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def f = fn (b: bool): int -> (
   def a: int? = 1; var x: int? = 2; var y: int? = 3; var z = 0; z = 1
   if a != null and x != null and y != null then (

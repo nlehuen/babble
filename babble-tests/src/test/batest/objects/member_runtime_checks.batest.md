@@ -1,6 +1,6 @@
 # Run-time member checks, record equality and printing, statics, and constructors
 
-References: `BIP002` (classes, records, objects, static blocks), `BIP046-P3` (Babble Core and the Featherweight Babble translation run these cases against each other: each run-time member check below is a branch of the translated member dispatchers).
+References: `BIP002` (classes, records, objects, static blocks), `BIP046-I3` (Babble Core and the Featherweight Babble translation run these cases against each other: each run-time member check below is a branch of the translated member dispatchers).
 
 ## Member used before its definition throws a catchable exception
 

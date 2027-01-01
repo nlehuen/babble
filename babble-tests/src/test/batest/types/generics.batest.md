@@ -339,7 +339,6 @@ assert(Mapper().mapPair(Pair(4, "4"), fn (n) -> ( "" + n )) == Pair("4", "4"))
 ## Static block on a generic class and contextual nullable default
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Tagged of T = class (def value: T) static (
     def label = "tagged"
 )

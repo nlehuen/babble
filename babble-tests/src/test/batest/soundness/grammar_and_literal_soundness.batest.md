@@ -94,7 +94,6 @@ assert((not true ^ true) == true)
 ## Bare return inside try/finally executes finally block and returns null
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 var log = ""
 def run = fn io (early: bool): void -> (
     try (

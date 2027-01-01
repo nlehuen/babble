@@ -38,7 +38,6 @@ assert(f(false) == 4.5)
 ## Case 3
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def f = fn (x: int) -> (
     if x < 0 then (
         return null

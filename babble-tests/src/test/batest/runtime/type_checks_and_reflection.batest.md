@@ -220,7 +220,6 @@ warning[W0004]: Redundant type test: IC is always java.lang.Runnable
 ## Case 13
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def Impl = class (private def _secret: int = 7, def pub: int = 3)
 def Diff = class (def pub: int = 3)
 def Val = record (x: int)

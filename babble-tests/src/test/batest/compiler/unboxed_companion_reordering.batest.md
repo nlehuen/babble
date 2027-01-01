@@ -47,7 +47,7 @@ fn go (c:obj) -> int {pure unique}
 ## Unboxed Companion: Named Reorder, Record Ctor Reorder, Generic Return
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: named arguments of an unknown function
 def P = record (a: int, b: int)
 def I of T = interface (def m: fn (k: int, p: P): T)
 def A = class () implements I of int (def m = fn (k: int, p: P): int -> (k + p.a))
@@ -77,7 +77,7 @@ fn goG (x:obj) -> int {pure unique}
 ## Unboxed Companion: Two Impl Named Reorder Non-Generic
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: named arguments of an unknown function
 def P = record (a: int, b: int)
 def I = interface (def m: fn (a: P, k: int): int; def s: fn (int): int)
 def A = class () implements I (def m = fn (a: P, k: int): int -> (a.a); def s = fn (n: int): int -> (n))

@@ -179,7 +179,6 @@ assert(f(3) + f("a") == 3 and g(4) == 4)
 ## Null checks narrow nullable bounded scalars
 
 ```babble
-# skip verifier-lean: Babble Core does not pass this case
 def f = fn (x: int(0..9)?): int -> (if x == null then (-1) else (x))
 assert(f(null) + f(5) == 4)
 ```
@@ -240,7 +239,7 @@ assert(n == 4)
 ## Membership in a named range narrows the value
 
 ```babble
-# skip verifier-lean: Babble Core does not pass this case
+# skip verifier-lean: outside the fragment: ranges as values
 def h = fn (i: int(0..9)): int -> (i)
 def r = 0..<10
 def g = fn (x: int): int -> (if x in r then (h(x)) else (-1))
@@ -301,7 +300,6 @@ assert(f(15) == 15 and f(25) == 0)
 ## Null check and comparison narrow a nullable int
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def f = fn nothrow (x: int?): int -> (if x != null and x > 0 then (100 // x) else (0))
 assert(f(4) == 25 and f(null) == 0 and f(-1) == 0)
 ```

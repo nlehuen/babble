@@ -74,7 +74,6 @@ assert(o.f(3) == 9)
 ## Class header def vs var fields and private var
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def Box = class (def id: int, var count: int, private var hidden: int = 0) (
     def bump = fn mut (d: int): int -> ( this.count += d; this.hidden += d; this.hidden )
 )

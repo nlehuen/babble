@@ -17,7 +17,6 @@ assert(m(Sq(3)) + m(Ob) == 16)
 ## A nullable enum parameter accepts null
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Day = enum ( def MON; def TUE )
 def f = fn (d: Day?): int -> (if d == null then (-1) else (d.ordinal))
 assert(f(null) == -1 and f(Day.TUE) == 1)
@@ -67,7 +66,6 @@ assert(sumHalf(hArr, bArr) == 7.5)
 ## A function value reaches a typed parameter through its generic entry
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Shape = interface ( def area: fn (): int )
 def Sq = record (s: int) implements Shape ( def area = fn (): int -> (this.s * this.s) )
 def f = fn (x: Shape): int -> (x.area())

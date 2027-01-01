@@ -116,7 +116,6 @@ error[E0201]: Type error: expected any, got any?
 ## A Send converts to any once tested for null
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def f = fn (v: shared Send): any -> (if v != null then (v) else ("none"))
 def g = fn (v: shared Send): any -> (v otherwise "none")
 def k = fn (v: shared (Send | string)): any -> (if v == null then ("none") else (v))
@@ -157,7 +156,6 @@ Type error: expected T, got null
 ## A Send converts to any? and any & Send to any
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def h = fn (v: shared Send): any? -> (v)
 assert(h(5) == 5 and h(null) == null)
 def b: any & Send = "b"

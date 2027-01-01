@@ -548,7 +548,7 @@ error[E0201]: Type error: expected int, got string
 ## Bounded default arguments that fit their parameter are accepted
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: default arguments that name other variables
 def LIMIT: int(0..10) = 10
 def f = fn (a: int(0..10) = 10, b: int(0..10)? = null, c: int(0..10) = LIMIT, d: int(0..10) = 5 + 4): int -> (a + (b otherwise 0) + c + d)
 def Box = class (def size: int(> 0) = 1, def name: string? = null) ()

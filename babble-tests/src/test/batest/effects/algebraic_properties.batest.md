@@ -787,7 +787,6 @@ error[E0306]: Cannot assign to field .v through const borrowed reference
 ## Case 48
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Node = class (def next: Node?)
 def walk = fn (start: Node?): int -> (
     var cur: Node? = start
@@ -814,7 +813,6 @@ assert(applySym(inc, ...array.of(5, 6)) == 13 and applyFwd(inc, ...array.of(5, 6
 ## Omitted optional calling callback uses declared default signature
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def applyOpt = fn calling f (x: int, f: fn (int): int = fn (n: int): int -> (n + 1)): int -> (f(x))
 assert(applyOpt(5) == 6)
 ```
@@ -876,7 +874,6 @@ assert(sWrap(3, 10) == 13)
 ## Parametric HOF with nullable callback and omitted optional default resolves soundly
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def applyN = fn (x: int, f: (fn (int): int)?): int -> (if f != null then (f(x)) else (x))
 def applyDef = fn (x: int, f: fn (int): int = fn (n: int): int -> (n + 1)): int -> (f(x))
 def run = fn (flag: bool): int -> (def cb: (fn (int): int)? = if flag then (fn (n: int): int -> (n * 2)) else (null); applyN(3, cb) + applyDef(3))

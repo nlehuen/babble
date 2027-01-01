@@ -160,7 +160,7 @@ class C
 ## Optional union bridge null-guard adaptation and non-optional boxed widening into nullable double
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def OptN = interface ( def g: fn (x: int | double = ...): bool; def h: fn (x: int): bool )
 def C = class () implements OptN (
     def g = fn (x: double? = 10.0): bool -> ( x != null and x == 10.0 )

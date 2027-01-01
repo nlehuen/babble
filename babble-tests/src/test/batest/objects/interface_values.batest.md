@@ -1,6 +1,6 @@
 # Interface values: dispatch, late member reads, joins and `super` chains
 
-References: `BIP002` (interfaces, default methods, `super` dispatch), `BIP046-P3` (Babble Core and the Featherweight Babble translation run these cases against each other: an interface value is a view of its instance, whose getters read the instance's members when called).
+References: `BIP002` (interfaces, default methods, `super` dispatch), `BIP046-I3` (Babble Core and the Featherweight Babble translation run these cases against each other: an interface value is a view of its instance, whose getters read the instance's members when called).
 
 ## A default method dispatches to the class's override through `this`
 

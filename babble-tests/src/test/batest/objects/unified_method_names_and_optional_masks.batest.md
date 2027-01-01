@@ -48,7 +48,7 @@ assert(m1.evalDeleg(30) == 42 and m2.nsTotal == 42)
 ## Class `toString` with optional parameter emits 0-arg `Object.toString()` bridge
 
 ```babble
-# skip verifier-lean: Featherweight stuck on an operator on operands outside its types
+# skip verifier-lean: outside the fragment: default arguments of an operator method
 def Tag = class (def x: int) (
     def toString = fn (prefix: string = "#"): string -> (prefix + this.x)
 )
@@ -60,7 +60,7 @@ assert("" + t == "#7" and t.toString() == "#7" and t.toString("v=") == "v=7")
 
 ```babble
 # babble large="intentional 33-optional-parameter long optMask toString bridge test"
-# skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: named arguments of an unknown function
 def LongTs = class () (
     def toString = fn (
         p0: int = 1, p1: int = 1, p2: int = 1, p3: int = 1, p4: int = 1, p5: int = 1, p6: int = 1,
@@ -132,7 +132,7 @@ assert(c.pick('a') == 11 and c.pick("b") == 22)
 ## Ancestor Babble interface optional-subset mismatch escapes and remaps ordinal mask
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def ReqI = interface (def calc: fn (a: int, b: int = ...): int)
 def OptC = class () implements ReqI (
     def calc = fn (a: int = 10, b: int = 20): int -> (a + b)
@@ -318,7 +318,7 @@ assert(goC(fc) == "Z" and goZ(fz) == 1)
 ## Capture-free optional static function invoked through `TypedCallCache` and `CallCache`
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def fOpt = fn (a: int, b: int = 5): int -> (a + b)
 def invokeTyped = fn (g: fn (int): int, v: int): int -> (g(v))
 def invokeUnion = fn (g: (fn (int): int) | (fn (int, int = ...): int)): int -> (g(4))
@@ -338,7 +338,7 @@ assert(invokeSpread(fVar, list(7, 5)) == 12)
 
 ```babble
 # babble large="intentional 33/34/65-optional-parameter long-mask remap and boxed-bridge-arg test"
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def I33Req0 = interface (
     def f: fn (
         a0: int,

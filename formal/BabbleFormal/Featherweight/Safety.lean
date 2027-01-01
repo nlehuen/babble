@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Featherweight.Safety
-  Type safety of Featherweight Babble (`BIP046-P3`): Progress (a well-typed closed term is a
+  Type safety of Featherweight Babble (`BIP046-I3`): Progress (a well-typed closed term is a
   value, an uncaught `throw v`, or steps), Preservation (a step keeps the term's type, under a
   store typing extended for the new heap), and their combination: a well-typed program never
   gets stuck.
@@ -510,12 +510,17 @@ theorem progress {W S e t μ} (hμ : HeapOk CT S μ) (h : HasType CT W S .empty 
 
 /-! ### Preservation -/
 
+/-- A scalar is not `null`. -/
+theorem HasType.not_null {W S Γ a t k} (h : HasType CT W S Γ a t) (hk : t.sk? = some k) :
+    a.isNull = false := by
+  cases h <;> first | rfl | cases hk
+
 /-- A well-typed operator's result has its type. -/
 theorem BinOp.apply_typed {W S Γ op a b r ta tb t} (ha : HasType CT W S Γ a ta)
     (hb : HasType CT W S Γ b tb) (ho : BinOp.sig op ta tb = some t)
     (h : BinOp.apply op a b = some r) : HasType CT W S Γ r t := by
   obtain ⟨_, _, _, hka, hkb, hk, rfl⟩ := BinOp.sig_some ho
-  obtain ⟨_, _, hx, hy⟩ := BinOp.apply_scalars h
+  obtain ⟨_, _, hx, hy⟩ := BinOp.apply_scalars h (ha.not_null hka) (hb.not_null hkb)
   obtain ⟨_, hkx, hka'⟩ := ha.scalar_kind hx
   obtain ⟨_, hky, hkb'⟩ := hb.scalar_kind hy
   rw [hka] at hka'; cases hka'

@@ -36,7 +36,6 @@ assert(classify(5) == 31)
 ## Case 3
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def maybe = fn (flag: bool): int? -> (
     if flag then ( 42 )
 )

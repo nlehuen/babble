@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Featherweight.NonInterference
-  Heap-frame non-interference for Featherweight Babble (`BIP046-P3`, `BIP044` Bridge 4): a run
+  Heap-frame non-interference for Featherweight Babble (`BIP046-I3`, `BIP044` Bridge 4): a run
   never changes a location its term cannot reach through the heap, whatever it does to the
   objects it can reach or allocates. This is the frame property of the semantics, and it needs no
   typing. With deep immutability it gives closure-capture soundness (`BIP044` Bridge 6): calling

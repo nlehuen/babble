@@ -1,6 +1,6 @@
 # Enum methods and constants, interface default methods, and super
 
-References: `BIP056` (enums: methods, aliases, ordering, value-backed constants, `fromValue`, static blocks), `BIP002` (interfaces, default methods, `super` and `super(I)`), `BIP046-P3` (Babble Core and the Featherweight Babble translation run these cases against each other: enum methods and interface defaults bind `this` to the receiver they are read from).
+References: `BIP056` (enums: methods, aliases, ordering, value-backed constants, `fromValue`, static blocks), `BIP002` (interfaces, default methods, `super` and `super(I)`), `BIP046-I3` (Babble Core and the Featherweight Babble translation run these cases against each other: enum methods and interface defaults bind `this` to the receiver they are read from).
 
 ## Enum methods bind this to their constant
 

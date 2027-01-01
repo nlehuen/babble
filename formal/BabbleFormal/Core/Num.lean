@@ -1,7 +1,7 @@
 /-
   BabbleFormal.Core.Num
   Babble's integral arithmetic (`int` = 32-bit, `long` = 64-bit two's complement) modelled on
-  mathematical integers (`BIP046-P3` executable core, `BIP046-I2` arithmetic laws).
+  mathematical integers (`BIP046-I3` executable core, `BIP046-I2` arithmetic laws).
 
   Values are kept as `Int` normalized into the signed range of their width, and every operation
   wraps its exact result with `wrap`, exactly as `org.babblelang.runtime.jvm.Operators` does with

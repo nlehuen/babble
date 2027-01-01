@@ -6,7 +6,7 @@
   `mut shared`, `const borrowed` views, closure capabilities, `mut unique` and `freeze` regions,
   and Babble's freeze of an existing `mut` graph after a run-time uniqueness check), and
   exceptions, with kernel-checked Progress, Preservation, type safety, deep immutability, freeze
-  soundness, no heap pollution, heap-frame non-interference and closure-capture soundness (`BIP046-P3`,
+  soundness, no heap pollution, heap-frame non-interference and closure-capture soundness (`BIP046-I3`,
   `BIP044` Bridges 3 to 6). An executable step function is proven equal to the step relation,
   and a translation of Babble Core's shared fragment runs `.batest.md` cases against Babble
   Core. See `formal/README.md`.

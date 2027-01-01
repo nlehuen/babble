@@ -270,7 +270,6 @@ assert(w3(1.5) == "d=1.5")
 ## Case 13
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
 def addI = fn (a: int, b: int): int -> ( a + b )
 def impBin = fn io (a: int, b: int): int -> ( println(a); a + b )
 def w4 = fn (x: int, y: int): int -> ( addI(a: x, b: y) )

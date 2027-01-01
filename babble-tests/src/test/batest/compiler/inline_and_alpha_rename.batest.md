@@ -188,7 +188,6 @@ fn f (x:int) -> int {nothrow unique}
 ## InlinePass.inlineExpr: identity-order named args on record method skip inlining
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
 def run = fn (x: int, y: int): int -> (
     def p = Pair(10, 0)
     p.add(a: x, b: y)
@@ -423,7 +422,7 @@ fn run (n:int) -> int {pure unique}
 ## InlinePass.alphaRename: borrow-lambda devirtualization guards for named arguments
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: named arguments of an unknown function
 def apReord = fn (x: int, f: fn (a: int, b: int): int): int -> (f(b: 2, a: x))
 def apIdNam = fn (x: int, f: fn (a: int, b: int): int): int -> (f(a: x, b: 3))
 def run = fn (x: int): int -> (
@@ -454,7 +453,7 @@ fn run (x:int) -> int {nothrow unique}
 ## InlinePass.alphaRename: borrow-lambda devirtualization guards for arity mismatch and non-literal callee
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def apOpt = fn (x: int, f: fn (int): int): int -> (f(x))
 def run = fn (x: int, dyn: fn (int): int): int -> (
     apOpt(x, fn (a: int, b: int = 1): int -> (a + b)) + apOpt(x, dyn)
