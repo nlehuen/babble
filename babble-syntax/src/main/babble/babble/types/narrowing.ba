@@ -139,6 +139,10 @@ export def isMutationFreeCallForVarFields = fn (
     for p in calleeT.params do (
         if p.cap.startsWith("mut") then (return false)
     )
+    # A calling function also does what its callbacks do.
+    for t in argTypes do (
+        if t is m.TFn and (t.mutThis or t.effects.indexOf("io") >= 0 or t.effects.indexOf("volatile") >= 0) then (return false)
+    )
     if callee is ast.IdentExpr then (
         def b = scope.lookupBindingConst(callee.name)
         if b == null then (return true)

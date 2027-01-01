@@ -314,7 +314,11 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
         }
         return switch (ownerKind) {
             case FUNCTION -> Liveness.analyze(tree, ownerCallable);
-            case TOP_LEVEL -> Liveness.analyzeTopLevel(tree);
+            case TOP_LEVEL ->
+                    Liveness.analyzeTopLevel(
+                            tree,
+                            id -> ModuleDefCaptures.ofCallable(tree, id),
+                            id -> ModuleDefCaptures.ofType(tree, id));
             case PRIMARY_CTOR ->
                     ownerTypeDecl != null
                             ? Liveness.analyzeStatements(tree, ownerTypeDecl.bodyStatements())

@@ -1787,6 +1787,10 @@ final class CallTransfer {
             for (Object decl : sf.returnedFrameLocals()) {
                 ValueRef captured = state.flow.env.get(decl);
                 if (captured != null && !captured.isEmpty()) {
+                    // The caller's variable keeps its value, which the result now aliases.
+                    if (!resultDiscarded && state.flow.heap.isOwnedShell(captured)) {
+                        EffectEscapeRules.demoteToShared(state, captured);
+                    }
                     out = ValueRef.join(out, captured.withoutSourceBinding());
                 } else {
                     state.flow.heap = state.flow.heap.ensureOuterBinding(decl);

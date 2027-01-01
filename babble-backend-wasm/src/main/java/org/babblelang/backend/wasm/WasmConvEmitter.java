@@ -20,6 +20,11 @@ final class WasmConvEmitter {
             org.babblelang.ir.hir.CoerceOp.ProvenConvert pv) {
         PrimitiveKind from = expr.operand().meta().kind();
         PrimitiveKind to = pv.targetKind();
+        if (!from.isPrimitive()) {
+            // The operand always throws, such as 0 % 0 once it is folded.
+            fe.emitAs(expr.operand(), to);
+            return;
+        }
         fe.emitAs(expr.operand(), from);
         emitRawPrimitiveConvert(fe.ctx().code, rt, from, to);
         fe.ctx().stackKind = to;
@@ -32,7 +37,7 @@ final class WasmConvEmitter {
             WasmRuntimeOpsGen ops,
             HirExpr.Coerce expr,
             org.babblelang.ir.hir.CoerceOp.Convert cv) {
-        if (!cv.isChecked()) {
+        if (!cv.isChecked() || !expr.operand().meta().kind().isPrimitive()) {
             fe.emitAs(expr.operand(), cv.targetKind());
             return;
         }

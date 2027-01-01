@@ -255,6 +255,25 @@ public record HirVar(
                 resolved);
     }
 
+    /** This variable as a closure that captures its value reads it. */
+    public HirVar asCapturedByValue() {
+        return new HirVar(
+                id,
+                name,
+                kind,
+                ownerMethodId,
+                primitiveKind,
+                cell,
+                used,
+                mayBeUndefined,
+                definitelyDefined,
+                mutable,
+                true,
+                refInternalName,
+                flagSet,
+                nonNullSlot);
+    }
+
     @Override
     public boolean equals(Object o) {
         return o instanceof HirVar other && this.id == other.id;

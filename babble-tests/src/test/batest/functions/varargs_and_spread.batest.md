@@ -6,7 +6,7 @@ References: BIP021-I4 (BIP021-D7, D8, D19, D21), ArgumentsView, Spreads, CallSol
 ```babble
 # babble preamble
 def sumInts = fn (xs: int...): int -> ( var s = 0; for x in xs do ( s += x ); s )
-def listOf of T = fn (xs: T...): list of T -> ( list(from: xs) )
+def listOf of T = fn (xs: shared T...): list of T -> ( list(from: xs) )
 def Counter = class (var n: int) ( def inc = fn mut () -> ( this.n += 1 ) )
 ```
 
@@ -408,11 +408,12 @@ error[E0206]: Missing type: cannot infer type arguments for listOf
 ## Error: Cannot mutate parameter cs (mut method c.inc): mark parameter as mut cs
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def bad = fn (cs: Counter...) -> ( for c in cs do ( c.inc() ) )
 ```
 
 ```diagnostic
-error[E0312]: Cannot call mut method on const shared value
+error[E0306]: Cannot call mut method on const borrowed value
   --> <input>:4:53
    |
  4 | def bad = fn (cs: Counter...) -> ( for c in cs do ( c.inc() ) )

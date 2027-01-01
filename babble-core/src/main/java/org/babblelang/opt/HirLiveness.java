@@ -3,9 +3,11 @@ package org.babblelang.opt;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 import org.babblelang.ir.hir.HirCallTarget;
 import org.babblelang.ir.hir.HirExpr;
@@ -380,6 +382,26 @@ public final class HirLiveness {
                                             exnOut);
                             useVar(afterRhs, a.var());
                             yield afterRhs;
+                        }
+                        case HirExpr.Literally l -> {
+                            // No pass edits the body, so even its dead stores read their value.
+                            BitSet r =
+                                    transferExpr(
+                                            l.body(),
+                                            effectiveOut,
+                                            breakOut,
+                                            continueIn,
+                                            returnOut,
+                                            exnOut);
+                            Set<Integer> touched = new HashSet<>();
+                            HirLiterally.collectVarIds(l.body(), touched);
+                            for (Integer id : touched) {
+                                Integer idx = idToIdx.get(id);
+                                if (idx != null) {
+                                    r.set(idx);
+                                }
+                            }
+                            yield r;
                         }
                         case HirExpr.Block b -> {
                             BitSet r =

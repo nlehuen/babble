@@ -519,19 +519,19 @@ fn tr3 (c:obj, a:obj, b:obj) -> obj {pure}
 ```hir
 ;; hir -O0 fn=ein3
 fn ein3 (c:obj, a:obj, b:obj) -> obj {pure unique}
-  (tensor-op FACTORY_EINSUM:bik,bkj->bij "bik,bkj->bij" var(a) var(b))
+  (tensor-op FACTORY_EINSUM:bik,bkj->bij var(a) var(b))
 ```
 
 ```hir
 ;; hir -O1 fn=ein3
 fn ein3 (c:obj, a:obj, b:obj) -> obj {pure unique}
-  (tensor-op FACTORY_EINSUM:bik,bkj->bij "bik,bkj->bij" var(a) var(b))
+  (tensor-op FACTORY_EINSUM:bik,bkj->bij var(a) var(b))
 ```
 
 ```hir
 ;; hir -O2 fn=ein3
 fn ein3 (c:obj, a:obj, b:obj) -> obj {pure unique}
-  (tensor-op FACTORY_EINSUM:bik,bkj->bij "bik,bkj->bij" var(a) var(b))
+  (tensor-op FACTORY_EINSUM:bik,bkj->bij var(a) var(b))
 ```
 
 ## Symbolic integral ring identities, zeros matmul, and sum linearity at -O2

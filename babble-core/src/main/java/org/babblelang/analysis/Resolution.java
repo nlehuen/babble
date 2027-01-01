@@ -22,6 +22,7 @@ public final class Resolution {
         private final AstNode declaration;
         private boolean cell;
         private boolean capturedByValue;
+        private boolean kept;
         private boolean used;
 
         Variable(String name, VariableKind kind, AstNode method, AstNode declaration) {
@@ -80,6 +81,15 @@ public final class Resolution {
             if (!cell) {
                 capturedByValue = true;
             }
+        }
+
+        /** Whether a method of a class names this parameter of its primary constructor. */
+        public boolean isKept() {
+            return kept;
+        }
+
+        void markKept() {
+            kept = true;
         }
 
         void markUsed() {

@@ -635,9 +635,10 @@ public final class ScalarReplacePass implements HirPass {
                         localLayouts,
                         module,
                         bad);
+                // The value of a loop is the one of its last pass.
                 verifyExpr(
                         w.body(),
-                        false,
+                        valueUsed,
                         candidates,
                         forwardableClassRefs,
                         localLayouts,
@@ -684,7 +685,7 @@ public final class ScalarReplacePass implements HirPass {
                 }
                 verifyBodyStatements(
                         f.body(),
-                        false,
+                        valueUsed,
                         candidates,
                         forwardableClassRefs,
                         localLayouts,

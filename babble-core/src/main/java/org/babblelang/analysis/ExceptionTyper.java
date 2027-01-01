@@ -1,10 +1,7 @@
 package org.babblelang.analysis;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.IntersectionType;
 import org.babblelang.analysis.model.JavaInstanceType;
@@ -42,8 +39,7 @@ final class ExceptionTyper {
         TypeEnv beforeTry = checker.walk.env;
         Type tryType = checker.type(ctx.tryBlock(), expected, role, borrowExpected);
         TypeEnv afterTry = checker.walk.env;
-        TypeEnv catchEntryEnv =
-                beforeTry.evictAll(checker.narrowing.assignedLocals(ctx.tryBlock()));
+        TypeEnv catchEntryEnv = checker.narrowing.evictMutatedBy(beforeTry, ctx.tryBlock());
 
         boolean caughtAllThrowable = false;
         String caughtAllThrowableDisplay = null;
@@ -56,7 +52,6 @@ final class ExceptionTyper {
         branchTypes.add(tryType);
         branchNodes.add(ctx.tryBlock());
         branchEnvs.add(afterTry);
-        Set<AstNode> allCatchAssigned = Collections.newSetFromMap(new IdentityHashMap<>());
 
         for (AstExpr.CatchClause clause : ctx.catches()) {
             Type boundType;
@@ -134,12 +129,15 @@ final class ExceptionTyper {
             branchTypes.add(catchType);
             branchNodes.add(clause.body());
             branchEnvs.add(checker.walk.env);
-            allCatchAssigned.addAll(checker.narrowing.assignedLocals(clause.body()));
         }
 
         Type finallyType = null;
         if (ctx.finallyBlock() != null) {
-            checker.walk.env = catchEntryEnv.evictAll(allCatchAssigned);
+            TypeEnv finallyEntryEnv = catchEntryEnv;
+            for (AstExpr.CatchClause clause : ctx.catches()) {
+                finallyEntryEnv = checker.narrowing.evictMutatedBy(finallyEntryEnv, clause.body());
+            }
+            checker.walk.env = finallyEntryEnv;
             finallyType = checker.stmt(ctx.finallyBlock());
         }
 
@@ -157,7 +155,7 @@ final class ExceptionTyper {
             joinedEnv = beforeTry;
         }
         if (ctx.finallyBlock() != null) {
-            joinedEnv = joinedEnv.evictAll(checker.narrowing.assignedLocals(ctx.finallyBlock()));
+            joinedEnv = checker.narrowing.evictMutatedBy(joinedEnv, ctx.finallyBlock());
         }
         checker.walk.env = joinedEnv;
 

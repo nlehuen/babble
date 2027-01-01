@@ -141,6 +141,11 @@ final class OperatorAndLoopEffectAnalyzer {
         final ValueRef loopElemRef = elemRef;
         Capability rawElemCap =
                 resolveForElementCapability(ec, w, iterType, iterEval.cap(), loopVarType, info);
+        if (rawElemCap == Capability.MUT_SHARED
+                && iterEval.cap().isBorrowed()
+                && isRestParamExpr(ctx.iterable(), w)) {
+            rawElemCap = Capability.MUT_BORROWED; // `xs: mut T...` only lends its arguments.
+        }
         Type seqElemType = ec.host.extractSequenceElement(iterType);
         final boolean tensorLoan = tensorView && rawElemCap != Capability.CONST_SHARED;
         final Capability loopElemCap =

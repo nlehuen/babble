@@ -1525,7 +1525,8 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
 def trLoopBody : Nat → Scope → Bool → CE → TM (Bool × FE)
   | 0, _, _, _ => throw "too deep"
   | n + 1, sc, keep, body =>
-    let sc := ("%lrd", if keep then Kind.null else .bool) :: sc
+    -- A `break` or `continue` here is this loop's, never an enclosing one's.
+    let sc := ("%lrd", if keep then Kind.null else .bool) :: sc.filter (·.1 != "%bk")
     let trB (sc : Scope) : TM FE := do
       if keep then do let (b, _) ← tr n sc false body; pure b
       else do let (b, _) ← trD n sc body; pure b

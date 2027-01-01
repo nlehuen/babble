@@ -632,7 +632,8 @@ final class TypedTreeEmitter {
                 return inner;
             }
         }
-        if (blockCoerce != null && !stmts.isEmpty()) {
+        // buildExpr converts the value of an expression block.
+        if (blockCoerce != null && !isExprBlock && !stmts.isEmpty()) {
             int lastIdx = stmts.size() - 1;
             stmts.set(lastIdx, maybeWrapTensorCoerce(stmts.get(lastIdx), blockCoerce, block));
         }

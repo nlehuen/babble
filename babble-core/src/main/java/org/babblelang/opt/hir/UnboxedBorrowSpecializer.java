@@ -84,7 +84,11 @@ final class UnboxedBorrowSpecializer {
         // 3. Synthesize $unboxed companion HirFunctions.
         Map<Integer, HirFunction> newFns = new LinkedHashMap<>(module.functions());
         Map<Integer, UnboxPlan> plans = new LinkedHashMap<>();
+        // An earlier round of this pass may have made a companion of the same function.
         Set<String> claimedUnboxedKeys = new HashSet<>();
+        for (HirFunction fn : module.functions().values()) {
+            claimedUnboxedKeys.add(signatureKey(fn.jvmMethodName(), fn));
+        }
         for (int fnId : usedCandidates) {
             HirFunction orig = module.function(fnId);
             RecordLayout[] layouts = candidates.get(fnId);
@@ -100,11 +104,7 @@ final class UnboxedBorrowSpecializer {
                             candidateJvm,
                             layouts,
                             nextVarId);
-            StringBuilder keySb = new StringBuilder(candidateJvm).append(':');
-            for (var p : unboxedFn.params()) {
-                keySb.append(p.nominalDescriptor());
-            }
-            if (!claimedUnboxedKeys.add(keySb.toString())) {
+            if (!claimedUnboxedKeys.add(signatureKey(candidateJvm, unboxedFn))) {
                 unboxedFn =
                         synthesizeUnboxedFunction(
                                 orig,
@@ -146,6 +146,14 @@ final class UnboxedBorrowSpecializer {
                 module.interfaces(),
                 nextVarId[0],
                 nextOwnerId[0]);
+    }
+
+    private static String signatureKey(String jvmMethodName, HirFunction fn) {
+        StringBuilder key = new StringBuilder(jvmMethodName).append(':');
+        for (HirParam p : fn.params()) {
+            key.append(p.nominalDescriptor());
+        }
+        return key.toString();
     }
 
     static boolean containsSelfRecursion(List<HirExpr> body) {

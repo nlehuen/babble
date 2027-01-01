@@ -1,5 +1,7 @@
 package org.babblelang.runtime.jvm;
 
+import java.util.Arrays;
+
 /**
  * Dynamic member dispatch for {@link Slice} and array slice-creation methods ({@code BIP078-D2}),
  * used by safe-null navigation ({@code ?.}) and fallback dynamic dispatch.
@@ -63,7 +65,8 @@ final class SliceMembers {
                             };
             case "fill" ->
                     (Callable)
-                            (rt, args, names, site) -> {
+                            (rt, all, names, site) -> {
+                                Object[] args = given(all);
                                 if (args.length == 1) {
                                     slice.fill(args[0]);
                                 } else if (args.length == 2) {
@@ -77,7 +80,8 @@ final class SliceMembers {
                             };
             case "copyTo" ->
                     (Callable)
-                            (rt, args, names, site) -> {
+                            (rt, all, names, site) -> {
+                                Object[] args = given(all);
                                 if (args.length == 1) {
                                     slice.copyTo(args[0]);
                                     return null;
@@ -265,6 +269,15 @@ final class SliceMembers {
             fn.apply(intArg(args[0]), args[1]);
             return null;
         };
+    }
+
+    /** The arguments without the omitted optional ones, which a compiled call marks. */
+    private static Object[] given(Object[] args) {
+        int n = args.length;
+        while (n > 0 && args[n - 1] == Arguments.MISSING) {
+            n--;
+        }
+        return n == args.length ? args : Arrays.copyOf(args, n);
     }
 
     private static int intArg(Object o) {

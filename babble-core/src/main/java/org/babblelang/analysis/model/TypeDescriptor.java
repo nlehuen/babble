@@ -21,6 +21,9 @@ import org.babblelang.common.ClassShape;
  * wrapping {@code org.babblelang.analysis.TypeNode}.
  */
 public final class TypeDescriptor {
+    /** Parameters of the primary constructor that are not fields but that a method names. */
+    public Set<String> keptParams = Set.of();
+
     public static final class Member {
         public final String name;
         public int flags;

@@ -60,6 +60,7 @@ final class TypedDeclEmitter {
         List<TypedExpr> bodyStmts = new ArrayList<>();
         List<TypedExpr> staticStmts = new ArrayList<>();
 
+        b.checker.keptParameters(node.descriptor); // recorded for the modules that import the type
         buildMembers(node, tid, node.members.values(), false, fields, methods);
 
         for (TypeNode.Constructor ctor : node.constructors) {

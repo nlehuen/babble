@@ -814,7 +814,7 @@ public final class HirLicmPass implements HirPass {
                         || !HirEffectAnalysis.isDeterministic(expr, module))) {
             return false;
         }
-        boolean[] ok = {true};
+        boolean[] ok = {!calleeCapturesAny(expr, modified, module)};
         checkOperandsInvariant(
                 expr, modified, localGuardVars, localBoundsGuardVars, Set.of(), false, ok);
         return ok[0];
@@ -850,10 +850,29 @@ public final class HirLicmPass implements HirPass {
                         || !HirEffectAnalysis.isDeterministic(expr, module))) {
             return false;
         }
-        boolean[] ok = {true};
+        boolean[] ok = {!calleeCapturesAny(expr, modified, module)};
         checkOperandsInvariant(
                 expr, modified, localGuardVars, localBoundsGuardVars, Set.of(), false, ok);
         return ok[0];
+    }
+
+    /** Whether a function that {@code expr} calls reads one of {@code vars} through its closure. */
+    private static boolean calleeCapturesAny(HirExpr expr, Set<Integer> vars, HirModule module) {
+        if (expr == null) {
+            return false;
+        }
+        if (expr instanceof HirExpr.Call c
+                && c.target() instanceof HirCallTarget.DirectBabble d
+                && d.externalTarget() == null) {
+            HirFunction callee = module.function(d.targetFunctionId());
+            if (callee != null
+                    && callee.capturedVars().stream().anyMatch(v -> vars.contains(v.id()))) {
+                return true;
+            }
+        }
+        boolean[] any = {false};
+        expr.forEachChild(c -> any[0] |= calleeCapturesAny(c, vars, module));
+        return any[0];
     }
 
     static void checkOperandsInvariant(

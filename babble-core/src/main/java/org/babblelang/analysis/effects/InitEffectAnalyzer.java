@@ -178,7 +178,7 @@ final class InitEffectAnalyzer {
                 Set.of(),
                 Set.of(),
                 false,
-                CallableSummary.EMPTY_BITS,
+                (BitSet) analyzer.accum.returnParams.clone(),
                 false,
                 false,
                 false,

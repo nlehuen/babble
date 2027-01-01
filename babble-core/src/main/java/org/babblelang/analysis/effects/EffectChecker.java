@@ -1095,6 +1095,9 @@ public final class EffectChecker {
                     && !current.uniqueParams()[i]
                     && !javaResolver.isDeeplyImmutable(p.type())) {
                 analyzer.accum.ctorStoredParams.set(i);
+            } else if (ownerTd != null && ownerTd.typeDescriptor().keptParams.contains(p.name())) {
+                // A method names the parameter, so the instance borrows the argument (BIP032).
+                analyzer.accum.returnParams.set(i);
             }
         }
         if (ownerTd != null) {
@@ -1144,7 +1147,7 @@ public final class EffectChecker {
                 Set.of(),
                 Set.of(),
                 false,
-                CallableSummary.EMPTY_BITS,
+                (BitSet) analyzer.accum.returnParams.clone(),
                 false,
                 false,
                 false,

@@ -1261,7 +1261,7 @@ final class HirBulkCallLowerer {
                                     arrCls,
                                     compCls,
                                     List.of(new HirExpr.VarRead(idxVar, intMeta)),
-                                    true,
+                                    false,
                                     rawReadMeta)
                             : (isSlice
                                     ? HirExpr.Intrinsic.sliceOp(
@@ -1343,7 +1343,7 @@ final class HirBulkCallLowerer {
                                 arrCls,
                                 compCls,
                                 List.of(new HirExpr.VarRead(idxVar, intMeta), valForContainer),
-                                true,
+                                false,
                                 ExprMeta.of(line, PrimitiveKind.NONE))
                         : (isSlice
                                 ? HirExpr.Intrinsic.sliceOp(

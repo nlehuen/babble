@@ -266,6 +266,9 @@ final class Resolver {
             } else {
                 variable.markCell();
             }
+            if (captureSite.memberOf != null) {
+                variable.markKept();
+            }
         }
     }
 

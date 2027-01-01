@@ -338,13 +338,13 @@ assert(fMm(da, db).get(0, 0) == 58.0)
 ```hir
 ;; hir -O0 fn=fMm
 fn fMm (a:obj, b:obj) -> obj {pure unique}
-  (tensor-op FACTORY_EINSUM:ik,kj->ij "ik,kj->ij" var(a) var(b))
+  (tensor-op FACTORY_EINSUM:ik,kj->ij var(a) var(b))
 ```
 
 ```hir
 ;; hir -O1 fn=fMm
 fn fMm (a:obj, b:obj) -> obj {pure unique}
-  (tensor-op FACTORY_EINSUM:ik,kj->ij "ik,kj->ij" var(a) var(b))
+  (tensor-op FACTORY_EINSUM:ik,kj->ij var(a) var(b))
 ```
 
 ```hir
@@ -366,13 +366,13 @@ assert(fNt(fa, fa).get(1, 0) == 32.0f)
 ```hir
 ;; hir -O0 fn=fNt
 fn fNt (a:obj, b:obj) -> obj {pure unique}
-  (tensor-op FACTORY_EINSUM:ik,jk->ij "ik,jk->ij" var(a) var(b))
+  (tensor-op FACTORY_EINSUM:ik,jk->ij var(a) var(b))
 ```
 
 ```hir
 ;; hir -O1 fn=fNt
 fn fNt (a:obj, b:obj) -> obj {pure unique}
-  (tensor-op FACTORY_EINSUM:ik,jk->ij "ik,jk->ij" var(a) var(b))
+  (tensor-op FACTORY_EINSUM:ik,jk->ij var(a) var(b))
 ```
 
 ```hir
@@ -394,13 +394,13 @@ assert(fAttn(qk, qk).get(0, 1, 0, 1) == 12.0f)
 ```hir
 ;; hir -O0 fn=fAttn
 fn fAttn (q:obj, k:obj) -> obj {pure unique}
-  (tensor-op FACTORY_EINSUM:bqhd,bkhd->bhqk "bqhd,bkhd->bhqk" var(q) var(k))
+  (tensor-op FACTORY_EINSUM:bqhd,bkhd->bhqk var(q) var(k))
 ```
 
 ```hir
 ;; hir -O1 fn=fAttn
 fn fAttn (q:obj, k:obj) -> obj {pure unique}
-  (tensor-op FACTORY_EINSUM:bqhd,bkhd->bhqk "bqhd,bkhd->bhqk" var(q) var(k))
+  (tensor-op FACTORY_EINSUM:bqhd,bkhd->bhqk var(q) var(k))
 ```
 
 ```hir
@@ -422,13 +422,13 @@ assert(fIntTr(xi).get(2, 0) == 3)
 ```hir
 ;; hir -O0 fn=fIntTr
 fn fIntTr (x:obj) -> obj {pure unique}
-  (tensor-op FACTORY_EINSUM:ij->ji "ij->ji" var(x))
+  (tensor-op FACTORY_EINSUM:ij->ji var(x))
 ```
 
 ```hir
 ;; hir -O1 fn=fIntTr
 fn fIntTr (x:obj) -> obj {pure unique}
-  (tensor-op FACTORY_EINSUM:ij->ji "ij->ji" var(x))
+  (tensor-op FACTORY_EINSUM:ij->ji var(x))
 ```
 
 ```hir

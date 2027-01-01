@@ -3,6 +3,7 @@ package org.babblelang.analysis.typed;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -10,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntFunction;
 import org.babblelang.analysis.model.Type;
 
 /**
@@ -78,15 +80,21 @@ public final class Liveness {
         final BitSet breakLive;
         BitSet continueLive;
 
-        LoopTargets(BitSet breakLive, BitSet continueLive) {
+        /** How many {@code finally} blocks enclose the loop: a jump to it doesn't run those. */
+        final int enclosingFinallies;
+
+        LoopTargets(BitSet breakLive, BitSet continueLive, int enclosingFinallies) {
             this.breakLive = breakLive;
             this.continueLive = continueLive;
+            this.enclosingFinallies = enclosingFinallies;
         }
     }
 
     private record ActiveFinally(TypedExpr body, BitSet outerThrowLive) {}
 
     private final TypedProgramTree tree;
+    private final IntFunction<Set<BindingId>> namedByCallable;
+    private final IntFunction<Set<BindingId>> namedByType;
     private final Map<BindingId, Integer> slots = new HashMap<>();
     private final List<BindingId> bindings = new ArrayList<>();
     private final Map<Integer, BitSet> liveAfterExpr = new HashMap<>();
@@ -96,7 +104,16 @@ public final class Liveness {
     private BitSet throwLive = new BitSet();
 
     private Liveness(TypedProgramTree tree) {
+        this(tree, id -> Set.of(), id -> Set.of());
+    }
+
+    private Liveness(
+            TypedProgramTree tree,
+            IntFunction<Set<BindingId>> namedByCallable,
+            IntFunction<Set<BindingId>> namedByType) {
         this.tree = tree;
+        this.namedByCallable = namedByCallable;
+        this.namedByType = namedByType;
     }
 
     /** Analyzes a single callable body. */
@@ -109,10 +126,23 @@ public final class Liveness {
 
     /** Analyzes a top-level statement sequence. */
     public static Result analyzeTopLevel(TypedProgramTree tree) {
+        return analyzeTopLevel(tree, id -> Set.of(), id -> Set.of());
+    }
+
+    /**
+     * Analyzes a top-level statement sequence, given the module definitions that a callable and a
+     * type declaration name: they aren't among the captured bindings, but using the callable or the
+     * type uses them.
+     */
+    public static Result analyzeTopLevel(
+            TypedProgramTree tree,
+            IntFunction<Set<BindingId>> namedByCallable,
+            IntFunction<Set<BindingId>> namedByType) {
         if (tree == null || tree.topLevelStatements().isEmpty()) {
             return Result.EMPTY;
         }
-        return analyzeStatements(tree, tree.topLevelStatements());
+        Liveness pass = new Liveness(tree, namedByCallable, namedByType);
+        return pass.statements(tree.topLevelStatements());
     }
 
     /** Analyzes an ordered statement sequence. */
@@ -120,12 +150,15 @@ public final class Liveness {
         if (tree == null || stmts == null || stmts.isEmpty()) {
             return Result.EMPTY;
         }
-        Liveness pass = new Liveness(tree);
+        return new Liveness(tree).statements(stmts);
+    }
+
+    private Result statements(List<TypedExpr> stmts) {
         BitSet live = new BitSet();
         for (int i = stmts.size() - 1; i >= 0; i--) {
-            live = pass.transfer(stmts.get(i), live);
+            live = transfer(stmts.get(i), live);
         }
-        return pass.buildResult(live);
+        return buildResult(live);
     }
 
     /** Analyzes a single expression (useful for unit tests and ad-hoc bodies). */
@@ -159,7 +192,7 @@ public final class Liveness {
         }
     }
 
-    private void useAll(BitSet set, List<BindingId> ids) {
+    private void useAll(BitSet set, Collection<BindingId> ids) {
         if (ids != null) {
             for (BindingId id : ids) {
                 use(set, id);
@@ -200,24 +233,29 @@ public final class Liveness {
         }
     }
 
-    /** Applies all active enclosing {@code finally} blocks in inner-to-outer order (reverse). */
-    private BitSet applyActiveFinallies(BitSet targetLive) {
-        if (finallyStack.isEmpty()) {
-            return copy(targetLive);
-        }
+    /**
+     * Applies, in reverse, the {@code finally} blocks a jump runs: the active ones, except the
+     * {@code enclosing} outermost ones, which also enclose the jump's target.
+     */
+    private BitSet applyActiveFinallies(BitSet targetLive, int enclosing) {
         // In forward execution, on jump out, inner finally runs first, then outer finally.
         // In backward order, outer finally runs first, then inner finally.
         List<ActiveFinally> finallies = new ArrayList<>(finallyStack);
         BitSet savedThrow = this.throwLive;
         BitSet cur = copy(targetLive);
         try {
-            for (int i = finallies.size() - 1; i >= 0; i--) {
+            for (int i = finallies.size() - 1 - enclosing; i >= 0; i--) {
                 ActiveFinally af = finallies.get(i);
                 this.throwLive = af.outerThrowLive;
+                // A jump inside this block runs only the blocks around it.
+                finallyStack.clear();
+                finallyStack.addAll(finallies.subList(i + 1, finallies.size()));
                 cur = transferWithoutRecording(af.body, cur);
             }
             return cur;
         } finally {
+            finallyStack.clear();
+            finallyStack.addAll(finallies);
             this.throwLive = savedThrow;
         }
     }
@@ -373,19 +411,24 @@ public final class Liveness {
             case TypedExpr.Literally lit -> transfer(lit.body(), out);
             case TypedExpr.Break b -> {
                 LoopTargets loop = resolveLoop(b.targetLoop());
-                BitSet target = loop != null ? applyActiveFinallies(loop.breakLive) : new BitSet();
+                BitSet target =
+                        loop != null
+                                ? applyActiveFinallies(loop.breakLive, loop.enclosingFinallies)
+                                : new BitSet();
                 recordLiveAfter(b.nodeId(), target);
                 yield b.value() != null ? transfer(b.value(), target) : target;
             }
             case TypedExpr.Continue c -> {
                 LoopTargets loop = resolveLoop(c.targetLoop());
                 BitSet target =
-                        loop != null ? applyActiveFinallies(loop.continueLive) : new BitSet();
+                        loop != null
+                                ? applyActiveFinallies(loop.continueLive, loop.enclosingFinallies)
+                                : new BitSet();
                 recordLiveAfter(c.nodeId(), target);
                 yield target;
             }
             case TypedExpr.Return r -> {
-                BitSet target = applyActiveFinallies(new BitSet());
+                BitSet target = applyActiveFinallies(new BitSet(), 0);
                 recordLiveAfter(r.nodeId(), target);
                 yield r.value() != null ? transfer(r.value(), target) : target;
             }
@@ -505,7 +548,7 @@ public final class Liveness {
     }
 
     private BitSet transferWhile(TypedExpr.While w, BitSet liveAfter) {
-        LoopTargets targets = new LoopTargets(copy(liveAfter), new BitSet());
+        LoopTargets targets = new LoopTargets(copy(liveAfter), new BitSet(), finallyStack.size());
         loopStack.push(targets);
         if (w.loopId() != null) {
             loopsById.put(w.loopId(), targets);
@@ -532,7 +575,7 @@ public final class Liveness {
     }
 
     private BitSet transferFor(TypedExpr.For f, BitSet liveAfter) {
-        LoopTargets targets = new LoopTargets(copy(liveAfter), new BitSet());
+        LoopTargets targets = new LoopTargets(copy(liveAfter), new BitSet(), finallyStack.size());
         loopStack.push(targets);
         if (f.loopId() != null) {
             loopsById.put(f.loopId(), targets);
@@ -561,7 +604,7 @@ public final class Liveness {
     }
 
     private BitSet transferForever(TypedExpr.Forever fv, BitSet liveAfter) {
-        LoopTargets targets = new LoopTargets(copy(liveAfter), new BitSet());
+        LoopTargets targets = new LoopTargets(copy(liveAfter), new BitSet(), finallyStack.size());
         loopStack.push(targets);
         try {
             BitSet headerLive = new BitSet();
@@ -718,6 +761,7 @@ public final class Liveness {
         TypedCallable c = tree.callable(callableId);
         if (c != null) {
             useAll(set, c.capturedBindings());
+            useAll(set, namedByCallable.apply(callableId));
         }
     }
 
@@ -728,6 +772,7 @@ public final class Liveness {
         TypedTypeDecl td = tree.typeDecl(typeDeclId);
         if (td != null) {
             useAll(set, td.capturedBindings());
+            useAll(set, namedByType.apply(typeDeclId));
         }
     }
 }

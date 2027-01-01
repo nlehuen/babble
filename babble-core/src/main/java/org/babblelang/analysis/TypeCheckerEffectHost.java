@@ -433,6 +433,11 @@ final class TypeCheckerEffectHost implements EffectHost {
                     }
 
                     @Override
+                    public List<CallableParam> keptParameters(TypeDescriptor node) {
+                        return checker.keptParameters(node);
+                    }
+
+                    @Override
                     public boolean capturesOnlyBorrowedMethodThis(TypeDescriptor node) {
                         return checker.capturesOnlyBorrowedMethodThis(node);
                     }

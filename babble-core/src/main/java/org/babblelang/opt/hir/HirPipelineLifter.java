@@ -214,6 +214,9 @@ final class HirPipelineLifter {
                 curElemVar = prodFor.loopVar();
                 curBinderSym = src.binderSym;
             } else {
+                if (prodFor.loopVar().isCaptured()) {
+                    return null; // A closure reads the variable itself, which fusion removes.
+                }
                 b.aliasVarToBinder(prodFor.loopVar(), curBinderSym);
                 curElemVar = prodFor.loopVar();
             }
@@ -268,6 +271,7 @@ final class HirPipelineLifter {
 
             HirExpr.For consumerFor = (HirExpr.For) stmts.get(consumerForIdx);
             if (consumerFor.elemSamTarget() != null
+                    || consumerFor.loopVar().isCaptured()
                     || (consumerFor.target() != null && consumerFor.target().elemWidenRank() > 0)) {
                 return null;
             }

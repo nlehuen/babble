@@ -75,6 +75,12 @@ public final class HirBuilder {
     int functionCount = 0;
 
     int currentCallableId = -1;
+
+    /**
+     * Parameters that closures capture only to read a {@code dim} from their shape, by callable.
+     */
+    final Map<Integer, Set<HirVar>> dimCaptures = new HashMap<>();
+
     private final java.util.Deque<Map<String, HirVar>> activeNamedVars =
             new java.util.ArrayDeque<>();
 
@@ -172,6 +178,9 @@ public final class HirBuilder {
             HirFunction fn = declLowerer.lowerFunction(cid);
             hirFunctions.put(fn.id(), fn);
         }
+        dimCaptures.forEach((cid, vars) ->
+                hirFunctions.computeIfPresent(
+                        functionIds.get(cid), (_, fn) -> fn.withMoreCaptures(vars)));
 
         Map<Integer, HirClass> hirClasses = new LinkedHashMap<>();
         for (int tid : orderedClasses) {

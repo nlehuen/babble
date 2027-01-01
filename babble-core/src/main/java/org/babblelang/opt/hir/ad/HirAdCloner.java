@@ -197,6 +197,35 @@ class HirAdCloner {
                             f.elemSamTarget(),
                             f.countedRange(),
                             f.meta());
+            case HirExpr.Try t -> {
+                List<HirExpr.HirCatch> catches = new ArrayList<>(t.catches().size());
+                for (HirExpr.HirCatch c : t.catches()) {
+                    catches.add(
+                            new HirExpr.HirCatch(
+                                    var(c.var()),
+                                    c.target(),
+                                    c.body(),
+                                    vars(c.declaredVars()),
+                                    c.opensNamespaceScope(),
+                                    c.declaredNames(),
+                                    c.wideningRank(),
+                                    c.line()));
+                }
+                yield new HirExpr.Try(
+                        t.tryBody(),
+                        vars(t.tryDeclaredVars()),
+                        t.tryOpensNamespaceScope(),
+                        t.tryDeclaredNames(),
+                        t.tryWideningRank(),
+                        catches,
+                        t.finallyBody(),
+                        vars(t.finallyDeclaredVars()),
+                        t.finallyOpensNamespaceScope(),
+                        t.finallyDeclaredNames(),
+                        t.finallyNothrow(),
+                        t.hasFinally(),
+                        t.meta());
+            }
             case HirExpr.Match m -> {
                 HirVar scrutinee = var(m.scrutineeVar());
                 List<HirExpr.MatchArm> arms = new ArrayList<>(m.arms().size());
