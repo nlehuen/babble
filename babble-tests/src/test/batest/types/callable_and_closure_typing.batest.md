@@ -556,7 +556,6 @@ assert(Wrap("ok").inner(42) == 42)
 ## Case 35
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def fact = fn (n: int) -> ( if n <= 1 then ( 1 ) else ( n * recurse(n - 1) ) )
 def early = fn (n: int) -> ( if n < 0 then ( return 0.5 ); n )
 def nullDef = fn (x = null) -> ( x )
@@ -583,7 +582,6 @@ assert(f(true) == 1.0 and f(false) == "a")
 ## Case 38
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def f = fn (x = 1) -> ( x + 1 )
 assert(f() == 2 and f(4) == 5)
 ```

@@ -37,7 +37,7 @@ assert(log == "w;n;")
 ## Repeated `_` function parameters and default values evaluate in left-to-right order
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments that name other variables
 log = ""
 def f = fn io (_: int = step("d1", 10), x: int = step("dx", 20), _: int = step("d2", 30)): int -> (
     step("body", x)

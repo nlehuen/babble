@@ -827,7 +827,7 @@ error[E0213]: Value members are read-only: x
 ```babble
 # skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: Babble Core does not pass this case
 def C = class (private def s: int = 1, def v: int = 2) (
     def m = fn (): int -> ( this.v )
 ) static (
@@ -850,7 +850,7 @@ error[E0211]: s is private
 ```babble
 # skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: Babble Core does not pass this case
 def C = class (private def s: int = 1, def v: int = 2)
 C().s = 5
 ```
@@ -867,7 +867,7 @@ error[E0211]: s is private
 
 ```babble
 # skip interpreter-lean: expects a compile-time diagnostic
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: Babble Core does not pass this case
 def C = class (def v: int = 2) (
     def m = fn (): int -> ( 1 )
 )

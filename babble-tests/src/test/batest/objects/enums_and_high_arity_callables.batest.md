@@ -93,7 +93,6 @@ assert(rest9(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) == 55)
 ## High-arity constructor and interface bridge
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def I9 = interface (def f: fn (int, int, int, int, int, int, int, int, int): int)
 def C9 = class (_: int, _: int, _: int, _: int, _: int, _: int, _: int, _: int, def i: int = 9) implements I9 (
     def f = fn (a: int, _: int, _: int, _: int, _: int, _: int, _: int, _: int, i: int): int -> (a + i + this.i)

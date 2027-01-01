@@ -1,7 +1,7 @@
 /-
   BabbleFormal.Core.Value
   Run-time values of Babble Core and the scalar operators of
-  `org.babblelang.runtime.jvm.Operators` (`BIP046-P3`):
+  `org.babblelang.runtime.jvm.Operators` (`BIP046-I3`):
 
   * `int op int` stays `int` and `int op long`/`long op long` is `long`, both wrapping;
     any `double` operand makes the result `double`; `/` is always floating-point division;

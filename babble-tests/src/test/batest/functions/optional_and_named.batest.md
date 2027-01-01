@@ -278,7 +278,6 @@ assert(f(c: 300, a: 5) == 315)
 ## 33 optional parameters (exceeds 32-bit $spec mask, exercises boxed fallback)
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
 def big = fn (
     a = 1, b = 1, c = 1, d = 1, e = 1, f = 1, g = 1, h = 1, i = 1, j = 1, k = 1,
     l = 1, m = 1, n = 1, o = 1, p = 1, q = 1, r = 1, s = 1, t = 1, u = 1, v = 1,
@@ -293,7 +292,7 @@ assert(big(G: 20, a: 10) == 61)
 ## Interface with optional parameters implemented by class with extra optional parameters (remapMask)
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: named arguments of an unknown function
 def Adder = interface (
     def add: fn (a: int, b: int = ...): int
 )
@@ -311,7 +310,7 @@ run(Plus())
 ## Indirect function calls with optional parameters (monomorphic & polymorphic call sites)
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def f1 = fn (a: int, b: int = 10): int -> ( a + b )
 def f2 = fn (a: int, b: int = 20, c: int = 100): int -> ( a + b + c )
 def invoke = fn (f: fn (a: int, b: int = ...): int): string -> (
@@ -349,7 +348,6 @@ assert(string(Pt(3, y: 9)) == "Pt(x: 3, y: 9)")
 ## Dependent default parameter evaluation with positional and named calls
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
 def fmt = fn (a: int, b: int = 10, c: int = a + b): string -> (
     "" + a + ":" + b + ":" + c
 )
@@ -363,7 +361,6 @@ assert(fmt(5, c: 20) == "5:10:20")
 ## Function with defaulted parameters passed through a higher-order function parameter
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def invoke = fn (func: fn (x: int, y: int, z: int): string): string -> (
     func(10, 20, 30)
 )
@@ -406,7 +403,7 @@ error[E0220]: Missing parameter: b
 ## Function with defaulted trailing parameter satisfies shorter function type
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def f = fn (a: int, b: int = a * 2): int -> ( a + b )
 def indirect: fn (a: int): int = f
 assert(indirect(4) == 12)
@@ -433,7 +430,7 @@ error[E0201]: Type error: expected (a: int): int, got (a: int, b: int): int
 ## Interface super call with optional and named arguments
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def Greeter = interface (
     def withDefault = fn (a: int, b: int = 5): int -> ( a * 10 + b )
 )

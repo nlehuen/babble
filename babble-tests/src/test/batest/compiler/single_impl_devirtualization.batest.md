@@ -36,7 +36,7 @@ fn go (a:obj, b:obj) -> int {pure unique}
 ## Single-impl interface default method, named reorder, and optional bailouts
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: named arguments of an unknown function
 def SI = interface (
     def g: fn (a: int, b: int): int
     def d = fn (a: int): int -> ( a + 1 )

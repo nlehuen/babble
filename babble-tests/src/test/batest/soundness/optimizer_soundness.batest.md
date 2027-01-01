@@ -326,7 +326,6 @@ assert(not cmp(16777217, float(16777216)) and (16777217 > float(16777216)))
 ## Zero-trip while loop with early-exit null check must not hoist guarded field load
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Point = record (x: int)
 def test = fn (p: Point?, n: int): int -> (
     var s = 0
@@ -378,7 +377,6 @@ assert(g3(null, 0) == 0 and g3(Pt(3), 2) == 6)
 ## Early-exit short-circuit null guard inside counted for-loop prevents LICM hoisting
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Pt = record (x: int)
 def g4 = fn (p: Pt?, q: Pt?, n: int): int -> (
     var s = 0
@@ -659,7 +657,6 @@ assert(test(10) == 55)
 ## PipelineRewrite must not clamp a value-returning for loop
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def f = fn (n: int): string? -> (
     for x in 0..n do (
         if x <= 3 then ("v" + x)

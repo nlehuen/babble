@@ -483,7 +483,7 @@ println(s)
 ## Static vs optional-param bridge and inherited interface default collisions
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def B = interface ( def r = fn (x: int, y: int = 10): int -> ( x + y ) )
 def D = class () implements B (
     def r = fn (x: int, y: int = 20): int -> ( x * y )

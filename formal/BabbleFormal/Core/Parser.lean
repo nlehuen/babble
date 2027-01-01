@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Core.Parser
-  A total recursive-descent parser for Babble Core (`BIP046-P3`), following the precedence,
+  A total recursive-descent parser for Babble Core (`BIP046-I3`), following the precedence,
   associativity and newline rules of `Babble.g4`:
 
   * statements are separated by `;` or newlines; a newline may follow an operator, `,`, `=`,

@@ -1,7 +1,7 @@
 /-
   BabbleFormal.Core.Syntax
   Abstract syntax of Babble Core: the expression-oriented subset of `Babble.g4` that the Lean
-  reference interpreter executes (`BIP046-P3`).
+  reference interpreter executes (`BIP046-I3`).
 
   Babble Core keeps the dynamic semantics of the full language on its scalar and functional
   fragment: `int`/`long`/`double`/`bool`/`string`/`null` values, `def`/`var` block scoping with

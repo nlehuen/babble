@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Featherweight.Freeze
-  Babble's `freeze(x)` on an existing `mut shared` graph (`BIP046-P3`, `BIP053` §4.5,
+  Babble's `freeze(x)` on an existing `mut shared` graph (`BIP046-I3`, `BIP053` §4.5,
   `BIP044` Bridge 5). `Run` freezes the mutable part of the graph in place when it passes
   `AliasHeap.isDeeplyUnique`'s criterion (`DeeplyUnique`: nothing else in the program mentions it
   and only it points into it), and throws otherwise. This file proves that the criterion is

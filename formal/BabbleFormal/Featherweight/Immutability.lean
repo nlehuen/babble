@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Featherweight.Immutability
-  Deep immutability for Featherweight Babble (`BIP046-P3`), the operational form of `BIP053`
+  Deep immutability for Featherweight Babble (`BIP046-I3`), the operational form of `BIP053`
   §4.8's invariant: the object graph of a `const shared` object holds only `const shared` objects,
   no reference into it can write it outside the `freeze` region that built it, and no execution
   of a well-typed program changes any object in it once that region has closed.

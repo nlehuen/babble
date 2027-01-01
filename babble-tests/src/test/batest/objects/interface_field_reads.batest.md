@@ -315,7 +315,7 @@ assert(sum(array.of(Rec("a", 1, 0.0), Cls("b"), one, Mut(6))) == 15)
 ## A safe read of a nullable interface value
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: outside the fragment: safe navigation
 def tagOf = fn (t: Tagged?): string? -> (t?.tag)
 assert(tagOf(null) == null)
 assert(tagOf(one) == "one")

@@ -17,7 +17,6 @@ assert(nan(m.pow(-1.0, INF)) and nan(m.pow(-1.0, NINF)))
 ## Definitely-initialized primitive `var` fields stay readable and mutable across constructors
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def Counter = class (initN: int = 0) (
     var n: int = initN
     var flag: bool = false

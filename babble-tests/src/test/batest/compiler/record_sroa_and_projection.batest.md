@@ -106,7 +106,6 @@ fn run (n:int) -> double {nothrow unique}
 ## Direct projection beta-reduction with named/reordered args and widening
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
 def f = fn (a: int, b: int): double -> (
     def v = Vec3(z: 3.0, x: a, y: b)
     v.x + v.y * 10.0 + v.z * 100.0

@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Core.Double
-  Babble's `double` (IEEE-754 binary64) at the edges the JVM fixes exactly (`BIP046-P3`):
+  Babble's `double` (IEEE-754 binary64) at the edges the JVM fixes exactly (`BIP046-I3`):
 
   * `ofRat`: correctly rounded (round-half-even) conversion of an exact non-negative rational,
     used for decimal literals (`Double.parseDouble`) and for `int`/`long` to `double` widening.

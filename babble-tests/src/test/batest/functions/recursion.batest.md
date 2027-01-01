@@ -110,7 +110,7 @@ assert(fib(0) == 1 and fib(1) == 1 and fib(5) == 8 and fib(8) == 34)
 ## Generic mutable Stack push, pop, and join with truthiness while loop
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: Featherweight stuck on a condition that is not a boolean
 def create of T = fn (): mut unique Stack of T -> ( Stack() )
 def l: mut Stack of string = create()
 assert(l.size == 0)
@@ -122,7 +122,6 @@ assert(l.pop() == "hello" and l.size == 1 and l.pop() == "world" and l.size == 0
 ## Generic mutable Stack recursive clear method using recurse()
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def l: mut Stack of string = Stack()
 l.push("c"); l.push("b"); l.push("a")
 assert(l.size == 3)

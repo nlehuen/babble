@@ -271,7 +271,6 @@ assert(not m.wrap(false))
 ## Case 17
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
 def withDef of T = fn (a: T, b: T = a): T -> ( b )
 def withNull of T = fn (a: T, b: T? = null): T? -> ( b )
 assert(withDef(3) == 3)
@@ -284,7 +283,6 @@ assert(withNull("x", "y") == "y")
 ## Case 18
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
 def pairStr of (A, B) = fn io (first: A, second: B): string -> ( "" + first + "-" + second )
 assert(pairStr(second: 2, first: "one") == "one-2")
 ```

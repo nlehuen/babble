@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Core.Run
-  Parse and evaluate a Babble Core program (`BIP046-P3`).
+  Parse and evaluate a Babble Core program (`BIP046-I3`).
 -/
 import BabbleFormal.Core.Parser
 import BabbleFormal.Core.Eval

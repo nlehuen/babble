@@ -1140,7 +1140,6 @@ fn matchGuard () -> int {nothrow unique}
 ## Constant-condition branch adaptation across primitive, widened, and nullable types
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def adaptIf = fn (x: int): double -> (
     def a: double = (if true then (1) else (2.5))
     def b: double = (if true then (x) else (x + 1)) + 1.0

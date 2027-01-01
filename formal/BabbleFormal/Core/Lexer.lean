@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Core.Lexer
-  A total lexer for the tokens of `Babble.g4` that Babble Core uses (`BIP046-P3`).
+  A total lexer for the tokens of `Babble.g4` that Babble Core uses (`BIP046-I3`).
 
   Newlines are tokens (the grammar's `NL`); spaces, tabs and comments (`# ...` and
   `#( ... #)`) are skipped. Every token keeps its raw source text, which the parser

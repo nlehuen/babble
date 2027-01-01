@@ -415,7 +415,7 @@ fn twice () -> int {nothrow}
 ## Matching default parameters need no adapting thunk (BIP025-D7)
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def R = interface (
     def f: fn (n: int, k: int = ...): int
 )

@@ -94,7 +94,6 @@ Choice(shape: BIG, size: SMALL)
 ## A nullable recursive field holds null at the end of the chain
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Node = record (v: int, next: Node?)
 def total = fn (n: Node?): int -> (
     var t = 0
@@ -117,7 +116,6 @@ assert(total(null) == 0)
 ## String fields hold strings and null
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Named = record (name: string, alias: string?)
 def n = Named("a", null)
 assert(n.name + "b" == "ab")

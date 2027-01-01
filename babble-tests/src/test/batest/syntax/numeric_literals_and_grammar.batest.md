@@ -577,7 +577,6 @@ assert(p.first == 1 and p.second == 3)
 ## Reserved keywords allowed as member definitions and dot selectors
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
 def api = (class () (
     def do = 10
     def catch = 5
@@ -589,7 +588,6 @@ assert(api.match(a: api.do, b: api.catch,) == 15)
 ## Nullable tuple shorthand with union and function elements
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def t: tuple? of (int | string, fn (): int,) = null
 assert(t == null)
 t

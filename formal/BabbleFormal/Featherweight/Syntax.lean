@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Featherweight.Syntax
-  Featherweight Babble (`BIP046-P3`): a small-step heap calculus for type safety and for
+  Featherweight Babble (`BIP046-I3`): a small-step heap calculus for type safety and for
   `BIP053`'s reference capabilities.
 
   Types are `int`, `bool`, `long`, `double`, `string`, `exn`, functions, `ref T` (the cell a
@@ -380,8 +380,30 @@ def scalarKind? : BabbleFormal.Core.Value → Option SK
   | .str _ => some .string
   | _ => none
 
+def Expr.isValue : Expr → Bool
+  | .int _ | .bool _ | .lit _ | .exn _ | .loc _ | .lam .. => true
+  | _ => false
+
+theorem Expr.isValue_iff {e : Expr} : e.isValue = true ↔ Value e := by
+  constructor
+  · intro h
+    cases e <;> simp [Expr.isValue] at h
+    all_goals first | exact .int | exact .bool | exact .lit | exact .exn | exact .loc | exact .lam
+  · intro h; cases h <;> rfl
+
+/-- The `null` of a translated program (`FromCore`): the exception value of code `-1`. -/
+def Expr.isNull : Expr → Bool
+  | .exn c => c = -1
+  | _ => false
+
+/-- Whether two values, one of them `null`, are equal: only `null` equals `null`. It reads no
+store, so comparing a reference with `null` tells nothing of the object. -/
+def nullEq? (a b : Expr) : Option Bool :=
+  if a.isValue && b.isValue && (a.isNull || b.isNull) then some (a.isNull && b.isNull) else none
+
 /-- `a op b` on two scalar literals, computed by Babble Core's `binOp`: its only exception,
-`ArithmeticException: / by zero`, is thrown as code 0. -/
+`ArithmeticException: / by zero`, is thrown as code 0. Any value compares with
+`null`, outside the type system: `sig` types only scalars. -/
 def BinOp.apply (op : BinOp) (a b : Expr) : Option Expr :=
   match a.scalar?, b.scalar? with
   | some x, some y =>
@@ -389,7 +411,10 @@ def BinOp.apply (op : BinOp) (a b : Expr) : Option Expr :=
     | .ok v => Expr.ofScalar? v
     | .error (.exn _) => some (.throw (.exn 0))
     | .error _ => none
-  | _, _ => none
+  | _, _ => match op with
+    | .eq => (nullEq? a b).map .bool
+    | .ne => (nullEq? a b).map fun r => .bool !r
+    | _ => none
 
 /-- An evaluation frame: a term with one hole, evaluated left to right. -/
 inductive Frame where

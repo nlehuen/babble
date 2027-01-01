@@ -122,7 +122,6 @@ error[E0302]: Function bad violates deterministic guarantee: mark function as vo
 ## Symbolic non-borrowed callback parameter propagates shared to HOF parameter
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def fwdStore = fn (h: mut Holder, b: shared Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
 def h = Holder()
 fwdStore(h, Box(7), storeBox)
@@ -200,7 +199,7 @@ assert(outer() == 12)
 ## Symbolic HOF with omitted default second callback uses defaultCallbackEffects
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments that name other variables
 def idBox = fn (b: Box): Box -> ( b )
 def readBox = fn (b: Box): int -> ( b.v )
 def pipeOpt = fn (b: Box, f: fn (Box): Box = idBox, g: fn (Box): int = readBox): int -> ( g(f(b)) )
@@ -210,7 +209,7 @@ assert(pipeOpt(Box(7), fn (b: Box): Box -> ( Box(b.v + 1) )) == 8)
 ## Symbolic HOF with omitted first callback via named argument scans past null callback
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: default arguments that name other variables
 def idBox = fn (b: Box): Box -> ( b )
 def readBox = fn (b: Box): int -> ( b.v )
 def pipeOpt = fn (b: Box, f: fn (Box): Box = idBox, g: fn (Box): int = readBox): int -> ( g(f(b)) )
@@ -220,7 +219,7 @@ assert(pipeOpt(Box(7), g: fn (b: Box): int -> ( b.v * 3 )) == 21)
 ## Symbolic HOF with all callbacks omitted returns base summary
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments that name other variables
 def idBox = fn (b: Box): Box -> ( b )
 def readBox = fn (b: Box): int -> ( b.v )
 def pipeOpt = fn (b: Box, f: fn (Box): Box = idBox, g: fn (Box): int = readBox): int -> ( g(f(b)) )
@@ -276,7 +275,6 @@ assert(r == 8 and h.ref != null)
 ## Transitive HOF forwarding composes paramFlow through mut and shared wrappers
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def inner = fn (h: mut Holder, b: shared Box, f: fn (mut Holder, shared Box)) -> ( f(h, b) )
 def outer = fn (h: mut Holder, b: shared Box, g: fn (mut Holder, shared Box)) -> ( inner(h, b, g) )
 def h = Holder()

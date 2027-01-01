@@ -25,7 +25,6 @@ def Box = class () (
 ## Case 1
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def c = Counter("hits")
 assert(c.step() == 1)
 assert(c.step(5) == 6)
@@ -35,7 +34,7 @@ assert(c.describe() == "hits=6")
 ## Case 2
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def c = Counter.create("hits")
 assert(Counter.initial == 10)
 assert(c.step() == 11)
@@ -46,7 +45,6 @@ assert(c.describe() == "hits=16")
 ## Case 3
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def Vec = class (def i: int, def d: double, var b: bool) (
     def sum = fn (): double -> ( this.i + this.d )
     def toggle = fn mut (): bool -> ( this.b = not this.b; this.b )
@@ -60,7 +58,6 @@ assert(not v.b)
 ## Forward read of instance member in constructor body ($defined bitmask)
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def Bad = class () (
     def a = this.b
     def b = 1
@@ -77,7 +74,7 @@ Member used before definition: b
 ```babble
 # skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: Babble Core does not pass this case
 def b = Box()
 print(b.secret)
 ```
@@ -94,7 +91,7 @@ error[E0211]: secret is private
 
 ```babble
 # skip interpreter-lean: expects a compile-time diagnostic
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: Babble Core does not pass this case
 def b = Box()
 print(b.missing)
 ```
@@ -111,7 +108,7 @@ error[E0210]: No such member: missing
 
 ```babble
 # skip interpreter-lean: expects a compile-time diagnostic
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: Babble Core does not pass this case
 def b = Box()
 b.get = b.get
 ```

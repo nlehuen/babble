@@ -54,7 +54,6 @@ assert(restStr("h", "x", "y") == "h:2")
 ## Nullable nominal fields, constructor params, and nullable defaults
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def head = Link("a", Link("b", null))
 assert(head.walk("") == "a,b")
 def acceptOpt = fn (x: Link? = null): string -> (if x == null then ("nil") else (x.label))

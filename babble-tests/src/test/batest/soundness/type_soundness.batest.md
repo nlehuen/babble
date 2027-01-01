@@ -790,7 +790,7 @@ error[E0201]: Type error: expected int, got string
 ## A method's default argument may call the method itself with the right types
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def C = class () (
     def g = fn (x: int = 0): int -> ( if x > 3 then (x) else (this.g(x + 1)) )
     def h = fn (n: int = this.g(5)): int -> ( n )
@@ -976,7 +976,6 @@ error[E0202]: Missing type: x
 ## A defaulted parameter is known in the method's own body
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def C = class () (
     def g = fn (x = 0): int -> ( if x > 3 then (x) else (this.g(x + 1)) )
 )
@@ -1110,7 +1109,7 @@ error[E0401]: Field may not be initialized by init: x
 ## Default parameter reading forward def field must not bypass TDZ (BIP032 round 20)
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def DefBox = class () (
     def a: string = (fn (x: string = this.b): string -> ( x ))()
     def b: string = "ok"

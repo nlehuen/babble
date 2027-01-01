@@ -20,7 +20,7 @@ export def Pair = record (a: int(> 0), b: int(> 0))
 ## Polymorphic unboxed-record interface companions and optional arg bailout
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def P = record (a: int, b: int)
 def C = interface ( def run: fn (P): int; def opt = fn (p: P, k: int = 1): int -> (p.a + k) )
 def A = class () implements C ( def run = fn (p: P): int -> (p.a + p.b) )
@@ -308,7 +308,6 @@ fn runSole (o:obj) -> int {pure unique}
 ## Interface nullable receiver and boxed return kind
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def PR = record (x: int)
 def R = interface ( def p: fn (PR): PR )
 def A = class () implements R ( def p = fn (q: PR): PR -> ( PR(q.x + 1) ) )
@@ -399,7 +398,7 @@ fn goU2 (u:obj) -> int {nothrow unique}
 ## Unboxed companion bailout: default parameter and borrow escape
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def P = record (a: int, b: int)
 def U = interface ( def dm: fn (P, int): int; def em: fn (P): int )
 def hold = fn (p: P): int -> ( p.a )

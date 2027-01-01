@@ -33,7 +33,7 @@ assert(runWhile() == 42.0)
 ## Case 3
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
+# skip verifier-lean: Featherweight stuck on an operator on operands outside its types
 def unionWhile = fn (var k: int) -> ( while k < 2 do ( k += 1; 42 ) )
 def w: double? = while false do ( 1 )
 while false do ( 1 )
@@ -129,7 +129,6 @@ assert(f1(3) == 3.0)
 ## Case 9
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def r1 = fn () -> ( return null )
 def r2 = fn (): any? -> ( return null )
 assert(r1() == null and r2() == null)

@@ -198,7 +198,7 @@ warning[W0004]: Redundant type test: int is always int
 ## Default for 'a' binds outer b, skipping the later parameter b in the same list
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments that name other variables
 def b = 10
 def f = fn (a: int = b, b: int = 1): int -> ( a + b )
 assert(f() == 11)

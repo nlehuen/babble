@@ -21,7 +21,6 @@ assert(immediate == 21)
 ## Explicit output test: void-returning println evaluates to null
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def ping = fn io (): any? -> ( println("pong") )
 def r = ping()
 assert(r == null)
@@ -142,7 +141,6 @@ error[E0201]: Type error: expected int, got string
 ## Non-primitive ($direct-only, hasSpec == false) optional params and recursive default
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def join = fn (a: string, b: string = "!"): string -> ( a + b )
 def repeat = fn (s: string, n: int = 2): string -> ( if n <= 0 then ( "" ) else ( s + recurse(s, n - 1) ) )
 assert(join("hi") == "hi!" and join("yo", "?") == "yo?" and repeat("a") == "aa")
@@ -189,7 +187,7 @@ assert(widenParam(gNullable, 5) == 15)
 ## Dynamic bound method calls through TypedCallCache (IS_BOUND_METHOD / incompatible spec)
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def C = class (def base: int) (
     def fInt = fn (x: int): int -> ( this.base + x )
     def fOpt = fn (x: int, d: int = 5): int -> ( this.base + x + d )

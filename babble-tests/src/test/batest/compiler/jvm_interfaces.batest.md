@@ -402,7 +402,7 @@ top-level:
 ## Interface override adding optional defaulted parameters and dispatch through base signature
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def D = class () implements Opt
 def C = class () implements Opt (
     def apply = fn (x: int, s: int = 25): int -> (x + s)

@@ -1,6 +1,6 @@
 /-
   BabbleFormal.Featherweight.FromCore
-  From Babble Core to Featherweight Babble (`BIP046-P3`): a translation of the fragment the two
+  From Babble Core to Featherweight Babble (`BIP046-I3`): a translation of the fragment the two
   share, and a differential run of both on the `.batest.md` specifications.
 
   The translation follows Babble Core's own model of variables: every variable is a cell, so a
@@ -79,8 +79,8 @@
   standard output and uncaught exceptions. A class definition without static members, and a
   function literal outside the fragment, have no effect when evaluated: they become an opaque
   value, on which any operation is stuck, so a program that uses them is not judged. What the
-  translation rejects is outside the shared fragment: safe navigation, comparisons with `null`,
-  typed `catch` clauses, named and default arguments. A concatenation of a string and an instance
+  translation rejects is outside the shared fragment: safe navigation, typed `catch` clauses, and a
+  function with default arguments called as a value (`TState.underApplied`). A concatenation of a string and an instance
   outside `print` is stuck, as Featherweight's `+` takes scalars only.
 -/
 import BabbleFormal.Core.Run
@@ -261,6 +261,16 @@ structure ObjS where
   values : List Core.Value := []
   deriving Inhabited
 
+/-- What a call needs beyond its callee's kind: the parameters' names and default values. -/
+inductive SigKey where
+  /-- A function literal that initializes a `def` of this name. -/
+  | fn (name : String)
+  /-- The constructor of a class. -/
+  | ctor (k : Nat)
+  /-- A method of a class. -/
+  | meth (k : Nat) (name : String)
+  deriving BEq, Repr
+
 structure TState where
   fresh : Nat := 0
   /-- The message Babble Core reports for each exception code. -/
@@ -285,6 +295,20 @@ structure TState where
   deadUntyped : Bool := false
   /-- The interfaces of each statically laid-out class, or the members of an interface. -/
   objInfo : Array ObjS := #[]
+  /-- The parameters of the functions, constructors and methods a call can name. -/
+  sigs : List (SigKey × List Core.Param) := []
+  /-- The method the last translated member access reads. -/
+  lastMeth : Option SigKey := none
+  /-- The parameters of the function being translated, which `recurse` calls. -/
+  selfParams : Option (List Core.Param) := none
+  /-- For each function with default arguments, the name it is called by (`.m` for a method) if it
+  has one, and how many arguments it needs and takes. -/
+  defaulted : List (Option String × Nat × Nat) := []
+  /-- The names used as values rather than called. -/
+  escaped : List String := []
+  /-- The calls whose callee's parameters are unknown: the callee's name, if it is one, and the
+  number of arguments. -/
+  blindCalls : List (Option String × Nat) := []
 
 abbrev TM := StateT TState (Except String)
 
@@ -416,6 +440,62 @@ def declTypes (stmts : List CE) : List (String × Kind) :=
     | .decl _ name ty _ => some (tyKey name, tyKind ty)
     | _ => none
 
+/-- The scope entry that tells that a name still means the function literal that initialized it:
+an entry of the name itself above it shadows it. -/
+def sigEntry (name : String) : String := "%sig:" ++ name
+
+/-- Record the parameters of a function, and whether it can be called with fewer arguments. -/
+def addSig (key : SigKey) (ps : List Core.Param) : TM Unit := do
+  let same (qs : List Core.Param) : Bool := (repr qs).pretty == (repr ps).pretty
+  if (← get).sigs.any fun (k, qs) => k == key && same qs then return
+  modify fun s => { s with sigs := (key, ps) :: s.sigs }
+
+def addDefaulted (name : Option String) (ps : List Core.Param) : TM Unit := do
+  if ps.any (·.default.isSome) then
+    let need := (ps.filter (·.default.isNone)).length
+    modify fun s => { s with defaulted := (name, need, ps.length) :: s.defaulted }
+
+/-- `addDefaulted` of the methods among `ms`. -/
+def addDefaultedMembers (ms : List Core.Member) : TM Unit := do
+  for m in ms do
+    if let some (.fn f) := m.value then addDefaulted (some ("." ++ m.name)) f.params
+
+/-- Whether a call of a function with default arguments may have been translated without them. -/
+def TState.underApplied (s : TState) : Bool :=
+  s.defaulted.any fun (name, need, total) =>
+    let hidden := name.all s.escaped.contains
+    s.blindCalls.any fun (callee, a) =>
+      need ≤ a && a < total && (hidden || (callee.isSome && callee == name))
+
+/-- Record that the name `x` is used as a value. -/
+def escape (x : String) : TM Unit := modify fun s => { s with escaped := x :: s.escaped }
+
+/-- The methods that operators call (`BinOp.method?`). -/
+def implicitMethods : List String :=
+  ([.add, .sub, .mul, .div, .floorDiv, .mod, .bitAnd, .bitOr, .bitXor, .shl, .shr, .ushr] :
+    List Core.BinOp).filterMap (·.method?)
+
+/-- Record the parameters of a class's constructor and methods. -/
+def addClassSigs (k : Nat) (c : Core.ClassDef) : TM Unit := do
+  let ps : List Core.Param := c.params.map fun p => { name := p.name, ty := p.ty, default := p.default }
+  addSig (.ctor k) ps
+  addDefaulted (some c.name) ps
+  addDefaultedMembers c.members
+  addDefaultedMembers c.statics
+  for m in c.members do
+    if let some (.fn f) := m.value then
+      if !m.mutable then addSig (.meth k m.name) f.params
+      -- These are also called without naming them, with the arguments they need.
+      if f.params.any (·.default.isSome) && (m.name == "toString" || m.name == "compareTo" ||
+          implicitMethods.contains m.name) then
+        throw "default arguments of an operator method"
+
+/-- The parameters recorded for `key`, unless two functions share it. -/
+def sigOf (key : SigKey) : TM (Option (List Core.Param)) := do
+  match (← get).sigs.filter (·.1 == key) with
+  | [(_, ps)] => pure (some ps)
+  | _ => pure none
+
 mutual
 
 /-- What a type annotation tells of a value: a class name in scope types its instances. -/
@@ -523,6 +603,12 @@ def declared (sc : Scope) (s : CE) (k : Kind) : Scope :=
       | k' => k'
     (name, k') :: sc
   | _ => sc
+
+/-- `declared`, and for an immutable function its `sigEntry`. -/
+def declaredSig (sc : Scope) (s : CE) (k : Kind) : Scope :=
+  match s with
+  | .decl false name _ (some (.fn _)) => (sigEntry name, .null) :: declared sc s k
+  | _ => declared sc s k
 
 /-- The value an early `return` left in `%rv`: the cell's, or its thunk's (`%rvbox`). -/
 def rvGet (sc : Scope) : FE :=
@@ -1044,9 +1130,23 @@ def litMatch (v : Core.Value) (x : FE) (kx : Kind) : TM FE := do
     else pure (.bool false)
   | _ => dyn "an enum's fromValue of a value of unknown kind"
 
+/-- `a == b`, or `a != b` with `neg`, where one operand is `null`. The kind of the other does
+not tell that it is not `null`, as the kind of `int?` is `int`'s. -/
+def nullTest (neg : Bool) (a b : FE × Kind) : TM FE := do
+  match a.2, b.2 with
+  | .dead, _ | _, .dead => dyn "a dead class as an operand"
+  | .null, .null => pure (seqE a.1 (seqE b.1 (.bool !neg)))
+  | .null, _ | _, .null =>
+    -- A term of kind `null` may be a loop or a call: its value is dropped.
+    let side (x : FE × Kind) : FE := if x.2 == .null then seqE x.1 nullE else x.1
+    pure (.bin (if neg then .ne else .eq) (side a) (side b))
+  | _, _ => throw "comparison without null"
+
 /-- `a op b` on translated operands, evaluated left to right: Featherweight's operators are Babble
 Core's on scalars, and instances call their operator methods. -/
 def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) := do
+  if (op == .eq || op == .ne) && (a.2 == .null || b.2 == .null) then
+    return (← nullTest (op == .ne) a b, .bool)
   if let .klass .. := a.2 then dyn "a class as an operand"
   if let .klass .. := b.2 then dyn "a class as an operand"
   if let .view i := a.2 then
@@ -1090,7 +1190,6 @@ def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) 
     if isObj then
       let neg (e : FE) : FE := if op == .ne then notE e else e
       match a.2, b.2 with
-      | .null, _ | _, .null => throw "comparison with null"
       | ka, kb =>
         if ka.isNum || kb.isNum || ka == .bool || kb == .bool then
           -- An instance never equals a scalar.
@@ -1126,8 +1225,6 @@ def binop (op : Core.BinOp) (a : FE × Kind) (b : FE × Kind) : TM (FE × Kind) 
         (.letE d (.bin .sub (.get (.var x) (slotVal 1)) (.get (.var y) (slotVal 1))) cmp)), .bool)
     if isObj then throw "comparison of instances"
   | _ => pure ()
-  if (op == .eq || op == .ne) && (a.2 == .null || b.2 == .null) then
-    throw "comparison with null"
   if op == .add && a.2 == .string then
     if let .inst kb := b.2 then
       let x ← fresh "a"
@@ -1169,12 +1266,12 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
       -- A statically laid-out class is only constructed.
       | some (.ctor ..) => dyn "a class as a value"
       | some .dead => dyn "an interface, or a class whose slots have no types"
-      | some k => pure (.deref (.var x), k)
+      | some k => do escape x; pure (.deref (.var x), k)
       | none => throw s!"the name {x} as a value"
     | .recurse =>
       if (sc.lookup "recurse").isSome then pure (.deref (.var "recurse"), .unknown)
       else throw "recurse outside a function"
-    | .decl _ name ty value => do
+    | .decl m name ty value => do
       -- A class's own methods construct it by the name its definition initializes.
       let sc' ← match value with
         | some (.classE c) =>
@@ -1186,6 +1283,10 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
             let ps := c.params.map fun p => kindOfTy sc p.ty
             pure ((name, if c.statics.isEmpty then Kind.ctor k ps else Kind.klass k ps) :: sc)
           else pure ((name, Kind.cls k) :: sc)
+        | some (.fn f) => do
+          if m then pure sc else
+          addSig (.fn name) f.params
+          pure (if (sc.lookup name).isSome then (sigEntry name, .null) :: sc else sc)
         | _ => pure sc
       let (v, k) ← match value with
         | some ve => do pure (widen ty (← trAt n sc' false (kindOfTy sc ty) ve))
@@ -1348,7 +1449,14 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
           | none => primary
         pure (.letE v (.tryE caught x onThrow) (seqE f' (.var v)), k)
     | .range .. => throw "ranges as values"
-    | .nullCoalesce .. => throw "null coalescing"
+    | .nullCoalesce a b => do
+      let (a', ka) ← tr n sc false a
+      let (b', kb) ← tr n sc false b
+      if ka == .null then return (seqE a' b', kb)
+      if let .inst c := kb then
+        if !(← objS c).parents.isEmpty then dyn "an instance where a view may be expected"
+      let x ← fresh "x"
+      pure (.letE x a' (.ite (.bin .eq (.var x) nullE) b' (.var x)), merge ka kb)
     | .isIn .. => throw "in over a non-range"
     | .forIn .. => throw "for over a non-range"
     | .brk v =>
@@ -1398,6 +1506,8 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
     | .member o name safe => do
       if safe then throw "safe navigation"
       let (o', ko) ← tr n sc false o
+      modify fun s => { s with lastMeth := none }
+      escape ("." ++ name)
       if (← get).staticObj then
         match ko with
         | .inst kc =>
@@ -1412,7 +1522,9 @@ def tr : Nat → Scope → Bool → CE → TM (FE × Kind)
               return (.letE r o' (.lam t (Kind.inst kc).annot
                 (.bin .sub (.get (.var r) (sVal 1)) (.get (.var t) (sVal 1)))),
                 .fn [.inst kc] .int)
-          return ← staticGet kc o' name o.isThis
+          let r ← staticGet kc o' name o.isThis
+          modify fun s => { s with lastMeth := some (.meth kc name) }
+          return r
         | .klass kc _ =>
           let some m := (← get).classes[kc]? | dyn "unknown class"
           if m.kind == .enum && (name == "values" || name == "valueOf" ||
@@ -1606,7 +1718,7 @@ def trStmts : Nat → Scope → Bool → Bool → List String → List CE → TM
   | n + 1, sc, tail, discard, lc, s :: rest => do
     let last := rest.isEmpty
     let (s', k) ← if last && !discard then tr n sc tail s else trD n sc s
-    let sc' := declared sc s k
+    let sc' := declaredSig sc s k
     -- A declaration in `lc` binds its cell where it runs (`localDecls`).
     if let .decl _ name _ _ := s then
       if lc.contains name then
@@ -1635,7 +1747,7 @@ def trStmtsRet : Nat → Scope → List String → List CE →
         if why != "return outside tail position" then throw why
         let (s', k) ← trS (("%ret", .unknown) :: sc)
         pure (s', k, true)
-    let sc' := declared sc s k
+    let sc' := declaredSig sc s k
     let here : Option (String × FE) := match s, s' with
       | .decl _ name _ _, .assign (.var x) v =>
         if !jumps && lc.contains name && x == name then some (name, v) else none
@@ -1661,8 +1773,9 @@ function. -/
 def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
   | 0, _, _ => throw "too deep"
   | n + 1, sc, f => do
-    for p in f.params do
-      if p.default.isSome then throw "default arguments"
+    addDefaulted f.name f.params
+    let outerParams := (← get).selfParams
+    modify fun s => { s with selfParams := some f.params }
     -- A type parameter may shadow a class: a generic function's types say nothing of kinds.
     let kindOfTy (sc : Scope) := kindOfTy (if f.generic then [] else sc)
     let pks := f.params.map fun p => kindOfTy sc p.ty
@@ -1701,6 +1814,7 @@ def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
           let x ← fresh "x"
           pure (.tryE b x (.ite (.deref (.var "%rf")) (rvGet sc') (.throw (.var x))))
       pure (.letE "%rf" (.ref (.bool false)) (.letE "%rv" (.ref retDefault) b), Kind.unknown)
+    modify fun s => { s with selfParams := outerParams }
     let self ← fresh "self"
     let (body, kr) ← coerce target (widen f.ret (body, kb))
     let kr := match f.ret with
@@ -1718,10 +1832,10 @@ def trFn : Nat → Scope → Core.FnDef → TM (FE × Kind)
 def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × Kind)
   | 0, _, _, _, _ => throw "too deep"
   | n + 1, sc, callee, args, site => do
-    if args.any (·.name.isSome) then throw "named arguments"
     let builtin := match callee with
       | .var x => if (sc.lookup x).isSome then none else Core.Builtin.ofName? x
       | _ => none
+    if builtin.isSome && args.any (·.name.isSome) then throw "named arguments of a built-in"
     match builtin with
     | some .print | some .println => do
       let mut pieces : Array FE := #[]
@@ -1759,6 +1873,7 @@ def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × 
         body := seqE a' body
       pure (body, .null)
     | none => do
+      modify fun s => { s with lastMeth := none }
       let (f, kf) ← match callee with
         | .var x => match sc.lookup x with
           | some (.ctor k ps) => pure ((.deref (.var x) : FE), Kind.ctor k ps)
@@ -1768,6 +1883,9 @@ def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × 
       let f : FE := match kf with
         | .klass .. => .get f 0
         | _ => f
+      let ctorOf : Option Nat := match kf with
+        | .ctor k _ | .klass k _ | .cls k => some k
+        | _ => none
       let kf : Kind := match kf with
         | .ctor k ps | .klass k ps => .fn ps (.inst k)
         | k => k
@@ -1775,7 +1893,29 @@ def trCall : Nat → Scope → CE → List Core.Arg → Core.Site → TM (FE × 
       let fn : FE := match kf with
         | .cls _ => .get f fCtor
         | _ => f
-      let (call, k) ← trArgs n sc fn kf args
+      let sig ← match callee, kf with
+        | .var x, .fn .. | .var x, .unknown =>
+          -- The name means the function literal unless a nearer entry shadows it.
+          match sc.find? fun (y, _) => y == x || y == sigEntry x with
+          | some (y, _) => if y == x then pure none else sigOf (.fn x)
+          | none => pure none
+        | .recurse, _ => pure (← get).selfParams
+        | .member .., .fn .. | .member .., .unknown => do
+          match (← get).lastMeth with
+          | some key => sigOf key
+          | none => pure none
+        | _, _ => pure none
+      let sig ← match ctorOf with
+        | some k => sigOf (.ctor k)
+        | none => pure sig
+      -- The callee is called, not used as a value.
+      let name := match callee with
+        | .var x => some x
+        | .member _ m _ => some ("." ++ m)
+        | _ => none
+      if name.isSome && (← get).escaped.head? == name then
+        modify fun s => { s with escaped := s.escaped.tail }
+      let (call, k) ← trCallArgs n sc fn kf name sig args
       pure (call, match kf with
         | .cls _ => .obj
         | _ => k)
@@ -1794,6 +1934,72 @@ def trAt : Nat → Scope → Bool → Kind → CE → TM (FE × Kind)
       pure (.ite (← truth kc c') t' e', target)
     | .view _, .block [] [x] => trAt n sc tail target x
     | _, _ => coerce target (← tr n sc tail e)
+
+/-- Apply `f`, of kind `kf`, to `args`, where `sig` gives its parameters if they are known and `name`
+the name it is called by. When
+arguments are named or missing, they are evaluated in the call's order, as Babble Core does, then
+each default value in turn, which may mention the parameters before it and nothing else: another
+variable it names would be the function's, not the caller's. -/
+def trCallArgs : Nat → Scope → FE → Kind → Option String → Option (List Core.Param) → List Core.Arg →
+    TM (FE × Kind)
+  | 0, _, _, _, _, _, _ => throw "too deep"
+  | n + 1, sc, f, kf, name, sig, args => do
+    let some params := sig | do
+      if args.any (·.name.isSome) then throw "named arguments of an unknown function"
+      modify fun s => { s with blindCalls := (name, args.length) :: s.blindCalls }
+      trArgs n sc f kf args
+    if args.length == params.length && args.all (·.name.isNone) then
+      return ← trArgs n sc f kf args
+    let (pks, kr) : List (Option Kind) × Kind := match kf with
+      | .fn ps r => if ps.length == params.length then (ps.map some, r)
+        else (params.map fun _ => none, .unknown)
+      | _ => (params.map fun _ => none, .unknown)
+    let conv (pk : Option Kind) (sc : Scope) (e : CE) : TM (FE × Kind) := do
+      match pk with
+      | some k => pure (widenTo pk (← trAt n sc false k e))
+      | none => do
+        let a ← tr n sc false e
+        if let .inst c := a.2 then
+          if !(← objS c).parents.isEmpty then
+            dyn "an instance of a class with interfaces passed to a function of unknown kind"
+        pure a
+    let fv ← fresh "f"
+    let mut binds : Array (FE → FE) := #[.letE fv f]
+    -- The arguments, by the index of their parameter.
+    let mut given : List (Nat × String) := []
+    let mut pos := 0
+    for a in args do
+      let i ← match a.name with
+        | none => pure pos
+        | some nm => match params.findIdx? (·.name == nm) with
+          | some i => pure i
+          | none => throw "an argument without a parameter"
+      if a.name.isNone then pos := pos + 1
+      if i ≥ params.length || (given.lookup i).isSome then
+        throw "an argument without a parameter"
+      let t ← fresh "a"
+      binds := binds.push (.letE t (← conv (pks[i]?.join) sc a.value).1)
+      given := given ++ [(i, t)]
+    let usesCells := params.any (·.default.isSome)
+    let mut dsc : Scope := []
+    let mut vals : Array String := #[]
+    for (p, i) in params.zipIdx do
+      let t ← match given.lookup i with
+        | some t => pure t
+        | none => do
+          let some d := p.default | throw "a missing argument"
+          let t ← fresh "d"
+          let dsc' := dsc
+          let (d', _) ← orElse (conv (pks[i]?.join) dsc' d) fun _ =>
+            throw "default arguments that name other variables"
+          binds := binds.push (.letE t d')
+          pure t
+      vals := vals.push t
+      if usesCells then
+        binds := binds.push (.letE p.name (.ref (widen p.ty (.var t, .unknown)).1))
+        dsc := (p.name, (pks[i]?.join).getD .unknown) :: (tyKey p.name, tyKind p.ty) :: dsc
+    let call := vals.foldl (fun acc t => .app acc (.var t)) (.var fv : FE)
+    pure (binds.foldr (fun b acc => b acc) call, kr)
 
 /-- Apply `f`, a function of kind `kf`, to `args` one at a time. A function of known kind takes
 its arguments widened and converted to its parameters' kinds, and returns its result's. One of
@@ -1836,6 +2042,7 @@ def trIfaceS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       match outer.lookup p with
       | some (.iface j) => parents := parents ++ [j]
       | _ => dyn "an interface extending an unknown interface"
+    addDefaultedMembers c.members
     let i := (← get).classes.size
     let ownK (m : Core.Member) : Kind := match m.ty, m.value with
       | some _, _ => kindOfTy outer m.ty
@@ -1903,7 +2110,7 @@ def trIfaceS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       | some e =>
         let (v, kv) ← coerce (kindOfTy outer m.ty) (widen m.ty (← tr n sscope false e))
         let cur := ((← get).staticKinds[i]?.bind (·[j]?)).getD .unknown
-        if cur == .unknown then
+        if cur == .unknown && !(m.mutable && kv == .null) then
           modify fun s => { s with staticKinds := s.staticKinds.modify i (·.set! j kv) }
         statics := statics.push
           (seqE (.set (.var cv) (fVal true j) v) (.set (.var cv) (fDef true j) (.bool true)))
@@ -2089,7 +2296,7 @@ def trEnumS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       | some e =>
         let (v, kv) ← coerce (kindOfTy outer m.ty) (widen m.ty (← tr n sscope false e))
         let cur := ((← get).staticKinds[k]?.bind (·[j]?)).getD .unknown
-        if cur == .unknown then
+        if cur == .unknown && !(m.mutable && kv == .null) then
           modify fun s => { s with staticKinds := s.staticKinds.modify k (·.set! j kv) }
         statics := statics ++
           [seqE (.set (.var cv) (fVal true j) v) (.set (.var cv) (fDef true j) (.bool true))]
@@ -2131,11 +2338,10 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     | .iface => dyn "an interface"
     | .enum => return ← trEnumS n sc c
     | _ => pure ()
-    for p in c.params do
-      if p.default.isSome then throw "default arguments"
     -- A class body is not inside the loops and functions around it.
     let outer := sc.filter fun (x, _) => x != "%ret" && x != "%bk" && x != "%lrd"
     let k := (← get).classes.size
+    addClassSigs k c
     let layout := c.layout
     let ps := c.params.map fun p => kindOfTy outer p.ty
     let declaredIn (ms : List Core.Member) (mi : Core.MemberInfo) : Kind :=
@@ -2185,7 +2391,7 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
         let some i := slot m.name | throw s!"no slot for {m.name}"
         let (v, kv) ← coerce (kindOfTy outer m.ty) (widen m.ty (← tr n scope false e))
         let cur := ((← get).slotKinds[k]?.bind (·[i]?)).getD .unknown
-        if cur == .unknown then
+        if cur == .unknown && !(m.mutable && kv == .null) then
           modify fun s => { s with slotKinds := s.slotKinds.modify k (·.set! i kv) }
         steps := steps.push (seqE (seqE (.set (.var o) (sVal i) v)
           (.set (.var o) (sDef i) (.bool true))))
@@ -2244,7 +2450,7 @@ def trClassS : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       | some e =>
         let (v, kv) ← coerce (kindOfTy outer m.ty) (widen m.ty (← tr n sscope false e))
         let cur := ((← get).staticKinds[k]?.bind (·[i]?)).getD .unknown
-        if cur == .unknown then
+        if cur == .unknown && !(m.mutable && kv == .null) then
           modify fun s => { s with staticKinds := s.staticKinds.modify k (·.set! i kv) }
         statics := statics.push
           (seqE (.set (.var cv) (fVal true i) v) (.set (.var cv) (fDef true i) (.bool true)))
@@ -2287,8 +2493,6 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
       let some pm := classes[kp]? | throw "interfaces"
       for (d, j) in pm.defaults.zipIdx do
         unless inh.any (·.1 == d) do inh := inh ++ [(d, .get (.var pv) (pm.defBase + j))]
-    for p in c.params do
-      if p.default.isSome then throw "default arguments"
     let layout := if isIface then [] else c.layout
     -- An interface's own defaults are function literals; it hides the defaults it redeclares.
     let ownDefaults ← if isIface then c.members.filterMapM fun m => do
@@ -2303,6 +2507,7 @@ def trClass : Nat → Scope → Core.ClassDef → TM (FE × Kind)
     let constants := constMembers.map (·.name)
     let nStatic := c.statics.length + constants.length
     let k := classes.size
+    addClassSigs k c
     let inhNames : List String := if isIface then [] else classInh.map (·.1)
     let defNames : List String :=
       if isIface then ifaceInh.map (·.1) ++ ownDefaults.map (·.1) else []
@@ -2511,6 +2716,9 @@ def translate (prog : CE) (fuel : Nat := 100000) : Except String Program := do
         match first with
         | .error why => if why == chainMsg then run { strOut := false } else first
         | .ok r => pure r
+  -- A function with default arguments that reaches a call as a value would be applied to too few.
+  if st.underApplied then
+    throw "default arguments of a function called as a value"
   let out : FE := if st.strOut then .lit (.str "") else nullE
   pure { term := .letE outVar (.ref out) (.letE oidVar (.ref (.int 0)) e),
          messages := st.messages, opaques := st.opaques,

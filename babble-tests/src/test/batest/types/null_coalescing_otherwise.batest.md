@@ -5,7 +5,7 @@ References: BIP081 (`BIP081-D1`–`BIP081-D6`)
 ## Safe navigation with otherwise
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
+# skip verifier-lean: outside the fragment: safe navigation
 def Game = record (currentMap: int, title: string?)
 def Cfg = record (mapNum: int)
 def pickMap = fn (g: Game?, c: Cfg): int -> (g?.currentMap otherwise c.mapNum)
@@ -15,7 +15,7 @@ assert(pickMap(null, Cfg(3)) == 3 and pickMap(Game(7, "E1M7"), Cfg(3)) == 7)
 ## Safe navigation with nullable member coalesces both nulls
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
+# skip verifier-lean: outside the fragment: safe navigation
 def Game = record (title: string?)
 def pickTitle = fn (g: Game?): string -> (g?.title otherwise "untitled")
 assert(pickTitle(null) == "untitled")
@@ -26,7 +26,6 @@ assert(pickTitle(Game("Hangar")) == "Hangar")
 ## Falsy non-null values do not trigger fallback
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def zI: int? = 0
 def zL: long? = 0L
 def zD: double? = 0.0
@@ -39,7 +38,6 @@ assert((fB otherwise true) == false and (eS otherwise "fallback") == "")
 ## Single evaluation of LHS and short-circuiting of RHS
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 var lc = 0
 var rc = 0
 def lhs = fn io (v: int?): int? -> (lc += 1; v)
@@ -53,7 +51,6 @@ assert(lc == 2 and rc == 1)
 ## Chained right-associative otherwise and multiline layout
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def pick = fn (a: string?, b: string?, c: string): string -> (
     a
         otherwise b
@@ -68,7 +65,7 @@ assert(pick(null, null, "c") == "c")
 ## Multiline safe-navigation and otherwise chain
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
+# skip verifier-lean: outside the fragment: safe navigation
 def Box = record (v: int?)
 def u = fn (b: Box?): int -> (
     b
@@ -81,7 +78,6 @@ assert(u(Box(null)) == 99 and u(Box(9)) == 9 and u(null) == 99)
 ## Composing directly with if
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def fromIf = fn (ok: bool, v: int?, d: int): int -> (if ok then (v) otherwise d)
 assert(fromIf(true, 11, 5) == 11 and fromIf(true, null, 5) == 5 and fromIf(false, 11, 5) == 5)
 def twoIf = fn (f: bool, a: int?, b: int?, d: int): int -> (if f then (a) else (b) otherwise d)
@@ -107,7 +103,6 @@ assert((h?.otherwise otherwise 0) == 42 and (hNull?.otherwise otherwise 7) == 7)
 ## Precedence: arithmetic and bitwise bind tighter than otherwise
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def optN: int? = 4
 def nilN: int? = null
 def optStr: string? = null
@@ -120,7 +115,6 @@ assert((optStr otherwise "err: " + "404") == "err: 404")
 ## Precedence: ranges, comparisons, and boolean ops bind looser than otherwise
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def optN: int? = 4
 def nilN: int? = null
 def optFlag: bool? = null
@@ -162,7 +156,6 @@ assert(xs.size() == 0 and wL == 7L and u1 == 7 and u2 == "none" and sN == null)
 ## Generic unconstrained type parameter T with otherwise
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def orD = fn of T (x: T, d: T): T -> (x otherwise d)
 assert(orD(null, "hi") == "hi")
 assert(orD("ok", "hi") == "ok")
@@ -171,7 +164,6 @@ assert(orD("ok", "hi") == "ok")
 ## Early return on RHS and flow-sensitive narrowing
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def Box = record (v: int)
 def earlyRet = fn (b: Box?): int -> (
     b otherwise (return -1)
@@ -188,7 +180,6 @@ assert(defRet(null) == -2 and defRet(Box(9)) == 10)
 ## Narrowing LHS to null inside RHS
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def nRhs = fn (x: int?): int -> (x otherwise (assert(x == null); 99))
 assert(nRhs(null) == 99 and nRhs(5) == 5)
 ```
@@ -209,7 +200,6 @@ assert(a == 3 and b == 6)
 ## Self tail call on RHS and exception propagation parity
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def findEven = fn (n: int): int -> (
     def hit: int? = if n % 2 == 0 then (n) else (null)
     hit otherwise findEven(n - 1)
@@ -237,7 +227,6 @@ assert(c1.v == 100 and c2.v == 5)
 ## Constructor field init and RHS mutation invalidation
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def IT = class (opt: int?) (def x: int; init (this.x = opt otherwise 7))
 def mt = fn (opt: int?): int -> (
     var y: int? = 10
@@ -294,7 +283,6 @@ error[E0212]: Not nullable: "hi: "+opt
 
 ```babble
 # skip babblebabble: reports a different diagnostic
-# skip verifier-lean: outside the fragment: null coalescing
 def x = null otherwise 42
 assert(x == 42)
 ```
@@ -328,7 +316,6 @@ error[E0314]: Unused pure expression
 ## Diverging LHS short-circuits cleanly
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def f = fn (): int -> (
     (return 7) otherwise 99
 )
@@ -355,7 +342,6 @@ error[E0305]: Use of moved variable opt
 
 ```babble
 # skip babblebabble: reports a different diagnostic
-# skip verifier-lean: outside the fragment: null coalescing
 def f = fn (c: bool, x: int?): int -> (if c then (x otherwise 1) else (x otherwise 1))
 assert(f(true, null) == 1 and f(false, 5) == 5)
 ```
@@ -372,7 +358,6 @@ warning[W0014]: Duplicate if/else branches: 'then' and 'else' have identical bod
 
 ```babble
 # skip babblebabble: reports a different diagnostic
-# skip verifier-lean: outside the fragment: null coalescing
 def C = class (opt: int?) (
     def a: int
     def b: int
@@ -444,7 +429,6 @@ assert((oS otherwise 0L) == -32768L and 1.0 / (oF otherwise 1.0) < 0.0)
 ## Var aliasing, RHS mutation, and try/catch/finally with otherwise
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 var x: int? = null
 def r1 = x otherwise (x = 5; 10)
 def r2 = x otherwise (x = 99; 20)
@@ -485,7 +469,6 @@ assert(walk(leaf) == 7 and walk(null) == 0 and walk(N(3, null)) == 3)
 ## HIR lowering for otherwise
 
 ```babble
-# skip verifier-lean: outside the fragment: null coalescing
 def pick = fn (a: int?, b: int): int -> (a otherwise b)
 assert(pick(null, 5) == 5 and pick(9, 5) == 9)
 ```

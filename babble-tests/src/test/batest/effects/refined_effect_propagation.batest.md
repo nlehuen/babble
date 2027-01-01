@@ -390,7 +390,6 @@ assert(InitBox(3).run(2) == 10)
 ## SelfTailCall, Literally, and Record Omitted Field
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def PR = record (a: int, b: int = 2)
 def tailRec = fn (n: int, acc: int): int -> ( if n <= 0 then (acc) else (recurse(n - 1, acc + n)) )
 def useLit = fn (x: int): int -> ( def r = PR(x); literally ( r.a + r.b + tailRec(3, 0) ) )

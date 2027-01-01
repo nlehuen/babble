@@ -15,7 +15,7 @@ def EvalConflict = interface (def f: fn (p: V2): int)
 ## `$u0` interface calls: named args and side-effecting receiver
 
 ```babble
-# skip verifier-lean: outside the fragment: named arguments
+# skip verifier-lean: outside the fragment: named arguments of an unknown function
 def Impl = class () implements Eval (
     def eval = fn (p: V2, scale: double): double -> ((p.x + p.y) * scale)
 )
@@ -29,7 +29,6 @@ assert(getEval().eval(V2(2.0, 3.0), 2.0) == 10.0 and ticks == 1)
 ## `$u0` interface calls: reassigned var arg and nullable receiver
 
 ```babble
-# skip verifier-lean: outside the fragment: comparison with null
 def Impl = class () implements Eval (
     def eval = fn (p: V2, scale: double): double -> ((p.x + p.y) * scale)
 )
@@ -60,7 +59,7 @@ assert(a.run(V2(3.0, 4.0)) == 3.0 and b.run(V2(3.0, 4.0)) == 4.0)
 ## `$u0` implementor disqualifiers: optional extra parameter
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def I1 = interface (def run: fn (p: V2): double)
 def OptImpl = class () implements I1 (
     def run = fn (p: V2, k: double = 2.0): double -> (p.x * k)

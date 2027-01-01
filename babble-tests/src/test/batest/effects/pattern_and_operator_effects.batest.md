@@ -246,7 +246,7 @@ println(useRun(R(), fn (): int -> (10)))
 ## Default parameters with `mut`, `unique`, and `shared` ownership modifiers
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments that name other variables
 def Box = class (var v: int)
 def bump = fn (b: mut Box = Box(1)): int -> (b.v += 1; b.v)
 def take = fn (b: mut unique Box = Box(5)): int -> (b.v)
@@ -320,7 +320,7 @@ error[E0312]: Default value for unique parameter b must be unique
 ## Union of Babble functions called with omitted defaults
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
+# skip verifier-lean: outside the fragment: default arguments of a function called as a value
 def f1 = fn (a: int, b: int = 10): int -> (a + b)
 def f2 = fn (a: int, b: int = 20): int -> (a * b)
 def callUnion = fn (flag: bool): int -> (

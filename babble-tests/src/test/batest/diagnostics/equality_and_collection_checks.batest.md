@@ -223,7 +223,6 @@ error[E0234]: Impossible null comparison: non-nullable int cannot be null (alway
 ## Nullable unions with disjoint payloads still overlap at null
 
 ```babble
-# skip verifier-lean: Featherweight stuck on an operator on operands outside its types
 def cmpNullable = fn (a: int?, b: string?): bool -> (a == b)
 assert(cmpNullable(null, null) and not cmpNullable(1, "1") and not cmpNullable(1, null))
 ```

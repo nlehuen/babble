@@ -5,7 +5,6 @@ Covers `HirConvertMaterializer.materializeCore` and declaration/call/entry widen
 ## Enum, interface default/static, and parameter default widening
 
 ```babble
-# skip verifier-lean: outside the fragment: default arguments
 def E = enum of long (def A = 1; def B = 2)
 def I = interface (def toD = fn (x: int): double -> (x)) static (def base: double = 3)
 def Impl = class () implements I

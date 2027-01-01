@@ -1,7 +1,7 @@
 /-
   BabbleFormal.Core.Batest
   Run the `.batest.md` specifications (`BIP029`) with the Lean reference interpreter
-  (`BIP046-P3`): the same oracle as `BatestTestCase`, whose expected `stdout` and `error` blocks
+  (`BIP046-I3`): the same oracle as `BatestTestCase`, whose expected `stdout` and `error` blocks
   every JVM and Wasm backend already satisfies.
 
   The reader follows `BatestV2Parser`: `##` headings start cases, fenced blocks carry an optional
