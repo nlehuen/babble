@@ -39,7 +39,7 @@ In [`babble-llm/src/main/babble/llm/model.ba`](../../../babble-llm/src/main/babb
   - **Always `borrowed` (non-escaping):** `slice of T` (`const borrowed slice of T`) and `mut slice of T` (`mut borrowed slice of T`) can be passed as parameters and held in locals, but never stored in heap fields, collections, or escaping returns (use `.toArray()` to materialize an owned `mut unique array of T`).
   - **Unboxed for all 11 core scalars:** Compiles without primitive boxing (`float[]`/`byte[]`/`int[]` + `offset` + `len`), scalarized by `BIP061` SROA into register-resident JVM locals / WasmGC locals in hot loops.
   - **Core API:**
-    - Creation from `array` or `slice`: `arr.slice(start, end)`, `arr.sliceLen(start, len)`, `arr.asSlice()`, `arr.sliceMut(start, end)`, `arr.sliceLenMut(start, len)`, `arr.splitAt(mid)`, `arr.splitAtMut(mid)`.
+    - Creation from `array` or `slice`: `arr.slice(start..<end)`, `arr.asSlice()`, `arr.sliceMut(start..<end)`, `arr.splitAt(mid)`, `arr.splitAtMut(mid)` ([BIP108](bip108_multidimensional-arrays-and-slices.md) replaced the former two-integer calls with ranges).
     - Access: `.size()`, `.at(i)` (read, assign, compound assign per `BIP077-D4`), `.fill(val)`, overlap-safe `.copyTo(dst)`, `.equals(other)`, `.mismatch(other)`, `.toArray()`, plus `BIP077-D6`'s power-of-two direct LE/BE binary read/write methods (`getU8`, `getI16LE`/`getU16LE`, `getI32LE`, `getI64LE`, `getF32LE`, `getF64LE`, `set*LE`/`BE`) on `slice of byte`. *(Non-power-of-two 24-bit `U24` helpers live on `std/binary`'s `ByteBuf`/`BinaryReader` in [BIP083](bip083_stdlib-ergonomics-and-dogfood-lifting.md).)*
     - Bounds are validated once on slice construction (`0 <= start <= end <= len`).
 
@@ -51,7 +51,7 @@ In [`babble-llm/src/main/babble/llm/model.ba`](../../../babble-llm/src/main/babb
   # Direct parallel write into disjoint regions of attnOutArr — zero snapshotHeads(), zero qCopy, zero scatter:
   par.forEachChunkMut(attnOutArr, groupElems, fn threadsafe (kh: int, outSlice: mut slice of float): void -> (
       computeDecodeGroupTiled(
-          qRot.sliceLen(kh * groupElems, groupElems),
+          qRot.slice(kh * groupElems..<(kh + 1) * groupElems),
           cache.kPages.at(kh),
           cache.vPages.at(kh),
           cache.kTails.at(kh),

@@ -35,13 +35,8 @@ The first phase (`BIP072-P1`) covers `std/parallel` over ranges and primitive ar
 
 ```babble
 # examples/raytracer/io/jvm/png.ba (JVM): rows rendered on PlatformRuntime's ForkJoinPool
-def rows = par.map(
-    0..<cam.imageHeight,
-    fn (j: int): shared array of int -> (
-        freeze(cam.renderRowRgb(j, scene.world, seed))
-    ),
-    threads: threads
-)
+def pixels = array of int (cam.imageHeight, cam.imageWidth)
+par.forEachSliceMut(pixels, fn (j, row: mut slice of int) -> (cam.renderRowRgb(j, scene.world, seed, row)), threads: threads)
 ```
 
 The same call compiles for WebAssembly and runs one row after another. `raytracer_wasm.ba` therefore renders through `sink.renderSequential`, and the browser canvas and playground use one core, even on a machine with eight. `cam` and `scene.world` are deeply immutable, so `BIP043` already accepts the closure as `threadsafe`. Only the backend stands in the way.
