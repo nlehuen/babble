@@ -2639,4 +2639,163 @@ theorem parallel_reduce_chunks_eq_foldl {α : Type} {op : α → α → α} (has
   unfold parallelReduceChunks
   rw [arbitrary_tree_reduce_eq_foldl hassoc seed, ofChunks_flatten]
 
+/-! ## Strided views (`BIP108-D10`)
+
+`par.forEachSliceMut` and `par.forEachTileMut` give each worker a view of one array. The theorems
+below show that no two of these views hold the same element, so the workers satisfy
+`RegionDisjoint`. An index is a list of natural numbers, one for each axis. -/
+
+/-- The place of element `idx` relative to the offset of a view with strides `strides`. -/
+def stridedPlace : List Nat → List Nat → Nat
+  | s :: ss, i :: is => i * s + stridedPlace ss is
+  | _, _ => 0
+
+/-- Index `idx` has one number for each axis, each below the extent of its axis. -/
+def InExtents : List Nat → List Nat → Prop
+  | [], [] => True
+  | d :: ds, i :: is => i < d ∧ InExtents ds is
+  | _, _ => False
+
+/-- Positive strides where a step on an axis passes over all that the later axes reach. A new array
+has such strides, as the next theorems show. -/
+def NestedStrides : List Nat → List Nat → Prop
+  | [], [] => True
+  | s :: ss, _ :: ds =>
+      0 < s ∧ (∀ idx, InExtents ds idx → stridedPlace ss idx < s) ∧ NestedStrides ss ds
+  | _, _ => False
+
+/-- The number of elements for some extents. -/
+def extentProduct : List Nat → Nat
+  | [] => 1
+  | d :: ds => d * extentProduct ds
+
+/-- The strides of an array: the last axis has its elements side by side. -/
+def rowMajorStrides : List Nat → List Nat
+  | [] => []
+  | _ :: ds => extentProduct ds :: rowMajorStrides ds
+
+/-- Every element of an array is inside its storage. -/
+theorem rowMajor_place_lt : ∀ (dims idx : List Nat), InExtents dims idx →
+    stridedPlace (rowMajorStrides dims) idx < extentProduct dims
+  | [], [], _ => by simp [stridedPlace, rowMajorStrides, extentProduct]
+  | [], _ :: _, h => by simp [InExtents] at h
+  | _ :: _, [], h => by simp [InExtents] at h
+  | d :: ds, i :: is, h => by
+      obtain ⟨hi, hrest⟩ := h
+      have ih := rowMajor_place_lt ds is hrest
+      have hmul : (i + 1) * extentProduct ds ≤ d * extentProduct ds :=
+        Nat.mul_le_mul_right _ hi
+      rw [Nat.succ_mul] at hmul
+      simp only [stridedPlace, rowMajorStrides, extentProduct]
+      omega
+
+/-- The strides of an array without an empty axis are nested. -/
+theorem rowMajor_nested : ∀ (dims : List Nat), (∀ d ∈ dims, 0 < d) →
+    NestedStrides (rowMajorStrides dims) dims ∧ 0 < extentProduct dims
+  | [], _ => by simp [NestedStrides, rowMajorStrides, extentProduct]
+  | d :: ds, h => by
+      have ih := rowMajor_nested ds (fun x hx => h x (List.mem_cons_of_mem _ hx))
+      have hd : 0 < d := h d (List.mem_cons_self ..)
+      exact ⟨⟨ih.2, rowMajor_place_lt ds, ih.1⟩, Nat.mul_pos hd ih.2⟩
+
+/-- Two indices of a view that name the same place are the same index. -/
+def InjectiveView (strides dims : List Nat) : Prop :=
+  ∀ a b, InExtents dims a → InExtents dims b →
+    stridedPlace strides a = stridedPlace strides b → a = b
+
+/-- Nested positive strides are injective. -/
+theorem nested_injective : ∀ (strides dims : List Nat), NestedStrides strides dims →
+    InjectiveView strides dims
+  | [], [], _, a, b, ha, hb, _ => by
+      cases a <;> cases b <;> simp_all [InExtents]
+  | [], _ :: _, h, _, _, _, _, _ => by simp [NestedStrides] at h
+  | _ :: _, [], h, _, _, _, _, _ => by simp [NestedStrides] at h
+  | s :: ss, d :: ds, h, a, b, ha, hb, heq => by
+      obtain ⟨hs, hinner, hnest⟩ := h
+      cases a with
+      | nil => simp [InExtents] at ha
+      | cons i is =>
+        cases b with
+        | nil => simp [InExtents] at hb
+        | cons j js =>
+          have hi := hinner is ha.2
+          have hj := hinner js hb.2
+          simp only [stridedPlace] at heq
+          have hij : i = j := by
+            have h1 := congrArg (· / s) heq
+            simp only [Nat.mul_comm _ s, Nat.mul_add_div hs, Nat.div_eq_of_lt hi,
+              Nat.div_eq_of_lt hj, Nat.add_zero] at h1
+            exact h1
+          subst hij
+          have hrest : stridedPlace ss is = stridedPlace ss js := by omega
+          rw [nested_injective ss ds hnest is js ha.2 hb.2 hrest]
+
+/-- Index `idx` is inside one half-open interval for each axis. -/
+def InBox : List (Nat × Nat) → List Nat → Prop
+  | [], [] => True
+  | (lo, hi) :: bs, i :: is => lo ≤ i ∧ i < hi ∧ InBox bs is
+  | _, _ => False
+
+/-- On some axis, the intervals of two boxes have no number in common. -/
+def BoxesApart : List (Nat × Nat) → List (Nat × Nat) → Prop
+  | (lo1, hi1) :: bs1, (lo2, hi2) :: bs2 => hi1 ≤ lo2 ∨ hi2 ≤ lo1 ∨ BoxesApart bs1 bs2
+  | _, _ => False
+
+theorem boxesApart_no_common : ∀ (b1 b2 : List (Nat × Nat)) (idx : List Nat),
+    BoxesApart b1 b2 → InBox b1 idx → ¬ InBox b2 idx
+  | [], _, _, h, _, _ => by simp [BoxesApart] at h
+  | _ :: _, [], _, h, _, _ => by simp [BoxesApart] at h
+  | _ :: _, _ :: _, [], _, h1, _ => by simp [InBox] at h1
+  | (lo1, hi1) :: bs1, (lo2, hi2) :: bs2, i :: is, h, h1, h2 => by
+      obtain ⟨a1, a2, a3⟩ := h1
+      obtain ⟨b1', b2', b3⟩ := h2
+      rcases h with h | h | h
+      · omega
+      · omega
+      · exact boxesApart_no_common bs1 bs2 is h a3 b3
+
+/-- The places that the part of a view inside `box` can read or write. -/
+def viewRegion (offset : Nat) (strides dims : List Nat) (box : List (Nat × Nat)) : Loc → Prop :=
+  fun l => ∃ idx, InExtents dims idx ∧ InBox box idx ∧ l = offset + stridedPlace strides idx
+
+/-- **Strided partitions do not overlap.** Two parts of an injective view whose intervals are apart
+on some axis have no place in common. `par.forEachSliceMut` cuts axis 0 into intervals of one row;
+`par.forEachTileMut` cuts axes 0 and 1. -/
+theorem stridedPartition_disjoint {offset : Nat} {strides dims : List Nat}
+    (hinj : InjectiveView strides dims) {b1 b2 : List (Nat × Nat)} (hapart : BoxesApart b1 b2) :
+    RegionDisjoint (viewRegion offset strides dims b1) (viewRegion offset strides dims b2) := by
+  rintro l ⟨⟨i, hi, hbi, hli⟩, ⟨j, hj, hbj, hlj⟩⟩
+  have hij : i = j := hinj i j hi hj (Nat.add_left_cancel (hli.symm.trans hlj))
+  subst hij
+  exact boxesApart_no_common b1 b2 i hapart hbi hbj
+
+/-- The case of an array: its strides are row-major, so any two of its parts that are apart on some
+axis do not overlap. -/
+theorem arrayPartition_disjoint {offset : Nat} {dims : List Nat} (hpos : ∀ d ∈ dims, 0 < d)
+    {b1 b2 : List (Nat × Nat)} (hapart : BoxesApart b1 b2) :
+    RegionDisjoint (viewRegion offset (rowMajorStrides dims) dims b1)
+      (viewRegion offset (rowMajorStrides dims) dims b2) :=
+  stridedPartition_disjoint (nested_injective _ _ (rowMajor_nested dims hpos).1) hapart
+
+/-- Taking a part of an axis with a step keeps a view injective: index `i` of the part is index
+`start + i * step` of the whole. -/
+theorem steppedAxis_injective {s step start d n : Nat} {ss ds : List Nat} (hstep : 0 < step)
+    (hinj : InjectiveView (s :: ss) (d :: ds)) (hfit : ∀ i < n, start + i * step < d) :
+    InjectiveView (s * step :: ss) (n :: ds) := by
+  intro a b ha hb heq
+  cases a with
+  | nil => simp [InExtents] at ha
+  | cons i is =>
+    cases b with
+    | nil => simp [InExtents] at hb
+    | cons j js =>
+      have e : ∀ k, (start + k * step) * s = start * s + k * (s * step) := by
+        intro k; rw [Nat.add_mul, Nat.mul_assoc, Nat.mul_comm step s]
+      have h := hinj ((start + i * step) :: is) ((start + j * step) :: js)
+        ⟨hfit i ha.1, ha.2⟩ ⟨hfit j hb.1, hb.2⟩
+        (by simp only [stridedPlace, e] at heq ⊢; omega)
+      obtain ⟨h1, h2⟩ := List.cons.inj h
+      have h3 : i * step = j * step := by omega
+      rw [Nat.eq_of_mul_eq_mul_right hstep h3, h2]
+
 end BabbleFormal
