@@ -2,10 +2,6 @@
 
 References: BIP001, CodeGenerator Object[] array-adapter fallback
 
-```skip
-verifier-lean: outside the fragment: named arguments; outside the fragment: default arguments
-```
-
 ## Case 1
 
 ```babble
