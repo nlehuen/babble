@@ -39,6 +39,8 @@ import org.babblelang.opt.HirRewriter;
  * the loop, and rewrites the inner reads to {@link OpKind#OP_GET_HOISTED_FLOAT}.
  */
 final class HirTensorLicmHelper {
+    private static final String STRING = "Ljava/lang/String;";
+
     private HirTensorLicmHelper() {}
 
     record DimAlias(int tensorVarId, int axis) {}
@@ -903,6 +905,67 @@ final class HirTensorLicmHelper {
             }
         });
         return found[0];
+    }
+
+    /**
+     * Whether {@code expr} uses the value of a field as a narrower type than the field has, which
+     * only a type test makes safe: {@code e.callee.name} after {@code e.callee is Ident}. No {@link
+     * AnnotationOp.Narrow} marks such a read.
+     */
+    static boolean readsNarrowedField(HirExpr expr, HirModule module) {
+        if (expr == null) {
+            return false;
+        }
+        if (narrowedReceiver(expr, module) != null) {
+            return true;
+        }
+        boolean[] found = {false};
+        expr.forEachChild(c -> found[0] = found[0] || readsNarrowedField(c, module));
+        return found[0];
+    }
+
+    /** The receiver of {@code expr} if {@code expr} narrows it, else null. */
+    static HirExpr narrowedReceiver(HirExpr expr, HirModule module) {
+        return switch (expr) {
+            case HirExpr.FieldGet g when needsCast(g.receiver(), ownerOf(g, module)) ->
+                    g.receiver();
+            case HirExpr.Call c when needsCast(c.receiver(), null) -> c.receiver();
+            case HirExpr.Intrinsic in when needsCast(in.receiver(), null) -> in.receiver();
+            default -> null;
+        };
+    }
+
+    /** The descriptor of the class that has the field which {@code g} reads, if it is known. */
+    private static String ownerOf(HirExpr.FieldGet g, HirModule module) {
+        return switch (g.target()) {
+            case HirFieldTarget.ThisField f when f.externalClassJvmName() != null ->
+                    "L" + f.externalClassJvmName() + ";";
+            case HirFieldTarget.ThisField f when module.classes().get(f.classId()) != null ->
+                    "L" + module.classes().get(f.classId()).jvmName() + ";";
+            case HirFieldTarget.JavaField f ->
+                    f.target().field().getDeclaringClass().descriptorString();
+            default -> null;
+        };
+    }
+
+    /**
+     * Whether {@code receiver} is a field whose declared type is not {@code wanted}, or may be a
+     * wider one when {@code wanted} is not known.
+     */
+    private static boolean needsCast(HirExpr receiver, String wanted) {
+        if (!(receiver instanceof HirExpr.FieldGet g)) {
+            return false;
+        }
+        String declared =
+                switch (g.target()) {
+                    case HirFieldTarget.ThisField f -> f.fieldNominalDescriptor();
+                    case HirFieldTarget.JavaField f ->
+                            f.target().field().getType().descriptorString();
+                    default -> wanted;
+                };
+        return wanted != null
+                ? !wanted.equals(declared)
+                : declared != null && declared.startsWith("L") && !declared.equals(STRING);
     }
 
     static void collectGuardTestedVarsInTree(

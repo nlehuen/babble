@@ -668,3 +668,35 @@ def run = fn (n: int): int -> (
 )
 assert(run(6) == 12)
 ```
+
+## A type test on a field in a loop runs before the reads that need it
+
+```babble
+def Node = interface ()
+def Id = record (name: string) implements Node
+def Num = record (id: int) implements Node
+def Call = record (callee: Node, args: list of int)
+def f = fn (c: Call): int -> (
+  var sum = 0
+  for a in c.args do (
+    if c.callee is Id and c.callee.name == "mv" then (sum += a)
+  )
+  sum
+)
+assert(f(Call(Num(1), list(1, 2))) == 0 and f(Call(Id("mv"), list(5, 2))) == 7)
+```
+
+## A type test on a field of `this` in a loop runs before the calls that need it
+
+```babble
+def Cell = class (def v: any) (
+  def count = fn (n: int): int -> (
+    var hits = 0
+    for i in 0..<n do (
+      if this.v is string and this.v.length() > 2 and i > 0 then (hits += 1)
+    )
+    hits
+  )
+)
+assert(Cell(3).count(4) == 0 and Cell("abc").count(4) == 3)
+```
