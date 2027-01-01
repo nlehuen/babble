@@ -1005,7 +1005,7 @@ error[E0306]: Cannot assign to field .v through const borrowed reference
 ## Class returning mut shared container of T must not be read-only covariant in T
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def Holder of T = class (
     def getMut: fn volatile (): mut shared list of T

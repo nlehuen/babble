@@ -114,7 +114,7 @@ error[E0201]: Type error: expected Sink(any), got Sink(string)
 ## Borrowed generic interface with contravariant method parameter must not be covariant
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def feed = fn (c: Consumer of any): int -> (c.take(42))
 def impl = (class () implements Consumer of string (
@@ -1142,7 +1142,7 @@ error[E0230]: Cannot cast to parameterized type: list(string)
 ## Borrowed generic interface with mut callback parameter must not be covariant (BIP032 round 22)
 
 ```babble
-# skip babblebabble: accepts an invalid program
+# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def S of T = interface (def run: fn (f: fn (xs: mut shared list of T): int): int)
 def I = class () implements S of string (

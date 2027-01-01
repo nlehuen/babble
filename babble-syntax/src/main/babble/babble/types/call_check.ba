@@ -10,6 +10,7 @@ def sub = import("babble/types/subtyping.ba")
 def env = import("babble/types/env.ba")
 def df = import("babble/types/diag_format.ba")
 def se = import("babble/types/scalar_eval.ba")
+def operand = import("babble/types/operand_rules.ba")
 def nar = import("babble/types/narrowing.ba")
 def targ = import("babble/types/type_args.ba")
 def tens = import("babble/types/tensors.ba")
@@ -457,6 +458,14 @@ export def lambdaSlot = fn io (calleeT: shared m.TType, want: shared m.TType?, a
         ps.add(m.TFnParam(p.name, t, p.hasDefault, p.restKind, p.cap))
     )
     m.TFn(want.typeParams, freeze(ps), want.kwOnlyStart, want.ret)
+)
+
+# The slot with an unknown type wherever a type parameter of the callee is left.
+export def openSlot = fn (slot: shared m.TType?): shared m.TType? -> (
+    if not (slot is m.TFn) then (return slot)
+    def ps = list of m.TFnParam ()
+    for p in slot.params do (ps.add(m.TFnParam(p.name, if operand.hasTypeVar(p.paramType) then (m.T_UNKNOWN) else (p.paramType), p.hasDefault, p.restKind, p.cap)))
+    m.TFn(slot.typeParams, freeze(ps), slot.kwOnlyStart, m.T_UNKNOWN)
 )
 
 export def checkFnCall = fn io (

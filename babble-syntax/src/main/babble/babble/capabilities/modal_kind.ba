@@ -5,6 +5,20 @@ def m = import("babble/types/model.ba")
 def sub = import("babble/types/subtyping.ba")
 def cm = import("babble/capabilities/cap_model.ba")
 
+def isFrozenParam = fn (p: m.TFnParam): bool -> (p.cap == "const shared" or p.cap == "const unique")
+
+# Whether an object borrows the argument for the parameter `name`: a method names it, and it is no field.
+export def borrowsParam = fn (info: sub.NominalInfo, name: string): bool -> (
+    for p in info.keptParams do (if p.name == name then (return not isFrozenParam(p)))
+    false
+)
+
+# Whether an object changes, apart from the arguments that it borrows.
+export def changesItself = fn (info: sub.NominalInfo): bool -> (
+    for mem in info.members.values() do (if mem.isVar or mem.isMutMethod or mem.cap.startsWith("mut") then (return true))
+    false
+)
+
 def isDeeplyImmutableRec = fn (
     t: shared m.TType,
     h: sub.NominalHierarchy,
@@ -75,6 +89,12 @@ def isDeeplyImmutableRec = fn (
                     if not isDeeplyImmutableRec(mt, h, inProgress, depth + 1) then (ok = false; break)
                 )
                 # Under BIP053 §4.9, a `def` field with stored `const shared` capability guarantees deep immutability of its referent!
+            )
+            if ok then (
+                for p in info.keptParams do (
+                    def pt = if subst.isEmpty() then (p.paramType) else (m.substitute(p.paramType, subst))
+                    if not isFrozenParam(p) and not isDeeplyImmutableRec(pt, h, inProgress, depth + 1) then (ok = false; break)
+                )
             )
             inProgress.remove(t.id)
             ok
@@ -176,6 +196,7 @@ def isSendRec = fn (
                 if mem.isMethod then (continue)
                 if not isSendRec(mem.ty, h, inProgress, depth + 1) then (ok = false; break)
             )
+            for p in info.keptParams do (if not isSendRec(p.paramType, h, inProgress, depth + 1) then (ok = false; break))
             inProgress.remove(t.id)
             ok
         )
@@ -234,6 +255,10 @@ def isSyncRec = fn (
                 if mem.isMethod then (continue)
                 if mem.isVar then (ok = false; break)
                 if not isSendRec(mem.ty, h, inProgress, depth + 1) then (ok = false; break)
+            )
+            for p in info.keptParams do (
+                def isOk = if isFrozenParam(p) then (isSendRec(p.paramType, h, inProgress, depth + 1)) else (isSyncRec(p.paramType, h, inProgress, depth + 1))
+                if not isOk then (ok = false; break)
             )
             inProgress.remove(t.id)
             ok

@@ -408,7 +408,6 @@ error[E0206]: Missing type: cannot infer type arguments for listOf
 ## Error: Cannot mutate parameter cs (mut method c.inc): mark parameter as mut cs
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def bad = fn (cs: Counter...) -> ( for c in cs do ( c.inc() ) )
 ```
 

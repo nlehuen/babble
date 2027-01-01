@@ -127,6 +127,14 @@ export def hasMutArgCap = fn (recvT: shared m.TType, h: sub.NominalHierarchy): b
     false
 )
 
+# How `xs: C...` lends its arguments, or null for a container that holds its elements itself.
+export def lentElement = fn (t: shared m.TType): cm.Capability? -> (
+    def core = m.stripNullable(t)
+    if not (core is m.TGeneric) or core.argCaps.size() != 1 then (return null)
+    def cap = cm.fromDisplay(core.argCaps.get(0))
+    if cap != null and cm.isBorrowed(cap) then (cap) else (null)
+)
+
 # Two containers whose elements differ in capability: the message, or null when they agree.
 export def elementCapsClash = fn (from: shared m.TType, target: shared m.TType, h: sub.NominalHierarchy): string? -> (
     def a = m.stripNullable(from)

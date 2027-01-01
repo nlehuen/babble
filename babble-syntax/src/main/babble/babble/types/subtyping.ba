@@ -107,7 +107,9 @@ export def NominalInfo = record (
     # `def MONDAY = MON`: the value that each other name stands for.
     enumAliases: map of (string, string) = map(),
     # Whether only the type itself may call its one constructor.
-    hasPrivateInit: bool = false
+    hasPrivateInit: bool = false,
+    # The parameters of a class that are no fields but that a method names: an object keeps them, as a closure does.
+    keptParams: list of m.TFnParam = list()
 )
 
 def canonicalOpenInterfaceBase = fn (info: NominalInfo): string? -> (
@@ -232,6 +234,23 @@ export def NominalHierarchy = class () (
                 def subProj = this.projectToOpenGeneric(s, targetBase, depth + 1)
                 if subProj != null then (return subProj)
             )
+        )
+        null
+    )
+
+    # The parent `supId` of the type `nom`, with the arguments that `nom` gives it; null when they are not known.
+    def projectToNominal = fn (nom: m.TNominal, supId: string, depth: int = 0): m.TNominal? -> (
+        if depth > 32 then (return null)
+        def info = this.lookup(nom.id) otherwise (return null)
+        if info.typeParams.size() != nom.typeArgs.size() then (return null)
+        def subst = map of (string, shared m.TType) ()
+        for i in 0..<info.typeParams.size() do (subst.put(info.typeParams.get(i).name, nom.typeArgs.get(i)))
+        for rawS in info.supers do (
+            def s: shared m.TType = if subst.isEmpty() then (rawS) else (m.substitute(rawS, subst))
+            if not (s is m.TNominal) then (continue)
+            if s.id == supId then (return s)
+            def found = this.projectToNominal(s, supId, depth + 1)
+            if found != null then (return found)
         )
         null
     )
@@ -541,34 +560,44 @@ def mentions = fn (t: shared m.TType, name: string, depth: int = 0): bool -> (
         else (false)
 )
 
-# Whether `T` only comes out of a value of the type `t` that nobody changes. `isOut` turns around in a parameter.
-def onlyComesOut = fn (t: shared m.TType, name: string, isOut: bool, h: NominalHierarchy, active: mut set of string): bool -> (
+# Built-in types of which a value never takes an element, so that it can stand for a wider one even when it is `mut`.
+# An array checks what is stored in it when the program runs.
+def isCovariantWhenMut = fn (base: string): bool -> (base == "range" or base == "array" or base == "slice" or base == "tuple")
+
+# Whether `T` only comes out of a value of the type `t`. `isOut` turns around in a parameter, and `isRead` says that
+# nobody changes the value.
+def onlyComesOut = fn (t: shared m.TType, name: string, isOut: bool, isRead: bool, h: NominalHierarchy, active: mut set of string): bool -> (
     if not mentions(t, name) then (return true)
     match t
         case is m.TTypeVar then (isOut)
-        case is m.TNullable then (onlyComesOut(t.inner, name, isOut, h, active))
+        case is m.TNullable then (onlyComesOut(t.inner, name, isOut, isRead, h, active))
         case is m.TUnion | m.TIntersection then (
-            for x in t.members do (if not onlyComesOut(x, name, isOut, h, active) then (return false))
+            for x in t.members do (if not onlyComesOut(x, name, isOut, isRead, h, active) then (return false))
             true
         )
         case is m.TGeneric then (
-            for x in t.args do (if not onlyComesOut(x, name, isOut, h, active) then (return false))
+            if not isRead and not isCovariantWhenMut(t.base) then (return false)
+            for x in t.args do (if not onlyComesOut(x, name, isOut, isRead, h, active) then (return false))
             true
         )
         case is m.TFn then (
             for p in t.params do (
-                if not onlyComesOut(p.paramType, name, not isOut, h, active) then (return false)
+                if not onlyComesOut(p.paramType, name, not isOut, not p.cap.startsWith("mut"), h, active) then (return false)
             )
-            onlyComesOut(t.ret, name, isOut, h, active)
+            onlyComesOut(t.ret, name, isOut, not t.retCap.startsWith("mut"), h, active)
         )
         case is m.TOverload then (
-            for a in t.alts do (if not onlyComesOut(a, name, isOut, h, active) then (return false))
+            for a in t.alts do (if not onlyComesOut(a, name, isOut, isRead, h, active) then (return false))
             true
         )
         case is m.TNominal then (
             for i in 0..<t.typeArgs.size() do (
                 def x = t.typeArgs.get(i)
-                if mentions(x, name) and not (isCovariant(t.id, i, h, active) and onlyComesOut(x, name, isOut, h, active)) then (return false)
+                if not mentions(x, name) then (continue)
+                if not isRead and t.kind != m.NominalKind.RECORD then (return false)
+                if not isCovariant(t.id, i, isRead, h, active) then (return false)
+                def isArgRead = isRead and not exposesMutable(t.id, i, h, set of string ())
+                if not onlyComesOut(x, name, isOut, isArgRead, h, active) then (return false)
             )
             true
         )
@@ -576,20 +605,93 @@ def onlyComesOut = fn (t: shared m.TType, name: string, isOut: bool, h: NominalH
 )
 
 # Whether a value of the type `id` with the argument `B` can stand for one with `A` when `B` is an `A` and the value
-# is only read (BIP011-D8). A `mut` method cannot run then, so its parameters say nothing.
-def isCovariant = fn (id: string, index: int, h: NominalHierarchy, active: mut set of string): bool -> (
+# is only read, or is a record when not `isRead` (BIP011-D8). A `mut` method cannot run on a value that is only read,
+# so its parameters say nothing then.
+def isCovariant = fn (id: string, index: int, isRead: bool, h: NominalHierarchy, active: mut set of string): bool -> (
     def info = h.lookup(id) otherwise (return true)
-    if index >= info.typeParams.size() or not active.add(id + "." + string(index)) then (return true)
+    if index >= info.typeParams.size() or not active.add(id + "." + string(index) + "." + string(isRead)) then (return true)
+    def name = info.typeParams.get(index).name
+    for ms in info.members.values() do (
+        def t = ms.ty
+        if ms.isVar and not isRead and mentions(t, name) then (return false)
+        # A `mut` record gives out its `mut` fields as mutable.
+        def isMemberRead = ms.isMethod or isRead or not ms.cap.startsWith("mut")
+        def alts: list of m.TType = if t is m.TOverload and ms.isMethod then (t.alts) else (list(t))
+        for alt in alts do (
+            if ms.isMethod and alt is m.TFn and ((isRead and alt.mutThis) or not alt.typeParams.isEmpty()) then (continue)
+            if not onlyComesOut(alt, name, true, isMemberRead, h, active) then (return false)
+        )
+    )
+    for s in info.supers do (if not onlyComesOut(s, name, true, true, h, active) then (return false))
+    true
+)
+
+# Whether a value of the type `t` that is only read still gives out a mutable value with `T` in its type: as the
+# result of a function, or to a callback.
+def givesMutable = fn (t: shared m.TType, name: string, h: NominalHierarchy, active: mut set of string): bool -> (
+    if not mentions(t, name) then (return false)
+    match t
+        case is m.TNullable then (givesMutable(t.inner, name, h, active))
+        case is m.TUnion | m.TIntersection then (
+            for x in t.members do (if givesMutable(x, name, h, active) then (return true))
+            false
+        )
+        case is m.TGeneric then (
+            for x in t.args do (if givesMutable(x, name, h, active) then (return true))
+            false
+        )
+        case is m.TFn then (
+            if (t.retCap.startsWith("mut") and mentions(t.ret, name)) or givesMutable(t.ret, name, h, active) then (return true)
+            for p in t.params do (
+                if (p.cap.startsWith("mut") and mentions(p.paramType, name)) or givesMutable(p.paramType, name, h, active) then (return true)
+            )
+            false
+        )
+        case is m.TOverload then (
+            for a in t.alts do (if givesMutable(a, name, h, active) then (return true))
+            false
+        )
+        case is m.TNominal then (
+            for i in 0..<t.typeArgs.size() do (
+                def x = t.typeArgs.get(i)
+                if mentions(x, name) and (givesMutable(x, name, h, active) or exposesMutable(t.id, i, h, active)) then (return true)
+            )
+            false
+        )
+        else (false)
+)
+
+# Whether someone who only reads a value of the type `id` can still change what has its type argument `index` as its
+# type: `class (def f: fn (): mut T)`. Then the argument must fit as the type of a mutable value (BIP046-I1).
+def exposesMutable = fn (id: string, index: int, h: NominalHierarchy, active: mut set of string): bool -> (
+    def info = h.lookup(id) otherwise (return false)
+    if index >= info.typeParams.size() or not active.add(id + "." + string(index)) then (return false)
     def name = info.typeParams.get(index).name
     for ms in info.members.values() do (
         def t = ms.ty
         def alts: list of m.TType = if t is m.TOverload and ms.isMethod then (t.alts) else (list(t))
         for alt in alts do (
-            if ms.isMethod and alt is m.TFn and (alt.mutThis or not alt.typeParams.isEmpty()) then (continue)
-            if not onlyComesOut(alt, name, true, h, active) then (return false)
+            if ms.isMethod and alt is m.TFn and alt.mutThis then (continue)
+            if givesMutable(alt, name, h, active) then (return true)
         )
     )
-    for s in info.supers do (if not onlyComesOut(s, name, true, h, active) then (return false))
+    for s in info.supers do (if givesMutable(s, name, h, active) then (return true))
+    false
+)
+
+# Whether a mutable value of the type `a`, a subtype of `b`, can stand for a mutable one of the type `b`.
+def fitsWhenMut = fn (a: shared m.TType, b: shared m.TType, h: NominalHierarchy, depth: int): bool -> (
+    def x = m.stripNullable(a)
+    def y = m.stripNullable(b)
+    if x is m.TGeneric and y is m.TGeneric and x.args.size() == y.args.size() and not isCovariantWhenMut(x.base) then (
+        for i in 0..<x.args.size() do (if differ(x.args.get(i), y.args.get(i), h, depth) then (return false))
+    )
+    if x is m.TNominal and y is m.TNominal and x.id == y.id and x.typeArgs.size() == y.typeArgs.size() then (
+        for i in 0..<x.typeArgs.size() do (
+            if not differ(x.typeArgs.get(i), y.typeArgs.get(i), h, depth) then (continue)
+            if x.kind != m.NominalKind.RECORD or not isCovariant(x.id, i, false, h, set of string ()) then (return false)
+        )
+    )
     true
 )
 
@@ -821,7 +923,10 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
                     def wanted = sup.typeArgs.get(i)
                     if not (sa is m.TTypeVar) and not isSubtype(sa, wanted, h, depth + 1) then (return false)
                     # `T` in the parameters of a method: only the exact argument is safe.
-                    if differ(sa, wanted, h, depth) and not isCovariant(sub.id, i, h, set of string ()) then (return false)
+                    if differ(sa, wanted, h, depth) then (
+                        if not isCovariant(sub.id, i, true, h, set of string ()) then (return false)
+                        if exposesMutable(sub.id, i, h, set of string ()) and not fitsWhenMut(sa, wanted, h, depth) then (return false)
+                    )
                     i += 1
                 )
             )
@@ -840,7 +945,10 @@ export def isSubtype = fn (sub: m.TType, sup: m.TType, h: NominalHierarchy, dept
             )
             return true
         )
-        return h.isNominalSubtype(sub.id, sup.id) or h.isNominalSubtype(sub.name, sup.name)
+        if not h.isNominalSubtype(sub.id, sup.id) and not h.isNominalSubtype(sub.name, sup.name) then (return false)
+        # `class (...) implements Src of int` is a `Src of int`, and no `Src of string`.
+        def proj = if sup.typeArgs.isEmpty() then (null) else (h.projectToNominal(sub, sup.id))
+        return proj == null or isSubtype(proj, sup, h, depth + 1)
     )
     if sub is m.TNominal and sup is m.TGeneric then (
         if sup.args.isEmpty() then (

@@ -35,3 +35,23 @@ export def pick = fn (alts: list of m.TFn, args: list of ast.CallArgAst, spanTyp
     )
     best
 )
+
+# The one function of an overload that the arguments before argument `at` leave for a lambda there, or null.
+export def onlyOneFor = fn (alts: list of m.TFn, args: list of ast.CallArgAst, before: list of m.TType, at: int, h: sub.NominalHierarchy): m.TFn? -> (
+    def f = args.get(at).value
+    if not (f is ast.FnExpr) then (return null)
+    var found: m.TFn? = null
+    for i in 0..at do (if args.get(i).label != null or args.get(i).spread then (return null))
+    for t in before do (if m.isUnknown(t) then (return null))
+    for alt in alts do (
+        if args.size() > alt.params.size() then (continue)
+        def slot = alt.params.get(at).paramType
+        if not (slot is m.TFn) or slot.params.size() != f.params.size() then (continue)
+        var fits = true
+        for i in 0..<at do (if not sub.isSubtype(before.get(i), alt.params.get(i).paramType, h) then (fits = false))
+        if not fits then (continue)
+        if found != null then (return null)
+        found = alt
+    )
+    found
+)

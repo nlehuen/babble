@@ -245,7 +245,6 @@ assert(res == 32)
 ## Non-threadsafe io function rejected where threadsafe required
 
 ```babble
-# skip babblebabble: accepts an invalid program
 # skip interpreter-lean: expects a front-end error
 var globalCount = 0
 def bump = fn io (x: int): int -> (
@@ -422,7 +421,6 @@ error[E0205]: Type error: type argument int | list(int) does not satisfy bound S
 ## Threadsafe closure cannot capture mutable var
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 var counter = 0
 counter += 1

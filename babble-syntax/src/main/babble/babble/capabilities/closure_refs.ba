@@ -3,6 +3,7 @@
 
 def ast = import("babble/syntax/ast.ba")
 def walk = import("babble/syntax/ast_walk.ba")
+def own = import("babble/capabilities/ownership.ba")
 
 # `target.member`, for a caller that knows the types.
 export def MethodUse = record (name: string, call: ast.MemberExpr)
@@ -74,6 +75,16 @@ export def FreeNames = class () (
         for n in this.read do (if not this.bound.contains(n) then (out.add(n)))
         out
     )
+)
+
+# The variables around `f` that are its result.
+export def returnedCaptures = fn (f: ast.FnExpr): list of string -> (
+    def free = FreeNames()
+    free.visit(f)
+    def names = free.names()
+    def out = list of string ()
+    for tail in own.tailsOf(f.body) do (if tail is ast.IdentExpr and names.contains(tail.name) then (out.add(tail.name)))
+    out
 )
 
 def rootOf = fn (e: ast.Expr): string? -> (
