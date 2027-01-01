@@ -1,12 +1,14 @@
 package org.babblelang.analysis.effects;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import org.babblelang.analysis.effects.AliasHeapModel.Ownership;
 import org.babblelang.analysis.effects.AliasHeapModel.ValueRef;
 import org.babblelang.analysis.effects.EffectFlowState.FlowSnapshot;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.JavaFact;
 import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.ThrowSite;
 import org.babblelang.analysis.model.ThrowSite.ThrowReason;
@@ -187,7 +189,10 @@ final class TryEffectAnalyzer {
             String warnMsg = "try block cannot throw; catch clause is unreachable";
             String warnKey = sp.line() + ":" + (sp.column() - 1) + ":WARN:" + warnMsg;
             if (w.reportedMessages.add(warnKey)) {
-                w.ec.host.effectWarning(warnMsg, sp);
+                w.ec.host.effectWarning(
+                        warnMsg,
+                        sp,
+                        JavaTrustNotes.callsIn(w.ec, ctx.tryBody(), EnumSet.of(JavaFact.NOTHROW)));
             }
         }
 

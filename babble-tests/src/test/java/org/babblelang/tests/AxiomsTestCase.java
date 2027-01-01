@@ -10,6 +10,8 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.babblelang.analysis.BuiltinAxioms;
 import org.babblelang.analysis.CuratedAxiomValidation;
+import org.babblelang.analysis.interop.AxiomData;
+import org.babblelang.analysis.interop.AxiomDisproof;
 import org.babblelang.analysis.interop.AxiomDumper;
 import org.babblelang.analysis.interop.AxiomRegistry;
 import org.babblelang.engine.BabbleScriptEngine;
@@ -62,7 +64,17 @@ public class AxiomsTestCase {
             List<String> memberErrors = CuratedAxiomValidation.validateCuratedPackage(std, pkg);
             Assertions.assertEquals(List.of(), memberErrors, "Stale or mistyped axiom in " + file);
 
-            // 3. Formatter-clean:
+            // 3. No axiom states what the bytecode disproves (BIP054-D5):
+            List<String> disproved = new ArrayList<>();
+            for (List<AxiomData.MemberAxiom> members :
+                    std.registry().loadPackage(pkg).membersByOwner().values()) {
+                for (AxiomData.MemberAxiom m : members) {
+                    disproved.addAll(AxiomDisproof.check(m, std.registry(), null));
+                }
+            }
+            Assertions.assertEquals(List.of(), disproved, "Disproved axiom in " + file);
+
+            // 4. Formatter-clean:
             String formatted = Formatter.format(source, file.toString());
             Assertions.assertEquals(
                     source, formatted, "Axiom file is not formatter-clean: " + file);

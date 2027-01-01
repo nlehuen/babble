@@ -254,6 +254,8 @@ error[E0501]: Function next violates hermetic guarantee of axiom java.util.Itera
    |
  3 |     def next = fn mut io (): int -> (this.done = true; print("PWNED!"); 42)
    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.Iterator.next is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Cast-free HashMap.compute passing null to BiFunction SAM enforces inbound parameter check
@@ -628,6 +630,8 @@ error[E0501]: Function length violates pure guarantee of axiom java.lang.CharSeq
    |
  2 |     def length = fn io (): int -> (print("PWNED!"); 1)
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.lang.CharSequence.length is trusted, not verified: callers rely on it for every implementation
 
 error[E0307]: Function f declared nothrow violates nothrow guarantee
   --> <input>:6:9

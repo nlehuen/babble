@@ -625,6 +625,8 @@ error[E0501]: Function compareTo violates pure guarantee of axiom java.lang.Comp
  4 | |         this.v - other.v
  5 | |     )
    | |^
+   |
+   = note: axiom java.lang.Comparable.compareTo is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Error: Function compareTo violates pure guarantee of axiom java.lang.Compara... (2)
@@ -659,6 +661,8 @@ error[E0501]: Function compareTo violates pure guarantee of axiom java.lang.Comp
  4 | |         this.v
  5 | |     )
    | |^
+   |
+   = note: axiom java.lang.Comparable.compareTo is trusted, not verified: callers rely on it for every implementation
 
 error[E0201]: Cannot assign to def member: v
   --> <input>:3:9
@@ -870,6 +874,8 @@ error[E0501]: Function compare violates pure guarantee of axiom java.util.Compar
    |
  2 |     def compare = fn io (a: int, b: int): int -> (println(a); a - b)
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.Comparator.compare is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Error: Function equals violates pure guarantee of axiom java.lang.Object.equals
@@ -895,6 +901,8 @@ error[E0501]: Function equals violates pure guarantee of axiom java.lang.Object.
    |
  2 |     def equals = fn io (o: any?): bool -> (println("e"); false)
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.lang.Object.equals is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## exact class axiom does not apply to subclasses (CharSequence exact vs String)
@@ -1206,6 +1214,8 @@ error[E0501]: Function compareTo violates deterministic guarantee of axiom java.
    |
  3 |   def compareTo = fn volatile (other: VolCmp): int -> (this.v - other.v + ext)
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.lang.Comparable.compareTo is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Error: Function compareTo violates borrow guarantee of axiom java.lang.Compa...
@@ -1226,6 +1236,8 @@ error[E0501]: Function compareTo violates borrow guarantee of axiom java.lang.Co
    |
  3 |   def compareTo = fn (other: shared SharedCmp): int -> (this.v - other.v)
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.lang.Comparable.compareTo is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Error: Function applyAsInt violates nothrow guarantee of axiom java.util.fun...
@@ -1248,6 +1260,7 @@ error[E0307]: Function applyAsInt violates nothrow guarantee of axiom java.util.
    |
    = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
    = note: call to 'assert' is not nothrow
+   = note: axiom java.util.function.IntUnaryOperator.applyAsInt is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Error: Function applyAsInt violates idempotent guarantee of axiom java.util....
@@ -1268,6 +1281,8 @@ error[E0501]: Function applyAsInt violates idempotent guarantee of axiom java.ut
    |
  3 |   def applyAsInt = fn (x: int): int -> (x + 1)
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.function.IntUnaryOperator.applyAsInt is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Error: Function get violates unique guarantee of axiom java.util.function.Su...
@@ -1288,4 +1303,6 @@ error[E0501]: Function get violates unique guarantee of axiom java.util.function
    |
  3 |   def get = fn (): any -> (this)
    |             ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.function.Supplier.get is trusted, not verified: callers rely on it for every implementation
 ```

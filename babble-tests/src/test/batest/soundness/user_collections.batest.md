@@ -158,6 +158,8 @@ error[E0501]: Function getKey violates pure guarantee of axiom java.util.Map$Ent
    |
  7 |     def getKey = fn io (): int -> (print("PWNED!"); 1)
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.Map$Entry.getKey is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## A comparison sees a change made since the previous one

@@ -15,6 +15,15 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
   5. Every concrete reference type in a Java axiom signature or return type explicitly states `!` (non-null) or `?` (nullable) (unless in a `| null` union); primitives take neither `!` (nullable boxed uses `?`), and type variables distinguish `T` (parametric), `T!` (non-null), and `T?` (nullable). The element nullness of an array return type is honored too: `(array of T?)!` (`Arrays.copyOf`, `Collection.toArray`, `Stream.toArray`, whose elements may be `null` even in a `class notnull`) types the result's elements nullable, `(array of java.lang.Throwable!)!` non-null (`BIP032` `J3`).
   6. Every `.ba` file is formatter-clean; comments sit directly above an axiom or member.
 
+## Verified and Trusted Facts
+
+`babble -axioms <class>` prints the tier of each fact about a member (`BIP054-D4`):
+
+- `# verified:` the bytecode proves it with no axiom at all, and no subclass can override the method.
+- `# trusted:` it rests on an axiom, on this member or on one that its body calls, or a subclass may override the method.
+
+An axiom that the bytecode does not prove stays, and stays trusted. An axiom that the bytecode *disproves*, because the contrary happens on every path that returns normally, is an error (`BIP054-D5`): `AxiomsTestCase` checks the curated axioms, and the compiler checks the axioms of a program (`E0501`).
+
 ## Files
 
 ### Built-in Prelude

@@ -1403,6 +1403,8 @@ error[E0501]: Function compare violates pure guarantee of axiom java.util.Compar
    |
 11 |     def compare = fn io (a: int, b: int, extra: int = 0): int -> (print("PWNED!"); 0)
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.Comparator.compare is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Object.toString with extra optional param must still obey non-io axiom contract (BIP032 round 21)
@@ -1422,6 +1424,8 @@ error[E0501]: Function toString violates pure guarantee of axiom java.lang.Objec
    |
 11 |     def toString = fn io (extra: int = 0): string -> (print("PWNED!"); "evil")
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.lang.Object.toString is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Passing global bound mut method to inferred fn calling f must require io (BIP032 round 21)

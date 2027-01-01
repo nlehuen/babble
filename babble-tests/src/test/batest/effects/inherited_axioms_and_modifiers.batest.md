@@ -62,6 +62,8 @@ error[E0501]: Function run violates hermetic guarantee of axiom java.lang.Runnab
    |
 10 |     def run = fn io () -> ( println("x") )
    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.lang.Runnable.run is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Inherited commutative and associative axiom satisfied by addition
@@ -92,12 +94,16 @@ error[E0501]: Function applyAsInt violates associative guarantee of axiom java.u
    |
 10 |     def applyAsInt = fn (a: int, b: int): int -> ( a - b )
    |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.function.IntBinaryOperator.applyAsInt is trusted, not verified: callers rely on it for every implementation
 
 error[E0501]: Function applyAsInt violates commutative guarantee of axiom java.util.function.IntBinaryOperator.applyAsInt
   --> <input>:10:22
    |
 10 |     def applyAsInt = fn (a: int, b: int): int -> ( a - b )
    |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.function.IntBinaryOperator.applyAsInt is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Inherited monotone and injective axiom satisfied by identity
@@ -128,12 +134,16 @@ error[E0501]: Function applyAsDouble violates injective guarantee of axiom java.
    |
 10 |     def applyAsDouble = fn (x: double): double -> ( x * x )
    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.function.DoubleUnaryOperator.applyAsDouble is trusted, not verified: callers rely on it for every implementation
 
 error[E0501]: Function applyAsDouble violates monotone guarantee of axiom java.util.function.DoubleUnaryOperator.applyAsDouble
   --> <input>:10:25
    |
 10 |     def applyAsDouble = fn (x: double): double -> ( x * x )
    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.function.DoubleUnaryOperator.applyAsDouble is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Inherited unique return axiom satisfied by fresh allocation
@@ -163,6 +173,8 @@ error[E0501]: Function compareTo violates borrow guarantee of axiom java.lang.Co
    |
  9 |     def compareTo = fn shared (other: C): int -> ( this.v - other.v )
    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.lang.Comparable.compareTo is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Inherited signatureless pure axiom rejects shared parameter
@@ -183,6 +195,8 @@ error[E0501]: Function accept violates borrow guarantee of axiom java.util.funct
    |
 11 |     def accept = fn (x: shared any) -> ( discard(x) )
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.function.Consumer.accept is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Inherited signatureless shared axiom allows shared parameter
@@ -220,6 +234,8 @@ error[E0501]: Function accept violates pure guarantee of axiom java.util.functio
    |
 10 |     def accept = fn (a: mut Box, b: mut Box) -> ( a.v += 1; b.v += 1 )
    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.function.BiConsumer.accept is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Inherited axiom arity matching checks protected Object.clone and skips wrong-arity equals

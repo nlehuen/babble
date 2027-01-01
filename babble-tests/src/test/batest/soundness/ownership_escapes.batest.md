@@ -137,6 +137,8 @@ error[E0501]: Function iterator cannot return this when next is mut (violates ax
    |
  2 |     def iterator = fn (): mut java.util.Iterator of int -> ( this )
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.lang.Iterable.iterator is trusted, not verified: callers rely on it for every implementation
 
 error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
   --> <input>:2:60
@@ -265,6 +267,8 @@ error[E0501]: Function iterator cannot return this when next is mut (violates ax
    |
  2 |     def iterator = fn (): mut java.util.Iterator of int -> (this)
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.lang.Iterable.iterator is trusted, not verified: callers rely on it for every implementation
 
 error[E0306]: Cannot transfer const borrowed to mut borrowed (return)
   --> <input>:2:60
@@ -829,6 +833,8 @@ error[E0501]: Function next violates shallow guarantee of axiom java.util.Iterat
    |
  4 |     def next = fn mut (): int -> (this.b.v = 99; 99)
    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.Iterator.next is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Iterator.next mutating leaked private field violates shallow guarantee
@@ -852,6 +858,8 @@ error[E0501]: Function next violates shallow guarantee of axiom java.util.Iterat
    |
  6 |     def next = fn mut (): int -> (this.b.v = 99; 99)
    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.Iterator.next is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Iterator.next mutating element inside encapsulated private array violates shallow guarantee
@@ -883,6 +891,8 @@ error[E0501]: Function next violates shallow guarantee of axiom java.util.Iterat
  9 | |         0
 10 | |     )
    | |^
+   |
+   = note: axiom java.util.Iterator.next is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Iterator.next mutating private field whose local initializer escapes violates shallow guarantee
@@ -910,6 +920,8 @@ error[E0501]: Function next violates shallow guarantee of axiom java.util.Iterat
    |
 10 |     def next = fn mut (): int -> (this.b.v = 99; 99)
    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.Iterator.next is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Throwing supertype holding mut borrowed value must not escape via narrower catch

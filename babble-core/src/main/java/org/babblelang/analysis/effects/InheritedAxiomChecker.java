@@ -293,6 +293,7 @@ final class InheritedAxiomChecker {
             report(
                     ec,
                     "Function removeAt violates shallow guarantee of axiom java.util.List.remove",
+                    "axiom java.util.List.remove",
                     reportSite);
             return;
         }
@@ -336,8 +337,10 @@ final class InheritedAxiomChecker {
         }
     }
 
-    private static boolean report(EffectChecker ec, String message, SourceSpan at) {
-        ec.host.effectDiagnostic(message, at);
+    private static boolean report(
+            EffectChecker ec, String message, String axiomLabel, SourceSpan at) {
+        ec.host.effectDiagnostic(
+                message, at, null, List.of(JavaTrustNotes.contract(axiomLabel)), null);
         return true;
     }
 
@@ -359,23 +362,33 @@ final class InheritedAxiomChecker {
         String prefixMsg = "Function " + methodName;
         if (required.isPure()) {
             if (!actual.isPure() || actual.mutThis() || !verified.purity().mutatesNothing()) {
-                return report(ec, prefixMsg + " violates pure guarantee of " + axiomLabel, fnSpan);
+                return report(
+                        ec,
+                        prefixMsg + " violates pure guarantee of " + axiomLabel,
+                        axiomLabel,
+                        fnSpan);
             }
         } else if (required.isHermetic() && !actual.isHermetic()) {
-            return report(ec, prefixMsg + " violates hermetic guarantee of " + axiomLabel, fnSpan);
+            return report(
+                    ec,
+                    prefixMsg + " violates hermetic guarantee of " + axiomLabel,
+                    axiomLabel,
+                    fnSpan);
         }
         if (required.isDeterministic() && !actual.isDeterministic()) {
             violated =
                     report(
                             ec,
                             prefixMsg + " violates deterministic guarantee of " + axiomLabel,
+                            axiomLabel,
                             fnSpan);
         }
         if (required.isNothrow() && !actual.isNothrow()) {
             ec.reportNothrowViolation(
                     prefixMsg + " violates nothrow guarantee of " + axiomLabel,
                     fnSpan,
-                    ec.callableThrowSites.get(callableId));
+                    ec.callableThrowSites.get(callableId),
+                    JavaTrustNotes.contract(axiomLabel));
             violated = true;
         }
         for (Effect req : required.effects()) {
@@ -393,21 +406,34 @@ final class InheritedAxiomChecker {
                                             + EffectSet.keywordOf(req)
                                             + " guarantee of "
                                             + axiomLabel,
+                                    axiomLabel,
                                     fnSpan);
                 }
             }
         }
         if (required.uniqueResult() && !actual.uniqueResult()) {
             violated =
-                    report(ec, prefixMsg + " violates unique guarantee of " + axiomLabel, fnSpan);
+                    report(
+                            ec,
+                            prefixMsg + " violates unique guarantee of " + axiomLabel,
+                            axiomLabel,
+                            fnSpan);
         }
         if (contract.borrowReceiver() && !actual.borrowThis()) {
             violated =
-                    report(ec, prefixMsg + " violates borrow guarantee of " + axiomLabel, fnSpan);
+                    report(
+                            ec,
+                            prefixMsg + " violates borrow guarantee of " + axiomLabel,
+                            axiomLabel,
+                            fnSpan);
         }
         if (contract.shallow() && verified.deepMutThis()) {
             violated =
-                    report(ec, prefixMsg + " violates shallow guarantee of " + axiomLabel, fnSpan);
+                    report(
+                            ec,
+                            prefixMsg + " violates shallow guarantee of " + axiomLabel,
+                            axiomLabel,
+                            fnSpan);
         }
         if (contract.ownerClass() == Iterable.class
                 && "iterator".equals(methodName)
@@ -420,6 +446,7 @@ final class InheritedAxiomChecker {
                                     + " cannot return this when next is mut (violates "
                                     + axiomLabel
                                     + ")",
+                            axiomLabel,
                             fnSpan);
         }
         boolean[] actualBorrowParams = verified.borrowParams();
@@ -435,7 +462,11 @@ final class InheritedAxiomChecker {
                             && contract.mutParams()[i];
             if (actualMutParams[i] && !allowMut) {
                 violated =
-                        report(ec, prefixMsg + " violates pure guarantee of " + axiomLabel, fnSpan);
+                        report(
+                                ec,
+                                prefixMsg + " violates pure guarantee of " + axiomLabel,
+                                axiomLabel,
+                                fnSpan);
                 break;
             }
             if (reqBorrow && !actualBorrowParams[i]) {
@@ -443,6 +474,7 @@ final class InheritedAxiomChecker {
                         report(
                                 ec,
                                 prefixMsg + " violates borrow guarantee of " + axiomLabel,
+                                axiomLabel,
                                 fnSpan);
                 break;
             }

@@ -427,7 +427,9 @@ public class BytecodeEffectAnalyzerTestCase {
                         java.io.StringWriter.class, std.registry());
         Assertions.assertTrue(
                 swDump.contains(
-                        "# curated nullness, inferred effects\n    def getBuffer: fn nothrow view (): java.lang.StringBuffer!"),
+                        "# curated nullness, inferred effects\n"
+                                + "    # trusted (a subclass may override it): no io, deterministic, nothrow, terminating, threadsafe, receiver not mutated, receiver not kept, result views the receiver, non-null result\n"
+                                + "    def getBuffer: fn nothrow view (): java.lang.StringBuffer!"),
                 swDump);
         Assertions.assertEquals(
                 java.util.List.of(),
@@ -452,7 +454,9 @@ public class BytecodeEffectAnalyzerTestCase {
                         StatefulBox.class, freshCurated.registry());
         Assertions.assertTrue(
                 freshDump.contains(
-                        "# curated, inferred the same\n    def freshCopy: fn nothrow fresh ():"),
+                        "# curated, inferred the same\n"
+                                + "    # verified: no io, deterministic, nothrow, terminating, threadsafe, receiver not mutated, receiver not kept, fresh result, non-null result\n"
+                                + "    def freshCopy: fn nothrow fresh ():"),
                 freshDump);
 
         org.babblelang.analysis.BuiltinAxioms ioNonNull =
@@ -467,10 +471,15 @@ public class BytecodeEffectAnalyzerTestCase {
                 org.babblelang.analysis.interop.AxiomDumper.dumpClass(
                         java.io.StringWriter.class, ioNonNull.registry());
         Assertions.assertTrue(
-                ioDump.contains("# curated\n    def getBuffer: fn io (): java.lang.StringBuffer!"),
+                ioDump.contains(
+                        "# curated\n"
+                                + "    # trusted (a subclass may override it): non-null result\n"
+                                + "    def getBuffer: fn io (): java.lang.StringBuffer!"),
                 ioDump);
         Assertions.assertFalse(
-                ioDump.contains("# curated, inferred the same\n    def getBuffer:"), ioDump);
+                ioDump.contains(
+                        "# curated, inferred the same\n    # trusted (a subclass may override it): non-null result\n    def getBuffer:"),
+                ioDump);
     }
 
     public static final class NothrowUpgradeHelpers {

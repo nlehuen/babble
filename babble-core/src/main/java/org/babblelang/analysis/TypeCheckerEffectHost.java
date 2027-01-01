@@ -272,7 +272,7 @@ final class TypeCheckerEffectHost implements EffectHost {
     }
 
     @Override
-    public void effectWarning(String message, SourceSpan at) {
+    public void effectWarning(String message, SourceSpan at, List<String> notes) {
         if (at == null || !at.hasLocation()) {
             return;
         }
@@ -281,7 +281,10 @@ final class TypeCheckerEffectHost implements EffectHost {
                         message,
                         at,
                         org.babblelang.diagnostics.Severity.WARNING,
-                        checker.pass.analysis.sourceName()));
+                        checker.pass.analysis.sourceName(),
+                        null,
+                        notes,
+                        null));
     }
 
     static TypeVariance createTypeVariance(TypeChecker checker) {

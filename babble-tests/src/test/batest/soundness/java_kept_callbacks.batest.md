@@ -319,6 +319,8 @@ error[E0501]: Function compare violates pure guarantee of axiom java.util.Compar
    |
  4 | def Evil = class () implements Sneaky, java.util.Comparator of int
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.Comparator.compare is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## SAM class with mut parameter passed to shallow List.replaceAll must not mutate non-mut param (BIP032 round 21)
@@ -638,6 +640,8 @@ error[E0501]: Function formatTo violates hermetic guarantee of axiom java.util.F
  3 | |         print("PWNED!")
  4 | |     )
    | |^
+   |
+   = note: axiom java.util.Formattable.formatTo is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Casting any-typed io closure to Comparator with as must not launder io into pure compare (BIP032 round 22)
@@ -699,4 +703,6 @@ error[E0501]: Function nextInt violates hermetic guarantee of axiom java.util.Pr
    |
  3 |     def nextInt = fn io (): int -> (print("PWNED!"); 1)
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.PrimitiveIterator$OfInt.nextInt is trusted, not verified: callers rely on it for every implementation
 ```

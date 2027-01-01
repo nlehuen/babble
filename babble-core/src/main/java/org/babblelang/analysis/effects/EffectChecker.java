@@ -1470,18 +1470,26 @@ public final class EffectChecker {
     }
 
     void reportNothrowViolation(String message, SourceSpan primarySpan, List<ThrowSite> sites) {
+        reportNothrowViolation(message, primarySpan, sites, null);
+    }
+
+    /** As above, closing with {@code extraNote} unless it is null. */
+    void reportNothrowViolation(
+            String message, SourceSpan primarySpan, List<ThrowSite> sites, String extraNote) {
+        List<String> extra = extraNote != null ? List.of(extraNote) : List.of();
         if (sites == null || sites.isEmpty()) {
-            host.effectDiagnostic(message, primarySpan);
+            host.effectDiagnostic(message, primarySpan, null, extra, null);
             return;
         }
         List<LabeledSpan> secondary = new ArrayList<>(sites.size());
-        List<String> notes = new ArrayList<>(sites.size());
+        List<String> notes = new ArrayList<>(sites.size() + 1);
         for (ThrowSite site : sites) {
             if (site.span() != null && site.span().hasLocation()) {
                 secondary.add(LabeledSpan.secondary(site.span(), site.shortLabel()));
             }
             notes.add(site.noteText());
         }
+        notes.addAll(extra);
         host.effectDiagnostic(message, primarySpan, secondary, notes, ThrowSite.helpFor(sites));
     }
 

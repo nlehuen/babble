@@ -124,5 +124,9 @@ public interface EffectHost extends JavaEffectResolver.TypeHost {
         return false;
     }
 
-    void effectWarning(String message, SourceSpan at);
+    default void effectWarning(String message, SourceSpan at) {
+        effectWarning(message, at, List.of());
+    }
+
+    void effectWarning(String message, SourceSpan at, List<String> notes);
 }
