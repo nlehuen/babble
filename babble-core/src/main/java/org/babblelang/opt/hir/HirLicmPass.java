@@ -561,23 +561,31 @@ public final class HirLicmPass implements HirPass {
                 unconditionalChild != null
                         || expr instanceof HirExpr.While
                         || expr instanceof HirExpr.For;
+        // The narrowed value stays next to its use: a later round would hoist the use of a
+        // variable.
+        HirExpr narrowed =
+                inInnerBranch ? HirTensorLicmHelper.narrowedReceiver(expr, module) : null;
         return HirRewriter.rewriteChildren(
                 expr,
                 child ->
-                        extractInvariants(
-                                child,
-                                inHeader,
-                                inInnerBranch || (branchesChildren && child != unconditionalChild),
-                                modified,
-                                barriers,
-                                localGuardVars,
-                                localBoundsGuardVars,
-                                ownerFnId,
-                                module,
-                                fx,
-                                nextVarId,
-                                hoistedVars,
-                                hoistedDefs));
+                        child == narrowed && child != null
+                                ? child
+                                : extractInvariants(
+                                        child,
+                                        inHeader,
+                                        inInnerBranch
+                                                || (branchesChildren
+                                                        && child != unconditionalChild),
+                                        modified,
+                                        barriers,
+                                        localGuardVars,
+                                        localBoundsGuardVars,
+                                        ownerFnId,
+                                        module,
+                                        fx,
+                                        nextVarId,
+                                        hoistedVars,
+                                        hoistedDefs));
     }
 
     private static boolean isHoistableCall(HirExpr expr) {
@@ -742,7 +750,9 @@ public final class HirLicmPass implements HirPass {
             HirModule module,
             HirEffectAnalysis fx) {
         if (expr.meta().checkedType() != null
-                || (inInnerBranch && HirTensorLicmHelper.containsNonTrivialNarrow(expr))) {
+                || (inInnerBranch
+                        && (HirTensorLicmHelper.containsNonTrivialNarrow(expr)
+                                || HirTensorLicmHelper.readsNarrowedField(expr, module)))) {
             return false;
         }
         // Never hoist fresh mutable allocations or calls returning mutable objects.
