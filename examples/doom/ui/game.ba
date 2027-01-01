@@ -43,7 +43,7 @@ export def KEY_6: int = 26
 export def KEY_7: int = 27
 
 export def HostPlatform = interface (
-    def presentFrame: fn mut shared io (pixels: array of byte, palette: array of byte, width: int, height: int): void
+    def presentFrame: fn mut shared io (pixels: array of (byte, dyn, dyn), palette: array of byte, width: int, height: int): void
     def uploadSfx: fn mut shared io (sfxId: int, sampleRate: int, pcm: array of byte): void
     def playSfx: fn mut shared io (sfxId: int, volume: int, pan: int): void
     def saveSlot: fn mut shared io (slot: int, label: string, payload: array of byte): int
@@ -56,7 +56,7 @@ export def NullPlatform = class () implements HostPlatform (
     var playedSounds: int = 0
     private def slots: mut map of (int, array of byte) = map()
 
-    def presentFrame = fn mut shared io (pixels: array of byte, palette: array of byte, width: int, height: int): void -> (
+    def presentFrame = fn mut shared io (pixels: array of (byte, dyn, dyn), palette: array of byte, width: int, height: int): void -> (
         this.presentedFrames += 1
     )
 

@@ -97,7 +97,7 @@ def runSeededSoak = fn io (t: mut test.Context, wadBytes: shared array of byte, 
         k += 1
     )
     g.renderAndPresent()
-    def hash = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+    def hash = h.fnv1a32(g.frame.pixels.flattenView())
     SoakResult(hash, g.player.health, g.player.x, g.player.y)
 )
 

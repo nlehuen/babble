@@ -195,15 +195,10 @@ def makeInitProj = fn (
 ): shared LoraProj? of (inDim = inDim, outDim = outDim) -> (
     if not enabled then (return null)
     def bound = float(1.0 / math.sqrt(double(inDim)))
-    def nA = rankDim * inDim
-    def aBuf = array of float (nA)
-    for i in 0..<nA do (
-        def u = float(rng.nextDouble() * 2.0 - 1.0)
-        aBuf.at(i) = u * bound
-    )
-    def aTen = (tensor of (float, rankDim, inDim)).fromUnique(move(aBuf), rankDim, inDim)
+    def aBuf = array of float (rankDim, inDim)
+    for r in 0..<rankDim do (for i in 0..<inDim do (aBuf.at(r, i) = float(rng.nextDouble() * 2.0 - 1.0) * bound))
     def bTen = (tensor of (float, outDim, rankDim)).zeros()
-    LoraProj(inDim, outDim, rankDim, aTen, bTen)
+    LoraProj(inDim, outDim, rankDim, freeze(aBuf), bTen)
 )
 
 # Initializes a deterministic LoRA adapter with Kaiming-uniform `A` and exact-zero `B` so step-0
@@ -333,16 +328,12 @@ def readProj = fn (
         )
     )
     def rDim: dim = fRank
-    def nA = rDim * expIn
-    def nB = expOut * rDim
-    def aBuf = array of float (nA)
-    for i in 0..<nA do (aBuf.at(i) = rd.readF32LE())
-    def bBuf = array of float (nB)
-    for i in 0..<nB do (bBuf.at(i) = rd.readF32LE())
+    def aBuf = array of float (rDim, expIn)
+    for r in 0..<rDim do (for i in 0..<expIn do (aBuf.at(r, i) = rd.readF32LE()))
+    def bBuf = array of float (expOut, rDim)
+    for o in 0..<expOut do (for r in 0..<rDim do (bBuf.at(o, r) = rd.readF32LE()))
     if rd.failed() then (throw exception("Truncated .balora tensor payload"))
-    def aTen = (tensor of (float, rDim, expIn)).fromUnique(move(aBuf), rDim, expIn)
-    def bTen = (tensor of (float, expOut, rDim)).fromUnique(move(bBuf), expOut, rDim)
-    LoraProj(expIn, expOut, rDim, aTen, bTen)
+    LoraProj(expIn, expOut, rDim, freeze(aBuf), freeze(bBuf))
 )
 
 # Serializes `adapter` to a compact little-endian `.balora` binary file and returns its byte size.

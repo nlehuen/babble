@@ -126,7 +126,7 @@ export def readHuffTable = fn (src: array of byte, off: int, maxEnd: int): HuffR
     if off >= maxEnd then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated Huffman table header", off)
     )
-    def view = src.slice(off, maxEnd)
+    def view = src.slice(off..<maxEnd)
     def headerByte = view.getU8(0)
     def weights = array of int (256)
     var numWeights = 0
@@ -195,7 +195,7 @@ export def decode4Stream = fn (
     if compSize < 6 then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated 4-stream Huffman jump table", off)
     )
-    def jt = src.sliceLen(off, 6)
+    def jt = src.slice(off..<off + 6)
     def s1 = jt.getU16LE(0)
     def s2 = jt.getU16LE(2)
     def s3 = jt.getU16LE(4)

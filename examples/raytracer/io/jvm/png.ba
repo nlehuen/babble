@@ -8,7 +8,7 @@ def time = import("std/time")
 def Scene = import("../../core/scene.ba").Scene
 
 # Renders a Scene into a java.awt.image.BufferedImage.
-# Scanlines are rendered in parallel via std/parallel.map into fresh per-row RGB arrays;
+# Scanlines are rendered in parallel via std/parallel.forEachSliceMut into the rows of one RGB array;
 # per-row deterministic RNG guarantees bit-for-bit identical output regardless of thread count
 # across both compiled and interpreted execution modes.
 export def renderBufferedImage = fn io (
@@ -22,19 +22,9 @@ export def renderBufferedImage = fn io (
         cam.imageHeight,
         java.awt.image.BufferedImage.TYPE_INT_RGB
     )
-    def rows = par.map(
-        0..<cam.imageHeight,
-        fn (j: int): shared array of int -> (
-            freeze(cam.renderRowRgb(j, scene.world, seed))
-        ),
-        threads: threads
-    )
-    for j in 0..<cam.imageHeight do (
-        def row = rows.get(j)
-        for x in 0..<cam.imageWidth do (
-            image.setRGB(x, j, row.get(x))
-        )
-    )
+    def pixels = array of int (cam.imageHeight, cam.imageWidth)
+    par.forEachSliceMut(pixels, fn (j, row: mut slice of int) -> (cam.renderRowRgb(j, scene.world, seed, row)), threads: threads)
+    for j in 0..<cam.imageHeight do (for x in 0..<cam.imageWidth do (image.setRGB(x, j, pixels.at(j, x))))
     image
 )
 

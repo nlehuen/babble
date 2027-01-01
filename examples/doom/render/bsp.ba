@@ -328,8 +328,7 @@ export def BspRenderer = class (
         def u = math.floorMod(texU, tw)
         def colBase = u * th
         def texPixels = tex.pixels
-        def fbPixels = frame.pixels
-        def stride = this.width
+        def column = frame.pixels.sliceMut(_, x)
         def invScale = tz / this.focalY
         var v = texYBase + (yStart - (this.halfH - ((topWorldY - this.camZ) / tz) * this.focalY)) * invScale
         var y = yStart
@@ -339,16 +338,16 @@ export def BspRenderer = class (
                 if vRaw >= 0 and vRaw < th then (
                     def c = int(texPixels.get(colBase + vRaw))
                     if c >= 0 then (
-                        fbPixels.set(y * stride + x, colormap.get(c & 255))
+                        column.set(y, colormap.get(c & 255))
                     )
                 )
             ) else (
                 def vInt = math.floorMod(int(math.floor(v)), th)
                 def c = int(texPixels.get(colBase + vInt))
                 if c >= 0 then (
-                    fbPixels.set(y * stride + x, colormap.get(c & 255))
+                    column.set(y, colormap.get(c & 255))
                 ) else (
-                    fbPixels.set(y * stride + x, colormap.get(0))
+                    column.set(y, colormap.get(0))
                 )
             )
             v += invScale
@@ -366,13 +365,12 @@ export def BspRenderer = class (
     ): void -> (
         if yStart >= yEnd then (return)
         def skyOpt = res.getWallTexture(this.skyTexId)
-        def fbPixels = frame.pixels
-        def stride = this.width
+        def column = frame.pixels.sliceMut(_, x)
         if skyOpt == null then (
             def fallback = byte.wrap(144)
             var y = yStart
             while y < yEnd do (
-                fbPixels.set(y * stride + x, fallback)
+                column.set(y, fallback)
                 y += 1
             )
             return
@@ -390,7 +388,7 @@ export def BspRenderer = class (
         while y < yEnd do (
             def v = math.floorMod(int(math.floor(100.0 + (y - this.halfH) * invScale)), sh)
             def c = int(skyPixels.get(colBase + v))
-            fbPixels.set(y * stride + x, byte.wrap(if c >= 0 then (c) else (0)))
+            column.set(y, byte.wrap(if c >= 0 then (c) else (0)))
             y += 1
         )
     )
@@ -409,8 +407,7 @@ export def BspRenderer = class (
         if yStart >= yEnd then (return)
         def relH = math.max(math.abs(planeH - this.camZ), 0.01)
         def flatPixels = res.getFlat(flatId, this.curTick)
-        def fbPixels = frame.pixels
-        def stride = this.width
+        def column = frame.pixels.sliceMut(_, x)
         def rx = this.colRayX.get(x)
         def ry = this.colRayY.get(x)
         def hScale = relH * this.focalY
@@ -431,7 +428,7 @@ export def BspRenderer = class (
                 this.invuln
             )
             def cm = res.getColormap(cmIdx)
-            fbPixels.set(y * stride + x, cm.get(rawColor))
+            column.set(y, cm.get(rawColor))
             y += 1
         )
     )
@@ -790,8 +787,8 @@ export def BspRenderer = class (
         def tex = texOpt
         def startOff = xFrom - ds.x1
         def spanW = ds.x2 - ds.x1 + 1
-        def topClipSlice = this.clipPool.sliceLen(ds.clipTopOff, spanW)
-        def botClipSlice = this.clipPool.sliceLen(ds.clipBotOff, spanW)
+        def topClipSlice = this.clipPool.slice(ds.clipTopOff..<ds.clipTopOff + spanW)
+        def botClipSlice = this.clipPool.slice(ds.clipBotOff..<ds.clipBotOff + spanW)
         var curInvZ = ds.maskedInvZ1 + startOff * ds.maskedDinvZ
         var curU = ds.maskedU1 + startOff * ds.maskedDu
         var x = xFrom
@@ -1058,8 +1055,6 @@ export def BspRenderer = class (
         def src = patch.pixels
         def pw = patch.width
         def ph = patch.height
-        def fbPixels = frame.pixels
-        def stride = this.width
         def sprWidthPx = if vs.x2 >= vs.x1 then (1.0 * (vs.x2 - vs.x1 + 1)) else (1.0)
 
         x = xStart
@@ -1071,6 +1066,7 @@ export def BspRenderer = class (
                 var texCol = math.clamp(int(math.floor(uFrac * pw)), 0, pw - 1)
                 if vs.flip then (texCol = pw - 1 - texCol)
                 def colBase = texCol * ph
+                def column = frame.pixels.sliceMut(_, x)
                 var v = (ys - yTopF) * invScale
                 var y = ys
                 while y < ye do (
@@ -1081,10 +1077,10 @@ export def BspRenderer = class (
                             def off = FUZZ_OFFSETS.get(this.fuzzPos)
                             this.fuzzPos = (this.fuzzPos + 1) % 50
                             def sampleY = math.clamp(y + off, 0, this.viewH - 1)
-                            def existing = fbPixels.getU8(sampleY * stride + x)
-                            fbPixels.set(y * stride + x, fuzzCm.get(existing))
+                            def existing = column.getU8(sampleY)
+                            column.set(y, fuzzCm.get(existing))
                         ) else (
-                            fbPixels.set(y * stride + x, cm.get(c & 255))
+                            column.set(y, cm.get(c & 255))
                         )
                     )
                     v += invScale

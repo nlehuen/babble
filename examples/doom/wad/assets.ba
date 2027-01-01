@@ -126,7 +126,7 @@ export def decodePatch = fn (data: array of byte, lumpOff: int, lumpSize: int): 
     if lumpSize < 8 or lumpOff < 0 or lumpSize > data.size() - lumpOff then (
         return emptyTransparentPatch()
     )
-    decodePatchSlice(data.sliceLen(lumpOff, lumpSize))
+    decodePatchSlice(data.slice(lumpOff..<lumpOff + lumpSize))
 )
 
 def parseTextureLump = fn (

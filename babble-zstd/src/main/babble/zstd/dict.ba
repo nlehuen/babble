@@ -56,7 +56,7 @@ export def dictionary = fn (data: array of byte): Dictionary -> (
         if r1 <= 0 or r1 > contentLen or r2 <= 0 or r2 > contentLen or r3 <= 0 or r3 > contentLen then (
             throw common.ZstdError(common.ZstdErrorKind.DICTIONARY_CORRUPT, "Formatted dictionary repeat offsets out of range", pos - 12)
         )
-        def content = data.sliceLen(pos, contentLen).toArray()
+        def content = data.slice(pos..<pos + contentLen).toArray()
         Dictionary(
             dictId,
             true,

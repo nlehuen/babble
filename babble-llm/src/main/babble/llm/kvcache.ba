@@ -10,19 +10,18 @@ def gattn = import("./gpu_attn.ba")
 
 export def KV_PAGE_SIZE: int = 64
 
-def makePageLists = fn (nKv: int): mut shared list of (mut list of (shared array of float)) -> (
-    def out = list of (mut list of (shared array of float)) ()
+def makePageLists = fn (nKv: int): mut shared list of (mut list of (shared array of (float, dyn, dyn))) -> (
+    def out = list of (mut list of (shared array of (float, dyn, dyn))) ()
     for _ in 0..<nKv do (
-        out.add(list of (shared array of float) ())
+        out.add(list of (shared array of (float, dyn, dyn)) ())
     )
     out
 )
 
-def makeTailArrays = fn (nKv: int, hDim: int): mut shared list of (mut array of float) -> (
-    def pageElems = KV_PAGE_SIZE * hDim
-    def out = list of (mut array of float) ()
+def makeTailArrays = fn (nKv: int, hDim: int): mut shared list of (mut array of (float, dyn, dyn)) -> (
+    def out = list of (mut array of (float, dyn, dyn)) ()
     for _ in 0..<nKv do (
-        out.add(array of float (pageElems))
+        out.add(array of float (KV_PAGE_SIZE, hDim))
     )
     out
 )
@@ -31,7 +30,7 @@ def withPrefix of (C: dim, N: dim, H: dim, D: dim) = fn (
     dst: unique tensor of (float, C, H, D),
     src: tensor of (float, N, H, D),
     len: int,
-): unique tensor of (float, C, H, D) -> (move(dst).sliceUpdate(0, 0, src.slice(0, 0, len)))
+): unique tensor of (float, C, H, D) -> (move(dst).sliceUpdate(0, 0, src.slice(0..<len, _, _)))
 
 # Device-resident K/V buffers with room for `cap` tokens. The buffers own their tensors (BIP109), so `write` updates them
 # in place instead of copying the whole cache for every token.
@@ -132,10 +131,10 @@ export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
     def numKvHeads: dim = nKv as dim
     def headDim: dim = hDim as dim
     def maxSeqCap: int = if maxSeq > 0 then (maxSeq) else (2048)
-    def kPages: mut list of (mut list of (shared array of float)) = makePageLists(nKv)
-    def vPages: mut list of (mut list of (shared array of float)) = makePageLists(nKv)
-    def kTails: mut list of (mut array of float) = makeTailArrays(nKv, hDim)
-    def vTails: mut list of (mut array of float) = makeTailArrays(nKv, hDim)
+    def kPages: mut list of (mut list of (shared array of (float, dyn, dyn))) = makePageLists(nKv)
+    def vPages: mut list of (mut list of (shared array of (float, dyn, dyn))) = makePageLists(nKv)
+    def kTails: mut list of (mut array of (float, dyn, dyn)) = makeTailArrays(nKv, hDim)
+    def vTails: mut list of (mut array of (float, dyn, dyn)) = makeTailArrays(nKv, hDim)
     var gpu: mut GpuKvBuffers? of (numKvHeads = this.numKvHeads, headDim = this.headDim) = null
     var count: int = 0
 
@@ -149,11 +148,19 @@ export def LayerKvCache = class (nKv: int, hDim: int, maxSeq: int = 2048) (
 
     def commitFullPage = fn mut () -> (
         for kh in 0..<this.numKvHeads do (
-            def kf = this.kTails.at(kh).copyOf()
-            def vf = this.vTails.at(kh).copyOf()
-            this.kPages.at(kh).add(freeze(kf))
-            this.vPages.at(kh).add(freeze(vf))
+            this.kPages.at(kh).add(freeze(this.kTails.at(kh).copyOf()))
+            this.vPages.at(kh).add(freeze(this.vTails.at(kh).copyOf()))
         )
+    )
+
+    # The keys of page `p` of KV head `kh`, `[KV_PAGE_SIZE, headDim]`: a full page, or the tail that still fills up.
+    def keyPage = fn (kh: int, p: int): array of (float, dyn, dyn) -> (
+        if p < this.count // KV_PAGE_SIZE then (this.kPages.at(kh).at(p)) else (this.kTails.at(kh))
+    )
+
+    # The values of the same page.
+    def valuePage = fn (kh: int, p: int): array of (float, dyn, dyn) -> (
+        if p < this.count // KV_PAGE_SIZE then (this.vPages.at(kh).at(p)) else (this.vTails.at(kh))
     )
 
     def ensureGpuCap = fn mut (needed: int, startPos: int): mut GpuKvBuffers of (numKvHeads = this.numKvHeads, headDim = this.headDim) -> (

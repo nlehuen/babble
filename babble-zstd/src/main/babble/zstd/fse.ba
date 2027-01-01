@@ -209,7 +209,7 @@ export def readFseTable = fn (
     if off >= maxEnd then (
         throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated FSE header", off)
     )
-    def view = src.slice(off, maxEnd)
+    def view = src.slice(off..<maxEnd)
     def reader = bin.ForwardBitReader()
     def accBits = reader.readBits(view, 4)
     if accBits == null then (

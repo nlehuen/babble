@@ -143,8 +143,8 @@ def buildLossChunks = fn (
         def end = math.min(start + int(LOSS_CHUNK), seqLen)
         def width = end - start
         def pad = int(LOSS_CHUNK) - width
-        def tBuf = array of int (int(LOSS_CHUNK))
-        def mBuf = array of float (int(LOSS_CHUNK))
+        def tBuf = array of int (16)
+        def mBuf = array of float (16)
         var chunkW = 0.0
         for j in 0..<width do (
             def tid = targetIds.at(start + j)
@@ -162,13 +162,15 @@ def buildLossChunks = fn (
             mBuf.at(j) = 0.0f
         )
         if chunkW > 0.0 then (
+            def targets: shared tensor of (int, 16) = freeze(tBuf)
+            def weights: shared tensor of (float, 16) = freeze(mBuf)
             out.add(
                 LossChunk(
                     start,
                     end,
                     pad,
-                    (tensor of (int, 16)).fromUnique(move(tBuf)),
-                    (tensor of (float, 16)).fromUnique(move(mBuf)),
+                    targets,
+                    weights,
                     float(chunkW / totalWeight),
                 )
             )
@@ -291,16 +293,13 @@ def buildFrozenEmbeddings = fn (
     def cfg = model.config
     def dModel: dim = cfg.hiddenDim
     def embScale = float(math.sqrt(double(dModel)))
-    def xBuf = array of float (dModel * sDim)
+    def xBuf = array of float (model.config.hiddenDim, sDim)
     for m in 0..<sDim do (
-        def row = model.tokenEmbd.index(0, inputIds.at(m)).contiguous()
-        if cfg.scaleEmbeddings then (
-            for r in 0..<dModel do (xBuf.at(r * sDim + m) = row.get(r) * embScale)
-        ) else (
-            for r in 0..<dModel do (xBuf.at(r * sDim + m) = row.get(r))
-        )
+        def column = xBuf.sliceMut(_, m)
+        model.tokenEmbd.slice(inputIds.at(m), _).contiguous().copyTo(column)
+        if cfg.scaleEmbeddings then (column.scale(embScale))
     )
-    (tensor of (float, model.config.hiddenDim, sDim)).fromUnique(move(xBuf), dModel, sDim)
+    freeze(xBuf)
 )
 
 def forwardCheckpointedLayersLoss of (S: dim) = fn (
@@ -361,7 +360,7 @@ def forwardCheckpointedLayersLoss of (S: dim) = fn (
     var totalLoss = 0.0f
     for ci in 0..<chunks.size() do (
         def ch = chunks.at(ci)
-        def rawSlice = xFinal.slice(1, ch.colStart, ch.colEnd)
+        def rawSlice = xFinal.slice(_, ch.colStart..<ch.colEnd)
         def paddedCols = (if ch.padCols > 0 then (
             def padDim: dim = ch.padCols
             def padZeros = (tensor of (float, dModel, padDim)).zeros()

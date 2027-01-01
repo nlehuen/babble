@@ -3,7 +3,6 @@
 
 def collections = import("std/collections")
 def io = import("std/io")
-def math = import("std/math")
 def game = import("../ui/game.ba")
 
 export def PlayedSfxRecord = record (
@@ -27,7 +26,7 @@ export def RecordingPlatform = class () implements game.HostPlatform (
     private def slots: mut map of (int, array of byte) = map()
 
     def presentFrame = fn mut shared io (
-        pixels: array of byte,
+        pixels: array of (byte, dyn, dyn),
         palette: array of byte,
         width: int,
         height: int
@@ -65,43 +64,37 @@ export def RecordingPlatform = class () implements game.HostPlatform (
     )
 )
 
-export def countDistinctColors = fn (pixels: array of byte): int -> (
+export def countDistinctColors = fn (pixels: array of (byte, dyn, dyn)): int -> (
     def seen = collections.BitSet(256)
-    for i in 0..<pixels.size() do (
-        seen.set(pixels.at(i).toUnsignedInt())
-    )
+    for b in pixels.flattenView() do (seen.set(b.toUnsignedInt()))
     seen.cardinality()
 )
 
-export def snapshotPixels = fn (pixels: array of byte, len: int): mut unique array of byte -> (
-    def n = math.min(len, pixels.size())
-    pixels.sliceLen(0, n).toArray()
+# The first `rows` rows of a frame.
+export def snapshotPixels = fn (pixels: array of (byte, dyn, dyn), rows: int): mut unique array of (byte, dyn, dyn) -> (
+    pixels.slice(0..<rows, _).toArray()
 )
 
-export def frameDiffPixels = fn (a: array of byte, b: array of byte, len: int): int -> (
-    if a.sliceLen(0, len).equals(b.sliceLen(0, len)) then (return 0)
+# How many pixels differ in the first `rows` rows of two frames.
+export def frameDiffPixels = fn (a: array of (byte, dyn, dyn), b: array of (byte, dyn, dyn), rows: int): int -> (
     var diffs = 0
-    for i in 0..<len do (
-        if a.at(i) != b.at(i) then (diffs += 1)
+    for y in 0..<rows do (
+        for x in 0..<a.dim(1) do (if a.at(y, x) != b.at(y, x) then (diffs += 1))
     )
     diffs
 )
 
 # Deterministic 32-bit FNV-1a checksum over raw bytes (masked to 31-bit non-negative int for readable logs)
-export def fnv1a32 = fn (data: array of byte, len: int): int -> (
+export def fnv1a32 = fn (data: slice of byte): int -> (
     var h = -2128831035
-    var i = 0
-    while i < len do (
-        h = (h ^ (data.getU8(i))) * 16777619
-        i += 1
-    )
+    for b in data do (h = (h ^ b.toUnsignedInt()) * 16777619)
     h & 0x7FFF_FFFF
 )
 
 # Write a binary P6 PPM image from indexed Doom framebuffer + 768-byte RGB palette
 export def writePpm = fn io (
     path: string,
-    pixels: array of byte,
+    pixels: array of (byte, dyn, dyn),
     palette: array of byte,
     width: int,
     height: int
@@ -114,15 +107,12 @@ export def writePpm = fn io (
         out.set(i, byte.wrap(int(header.charAt(i))))
         i += 1
     )
-    var p = 0
-    def total = width * height
-    while p < total do (
-        def c = (pixels.getU8(p)) * 3
+    for p in 0..<width * height do (
+        def c = pixels.at(p // width, p % width).toUnsignedInt() * 3
         def dst = hLen + p * 3
         out.set(dst, palette.get(c))
         out.set(dst + 1, palette.get(c + 1))
         out.set(dst + 2, palette.get(c + 2))
-        p += 1
     )
     io.fs.writeBytes(path, freeze(out))
 )
@@ -130,7 +120,7 @@ export def writePpm = fn io (
 export def maybeDumpPpm = fn io (
     dumpDir: string,
     name: string,
-    pixels: array of byte,
+    pixels: array of (byte, dyn, dyn),
     palette: array of byte,
     width: int,
     height: int

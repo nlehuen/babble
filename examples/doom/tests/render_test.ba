@@ -21,12 +21,11 @@ def GOLDEN_E1M1_640_HASH: int = 906188138
 def GOLDEN_AUTOMAP_320_HASH: int = 798544012
 
 def countColorRange = fn (
-    pixels: array of byte,
+    pixels: array of (byte, dyn, dyn),
     x0: int,
     y0: int,
     x1: int,
     y1: int,
-    w: int,
     lo: int,
     hi: int
 ): int -> (
@@ -35,7 +34,7 @@ def countColorRange = fn (
     while y < y1 do (
         var x = x0
         while x < x1 do (
-            def c = pixels.getU8(y * w + x)
+            def c = pixels.at(y, x).toUnsignedInt()
             if c >= lo and c <= hi then (hits += 1)
             x += 1
         )
@@ -45,15 +44,14 @@ def countColorRange = fn (
 )
 
 def countNonZeroColor = fn (
-    pixels: array of byte,
+    pixels: array of (byte, dyn, dyn),
     x0: int,
     y0: int,
     x1: int,
     y1: int,
-    w: int,
     color: int
 ): int -> (
-    countColorRange(pixels, x0, y0, x1, y1, w, color, color)
+    countColorRange(pixels, x0, y0, x1, y1, color, color)
 )
 
 export def buildSuite = fn (dumpDir: string): test.Suite -> (
@@ -88,10 +86,10 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             def frame = fb.Framebuffer(320, 200)
             frame.clear(0)
             frame.drawLine(-5000, 80, 5000, 80, 168, 176)
-            t.assertEq(frame.pixels.getU8(80 * 320 + 160), 176, "horizontal clipped line crosses center")
+            t.assertEq(frame.pixels.at(80, 160).toUnsignedInt(), 176, "horizontal clipped line crosses center")
             frame.clear(0)
             frame.drawLine(-1000, -1000, 1000, 1000, 168, 180)
-            t.assertEq(frame.pixels.getU8(100 * 320 + 100), 180, "diagonal clipped line crosses (100,100)")
+            t.assertEq(frame.pixels.at(100, 100).toUnsignedInt(), 180, "diagonal clipped line crosses (100,100)")
             frame.clear(0)
             frame.drawLine(-500, -500, -100, -100, 168, 176)
             t.assertEq(h.countDistinctColors(frame.pixels), 1, "outside line draws 0 pixels")
@@ -100,7 +98,7 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             def res = assets.Assets.load(archive)
             frame.clear(0)
             frame.drawText320(res, ">'09AZ", 4, 4, 176)
-            def lit = countNonZeroColor(frame.pixels, 4, 4, 60, 12, 320, 176)
+            def lit = countNonZeroColor(frame.pixels, 4, 4, 60, 12, 176)
             t.assertTrue(lit >= 30, "fallback 5x5 font lights >= 30 pixels for >'09AZ, got " + lit)
         ))
 
@@ -129,7 +127,7 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             def frame = fb.Framebuffer(320, 200)
             def renderer = bsp.BspRenderer(320, frame.viewHeight3D())
             renderer.renderScene(frame, res, level, player, 0)
-            def wallAboveFrontCeil = countColorRange(frame.pixels, 150, 32, 170, 58, 320, 32, 63)
+            def wallAboveFrontCeil = countColorRange(frame.pixels, 150, 32, 170, 58, 32, 63)
             t.assertTrue(
                 wallAboveFrontCeil >= 100,
                 "Open sky ceiling should not clip taller outdoor WALL2 (hits=" + wallAboveFrontCeil + ")"
@@ -172,8 +170,8 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             rFlat.renderScene(fFlat, resA, lvlA, player, 0)
             rRef.renderScene(fRef, resRef, lvlRef, player, 0)
 
-            def feetFlat = countNonZeroColor(fFlat.pixels, 140, 100, 180, 150, 320, 82)
-            def feetRef = countNonZeroColor(fRef.pixels, 140, 100, 180, 150, 320, 82)
+            def feetFlat = countNonZeroColor(fFlat.pixels, 140, 100, 180, 150, 82)
+            def feetRef = countNonZeroColor(fRef.pixels, 140, 100, 180, 150, 82)
             t.assertTrue(feetRef > 50, "Reference sprite feet visible (" + feetRef + ")")
             t.assertEq(feetFlat, feetRef, "Flat 2-sided sector portal must not chop overhanging sprite feet")
 
@@ -191,8 +189,8 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             def fLedge = fb.Framebuffer(320, 200)
             def rLedge = bsp.BspRenderer(320, fLedge.viewHeight3D())
             rLedge.renderScene(fLedge, resL, lvlL, player, 0)
-            def totalLedge = countNonZeroColor(fLedge.pixels, 120, 40, 200, 165, 320, 82)
-            def totalRef = countNonZeroColor(fRef.pixels, 120, 40, 200, 165, 320, 82)
+            def totalLedge = countNonZeroColor(fLedge.pixels, 120, 40, 200, 165, 82)
+            def totalRef = countNonZeroColor(fRef.pixels, 120, 40, 200, 165, 82)
             t.assertTrue(totalLedge < totalRef, "Step ledge silhouette must clip lower portion of sprite behind it")
         ))
 
@@ -212,7 +210,7 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             player.z = 0.0
             player.viewZ = 0.005
             renderer.renderScene(frame, res, level, player, 0)
-            def homNear = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 251)
+            def homNear = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 251)
             t.assertEq(homNear, 0, "Zero HOM sentinel pixels when eye is 0.005 above floor")
 
             frame.clear(0)
@@ -244,8 +242,8 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             def frame = fb.Framebuffer(320, 200)
             def renderer = bsp.BspRenderer(320, frame.viewHeight3D())
             renderer.renderScene(frame, res, level, player, 0)
-            def lowerBars = countColorRange(frame.pixels, 100, 60, 220, 150, 320, 160, 191)
-            def upperWrap = countColorRange(frame.pixels, 100, 10, 220, 42, 320, 160, 191)
+            def lowerBars = countColorRange(frame.pixels, 100, 60, 220, 150, 160, 191)
+            def upperWrap = countColorRange(frame.pixels, 100, 10, 220, 42, 160, 191)
             t.assertTrue(lowerBars >= 20, "Masked grate bars drawn in valid vertical span (hits=" + lowerBars + ")")
             t.assertEq(upperWrap, 0, "Masked mid-texture must not wrap above texH=64")
         ))
@@ -268,7 +266,7 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             def frame = fb.Framebuffer(320, 200)
             frame.clear(0)
             hud.renderWeapon(frame, res, level, player, 10)
-            def flashAtTopLeft = countColorRange(frame.pixels, 0, 0, 24, 24, 320, 224, 255)
+            def flashAtTopLeft = countColorRange(frame.pixels, 0, 0, 24, 24, 224, 255)
             t.assertTrue(flashAtTopLeft > 100, "Zero-offset flash patch draws at screen origin (0,0), hits=" + flashAtTopLeft)
 
             player.dead = true
@@ -277,12 +275,12 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             player.weaponY = 0.0
             frame.clear(0)
             hud.renderWeapon(frame, res, level, player, 10)
-            def deadFlash = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 250)
+            def deadFlash = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 250)
             t.assertEq(deadFlash, 0, "Dead player must not draw muzzle flash")
-            def snapDead1 = h.snapshotPixels(frame.pixels, 320 * 168)
+            def snapDead1 = h.snapshotPixels(frame.pixels, 168)
             frame.clear(0)
             hud.renderWeapon(frame, res, level, player, 25)
-            t.assertEq(h.frameDiffPixels(snapDead1, frame.pixels, 320 * 168), 0, "Dead weapon must not bob across ticks")
+            t.assertEq(h.frameDiffPixels(snapDead1, frame.pixels, 168), 0, "Dead weapon must not bob across ticks")
 
             player.dead = false
             player.weaponState = 0
@@ -292,22 +290,22 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             player.lightAmpTics = 64
             frame.clear(0)
             hud.renderWeapon(frame, res, level, player, 0)
-            def darkVisor = h.snapshotPixels(frame.pixels, 320 * 168)
+            def darkVisor = h.snapshotPixels(frame.pixels, 168)
             player.lightAmpTics = 72
             frame.clear(0)
             hud.renderWeapon(frame, res, level, player, 0)
-            t.assertTrue(h.frameDiffPixels(darkVisor, frame.pixels, 320 * 168) > 0, "Light Amp Visor must blink during expiry")
+            t.assertTrue(h.frameDiffPixels(darkVisor, frame.pixels, 168) > 0, "Light Amp Visor must blink during expiry")
 
             def ld0 = level.linedefs.get(0)
             ld0.mapped = false
             frame.clear(0)
             automap.renderAutomap(frame, res, level, player, 0.4)
-            def beforeCm = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 96)
+            def beforeCm = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 96)
             t.assertEq(beforeCm, 0, "Unvisited walls hidden without Computer Map")
             player.computerMap = true
             frame.clear(0)
             automap.renderAutomap(frame, res, level, player, 0.4)
-            def withCm = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 320, 96)
+            def withCm = countNonZeroColor(frame.pixels, 0, 0, 320, 168, 96)
             t.assertTrue(withCm > 20, "Computer Area Map renders unvisited lines grey (96)")
             t.assertFalse(ld0.mapped, "Computer Map rendering must not mutate ld.mapped")
         ))
@@ -325,24 +323,24 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             g.start()
             g.renderAndPresent()
 
-            def faceBorderPx = g.frame.pixels.getU8(170 * 320 + 148)
-            def faceLeftMarginPx = g.frame.pixels.getU8(170 * 320 + 144)
+            def faceBorderPx = g.frame.pixels.at(170, 148).toUnsignedInt()
+            def faceLeftMarginPx = g.frame.pixels.at(170, 144).toUnsignedInt()
             t.assertTrue(faceBorderPx == 100 and faceLeftMarginPx != 100, "Doomguy face centered via offsets")
 
-            def hash320A = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+            def hash320A = h.fnv1a32(g.frame.pixels.flattenView())
             h.maybeDumpPpm(dumpDir, "e1m1_320", g.frame.pixels, res.getPalette(0), 320, 200)
             g.renderAndPresent()
-            def hash320B = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+            def hash320B = h.fnv1a32(g.frame.pixels.flattenView())
             t.assertEq(hash320B, hash320A, "320x200 render determinism")
             t.assertTrue(h.countDistinctColors(g.frame.pixels) >= 6, "320x200 multi-color output")
             t.assertEq(hash320A, GOLDEN_E1M1_320_HASH, "canonical 320x200 E1M1 checksum")
 
             g.applyResolution(640, 400)
             g.renderAndPresent()
-            def hash640A = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+            def hash640A = h.fnv1a32(g.frame.pixels.flattenView())
             h.maybeDumpPpm(dumpDir, "e1m1_640", g.frame.pixels, res.getPalette(0), 640, 400)
             g.renderAndPresent()
-            t.assertEq(h.fnv1a32(g.frame.pixels, g.frame.pixels.size()), hash640A, "640x400 render determinism")
+            t.assertEq(h.fnv1a32(g.frame.pixels.flattenView()), hash640A, "640x400 render determinism")
             t.assertTrue(h.countDistinctColors(g.frame.pixels) >= 6, "640x400 multi-color output")
             t.assertEq(hash640A, GOLDEN_E1M1_640_HASH, "canonical 640x400 E1M1 checksum")
 
@@ -364,24 +362,24 @@ export def buildSuite = fn (dumpDir: string): test.Suite -> (
             impObj.x = 295.0
             impObj.y = 50.0
             g.renderAndPresent()
-            def snapSloped = h.snapshotPixels(g.frame.pixels, 320 * 168)
+            def snapSloped = h.snapshotPixels(g.frame.pixels, 168)
             impObj.removed = true
             g.renderAndPresent()
-            t.assertEq(h.frameDiffPixels(snapSloped, g.frame.pixels, 320 * 168), 0, "sloped wall occludes sprite")
+            t.assertEq(h.frameDiffPixels(snapSloped, g.frame.pixels, 168), 0, "sloped wall occludes sprite")
 
             impObj.removed = false
             g.player.angle = -0.75
             impObj.x = 295.0
             impObj.y = 80.0
             g.renderAndPresent()
-            def snapClip = h.snapshotPixels(g.frame.pixels, 320 * 168)
+            def snapClip = h.snapshotPixels(g.frame.pixels, 168)
             impObj.removed = true
             g.renderAndPresent()
-            t.assertEq(h.frameDiffPixels(snapClip, g.frame.pixels, 320 * 168), 0, "off-screen wall occludes sprite")
+            t.assertEq(h.frameDiffPixels(snapClip, g.frame.pixels, 168), 0, "off-screen wall occludes sprite")
 
             g.automapOpen = true
             g.renderAndPresent()
-            def hashMap = h.fnv1a32(g.frame.pixels, g.frame.pixels.size())
+            def hashMap = h.fnv1a32(g.frame.pixels.flattenView())
             h.maybeDumpPpm(dumpDir, "e1m1_automap", g.frame.pixels, res.getPalette(0), 320, 200)
             t.assertEq(hashMap, GOLDEN_AUTOMAP_320_HASH, "canonical 320x200 automap checksum")
         ))

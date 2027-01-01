@@ -126,7 +126,7 @@ def decodeLiteralsSection = fn (
                 if off + 5 > blockEnd then (
                     throw common.ZstdError(common.ZstdErrorKind.CORRUPTION, "Truncated compressed literals header", off)
                 )
-                def hdr5 = src.sliceLen(off, 5)
+                def hdr5 = src.slice(off..<off + 5)
                 def lo = hdr5.getI32LE(0).toUnsignedLong()
                 def b4 = long(hdr5.getU8(4))
                 def v = (lo | (b4 << 32)) >>> 4
