@@ -101,7 +101,7 @@ MODELS: tuple[ModelSpec, ...] = (
         prefill_tokens=64,
         decode_tokens=32,
         max_seq=512,
-        default_runs=1,
+        default_runs=3,
         allow_pure_java=False,
         oversized_vram=True,
     ),
@@ -834,9 +834,11 @@ def render_markdown_report(
     lines.append("## Methodology")
     lines.append("")
     lines.append(
-        "- **Best-of-N across fresh processes**: Each cell spawns isolated processes (`N = 3` on "
-        "`1.5B` and `8B`; `N = 1` on `95B`) and reports best-of-N (`min` startup time, `max` "
-        "prefill `tok/s`, `max` decode `tok/s`, and peak observed RAM/VRAM)."
+        "- **Best-of-N across fresh processes**: Each cell spawns isolated processes (`N = 3` by "
+        "default) and reports best-of-N (`min` startup time, `max` prefill `tok/s`, `max` decode "
+        "`tok/s`, and peak observed RAM/VRAM). A single run is misleading on `95B`, because the "
+        "first `llama.cpp` Vulkan process is much slower than the next ones even when the whole "
+        "checkpoint is already in the OS page cache."
     )
     lines.append(
         "- **Startup time (`s`)**: Cold OS process spawn until the model is memory-mapped, "
@@ -996,7 +998,7 @@ def parse_args() -> argparse.Namespace:
         "--runs",
         type=int,
         default=0,
-        help="Override repetition count per cell (default: 3 for 1.5B/8B, 1 for 95B)",
+        help="Override repetition count per cell (default: 3)",
     )
     p.add_argument(
         "--output",
