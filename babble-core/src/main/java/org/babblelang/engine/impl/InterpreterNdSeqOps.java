@@ -269,6 +269,8 @@ final class InterpreterNdSeqOps {
             case COERCE_TO_TENSOR ->
                     TensorRuntimeBridge.coerceSeqToTensor(
                             TensorTypeAlgebra.dtypeNameOf(plan.elemType()), recv);
+            case RAW_DATA, RAW_OFFSET, RAW_STRIDE, RAISE_BOUNDS ->
+                    throw new IllegalStateException("Only the optimizer makes " + plan.kind());
         };
     }
 

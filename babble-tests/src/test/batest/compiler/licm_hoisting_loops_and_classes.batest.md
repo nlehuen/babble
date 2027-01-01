@@ -527,7 +527,7 @@ def licmMore = fn (n: int, s: slice of byte): int -> (
     acc
 )
 def ab = array of byte (2); ab.set(0, byte(3))
-assert(licmMore(2, ab.slice(0, 2)) == 10)
+assert(licmMore(2, ab.slice(0..<2)) == 10)
 ```
 
 ```hir

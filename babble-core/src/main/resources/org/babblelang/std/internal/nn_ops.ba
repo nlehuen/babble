@@ -377,8 +377,8 @@ def crossEntropyWithWeights of (N: dim, V: dim) = fn (
         def tgtArr = targets.toArray()
         def hasMask = weights != null
         def wArr = if weights != null then (weights.toArray()) else (array of float (0))
-        def flatIdxArr = array of int (nRows)
-        def effWeightArr = array of float (nRows)
+        def flatIdxArr = array of int (N)
+        def effWeightArr = array of float (N)
         var totalWeight = 0.0
         for i in 0..<nRows do (
             def cls = tgtArr.at(i)
@@ -396,8 +396,8 @@ def crossEntropyWithWeights of (N: dim, V: dim) = fn (
             0.0f
         ) else (
             def invTotal = float(1.0 / totalWeight)
-            def flatIdx = (tensor of (int, N)).fromUnique(move(flatIdxArr))
-            def effWeights = (tensor of (float, N)).fromUnique(move(effWeightArr))
+            def flatIdx: shared tensor of (int, N) = freeze(flatIdxArr)
+            def effWeights: shared tensor of (float, N) = freeze(effWeightArr)
             ag.customVjp(
                 logits,
                 fn (lg: tensor of (float, N, V)): tuple of (float, shared tensor of (float, N, V)) -> (

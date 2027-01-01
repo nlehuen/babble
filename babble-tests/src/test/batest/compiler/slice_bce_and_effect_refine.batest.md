@@ -252,7 +252,7 @@ def rwSlice = fn (s: mut slice of byte, x: int): int -> (
     ) else (0)
 )
 def a = array of byte (16)
-assert(rwSlice(a.sliceLenMut(0, 8), 10) == 11)
+assert(rwSlice(a.sliceMut(0..<8), 10) == 11)
 ```
 
 ```hir

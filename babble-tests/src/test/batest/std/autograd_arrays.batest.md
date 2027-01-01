@@ -9,7 +9,7 @@ def ag = import("std/autograd")
 ```
 
 ```skip
-babblebabble: behaves differently at run time; rejects a valid program
+babblebabble: behaves differently at run time
 lean: unsupported: tensor
 ```
 
@@ -357,7 +357,7 @@ Cannot differentiate the creation of an array at line \d+
 ```babble
 def f = fn (x: double): double -> (
     def a = array.of(4.0, 2.0)
-    def s = a.slice(0, 1)
+    def s = a.slice(0..<1)
     s.at(0) * x
 )
 def (y, dy) = ag.jvp(f, 3.0, 1.0)
@@ -404,7 +404,7 @@ println(ag.grad(f, 3.0))
 # skip wasm: rejected at compile time
 def f = fn (x: double): double -> (
     def a = array.of(x, 2.0)
-    a.slice(0, 1).at(0) * x
+    a.slice(0..<1).at(0) * x
 )
 println(ag.grad(f, 3.0))
 ```
@@ -421,7 +421,7 @@ Cannot differentiate an operation on arrays or slices at line \d+
 def f = fn (x: double): double -> (
     def a = array.of(x, 2.0)
     a.set(0, 4.0)
-    a.slice(0, 1).at(0) * x
+    a.slice(0..<1).at(0) * x
 )
 println(ag.grad(f, 3.0))
 ```
@@ -452,7 +452,7 @@ tuple(15.0, 5.0, 5.0)
 # skip wasm: rejected at compile time
 def f = fn (x: double): double -> (
     def a = array of double (2)
-    (def s = a.slice(0, 1); a.set(0, x); s.at(0) * x)
+    (def s = a.slice(0..<1); a.set(0, x); s.at(0) * x)
 )
 println(ag.grad(f, 3.0))
 ```
@@ -468,7 +468,7 @@ Cannot differentiate an operation on arrays or slices at line \d+
 # skip wasm: rejected at compile time
 def f = fn (x: double): double -> (
     def a = array of double (2)
-    def s = a.sliceMut(0, 1)
+    def s = a.sliceMut(0..<1)
     s.set(0, x)
     a.at(0) * x
 )

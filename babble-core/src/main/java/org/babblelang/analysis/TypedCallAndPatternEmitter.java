@@ -339,7 +339,8 @@ final class TypedCallAndPatternEmitter {
 
         if (b.results.seqPlans.containsKey(ctx)
                 || calleeType instanceof Type.CoreArray
-                || calleeType instanceof Type.SeqMethod) {
+                || (calleeType instanceof Type.SeqMethod
+                        && !(calleeExpr instanceof AstExpr.Block))) {
             org.babblelang.analysis.model.SeqCallPlan plan = b.results.seqPlans.get(ctx);
             TypedExpr recv = null;
             AstExpr base = calleeExpr instanceof AstExpr.TypeApply ta ? ta.target() : calleeExpr;

@@ -35,7 +35,7 @@ error[E0201]: Tensor .of() element count mismatch: shape (2, 3) requires 6 eleme
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
-## Structural views: transpose, permute, reshape, flatten, unsqueeze, squeeze, slice, index
+## Structural views: transpose, permute, reshape, flatten, unsqueeze, squeeze, sliceAxis, select
 
 ```babble
 def x = (tensor of (int, 2, 3)).of(1, 2, 3, 4, 5, 6)
@@ -45,8 +45,8 @@ def r = x.reshape of (3, 2) ()
 def f = x.flatten()
 def u = x.unsqueeze(0)
 def sq = u.squeeze(0)
-def sl = x.slice(1, 1, 3)
-def ix = x.index(0, 1)
+def sl = x.sliceAxis(1, 1..<3)
+def ix = x.select(0, 1)
 print(t.get(2, 0), "|", p.get(1, 1), "|", r.get(2, 1), "|", f.dim(0), "|", sq.rank(), "|", sl.get(0, 1), "|", ix.get(2))
 ```
 
@@ -54,12 +54,12 @@ print(t.get(2, 0), "|", p.get(1, 1), "|", r.get(2, 1), "|", f.dim(0), "|", sq.ra
 3|5|6|6|2|3|6
 ```
 
-## Named axis labels in dim, slice, transpose, and unknown label rejection
+## Named axis labels in dim, sliceAxis, transpose, and unknown label rejection
 
 ```babble
 def x = (tensor of (int, batch: 2, seq: 3)).of(1, 2, 3, 4, 5, 6)
 def t = x.transpose("batch", "seq")
-def sl = x.slice("seq", 0, 2)
+def sl = x.sliceAxis("seq", 0..<2)
 def rl = x.relabel of (b: 2, t: 3) ()
 print(x.dim("seq"), "|", t.dim("batch"), "|", sl.dim("seq"), "|", rl.dim("t"))
 ```
@@ -129,14 +129,14 @@ error[E0201]: Not iterable: tensor of int
    |          ^
 ```
 
-## TensorBuilder, fromArray, and fromUnique(move(arr))
+## TensorBuilder and a frozen array as a tensor
 
 ```babble
 def bld = (tensor of (float, 2, 2)).builder()
 bld.fill(1f).set(0, 1, 5f)
 def t1 = bld.build()
 def arr = array of float .of(2f, 4f)
-def t2 = (tensor of (float, 2)).fromUnique(move(arr))
+def t2: tensor of (float, 2) = freeze(arr)
 print(t1.get(0, 1), "|", t2.get(1))
 ```
 
@@ -155,22 +155,6 @@ print(t.get(0))
 
 ```stdout
 3.25
-```
-
-## fromUnique rejects shared array without unique ownership
-
-```babble
-def arr = array of float .of(1.0f, 2.0f)
-def alias = arr
-def t = (tensor of (float, 2)).fromUnique(arr)
-```
-
-```diagnostic
-error[E0312]: Argument for const unique parameter arr must be unique, got mut shared
-  --> <input>:3:43
-   |
- 3 | def t = (tensor of (float, 2)).fromUnique(arr)
-   |                                           ^^^
 ```
 
 ## View demotes const unique tensor to const shared (blocks later move)

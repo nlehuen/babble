@@ -12,9 +12,9 @@ interpreter-lean: unsupported: 'array' and 'slice'
 def sliceFacts = fn (a: array of int, b: array of int, p: int(> 0)): int -> (
     def c = (array of int).of(10, 20, 30, 40)
     def s1 = c.asSlice()
-    def s2 = a.sliceLen(0, p)
-    def s3 = a.sliceLen(0, b.size())
-    def s4 = c.slice(1, 3)
+    def s2 = a.slice(0..<p)
+    def s3 = a.slice(0..<b.size())
+    def s4 = c.slice(1..<3)
     s1.at(0) + s4.at(1) + s2.size() + s3.size()
 )
 assert(sliceFacts((array of int).of(1, 2, 3), (array of int).of(4, 5), 2) == 44)
@@ -25,8 +25,8 @@ assert(sliceFacts((array of int).of(1, 2, 3), (array of int).of(4, 5), 2) == 44)
 fn sliceFacts (a:obj, b:obj, p:int) -> int {pure unique}
   (def c (array-new OF 10:int 20:int 30:int 40:int))
   (def s1 (slice-op OF_ARRAY var(c)))
-  (def s2 (slice-op OF_LEN var(a) 0:int var(p)))
-  (def s3 (slice-op OF_LEN var(a) 0:int (array-op SIZE var(b))))
+  (def s2 (slice-op OF_RANGE var(a) 0:int var(p)))
+  (def s3 (slice-op OF_RANGE var(a) 0:int (array-op SIZE var(b))))
   (def s4 (slice-op OF_RANGE var(c) 1:int 3:int))
   (+:int (+:int (+:int (slice-op GET var(s1) 0:int) (slice-op GET var(s4) 1:int)) (slice-op SIZE var(s2))) (slice-op SIZE var(s3)))
 ```
@@ -41,22 +41,24 @@ fn sliceFacts (a:obj, b:obj, p:int) -> int {pure unique}
     (def $sl_s1$len (array-op SIZE var($sl_s1$base))))
   (block
     (def $sl_s2$base var(a))
-    (def $sl_s2$len var(p))
+    (def $sl_end#1 var(p))
     (def $sl_arrLen#1 (array-op SIZE var($sl_s2$base)))
-    (if (or (<:bool var($sl_s2$len) 0:int) (>:bool 0:int (-:int var($sl_arrLen#1) var($sl_s2$len))))
+    (if (or (<:bool var($sl_end#1) 0:int) (>:bool var($sl_end#1) var($sl_arrLen#1)))
       (block
         (array-op GET var($sl_s2$base) -1:int)
         null)
-      null))
+      null)
+    (def $sl_s2$len var($sl_end#1)))
   (block
     (def $sl_s3$base var(a))
-    (def $sl_s3$len (array-op SIZE var(b)))
+    (def $sl_end#2 (array-op SIZE var(b)))
     (def $sl_arrLen#2 (array-op SIZE var($sl_s3$base)))
-    (if (or (<:bool var($sl_s3$len) 0:int) (>:bool 0:int (-:int var($sl_arrLen#2) var($sl_s3$len))))
+    (if (or (<:bool var($sl_end#2) 0:int) (>:bool var($sl_end#2) var($sl_arrLen#2)))
       (block
         (array-op GET var($sl_s3$base) -1:int)
         null)
-      null))
+      null)
+    (def $sl_s3$len var($sl_end#2)))
   (block
     (def $sl_s4$base var(c))
     (def $sl_s4$off 1:int)
@@ -90,21 +92,22 @@ fn sliceFacts (a:obj, b:obj, p:int) -> int {pure unique}
     (def $sl_s1$base var(c))
     (def $sl_s1$len 4:int))
   (block
-    (def $sl_s2$len var(p))
     (def $sl_arrLen#1 (array-op SIZE var(a)))
-    (if (>:bool 0:int (-:int var($sl_arrLen#1) var(p)))
+    (if (>:bool var(p) var($sl_arrLen#1))
       (block
         (array-op GET var(a) -1:int)
         null)
-      null))
+      null)
+    (def $sl_s2$len var(p)))
   (block
-    (def $sl_s3$len (array-op SIZE var(b)))
+    (def $sl_end (array-op SIZE var(b)))
     (def $sl_arrLen#2 (array-op SIZE var(a)))
-    (if (>:bool 0:int (-:int var($sl_arrLen#2) var($sl_s3$len)))
+    (if (>:bool var($sl_end) var($sl_arrLen#2))
       (block
         (array-op GET var(a) -1:int)
         null)
-      null))
+      null)
+    (def $sl_s3$len var($sl_end)))
   (block
     (def $sl_s4$base var(c))
     (def $sl_s4$len 2:int))
@@ -154,8 +157,8 @@ fn modAlias (b:obj, k:int) -> int {pure unique}
 def subSliceFacts = fn (b: array of int): int -> (
     def c = (array of int).of(10, 20, 30, 40)
     def s1 = c.asSlice()
-    def s2 = s1.sliceLen(1, 2)
-    def s3 = s1.slice(0, 3)
+    def s2 = s1.slice(1..<3)
+    def s3 = s1.slice(0..<3)
     def d1 = array of int (b.size())
     def d2 = array of int (3)
     s2.at(0) + s3.at(2) + d1.size() + d2.size()
@@ -168,7 +171,7 @@ assert(subSliceFacts((array of int).of(7, 8)) == 55)
 fn subSliceFacts (b:obj) -> int {pure unique}
   (def c (array-new OF 10:int 20:int 30:int 40:int))
   (def s1 (slice-op OF_ARRAY var(c)))
-  (def s2 (slice-op SUB_LEN var(s1) 1:int 2:int))
+  (def s2 (slice-op SUB_RANGE var(s1) 1:int 3:int))
   (def s3 (slice-op SUB_RANGE var(s1) 0:int 3:int))
   (def d1 (array-new SIZE (array-op SIZE var(b))))
   (def d2 (array-new SIZE 3:int))
@@ -180,7 +183,7 @@ fn subSliceFacts (b:obj) -> int {pure unique}
 fn subSliceFacts (b:obj) -> int {pure unique}
   (def c (array-new OF 10:int 20:int 30:int 40:int))
   (def s1 (slice-op OF_ARRAY var(c)))
-  (def s2 (slice-op SUB_LEN var(s1) 1:int 2:int))
+  (def s2 (slice-op SUB_RANGE var(s1) 1:int 3:int))
   (def s3 (slice-op SUB_RANGE var(s1) 0:int 3:int))
   (def d1 (array-new SIZE (array-op SIZE var(b))))
   (def d2 (array-new SIZE 3:int))
@@ -192,7 +195,7 @@ fn subSliceFacts (b:obj) -> int {pure unique}
 fn subSliceFacts (b:obj) -> int {pure unique}
   (def c (array-new OF 10:int 20:int 30:int 40:int))
   (def s1 (slice-op OF_ARRAY var(c)))
-  (def s2 (slice-op SUB_LEN var(s1) 1:int 2:int))
+  (def s2 (slice-op SUB_RANGE var(s1) 1:int 3:int))
   (def s3 (slice-op SUB_RANGE var(s1) 0:int 3:int))
   (def d1 (array-new SIZE (array-op SIZE var(b))))
   (+:int (+:int (+:int (slice-op GET var(s2) 0:int) (slice-op GET var(s3) 2:int)) (array-op SIZE var(d1))) 3:int)
@@ -203,9 +206,9 @@ fn subSliceFacts (b:obj) -> int {pure unique}
 ```babble
 def flowJoin = fn (a: array of int, b: array of int, f: bool): int -> (
     if a.size() < 3 or b.size() < 2 then (return -1)
-    var s = a.sliceLen(0, b.size())
+    var s = a.slice(0..<b.size())
     var idx = 1
-    if f then (s = b.asSlice()) else (s = a.slice(0, b.size()); idx = 2)
+    if f then (s = b.asSlice()) else (s = a.slice(0..<b.size()); idx = 2)
     (if f then (s.at(0)) else (s.at(1))) + idx
 )
 assert(flowJoin((array of int).of(1, 2, 3), (array of int).of(7, 8), true) == 8)
@@ -215,7 +218,7 @@ assert(flowJoin((array of int).of(1, 2, 3), (array of int).of(7, 8), true) == 8)
 ;; hir -O0 fn=flowJoin
 fn flowJoin (a:obj, b:obj, f:bool) -> int {pure unique}
   (if (or (<:bool (array-op SIZE var(a)) 3:int) (<:bool (array-op SIZE var(b)) 2:int)) (block (return -1:int)))
-  (def s (slice-op OF_LEN var(a) 0:int (array-op SIZE var(b))))
+  (def s (slice-op OF_RANGE var(a) 0:int (array-op SIZE var(b))))
   (def idx 1:int)
   (if var(f) (block (set s (slice-op OF_ARRAY var(b)))) (box (block
         (set s (slice-op OF_RANGE var(a) 0:int (array-op SIZE var(b))))
@@ -227,7 +230,7 @@ fn flowJoin (a:obj, b:obj, f:bool) -> int {pure unique}
 ;; hir -O1 fn=flowJoin
 fn flowJoin (a:obj, b:obj, f:bool) -> int {pure unique}
   (if (or (<:bool (array-op SIZE var(a)) 3:int) (<:bool (array-op SIZE var(b)) 2:int)) (return -1:int))
-  (slice-op OF_LEN var(a) 0:int (array-op SIZE var(b)))
+  (slice-op OF_RANGE var(a) 0:int (array-op SIZE var(b)))
   (def idx 1:int)
   (if var(f) (set s (slice-op OF_ARRAY var(b))) (box (block
         (set s (slice-op OF_RANGE var(a) 0:int (array-op SIZE var(b))))
@@ -241,7 +244,7 @@ fn flowJoin (a:obj, b:obj, f:bool) -> int {pure unique}
   (if (or (<:bool (array-op SIZE var(a)) 3:int) (<:bool (array-op SIZE var(b)) 2:int)) (return -1:int))
   (block
     (def $cse0 (array-op SIZE var(b)))
-    (slice-op OF_LEN var(a) 0:int var($cse0))
+    (slice-op OF_RANGE var(a) 0:int var($cse0))
     (def idx 1:int)
     (if var(f) (set s (slice-op OF_ARRAY var(b))) (box (block
           (set s (slice-op OF_RANGE var(a) 0:int var($cse0)))

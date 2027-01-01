@@ -72,7 +72,6 @@ final class TensorCallTyping {
                         false,
                         false,
                         false,
-                        false,
                         false));
         return t;
     }
@@ -163,7 +162,6 @@ final class TensorCallTyping {
                         null,
                         false,
                         false,
-                        false,
                         !leftIsTensor,
                         leftIsTensor,
                         false));
@@ -218,7 +216,6 @@ final class TensorCallTyping {
                         null,
                         bc.leftMap(),
                         bc.rightMap(),
-                        false,
                         false,
                         false,
                         false,
@@ -285,8 +282,6 @@ final class TensorCallTyping {
             }
             case "of" -> callUnappliedOf(checker, args, ctx, expected);
             case "arange" -> callArange(checker, args, ctx);
-            case "fromArray", "fromUnique" ->
-                    callUnappliedFromArray(checker, name, args, ctx, expected);
             case "concat" -> callConcatOrStack(checker, false, args, ctx);
             case "stack" -> callConcatOrStack(checker, true, args, ctx);
             case "where" -> callWhere(checker, args, ctx);
@@ -375,60 +370,6 @@ final class TensorCallTyping {
                         ctx, TensorCallPlan.factory(OpKind.FACTORY_OF, dt, shape));
                 yield res;
             }
-            case "fromArray", "fromUnique" -> {
-                int maxArgs = shape.isFixedRank() ? 1 + shape.fixedRank() : 16;
-                if (!requireArgCount(checker, name, args, 1, maxArgs, ctx)) {
-                    yield Type.ERROR;
-                }
-                Type expectedArr = new Type.Array(elem);
-                Type at = checker.check(args.getFirst().value(), expectedArr);
-                checker.subsumes(args.getFirst().value(), at, expectedArr);
-                if (args.size() == 1) {
-                    boolean hasDyn = false;
-                    if (shape.isFixedRank() && shape.fixedRank() > 1) {
-                        for (ShapeItem item : shape.items()) {
-                            if (item instanceof ShapeItem.Axis ax
-                                    && ax.dim() instanceof DimExpr.Dyn) {
-                                hasDyn = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (hasDyn) {
-                        checker.warn(
-                                name
-                                        + " requires "
-                                        + shape.fixedRank()
-                                        + " dimension argument(s) for dynamic shape "
-                                        + shape,
-                                ctx);
-                        yield Type.ERROR;
-                    }
-                } else {
-                    if (shape.isFixedRank() && args.size() != 1 + shape.fixedRank()) {
-                        checker.warn(
-                                name
-                                        + " expects "
-                                        + shape.fixedRank()
-                                        + " dimension argument(s) for shape "
-                                        + shape
-                                        + ", got "
-                                        + (args.size() - 1),
-                                ctx);
-                        yield Type.ERROR;
-                    }
-                    for (int i = 1; i < args.size(); i++) {
-                        Type dtArg = checker.check(args.get(i).value(), Type.INT);
-                        checker.subsumes(args.get(i).value(), dtArg, Type.INT);
-                    }
-                }
-                OpKind k =
-                        "fromUnique".equals(name)
-                                ? OpKind.FACTORY_FROM_UNIQUE
-                                : OpKind.FACTORY_FROM_ARRAY;
-                checker.walk.tensorPlans.put(ctx, TensorCallPlan.factory(k, dt, shape));
-                yield res;
-            }
             case "fromMmap" -> {
                 int maxArgs = shape.isFixedRank() ? 3 + shape.fixedRank() : 16;
                 if (!requireArgCount(checker, "fromMmap", args, 3, maxArgs, ctx)) {
@@ -515,7 +456,6 @@ final class TensorCallTyping {
                             false,
                             false,
                             false,
-                            false,
                             true));
             return new Type.Tensor(firstTensor.element(), outShape);
         }
@@ -594,32 +534,6 @@ final class TensorCallTyping {
         checker.walk.tensorPlans.put(
                 ctx, TensorCallPlan.factory(OpKind.FACTORY_ARANGE, "int", shape));
         return new Type.Tensor(Type.INT, shape);
-    }
-
-    static Type callUnappliedFromArray(
-            TypeChecker checker,
-            String name,
-            List<AstExpr.CallArg> args,
-            AstExpr.Call ctx,
-            Type expected) {
-        Type.Tensor exp = TensorTypes.extractExpectedTensor(expected);
-        if (exp != null) {
-            return callCoreTensorFactory(checker, exp.element(), exp.shape(), name, args, ctx);
-        }
-        if (!requireArgCount(checker, name, args, 1, 1, ctx)) {
-            return Type.ERROR;
-        }
-        Type at = checker.synth(args.getFirst().value());
-        if (!(at instanceof Type.Array arr) || !TensorShape.isValidTensorDType(arr.element())) {
-            checker.warn(name + " expects an array of valid tensor dtype, got " + at, ctx);
-            return Type.ERROR;
-        }
-        TensorShape shape = new TensorShape(List.of(new ShapeItem.Axis(null, TensorShape.DYN_DIM)));
-        String dt = TensorTypes.dtypeNameOf(arr.element());
-        OpKind k =
-                "fromUnique".equals(name) ? OpKind.FACTORY_FROM_UNIQUE : OpKind.FACTORY_FROM_ARRAY;
-        checker.walk.tensorPlans.put(ctx, TensorCallPlan.factory(k, dt, shape));
-        return new Type.Tensor(arr.element(), shape);
     }
 
     static Type callConcatOrStack(
@@ -731,7 +645,6 @@ final class TensorCallTyping {
                         false,
                         false,
                         false,
-                        false,
                         false));
         return new Type.Tensor(first.element(), outShape);
     }
@@ -833,7 +746,6 @@ final class TensorCallTyping {
                         false,
                         false,
                         false,
-                        false,
                         false));
         return new Type.Tensor(elem, res.outShape());
     }
@@ -888,7 +800,6 @@ final class TensorCallTyping {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,

@@ -111,7 +111,6 @@ public final class WasmTensorCoreGen {
     public final int fnOf;
     public final int fnArange;
     public final int fnRand;
-    public final int fnFromArray;
     public final int fnFromBytes;
 
     public final int fnShapeList;
@@ -273,12 +272,6 @@ public final class WasmTensorCoreGen {
                         "tensor_rand",
                         ts.internFuncType(List.of(i32, refI32Arr, refAnyNull), List.of(refTensor)),
                         List.of("dt", "shape", "seed"));
-        var dFromArray =
-                mod.addFunction(
-                        "tensor_from_array",
-                        ts.internFuncType(
-                                List.of(i32, refAnyNull, refI32Arr, i32), List.of(refTensor)),
-                        List.of("dt", "arr", "shape", "unique"));
         var dFromBytes =
                 mod.addFunction(
                         "tensor_from_bytes",
@@ -391,7 +384,6 @@ public final class WasmTensorCoreGen {
         this.fnOf = dOf.funcIndex();
         this.fnArange = dArange.funcIndex();
         this.fnRand = dRand.funcIndex();
-        this.fnFromArray = dFromArray.funcIndex();
         this.fnFromBytes = dFromBytes.funcIndex();
         this.fnShapeList = dShapeList.funcIndex();
         this.fnDtypeName = dDtypeName.funcIndex();
@@ -430,7 +422,6 @@ public final class WasmTensorCoreGen {
         body.emitOf(dOf);
         body.emitArange(dArange);
         body.emitRand(dRand);
-        body.emitFromArray(dFromArray);
         body.emitFromBytes(dFromBytes);
         body.emitShapeList(dShapeList);
         body.emitDtypeName(dDtypeName);

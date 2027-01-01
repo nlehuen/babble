@@ -10,7 +10,6 @@ export def Kind = enum ( def PAWN; def KING )
 ```
 
 ```skip
-babblebabble: rejects a valid program; uses Java classes
 interpreter-lean: unsupported: 'array'; unsupported: float literal
 ```
 
@@ -84,6 +83,7 @@ assert(a.at(1, 1).area() == 4)
 ## A tensor element accepts a compound add
 
 ```babble
+# skip babblebabble: has no tensor runtime
 def t = (tensor of (float, 2)).of(1.0f, 1.0f)
 def a: mut array of (tensor of (float, 2), 2, 2) = (array of (tensor of (float, 2), 2, 2))(init: t)
 a.at(0, 1) += t
@@ -120,6 +120,7 @@ assert(a.splitAt(0, 1).size() == 2 and a.asSlice().chunks(0, 2).size() == 2)
 ## A 2-D array holds nullable Java objects and lists
 
 ```babble
+# skip babblebabble: uses Java classes
 # skip wasm: not portable: array/slice of java.lang.StringBuilder?
 def a: mut array of (java.lang.StringBuilder?, 2, 2) = (array of (java.lang.StringBuilder?, 2, 2))()
 def f = (array of (java.util.List of int, 1, 2))(init: list(1, 2))

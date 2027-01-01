@@ -2,10 +2,6 @@
 
 References: `BIP032`, `BIP096-I6`, `BIP106`, `ConcreteCollectionNothrow`, `HirBoundsTransferStrings`, `HirLicmPass`, `Slice`, `WasmSliceOpsGen`.
 
-```skip
-interpreter-lean: unsupported: collections, slices, and String indexing
-```
-
 ```babble
 # babble module=open_cov_prim.ba
 export def OpenL = record (v: int) implements list of int (
@@ -32,6 +28,10 @@ export def OpenM = record (e: entry of (int, int)) implements map of (int, int) 
     def get = fn (k: any?): int? -> (if k == this.e.getKey() then (this.e.getValue()) else (null))
     def entrySet = fn nothrow (): set of entry of (int, int) -> (IntES(this.e))
 )
+```
+
+```skip
+interpreter-lean: unsupported: collections, slices, and String indexing
 ```
 
 ## Stale subList view throws after backing list mutation
@@ -177,7 +177,7 @@ assert(run(BadK(-1)) == "e" and run(BadK(5)) == "1")
 
 ```babble
 def readSubInt = fn (a: array of int, idx: int): string -> (
-    def sl = a.slice(2, 4)
+    def sl = a.slice(2..<4)
     try ("" + sl.at(idx)) catch _ ("oob")
 )
 def ints = (array of int).of(10, 20, 30, 40, 50, 60)
@@ -188,7 +188,7 @@ assert(readSubInt(ints, 1) == "40" and readSubInt(ints, 2) == "oob" and readSubI
 
 ```babble
 def readSubLE = fn (b: array of byte, idx: int): string -> (
-    def sl = b.slice(2, 6)
+    def sl = b.slice(2..<6)
     try ("" + sl.getI32LE(idx)) catch _ ("oob")
 )
 def bytes = (array of byte).of(1, 2, 3, 4, 5, 6, 7, 8)
@@ -209,7 +209,7 @@ def run = fn (sl: slice of int, s: string): int -> (
     acc
 )
 def arr = (array of int).of(1, 2, 3, 4)
-assert(run(arr.slice(2, 2), "") == 0 and run(arr.slice(2, 2), "A") == 195)
+assert(run(arr.slice(2..<2), "") == 0 and run(arr.slice(2..<2), "A") == 195)
 ```
 
 ## Loop-internal guard on CSE'd nullable record is never hoisted
@@ -294,7 +294,7 @@ assert(ss.first() == 1 and sm.firstKey() == 1)
 # skip babblebabble: behaves differently at run time: float16 and bfloat16 slice domain equality
 def src = (array of int).of(4, 5).asSlice()
 def dstA = array of int (2)
-def dstS = array of int (2).sliceMut(0, 2)
+def dstS = array of int (2).sliceMut(0..<2)
 src.copyTo(dstA, 0)
 src.copyTo(dstS, 0)
 def s16: any = (array of float16).of(1.0f16).asSlice()
@@ -444,7 +444,7 @@ def rtDl = fn (d: mut slice of double, l: mut slice of long): string -> (
         "" + d.at(0) + "," + l.at(0)
     ) else ("")
 )
-assert(rtDl((array of double).of(1.5).sliceMut(0, 1), (array of long).of(10L).sliceMut(0, 1)) == "2.0,15")
+assert(rtDl((array of double).of(1.5).sliceMut(0..<1), (array of long).of(10L).sliceMut(0..<1)) == "2.0,15")
 ```
 
 ## Proven in-bounds short and char Slice reads and writes round-trip
@@ -456,7 +456,7 @@ def rtSc = fn (sh: mut slice of short, c: mut slice of char): string -> (
         "" + sh.at(0) + "," + c.at(0)
     ) else ("")
 )
-assert(rtSc((array of short).of(short(2)).sliceMut(0, 1), (array of char).of('a').sliceMut(0, 1)) == "7,z")
+assert(rtSc((array of short).of(short(2)).sliceMut(0..<1), (array of char).of('a').sliceMut(0..<1)) == "7,z")
 ```
 
 ## Proven in-bounds bool and string Slice reads and writes round-trip
@@ -468,7 +468,7 @@ def rtBs = fn (bl: mut slice of bool, st: slice of string): string -> (
         "" + bl.at(0) + "," + st.at(0)
     ) else ("")
 )
-assert(rtBs((array of bool).of(false).sliceMut(0, 1), (array of string).of("x").asSlice()) == "true,x")
+assert(rtBs((array of bool).of(false).sliceMut(0..<1), (array of string).of("x").asSlice()) == "true,x")
 ```
 
 ## Proven in-bounds integer endian Slice reads and writes round-trip
@@ -481,7 +481,7 @@ def roundTripIntEndian = fn (sl: mut slice of byte): long -> (
         long(sl.getU16LE(0) + sl.getU16BE(0)) + (sl.getI64LE(0) & 0xFFL)
     ) else (0L)
 )
-assert(roundTripIntEndian(array of byte (8).sliceMut(0, 8)) == 0x0708L + 0x0807L + 8L)
+assert(roundTripIntEndian(array of byte (8).sliceMut(0..<8)) == 0x0708L + 0x0807L + 8L)
 ```
 
 ## Proven in-bounds float and double endian Slice reads and writes round-trip
@@ -494,13 +494,12 @@ def fpEnd = fn (s: mut slice of byte): int -> (
         s.setF64BE(8, 4.5); a + int(s.getF64BE(8) * 2.0)
     ) else (0)
 )
-assert(fpEnd(array of byte (16).sliceMut(0, 16)) == 24)
+assert(fpEnd(array of byte (16).sliceMut(0..<16)) == 24)
 ```
 
 ## Strided byte slice preserves in-bounds element and getU8 reads while DCE keeps multi-byte stride failure
 
 ```babble
-# skip babblebabble: rejects a valid program: strided slice
 def checkStrided = fn (s: slice of byte): int -> (
     if s.size() >= 3 then (
         def ok = int(s.at(0)) + s.getU8(2)

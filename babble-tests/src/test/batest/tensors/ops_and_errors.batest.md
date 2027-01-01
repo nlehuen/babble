@@ -22,13 +22,13 @@ assert(a1.size() == 4L and a2.get(0) == 2 and a3.get(3) == 9)
 assert(r1.size() == 4L and r2 == r3 and e.sum().item() == 2.0f)
 ```
 
-## Factories: dynamic fromArray and fromUnique
+## Arrays and frozen arrays as tensors
 
 ```babble
 # skip babblebabble: has no tensor runtime
-def t1 = (tensor of (float, dyn)).fromArray(array.of(1.0f, 2.0f, 3.0f))
+def t1: tensor of (float, dyn) = array.of(1.0f, 2.0f, 3.0f)
 def u = array.of(4.0f, 5.0f)
-def t2 = (tensor of (float, dyn)).fromUnique(move(u))
+def t2: tensor of (float, dyn) = freeze(u)
 print(int(t1.sum().item() + t2.sum().item()))
 ```
 
@@ -135,7 +135,7 @@ print("" + r.rank() + "," + r.dim(1) + "," + m.min(axis: 0).get(2) + "," + m.pro
 ```babble
 # skip babblebabble: has no tensor runtime
 def b = tensor.of(1.0f, 2.0f, 3.0f).broadcast of (2, 3) ()
-def s = tensor.of(0, 1, 2, 3, 4, 5).slice(0, 0, 6, 2)
+def s = tensor.of(0, 1, 2, 3, 4, 5).sliceAxis(0, (0..<6).step(2))
 def u = tensor.of(1.0f, 2.0f, 3.0f, 4.0f).unfold(0, 2, 1)
 def cl = tensor.of(-5.0f, 2.0f, 9.0f).clamp(0.0f, 5.0f)
 print("" + b.dim(0) + "," + s.get(2) + "," + b.flatten().size() + "," + u.dim(0) + "," + cl.get(0) + "," + cl.get(2))

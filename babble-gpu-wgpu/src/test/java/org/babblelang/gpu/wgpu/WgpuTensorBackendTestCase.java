@@ -224,8 +224,8 @@ final class WgpuTensorBackendTestCase {
                     (h * ((h * h).mean() + 1.0e-5f).rsqrt()) * w
                 )
                 approx(
-                    arn1d(nx.index(0, 2), nr.index(0, 2), nw).get(64),
-                    literally (arn1d(nx.index(0, 2), nr.index(0, 2), nw)).get(64),
+                    arn1d(nx.select(0, 2), nr.select(0, 2), nw).get(64),
+                    literally (arn1d(nx.select(0, 2), nr.select(0, 2), nw)).get(64),
                 )
 
                 def ln = fn (a: tensor of (float, 3, 65), w: tensor of (float, 65), b: tensor of (float, 65)) -> (
@@ -262,8 +262,8 @@ final class WgpuTensorBackendTestCase {
                     kc: tensor of (float, 40, 2, 64),
                     vc: tensor of (float, 40, 2, 64),
                 ): tensor of (float, 2, 4, 64) -> (
-                    def kvSliceK = kc.slice(0, 4, 37).transpose(0, 1)
-                    def kvSliceV = vc.slice(0, 4, 37).transpose(0, 1)
+                    def kvSliceK = kc.sliceAxis(0, 4..<37).transpose(0, 1)
+                    def kvSliceV = vc.sliceAxis(0, 4..<37).transpose(0, 1)
                     def sc = q.matmul(kvSliceK.transpose(1, 2)) * 0.125f
                     def mx = sc.max(2, true)
                     def ex = (sc - mx.broadcast of (2, 4, 33) ()).exp()
@@ -742,8 +742,8 @@ final class WgpuTensorBackendTestCase {
                     ).unsqueeze(0)
                     def kc2 = move(kcIn).sliceUpdate(0, 95, kRot)
                     def vc2 = move(vcIn).sliceUpdate(0, 95, vIn.unsqueeze(0))
-                    def kV = kc2.slice(0, 0, 96).transpose(0, 1)
-                    def vV = vc2.slice(0, 0, 96).transpose(0, 1)
+                    def kV = kc2.sliceAxis(0, 0..<96).transpose(0, 1)
+                    def vV = vc2.sliceAxis(0, 0..<96).transpose(0, 1)
                     def sc = qRot.matmul(kV.transpose(1, 2)) * 0.125f
                     def ex = (sc - sc.max(2, true).broadcast of (2, 4, 96) ()).exp()
                     def out = (ex / ex.sum(2, true).broadcast of (2, 4, 96) ()).matmul(vV)

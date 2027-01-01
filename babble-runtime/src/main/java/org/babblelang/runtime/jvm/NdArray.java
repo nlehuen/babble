@@ -21,7 +21,7 @@ import java.util.Set;
 public final class NdArray implements Iterable<Object> {
     public final Object backing;
     private final int[] shape;
-    private final int[] strides;
+    final int[] strides;
     private final int totalSize;
     public final byte halfKind;
 

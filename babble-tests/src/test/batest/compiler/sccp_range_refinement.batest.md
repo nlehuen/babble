@@ -142,7 +142,7 @@ def fillEndian = fn (a: mut array of byte, s: mut slice of byte): int -> (
     int(a.getU8(0)) + int(a.getI16LE(0)) + int(s.getI16LE(0))
 )
 def ab = array of byte (4); def sa = array of byte (4)
-assert(fillEndian(ab, sa.sliceLenMut(0, 4)) == 744)
+assert(fillEndian(ab, sa.sliceMut(0..<4)) == 744)
 ```
 
 ```hir
@@ -255,14 +255,14 @@ fn sliceCopy (a:obj, idx:int) -> int {pure unique}
       0:int))
 ```
 
-## Slice creation facts across OF_ARRAY and OF_LEN
+## Slice creation facts across whole arrays and prefixes
 
 ```babble
 def sliceCreate1 = fn (a: array of int, b: array of int, p: int(> 0)): int -> (
     def c = array of int (4); c.set(0, 10)
     def s1 = c.asSlice()
-    def s2 = a.sliceLen(0, p)
-    def s3 = a.sliceLen(0, b.size())
+    def s2 = a.slice(0..<p)
+    def s3 = a.slice(0..<b.size())
     s1.at(0) + s2.size() + s3.size()
 )
 assert(sliceCreate1(array of int (3), array of int (2), 2) == 14)
@@ -274,8 +274,8 @@ fn sliceCreate1 (a:obj, b:obj, p:int) -> int {pure unique}
   (def c (array-new SIZE 4:int))
   (array-op SET var(c) 0:int 10:int)
   (def s1 (slice-op OF_ARRAY var(c)))
-  (def s2 (slice-op OF_LEN var(a) 0:int var(p)))
-  (def s3 (slice-op OF_LEN var(a) 0:int (array-op SIZE var(b))))
+  (def s2 (slice-op OF_RANGE var(a) 0:int var(p)))
+  (def s3 (slice-op OF_RANGE var(a) 0:int (array-op SIZE var(b))))
   (+:int (+:int (slice-op GET var(s1) 0:int) (slice-op SIZE var(s2))) (slice-op SIZE var(s3)))
 ```
 
@@ -290,22 +290,24 @@ fn sliceCreate1 (a:obj, b:obj, p:int) -> int {pure unique}
     (def $sl_s1$len (array-op SIZE var($sl_s1$base))))
   (block
     (def $sl_s2$base var(a))
-    (def $sl_s2$len var(p))
+    (def $sl_end#1 var(p))
     (def $sl_arrLen#1 (array-op SIZE var($sl_s2$base)))
-    (if (or (<:bool var($sl_s2$len) 0:int) (>:bool 0:int (-:int var($sl_arrLen#1) var($sl_s2$len))))
+    (if (or (<:bool var($sl_end#1) 0:int) (>:bool var($sl_end#1) var($sl_arrLen#1)))
       (block
         (array-op GET var($sl_s2$base) -1:int)
         null)
-      null))
+      null)
+    (def $sl_s2$len var($sl_end#1)))
   (block
     (def $sl_s3$base var(a))
-    (def $sl_s3$len (array-op SIZE var(b)))
+    (def $sl_end#2 (array-op SIZE var(b)))
     (def $sl_arrLen#2 (array-op SIZE var($sl_s3$base)))
-    (if (or (<:bool var($sl_s3$len) 0:int) (>:bool 0:int (-:int var($sl_arrLen#2) var($sl_s3$len))))
+    (if (or (<:bool var($sl_end#2) 0:int) (>:bool var($sl_end#2) var($sl_arrLen#2)))
       (block
         (array-op GET var($sl_s3$base) -1:int)
         null)
-      null))
+      null)
+    (def $sl_s3$len var($sl_end#2)))
   (+:int (+:int (block
         (if (>=:bool 0:int var($sl_s1$len))
           (block
@@ -324,32 +326,33 @@ fn sliceCreate1 (a:obj, b:obj, p:int) -> int {pure unique}
     (def $sl_s1$base var(c))
     (def $sl_s1$len 4:int))
   (block
-    (def $sl_s2$len var(p))
     (def $sl_arrLen#1 (array-op SIZE var(a)))
-    (if (>:bool 0:int (-:int var($sl_arrLen#1) var(p)))
+    (if (>:bool var(p) var($sl_arrLen#1))
       (block
         (array-op GET var(a) -1:int)
         null)
-      null))
+      null)
+    (def $sl_s2$len var(p)))
   (block
-    (def $sl_s3$len (array-op SIZE var(b)))
+    (def $sl_end (array-op SIZE var(b)))
     (def $sl_arrLen#2 (array-op SIZE var(a)))
-    (if (>:bool 0:int (-:int var($sl_arrLen#2) var($sl_s3$len)))
+    (if (>:bool var($sl_end) var($sl_arrLen#2))
       (block
         (array-op GET var(a) -1:int)
         null)
-      null))
+      null)
+    (def $sl_s3$len var($sl_end)))
   (+:int (+:int (array-op GET var($sl_s1$base) 0:int) var($sl_s2$len)) var($sl_s3$len))
 ```
 
-## Slice creation facts across SUB_LEN and SUB_RANGE
+## Slice creation facts across slices of slices
 
 ```babble
 def sliceCreate2a = fn (a: array of int): int -> (
     if a.size() < 4 then (return 0)
     def s0 = a.asSlice()
-    def s4 = s0.slice(1, 3)
-    def s5 = s0.sliceLen(1, 2)
+    def s4 = s0.slice(1..<3)
+    def s5 = s0.slice(1..<3)
     s4.size() + s5.size()
 )
 assert(sliceCreate2a(array of int (4)) == 4)
@@ -361,7 +364,7 @@ fn sliceCreate2a (a:obj) -> int {pure unique}
   (if (<:bool (array-op SIZE var(a)) 4:int) (block (return 0:int)))
   (def s0 (slice-op OF_ARRAY var(a)))
   (def s4 (slice-op SUB_RANGE var(s0) 1:int 3:int))
-  (def s5 (slice-op SUB_LEN var(s0) 1:int 2:int))
+  (def s5 (slice-op SUB_RANGE var(s0) 1:int 3:int))
   (+:int (slice-op SIZE var(s4)) (slice-op SIZE var(s5)))
 ```
 
@@ -371,7 +374,7 @@ fn sliceCreate2a (a:obj) -> int {pure unique}
   (if (<:bool (array-op SIZE var(a)) 4:int) (return 0:int))
   (def s0 (slice-op OF_ARRAY var(a)))
   (def s4 (slice-op SUB_RANGE var(s0) 1:int 3:int))
-  (def s5 (slice-op SUB_LEN var(s0) 1:int 2:int))
+  (def s5 (slice-op SUB_RANGE var(s0) 1:int 3:int))
   (+:int (slice-op SIZE var(s4)) (slice-op SIZE var(s5)))
 ```
 
@@ -381,7 +384,7 @@ fn sliceCreate2a (a:obj) -> int {pure unique}
   (if (<:bool (array-op SIZE var(a)) 4:int) (return 0:int))
   (def s0 (slice-op OF_ARRAY var(a)))
   (slice-op SUB_RANGE var(s0) 1:int 3:int)
-  (slice-op SUB_LEN var(s0) 1:int 2:int)
+  (slice-op SUB_RANGE var(s0) 1:int 3:int)
   4:int
 ```
 
@@ -390,9 +393,9 @@ fn sliceCreate2a (a:obj) -> int {pure unique}
 ```babble
 def sliceCreate2b = fn (a: array of int, b: array of int, f: bool): int -> (
     if a.size() < 4 then (return 0)
-    def s6 = a.slice(0, b.size())
-    def s7 = a.slice(1, b.size())
-    def s8 = a.slice(if f then (1) else (2), b.size())
+    def s6 = a.slice(0..<b.size())
+    def s7 = a.slice(1..<b.size())
+    def s8 = a.slice(if f then (1) else (2)..<b.size())
     s6.size() + s7.size() + s8.size()
 )
 assert(sliceCreate2b(array of int (4), array of int (2), true) == 4)
@@ -526,14 +529,14 @@ fn sameLenMod (a:obj, i:int, d:int) -> int {pure unique}
     0:int)
 ```
 
-## SccpFlowState SliceLen Guarded Positive vs Unbounded
+## SccpFlowState slice end guarded positive and unbounded
 
 ```babble
 def sliceG = fn (n: int, p: int, k: int): int -> (
     def a = array of int (n)
     var t = 0
-    if p > 0 then (def s1 = a.sliceLen(0, p); t += s1.size())
-    if k >= 0 then (def s2 = a.sliceLen(0, k); t += s2.size())
+    if p > 0 then (def s1 = a.slice(0..<p); t += s1.size())
+    if k >= 0 then (def s2 = a.slice(0..<k); t += s2.size())
     if n < 0 then (recurse(0, p, k)) else (t)
 )
 assert(sliceG(4, 2, 2) == 4 and sliceG(4, 0, -1) == 0)
@@ -545,10 +548,10 @@ fn sliceG (n:int, p:int, k:int) -> int {pure unique}
   (def a (array-new SIZE var(n)))
   (def t 0:int)
   (if (>:bool var(p) 0:int) (box (block
-        (def s1 (slice-op OF_LEN var(a) 0:int var(p)))
+        (def s1 (slice-op OF_RANGE var(a) 0:int var(p)))
         (set t += (slice-op SIZE var(s1))))))
   (if (>=:bool var(k) 0:int) (box (block
-        (def s2 (slice-op OF_LEN var(a) 0:int var(k)))
+        (def s2 (slice-op OF_RANGE var(a) 0:int var(k)))
         (set t += (slice-op SIZE var(s2))))))
   (if (<:bool var(n) 0:int) (block (tail-call sliceG 0:int var(p) var(k))) (block var(t)))
 ```
@@ -561,24 +564,26 @@ fn sliceG (n:int, p:int, k:int) -> int {pure unique}
   (if (>:bool var(p) 0:int) (box (block
         (block
           (def $sl_s1$base var(a))
-          (def $sl_s1$len var(p))
+          (def $sl_end#1 var(p))
           (def $sl_arrLen#1 (array-op SIZE var($sl_s1$base)))
-          (if (or (<:bool var($sl_s1$len) 0:int) (>:bool 0:int (-:int var($sl_arrLen#1) var($sl_s1$len))))
+          (if (or (<:bool var($sl_end#1) 0:int) (>:bool var($sl_end#1) var($sl_arrLen#1)))
             (block
               (array-op GET var($sl_s1$base) -1:int)
               null)
-            null))
+            null)
+          (def $sl_s1$len var($sl_end#1)))
         (set t += var($sl_s1$len)))))
   (if (>=:bool var(k) 0:int) (box (block
         (block
           (def $sl_s2$base var(a))
-          (def $sl_s2$len var(k))
+          (def $sl_end#2 var(k))
           (def $sl_arrLen#2 (array-op SIZE var($sl_s2$base)))
-          (if (or (<:bool var($sl_s2$len) 0:int) (>:bool 0:int (-:int var($sl_arrLen#2) var($sl_s2$len))))
+          (if (or (<:bool var($sl_end#2) 0:int) (>:bool var($sl_end#2) var($sl_arrLen#2)))
             (block
               (array-op GET var($sl_s2$base) -1:int)
               null)
-            null))
+            null)
+          (def $sl_s2$len var($sl_end#2)))
         (set t += var($sl_s2$len)))))
   (if (<:bool var(n) 0:int) (tail-call sliceG 0:int var(p) var(k)) var(t))
 ```
@@ -590,23 +595,23 @@ fn sliceG (n:int, p:int, k:int) -> int {pure unique}
   (def t 0:int)
   (if (>:bool var(p) 0:int) (box (block
         (block
-          (def $sl_s1$len var(p))
           (def $sl_arrLen#1 (array-op SIZE var(a)))
-          (if (>:bool 0:int (-:int var($sl_arrLen#1) var(p)))
+          (if (>:bool var(p) var($sl_arrLen#1))
             (block
               (array-op GET var(a) -1:int)
               null)
-            null))
+            null)
+          (def $sl_s1$len var(p)))
         (set t += var($sl_s1$len)))))
   (if (>=:bool var(k) 0:int) (box (block
         (block
-          (def $sl_s2$len var(k))
           (def $sl_arrLen#2 (array-op SIZE var(a)))
-          (if (>:bool 0:int (-:int var($sl_arrLen#2) var(k)))
+          (if (>:bool var(k) var($sl_arrLen#2))
             (block
               (array-op GET var(a) -1:int)
               null)
-            null))
+            null)
+          (def $sl_s2$len var(k)))
         (set t += var($sl_s2$len)))))
   var(t)
 ```
@@ -616,7 +621,7 @@ fn sliceG (n:int, p:int, k:int) -> int {pure unique}
 ```babble
 def sliceEnd = fn (n: int, e: int): int -> (
     def a = array of int (n)
-    def t = if e >= 0 and e <= a.size() then (def s = a.slice(0, e); s.size()) else (0)
+    def t = if e >= 0 and e <= a.size() then (def s = a.slice(0..<e); s.size()) else (0)
     if n < 0 then (recurse(0, e)) else (t)
 )
 assert(sliceEnd(4, 3) == 3 and sliceEnd(4, 9) == 0)
@@ -677,13 +682,13 @@ fn sliceEnd (n:int, e:int) -> int {pure unique}
   var(t)
 ```
 
-## SccpFlowState Slice Start and SliceLen Var Offsets
+## SccpFlowState slice with variable start and end
 
 ```babble
 def sliceOff = fn (n: int, s: int, e: int): int -> (
     def a = array of int (n)
-    def sl = try (def x = a.slice(s, e); x.size()) catch (-1)
-    def ln = try (def y = a.sliceLen(s, e); y.size()) catch (-1)
+    def sl = try (def x = a.slice(s..<e); x.size()) catch (-1)
+    def ln = try (def y = a.slice(s..<s + e); y.size()) catch (-1)
     if n < 0 then (recurse(0, s, e)) else (sl + ln)
 )
 assert(sliceOff(5, 1, 4) == 7 and sliceOff(5, -1, -2) == -2)
@@ -703,7 +708,7 @@ fn sliceOff (n:int, s:int, e:int) -> int {pure unique}
   (def ln
     (try
       (block
-        (def y (slice-op OF_LEN var(a) var(s) var(e)))
+        (def y (slice-op OF_RANGE var(a) var(s) (+:int var(s) var(e))))
         (slice-op SIZE var(y)))
       (catch _
         -1:int)))
@@ -724,7 +729,7 @@ fn sliceOff (n:int, s:int, e:int) -> int {pure unique}
   (def ln
     (try
       (block
-        (def y (slice-op OF_LEN var(a) var(s) var(e)))
+        (def y (slice-op OF_RANGE var(a) var(s) (+:int var(s) var(e))))
         (slice-op SIZE var(y)))
       (catch _
         -1:int)))
@@ -745,21 +750,21 @@ fn sliceOff (n:int, s:int, e:int) -> int {pure unique}
   (def ln
     (try
       (block
-        (def y (slice-op OF_LEN var(a) var(s) var(e)))
+        (def y (slice-op OF_RANGE var(a) var(s) (+:int var(s) var(e))))
         (slice-op SIZE var(y)))
       (catch _
         -1:int)))
   (+:int var(sl) var(ln))
 ```
 
-## SccpFlowState SliceLen Guarded Zero and Negative Bounds
+## SccpFlowState slice end guarded at zero and negative
 
 ```babble
 def sb = fn (n: int, p: int, k: int): int -> (
     def a = array of int (n)
-    def s1 = if p >= 1 and p <= n then (def x = a.sliceLen(0, p); x.size()) else (0)
-    def s2 = if k <= 0 then (try (def y = a.sliceLen(0, k); y.size()) catch (-1)) else (1)
-    def s3 = try (def z = a.slice(k, p); z.size()) catch (-1)
+    def s1 = if p >= 1 and p <= n then (def x = a.slice(0..<p); x.size()) else (0)
+    def s2 = if k <= 0 then (try (def y = a.slice(0..<k); y.size()) catch (-1)) else (1)
+    def s3 = try (def z = a.slice(k..<p); z.size()) catch (-1)
     s1 + s2 + s3
 )
 assert(sb(4, 2, -1) == 0 and sb(4, 3, 1) == 6)
@@ -772,7 +777,7 @@ fn sb (n:int, p:int, k:int) -> int {pure unique}
   (def s1
     (if (and (>=:bool var(p) 1:int) (<=:bool var(p) var(n)))
       (block
-        (def x (slice-op OF_LEN var(a) 0:int var(p)))
+        (def x (slice-op OF_RANGE var(a) 0:int var(p)))
         (slice-op SIZE var(x)))
       (block 0:int)))
   (def s2
@@ -780,7 +785,7 @@ fn sb (n:int, p:int, k:int) -> int {pure unique}
       (block
         (try
           (block
-            (def y (slice-op OF_LEN var(a) 0:int var(k)))
+            (def y (slice-op OF_RANGE var(a) 0:int var(k)))
             (slice-op SIZE var(y)))
           (catch _
             -1:int)))
@@ -804,20 +809,21 @@ fn sb (n:int, p:int, k:int) -> int {pure unique}
       (block
         (block
           (def $sl_x$base var(a))
-          (def $sl_x$len var(p))
+          (def $sl_end var(p))
           (def $sl_arrLen (array-op SIZE var($sl_x$base)))
-          (if (or (<:bool var($sl_x$len) 0:int) (>:bool 0:int (-:int var($sl_arrLen) var($sl_x$len))))
+          (if (or (<:bool var($sl_end) 0:int) (>:bool var($sl_end) var($sl_arrLen)))
             (block
               (array-op GET var($sl_x$base) -1:int)
               null)
-            null))
+            null)
+          (def $sl_x$len var($sl_end)))
         var($sl_x$len))
       0:int))
   (def s2
     (if (<=:bool var(k) 0:int)
       (try
         (block
-          (def y (slice-op OF_LEN var(a) 0:int var(k)))
+          (def y (slice-op OF_RANGE var(a) 0:int var(k)))
           (slice-op SIZE var(y)))
         (catch _
           -1:int))
@@ -840,20 +846,20 @@ fn sb (n:int, p:int, k:int) -> int {pure unique}
     (if (and (>=:bool var(p) 1:int) (<=:bool var(p) var(n)))
       (block
         (block
-          (def $sl_x$len var(p))
           (def $sl_arrLen (array-op SIZE var(a)))
-          (if (>:bool 0:int (-:int var($sl_arrLen) var(p)))
+          (if (>:bool var(p) var($sl_arrLen))
             (block
               (array-op GET var(a) -1:int)
               null)
-            null))
+            null)
+          (def $sl_x$len var(p)))
         var($sl_x$len))
       0:int))
   (def s2
     (if (<=:bool var(k) 0:int)
       (try
         (block
-          (def y (slice-op OF_LEN var(a) 0:int var(k)))
+          (def y (slice-op OF_RANGE var(a) 0:int var(k)))
           (slice-op SIZE var(y)))
         (catch _
           -1:int))

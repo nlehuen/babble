@@ -292,7 +292,6 @@ final class HirTensorLicmHelper {
                         false,
                         false,
                         false,
-                        false,
                         false);
         anyChanged[0] = true;
         return HirExpr.Intrinsic.tensorOp(
@@ -355,7 +354,6 @@ final class HirTensorLicmHelper {
                         false,
                         false,
                         false,
-                        false,
                         false);
         HirExpr hoistExpr =
                 HirExpr.Intrinsic.tensorOp(
@@ -414,7 +412,6 @@ final class HirTensorLicmHelper {
                         new int[] {axis},
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,

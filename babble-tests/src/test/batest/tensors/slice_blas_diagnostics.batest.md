@@ -11,13 +11,13 @@ def vec3 = fn (): mut unique array of (float, 3) -> ((array of (float, 3))())
 ```
 
 ```skip
-babblebabble: reports a different diagnostic
 interpreter-lean: unsupported: 'array'; unsupported: float literal; expects a compile-time diagnostic
 ```
 
 ## BLAS methods exist on float and double slices only
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def v = (array of int (2, 2)).asSliceMut()
 v.scale(2)
 v.axpy(1, v)
@@ -83,6 +83,7 @@ error[E0220]: Positional arguments required in axpy
 ## axpy operands share the shape and the element type
 
 ```babble
+# skip babblebabble: reports a different diagnostic
 def v = mat()
 v.asSliceMut().axpy(1.0f, sq())
 v.asSliceMut().axpy(1.0f, vec2())

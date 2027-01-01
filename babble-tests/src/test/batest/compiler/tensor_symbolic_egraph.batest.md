@@ -165,7 +165,7 @@ fn callIn (c:obj, x:obj) -> obj {pure}
 ```babble
 def SC = record (D: dim, B: dim)
 def fSl = fn (c: SC, x: tensor of (float, c.D, c.B)): tensor of (float, dyn, c.B) -> (
-    x.flatten(0, 0).slice(0, 0, c.D, 1)
+    x.flatten(0, 0).sliceAxis(0, 0..<c.D)
 )
 def c = SC(3, 4)
 def t = (tensor of (float, c.D, c.B)).full(7.0f)

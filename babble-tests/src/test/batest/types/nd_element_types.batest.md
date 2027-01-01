@@ -3,7 +3,6 @@
 References: `BIP108` (`BIP108-D1`, `BIP108-D4`, `BIP108-D6`).
 
 ```skip
-babblebabble: rejects a valid program
 interpreter-lean: unsupported: 'array'; unsupported: float literal; expects a compile-time diagnostic
 ```
 

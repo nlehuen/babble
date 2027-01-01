@@ -238,7 +238,8 @@ final class SubtypingDerivation {
         }
         return switch (sup) {
             case JavaInstanceType java -> toJava(sub, java, mode, borrow);
-            case Type.Array target -> id(toArray(sub, target, mode, borrow, waive));
+            case Type.Array target ->
+                    id(toArray(sub, target, mode, borrow, waive, !isRankOne(target.shape())));
             case Type.Slice target ->
                     id(
                             sub instanceof Type.Slice sl
@@ -250,7 +251,8 @@ final class SubtypingDerivation {
                                                     target.element(), target.elementCapability()),
                                             mode,
                                             borrow,
-                                            waive));
+                                            waive,
+                                            true));
             case Type.Tensor target -> toTensor(sub, target, mode);
             case Type.DimArg target ->
                     id(TensorTypeAlgebra.relateDimArg(algebra, store, sub, target));
@@ -325,8 +327,22 @@ final class SubtypingDerivation {
         return null;
     }
 
+    private static boolean isRankOne(org.babblelang.analysis.model.TensorShape shape) {
+        return shape.isFixedRank() && shape.fixedRank() == 1;
+    }
+
+    /**
+     * @param anyElement whether a type variable may stand for a primitive element. It may in a
+     *     slice, and in an array with a header, since those have one representation for all
+     *     elements. An array with one axis is an {@code int[]} or an {@code Object[]}.
+     */
     private boolean toArray(
-            Type sub, Type.Array target, RelateMode mode, boolean borrow, boolean waive) {
+            Type sub,
+            Type.Array target,
+            RelateMode mode,
+            boolean borrow,
+            boolean waive,
+            boolean anyElement) {
         if (!(sub instanceof Type.Array array)) {
             return false;
         }
@@ -339,6 +355,10 @@ final class SubtypingDerivation {
         boolean solvingSource = store != null && store.mentionsSolving(se);
         boolean solvingAny = solvingTarget || solvingSource;
         if (Type.isPrimitiveScalar(se) || Type.isPrimitiveScalar(te)) {
+            if (anyElement && te instanceof TypeVar tv && store != null && store.isSolving(tv)) {
+                Type prev = store.lower(tv);
+                return (prev == null || prev.equals(se)) && store.setExact(tv, se);
+            }
             return !solvingAny && se.equals(te);
         }
         if (!TypeProjections.arrayClassDependsOnSolvingVar(se, store)

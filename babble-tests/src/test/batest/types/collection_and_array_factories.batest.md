@@ -417,7 +417,6 @@ error[E0222]: Type error: java.lang.Object is not Comparable (pass comparator: .
 ## Array element type rejected by sortedset
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 sortedset(array.of(1, 2))
 ```
 

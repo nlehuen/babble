@@ -103,16 +103,6 @@ final class JvmTensorEmitter {
                 mv.invokestatic(
                         BRIDGE, "rand", "(Ljava/lang/String;[ILjava/lang/Object;)" + TENSOR_DESC);
             }
-            case FACTORY_FROM_ARRAY, FACTORY_FROM_UNIQUE -> {
-                mv.ldc(plan.dtypeName());
-                emitter.emitBoxed(args.get(0));
-                emitIntArray(dims);
-                mv.loadConstant(plan.kind() == OpKind.FACTORY_FROM_UNIQUE ? 1 : 0);
-                mv.invokestatic(
-                        BRIDGE,
-                        "fromArray",
-                        "(Ljava/lang/String;Ljava/lang/Object;[IZ)" + TENSOR_DESC);
-            }
             case FACTORY_FROM_MMAP -> {
                 emitter.emitBoxed(args.get(0));
                 emitter.emitAs(args.get(1), PrimitiveKind.LONG);

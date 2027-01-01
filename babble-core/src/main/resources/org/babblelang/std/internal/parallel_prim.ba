@@ -435,7 +435,7 @@ export def forEachChunkMutFloatArray = fn threadsafe calling f (
     while start < n do (
         def rem = n - start
         def end = if chunkSize < rem then (start + chunkSize) else (n)
-        f(c, dst.sliceMut(start, end))
+        f(c, dst.sliceMut(start..<end))
         start = end
         c += 1
     )
@@ -455,7 +455,7 @@ export def forEachChunkMutByteArray = fn threadsafe calling f (
     while start < n do (
         def rem = n - start
         def end = if chunkSize < rem then (start + chunkSize) else (n)
-        f(c, dst.sliceMut(start, end))
+        f(c, dst.sliceMut(start..<end))
         start = end
         c += 1
     )
@@ -475,7 +475,7 @@ export def forEachChunkMutShortArray = fn threadsafe calling f (
     while start < n do (
         def rem = n - start
         def end = if chunkSize < rem then (start + chunkSize) else (n)
-        f(c, dst.sliceMut(start, end))
+        f(c, dst.sliceMut(start..<end))
         start = end
         c += 1
     )
@@ -495,7 +495,7 @@ export def forEachChunkMutCharArray = fn threadsafe calling f (
     while start < n do (
         def rem = n - start
         def end = if chunkSize < rem then (start + chunkSize) else (n)
-        f(c, dst.sliceMut(start, end))
+        f(c, dst.sliceMut(start..<end))
         start = end
         c += 1
     )
@@ -515,7 +515,7 @@ export def forEachChunkMutBoolArray = fn threadsafe calling f (
     while start < n do (
         def rem = n - start
         def end = if chunkSize < rem then (start + chunkSize) else (n)
-        f(c, dst.sliceMut(start, end))
+        f(c, dst.sliceMut(start..<end))
         start = end
         c += 1
     )

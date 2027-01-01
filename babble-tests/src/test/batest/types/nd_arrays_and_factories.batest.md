@@ -17,10 +17,6 @@ def GridHolder = class (def h: dim, def w: dim) (
 )
 ```
 
-```skip
-babblebabble: rejects a valid program; reports a different diagnostic
-```
-
 ## Dimension-allocated 2-D and 3-D scalar arrays default to zero
 
 ```babble

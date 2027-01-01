@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import org.babblelang.analysis.lowering.LoweringAnalyzer;
 import org.babblelang.analysis.model.Capability;
+import org.babblelang.analysis.model.CoreMemberRegistry;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.JavaInstanceType;
@@ -491,24 +492,14 @@ final class ExpressionTyper {
             checker.warn("A type alias is not a value: " + AstText.compact(ctx), ctx);
             return Type.ERROR;
         }
-        if (result instanceof Type.SeqMethod sm && !role.isCallee()) {
-            if ((sm.receiver() instanceof Type.Array a && a.isRank1())
-                    || (sm.receiver() instanceof Type.Slice s && s.isRank1())) {
-                Type core =
-                        org.babblelang.analysis.model.CoreMemberRegistry.memberType(
-                                sm.receiver(), sm.name());
-                if (core != null) {
-                    result = core;
-                }
+        if (!role.isCallee()) {
+            result = methodAsValue(result);
+            if (result instanceof Type.SeqMethod sm) {
+                checker.warn(directCallOnly(sm.name(), sm.receiver()), ctx);
+                return Type.ERROR;
             }
-            if (result instanceof Type.SeqMethod) {
-                checker.warn(
-                        "Method '"
-                                + sm.name()
-                                + "' on "
-                                + sm.receiver()
-                                + " must be called directly",
-                        ctx);
+            if (result instanceof Type.TensorMethod tm) {
+                checker.warn(directCallOnly(tm.name(), tm.receiver()), ctx);
                 return Type.ERROR;
             }
         }
@@ -522,6 +513,21 @@ final class ExpressionTyper {
             return Type.nullable(result);
         }
         return result;
+    }
+
+    /** A rank-1 array or slice method that is also a plain function value, as that value. */
+    static Type methodAsValue(Type type) {
+        if (type instanceof Type.SeqMethod sm
+                && ((sm.receiver() instanceof Type.Array a && a.isRank1())
+                        || (sm.receiver() instanceof Type.Slice s && s.isRank1()))) {
+            Type core = CoreMemberRegistry.memberType(sm.receiver(), sm.name());
+            return core != null ? core : type;
+        }
+        return type;
+    }
+
+    static String directCallOnly(String method, Type receiver) {
+        return "Method '" + method + "' on " + receiver + " must be called directly";
     }
 
     Type selectUninstantiated(AstExpr ctx) {

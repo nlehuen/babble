@@ -311,7 +311,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         false,
                         false,
                         false,
-                        false,
                         false);
         HirExpr tRead = new HirExpr.VarRead(tVar, OBJ_META);
         HirExpr iRead = new HirExpr.VarRead(iVar, INT_META);
@@ -492,7 +491,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         false,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan dimPlan0 =
                 new TensorCallPlan(
@@ -508,7 +506,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         false,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan dimPlan1 =
                 new TensorCallPlan(
@@ -520,7 +517,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         new int[] {1},
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,
@@ -737,7 +733,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         true,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan tr10 =
                 new TensorCallPlan(
@@ -751,7 +746,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         null,
                         false,
                         true,
-                        false,
                         false,
                         false,
                         false);
@@ -769,7 +763,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         true,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan trBad =
                 new TensorCallPlan(
@@ -783,7 +776,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         null,
                         false,
                         true,
-                        false,
                         false,
                         false,
                         false);
@@ -801,7 +793,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         true,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan permSwap =
                 new TensorCallPlan(
@@ -815,7 +806,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         null,
                         false,
                         true,
-                        false,
                         false,
                         false,
                         false);
@@ -833,7 +823,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         true,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan permOob =
                 new TensorCallPlan(
@@ -847,7 +836,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         null,
                         false,
                         true,
-                        false,
                         false,
                         false,
                         false);
@@ -865,7 +853,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         true,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan rshStatic =
                 new TensorCallPlan(
@@ -879,7 +866,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         null,
                         false,
                         true,
-                        false,
                         false,
                         false,
                         false);
@@ -897,7 +883,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         true,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan castSame =
                 new TensorCallPlan(
@@ -913,7 +898,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         false,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan castDiff =
                 new TensorCallPlan(
@@ -925,7 +909,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,
@@ -947,7 +930,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         false,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan metaSizeDyn =
                 new TensorCallPlan(
@@ -959,7 +941,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,
@@ -979,7 +960,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         false,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan metaDimOob =
                 new TensorCallPlan(
@@ -995,7 +975,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         false,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan metaDimDyn =
                 new TensorCallPlan(
@@ -1007,7 +986,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         new int[] {0},
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,
@@ -1028,7 +1006,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         false,
                         false,
                         false,
-                        false,
                         false);
         TensorCallPlan floatNeg =
                 new TensorCallPlan(
@@ -1040,7 +1017,6 @@ class ModuleConstFolderAndTensorLicmTestCase {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,

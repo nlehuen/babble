@@ -5,9 +5,9 @@
 ```babble
 # skip interpreter-lean: unsupported: 'array'
 def a = (array of int).of(10, 20, 30, 40, 50, 60)
-def s = a.slice(1, 5)
-def sub = s.sliceLen(1, 2)
-def m = a.sliceMut(2, 5)
+def s = a.slice(1..<5)
+def sub = s.slice(1..<3)
+def m = a.sliceMut(2..<5)
 m.at(0) = 300
 m.at(1) += 5
 m.set(2, 500)
@@ -39,12 +39,12 @@ assert(a.get(4) == 20 and a.get(5) == 20 and a.get(6) == 7 and csum == 12)
 # skip interpreter-lean: unsupported: 'array'
 def a = (array of int).of(1, 2, 3, 4, 5, 6)
 def b = array of int (6)
-a.slice(1, 5).copyTo(b, 1)
-def c = (array of int).of(10, 20, 30)
-c.copyTo(b.sliceMut(3, 6))
-def s = a.sliceMut(0, 5)
+a.slice(1..<5).copyTo(b, 1)
+def c = array.of(10, 20, 30)
+c.copyTo(b.sliceMut(3..<6))
+def s = a.sliceMut(0..<5)
 s.copyTo(s, 1, 0, 4)
-def cp = a.slice(0, 5).toArray()
+def cp = a.slice(0..<5).toArray()
 assert(b.get(0) == 0 and b.get(1) == 2 and b.get(2) == 3 and b.get(3) == 10 and b.get(5) == 30)
 assert(cp.get(0) == 1 and cp.get(1) == 1 and cp.get(4) == 4)
 ```
@@ -55,13 +55,13 @@ assert(cp.get(0) == 1 and cp.get(1) == 1 and cp.get(4) == 4)
 # skip interpreter-lean: unsupported: 'array'
 def a = (array of int).of(1, 2, 3, 4, 5)
 def b = (array of int).of(9, 2, 3, 4, 8)
-def sa = a.slice(1, 4)
-def sb = b.slice(1, 4)
+def sa = a.slice(1..<4)
+def sb = b.slice(1..<4)
 var sum = 0
 for x in sa do (sum += x)
 def refArr = (array of string).of("x", "y", "z")
 var joined = ""
-for s in refArr.slice(1, 3) do (joined += s)
+for s in refArr.slice(1..<3) do (joined += s)
 assert(sa == sb and sa.hashCode() == sb.hashCode())
 assert("" + sa == "[2, 3, 4]" and sum == 9 and joined == "yz")
 ```
@@ -71,7 +71,7 @@ assert("" + sa == "[2, 3, 4]" and sum == 9 and joined == "yz")
 ```babble
 # skip interpreter-lean: unsupported: 'array'
 def buf = array of byte (32)
-def s = buf.sliceMut(4, 28)
+def s = buf.sliceMut(4..<28)
 s.setI16LE(0, -1234)
 s.setI16BE(2, 0x1234)
 s.setI32LE(4, 0x01020304)
@@ -86,7 +86,7 @@ assert(s.getI32LE(4) == 16909060 and s.getI32BE(8) == -16909060 and s.getI64LE(1
 ```babble
 # skip interpreter-lean: unsupported: float literal
 def fbuf = array of byte (24)
-def fs = fbuf.sliceMut(4, 20)
+def fs = fbuf.sliceMut(4..<20)
 fs.setF32LE(0, 3.5f)
 fs.setF32BE(4, -2.25f)
 fs.setF64LE(8, 12.75)
@@ -99,10 +99,10 @@ assert(fs.getF32LE(0) == 3.5f and fs.getF32BE(4) == -2.25f and fs.getF64LE(8) ==
 # skip interpreter-lean: unsupported: float literal
 def a = (array of float).of(0.0f, 1.5f, -2.25f, 3.125f, 4.5f, -5.75f, 6.25f, 0.0f)
 def b = (array of float).of(0.0f, 0.5f, 1.25f, -2.5f, 3.75f, 4.125f, -5.5f, 0.0f)
-def sa = a.sliceLen(1, 6)
-def sb = b.sliceLen(1, 6)
+def sa = a.slice(1..<7)
+def sb = b.slice(1..<7)
 def o = array of float (8)
-def so = o.sliceLenMut(1, 6)
+def so = o.sliceMut(1..<7)
 so.fill(2.0f); so.scale(0.5f); so.axpy(3.0f, sa)
 assert(sa.dot(sb) == -51.09375f and so.at(0) == 5.5f and so.at(5) == 19.75f)
 ```
@@ -114,8 +114,8 @@ assert(sa.dot(sb) == -51.09375f and so.at(0) == 5.5f and so.at(5) == 19.75f)
 def a = (array of double).of(1.1, 2.2, 3.3, 4.4, 5.5, 6.6, 7.7)
 def b = (array of double).of(7.7, 6.6, 5.5, 4.4, 3.3, 2.2, 1.1)
 def o = (array of double).of(1.0, 2.0, 3.0, 4.0, 5.0)
-def ds = o.sliceMut(1, 4)
-ds.scale(2.0); ds.axpy(0.5, a.slice(0, 3))
+def ds = o.sliceMut(1..<4)
+ds.scale(2.0); ds.axpy(0.5, a.slice(0..<3))
 assert(a.asSlice().dot(b.asSlice()) == 101.64 and o.at(0) == 1.0 and o.at(1) == 4.55 and o.at(4) == 5.0)
 ```
 
@@ -138,12 +138,13 @@ assert(check(a.asSlice()) == "int-slice" and check(b.asSlice()) == "float-slice"
 ```babble
 # skip interpreter-lean: unsupported: 'import'
 def p = import("std/parallel")
-def q = array of float (32, fn (i: int) -> ((i + 1) * 0.25f))
-def k = array of float (32, fn (i: int) -> ((i + 2) * 0.5f))
+def q = array of float (32, fn (i) -> ((i + 1) * 0.25f))
+def k = array of float (32, fn (i) -> ((i + 2) * 0.5f))
 def o = array of float (32)
 p.forEachChunkMut(o, 8, fn threadsafe (h: int, c: mut slice of float) -> (
-  def s = q.sliceLen(h * 8, 8)
-  c.fill(s.dot(k.sliceLen(h * 8, 8))); c.axpy(0.5f, s)
+  def b = h * 8
+  def s = q.slice(b..<b + 8)
+  c.fill(s.dot(k.slice(b..<b + 8))); c.axpy(0.5f, s)
 ))
 assert(o.at(0) == 30.125f and o.at(24) == 849.125f)
 ```
@@ -177,7 +178,7 @@ assert(tags.get(0) == "c0:0" and tags.get(2) == "c1:0" and tags.get(4) == "c2:0"
 ```babble
 # skip interpreter-lean: unsupported: float literal
 def sumWindow = fn (a: array of float, off: int, len: int): float -> (
-    def s = a.sliceLen(off, len)
+    def s = a.slice(off..<off + len)
     var acc = 0.0f
     for i in 0..<s.size() do (
         acc += s.get(i)
@@ -188,13 +189,15 @@ def arr = (array of float).of(1.0f, 2.0f, 3.0f, 4.0f, 5.0f)
 assert(sumWindow(arr, 1, 3) == 9.0f)
 ```
 
-## OOB slice creation and overflow-safe `sliceLen`
+## OOB slice creation and a range whose end wraps
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
-def oob1 = try ((array of int).of(1, 2, 3).slice(2, 1); "ok") catch _ ("oob1")
-def oob2 = try ((array of int).of(1, 2, 3).sliceLen(2147483647, 1); "ok") catch _ ("oob2")
-assert(oob1 == "oob1" and oob2 == "oob2")
+def cut = fn (a: array of int, off: int, n: int): string -> (
+    try (a.slice(off..<off + n); "ok") catch _ ("oob")
+)
+def a = (array of int).of(1, 2, 3)
+assert(cut(a, 1, 2) == "ok" and cut(a, 2, -1) == "oob" and cut(a, 2147483647, 1) == "oob")
 ```
 
 ## OOB slice indexing and byte width check under SROA
@@ -202,11 +205,11 @@ assert(oob1 == "oob1" and oob2 == "oob2")
 ```babble
 # skip interpreter-lean: unsupported: type byte
 def f1 = fn (a: array of int): string -> (
-    def s: slice of int = a.slice(1, 3)
+    def s: slice of int = a.slice(1..<3)
     try (s.get(2); "ok") catch _ ("oob")
 )
 def f2 = fn (b: array of byte): string -> (
-    def s = b.slice(0, 3)
+    def s = b.slice(0..<3)
     try (s.getI32LE(0); "ok") catch _ ("boob")
 )
 assert(f1((array of int).of(1, 2, 3, 4, 5)) == "oob" and f2(array of byte (8)) == "boob")
@@ -217,8 +220,8 @@ assert(f1((array of int).of(1, 2, 3, 4, 5)) == "oob" and f2(array of byte (8)) =
 ```babble
 # skip interpreter-lean: unsupported: type float
 def f = fn (a: array of float, b: array of float): string -> (
-    def sa = a.sliceLen(0, 3)
-    def sb = b.sliceLen(0, 4)
+    def sa = a.slice(0..<3)
+    def sb = b.slice(0..<b.size())
     try (sa.dot(sb); "ok") catch _ ("mismatch")
 )
 assert(f(array of float (4), array of float (4)) == "mismatch")
@@ -354,7 +357,7 @@ assert(nf.asSlice().dot(nf.asSlice()) != nf.asSlice().dot(nf.asSlice()))
 def dst = array of float (3, fn (i) -> (5.0f))
 def src: array of float = array of float (2, fn (i) -> (1.0f))
 var threw = false
-try (dst.sliceMut(0, 3).axpy(2.0f, src.asSlice())) catch _ (threw = true)
+try (dst.sliceMut(0..<3).axpy(2.0f, src.asSlice())) catch _ (threw = true)
 assert(threw and dst.get(0) == 5.0f and dst.get(2) == 5.0f)
 ```
 
@@ -374,12 +377,12 @@ assert(math.floatToRawBits(sc) == -1114820112)
 ```babble
 # skip interpreter-lean: unsupported: 'array'
 def a = (array of int).of(10, 20, 30, 40, 50)
-def s = a.sliceMut(0, 5).slice(1, 5)
+def s = a.sliceMut(0..<5).slice(1..<5)
 def (l, r) = s.splitAt(2)
-def ch = a.sliceMut(0, 5).chunksMut(2)
+def ch = a.sliceMut(0..<5).chunksMut(2)
 def dst = array of int (4)
 s.copyTo(dst, dstOff: 1, srcOff: 1, len: 2)
-assert(l.equals(a.slice(1, 3)) and r.toString() == "[40, 50]" and ch.size() == 3)
+assert(l.equals(a.slice(1..<3)) and r.toString() == "[40, 50]" and ch.size() == 3)
 assert(dst.at(0) == 0 and dst.at(1) == 30 and dst.at(2) == 40)
 ```
 
@@ -387,10 +390,10 @@ assert(dst.at(0) == 0 and dst.at(1) == 30 and dst.at(2) == 40)
 
 ```babble
 # skip interpreter-lean: unsupported: char literal
-def bs = (array of byte).of(byte(1), byte(2)).sliceMut(0, 2); bs.set(1, byte(9))
-def ss = (array of short).of(short(1), short(2)).sliceMut(0, 2); ss.set(1, short(8))
-def cs = (array of char).of('a', 'b').sliceMut(0, 2); cs.set(1, 'z')
-def ls = (array of long).of(1L, 2L).sliceMut(0, 2); ls.set(1, 7L)
+def bs = (array of byte).of(byte(1), byte(2)).sliceMut(0..<2); bs.set(1, byte(9))
+def ss = (array of short).of(short(1), short(2)).sliceMut(0..<2); ss.set(1, short(8))
+def cs = (array of char).of('a', 'b').asSliceMut(); cs.set(1, 'z')
+def ls = (array of long).of(1L, 2L).sliceMut(0..<2); ls.set(1, 7L)
 assert(bs.get(1) == byte(9) and ss.get(1) == short(8) and cs.get(1) == 'z' and ls.get(1) == 7L)
 ```
 
@@ -398,8 +401,8 @@ assert(bs.get(1) == byte(9) and ss.get(1) == short(8) and cs.get(1) == 'z' and l
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
-def ds = (array of double).of(1.0, 2.0).sliceMut(0, 2); ds.set(1, 3.5); ds.fill(4.0, 0, 1)
-def zs = (array of bool).of(false, false).sliceMut(0, 2); zs.set(1, true)
+def ds = (array of double).of(1.0, 2.0).sliceMut(0..<2); ds.set(1, 3.5); ds.fill(4.0, 0, 1)
+def zs = (array of bool).of(false, false).sliceMut(0..<2); zs.set(1, true)
 assert(ds.get(0) == 4.0 and ds.get(1) == 3.5 and zs.get(1))
 ```
 
@@ -407,8 +410,8 @@ assert(ds.get(0) == 4.0 and ds.get(1) == 3.5 and zs.get(1))
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
-def hs = (array of float16).of(float16(1.0), float16(2.0)).sliceMut(0, 2); hs.set(0, float16(3.0))
-def bfs = (array of bfloat16).of(bfloat16(1.0), bfloat16(2.0)).sliceMut(0, 2); bfs.set(1, bfloat16(4.0))
+def hs = (array of float16).of(float16(1.0), float16(2.0)).sliceMut(0..<2); hs.set(0, float16(3.0))
+def bfs = (array of bfloat16).of(bfloat16(1.0), bfloat16(2.0)).sliceMut(0..<2); bfs.set(1, bfloat16(4.0))
 assert(hs.get(0) == float16(3.0) and bfs.get(1) == bfloat16(4.0))
 ```
 
@@ -417,7 +420,7 @@ assert(hs.get(0) == float16(3.0) and bfs.get(1) == bfloat16(4.0))
 ```babble
 # skip interpreter-lean: unsupported: 'array'
 def b = array of byte (16)
-def s = b.sliceMut(0, 16)
+def s = b.sliceMut(0..<16)
 s.setI16BE(0, -1234)
 s.setI16LE(2, 50000)
 s.setI64BE(4, 0x0102_0304_0506_0708L)
@@ -431,9 +434,9 @@ assert(s.getF64BE(0) == -12.5)
 ```babble
 # skip interpreter-lean: unsupported: 'array'
 def a = (array of int).of(1, 2, 3, 4)
-def s = a.sliceMut(0, 4)
+def s = a.sliceMut(0..<4)
 (s.set)(1, 20)
-def s1 = (s.slice)(1, 3); def s2 = (s.sliceLen)(0, 2)
+def s1 = s.slice(1..<3); def s2 = s.slice(0..<2)
 def (_p, _q) = (s.splitAt)(2); def ch = (s.chunksMut)(2)
 def dst = array of int (4); (s.copyTo)(dst); (s.fill)(7, 2, 4)
 assert((s.size)() == 4 and (s1.get)(0) == 20 and (s2.toArray)().size() == 2 and ch.size() == 2 and dst.at(1) == 20 and a.at(3) == 7)
@@ -444,9 +447,9 @@ assert((s.size)() == 4 and (s1.get)(0) == 20 and (s2.toArray)().size() == 2 and 
 ```babble
 # skip interpreter-lean: unsupported: float literal
 def fa = (array of float).of(1.0f, 2.0f); def fb = (array of float).of(3.0f, 4.0f)
-def s1 = (fa.asSlice)(); def s2 = (fb.sliceMut)(0, 2)
+def s1 = (fa.asSlice)(); def s2 = fb.sliceMut(0..<2)
 def dotV = (s1.dot)(s2); (s2.scale)(2.0f); (s2.axpy)(1.0f, s1)
-def da = (array of double).of(2.0, 3.0); def ds = (da.sliceLenMut)(0, 2)
+def da = (array of double).of(2.0, 3.0); def ds = da.sliceMut(0..<2)
 (ds.scale)(2.0)
 assert(dotV == 11.0f and fb.at(0) == 7.0f and da.at(0) == 4.0)
 ```
@@ -455,7 +458,7 @@ assert(dotV == 11.0f and fb.at(0) == 7.0f and da.at(0) == 4.0)
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
-def b = array of byte (16); def s = b.sliceMut(0, 16)
+def b = array of byte (16); def s = b.sliceMut(0..<16)
 (s.setI16LE)(0, -10); (s.setI16BE)(2, 20); (s.setI32LE)(4, 300); (s.setI32BE)(8, 400)
 assert((s.getU8)(0) == 246 and (s.getI16LE)(0) == -10 and (s.getI16BE)(2) == 20)
 assert((s.getU16LE)(0) == 65526 and (s.getU16BE)(2) == 20 and (s.getI32LE)(4) == 300 and (s.getI32BE)(8) == 400)
@@ -465,7 +468,7 @@ assert((s.getU16LE)(0) == 65526 and (s.getU16BE)(2) == 20 and (s.getI32LE)(4) ==
 
 ```babble
 # skip interpreter-lean: unsupported: float literal
-def b = array of byte (16); def s = b.sliceMut(0, 16)
+def b = array of byte (16); def s = b.sliceMut(0..<16)
 (s.setI64LE)(0, 123456L); (s.setI64BE)(8, -98765L)
 assert((s.getI64LE)(0) == 123456L and (s.getI64BE)(8) == -98765L)
 (s.setF32LE)(0, 1.5f); (s.setF32BE)(4, -2.5f); (s.setF64LE)(8, 3.25)
@@ -512,7 +515,7 @@ assert(d.at(0) == 1 and d.at(1) == 2 and d.at(2) == 0)
 # skip interpreter-lean: unsupported: 'array'
 def Box = class (var v: int) ()
 def a = (array of mut shared Box).of(Box(1), Box(2))
-def s = a.sliceMut(0, 2)
+def s = a.sliceMut(0..<2)
 def b = Box(9)
 s.set(0, b)
 s.fill(value: b, start: 1, end: 2)
@@ -527,10 +530,10 @@ assert(dst.at(0).v == 9 and dst.at(1).v == 9)
 # skip interpreter-lean: unsupported: 'array'
 def run = fn (n: int): int -> (
     def b = array of byte (16)
-    def sb = b.sliceMut(0, 16)
+    def sb = b.sliceMut(0..<16)
     sb.setI16LE(0, 10); sb.setI16BE(2, 20); sb.setI32BE(4, 30); sb.setI64BE(8, 40L)
-    def sub = sb.sliceLen(0, 8)
-    def ss = (array of string).of("a", "b").slice(0, 2)
+    def sub = sb.slice(0..<8)
+    def ss = (array of string).of("a", "b").slice(0..<2)
     sub.getU8(0) + sb.getI16BE(2) + sb.getI32BE(4) + int(sb.getI64BE(8)) + ss.size() + n
 )
 assert(run(1) == 103)
@@ -539,7 +542,6 @@ assert(run(1) == 103)
 ## Slice diagnostics for length, unknown member, and BLAS-1 on int slice
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
 def s = (array of int).of(1, 2).asSlice()
 def _a = s.length
@@ -558,7 +560,7 @@ error[E0201]: No such name in slice of (int, 2): length (use size())
 ```babble
 # skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a compile-time diagnostic
-def s = (array of int).of(1, 2).sliceMut(0, 2)
+def s = (array of int).of(1, 2).sliceMut(0..<2)
 def _d = s.dot(s)
 s.scale(2)
 s.axpy(2, s)
@@ -613,7 +615,7 @@ assert(dst.at(0).v == 7 and dst.at(1).v == 7)
 # skip interpreter-lean: unsupported: 'array'
 def Box = class (def x: int) ()
 def a: (array of int)? = (array of int).of(1, 2, 3)
-def s = a?.slice(0, 2)
+def s = a?.slice(0..<2)
 def bs = (array of Box).of(Box(1), Box(2))
 def c0 = bs.copyOf(); def c1 = bs.copyOf(1)
 assert(s != null and s.size() == 2 and c0.size() == 2 and c1.size() == 1)
@@ -624,10 +626,11 @@ assert(s != null and s.size() == 2 and c0.size() == 2 and c1.size() == 1)
 ```babble
 # skip interpreter-lean: unsupported: 'array'
 def a: mut array of int = array.of(1, 2); def b = array.of(1, 3); def s = a.asSlice(); def t = s
-assert(s == t and s != b.asSlice() and s != a.slice(0, 1) and a.sliceMut(0, 0).chunksMut(2).size() == 0)
+assert(s == t and s != b.asSlice() and s != a.slice(0..<1) and a.sliceMut(0..<0).chunksMut(2).size() == 0)
 var e = 0
-try (a.slice(-1, 1)) catch _ (e += 1); try (a.slice(2, 1)) catch _ (e += 1)
-try (a.sliceLen(-1, 1)) catch _ (e += 1); try (a.sliceLen(0, -1)) catch _ (e += 1)
+for p in list(tuple(-1, 1), tuple(2, 1), tuple(0, -1), tuple(0, 3)) do (
+    try (a.slice(p.get(0)..<p.get(1))) catch _ (e += 1)
+)
 assert(e == 4)
 ```
 
@@ -635,7 +638,7 @@ assert(e == 4)
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
-def a = (array of int).of(1, 2); def s: mut slice of int = a.sliceMut(0, 2); def d = array of int (2); var errs = 0
+def a = (array of int).of(1, 2); def s: mut slice of int = a.sliceMut(0..<2); def d = array of int (2); var errs = 0
 try (s.splitAt(-1)) catch _ (errs += 1); try (s.splitAt(9)) catch _ (errs += 1)
 try (s.chunksMut(0)) catch _ (errs += 1); try (s.get(-1)) catch _ (errs += 1)
 try (s.copyTo(d, 0, 0, -1)) catch _ (errs += 1)
@@ -646,7 +649,7 @@ assert(errs == 5)
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
-def da = (array of double).of(1.0, 2.0).sliceMut(0, 2); def db: slice of double = (array of double).of(1.0).asSlice()
+def da = (array of double).of(1.0, 2.0).sliceMut(0..<2); def db: slice of double = (array of double).of(1.0).asSlice()
 var errs = 0
 try (da.dot(db)) catch _ (errs += 1)
 try (da.axpy(1.0, db)) catch _ (errs += 1)
@@ -657,8 +660,8 @@ assert(errs == 2)
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
-def a = (array of int).of(1, 2, 3, 4); def s = a.sliceMut(0, 4); def d = array of int (4)
-def s0 = (a.asSlice)(); def s1 = (s.slice)(0, 4); def s2 = (a.sliceLen)(1, 2)
+def a = (array of int).of(1, 2, 3, 4); def s = a.sliceMut(0..<4); def d = array of int (4)
+def s0 = (a.asSlice)(); def s1 = s.slice(0..<4); def s2 = a.slice(1..<3)
 (s.fill)(5); (s.fill)(8, 2); (s.copyTo)(d, 0); (s.copyTo)(d, 0, 0); (s.copyTo)(d, 0, 0, 4)
 assert((s0.equals)(s1) and (s.hashCode)() != 0 and (s.toString)() == "[5, 5, 8, 8]" and s2.size() == 2)
 ```
@@ -667,7 +670,7 @@ assert((s0.equals)(s1) and (s.hashCode)() != 0 and (s.toString)() == "[5, 5, 8, 
 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
-def da = (array of double).of(1.0, 2.0).sliceMut(0, 2)
+def da = (array of double).of(1.0, 2.0).sliceMut(0..<2)
 def db = (array of double).of(1.0, 2.0).asSlice()
 assert((da.dot)(db) == 5.0)
 (da.axpy)(2.0, db)
@@ -880,7 +883,8 @@ assert(sa == sb and sa != sc and not sa.equals("x") and not sa.equals((array of 
 ```babble
 # skip interpreter-lean: unsupported: 'array'
 var e = 0
-try ((array of int).of(1).slice(0, 5)) catch _ (e += 1)
+def n = (array of int).of(5).at(0)
+try ((array of int).of(1).slice(0..<n)) catch _ (e += 1)
 try ((array of byte).of(byte(1)).asSlice().getU16LE(-1)) catch _ (e += 1)
 assert(e == 2)
 ```

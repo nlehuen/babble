@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.Capability;
@@ -126,7 +127,17 @@ final class ArraySliceViewAndBlasTyping {
                     checker, isArray ? "Array" : "Slice", shape, ax, args.get(1).value(), it);
         }
         TensorShape outShape = TensorShape.DYN_RANK;
-        if (shape.isFixedRank()) {
+        OptionalLong first =
+                shape.isFixedRank()
+                        ? OptionalLong.empty()
+                        : TensorCallTyping.extractConstInt(args.get(0).value());
+        if (first.isPresent()
+                && first.getAsLong() == 0
+                && shape.items().size() > 1
+                && shape.items().getFirst() instanceof ShapeItem.Axis) {
+            // `(N, S...)` without axis 0 is `(S...)`, whatever the rank of `S` is.
+            outShape = new TensorShape(shape.items().subList(1, shape.items().size()));
+        } else if (shape.isFixedRank()) {
             if (ax >= 0) {
                 List<ShapeItem> items = new ArrayList<>(shape.items());
                 items.remove((int) ax);
@@ -1010,25 +1021,6 @@ final class ArraySliceViewAndBlasTyping {
 
     // ---------------------------------------------------------------- Tensor BIP108 unified views
 
-    static boolean isMultiAxisTensorSlice(TypeChecker checker, List<AstExpr.CallArg> args) {
-        if (args.isEmpty()) {
-            return false;
-        }
-        for (AstExpr.CallArg a : args) {
-            AstExpr v = CallableTyper.unwrapSingleExprBlocks(a.value());
-            if (ArraySliceCallTyping.isUnderscoreWildcard(checker, v)
-                    || v instanceof AstExpr.Range) {
-                return true;
-            }
-            if (v instanceof AstExpr.Call c
-                    && c.callee() instanceof AstExpr.Select s
-                    && ("step".equals(s.member()) || "reversed".equals(s.member()))) {
-                return true;
-            }
-        }
-        return args.size() != 3 && args.size() != 4;
-    }
-
     static Type callTensorMultiSlice(
             TypeChecker checker, Type.Tensor t, List<AstExpr.CallArg> args, AstExpr.Call ctx) {
         if (args.isEmpty()) {
@@ -1139,7 +1131,6 @@ final class ArraySliceViewAndBlasTyping {
                         true,
                         false,
                         false,
-                        false,
                         false));
         return new Type.Tensor(t.element(), outShape);
     }
@@ -1199,7 +1190,6 @@ final class ArraySliceViewAndBlasTyping {
                         true,
                         false,
                         false,
-                        false,
                         false));
         return new Type.Tensor(t.element(), outShape);
     }
@@ -1239,7 +1229,6 @@ final class ArraySliceViewAndBlasTyping {
                         null,
                         false,
                         true,
-                        false,
                         false,
                         false,
                         false));
@@ -1287,7 +1276,6 @@ final class ArraySliceViewAndBlasTyping {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,

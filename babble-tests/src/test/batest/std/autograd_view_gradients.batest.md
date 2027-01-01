@@ -16,7 +16,7 @@ def near = fn (t: double, d: tensor of (double, 2, 3)) -> (
 ```
 
 ```skip
-babblebabble: has no tensor runtime; rejects a valid program
+babblebabble: has no tensor runtime
 lean: unsupported: tensor
 ```
 
@@ -138,7 +138,7 @@ true
 
 ```babble
 def f = fn (x: tensor of (double, 2, 3)) -> (
-    def r = x.slice(1, 0, 3, 2)
+    def r = x.sliceAxis(1, (0..<3).step(2))
     (r * r).sum().item()
 )
 def g = fn (x: tensor of (double, 2, 3)) -> (ag.sumSq(ag.grad(f, x)))
@@ -153,11 +153,11 @@ true
 true
 ```
 
-## index
+## Product of two selected rows
 
 ```babble
 def f = fn (x: tensor of (double, 2, 3)) -> (
-    def r = x.index(0, 1) * x.index(0, -1)
+    def r = x.select(0, 1) * x.select(0, 0)
     (r * r).sum().item()
 )
 def g = fn (x: tensor of (double, 2, 3)) -> (ag.sumSq(ag.grad(f, x)))
@@ -214,7 +214,7 @@ true
 
 ```babble
 def f = fn (x: tensor of (double, 2, 3)) -> (
-    def r = x.sliceUpdate(1, 1, x.slice(1, 0, 2))
+    def r = x.sliceUpdate(1, 1, x.sliceAxis(1, 0..<2))
     (r * r).sum().item()
 )
 def g = fn (x: tensor of (double, 2, 3)) -> (ag.sumSq(ag.grad(f, x)))

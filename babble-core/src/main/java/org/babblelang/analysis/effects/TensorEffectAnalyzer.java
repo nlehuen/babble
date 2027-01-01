@@ -23,7 +23,6 @@ import org.babblelang.effects.Effect;
  *   <li>Zero-copy views demote {@code const unique} receivers to {@code const shared} and return
  *       {@code const shared}.
  *   <li>Producers return fresh {@code const unique} tensors (enabling FBIP {@code O10} reuse).
- *   <li>{@code fromUnique(move(arr))} requires and consumes a {@code unique} array.
  *   <li>{@code TensorBuilder} is {@code mut unique}; {@code set}/{@code fill} mutate it and {@code
  *       build()} returns {@code const unique}.
  *   <li>{@code withDims(f)} forwards callback {@code f}'s effects synchronously.
@@ -127,10 +126,7 @@ final class TensorEffectAnalyzer {
             List<CallContract.CallbackClause> callbacks = List.of();
             for (int i = 0; i < nArgs; i++) {
                 Type argType = w.effectiveType(argExprs[i]);
-                if (i == 0 && plan.requiresUniqueArg0()) {
-                    paramModes[i] = CallContract.SlotMode.UNIQUE_CONSUME;
-                } else if (i == 0
-                        && (kind == OpKind.OP_COPY_TO || kind == OpKind.OP_COPY_TO_SLICE)) {
+                if (i == 0 && (kind == OpKind.OP_COPY_TO || kind == OpKind.OP_COPY_TO_SLICE)) {
                     paramModes[i] = new CallContract.SlotMode(true, true, true, false, true, false);
                 } else if (i == 0 && kind == OpKind.OP_WITH_DIMS) {
                     paramModes[i] = CallContract.SlotMode.CONST_BORROW;
@@ -158,7 +154,7 @@ final class TensorEffectAnalyzer {
                 callArgs.add(
                         new CallTransfer.CallArg(
                                 i,
-                                (i == 0 && plan.requiresUniqueArg0()) ? "arr" : null,
+                                null,
                                 w.tree.textOf(op.args().get(i).argSpan()),
                                 argExprs[i],
                                 argType,

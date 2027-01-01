@@ -212,7 +212,7 @@ fn fSq (x:obj) -> obj {pure}
 
 ```babble
 def fSl = fn (x: tensor of (int, 10)): tensor of (int, 2) -> (
-    x.slice(0, 1, 9, 1).slice(0, 2, 6, 2)
+    x.sliceAxis(0, 1..<9).sliceAxis(0, (2..<6).step(2))
 )
 def v = tensor.arange(10)
 assert(fSl(v).get(0) == 3 and fSl(v).get(1) == 5)
@@ -241,7 +241,7 @@ fn fSl (x:obj) -> obj {pure}
 ```babble
 def f = fn (x: tensor of (float, 2, 3)): tensor of (float, 2, 3) -> (
     def a = (x + 1.0f).contiguous()
-    a.reshape of (2, 3) ().broadcast of (2, 3) ().slice(0, 0, 2, 1)
+    a.reshape of (2, 3) ().broadcast of (2, 3) ().sliceAxis(0, 0..<2)
 )
 def t = (tensor of (float, 2, 3)).zeros()
 assert(f(t).get(1, 2) == 1.0f)

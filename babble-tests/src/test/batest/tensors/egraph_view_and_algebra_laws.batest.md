@@ -67,7 +67,7 @@ assert(f1(m).get(2, 1) > 0.0f and f3(m).get(5) == 0.5f)
 
 ```babble
 def f2 = fn (x: tensor of (float, 6)): tensor of (float, 2) -> (
-    x.slice(0, 1, 5, 2).abs().exp()
+    x.sliceAxis(0, (1..<5).step(2)).abs().exp()
 )
 assert(f2((tensor of (float, 6)).full(-1.0f)).get(1) > 2.0f)
 ```
@@ -89,7 +89,7 @@ assert(f1(m, m).get(2, 1) == 9.0f and f3(m).get(1, 1) == 7.0f)
 
 ```babble
 def f2 = fn (a: tensor of (float, 6), b: tensor of (float, 6)): tensor of (float, 3) -> (
-    a.slice(0, 0, 6, 2).max(b.slice(0, 0, 6, 2))
+    a.sliceAxis(0, (0..<6).step(2)).max(b.sliceAxis(0, (0..<6).step(2)))
 )
 assert(f2((tensor of (float, 6)).full(2.0f), (tensor of (float, 6)).full(5.0f)).get(2) == 5.0f)
 ```
@@ -256,7 +256,7 @@ assert(fd().get(0) == 2.0)
 
 ```babble
 def fc = fn (a: tensor of (int, 2), b: tensor of (int, 2), c: tensor of (int, 2)): tensor of (int, 2) -> (
-    tensor.concat(0, a, b, c).slice(0, 4, 6, 1)
+    tensor.concat(0, a, b, c).sliceAxis(0, 4..<6)
 )
 assert(fc(tensor.of(1, 2), tensor.of(3, 4), tensor.of(5, 6)).get(1) == 6)
 ```
@@ -265,7 +265,7 @@ assert(fc(tensor.of(1, 2), tensor.of(3, 4), tensor.of(5, 6)).get(1) == 6)
 
 ```babble
 def fc2 = fn (a: tensor of (int, 2), b: tensor of (int, 2)): tensor of (int, 2) -> (
-    tensor.concat(0, a, b).slice(0, 0, 2, 1)
+    tensor.concat(0, a, b).sliceAxis(0, 0..<2)
 )
 assert(fc2(tensor.of(1, 2), tensor.of(3, 4)).get(0) == 1)
 ```

@@ -411,8 +411,7 @@ public final class PureOperatorRules {
             if (!sl.shape().isDefault1D()) {
                 return "slice|" + sl + "|#" + encodeSeqShapePayload(sl.element(), sl.shape());
             }
-            String arrDesc = encodeRank1ArrayDescriptor(new Type.Array(sl.element()));
-            return "slice|" + sl + "|" + (arrDesc == null ? "" : Types.encodeComponent(arrDesc));
+            return "slice|" + sl + "|" + encodeSeqBacking(sl.element());
         }
         if (type instanceof Type.Tensor tensor) {
             String dt = TensorTypeAlgebra.dtypeNameOf(tensor.element());
@@ -449,6 +448,16 @@ public final class PureOperatorRules {
         return "java|" + array + "|" + JavaTypeBridge.checkedArrayClass(array).getName();
     }
 
+    /**
+     * The storage of a shaped array or a slice; empty for a type variable, whose storage may be
+     * primitive.
+     */
+    private static String encodeSeqBacking(Type elem) {
+        return Type.withoutNull(elem) instanceof TypeVar
+                ? ""
+                : Types.encodeComponent(encodeRank1ArrayDescriptor(new Type.Array(elem)));
+    }
+
     private static String encodeSeqShapePayload(Type elem, TensorShape shape) {
         Type base = Type.unrefined(elem);
         int halfKind =
@@ -457,8 +466,7 @@ public final class PureOperatorRules {
                         : base == Type.BFLOAT16
                                 ? org.babblelang.runtime.jvm.Slice.HALF_BF16
                                 : org.babblelang.runtime.jvm.Slice.HALF_NONE;
-        String arrDesc = encodeRank1ArrayDescriptor(new Type.Array(elem));
-        String enc1D = arrDesc == null ? "" : Types.encodeComponent(arrDesc);
+        String enc1D = encodeSeqBacking(elem);
         if (!shape.isFixedRank()) {
             return "-1::" + halfKind + ":" + enc1D;
         }

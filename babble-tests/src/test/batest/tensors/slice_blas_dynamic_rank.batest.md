@@ -10,7 +10,6 @@ def fails = fn volatile (f: fn volatile (): any?): bool -> (try (discard(f()); f
 ```
 
 ```skip
-babblebabble: rejects a valid program
 interpreter-lean: unsupported: 'array'; unsupported: float literal; unsupported: 'tensor'
 ```
 
@@ -60,6 +59,7 @@ assert(a == m and b == v)
 ## dot on operands of any rank needs one axis
 
 ```babble
+# skip babblebabble: rejects a valid program
 def d = fn (a: slice of (double, dyn...), b: slice of (double, dyn...)): double -> (a.dot(b))
 def f = fn (a: slice of (float, dyn...)): float -> (a.dot(a))
 assert(d(v.asSlice(), v.asSlice()) == 5.0 and f((array of float).of(3.0f).asSlice()) == 9.0f)
@@ -69,6 +69,7 @@ assert(fails(fn volatile () -> (d(m.asSlice(), m.asSlice()))))
 ## sliceAxis and select on a tensor of any rank
 
 ```babble
+# skip babblebabble: has no tensor runtime
 def f = fn (t: tensor of (float, dyn...)): long -> (t.sliceAxis(0, 0..<1).size())
 def g = fn (t: tensor of (float, dyn...)): long -> (t.select(0, 1).size())
 def t = (tensor of (float, 2, 3)).ones()
@@ -78,6 +79,7 @@ assert(f(t) == 3L and g(t) == 3L)
 ## Tensor slice takes ranges, indices, and wildcards per axis
 
 ```babble
+# skip babblebabble: has no tensor runtime
 def t: tensor of (float, 3, 4) = array of float (3, 4, fn (r, c) -> (float(r * 4 + c)))
 def r = 1..<3
 def n = literally (2)

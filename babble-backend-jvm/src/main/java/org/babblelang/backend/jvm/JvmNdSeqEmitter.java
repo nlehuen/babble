@@ -162,6 +162,35 @@ final class JvmNdSeqEmitter {
                 mv.invokestatic(ND_RUNTIME, "dim", "(Ljava/lang/Object;I)I");
                 finishScalar(mc, outKind, PrimitiveKind.INT);
             }
+            case RAW_DATA -> {
+                emitter.emitBoxed(recv);
+                mv.invokestatic(ND_RUNTIME, "rawData", "(Ljava/lang/Object;)Ljava/lang/Object;");
+                mv.checkcast("[" + NominalRefTypes.primitiveDesc(ek));
+                mc.stackKind = PrimitiveKind.NONE;
+            }
+            case RAW_OFFSET -> {
+                emitter.emitBoxed(recv);
+                mv.invokestatic(ND_RUNTIME, "rawOffset", "(Ljava/lang/Object;)I");
+                finishScalar(mc, outKind, PrimitiveKind.INT);
+            }
+            case RAW_STRIDE -> {
+                emitter.emitBoxed(recv);
+                mv.loadConstant(plan.resolvedAxes()[0]);
+                mv.invokestatic(ND_RUNTIME, "rawStride", "(Ljava/lang/Object;I)I");
+                finishScalar(mc, outKind, PrimitiveKind.INT);
+            }
+            case RAISE_BOUNDS -> {
+                mv.loadConstant(plan.resolvedAxes()[0]);
+                for (HirExpr a : args) {
+                    emitter.emitAs(a, PrimitiveKind.INT);
+                }
+                mc.line(ln);
+                mv.invokestatic(ND_RUNTIME, "raiseBounds", "(IIII)V");
+                if (valueNeeded) {
+                    mv.aconst_null();
+                }
+                mc.stackKind = PrimitiveKind.NONE;
+            }
             case OP_AT -> {
                 String fastOwner = known2DOwner(recv);
                 if (fastOwner != null

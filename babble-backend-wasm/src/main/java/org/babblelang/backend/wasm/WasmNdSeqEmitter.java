@@ -153,6 +153,29 @@ final class WasmNdSeqEmitter {
                 c.i32Const(line).call(ndOps.fnDim);
                 ctx.stackKind = PrimitiveKind.INT;
             }
+            case RAW_DATA -> {
+                fn.emitBoxed(recv);
+                c.i32Const(line).call(ndOps.fnRawData).refCast(arrOps.wrapperTypeFor(ek));
+                ctx.stackKind = PrimitiveKind.NONE;
+            }
+            case RAW_OFFSET -> {
+                fn.emitBoxed(recv);
+                c.i32Const(line).call(ndOps.fnRawOffset);
+                ctx.stackKind = PrimitiveKind.INT;
+            }
+            case RAW_STRIDE -> {
+                fn.emitBoxed(recv);
+                c.i32Const(plan.resolvedAxes()[0]).i32Const(line).call(ndOps.fnRawStride);
+                ctx.stackKind = PrimitiveKind.INT;
+            }
+            case RAISE_BOUNDS -> {
+                c.i32Const(plan.resolvedAxes()[0]);
+                fn.emitAs(args.get(0), PrimitiveKind.INT);
+                fn.emitAs(args.get(1), PrimitiveKind.INT);
+                fn.emitVoid(args.get(2));
+                c.i32Const(line).call(ndOps.fnRaiseBounds).refNull(ts.anyType);
+                ctx.stackKind = PrimitiveKind.NONE;
+            }
             case OP_AT -> {
                 fn.emitBoxed(recv);
                 emitIntArray(args);

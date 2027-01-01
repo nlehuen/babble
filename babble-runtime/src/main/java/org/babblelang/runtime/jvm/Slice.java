@@ -52,18 +52,6 @@ public final class Slice implements Iterable<Object> {
         }
     }
 
-    private static void checkLen(int start, int len, int bound) {
-        if (start < 0 || len < 0 || (long) start + (long) len > (long) bound) {
-            throw new ArrayIndexOutOfBoundsException(
-                    "Slice range ["
-                            + start
-                            + ", "
-                            + ((long) start + (long) len)
-                            + ") out of bounds for length "
-                            + bound);
-        }
-    }
-
     static void checkElem(int idx, int bound) {
         if (idx < 0 || idx >= bound) {
             throw new ArrayIndexOutOfBoundsException(
@@ -158,13 +146,6 @@ public final class Slice implements Iterable<Object> {
         return new Slice(raw, len == 0 ? 0 : start, len, 1, HALF_NONE);
     }
 
-    public static Slice ofLen(Object arr, int start, int len) {
-        Object raw = requireArray(arr);
-        int bound = Array.getLength(raw);
-        checkLen(start, len, bound);
-        return new Slice(raw, len == 0 ? 0 : start, len, 1, HALF_NONE);
-    }
-
     public static Tuple splitArrayAt(Object arr, int mid) {
         return ofArray(arr).splitAt(mid);
     }
@@ -191,12 +172,6 @@ public final class Slice implements Iterable<Object> {
         int newOff = newLen == 0 ? 0 : offset + start * stride;
         int newStride = Math.multiplyExact(stride, step);
         return new Slice(backing, newOff, newLen, newStride, halfKind);
-    }
-
-    public Slice subLen(int start, int len) {
-        checkLen(start, len, length);
-        int newOff = len == 0 ? 0 : offset + start * stride;
-        return new Slice(backing, newOff, len, stride, halfKind);
     }
 
     public Slice sliceAxis(int axis, Object rangeOrWildcard) {
@@ -395,7 +370,8 @@ public final class Slice implements Iterable<Object> {
         if (halfKind == HALF_BF16) {
             return BFloat16.fromBits(((short[]) backing)[idx]);
         }
-        return ((Object[]) backing)[idx];
+        // In a generic function the elements can be primitives.
+        return backing instanceof Object[] arr ? arr[idx] : ArraySupport.get(backing, idx);
     }
 
     public void setObject(int i, Object v) {
@@ -415,7 +391,11 @@ public final class Slice implements Iterable<Object> {
                             : BFloat16.fromDoubleBits(((Number) v).doubleValue());
             return;
         }
-        ((Object[]) backing)[idx] = v;
+        if (backing instanceof Object[] arr) {
+            arr[idx] = v;
+        } else {
+            ArraySupport.set(backing, idx, v);
+        }
     }
 
     /** Generic element read (used by Interpreter and polymorphic calls). */
@@ -528,7 +508,8 @@ public final class Slice implements Iterable<Object> {
         if (halfKind == HALF_BF16) {
             return BFloat16.fromBits(((short[]) backing)[idx]);
         }
-        return ((Object[]) backing)[idx];
+        // In a generic function the elements can be primitives.
+        return backing instanceof Object[] arr ? arr[idx] : ArraySupport.get(backing, idx);
     }
 
     public void setObjectUnchecked(int i, Object v) {
@@ -547,7 +528,11 @@ public final class Slice implements Iterable<Object> {
                             : BFloat16.fromDoubleBits(((Number) v).doubleValue());
             return;
         }
-        ((Object[]) backing)[idx] = v;
+        if (backing instanceof Object[] arr) {
+            arr[idx] = v;
+        } else {
+            ArraySupport.set(backing, idx, v);
+        }
     }
 
     // ---------------------------------------------------------------- bulk ops
@@ -772,6 +757,11 @@ public final class Slice implements Iterable<Object> {
             for (int i = 0; i < len; i++) {
                 writeRawElem(dstBack, dstOff + i * dstStride, dstHalf, tmp[i]);
             }
+            return;
+        }
+        if (srcHalf == dstHalf
+                && StridedCopy.samePrimitive(
+                        srcBack, srcOff, srcStride, dstBack, dstOff, dstStride, len)) {
             return;
         }
         for (int i = 0; i < len; i++) {

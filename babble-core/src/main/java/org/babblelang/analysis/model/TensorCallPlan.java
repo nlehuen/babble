@@ -21,7 +21,6 @@ public record TensorCallPlan(
         int[] rightBroadcastMap,
         boolean keepDims,
         boolean isView,
-        boolean requiresUniqueArg0,
         boolean scalarOnLeft,
         boolean scalarOnRight,
         boolean nestedOf) {
@@ -35,8 +34,6 @@ public record TensorCallPlan(
         FACTORY_OF,
         FACTORY_ARANGE,
         FACTORY_RAND,
-        FACTORY_FROM_ARRAY,
-        FACTORY_FROM_UNIQUE,
         FACTORY_FROM_MMAP,
         FACTORY_BUILDER,
         FACTORY_CONCAT,
@@ -151,24 +148,12 @@ public record TensorCallPlan(
     public static TensorCallPlan simple(OpKind kind, String dtypeName, boolean isView) {
         return new TensorCallPlan(
                 kind, null, dtypeName, null, null, null, null, null, false, isView, false, false,
-                false, false);
+                false);
     }
 
     public static TensorCallPlan factory(OpKind kind, String dtypeName, TensorShape shape) {
         return new TensorCallPlan(
-                kind,
-                null,
-                dtypeName,
-                null,
-                shape,
-                null,
-                null,
-                null,
-                false,
-                false,
-                kind == OpKind.FACTORY_FROM_UNIQUE,
-                false,
-                false,
+                kind, null, dtypeName, null, shape, null, null, null, false, false, false, false,
                 false);
     }
 

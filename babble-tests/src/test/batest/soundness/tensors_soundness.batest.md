@@ -212,9 +212,9 @@ print("" + w1.get(0) + "," + w1.get(3))
 
 ```babble
 # skip babblebabble: has no tensor runtime
-def m = (tensor of (float, 2, 2)).fromArray(array.of(1.0f, 2.0f, 3.0f, 4.0f))
+def m = (tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f)
 def mt = m.transpose(0, 1)
-def patch = (tensor of (float, 1, 2)).fromArray(array.of(9.0f, 8.0f))
+def patch = (tensor of (float, 1, 2)).of(9.0f, 8.0f)
 def upd = mt.sliceUpdate(0, 1, patch)
 print("" + m.get(0, 1) + "," + mt.get(1, 0) + "," + upd.get(1, 0) + "," + upd.get(1, 1))
 ```
@@ -227,11 +227,11 @@ print("" + m.get(0, 1) + "," + mt.get(1, 0) + "," + upd.get(1, 0) + "," + upd.ge
 
 ```babble
 # skip babblebabble: has no tensor runtime
-def m = (tensor of (float, 2, 2)).fromArray(array.of(1.0f, 2.0f, 3.0f, 4.0f))
+def m = (tensor of (float, 2, 2)).of(1.0f, 2.0f, 3.0f, 4.0f)
 def tr = tensor.einsum("ii->", m)
 def dg = tensor.einsum("ii->i", m)
-def u = (tensor of (float, 2)).fromArray(array.of(2.0f, 3.0f))
-def v = (tensor of (float, 2)).fromArray(array.of(5.0f, 7.0f))
+def u = (tensor of (float, 2)).of(2.0f, 3.0f)
+def v = (tensor of (float, 2)).of(5.0f, 7.0f)
 def out = tensor.einsum("i,j->ij", u, v)
 print("" + tr.item() + "," + dg.get(0) + "," + dg.get(1) + "," + out.get(1, 1))
 ```
@@ -244,7 +244,7 @@ print("" + tr.item() + "," + dg.get(0) + "," + dg.get(1) + "," + out.get(1, 1))
 
 ```babble
 # skip babblebabble: has no tensor runtime
-def t = (tensor of (float, 5)).fromArray(array.of(3.0f, 5.0f, 5.0f, 1.0f, 4.0f))
+def t = (tensor of (float, 5)).of(3.0f, 5.0f, 5.0f, 1.0f, 4.0f)
 def r = t.topk(0, 3)
 print("" + r.get(0).get(0) + "," + r.get(0).get(1) + "," + r.get(0).get(2) + "|" + r.get(1).get(0) + "," + r.get(1).get(1) + "," + r.get(1).get(2))
 ```
@@ -257,7 +257,7 @@ print("" + r.get(0).get(0) + "," + r.get(0).get(1) + "," + r.get(0).get(2) + "|"
 
 ```babble
 # skip babblebabble: has no tensor runtime
-def t = (tensor of (float, 3)).fromArray(array.of(1.0f, 2.0f, 3.0f))
+def t = (tensor of (float, 3)).of(1.0f, 2.0f, 3.0f)
 t.get(5)
 ```
 
@@ -307,7 +307,7 @@ parallel (
 
 ```babble
 # skip babblebabble: has no tensor runtime
-var acc = (tensor of (float, 2)).fromArray(array.of(1.0f, 2.0f))
+var acc = (tensor of (float, 2)).of(1.0f, 2.0f)
 def snap = acc
 var i = 0
 while i < 3 do (

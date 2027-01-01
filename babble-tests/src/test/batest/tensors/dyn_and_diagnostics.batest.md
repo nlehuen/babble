@@ -27,13 +27,13 @@ print(views((tensor of (float, 2, 3)).ones()))
 10
 ```
 
-## Dynamic-rank tensor slicing, index, unfold, repeatInterleave, sliceUpdate
+## Dynamic-rank tensor sliceAxis, select, unfold, repeatInterleave, sliceUpdate
 
 ```babble
 # skip babblebabble: has no tensor runtime
 def ops = fn (t: tensor of (float, dyn...), v: tensor of (float, dyn...)): int -> (
-    def a = t.slice(0, 0, 2)
-    def b = t.index(0, 0)
+    def a = t.sliceAxis(0, 0..<2)
+    def b = t.select(0, 0)
     def c = t.unfold(1, 2, 1)
     def d = t.repeatInterleave(0, 2)
     def e = t.sliceUpdate(0, 0, v)
@@ -53,7 +53,7 @@ print(ops((tensor of (float, 2, 3)).ones(), (tensor of (float, 1, 3)).zeros()))
 def ops = fn (m: tensor of (float, dyn...), v: tensor of (float, dyn...), idx: tensor of (int, dyn...)): int -> (
     m.gather(0, idx).rank() + m.matmul(m).rank() + v.dot(v).rank() + m.sum(0).rank()
 )
-def fa: tensor of (float, dyn...) = (tensor of (float, dyn...)).fromArray(array.of(1.0f, 2.0f))
+def fa: tensor of (float, dyn...) = (tensor of (float, 2)).of(1.0f, 2.0f)
 print("" + ops((tensor of (float, 2, 2)).ones(), fa, (tensor of (int, 2)).of(0, 1)) + "," + fa.rank())
 ```
 
@@ -107,7 +107,7 @@ print(symA((tensor of (float, 6)).zeros(), (tensor of (float, 2)).zeros()))
 ```babble
 # skip babblebabble: has no tensor runtime
 def symS of (M: dim, N: dim) = fn (x: tensor of (float, N), y: tensor of (float, M)): int -> (
-    x.slice(0, 0, N).dim(0) + x.slice(0, M, N).dim(0) + x.slice(0, M, N, 2).dim(0) + x.slice(0, 5, 2, 1).dim(0)
+    x.sliceAxis(0, 0..<N).dim(0) + x.sliceAxis(0, M..<N).dim(0) + x.sliceAxis(0, (M..<N).step(2)).dim(0)
 )
 print(symS((tensor of (float, 6)).zeros(), (tensor of (float, 2)).zeros()))
 ```
@@ -132,13 +132,12 @@ print(ex((tensor of (float, 4)).zeros()))
 12
 ```
 
-## Expected-type tensor.fromArray and widening tensor.of
+## Widening tensor.of
 
 ```babble
 # skip babblebabble: has no tensor runtime
-def o1: tensor of (float, 2) = tensor.fromArray(array.of(1.0f, 2.0f))
 def o2 = tensor.of(1, 2L)
-print("" + o1.dim(0) + "," + o2.dtype())
+print("" + o2.dim(0) + "," + o2.dtype())
 ```
 
 ```stdout
@@ -367,7 +366,6 @@ error[E0220]: Wrong number of arguments for tensor.squeeze: expected 1, got 0
 ## Error: slice wrong arg count
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def t = (tensor of (float, 4)).ones()
 t.slice(0, 1)
 ```
@@ -380,20 +378,19 @@ error[E0240]: Tensor rank mismatch: .slice() expects 1 selector(s) for (4), got 
    | ^^^^^^^^^^^^^
 ```
 
-## Error: index wrong arg count
+## Error: select wrong arg count
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 def t = (tensor of (float, 4)).ones()
-t.index(0)
+t.select(0)
 ```
 
 ```diagnostic
-error[E0220]: Wrong number of arguments for tensor.index: expected 2, got 1
+error[E0220]: Wrong number of arguments for tensor.select: expected 2, got 1
   --> <input>:2:1
    |
- 2 | t.index(0)
-   | ^^^^^^^^^^
+ 2 | t.select(0)
+   | ^^^^^^^^^^^
 ```
 
 ## Error: unfold wrong arg count

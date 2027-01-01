@@ -617,6 +617,103 @@ public final class ParallelSupport {
                         });
     }
 
+    /** Rows of axis 0 of {@code dst}, each a view that no other call gets ({@code BIP108-D10}). */
+    @SuppressWarnings("unchecked")
+    public static <S> void forEachSliceMut(Object dst, BiConsumer<Integer, S> fn, int threads) {
+        NdSlice view = rowsOf(dst);
+        forEachRow(view.dim(0), threads, i -> fn.accept(i, (S) view.select(0, i)));
+    }
+
+    /** As {@link #forEachSliceMut(Object, BiConsumer, int)}, with the same row of two arrays. */
+    @SuppressWarnings("unchecked")
+    public static <A, B> void forEachSliceMut2(
+            Object first, Object second, SliceConsumer2<A, B> fn, int threads) {
+        NdSlice a = rowsOf(first);
+        NdSlice b = rowsOf(second);
+        checkSameRows(a, b);
+        forEachRow(a.dim(0), threads, i -> fn.accept(i, (A) a.select(0, i), (B) b.select(0, i)));
+    }
+
+    /** As {@link #forEachSliceMut(Object, BiConsumer, int)}, with the same row of three arrays. */
+    @SuppressWarnings("unchecked")
+    public static <A, B, C> void forEachSliceMut3(
+            Object first, Object second, Object third, SliceConsumer3<A, B, C> fn, int threads) {
+        NdSlice a = rowsOf(first);
+        NdSlice b = rowsOf(second);
+        NdSlice c = rowsOf(third);
+        checkSameRows(a, b);
+        checkSameRows(a, c);
+        forEachRow(
+                a.dim(0),
+                threads,
+                i -> fn.accept(i, (A) a.select(0, i), (B) b.select(0, i), (C) c.select(0, i)));
+    }
+
+    /** Tiles of axes 0 and 1 of {@code dst}. Those on the far edges can be smaller. */
+    @SuppressWarnings("unchecked")
+    public static <S> void forEachTileMut(
+            Object dst, int tileRows, int tileCols, TileConsumer<S> fn, int threads) {
+        if (tileRows <= 0 || tileCols <= 0) {
+            throw new BabbleException("tile size must be positive: " + tileRows + " x " + tileCols);
+        }
+        NdSlice view = rowsOf(dst);
+        int rows = view.dim(0);
+        int cols = view.dim(1);
+        int across = (int) (((long) cols + tileCols - 1L) / tileCols);
+        long tiles = ((long) rows + tileRows - 1L) / tileRows * across;
+        PlatformRuntime.current()
+                .parallelFor(
+                        Math.toIntExact(tiles),
+                        threads,
+                        1,
+                        (lo, hi) -> {
+                            for (int t = lo; t < hi; t++) {
+                                int r0 = t / across * tileRows;
+                                int c0 = t % across * tileCols;
+                                Range<?> r = tileRange(r0, tileRows, rows);
+                                Range<?> c = tileRange(c0, tileCols, cols);
+                                NdSlice band = view.sliceAxis(0, r);
+                                fn.accept(r0, c0, (S) band.sliceAxis(1, c));
+                            }
+                        });
+    }
+
+    private static Range<?> tileRange(int from, int size, int bound) {
+        return IntRange.ofInt(from, (int) Math.min((long) from + size, bound), false);
+    }
+
+    private static NdSlice rowsOf(Object dst) {
+        int rank = NdSeqRuntime.rank(dst);
+        if (rank < 2) {
+            throw new BabbleException(
+                    "expected an array or slice with at least 2 axes, got " + rank);
+        }
+        return NdSeqRuntime.toNdSlice(dst);
+    }
+
+    private static void checkSameRows(NdSlice a, NdSlice b) {
+        if (a.dim(0) != b.dim(0)) {
+            throw new BabbleException(
+                    "axis 0 must have the same size in each destination, got "
+                            + a.dim(0)
+                            + " and "
+                            + b.dim(0));
+        }
+    }
+
+    private static void forEachRow(int rows, int threads, IntConsumer row) {
+        PlatformRuntime.current()
+                .parallelFor(
+                        rows,
+                        threads,
+                        0,
+                        (lo, hi) -> {
+                            for (int i = lo; i < hi; i++) {
+                                row.accept(i);
+                            }
+                        });
+    }
+
     /** Parallel forEach over any {@link Range} of {@code int}. */
     public static void forEachIntRange(
             Range<Integer> r, IntConsumer fn, int threads, int chunkSize) {

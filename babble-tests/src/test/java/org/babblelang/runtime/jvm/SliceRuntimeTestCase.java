@@ -53,7 +53,7 @@ public class SliceRuntimeTestCase {
         assertThrows(
                 ArrayIndexOutOfBoundsException.class, () -> Slice.ofRange(new int[] {1, 2}, -1, 1));
         assertThrows(
-                ArrayIndexOutOfBoundsException.class, () -> Slice.ofLen(new int[] {1, 2}, 0, -1));
+                ArrayIndexOutOfBoundsException.class, () -> Slice.ofRange(new int[] {1, 2}, 1, 0));
         assertThrows(
                 ArrayIndexOutOfBoundsException.class,
                 () -> Slice.ofArray(new int[] {1, 2}).splitAt(3));
@@ -134,20 +134,10 @@ public class SliceRuntimeTestCase {
         // SliceMembers dynamic dispatch & arity checks
         Callable asSlice = SliceMembers.arrayMember(buf, "asSlice");
         assertEquals(4, ((Slice) asSlice.call(null, new Object[0], null, null)).size());
-        Callable arrSlice = SliceMembers.arrayMember(buf, "slice");
-        assertEquals(4, ((Slice) arrSlice.call(null, new Object[0], null, null)).size());
-        assertEquals(2, ((Slice) arrSlice.call(null, new Object[] {0, 2}, null, null)).size());
-        assertThrows(
-                BabbleException.class, () -> arrSlice.call(null, new Object[] {1}, null, null));
-        Callable arrSliceLen = SliceMembers.arrayMember(buf, "sliceLen");
-        assertEquals(2, ((Slice) arrSliceLen.call(null, new Object[] {1, 2}, null, null)).size());
-        assertThrows(
-                BabbleException.class, () -> arrSliceLen.call(null, new Object[] {1}, null, null));
+        assertNull(SliceMembers.arrayMember(buf, "slice"));
+        assertNull(SliceMembers.arrayMember(buf, "sliceLen"));
         assertNull(SliceMembers.arrayMember(buf, "unknown"));
 
-        Callable slSlice = (Callable) SliceMembers.member(s2, "slice");
-        assertSame(s2, slSlice.call(null, new Object[0], null, null));
-        assertThrows(BabbleException.class, () -> slSlice.call(null, new Object[] {1}, null, null));
         Callable slFill = (Callable) SliceMembers.member(s2, "fill");
         slFill.call(null, new Object[] {9}, null, null);
         slFill.call(null, new Object[] {8, 1}, null, null);

@@ -9,7 +9,6 @@ def opaque = fn (i: int): int -> (literally (i))
 ```
 
 ```skip
-babblebabble: rejects a valid program
 interpreter-lean: unsupported: 'array'; unsupported: float literal
 ```
 

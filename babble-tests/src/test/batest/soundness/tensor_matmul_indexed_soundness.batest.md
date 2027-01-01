@@ -56,7 +56,7 @@ truetrue
 
 ```babble
 def w = (tensor of (float, 2, 2, 2)).of(1.0f, 3.0f, 2.0f, 4.0f, 5.0f, 7.0f, 6.0f, 8.0f).transpose(1, 2)
-def ids = (tensor of (int, 4)).of(99, 1, 1, 0).slice(0, 1, 4)
+def ids = (tensor of (int, 4)).of(99, 1, 1, 0).sliceAxis(0, 1..<4)
 def x = (tensor of (float, 3, 2)).of(1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f).transpose(0, 1)
 def y = w.matmulIndexed(ids, x)
 print(y.get(0, 0), y.get(1, 0), y.get(0, 1), y.get(1, 1), y.get(0, 2), y.get(1, 2))

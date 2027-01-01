@@ -308,44 +308,7 @@ public final class SliceBlas {
         }
 
         if (dS1 == 1 && bS1 == 1) {
-            int i = 0;
-            int mLim = m - 3;
-            for (; i < mLim; i += 4) {
-                int dr0 = dOff + i * dS0;
-                int dr1 = dr0 + dS0;
-                int dr2 = dr1 + dS0;
-                int dr3 = dr2 + dS0;
-                int ar0 = aOff + i * aS0;
-                int ar1 = ar0 + aS0;
-                int ar2 = ar1 + aS0;
-                int ar3 = ar2 + aS0;
-                for (int p = 0; p < k; p++) {
-                    int pa = p * aS1;
-                    float a0 = alpha * aArr[ar0 + pa];
-                    float a1 = alpha * aArr[ar1 + pa];
-                    float a2 = alpha * aArr[ar2 + pa];
-                    float a3 = alpha * aArr[ar3 + pa];
-                    int br = bOff + p * bS0;
-                    for (int j = 0; j < n; j++) {
-                        float bv = bArr[br + j];
-                        dArr[dr0 + j] += a0 * bv;
-                        dArr[dr1 + j] += a1 * bv;
-                        dArr[dr2 + j] += a2 * bv;
-                        dArr[dr3 + j] += a3 * bv;
-                    }
-                }
-            }
-            for (; i < m; i++) {
-                int dr = dOff + i * dS0;
-                int ar = aOff + i * aS0;
-                for (int p = 0; p < k; p++) {
-                    float av = alpha * aArr[ar + p * aS1];
-                    int br = bOff + p * bS0;
-                    for (int j = 0; j < n; j++) {
-                        dArr[dr + j] += av * bArr[br + j];
-                    }
-                }
-            }
+            gemmFloatRows(dArr, dOff, dS0, alpha, aArr, aOff, aS0, aS1, bArr, bOff, bS0, m, n, k);
             return;
         }
 
@@ -443,6 +406,103 @@ public final class SliceBlas {
         }
     }
 
+    /**
+     * {@code dst += alpha * a * b} for rows with unit stride. Four steps of {@code k} share one
+     * load and store of each {@code dst} element, in the order of the plain {@code k} loop, so the
+     * result has the same bits. The smaller of {@code dst} and {@code b} stays in the cache.
+     */
+    private static void gemmFloatRows(
+            float[] dArr,
+            int dOff,
+            int dS0,
+            float alpha,
+            float[] aArr,
+            int aOff,
+            int aS0,
+            int aS1,
+            float[] bArr,
+            int bOff,
+            int bS0,
+            int m,
+            int n,
+            int k) {
+        if (m <= k) {
+            for (int p = 0; p < k; p += 4) {
+                for (int i = 0; i < m; i++) {
+                    addRowsFloat(
+                            dArr,
+                            dOff + i * dS0,
+                            alpha,
+                            aArr,
+                            aOff + i * aS0 + p * aS1,
+                            aS1,
+                            bArr,
+                            bOff + p * bS0,
+                            bS0,
+                            n,
+                            Math.min(4, k - p));
+                }
+            }
+            return;
+        }
+        for (int i = 0; i < m; i++) {
+            for (int p = 0; p < k; p += 4) {
+                addRowsFloat(
+                        dArr,
+                        dOff + i * dS0,
+                        alpha,
+                        aArr,
+                        aOff + i * aS0 + p * aS1,
+                        aS1,
+                        bArr,
+                        bOff + p * bS0,
+                        bS0,
+                        n,
+                        Math.min(4, k - p));
+            }
+        }
+    }
+
+    /** Adds {@code steps <= 4} scaled rows of {@code b} to one row of {@code dst}. */
+    private static void addRowsFloat(
+            float[] dArr,
+            int dr,
+            float alpha,
+            float[] aArr,
+            int ar,
+            int aS1,
+            float[] bArr,
+            int b0,
+            int bS0,
+            int n,
+            int steps) {
+        if (steps < 4) {
+            for (int s = 0; s < steps; s++) {
+                float av = alpha * aArr[ar + s * aS1];
+                int br = b0 + s * bS0;
+                for (int j = 0; j < n; j++) {
+                    dArr[dr + j] += av * bArr[br + j];
+                }
+            }
+            return;
+        }
+        float a0 = alpha * aArr[ar];
+        float a1 = alpha * aArr[ar + aS1];
+        float a2 = alpha * aArr[ar + 2 * aS1];
+        float a3 = alpha * aArr[ar + 3 * aS1];
+        int b1 = b0 + bS0;
+        int b2 = b1 + bS0;
+        int b3 = b2 + bS0;
+        for (int j = 0; j < n; j++) {
+            dArr[dr + j] =
+                    dArr[dr + j]
+                            + a0 * bArr[b0 + j]
+                            + a1 * bArr[b1 + j]
+                            + a2 * bArr[b2 + j]
+                            + a3 * bArr[b3 + j];
+        }
+    }
+
     private static void initGemmDstFloat(
             float[] dArr, int dOff, int dS0, int dS1, int m, int n, float beta) {
         if (beta == 0.0f) {
@@ -505,44 +565,7 @@ public final class SliceBlas {
         }
 
         if (dS1 == 1 && bS1 == 1) {
-            int i = 0;
-            int mLim = m - 3;
-            for (; i < mLim; i += 4) {
-                int dr0 = dOff + i * dS0;
-                int dr1 = dr0 + dS0;
-                int dr2 = dr1 + dS0;
-                int dr3 = dr2 + dS0;
-                int ar0 = aOff + i * aS0;
-                int ar1 = ar0 + aS0;
-                int ar2 = ar1 + aS0;
-                int ar3 = ar2 + aS0;
-                for (int p = 0; p < k; p++) {
-                    int pa = p * aS1;
-                    double a0 = alpha * aArr[ar0 + pa];
-                    double a1 = alpha * aArr[ar1 + pa];
-                    double a2 = alpha * aArr[ar2 + pa];
-                    double a3 = alpha * aArr[ar3 + pa];
-                    int br = bOff + p * bS0;
-                    for (int j = 0; j < n; j++) {
-                        double bv = bArr[br + j];
-                        dArr[dr0 + j] += a0 * bv;
-                        dArr[dr1 + j] += a1 * bv;
-                        dArr[dr2 + j] += a2 * bv;
-                        dArr[dr3 + j] += a3 * bv;
-                    }
-                }
-            }
-            for (; i < m; i++) {
-                int dr = dOff + i * dS0;
-                int ar = aOff + i * aS0;
-                for (int p = 0; p < k; p++) {
-                    double av = alpha * aArr[ar + p * aS1];
-                    int br = bOff + p * bS0;
-                    for (int j = 0; j < n; j++) {
-                        dArr[dr + j] += av * bArr[br + j];
-                    }
-                }
-            }
+            gemmDoubleRows(dArr, dOff, dS0, alpha, aArr, aOff, aS0, aS1, bArr, bOff, bS0, m, n, k);
             return;
         }
 
@@ -556,6 +579,103 @@ public final class SliceBlas {
                     dArr[dr + j * dS1] += av * bArr[br + j * bS1];
                 }
             }
+        }
+    }
+
+    /**
+     * {@code dst += alpha * a * b} for rows with unit stride. Four steps of {@code k} share one
+     * load and store of each {@code dst} element, in the order of the plain {@code k} loop, so the
+     * result has the same bits. The smaller of {@code dst} and {@code b} stays in the cache.
+     */
+    private static void gemmDoubleRows(
+            double[] dArr,
+            int dOff,
+            int dS0,
+            double alpha,
+            double[] aArr,
+            int aOff,
+            int aS0,
+            int aS1,
+            double[] bArr,
+            int bOff,
+            int bS0,
+            int m,
+            int n,
+            int k) {
+        if (m <= k) {
+            for (int p = 0; p < k; p += 4) {
+                for (int i = 0; i < m; i++) {
+                    addRowsDouble(
+                            dArr,
+                            dOff + i * dS0,
+                            alpha,
+                            aArr,
+                            aOff + i * aS0 + p * aS1,
+                            aS1,
+                            bArr,
+                            bOff + p * bS0,
+                            bS0,
+                            n,
+                            Math.min(4, k - p));
+                }
+            }
+            return;
+        }
+        for (int i = 0; i < m; i++) {
+            for (int p = 0; p < k; p += 4) {
+                addRowsDouble(
+                        dArr,
+                        dOff + i * dS0,
+                        alpha,
+                        aArr,
+                        aOff + i * aS0 + p * aS1,
+                        aS1,
+                        bArr,
+                        bOff + p * bS0,
+                        bS0,
+                        n,
+                        Math.min(4, k - p));
+            }
+        }
+    }
+
+    /** Adds {@code steps <= 4} scaled rows of {@code b} to one row of {@code dst}. */
+    private static void addRowsDouble(
+            double[] dArr,
+            int dr,
+            double alpha,
+            double[] aArr,
+            int ar,
+            int aS1,
+            double[] bArr,
+            int b0,
+            int bS0,
+            int n,
+            int steps) {
+        if (steps < 4) {
+            for (int s = 0; s < steps; s++) {
+                double av = alpha * aArr[ar + s * aS1];
+                int br = b0 + s * bS0;
+                for (int j = 0; j < n; j++) {
+                    dArr[dr + j] += av * bArr[br + j];
+                }
+            }
+            return;
+        }
+        double a0 = alpha * aArr[ar];
+        double a1 = alpha * aArr[ar + aS1];
+        double a2 = alpha * aArr[ar + 2 * aS1];
+        double a3 = alpha * aArr[ar + 3 * aS1];
+        int b1 = b0 + bS0;
+        int b2 = b1 + bS0;
+        int b3 = b2 + bS0;
+        for (int j = 0; j < n; j++) {
+            dArr[dr + j] =
+                    dArr[dr + j]
+                            + a0 * bArr[b0 + j]
+                            + a1 * bArr[b1 + j]
+                            + a2 * bArr[b2 + j]
+                            + a3 * bArr[b3 + j];
         }
     }
 

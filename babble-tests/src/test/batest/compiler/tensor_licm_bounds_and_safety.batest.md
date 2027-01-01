@@ -128,7 +128,7 @@ def sumRows = fn (m: tensor of (float, dyn, dyn), n: int): float -> (
     acc
 )
 def base = (tensor of (float, 3, 2)).ones()
-sumRows(base.slice(0, 0, 1), 2)
+sumRows(base.sliceAxis(0, 0..<1), 2)
 ```
 
 ```error
@@ -234,7 +234,7 @@ def outerMutSum = fn (big: tensor of (float, dyn, dyn)): float -> (
         for c in 0..<m.dim(1) do (
             acc = acc + m.get(r, c)
         )
-        m = big.slice(0, 0, 1)
+        m = big.sliceAxis(0, 0..<1)
     )
     acc
 )
@@ -255,7 +255,7 @@ fn outerMutSum (big:obj) -> float {pure unique}
       (for-range c ..< 0:int (tensor-op META_DIM var(m) 1:int)
         (block
           (set acc (+:float var(acc) (tensor-op OP_GET var(m) var(r) var(c))))))
-      (set m (tensor-op VIEW_SLICE var(big) 0:int 0:int 1:int))))
+      (set m (tensor-op VIEW_SLICE_AXIS var(big) 0:int (range ..< 0:int 1:int)))))
   var(acc)
 ```
 
@@ -273,7 +273,7 @@ fn outerMutSum (big:obj) -> float {pure unique}
         (for-range c ..< 0:int (tensor-op META_DIM var(m) 1:int)
           (block
             (set acc (+:float var(acc) (tensor-op OP_GET_HOISTED_FLOAT var($licm0) var(m) var(r) var(c) var($licm1) var($licm2)))))))
-      (set m (tensor-op VIEW_SLICE var(big) 0:int 0:int 1:int))))
+      (set m (tensor-op VIEW_SLICE_AXIS var(big) 0:int (range ..< 0:int 1:int)))))
   var(acc)
 ```
 
@@ -291,7 +291,7 @@ fn outerMutSum (big:obj) -> float {pure unique}
         (for-range c ..< 0:int (tensor-op META_DIM var(m) 1:int)
           (block
             (set acc (+:float var(acc) (tensor-op OP_GET_HOISTED_FLOAT var($licm0) var(m) var(r) var(c) var($licm1) var($licm2)))))))
-      (set m (tensor-op VIEW_SLICE var(big) 0:int 0:int 1:int))))
+      (set m (tensor-op VIEW_SLICE_AXIS var(big) 0:int (range ..< 0:int 1:int)))))
   var(acc)
 ```
 

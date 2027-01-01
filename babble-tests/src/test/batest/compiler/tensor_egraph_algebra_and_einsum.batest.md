@@ -234,7 +234,7 @@ fn fSame (c:obj, a:obj) -> obj {nothrow unique}
 
 ```babble
 def fConcat = fn (a: tensor of (int, 2), b: tensor of (int, 3)): tensor of (int, 2) -> (
-    tensor.concat(0, a, b).slice(0, 2, 4, 1)
+    tensor.concat(0, a, b).sliceAxis(0, 2..<4)
 )
 def fFull = fn (): tensor of (int, 2, 2) -> (
     -((tensor of (int, 2, 2)).full(3) + (tensor of (int, 2, 2)).full(4))

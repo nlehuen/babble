@@ -10,7 +10,6 @@ def grid4x6 = fn (): mut unique array of (int, 4, 6) -> (
 ```
 
 ```skip
-babblebabble: rejects a valid program; reports a different diagnostic
 interpreter-lean: unsupported: 'array'; expects a compile-time diagnostic; unsupported: float literal
 ```
 

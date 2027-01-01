@@ -98,7 +98,6 @@ warning[W0003]: Unchecked cast: array of string
 ## Incompatible primitive array cast is statically rejected
 
 ```babble
-# skip babblebabble: reports a different diagnostic
 # skip interpreter-lean: expects a front-end error
 def a = (array of int).of(1)
 def bad = a as array of double

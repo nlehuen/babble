@@ -27,7 +27,7 @@ final class HirAdTensorOps {
 
     private static TensorCallPlan axisPlan(OpKind kind, String dtype, int[] axes, boolean isView) {
         return new TensorCallPlan(
-                kind, null, dtype, null, null, axes, null, null, false, false, isView, false, false,
+                kind, null, dtype, null, null, axes, null, null, false, isView, false, false,
                 false);
     }
 
@@ -108,7 +108,6 @@ final class HirAdTensorOps {
                             false,
                             false,
                             false,
-                            false,
                             false);
             return HirExpr.Intrinsic.tensorOp(
                     plan,
@@ -140,7 +139,6 @@ final class HirAdTensorOps {
                             null,
                             null,
                             null,
-                            false,
                             false,
                             false,
                             false,
@@ -220,7 +218,6 @@ final class HirAdTensorOps {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false);
         return HirExpr.Intrinsic.tensorOp(
                 plan,
@@ -254,7 +251,6 @@ final class HirAdTensorOps {
                         false,
                         false,
                         false,
-                        false,
                         false);
         return HirExpr.Intrinsic.tensorOp(
                 plan,
@@ -282,7 +278,6 @@ final class HirAdTensorOps {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         scalarOnLeft,
@@ -339,7 +334,6 @@ final class HirAdTensorOps {
                         null,
                         null,
                         keepDims,
-                        false,
                         false,
                         false,
                         false,
@@ -487,7 +481,7 @@ final class HirAdTensorOps {
             OpKind kind, String detail, String dtype, int[] axes, boolean isView) {
         return new TensorCallPlan(
                 kind, detail, dtype, null, null, axes, null, null, false, isView, false, false,
-                false, false);
+                false);
     }
 
     /** The elements of {@code x} at {@code indices} along {@code axis}, all else being equal. */
@@ -600,7 +594,6 @@ final class HirAdTensorOps {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false)
                         : TensorCallPlan.simple(OpKind.OP_MATMUL, dtype, false);
         return HirExpr.Intrinsic.tensorOp(
@@ -623,7 +616,6 @@ final class HirAdTensorOps {
                         null,
                         null,
                         null,
-                        false,
                         false,
                         false,
                         false,

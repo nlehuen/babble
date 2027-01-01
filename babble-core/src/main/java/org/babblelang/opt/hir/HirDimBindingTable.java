@@ -246,7 +246,6 @@ final class HirDimBindingTable {
                                 false,
                                 false,
                                 false,
-                                false,
                                 false);
                 HirExpr dimCall =
                         HirExpr.Intrinsic.tensorOp(

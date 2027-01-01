@@ -1465,8 +1465,8 @@ public final class MatrixEscapeGenerator {
                             + "clash(m, ks)\n";
             case FBIP_MOVE_REUSE ->
                     "def arr = (array of int).of(1, 2, 3, 4)\n"
-                            + "def s1 = arr.sliceMut(0, 2)\n"
-                            + "def s2 = arr.sliceMut(1, 3)\n"
+                            + "def s1 = arr.sliceMut(0..<2)\n"
+                            + "def s2 = arr.sliceMut(1..<3)\n"
                             + "def clashSlice = fn (a: mut slice of int, b: mut slice of int): void -> (a.at(1) = 9; b.at(0) = 7)\n"
                             + "clashSlice(s1, s2)\n";
         };

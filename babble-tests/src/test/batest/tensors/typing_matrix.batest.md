@@ -31,23 +31,6 @@ def tbf = tensor.of(1.0bf16, 2.0bf16)
 assert(tf.size() == 2L and td.size() == 2L and th.size() == 2L and tbf.size() == 2L)
 ```
 
-## Unapplied tensor.fromArray and tensor.fromUnique
-
-```babble
-# skip babblebabble: has no tensor runtime
-def a1 = tensor.fromArray(array.of(1.0f, 2.0f))
-def a2 = tensor.fromArray(array.of(1.0, 2.0))
-def a3 = tensor.fromArray(array.of(1, 2))
-def a4 = tensor.fromArray(array.of(1L, 2L))
-def u = array.of(3.0f, 4.0f)
-def a5 = tensor.fromUnique(move(u))
-print(int(a1.sum().item() + a5.sum().item()) + int(a2.sum().item()) + a3.sum().item() + int(a4.sum().item()))
-```
-
-```stdout
-19
-```
-
 ## Scalar-tensor binary ops, elementwise comparisons, and binary max/min/pow
 
 ```babble
@@ -98,13 +81,13 @@ print("" + int(c.sum().item()) + "," + int(d.sum().item()) + "," + int(da.matmul
 24,24,24
 ```
 
-## Flatten 0/1/2 args, negative transpose, unsqueeze, squeeze, index, and slice
+## Flatten 0/1/2 args, negative transpose, unsqueeze, squeeze, select, and sliceAxis
 
 ```babble
 # skip babblebabble: has no tensor runtime
 def t = (tensor of (float, 2, 1, 3)).ones()
-def sl = (tensor of (float, 5)).ones().slice(0, 1, 4)
-print("" + t.flatten().rank() + "," + t.flatten(1).rank() + "," + t.flatten(0, 1).rank() + "," + t.transpose(-2, -1).dim(2) + "," + t.unsqueeze(-1).rank() + "," + t.squeeze(1).rank() + "," + t.index(-1, 0).rank() + "," + sl.dim(0))
+def sl = (tensor of (float, 5)).ones().sliceAxis(0, 1..<4)
+print("" + t.flatten().rank() + "," + t.flatten(1).rank() + "," + t.flatten(0, 1).rank() + "," + t.transpose(-2, -1).dim(2) + "," + t.unsqueeze(-1).rank() + "," + t.squeeze(1).rank() + "," + t.select(-1, 0).rank() + "," + sl.dim(0))
 ```
 
 ```stdout
@@ -155,21 +138,6 @@ error[E0201]: Invalid tensor element type inferred in tensor.of(): string
    |
  1 | tensor.of("bad", "x")
    | ^^^^^^^^^^^^^^^^^^^^^
-```
-
-## Error: Unapplied tensor.fromArray non-array argument
-
-```babble
-# skip babblebabble: accepts an invalid program
-tensor.fromArray(42)
-```
-
-```diagnostic
-error[E0232]: fromArray expects an array of valid tensor dtype, got int
-  --> <input>:1:1
-   |
- 1 | tensor.fromArray(42)
-   | ^^^^^^^^^^^^^^^^^^^^
 ```
 
 ## Error: tensor.arange zero step
@@ -404,32 +372,19 @@ a.repeatInterleave(0, 0)
 repeatInterleave requires repeats >= 1, got 0
 ```
 
-## Error: Slice zero step
+## Error: select on 0-D scalar tensor
 
 ```babble
-# skip babblebabble: has no tensor runtime
-def a = (tensor of (float, 4)).ones()
-a.slice(0, 0, 4, 0)
-```
-
-```error
-slice step must be > 0, got 0
-```
-
-## Error: Index on 0-D scalar tensor
-
-```babble
-# skip babblebabble: accepts an invalid program
 def a = (tensor of float).ones()
-a.index(0, 0)
+a.select(0, 0)
 ```
 
 ```diagnostic
 error[E0205]: Axis 0 out of bounds for rank 0
-  --> <input>:2:9
+  --> <input>:2:10
    |
- 2 | a.index(0, 0)
-   |         ^
+ 2 | a.select(0, 0)
+   |          ^
 ```
 
 ## Error: Get wrong number of indices
@@ -710,7 +665,6 @@ error[E0220]: Wrong number of arguments for tensor.full: expected 1, got 2
 
 ```babble
 # skip babblebabble: accepts an invalid program
-def a = tensor.fromArray()
 def b = tensor.where(1, 2)
 def c = tensor.where((tensor of (bool, 2)).of(true, false), (tensor of (float, 2)).ones(), (tensor of (float, 3)).ones())
 def d = (tensor of (float, dyn)).builder().set()
@@ -719,40 +673,34 @@ def f = (tensor of (float, dyn, dyn)).full(1.0f, 2)
 ```
 
 ```diagnostic
-error[E0220]: Wrong number of arguments for tensor.fromArray: expected 1, got 0
+error[E0220]: Wrong number of arguments for tensor.where: expected 3, got 2
   --> <input>:1:9
    |
- 1 | def a = tensor.fromArray()
-   |         ^^^^^^^^^^^^^^^^^^
-
-error[E0220]: Wrong number of arguments for tensor.where: expected 3, got 2
-  --> <input>:2:9
-   |
- 2 | def b = tensor.where(1, 2)
+ 1 | def b = tensor.where(1, 2)
    |         ^^^^^^^^^^^^^^^^^^
 
 error[E0240]: Tensor shape mismatch: cannot broadcast (2) and (3) (use .broadcast of (...) () explicitly)
-  --> <input>:3:9
+  --> <input>:2:9
    |
- 3 | def c = tensor.where((tensor of (bool, 2)).of(true, false), (tensor of (float, 2)).ones(), (tensor of (float, 3)).ones())
+ 2 | def c = tensor.where((tensor of (bool, 2)).of(true, false), (tensor of (float, 2)).ones(), (tensor of (float, 3)).ones())
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0201]: TensorBuilder.set expects 1 indices + 1 value, got 0
-  --> <input>:4:9
+  --> <input>:3:9
    |
- 4 | def d = (tensor of (float, dyn)).builder().set()
+ 3 | def d = (tensor of (float, dyn)).builder().set()
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0242]: Cannot mix float16 and bfloat16: convert explicitly
-  --> <input>:5:40
+  --> <input>:4:40
    |
- 5 | def e = (tensor of (bfloat16, 2)).full(1.0f16)
+ 4 | def e = (tensor of (bfloat16, 2)).full(1.0f16)
    |                                        ^^^^^^
 
 error[E0220]: Wrong number of arguments for tensor.full: expected 1, got 2
-  --> <input>:6:9
+  --> <input>:5:9
    |
- 6 | def f = (tensor of (float, dyn, dyn)).full(1.0f, 2)
+ 5 | def f = (tensor of (float, dyn, dyn)).full(1.0f, 2)
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 

@@ -9,7 +9,6 @@ def fails = fn volatile (f: fn volatile (): any?): bool -> (try (discard(f()); f
 ```
 
 ```skip
-babblebabble: rejects a valid program
 interpreter-lean: unsupported: 'array'; unsupported: float literal; expects a compile-time diagnostic
 ```
 

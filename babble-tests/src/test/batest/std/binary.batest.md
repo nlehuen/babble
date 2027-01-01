@@ -137,7 +137,7 @@ bw.writeBits(out, 0x1234_5678, 32); bw.writeBits(out, 0b11, 2)
 bw.flush(out); bw.flush(out)
 def raw = out.toBytes()
 def br = bin.ForwardBitReader()
-def view = raw.slice(0, raw.size())
+def view = raw.slice(0..<raw.size())
 assert(br.readBits(view, 0) == 0 and br.readBits(view, 3) == 0b101 and br.readBits(view, 8) == 0xAB)
 assert(br.readBits(view, 32) == 0x1234_5678 and br.readBits(view, 2) == 0b11)
 assert(br.bitsRead() == 45 and br.bytesRead() == 6)
@@ -193,7 +193,7 @@ literally (
     def rBad2 = bin.BinaryReader(data, 1, -2); assert(rBad2.remaining() == 3)
 
     def br = bin.ForwardBitReader()
-    def v = data.slice(0, 4)
+    def v = data.slice(0..<4)
     br.refill(v); assert(br.readBits(v, 4) == 1 and br.bitsRead() == 4 and br.bytesRead() == 1)
 
     def rb0 = bin.ByteRingBuffer()

@@ -151,7 +151,7 @@ def bumpAndReadLE = fn (sl: mut slice of byte): int -> (
     if sl.size() >= 4 then (sl.getI32LE(0)) else (0)
 )
 def backing = (array of byte).of(10, 0, 0, 0, 0, 0)
-assert(bumpAndReadLE(backing.sliceMut(1, 5)) == 0x0101_0101)
+assert(bumpAndReadLE(backing.sliceMut(1..<5)) == 0x0101_0101)
 ```
 
 ```hir

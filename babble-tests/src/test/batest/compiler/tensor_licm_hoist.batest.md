@@ -552,7 +552,7 @@ fn sum2D (m:obj) -> float {pure unique}
 ```babble
 def checkViews = fn (): float -> (
     def base = (tensor of (float, 2, 3)).of(1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f)
-    sumView2D(base.transpose(0, 1)) + sumView2D(base.slice(0, 1, 2)) + sumView2D(base.slice(1, 1, 3))
+    sumView2D(base.transpose(0, 1)) + sumView2D(base.sliceAxis(0, 1..<2)) + sumView2D(base.sliceAxis(1, 1..<3))
 )
 assert(checkViews() == 52.0f)
 ```
@@ -561,7 +561,7 @@ assert(checkViews() == 52.0f)
 ;; hir -O0 fn=checkViews
 fn checkViews () -> float {pure unique}
   (def base (tensor-op FACTORY_OF 2:int 3:int 1.0:float 2.0:float 3.0:float 4.0:float 5.0:float 6.0:float))
-  (+:float (+:float (call-fn sumView2D (tensor-op VIEW_TRANSPOSE var(base) 0:int 1:int)) (call-fn sumView2D (tensor-op VIEW_SLICE var(base) 0:int 1:int 2:int))) (call-fn sumView2D (tensor-op VIEW_SLICE var(base) 1:int 1:int 3:int)))
+  (+:float (+:float (call-fn sumView2D (tensor-op VIEW_TRANSPOSE var(base) 0:int 1:int)) (call-fn sumView2D (tensor-op VIEW_SLICE var(base) 0:int 1:int 2:int 1:int))) (call-fn sumView2D (tensor-op VIEW_SLICE var(base) 1:int 1:int 3:int 1:int)))
 ```
 
 ```hir
@@ -586,7 +586,7 @@ fn checkViews () -> float {pure unique}
           var(acc#1)))
       (def $try1
         (block
-          (def m#2 (tensor-op VIEW_SLICE var(base) 0:int 1:int 2:int))
+          (def m#2 (tensor-op VIEW_SLICE var(base) 0:int 1:int 2:int 1:int))
           (def acc#2 0.0:float)
           (block
             (def $licm3 (tensor-op OP_HOIST_CONTIG_FLOAT var(m#2)))
@@ -599,7 +599,7 @@ fn checkViews () -> float {pure unique}
                     (block
                       (set acc#2 (+:float var(acc#2) (tensor-op OP_GET_HOISTED_FLOAT var($licm5) var(m#2) var(r#2) var(c#2) 1:int 3:int)))))))))
           var(acc#2)))
-      (+:float var($try0) var($try1))) (call-fn sumView2D (tensor-op VIEW_SLICE var(base) 1:int 1:int 3:int)))
+      (+:float var($try0) var($try1))) (call-fn sumView2D (tensor-op VIEW_SLICE var(base) 1:int 1:int 3:int 1:int)))
 ```
 
 ```hir
@@ -622,7 +622,7 @@ fn checkViews () -> float {pure unique}
           var(acc#1)))
       (def $try1
         (block
-          (def m#2 (tensor-op VIEW_SLICE var(base) 0:int 1:int 2:int))
+          (def m#2 (tensor-op VIEW_SLICE var(base) 0:int 1:int 2:int 1:int))
           (def acc#2 0.0:float)
           (block
             (def $licm2 (tensor-op OP_HOIST_CONTIG_FLOAT var(m#2)))
@@ -633,7 +633,7 @@ fn checkViews () -> float {pure unique}
                   (block
                     (set acc#2 (+:float var(acc#2) (tensor-op OP_GET_HOISTED_FLOAT var($licm2) var(m#2) var(r#2) var(c#2) 1:int 3:int))))))))
           var(acc#2)))
-      (+:float var($try0) var($try1))) (call-fn sumView2D (tensor-op VIEW_SLICE var(base) 1:int 1:int 3:int)))
+      (+:float var($try0) var($try1))) (call-fn sumView2D (tensor-op VIEW_SLICE var(base) 1:int 1:int 3:int 1:int)))
 ```
 
 ## Mmap f32 fallback parity over BytesMappedRegion

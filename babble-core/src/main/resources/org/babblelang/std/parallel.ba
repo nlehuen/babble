@@ -884,7 +884,7 @@ def forEachChunkMutIntArray = fn threadsafe calling f (
     while start < n do (
         def rem = n - start
         def end = if chunkSize < rem then (start + chunkSize) else (n)
-        f(c, dst.sliceMut(start, end))
+        f(c, dst.sliceMut(start..<end))
         start = end
         c += 1
     )
@@ -904,7 +904,7 @@ def forEachChunkMutLongArray = fn threadsafe calling f (
     while start < n do (
         def rem = n - start
         def end = if chunkSize < rem then (start + chunkSize) else (n)
-        f(c, dst.sliceMut(start, end))
+        f(c, dst.sliceMut(start..<end))
         start = end
         c += 1
     )
@@ -924,7 +924,7 @@ def forEachChunkMutDoubleArray = fn threadsafe calling f (
     while start < n do (
         def rem = n - start
         def end = if chunkSize < rem then (start + chunkSize) else (n)
-        f(c, dst.sliceMut(start, end))
+        f(c, dst.sliceMut(start..<end))
         start = end
         c += 1
     )
@@ -944,7 +944,7 @@ def forEachChunkMutSharedArray of (T: Send & Sync) = fn threadsafe calling f (
     while start < n do (
         def rem = n - start
         def end = if chunkSize < rem then (start + chunkSize) else (n)
-        f(c, dst.sliceMut(start, end))
+        f(c, dst.sliceMut(start..<end))
         start = end
         c += 1
     )
@@ -966,7 +966,7 @@ export def forEachChunkMutUnique of (T: Send) = fn threadsafe calling f (
     while start < n do (
         def rem = n - start
         def end = if chunkSize < rem then (start + chunkSize) else (n)
-        f(c, dst.sliceMut(start, end))
+        f(c, dst.sliceMut(start..<end))
         start = end
         c += 1
     )
@@ -987,3 +987,158 @@ export def forEachChunkMut = overload (
     prim.forEachChunkMutCharArray,
     prim.forEachChunkMutBoolArray
 )
+
+# --- forEachSliceMut and forEachTileMut (BIP108-D10) ---
+
+# Throws unless there is an axis left for each row.
+def checkHasRows = fn (rank: int): void -> (
+    if rank < 2 then (throw exception("expected an array or slice with at least 2 axes, got " + rank))
+)
+
+# Throws unless the two destinations have the same number of rows.
+def checkSameRows = fn (rows1: int, rows2: int): void -> (
+    if rows1 != rows2 then (throw exception("axis 0 must have the same size in each destination, got " + rows1 + " and " + rows2))
+)
+
+# Calls `f` with each row of mutable array `dst`.
+def forEachSliceMutArray of (T: Send & Sync, N: dim, S: shape) = fn threadsafe calling f (
+    dst: mut array of (shared T, N, S...),
+    f: fn threadsafe (int, mut slice of (shared T, S...)): any?,
+    threads: int = 0
+): void -> (
+    checkHasRows(dst.rank())
+    for i in 0..<dst.dim(0) do (f(i, dst.selectMut(0, i)))
+)
+
+# Calls `f` with each row of mutable slice `dst`.
+def forEachSliceMutSlice of (T: Send & Sync, N: dim, S: shape) = fn threadsafe calling f (
+    dst: mut slice of (shared T, N, S...),
+    f: fn threadsafe (int, mut slice of (shared T, S...)): any?,
+    threads: int = 0
+): void -> (
+    checkHasRows(dst.rank())
+    for i in 0..<dst.dim(0) do (f(i, dst.selectMut(0, i)))
+)
+
+# Calls `f` with the same row of two mutable arrays.
+def forEachSliceMutArrays2 of (T: Send & Sync, U: Send & Sync, N1: dim, N2: dim, S1: shape, S2: shape) = fn threadsafe calling f (
+    dst1: mut array of (shared T, N1, S1...),
+    dst2: mut array of (shared U, N2, S2...),
+    f: fn threadsafe (int, mut slice of (shared T, S1...), mut slice of (shared U, S2...)): any?,
+    threads: int = 0
+): void -> (
+    checkHasRows(dst1.rank())
+    checkHasRows(dst2.rank())
+    checkSameRows(dst1.dim(0), dst2.dim(0))
+    for i in 0..<dst1.dim(0) do (f(i, dst1.selectMut(0, i), dst2.selectMut(0, i)))
+)
+
+# Calls `f` with the same row of two mutable slices.
+def forEachSliceMutSlices2 of (T: Send & Sync, U: Send & Sync, N1: dim, N2: dim, S1: shape, S2: shape) = fn threadsafe calling f (
+    dst1: mut slice of (shared T, N1, S1...),
+    dst2: mut slice of (shared U, N2, S2...),
+    f: fn threadsafe (int, mut slice of (shared T, S1...), mut slice of (shared U, S2...)): any?,
+    threads: int = 0
+): void -> (
+    checkHasRows(dst1.rank())
+    checkHasRows(dst2.rank())
+    checkSameRows(dst1.dim(0), dst2.dim(0))
+    for i in 0..<dst1.dim(0) do (f(i, dst1.selectMut(0, i), dst2.selectMut(0, i)))
+)
+
+# Calls `f` with the same row of three mutable arrays.
+def forEachSliceMutArrays3 of (T: Send & Sync, U: Send & Sync, V: Send & Sync, N1: dim, N2: dim, N3: dim, S1: shape, S2: shape, S3: shape) = fn threadsafe calling f (
+    dst1: mut array of (shared T, N1, S1...),
+    dst2: mut array of (shared U, N2, S2...),
+    dst3: mut array of (shared V, N3, S3...),
+    f: fn threadsafe (int, mut slice of (shared T, S1...), mut slice of (shared U, S2...), mut slice of (shared V, S3...)): any?,
+    threads: int = 0
+): void -> (
+    checkHasRows(dst1.rank())
+    checkHasRows(dst2.rank())
+    checkHasRows(dst3.rank())
+    checkSameRows(dst1.dim(0), dst2.dim(0))
+    checkSameRows(dst1.dim(0), dst3.dim(0))
+    for i in 0..<dst1.dim(0) do (f(i, dst1.selectMut(0, i), dst2.selectMut(0, i), dst3.selectMut(0, i)))
+)
+
+# Calls `f` with the same row of three mutable slices.
+def forEachSliceMutSlices3 of (T: Send & Sync, U: Send & Sync, V: Send & Sync, N1: dim, N2: dim, N3: dim, S1: shape, S2: shape, S3: shape) = fn threadsafe calling f (
+    dst1: mut slice of (shared T, N1, S1...),
+    dst2: mut slice of (shared U, N2, S2...),
+    dst3: mut slice of (shared V, N3, S3...),
+    f: fn threadsafe (int, mut slice of (shared T, S1...), mut slice of (shared U, S2...), mut slice of (shared V, S3...)): any?,
+    threads: int = 0
+): void -> (
+    checkHasRows(dst1.rank())
+    checkHasRows(dst2.rank())
+    checkHasRows(dst3.rank())
+    checkSameRows(dst1.dim(0), dst2.dim(0))
+    checkSameRows(dst1.dim(0), dst3.dim(0))
+    for i in 0..<dst1.dim(0) do (f(i, dst1.selectMut(0, i), dst2.selectMut(0, i), dst3.selectMut(0, i)))
+)
+
+# Calls `f(i, row)` for each `i` on axis 0 of a mutable array or slice with at least two axes. `row` is a mutable view of that row with one axis less.
+#
+# With two or three destinations, `f(i, row1, row2)` gets the same row of each. They cannot be views of the same array. Throws an exception if their sizes on axis 0 differ. The rows do not overlap, so the calls can run at the same time; `threads <= 0` uses available processors. For an array with one axis, use `forEachChunkMut`.
+export def forEachSliceMut = overload (
+    forEachSliceMutArray,
+    forEachSliceMutSlice,
+    forEachSliceMutArrays2,
+    forEachSliceMutSlices2,
+    forEachSliceMutArrays3,
+    forEachSliceMutSlices3
+)
+
+# Calls `f` with each tile of mutable array `dst`.
+def forEachTileMutArray of (T: Send & Sync, R: dim, C: dim, S: shape) = fn threadsafe calling f (
+    dst: mut array of (shared T, R, C, S...),
+    tileRows: int,
+    tileCols: int,
+    f: fn threadsafe (int, int, mut slice of (shared T, dyn, dyn, S...)): any?,
+    threads: int = 0
+): void -> (
+    if tileRows <= 0 or tileCols <= 0 then (throw exception("tile size must be positive: " + tileRows + " x " + tileCols))
+    def rows = dst.dim(0)
+    def cols = dst.dim(1)
+    var r0 = 0
+    while r0 < rows do (
+        def r1 = if tileRows < rows - r0 then (r0 + tileRows) else (rows)
+        var c0 = 0
+        while c0 < cols do (
+            def c1 = if tileCols < cols - c0 then (c0 + tileCols) else (cols)
+            f(r0, c0, dst.sliceAxisMut(0, r0..<r1).sliceAxisMut(1, c0..<c1))
+            c0 = c1
+        )
+        r0 = r1
+    )
+)
+
+# Calls `f` with each tile of mutable slice `dst`.
+def forEachTileMutSlice of (T: Send & Sync, R: dim, C: dim, S: shape) = fn threadsafe calling f (
+    dst: mut slice of (shared T, R, C, S...),
+    tileRows: int,
+    tileCols: int,
+    f: fn threadsafe (int, int, mut slice of (shared T, dyn, dyn, S...)): any?,
+    threads: int = 0
+): void -> (
+    if tileRows <= 0 or tileCols <= 0 then (throw exception("tile size must be positive: " + tileRows + " x " + tileCols))
+    def rows = dst.dim(0)
+    def cols = dst.dim(1)
+    var r0 = 0
+    while r0 < rows do (
+        def r1 = if tileRows < rows - r0 then (r0 + tileRows) else (rows)
+        var c0 = 0
+        while c0 < cols do (
+            def c1 = if tileCols < cols - c0 then (c0 + tileCols) else (cols)
+            f(r0, c0, dst.sliceAxisMut(0, r0..<r1).sliceAxisMut(1, c0..<c1))
+            c0 = c1
+        )
+        r0 = r1
+    )
+)
+
+# Calls `f(r0, c0, tile)` for each tile of `tileRows` by `tileCols` elements on axes 0 and 1 of a mutable array or slice. `tile` is a mutable view whose first element is at row `r0` and column `c0`.
+#
+# Tiles on the far edges are smaller if the sizes do not divide evenly. The tiles do not overlap, so the calls can run at the same time; `threads <= 0` uses available processors. Throws an exception if `tileRows <= 0` or `tileCols <= 0`.
+export def forEachTileMut = overload (forEachTileMutArray, forEachTileMutSlice)

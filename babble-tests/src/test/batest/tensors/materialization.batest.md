@@ -1,7 +1,7 @@
 # BIP077-I4: Tensor materialization (toArray, toList, copyTo)
 
 ```skip
-babblebabble: has no tensor runtime; rejects a valid program; accepts an invalid program; reports a different diagnostic
+babblebabble: has no tensor runtime; accepts an invalid program; reports a different diagnostic
 interpreter-lean: unsupported: 'tensor'; expects a compile-time diagnostic
 ```
 

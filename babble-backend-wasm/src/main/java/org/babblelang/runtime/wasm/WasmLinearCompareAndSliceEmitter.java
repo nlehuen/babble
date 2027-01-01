@@ -15,7 +15,7 @@ import org.babblelang.runtime.wasm.WasmLinearArrayEmitter.LinearArraySlot;
 /**
  * {@code BIP089-D11}: Linear-memory array/slice comparison ({@code equals}, {@code mismatch} with
  * 16-byte {@code v128} SIMD for bytes), scalarized local linear slices, and allocation-free
- * scalarized {@code arr.sliceLen(...).mismatch(arr.sliceLen(...))} lowering.
+ * scalarized {@code arr.slice(...).mismatch(arr.slice(...))} lowering.
  */
 public final class WasmLinearCompareAndSliceEmitter {
     private WasmLinearCompareAndSliceEmitter() {}
@@ -190,8 +190,8 @@ public final class WasmLinearCompareAndSliceEmitter {
 
     /**
      * Attempts to emit {@link HirIntrinsic.SliceOp} directly when its operands are linear
-     * array/slice slots OR direct inline {@code sliceLen}/{@code slice} mismatch/equals pairs
-     * (eliminating {@code $Slice} allocation even on GC arrays!).
+     * array/slice slots OR direct inline {@code slice} mismatch/equals pairs (eliminating {@code
+     * $Slice} allocation even on GC arrays!).
      */
     public static boolean tryEmitLinearOrScalarizedSliceOp(
             WasmFuncEmitter fe,
@@ -202,7 +202,7 @@ public final class WasmLinearCompareAndSliceEmitter {
         WasmArrayOpsGen arrOps = fe.linker().arrays();
 
         // 1. Direct scalarized slice.mismatch(slice) / slice.equals(slice) for inline
-        // OF_LEN/OF_RANGE/OF_ARRAY or linear slots (both linear-linear, linear-GC, and GC-GC!).
+        // OF_RANGE/OF_ARRAY or linear slots (both linear-linear, linear-GC, and GC-GC!).
         if ((op.kind() == LoweringTargets.SliceOpKind.MISMATCH
                         || op.kind() == LoweringTargets.SliceOpKind.EQUALS)
                 && isScalarizableSliceSource(ctx, in.receiver())
@@ -551,9 +551,7 @@ public final class WasmLinearCompareAndSliceEmitter {
     public static boolean isSliceCreationKind(LoweringTargets.SliceOpKind k) {
         return k == LoweringTargets.SliceOpKind.OF_ARRAY
                 || k == LoweringTargets.SliceOpKind.OF_RANGE
-                || k == LoweringTargets.SliceOpKind.OF_LEN
-                || k == LoweringTargets.SliceOpKind.SUB_RANGE
-                || k == LoweringTargets.SliceOpKind.SUB_LEN;
+                || k == LoweringTargets.SliceOpKind.SUB_RANGE;
     }
 
     public static boolean isSupportedLinearSliceConsumerKind(LoweringTargets.SliceOpKind k) {
@@ -599,8 +597,7 @@ public final class WasmLinearCompareAndSliceEmitter {
             return true;
         }
         if (expr instanceof HirExpr.Intrinsic in && in.op() instanceof HirIntrinsic.SliceOp so) {
-            return so.kind() == LoweringTargets.SliceOpKind.OF_LEN
-                    || so.kind() == LoweringTargets.SliceOpKind.OF_RANGE
+            return so.kind() == LoweringTargets.SliceOpKind.OF_RANGE
                     || so.kind() == LoweringTargets.SliceOpKind.OF_ARRAY;
         }
         return false;
@@ -645,13 +642,6 @@ public final class WasmLinearCompareAndSliceEmitter {
             case OF_ARRAY -> {
                 c.i32Const(0).localSet(offLocal);
                 c.localGet(boundLocal).localSet(lenLocal);
-            }
-            case OF_LEN -> {
-                fe.emitAs(soIn.args().get(0), PrimitiveKind.INT);
-                c.localSet(offLocal);
-                fe.emitAs(soIn.args().get(1), PrimitiveKind.INT);
-                c.localSet(lenLocal);
-                emitCheckSliceLen(linker, c, offLocal, lenLocal, boundLocal, line);
             }
             case OF_RANGE -> {
                 int endLocal = ctx.newLocal("$scGcEnd", WasmValType.I32);
@@ -854,19 +844,6 @@ public final class WasmLinearCompareAndSliceEmitter {
                 c.localGet(base.ptrLocal()).localSet(dstPtr);
                 c.localGet(base.lenLocal()).localSet(dstLen);
             }
-            case OF_LEN, SUB_LEN -> {
-                int off = ctx.newLocal("$slOff", WasmValType.I32);
-                int len = ctx.newLocal("$slLen", WasmValType.I32);
-                fe.emitAs(in.args().get(0), PrimitiveKind.INT);
-                c.localSet(off);
-                fe.emitAs(in.args().get(1), PrimitiveKind.INT);
-                c.localSet(len);
-                emitCheckSliceLen(linker, c, off, len, base.lenLocal(), line);
-                c.localGet(base.ptrLocal()).localGet(off);
-                if (shift > 0) c.i32Const(shift).op(SimpleOp.I32_SHL);
-                c.op(SimpleOp.I32_ADD).localSet(dstPtr);
-                c.localGet(len).localSet(dstLen);
-            }
             case OF_RANGE, SUB_RANGE -> {
                 int start = ctx.newLocal("$slS", WasmValType.I32);
                 int end = ctx.newLocal("$slE", WasmValType.I32);
@@ -882,26 +859,6 @@ public final class WasmLinearCompareAndSliceEmitter {
             }
             default -> throw new IllegalStateException("Unexpected slice def kind: " + so.kind());
         }
-    }
-
-    private static void emitCheckSliceLen(
-            WasmProgramLinker linker, WasmCodeBuilder c, int off, int len, int bound, int line) {
-        c.localGet(off)
-                .i32Const(0)
-                .op(SimpleOp.I32_LT_S)
-                .localGet(len)
-                .i32Const(0)
-                .op(SimpleOp.I32_LT_S)
-                .op(SimpleOp.I32_OR)
-                .localGet(off)
-                .localGet(bound)
-                .localGet(len)
-                .op(SimpleOp.I32_SUB)
-                .op(SimpleOp.I32_GT_S)
-                .op(SimpleOp.I32_OR)
-                .if_();
-        linker.runtime().emitStringLit(c, "Slice range out of bounds");
-        c.i32Const(line).call(linker.runtime().fnThrowMsg).unreachable().end();
     }
 
     private static void emitCheckSliceRange(

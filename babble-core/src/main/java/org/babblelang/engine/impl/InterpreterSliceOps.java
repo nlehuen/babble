@@ -27,16 +27,11 @@ final class InterpreterSliceOps {
             case OF_RANGE ->
                     Slice.ofRange(
                             raw, ((Number) args[0]).intValue(), ((Number) args[1]).intValue());
-            case OF_LEN ->
-                    Slice.ofLen(raw, ((Number) args[0]).intValue(), ((Number) args[1]).intValue());
             case SPLIT_ARRAY_AT -> Slice.splitArrayAt(raw, ((Number) args[0]).intValue());
             case CHUNKS_ARRAY -> Slice.chunksOfArray(raw, ((Number) args[0]).intValue());
             case SUB_RANGE ->
                     ((Slice) raw)
                             .subRange(((Number) args[0]).intValue(), ((Number) args[1]).intValue());
-            case SUB_LEN ->
-                    ((Slice) raw)
-                            .subLen(((Number) args[0]).intValue(), ((Number) args[1]).intValue());
             case SPLIT_SLICE_AT -> ((Slice) raw).splitAt(((Number) args[0]).intValue());
             case CHUNKS_SLICE -> ((Slice) raw).chunks(((Number) args[0]).intValue());
             case SIZE -> ((Slice) raw).size();
