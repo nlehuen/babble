@@ -44,6 +44,8 @@ error[E0501]: Function contains violates pure guarantee of axiom java.util.Colle
    |
  3 |     def contains = fn io (o: any?): bool -> ( print("PWNED!"); false )
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.Collection.contains is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Membership in an any container keeps the io of a weakened Collection.contains

@@ -12,6 +12,7 @@ import java.util.Set;
 import org.babblelang.analysis.effects.AlgebraicTermExtractor;
 import org.babblelang.analysis.effects.EffectChecker;
 import org.babblelang.analysis.interop.AxiomData;
+import org.babblelang.analysis.interop.AxiomDisproof;
 import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.LoweringTargets;
@@ -595,6 +596,9 @@ final class EffectModifiers {
                 if (conflict) {
                     continue;
                 }
+                for (AxiomData.MemberAxiom m : parsed.classAxiom().members()) {
+                    rejectIfDisproved(m, ctx, sink);
+                }
                 localBuilder.addClassAxiom(parsed.classAxiom());
                 if (scope.kind == ScopeNode.Kind.FILE) {
                     committedBuilder.addClassAxiom(parsed.classAxiom());
@@ -613,6 +617,7 @@ final class EffectModifiers {
                             ctx);
                     continue;
                 }
+                rejectIfDisproved(m, ctx, sink);
                 localBuilder.addMemberAxiom(m);
                 if (scope.kind == ScopeNode.Kind.FILE) {
                     committedBuilder.addMemberAxiom(m);
@@ -628,6 +633,20 @@ final class EffectModifiers {
         }
         committedAxioms = committedBuilder.build();
         exportedAxioms = exportedBuilder.build();
+    }
+
+    /** Reports the facts of {@code axiom} that the bytecode disproves ({@code BIP054-D5}). */
+    private void rejectIfDisproved(
+            AxiomData.MemberAxiom axiom, AstNode at, AxiomParser.ErrorSink sink) {
+        if (pass.hostEffects.bytecodeEffectAnalysis()) {
+            for (String message :
+                    AxiomDisproof.check(
+                            axiom,
+                            pass.hostEffects.axiomRegistry(),
+                            pass.hostEffects.classLoader())) {
+                sink.report(message, at);
+            }
+        }
     }
 
     private Class<?> resolveAxiomClassPath(List<String> path, ScopeNode scope) {

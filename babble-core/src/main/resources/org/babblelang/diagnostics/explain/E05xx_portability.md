@@ -4,6 +4,8 @@
 
 An `axiom` declaration violates syntax, signature, or placement constraints (for example, declaring an unsupported target or malformed contract).
 
+An axiom is also rejected when the bytecode of the method it describes contradicts it on every path that returns normally. For example, an axiom that leaves out `mut` is rejected for a method that always writes to a field of its receiver. If Babble merely cannot prove an axiom, it keeps it as trusted. Run `babble -axioms <class>` to see which facts are verified and which are trusted.
+
 ### Failing example
 
 ```babble fail=E0501

@@ -853,6 +853,8 @@ error[E0501]: Function set violates pure guarantee of axiom java.util.List.set
    |
  5 |     def set = fn mut (_i: int, _x: MB): MB -> (this.b); def add = fn mut (_i: int, _x: MB): void -> ()
    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.List.set is trusted, not verified: callers rely on it for every implementation
 
 error[E0312]: Type error: expected overload (fn mut (element: shared B): bool, fn mut (_index: int, _element: shared B): null), got overload (fn mut (element: shared B): bool, fn mut (_i: int, _x: mut shared B): null)
   --> <input>:5:57
@@ -865,12 +867,16 @@ error[E0501]: Function add violates pure guarantee of axiom java.util.List.add
    |
  5 |     def set = fn mut (_i: int, _x: MB): MB -> (this.b); def add = fn mut (_i: int, _x: MB): void -> ()
    |                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.List.add is trusted, not verified: callers rely on it for every implementation
 
 error[E0501]: Function removeAt violates shallow guarantee of axiom java.util.List.remove
   --> <input>:6:20
    |
  6 |     def removeAt = fn mut (_i: int): MB -> (this.b.v += 1; this.b)
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: axiom java.util.List.remove is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Direct `OpenMap.getOrDefault` and `containsValue` on nullable-value user map

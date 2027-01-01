@@ -24,6 +24,7 @@ import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.FunctionType;
 import org.babblelang.analysis.model.InstanceType;
 import org.babblelang.analysis.model.JavaCallProfile;
+import org.babblelang.analysis.model.JavaFactTiers;
 import org.babblelang.analysis.model.JavaInstanceType;
 import org.babblelang.analysis.model.JavaMethodType;
 import org.babblelang.analysis.model.LoweringTargets;
@@ -102,7 +103,7 @@ public final class JavaEffectResolver {
             AxiomData.MemberAxiom localAx =
                     AxiomData.lookupMethod(owner, methodName, exactMethod, axioms::directMembers);
             if (localAx != null && !localAx.inferredEffects()) {
-                return localAx.toProfile(exactMethod);
+                return labelled(localAx.toProfile(exactMethod), exactMethod, localAx, false);
             }
         }
         // Tier 2: Engine method assumptions (host axioms naming the method, BIP027-D6).
@@ -111,12 +112,16 @@ public final class JavaEffectResolver {
             AxiomData.MemberAxiom hostAx =
                     AxiomData.lookupMethod(owner, methodName, exactMethod, c -> named(host, c));
             if (hostAx != null) {
-                return hostAx.toProfile(exactMethod);
+                return labelled(hostAx.toProfile(exactMethod), exactMethod, hostAx, false);
             }
         }
         // Tier 3: Java method annotations (@Pure, @Hermetic, @Mut, ...).
         if (exactMethod != null && hasAnyEffectAnnotation(exactMethod)) {
-            return profileFromAnnotations(exactMethod, exactMethod.getDeclaringClass(), false);
+            return labelled(
+                    profileFromAnnotations(exactMethod, exactMethod.getDeclaringClass(), false),
+                    exactMethod,
+                    null,
+                    false);
         }
         // Tier 4: Engine class assumptions (exact host wildcards on the owner or the declaring
         // class).
@@ -125,15 +130,17 @@ public final class JavaEffectResolver {
             AxiomData.MemberAxiom hostClass =
                     AxiomData.lookupMethod(owner, methodName, exactMethod, c -> wildcards(host, c));
             if (hostClass != null) {
-                return hostClass.toProfile(exactMethod);
+                return labelled(hostClass.toProfile(exactMethod), exactMethod, hostClass, false);
             }
         }
         // Tier 5: Java class-level annotations on owner / declaring class.
         if (hasClassEffectAnnotation(owner)) {
-            return profileFromAnnotations(exactMethod, owner, true);
+            return labelled(
+                    profileFromAnnotations(exactMethod, owner, true), exactMethod, null, false);
         }
         if (declOwner != owner && hasClassEffectAnnotation(declOwner)) {
-            return profileFromAnnotations(exactMethod, declOwner, true);
+            return labelled(
+                    profileFromAnnotations(exactMethod, declOwner, true), exactMethod, null, false);
         }
         // Tier 6: Curated axioms (BIP019, BIP030).
         AxiomData.MemberAxiom curatedAx =
@@ -159,10 +166,14 @@ public final class JavaEffectResolver {
                                     hostEffects.classLoader());
                     if (BytecodeEffectAnalyzer.isAtLeastAsStrongAs(
                             analyzed, curatedAx, exactMethod)) {
-                        return analyzed.toProfile(exactMethod);
+                        return labelled(
+                                analyzed.toProfile(exactMethod),
+                                exactMethod,
+                                curatedAx,
+                                analyzed.returnNonNull());
                     }
                 }
-                return curatedAx.toProfile(exactMethod);
+                return labelled(curatedAx.toProfile(exactMethod), exactMethod, curatedAx, false);
             }
         }
         // Tier 7: ASM bytecode static analysis (on by default, BIP019 §5).
@@ -171,7 +182,11 @@ public final class JavaEffectResolver {
                     BytecodeEffectAnalyzer.analyze(
                             exactMethod, hostEffects.axiomRegistry(), hostEffects.classLoader());
             if (!analyzed.effects().isUnconstrained()) {
-                return analyzed.toProfile(exactMethod);
+                return labelled(
+                        analyzed.toProfile(exactMethod),
+                        exactMethod,
+                        curatedAx,
+                        analyzed.returnNonNull());
             }
         }
         // Tier 8: Unconstrained default.
@@ -192,7 +207,7 @@ public final class JavaEffectResolver {
             AxiomData.MemberAxiom localAx =
                     AxiomData.lookupConstructor(owner, exactCtor, axioms::directMembers);
             if (localAx != null && !localAx.inferredEffects()) {
-                return localAx.toProfile(exactCtor);
+                return labelled(localAx.toProfile(exactCtor), exactCtor, localAx, false);
             }
         }
         // Tier 2: Engine constructor assumptions.
@@ -201,24 +216,25 @@ public final class JavaEffectResolver {
             AxiomData.MemberAxiom hostCtor =
                     AxiomData.lookupConstructor(owner, exactCtor, c -> named(host, c));
             if (hostCtor != null) {
-                return hostCtor.toProfile(exactCtor);
+                return labelled(hostCtor.toProfile(exactCtor), exactCtor, hostCtor, false);
             }
         }
         // Tier 3: Java constructor annotations.
         if (exactCtor != null && hasAnyEffectAnnotation(exactCtor)) {
-            return profileFromAnnotations(exactCtor, owner, false);
+            return labelled(
+                    profileFromAnnotations(exactCtor, owner, false), exactCtor, null, false);
         }
         // Tier 4: Engine class assumptions.
         if (!host.isEmpty()) {
             AxiomData.MemberAxiom hostClass =
                     AxiomData.lookupConstructor(owner, exactCtor, c -> wildcards(host, c));
             if (hostClass != null) {
-                return hostClass.toProfile(exactCtor);
+                return labelled(hostClass.toProfile(exactCtor), exactCtor, hostClass, false);
             }
         }
         // Tier 5: Java class-level annotations.
         if (hasClassEffectAnnotation(owner)) {
-            return profileFromAnnotations(exactCtor, owner, true);
+            return labelled(profileFromAnnotations(exactCtor, owner, true), exactCtor, null, false);
         }
         // Tier 6: Curated axioms (BIP019, BIP030).
         AxiomData.MemberAxiom curatedAx =
@@ -228,7 +244,7 @@ public final class JavaEffectResolver {
                 reportRedundantCuratedAxiom(exactCtor, curatedAx);
             }
             if (!curatedAx.inferredEffects()) {
-                return curatedAx.toProfile(exactCtor);
+                return labelled(curatedAx.toProfile(exactCtor), exactCtor, curatedAx, false);
             }
         }
         int paramCount = exactCtor != null ? exactCtor.getParameterCount() : 0;
@@ -238,7 +254,11 @@ public final class JavaEffectResolver {
                     BytecodeEffectAnalyzer.analyze(
                             exactCtor, hostEffects.axiomRegistry(), hostEffects.classLoader());
             if (!analyzed.effects().isUnconstrained()) {
-                return analyzed.toProfile(exactCtor);
+                return labelled(
+                        analyzed.toProfile(exactCtor),
+                        exactCtor,
+                        curatedAx,
+                        analyzed.returnNonNull());
             }
         }
         // Tier 8: Unconstrained default.
@@ -249,6 +269,23 @@ public final class JavaEffectResolver {
                 new boolean[paramCount],
                 new boolean[paramCount],
                 false);
+    }
+
+    /** Labels what {@code profile} states about {@code exec}, on demand ({@code BIP054-D4}). */
+    private JavaCallProfile labelled(
+            JavaCallProfile profile,
+            Executable exec,
+            AxiomData.MemberAxiom axiom,
+            boolean returnNonNull) {
+        return profile.withFacts(
+                new JavaFactTiers(() ->
+                        JavaFactClassifier.classify(
+                                exec,
+                                profile,
+                                axiom,
+                                returnNonNull,
+                                hostEffects.bytecodeEffectAnalysis(),
+                                hostEffects.classLoader())));
     }
 
     private void reportRedundantCuratedAxiom(Executable exec, AxiomData.MemberAxiom curated) {

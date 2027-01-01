@@ -7,6 +7,7 @@ import java.util.List;
 import org.babblelang.analysis.model.CallableParam;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.FunctionType;
+import org.babblelang.analysis.model.JavaCallProfile;
 import org.babblelang.analysis.model.JavaMethodType;
 import org.babblelang.analysis.model.SymbolicEffectSummary;
 import org.babblelang.analysis.model.Type;
@@ -92,24 +93,21 @@ final class CalleeEffectResolver {
     }
 
     private static EffectSet resolveJavaMember(EffectChecker ec, TypedExpr.JavaMemberRef member) {
-        if (member == null) {
-            return null;
-        }
+        return member == null ? null : javaProfileOf(ec, member).effects();
+    }
+
+    /** What the contract of a resolved Java method or constructor says. */
+    static JavaCallProfile javaProfileOf(EffectChecker ec, TypedExpr.JavaMemberRef member) {
         Method rm = member.method();
         if (rm != null) {
-            return ec.javaResolver
-                    .resolveJavaMethodProfile(rm.getDeclaringClass(), rm.getName(), rm)
-                    .effects();
+            return ec.javaResolver.resolveJavaMethodProfile(
+                    rm.getDeclaringClass(), rm.getName(), rm);
         }
         Constructor<?> rc = member.constructor();
         if (rc != null) {
-            return ec.javaResolver
-                    .resolveJavaConstructorProfile(rc.getDeclaringClass(), rc)
-                    .effects();
+            return ec.javaResolver.resolveJavaConstructorProfile(rc.getDeclaringClass(), rc);
         }
-        return ec.javaResolver
-                .resolveJavaMethodProfile(member.owner(), member.name(), null)
-                .effects();
+        return ec.javaResolver.resolveJavaMethodProfile(member.owner(), member.name(), null);
     }
 
     private static EffectSet resolveCalleeType(

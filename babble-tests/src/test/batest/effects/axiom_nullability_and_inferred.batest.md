@@ -253,6 +253,8 @@ error[E0501]: Function get violates pure guarantee of axiom java.util.function.S
  6 | |         "v=" + n
  7 | |     )
    | |^
+   |
+   = note: axiom java.util.function.Supplier.get is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Error: `class nullmarked` removed

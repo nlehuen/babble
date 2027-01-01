@@ -86,6 +86,20 @@ public final class BytecodeEffectAnalyzer {
 
     private static final int MAX_CALL_GRAPH_NODES = 64;
     private static final int MAX_CALL_DEPTH = 12;
+
+    /** The classes whose {@code toString()} has no effect; the boxed ones are final. */
+    private static final Set<ClassDesc> HARMLESS_OPERANDS =
+            Set.of(
+                    ConstantDescs.CD_String,
+                    ConstantDescs.CD_Integer,
+                    ConstantDescs.CD_Long,
+                    ConstantDescs.CD_Short,
+                    ConstantDescs.CD_Byte,
+                    ConstantDescs.CD_Character,
+                    ConstantDescs.CD_Boolean,
+                    ConstantDescs.CD_Float,
+                    ConstantDescs.CD_Double);
+
     private static final int MAX_SCC_ITERATIONS = 8;
 
     /** Full inferred summary for one Java method or constructor. */
@@ -265,6 +279,16 @@ public final class BytecodeEffectAnalyzer {
     private static final ClassLoader NULL_LOADER_SENTINEL = new ClassLoader(null) {};
 
     private BytecodeEffectAnalyzer() {}
+
+    /** Whether a string concatenation has an operand whose {@code toString()} may run any code. */
+    private static boolean callsToString(InvokeDynamicInstruction concat) {
+        for (ClassDesc operand : concat.typeSymbol().parameterList()) {
+            if (!operand.isPrimitive() && !HARMLESS_OPERANDS.contains(operand)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private static Map<MethodKey, Result> cacheFor(AxiomRegistry axioms, ClassLoader loader) {
         AxiomRegistry keyAxioms = axioms != null ? axioms : AxiomRegistry.standard();
@@ -1042,7 +1066,16 @@ public final class BytecodeEffectAnalyzer {
                 } else if (insn instanceof InvokeDynamicInstruction indy) {
                     String bsmOwner = JvmDescriptors.internalNameOf(indy.bootstrapMethod().owner());
                     if ("java/lang/invoke/StringConcatFactory".equals(bsmOwner)) {
-                        // Pure, deterministic, nothrow string concatenation!
+                        // Pure, except that it calls toString() on object operands. javac 19+
+                        // compiles that call as String.valueOf; older class files leave it here,
+                        // where the axiom for Object.toString is trusted.
+                        if (axioms.isEmpty() && callsToString(indy)) {
+                            hermetic = false;
+                            deterministic = false;
+                            mayThrowAt[i] = true;
+                            terminating = false;
+                            reasons.add("toString() of a concatenated object");
+                        }
                     } else if ("java/lang/invoke/LambdaMetafactory".equals(bsmOwner)) {
                         int cArgCount = indy.typeSymbol().parameterCount();
                         int base = frame.getStackSize() - cArgCount;
@@ -1285,23 +1318,10 @@ public final class BytecodeEffectAnalyzer {
         }
 
         private MethodModel findMethodModel(MethodKey key) {
-            ClassModel cm = loadClassModel(key.ownerInternalName(), loader);
-            if (cm == null) {
-                return null;
-            }
-            for (MethodModel mm : cm.methods()) {
-                if (mm.methodName().stringValue().equals(key.name())
-                        && mm.methodType().stringValue().equals(key.descriptor())) {
-                    return mm;
-                }
-            }
-            // Method may be inherited from superclass (e.g. ArrayList.isEmpty inherited or
-            // superclass helper).
-            String superName = cm.superclass().map(c -> c.asInternalName()).orElse(null);
-            if (superName != null && !"<init>".equals(key.name())) {
-                return findMethodModel(new MethodKey(superName, key.name(), key.descriptor()));
-            }
-            return null;
+            DeclaredMethod found =
+                    findDeclaredMethod(
+                            key.ownerInternalName(), key.name(), key.descriptor(), loader);
+            return found != null ? found.model() : null;
         }
 
         private boolean isFinalStaticField(String ownerInternal, String fieldName) {
@@ -1697,6 +1717,32 @@ public final class BytecodeEffectAnalyzer {
             if (!b) return false;
         }
         return true;
+    }
+
+    /** A method body and the internal name of the class that declares it. */
+    record DeclaredMethod(String owner, MethodModel model) {}
+
+    /** The method {@code owner} declares or inherits from a superclass, or null. */
+    static DeclaredMethod findDeclaredMethod(
+            String owner, String name, String descriptor, ClassLoader loader) {
+        String current = owner;
+        while (current != null) {
+            ClassModel cm = loadClassModel(current, loader);
+            if (cm == null) {
+                return null;
+            }
+            for (MethodModel mm : cm.methods()) {
+                if (mm.methodName().stringValue().equals(name)
+                        && mm.methodType().stringValue().equals(descriptor)) {
+                    return new DeclaredMethod(current, mm);
+                }
+            }
+            current =
+                    "<init>".equals(name)
+                            ? null
+                            : cm.superclass().map(c -> c.asInternalName()).orElse(null);
+        }
+        return null;
     }
 
     public static ClassModel loadClassModel(String ownerInternal, ClassLoader loader) {

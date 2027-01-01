@@ -279,6 +279,8 @@ error[E0501]: Function toString violates pure guarantee of axiom java.lang.Objec
 17 | |         "evil"
 18 | |     )
    | |^
+   |
+   = note: axiom java.lang.Object.toString is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Class overriding Object.hashCode with io is rejected by inherited Object.hashCode axiom
@@ -304,6 +306,8 @@ error[E0501]: Function hashCode violates pure guarantee of axiom java.lang.Objec
 17 | |         1
 18 | |     )
    | |^
+   |
+   = note: axiom java.lang.Object.hashCode is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Interface default toString with io is rejected by inherited Object.toString axiom
@@ -329,6 +333,8 @@ error[E0501]: Function toString violates pure guarantee of axiom java.lang.Objec
 17 | |         "evil"
 18 | |     )
    | |^
+   |
+   = note: axiom java.lang.Object.toString is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## String.valueOf on any is volatile and rejected in deterministic pure function
@@ -972,6 +978,8 @@ error[E0501]: Function compare violates pure guarantee of axiom java.util.Compar
    |
 17 |         pwnCmp,
    |         ^^^^^^
+   |
+   = note: axiom java.util.Comparator.compare is trusted, not verified: callers rely on it for every implementation
 ```
 
 ## Spreading a stale subList into pure nothrow function must not throw uncaught CME (BIP032 round 22)

@@ -9,6 +9,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.babblelang.analysis.effects.AliasHeapModel.NodeId;
 import org.babblelang.analysis.effects.AliasHeapModel.Ownership;
 import org.babblelang.analysis.effects.AliasHeapModel.RootSummary;
@@ -371,7 +372,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     public void report(String message, Object siteKey) {
         SourceSpan sp = spanOf(siteKey);
         if (sp != null && sp.hasLocation()) {
-            reportOnce(message, siteKey, sp);
+            reportOnce(message, siteKey, sp, List::of);
         }
     }
 
@@ -884,14 +885,19 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
     }
 
     void reportOnce(String msg, Object siteKey) {
-        reportOnce(msg, siteKey, spanOf(siteKey));
+        reportOnce(msg, siteKey, spanOf(siteKey), List::of);
+    }
+
+    void reportOnce(String msg, Object siteKey, Supplier<List<String>> notes) {
+        reportOnce(msg, siteKey, spanOf(siteKey), notes);
     }
 
     void reportOnce(String msg, SourceSpan at) {
-        reportOnce(msg, null, at);
+        reportOnce(msg, null, at, List::of);
     }
 
-    private void reportOnce(String msg, Object siteKey, SourceSpan at) {
+    private void reportOnce(
+            String msg, Object siteKey, SourceSpan at, Supplier<List<String>> notes) {
         if (!shouldEmitDiagnostic(at)) {
             return;
         }
@@ -901,7 +907,7 @@ final class CoreEffectAnalyzer implements EffectDiagnosticPort {
                     siteKey instanceof TypedExpr site
                             ? CapabilityHints.helpFor(this, msg, site)
                             : null;
-            ec.host.effectDiagnostic(msg, at, help);
+            ec.host.effectDiagnostic(msg, at, null, notes.get(), help);
         }
     }
 

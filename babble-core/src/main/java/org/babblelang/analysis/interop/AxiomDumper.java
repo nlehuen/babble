@@ -17,13 +17,17 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.babblelang.analysis.model.EffectSet;
 import org.babblelang.analysis.model.JavaCallProfile;
+import org.babblelang.analysis.model.JavaFact;
+import org.babblelang.analysis.model.JavaFactTiers;
 import org.babblelang.analysis.model.Nullness;
 import org.babblelang.analysis.types.JavaTypeBridge;
 import org.babblelang.effects.Effect;
@@ -100,6 +104,9 @@ public final class AxiomDumper {
     public static String dumpClass(Class<?> cls, AxiomRegistry axioms) {
         AxiomRegistry effective = axioms != null ? axioms : AxiomRegistry.standard();
         StringBuilder sb = new StringBuilder();
+        if (effective.isDeeplyImmutable(cls)) {
+            sb.append("# trusted: immutable\n");
+        }
         sb.append("axiom ").append(cls.getName().replace('$', '.'));
         TypeVariable<?>[] typeParams = cls.getTypeParameters();
         if (typeParams.length == 1) {
@@ -187,6 +194,7 @@ public final class AxiomDumper {
 
         BytecodeEffectAnalyzer.Result inferred = BytecodeEffectAnalyzer.analyzeRaw(exec, axioms);
         String comment;
+        JavaCallProfile prof;
         EffectSet eff;
         boolean mutRecv;
         boolean borrowRecv;
@@ -214,7 +222,7 @@ public final class AxiomDumper {
                                 + String.join(", ", inferred.reasons())
                                 + ")";
             }
-            JavaCallProfile prof = inferred.toProfile(exec);
+            prof = inferred.toProfile(exec);
             eff = prof.effects();
             mutRecv = prof.mutReceiver();
             borrowRecv = prof.borrowReceiver();
@@ -235,7 +243,7 @@ public final class AxiomDumper {
         } else if (curated != null) {
             boolean same = BytecodeEffectAnalyzer.isAtLeastAsStrongAs(inferred, curated, exec);
             comment = same ? "# curated, inferred the same" : "# curated";
-            JavaCallProfile prof = curated.toProfile(exec);
+            prof = curated.toProfile(exec);
             eff = prof.effects();
             mutRecv = prof.mutReceiver();
             borrowRecv = prof.borrowReceiver();
@@ -259,7 +267,7 @@ public final class AxiomDumper {
             } else {
                 comment = "# inferred (" + String.join(", ", inferred.reasons()) + ")";
             }
-            JavaCallProfile prof = inferred.toProfile(exec);
+            prof = inferred.toProfile(exec);
             eff = prof.effects();
             mutRecv = prof.mutReceiver();
             borrowRecv = prof.borrowReceiver();
@@ -275,6 +283,7 @@ public final class AxiomDumper {
         }
 
         sb.append("    ").append(comment).append("\n");
+        appendTiers(sb, exec, prof, curated, retNull == Nullness.NON_NULL);
         sb.append("    def ").append(name).append(": fn");
 
         // Effect & member words in canonical order (§3.4)
@@ -305,7 +314,7 @@ public final class AxiomDumper {
                             Effect.MONOTONE,
                             Effect.INJECTIVE)) {
                 if (eff.has(e)) {
-                    words.add(e.name().toLowerCase(java.util.Locale.ROOT));
+                    words.add(e.name().toLowerCase(Locale.ROOT));
                 }
             }
             if (view) words.add("view");
@@ -348,6 +357,32 @@ public final class AxiomDumper {
             sb.append(": ").append(formatJavaType(rt, retNull, returnScalarBounds));
         }
         sb.append("\n");
+    }
+
+    /** Says which facts of the member are verified and which are trusted ({@code BIP054-D4}). */
+    private static void appendTiers(
+            StringBuilder sb,
+            Executable exec,
+            JavaCallProfile profile,
+            AxiomData.MemberAxiom curated,
+            boolean returnNonNull) {
+        JavaFactTiers facts =
+                new JavaFactTiers(() ->
+                        JavaFactClassifier.classify(
+                                exec, profile, curated, returnNonNull, true, null));
+        for (JavaFactTiers.Tier tier : JavaFactTiers.Tier.values()) {
+            String labels =
+                    facts.factsOf(tier).stream()
+                            .map(JavaFact::label)
+                            .collect(Collectors.joining(", "));
+            if (!labels.isEmpty()) {
+                sb.append("    # ").append(tier.name().toLowerCase(Locale.ROOT));
+                if (tier == JavaFactTiers.Tier.TRUSTED && !JavaFactClassifier.isClosed(exec)) {
+                    sb.append(" (a subclass may override it)");
+                }
+                sb.append(": ").append(labels).append("\n");
+            }
+        }
     }
 
     private static String formatJavaType(Class<?> cls, Nullness nullness) {

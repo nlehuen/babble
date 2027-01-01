@@ -192,7 +192,12 @@ final class ControlFlowEffectAnalyzer {
                 && !(unwrapped instanceof TypedExpr.Literally)) {
             Type stmtType = stmt.type();
             if (stmtType != Type.ERROR) {
-                w.reportOnce("Unused pure expression", stmt);
+                w.reportOnce(
+                        "Unused pure expression",
+                        stmt,
+                        () ->
+                                JavaTrustNotes.callsIn(
+                                        w.ec, unwrapped, JavaTrustNotes.NO_SIDE_EFFECT));
             }
         }
     }

@@ -99,12 +99,12 @@ export def EffectChecker = class (
     private var atBreak: ebnd.NothrowSnapshot? = null
     private var atContinue: ebnd.NothrowSnapshot? = null
 
-    private def addErr = fn mut shared (code: string, msg: string, sp: Span): void -> (
+    private def addErr = fn mut shared (code: string, msg: string, sp: Span, notes: shared list of string = list()): void -> (
         if not this.emitDiagnosticsNow then (return)
         def key = code + ":" + string(sp.start) + ":" + msg
         if not this.reportedKeys.contains(key) then (
             this.reportedKeys.add(key)
-            this.diags.add(env.TypeDiag(code, false, msg, sp))
+            this.diags.add(env.TypeDiag(code, false, msg, sp, "", list(), list(), notes))
         )
     )
 
@@ -754,7 +754,13 @@ export def EffectChecker = class (
         def owner = info.ownerKey
         if info.isMethod and owner != null and not owner.endsWith(esc.STATIC_OWNER) and OBJECT_METHODS.contains(info.name otherwise "") and not em.isHermetic(actual) then (
             def name = info.name otherwise ""
-            this.addErr("E0501", "Function " + name + " violates pure guarantee of axiom java.lang.Object." + name, info.fnExpr.span)
+            def axiomName = "axiom java.lang.Object." + name
+            this.addErr(
+                "E0501",
+                "Function " + name + " violates pure guarantee of " + axiomName,
+                info.fnExpr.span,
+                list(axiomName + " is trusted, not verified: callers rely on it for every implementation")
+            )
         )
         # Unconditional infinite self-recursion check (E0308)
         if not info.isMethod and not info.fnExpr.body.exprs.isEmpty() and em.isNothrow(actual) then (

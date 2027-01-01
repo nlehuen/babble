@@ -8,7 +8,8 @@ import java.util.Set;
  * The effect and capability profile of one Java method or constructor, as curated axioms or
  * bytecode inference describe it to {@code JavaEffectResolver}: effects, receiver and parameter
  * {@link CallContract.SlotMode}s, {@code nothrow}, view and freshness of the result, and callback
- * parameters ({@code BIP052}, {@code BIP053-I2}, {@code BIP098-D3}).
+ * parameters ({@code BIP052}, {@code BIP053-I2}, {@code BIP098-D3}). {@code facts} says how each of
+ * those facts is known ({@code BIP054-D4}); it explains the profile, so equality ignores it.
  */
 public record JavaCallProfile(
         EffectSet effects,
@@ -18,16 +19,21 @@ public record JavaCallProfile(
         boolean view,
         boolean fresh,
         Set<Integer> callingParams,
-        boolean storesCallback) {
+        boolean storesCallback,
+        JavaFactTiers facts) {
 
-    public JavaCallProfile(
-            EffectSet effects,
-            CallContract.SlotMode receiverMode,
-            CallContract.SlotMode[] paramModes,
-            boolean explicitNothrow,
-            boolean view,
-            boolean fresh) {
-        this(effects, receiverMode, paramModes, explicitNothrow, view, fresh, Set.of(), false);
+    /** This profile, with each of its facts labelled verified or trusted by {@code tiers}. */
+    public JavaCallProfile withFacts(JavaFactTiers tiers) {
+        return new JavaCallProfile(
+                effects,
+                receiverMode,
+                paramModes,
+                explicitNothrow,
+                view,
+                fresh,
+                callingParams,
+                storesCallback,
+                tiers);
     }
 
     public JavaCallProfile asTerminating() {
@@ -39,7 +45,8 @@ public record JavaCallProfile(
                 view,
                 fresh,
                 callingParams,
-                storesCallback);
+                storesCallback,
+                facts);
     }
 
     public JavaCallProfile(
@@ -66,7 +73,8 @@ public record JavaCallProfile(
                 view,
                 fresh,
                 callingParams != null ? callingParams : Set.of(),
-                storesCallback);
+                storesCallback,
+                JavaFactTiers.NONE);
     }
 
     public JavaCallProfile(
