@@ -411,7 +411,7 @@ All modified and new files respect Babble's 1,250-LOC soft limit and `RuntimeBou
 - [BIP020 — Array types & plain JVM classes](bip020_array-types.md)
 - [BIP025 — Compiling Babble to WebAssembly 3.0](bip025_compile-to-wasm.md)
 - [BIP028 — Exception handling (`HirTryNormalize` empty-stack invariant)](bip028_exception-handling.md)
-- [BIP032 — The Great Escape (adversarial soundness)](../03-in-progress/bip032_the-great-escape.md)
+- [BIP032 — The Great Escape (adversarial soundness)](bip032_the-great-escape.md)
 - [BIP045 — The Optimization Zoo](../05-reference/bip045_the-optimization-zoo.md)
 - [BIP047 — Scalar bounds (64-bit `IntBounds` CVRP)](bip047_scalar-bounds.md)
 - [BIP057 — Cranelift-style acyclic e-graph (`AEGraph`)](bip057_cranelift-style-acyclic-egraph.md)

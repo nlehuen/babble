@@ -10,7 +10,7 @@ description: >-
 
 # Running a `BIP032` Soundness Round
 
-Follow [`docs/design/03-in-progress/bip032_the-great-escape.md`](../../../docs/design/03-in-progress/bip032_the-great-escape.md) (`BIP032-D1`–`D7`) end-to-end across all 6 soundness surfaces (`types`, `effects`, `ownership`, `opt`, `interop`, `verifiers`).
+Follow [`docs/design/04-implemented/bip032_the-great-escape.md`](../../../docs/design/04-implemented/bip032_the-great-escape.md) (`BIP032-D1`–`D7`) end-to-end across all 6 soundness surfaces (`types`, `effects`, `ownership`, `opt`, `interop`, `verifiers`).
 
 ## Pre-flight
 
@@ -42,7 +42,7 @@ Follow [`docs/design/03-in-progress/bip032_the-great-escape.md`](../../../docs/d
 6. **Promote fixed regressions**:
    - Move all fixed cases out of `babble-tests/src/test/batest/jailbreaks/` into matching `babble-tests/src/test/batest/soundness/*.batest.md` files (check each target file's preamble for shared types like `Box`, keep files `< 1,000` lines and cases `< 400` chars, and leave explicitly tracked design-tradeoff jailbreaks untouched).
    - Verify every modified `soundness/*.batest.md` file in `-crib?modes=all&fresh=true&strict=true`.
-   - Update round and suite counts in `docs/design/03-in-progress/bip032_the-great-escape.md`.
+   - Update round and suite counts in `docs/design/04-implemented/bip032_the-great-escape.md`.
 7. **Format before testing/committing**:
    - Format touched `.ba` files (`java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -format -w <files>`) and run `-format -check examples babble-core/src/main/java/org/babblelang/axioms babble-core/src/main/resources/org/babblelang/std babble-syntax/src/main/babble babble-lsp/src/main/babble`.
    - Run `mvn -q spotless:apply`.
