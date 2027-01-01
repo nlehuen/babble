@@ -88,7 +88,7 @@ The recurring jailbreaks do **not** stem from a broken lattice — they stem fro
 3. **One unified `CallbackClause` transfer** subsuming `fn calling f`, `SymbolicEffectSummary`, and Java SAM callbacks — adding callback-return sinks and capture-vs-argument exclusivity (`BIP052-D3`).
 4. **Strict $\top$-default on unknown/union callables and callbacks** (`BIP052-D4`).
 5. **AST-free, reflection-free effect transfer core** registered in `ArchitectureBoundaryTestCase.AST_FREE_ANALYSIS_CORES`, bringing every effect-subsystem file below `1,000` LOC (`BIP052-D5`, `BIP052-D6`).
-6. **Direct algebraic property testing** (`CallTransferPropertyTestCase`, `EffectLatticePropertyTestCase`) verifying 8 formal soundness laws directly on Java values, giving [BIP046](../03-in-progress/bip046_formal-verification-strategies.md) a 1-to-1 executable reference target (`BIP052-D10`).
+6. **Direct algebraic property testing** (`CallTransferPropertyTestCase`, `EffectLatticePropertyTestCase`) verifying 8 formal soundness laws directly on Java values, giving [BIP046](bip046_formal-verification-strategies.md) a 1-to-1 executable reference target (`BIP052-D10`).
 
 **Non-Goals:**
 - **No surface-syntax changes:** Pure-`SLL` `Babble.g4`, `Formatter`, and existing `BIP016`/`BIP017` keywords stay untouched.
@@ -486,7 +486,7 @@ Because `CallContract`, `CallTransfer`, `EffectFlowState`, and `EffectEscapeRule
 
 ### Direct Bridge to `BIP046` (Formal Verification)
 
-In [BIP046](../03-in-progress/bip046_formal-verification-strategies.md), Track 1 (`BIP046-P1` / `BIP046-P3`) formalizes `BIP044`'s Hierarchies 2 & 3 and builds an executable "Featherweight Babble" Verification-Guided Development (VGD) oracle. Today, comparing a formal specification against `CallEffectAnalyzer.java` requires translating 1,932 lines of AST/reflection-interleaved code. After `BIP052`, the four AST-free classes (`Reachability`, `CallContract`, `CallTransfer`, `EffectEscapeRules`) correspond **1-to-1** to the formal judgment rules of Featherweight Babble — dramatically shrinking the spec-to-Java gap.
+In [BIP046](bip046_formal-verification-strategies.md), Track 1 (`BIP046-I1` / `BIP046-I3`) formalizes `BIP044`'s Hierarchies 2 & 3 and builds an executable "Featherweight Babble" Verification-Guided Development (VGD) oracle. Today, comparing a formal specification against `CallEffectAnalyzer.java` requires translating 1,932 lines of AST/reflection-interleaved code. After `BIP052`, the four AST-free classes (`Reachability`, `CallContract`, `CallTransfer`, `EffectEscapeRules`) correspond **1-to-1** to the formal judgment rules of Featherweight Babble — dramatically shrinking the spec-to-Java gap.
 
 ---
 
@@ -567,7 +567,7 @@ flowchart LR
 
 1. Complete **`CallTransferPropertyTestCase`** and **`EffectLatticePropertyTestCase`** verifying all 8 formal Soundness Laws (L1–L8) exhaustively on Java lattice values (`BIP032` Tier 3).
 2. Run a focused `-crib` (`BIP041`) red-team sweep targeting every unified seam (`CallTransfer`, `CaptureInfo`, `CallbackClause`, `ReturnRecipe`, `try` unwind).
-3. Update `docs/ARCHITECTURE.md` and `BIP036-I6` to record the completed effect-layer decomposition, verifying every effect-subsystem class is `<= 1,000` LOC and documenting the 1-to-1 correspondence with `BIP046-P3`.
+3. Update `docs/ARCHITECTURE.md` and `BIP036-I6` to record the completed effect-layer decomposition, verifying every effect-subsystem class is `<= 1,000` LOC and documenting the 1-to-1 correspondence with `BIP046-I3`.
 
 ---
 
