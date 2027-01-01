@@ -63,8 +63,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * rethrowing a caught exception, which raises nothing the protected code could not already raise;
  * and code guarded by {@code $assertionsDisabled}, since the JDK runs with system assertions off.
  * Like {@link BytecodeEffectAnalyzer}, it analyzes a concrete class's overridable method as
- * written, trusting that the receiver is not a subclass that overrides it ({@code BIP054-P3} drops
- * that trust).
+ * written. A caller whose receiver may be of a subclass must not rely on the answer unless an axiom
+ * speaks for every implementation ({@code BIP054-I3}).
  *
  * <p>This is a pass of its own rather than a bit of {@link BytecodeEffectAnalyzer.Result}: that
  * analysis stops at callees with curated effects, whose axioms say nothing about {@code Error}s.

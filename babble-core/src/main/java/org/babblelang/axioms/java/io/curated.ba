@@ -28,5 +28,5 @@ axiom java.io.PrintStream: class send sync (
 )
 
 axiom java.io.StringWriter: class (
-    def getBuffer: fn ...: java.lang.StringBuffer!
+    def getBuffer: fn nothrow view (): java.lang.StringBuffer!
 )

@@ -316,10 +316,16 @@ public class MainTestCase {
         Run sw = run("", "-axioms", "java.io.StringWriter");
         Assertions.assertEquals(0, sw.status(), sw.err().toString());
         String swOut = String.join("\n", sw.out());
-        Assertions.assertTrue(swOut.contains("# curated nullness, inferred effects"), swOut);
         Assertions.assertTrue(
                 swOut.contains("def getBuffer: fn nothrow view (): java.lang.StringBuffer!"),
                 swOut);
+
+        Run st = run("", "-axioms", "java.util.StringTokenizer");
+        Assertions.assertEquals(0, st.status(), st.err().toString());
+        String stOut = String.join("\n", st.out());
+        Assertions.assertTrue(stOut.contains("# curated nullness, inferred effects"), stOut);
+        Assertions.assertTrue(
+                stOut.contains("(only on an object built in the same function): "), stOut);
 
         Assertions.assertEquals(Main.USAGE_ERROR, run("", "-axioms").status());
         Assertions.assertEquals(

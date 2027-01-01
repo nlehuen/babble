@@ -19,8 +19,10 @@ Every assumption the analysis, compiler, interpreter, and optimizer make about s
 
 `babble -axioms <class>` prints the tier of each fact about a member (`BIP054-D4`):
 
-- `# verified:` the bytecode proves it with no axiom at all, and no subclass can override the method.
-- `# trusted:` it rests on an axiom, on this member or on one that its body calls, or a subclass may override the method.
+- `# verified:` the bytecode proves it with no axiom at all.
+- `# trusted:` it rests on an axiom, on this member or on one that its body calls.
+
+What the bytecode of a method shows says nothing about a subclass that overrides it. Such facts are marked `(only on an object built in the same function)`: everywhere else, a call to that method gets the strictest contract (`BIP054-I3`). An axiom on an overridable method is trusted for every subclass, and is marked `(a subclass may override it)`.
 
 An axiom that the bytecode does not prove stays, and stays trusted. An axiom that the bytecode *disproves*, because the contrary happens on every path that returns normally, is an error (`BIP054-D5`): `AxiomsTestCase` checks the curated axioms, and the compiler checks the axioms of a program (`E0501`).
 
@@ -74,5 +76,6 @@ Every axiom below is statically enforced as an inherited contract on Babble clas
 - `java/lang/curated.ba`: `java.lang.Iterable` (`iterator` assumed pure shared view on every other Java implementation; not `nothrow`, since a stale `subList` view throws `ConcurrentModificationException`, `BIP032` round 13)
 - `java/lang/curated.ba`: `java.lang.Object.equals` (assumed pure on every other Java implementation)
 - `java/lang/curated.ba`: `java.lang.Object.hashCode` and `java.lang.Object.toString` (assumed pure volatile on every other Java implementation)
+- `java/lang/curated.ba`: `java.lang.Throwable.getMessage` and `java/io/curated.ba`: `java.io.StringWriter.getBuffer` (assumed pure and `nothrow` on every subclass, `BIP054-I3`)
 - `java/util/curated.ba`: `java.util.Collection`, `java.util.List`, `java.util.Map`, `java.util.Iterator`, `java.util.ListIterator` (core collection/iterator effect contracts assumed for every other Java implementation, and sub-views such as `SubList` / `TreeMap` `subMap` / access-order `LinkedHashMap` can still mutate; `Collection.size` / `isEmpty` / `iterator`, `Iterator.hasNext` and `Map.Entry.getKey` / `getValue` are not `nothrow`, since stale `subList` views, closed `Scanner`s and removed `IdentityHashMap` / `EnumMap` entries throw, `BIP032` round 13)
 - `java/util/curated.ba`: `java.util.Comparator` (`compare` assumed pure on every Java implementation)

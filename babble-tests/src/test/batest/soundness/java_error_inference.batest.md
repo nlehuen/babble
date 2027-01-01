@@ -211,3 +211,36 @@ def app = fn io nothrow (s: string): string -> (
 )
 assert(app("ab") == "ab")
 ```
+
+## A subclass of an open Java class may throw an Error that the class itself does not
+
+```babble
+def f = fn io nothrow (t: mut shared java.util.StringTokenizer): int -> (
+    try (t.countTokens()) catch (-1)
+)
+```
+
+```diagnostic
+error[E0307]: Function f declared nothrow violates nothrow guarantee
+  --> <input>:1:9
+   |
+ 1 | | def f = fn io nothrow (t: mut shared java.util.StringTokenizer): int -> (
+ 2 | |     try (t.countTokens()) catch (-1)
+ 3 | | )
+   | |^
+ 2 |     try (t.countTokens()) catch (-1)
+   |          --------------- call to 'countTokens' may throw
+   |
+   = help: handle exceptions locally with 'try ... catch' or remove 'nothrow'
+   = note: call to 'countTokens' is not nothrow
+```
+
+## An open Java class built in the same function throws only what its own body throws
+
+```babble
+# skip wasm: not portable: java.*
+def f = fn nothrow (s: string): string -> (
+    try (java.util.StringTokenizer(s).nextToken()) catch ("none")
+)
+assert(f("a b") == "a" and f("") == "none")
+```

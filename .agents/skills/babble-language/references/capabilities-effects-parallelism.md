@@ -116,10 +116,11 @@ axiom java.util.concurrent.atomic.AtomicInteger: class notnull send sync (
 )
 
 # Keep bytecode-inferred effects (`...`) while stating explicit nullability (`!` / `?`):
-axiom java.io.StringWriter: class (
-    def getBuffer: fn ...: java.lang.StringBuffer!
+axiom java.util.UUID: class (
+    def toString: fn ...: string!
 )
 ```
 
 - **Axiom modifiers:** `notnull` (unannotated reference types in the class default to non-null), `immutable` (deeply immutable, crosses modes & `Send`/`Sync`), `send`/`sync` (thread-safety markers), `fresh` (returns a freshly allocated `mut unique` object), `foldable` (eligible for compile-time constant folding), and `def new:` (constructor contracts inside `static (...)`).
 - In Java axioms, every concrete reference type must be marked `!` or `?` unless `class notnull` sets the non-null default. Unparameterized raw Java containers (such as `java.util.Properties`) count as holding unordered `any` keys (`toString()`, `hashCode()`, and iteration require `volatile`, whereas keyed lookups like `getProperty` and `size` stay `pure`). Inspect effective curated/inferred axioms, and which facts are verified from bytecode or only trusted, with `java -jar babble-cli/target/babble-cli-1.0-SNAPSHOT.jar -axioms java.util.ArrayList`. An axiom that the bytecode disproves on every normal path is an error (`E0501`, `BIP054-I2`).
+- **Unknown Java calls are `io` and keep their arguments** (`BIP054-I3`). Bytecode inference covers static, private and final methods, final classes, and objects constructed in the same function. A call to any other overridable Java method needs an axiom to be pure, for example on a parameter of a non-final class.

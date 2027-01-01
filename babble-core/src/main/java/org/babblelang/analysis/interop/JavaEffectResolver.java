@@ -97,13 +97,29 @@ public final class JavaEffectResolver {
 
     public JavaCallProfile resolveJavaMethodProfile(
             Class<?> owner, String methodName, Method exactMethod) {
+        return resolveJavaMethodProfile(owner, methodName, exactMethod, false);
+    }
+
+    /**
+     * The contract of a call of {@code exactMethod}. When a subclass may override it, what its
+     * bytecode shows holds only if {@code exactReceiver}: the receiver's class is exactly the one
+     * whose method this is ({@code BIP054-D8}). Otherwise only axioms and annotations, which speak
+     * for every implementation, narrow the top contract ({@code BIP054-I3}).
+     */
+    public JavaCallProfile resolveJavaMethodProfile(
+            Class<?> owner, String methodName, Method exactMethod, boolean exactReceiver) {
+        boolean bodyKnown =
+                exactMethod != null
+                        && hostEffects.bytecodeEffectAnalysis()
+                        && (exactReceiver || JavaFactClassifier.isClosed(exactMethod));
         AxiomData.AxiomTable axioms = localAxioms.get();
         // Tier 1: File / module / session axioms (BIP019, BIP030).
         if (!axioms.isEmpty()) {
             AxiomData.MemberAxiom localAx =
                     AxiomData.lookupMethod(owner, methodName, exactMethod, axioms::directMembers);
             if (localAx != null && !localAx.inferredEffects()) {
-                return labelled(localAx.toProfile(exactMethod), exactMethod, localAx, false);
+                return labelled(
+                        localAx.toProfile(exactMethod), exactMethod, localAx, false, exactReceiver);
             }
         }
         // Tier 2: Engine method assumptions (host axioms naming the method, BIP027-D6).
@@ -112,7 +128,8 @@ public final class JavaEffectResolver {
             AxiomData.MemberAxiom hostAx =
                     AxiomData.lookupMethod(owner, methodName, exactMethod, c -> named(host, c));
             if (hostAx != null) {
-                return labelled(hostAx.toProfile(exactMethod), exactMethod, hostAx, false);
+                return labelled(
+                        hostAx.toProfile(exactMethod), exactMethod, hostAx, false, exactReceiver);
             }
         }
         // Tier 3: Java method annotations (@Pure, @Hermetic, @Mut, ...).
@@ -121,7 +138,8 @@ public final class JavaEffectResolver {
                     profileFromAnnotations(exactMethod, exactMethod.getDeclaringClass(), false),
                     exactMethod,
                     null,
-                    false);
+                    false,
+                    exactReceiver);
         }
         // Tier 4: Engine class assumptions (exact host wildcards on the owner or the declaring
         // class).
@@ -130,17 +148,30 @@ public final class JavaEffectResolver {
             AxiomData.MemberAxiom hostClass =
                     AxiomData.lookupMethod(owner, methodName, exactMethod, c -> wildcards(host, c));
             if (hostClass != null) {
-                return labelled(hostClass.toProfile(exactMethod), exactMethod, hostClass, false);
+                return labelled(
+                        hostClass.toProfile(exactMethod),
+                        exactMethod,
+                        hostClass,
+                        false,
+                        exactReceiver);
             }
         }
         // Tier 5: Java class-level annotations on owner / declaring class.
         if (hasClassEffectAnnotation(owner)) {
             return labelled(
-                    profileFromAnnotations(exactMethod, owner, true), exactMethod, null, false);
+                    profileFromAnnotations(exactMethod, owner, true),
+                    exactMethod,
+                    null,
+                    false,
+                    exactReceiver);
         }
         if (declOwner != owner && hasClassEffectAnnotation(declOwner)) {
             return labelled(
-                    profileFromAnnotations(exactMethod, declOwner, true), exactMethod, null, false);
+                    profileFromAnnotations(exactMethod, declOwner, true),
+                    exactMethod,
+                    null,
+                    false,
+                    exactReceiver);
         }
         // Tier 6: Curated axioms (BIP019, BIP030).
         AxiomData.MemberAxiom curatedAx =
@@ -154,11 +185,12 @@ public final class JavaEffectResolver {
                 // if a concrete Java subclass overrides the method with strictly stronger proven
                 // bytecode effects (e.g. deterministic hashCode/toString), keep the stronger proof.
                 // Inherited `io` barriers (e.g. InputStream.close, MappedFile.close) stay `io`.
-                if (exactMethod != null
+                if (bodyKnown
                         && !curatedAx.effects().isIO()
                         && curatedAx.ownerClass() != exactMethod.getDeclaringClass()
-                        && curatedAx.ownerClass().isAssignableFrom(exactMethod.getDeclaringClass())
-                        && hostEffects.bytecodeEffectAnalysis()) {
+                        && curatedAx
+                                .ownerClass()
+                                .isAssignableFrom(exactMethod.getDeclaringClass())) {
                     BytecodeEffectAnalyzer.Result analyzed =
                             BytecodeEffectAnalyzer.analyzeRaw(
                                     exactMethod,
@@ -170,14 +202,20 @@ public final class JavaEffectResolver {
                                 analyzed.toProfile(exactMethod),
                                 exactMethod,
                                 curatedAx,
-                                analyzed.returnNonNull());
+                                analyzed.returnNonNull(),
+                                exactReceiver);
                     }
                 }
-                return labelled(curatedAx.toProfile(exactMethod), exactMethod, curatedAx, false);
+                return labelled(
+                        curatedAx.toProfile(exactMethod),
+                        exactMethod,
+                        curatedAx,
+                        false,
+                        exactReceiver);
             }
         }
         // Tier 7: ASM bytecode static analysis (on by default, BIP019 §5).
-        if (exactMethod != null && hostEffects.bytecodeEffectAnalysis()) {
+        if (bodyKnown) {
             BytecodeEffectAnalyzer.Result analyzed =
                     BytecodeEffectAnalyzer.analyze(
                             exactMethod, hostEffects.axiomRegistry(), hostEffects.classLoader());
@@ -186,7 +224,8 @@ public final class JavaEffectResolver {
                         analyzed.toProfile(exactMethod),
                         exactMethod,
                         curatedAx,
-                        analyzed.returnNonNull());
+                        analyzed.returnNonNull(),
+                        exactReceiver);
             }
         }
         // Tier 8: Unconstrained default.
@@ -207,7 +246,7 @@ public final class JavaEffectResolver {
             AxiomData.MemberAxiom localAx =
                     AxiomData.lookupConstructor(owner, exactCtor, axioms::directMembers);
             if (localAx != null && !localAx.inferredEffects()) {
-                return labelled(localAx.toProfile(exactCtor), exactCtor, localAx, false);
+                return labelled(localAx.toProfile(exactCtor), exactCtor, localAx, false, true);
             }
         }
         // Tier 2: Engine constructor assumptions.
@@ -216,25 +255,26 @@ public final class JavaEffectResolver {
             AxiomData.MemberAxiom hostCtor =
                     AxiomData.lookupConstructor(owner, exactCtor, c -> named(host, c));
             if (hostCtor != null) {
-                return labelled(hostCtor.toProfile(exactCtor), exactCtor, hostCtor, false);
+                return labelled(hostCtor.toProfile(exactCtor), exactCtor, hostCtor, false, true);
             }
         }
         // Tier 3: Java constructor annotations.
         if (exactCtor != null && hasAnyEffectAnnotation(exactCtor)) {
             return labelled(
-                    profileFromAnnotations(exactCtor, owner, false), exactCtor, null, false);
+                    profileFromAnnotations(exactCtor, owner, false), exactCtor, null, false, true);
         }
         // Tier 4: Engine class assumptions.
         if (!host.isEmpty()) {
             AxiomData.MemberAxiom hostClass =
                     AxiomData.lookupConstructor(owner, exactCtor, c -> wildcards(host, c));
             if (hostClass != null) {
-                return labelled(hostClass.toProfile(exactCtor), exactCtor, hostClass, false);
+                return labelled(hostClass.toProfile(exactCtor), exactCtor, hostClass, false, true);
             }
         }
         // Tier 5: Java class-level annotations.
         if (hasClassEffectAnnotation(owner)) {
-            return labelled(profileFromAnnotations(exactCtor, owner, true), exactCtor, null, false);
+            return labelled(
+                    profileFromAnnotations(exactCtor, owner, true), exactCtor, null, false, true);
         }
         // Tier 6: Curated axioms (BIP019, BIP030).
         AxiomData.MemberAxiom curatedAx =
@@ -244,7 +284,7 @@ public final class JavaEffectResolver {
                 reportRedundantCuratedAxiom(exactCtor, curatedAx);
             }
             if (!curatedAx.inferredEffects()) {
-                return labelled(curatedAx.toProfile(exactCtor), exactCtor, curatedAx, false);
+                return labelled(curatedAx.toProfile(exactCtor), exactCtor, curatedAx, false, true);
             }
         }
         int paramCount = exactCtor != null ? exactCtor.getParameterCount() : 0;
@@ -258,7 +298,8 @@ public final class JavaEffectResolver {
                         analyzed.toProfile(exactCtor),
                         exactCtor,
                         curatedAx,
-                        analyzed.returnNonNull());
+                        analyzed.returnNonNull(),
+                        true);
             }
         }
         // Tier 8: Unconstrained default.
@@ -276,7 +317,8 @@ public final class JavaEffectResolver {
             JavaCallProfile profile,
             Executable exec,
             AxiomData.MemberAxiom axiom,
-            boolean returnNonNull) {
+            boolean returnNonNull,
+            boolean exactReceiver) {
         return profile.withFacts(
                 new JavaFactTiers(() ->
                         JavaFactClassifier.classify(
@@ -284,6 +326,7 @@ public final class JavaEffectResolver {
                                 profile,
                                 axiom,
                                 returnNonNull,
+                                exactReceiver,
                                 hostEffects.bytecodeEffectAnalysis(),
                                 hostEffects.classLoader())));
     }
@@ -983,7 +1026,8 @@ public final class JavaEffectResolver {
     /**
      * Whether a call to {@code owner.methodName(paramTypes)} (a constructor for {@code <init>})
      * that is not {@code nothrow} may throw a {@code java.lang.Error}, inferred from bytecode
-     * ({@code BIP054-D2}). An unresolved target, or analysis turned off, may.
+     * ({@code BIP054-D2}). An unresolved target, or analysis turned off, may. The answer is about
+     * the method's own body, not about an override ({@code BIP054-I3}).
      */
     public boolean throwsJavaError(Class<?> owner, String methodName, Class<?>[] paramTypes) {
         if (owner == null || methodName == null || paramTypes == null) {
@@ -1003,6 +1047,11 @@ public final class JavaEffectResolver {
         }
         return JavaErrorAnalyzer.throwsJavaError(
                 exec, hostEffects.axiomRegistry(), hostEffects.classLoader());
+    }
+
+    /** Whether no subclass can replace the body of {@code method}. */
+    public static boolean isClosed(Method method) {
+        return JavaFactClassifier.isClosed(method);
     }
 
     public static Method lookupPublicMethod(Class<?> cls, String name, Class<?>... params) {

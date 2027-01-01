@@ -95,6 +95,10 @@ public final class EffectChecker {
     }
 
     public final EffectHost host;
+
+    /** The class of the object that each resolved Java constructor call builds, by its node. */
+    final Map<Integer, Class<?>> constructedJavaClasses = new HashMap<>();
+
     public final JavaEffectResolver javaResolver;
     public final AlgebraicTermExtractor algebraic;
 

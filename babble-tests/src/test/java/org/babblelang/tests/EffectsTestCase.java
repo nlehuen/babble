@@ -994,7 +994,8 @@ public class EffectsTestCase {
                 "violates pure guarantee");
 
         // Value protocol defaults: `Object.hashCode()` is `volatile` (NOT deterministic),
-        // whereas overridden `MutableHolder.hashCode()` is pure!
+        // whereas overridden `MutableHolder.hashCode()` is pure, on an object known to be exactly a
+        // `MutableHolder` (`BIP054-D8`)!
         assertHasError(
                 """
                 def bad = fn (o: java.lang.StringBuilder): int -> (o.hashCode())
@@ -1007,7 +1008,7 @@ public class EffectsTestCase {
         assertClean(
                 """
                 def tests = import("org.babblelang.tests")
-                def ok = fn (h: tests.EffectsTestCase.MutableHolder): int -> (h.hashCode())
+                def ok = fn (): int -> (tests.EffectsTestCase.MutableHolder(3).hashCode())
                 """);
 
         // Engine-level configuration: `assumeEffects`, `assumeConstructorEffects`, `markIO`, and
