@@ -4,6 +4,7 @@
 #        [--model <path.gguf>] [--prompt <text>] [--interactive] [--max-tokens 256]
 #        [--max-seq 2048] [--temp 0.6] [--top-k 40] [--top-p 0.95] [--seed 42]
 #        [--reasoning-effort none|low|high|max] [--raw]
+#        [--kv-cache <dir>]   (Gemma 4 only, see kvstore.ba)
 #        [--serve [--host 127.0.0.1] [--port 8080]]   (Gemma 4 only, see server.ba)
 
 def cli = import("std/cli")
@@ -22,6 +23,7 @@ def g4 = import("./gemma4.ba")
 def chat = import("./gemma4_chat.ba")
 def ses = import("./gemma4_session.ba")
 def server = import("./server.ba")
+def store = import("./kvstore.ba")
 def smp = import("./sampler.ba")
 def nn = import("./nn.ba")
 def dl = import("./download.ba")
@@ -636,6 +638,12 @@ def runGemma4 = fn io (
         )
     )
     def session = ses.Gemma4Session(model, tokenizer, context, gpuLayers)
+    def kvDir = parsed.getString("kv-cache")
+    if kvDir != "" then (
+        watch.reset()
+        def loaded = session.load(kvDir, store.modelHash(mf, meta))
+        io.eprintln("[llm] loaded " + loaded + " tokens from the KV cache in " + kvDir + " in " + watch.elapsed().inMillis() + " ms")
+    )
     if serving then (
         def fileName = io.Path(modelPath).fileName() otherwise modelPath
         def name = text.stripSuffix(fileName, ".gguf") otherwise fileName
@@ -659,6 +667,7 @@ def runGemma4 = fn io (
         io.print("\n")
         messages.add(sink.message())
         io.eprintln("[stats] " + answer.summary())
+        session.save()
     )
     if not parsed.has("interactive") then (
         reply(prompt)
@@ -700,6 +709,7 @@ def buildCliParser = fn (): mut unique cli.ArgParser -> (
     p.flag("bench", "", "Run synchronized startup, prefill, and decode benchmark")
     p.flag("serve", "", "Serve the OpenAI chat completions API (Gemma 4)")
     p.option("host", "", "127.0.0.1", "Address that --serve listens on")
+    p.option("kv-cache", "", "", "Directory that keeps the KV cache of the last conversation for the next start (Gemma 4)")
     p.option("port", "", "8080", "Port that --serve listens on")
     p.flag("raw", "", "Disable chat prompt template")
     p.flag("chat", "", "Enable chat prompt template")

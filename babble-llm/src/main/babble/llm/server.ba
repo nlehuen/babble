@@ -439,6 +439,8 @@ export def serveOne = fn io (listener: net.TcpListener, config: ServerConfig, se
         ) catch _ (null)
     )
     try (stream.close()) catch _ (null)
+    # After the answer, so that the client doesn't wait for the disk
+    try (session.save()) catch e (log(config, "stopped saving the KV cache: " + e))
 )
 
 # Serves requests until the process ends.

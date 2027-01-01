@@ -33,6 +33,22 @@ def withTokens of (C: dim, N: dim, H: dim, D: dim) = fn (
     len: int,
 ): unique tensor of (float, C, H, D) -> (move(dst).sliceUpdate(0, 0, src.slice(from..<from + len, _, _)))
 
+# Copies one page of tokens to `dst`, with the heads first like a CPU page.
+def copyPage of (C: dim, H: dim, D: dim) = fn (
+    src: tensor of (float, C, H, D),
+    from: int,
+    dst: mut slice of (float, H, KV_PAGE_SIZE, D)
+): void -> (
+    def page = src.slice(from..<from + KV_PAGE_SIZE, _, _).permute(1, 0, 2).contiguous().toArray() as array of (float, H, KV_PAGE_SIZE, D)
+    page.asSlice().copyTo(dst)
+)
+
+# A copy of the keys and values of `KV_PAGE_SIZE` tokens in one layer.
+export def KvPage = class (def numKvHeads: dim, def headDim: dim) (
+    def keys: mut array of (float, this.numKvHeads, KV_PAGE_SIZE, this.headDim) = array of float (this.numKvHeads, KV_PAGE_SIZE, this.headDim)
+    def values: mut array of (float, this.numKvHeads, KV_PAGE_SIZE, this.headDim) = array of float (this.numKvHeads, KV_PAGE_SIZE, this.headDim)
+)
+
 # Device-resident K/V buffers with room for `cap` tokens. The buffers own their tensors (BIP109), so `write` updates them
 # in place instead of copying the whole cache for every token.
 export def GpuKvBuffers = class (
@@ -76,6 +92,16 @@ export def GpuKvBuffers = class (
         this.k = move(k)
         this.v = move(v)
         GpuKvBuffers(newCap, this.numKvHeads, this.headDim, move(outK), move(outV))
+    )
+
+    # Copies the page of tokens that starts at `from` to the CPU.
+    def readPage = fn mut (from: int, page: mut KvPage of (numKvHeads = this.numKvHeads, headDim = this.headDim)): void -> (
+        def k = move(this.k) otherwise (throw exception("GPU KV buffers are in use"))
+        def v = move(this.v) otherwise (throw exception("GPU KV buffers are in use"))
+        copyPage(k, from, page.keys.asSliceMut())
+        copyPage(v, from, page.values.asSliceMut())
+        this.k = move(k)
+        this.v = move(v)
     )
 
     def attendDecode = fn mut (
@@ -206,6 +232,44 @@ export def LayerKvCache = class (def numKvHeads: dim, def headDim: dim, maxSeq: 
     # The values of the same page.
     def valuePage = fn (kh: int, p: int): array of (float, KV_PAGE_SIZE, this.headDim) -> (
         if p < this.count // KV_PAGE_SIZE then (this.vPages.at(kh).at(p - this.base // KV_PAGE_SIZE)) else (this.vTails.at(kh))
+    )
+
+    # A copy of the full page `p`, which holds the tokens from position `p * KV_PAGE_SIZE` on.
+    def readPage = fn mut (p: int): mut KvPage of (numKvHeads = this.numKvHeads, headDim = this.headDim) -> (
+        if p * KV_PAGE_SIZE < this.base or (p + 1) * KV_PAGE_SIZE > this.count then (throw exception("Page " + p + " is not in the KV cache"))
+        def page = KvPage(this.numKvHeads, this.headDim)
+        def gpu = this.gpu
+        if gpu != null then (
+            gpu.readPage(p * KV_PAGE_SIZE - this.base, page)
+            return page
+        )
+        for kh in 0..<this.numKvHeads do (
+            this.keyPage(kh, p).asSlice().copyTo(page.keys.sliceMut(kh, _, _))
+            this.valuePage(kh, p).asSlice().copyTo(page.values.sliceMut(kh, _, _))
+        )
+        page
+    )
+
+    # Appends a page to a cache whose tokens all are in full pages. An empty cache can start at any page `p`.
+    def appendPage = fn mut (p: int, page: KvPage of (numKvHeads = this.numKvHeads, headDim = this.headDim), onGpu: bool): void -> (
+        def start = p * KV_PAGE_SIZE
+        if this.count == 0 then (
+            this.base = start
+            this.count = start
+        )
+        if this.count != start then (throw exception("Page " + p + " does not follow the " + this.count + " tokens in the KV cache"))
+        if onGpu then (
+            def keys: shared tensor of (float, this.numKvHeads, KV_PAGE_SIZE, this.headDim) = freeze(page.keys.copyOf())
+            def values: shared tensor of (float, this.numKvHeads, KV_PAGE_SIZE, this.headDim) = freeze(page.values.copyOf())
+            this.appendGpu(start, keys.permute(1, 0, 2).contiguous(), values.permute(1, 0, 2).contiguous())
+            return
+        )
+        for kh in 0..<this.numKvHeads do (
+            page.keys.slice(kh, _, _).copyTo(this.kTails.at(kh).asSliceMut())
+            page.values.slice(kh, _, _).copyTo(this.vTails.at(kh).asSliceMut())
+        )
+        this.count = start + KV_PAGE_SIZE
+        this.commitFullPage()
     )
 
     def ensureGpuCap = fn mut (needed: int, startPos: int): mut GpuKvBuffers of (numKvHeads = this.numKvHeads, headDim = this.headDim) -> (

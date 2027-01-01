@@ -1,0 +1,265 @@
+# Keeps the KV cache of a Gemma 4 conversation in a directory, so that a new process can continue it.
+#
+# Every `KV_PAGE_SIZE` tokens are two files: `kv-<page>-global.bin`, and `kv-<page>-window.bin` for the sliding-window
+# layers, which is deleted when these layers drop the page. A file names the tokens before and in it by a hash, so that
+# files of another model or of an older conversation are never mistaken for this one. The last tokens, which don't fill a
+# page, are not saved.
+
+def col = import("std/collections")
+def hash = import("std/hash")
+def io = import("std/io")
+def math = import("std/math")
+def g4 = import("./gemma4.ba")
+def gguf = import("./gguf.ba")
+def kv = import("./kvcache.ba")
+
+def MAGIC: int = 0x31564B42  # "BKV1". Another number when the format or the values in the cache change.
+# Magic, 4 unused bytes, hash of the tokens, hash of the rest of the file, and the tokens of the page
+def HEADER_BYTES: int = 24
+def TOKEN_BYTES: int = 4 * kv.KV_PAGE_SIZE
+
+def fileName = fn (page: int, isWindow: bool): string -> (
+    "kv-" + page + (if isWindow then ("-window.bin") else ("-global.bin"))
+)
+
+# The hash of all tokens up to the end of page `page`, from the hash `before` of the earlier pages.
+def hashPage = fn (before: long, tokens: list of int, page: int): long -> (
+    def bytes = array of byte (TOKEN_BYTES)
+    for i in 0..<kv.KV_PAGE_SIZE do (bytes.setI32LE(4 * i, tokens.at(page * kv.KV_PAGE_SIZE + i)))
+    hash.xxh64(bytes, seed: before)
+)
+
+# Identifies a model by its size and samples of its tensors.
+export def modelHash = fn io (region: io.MappedRegion, meta: gguf.GgufMeta): long -> (
+    def hasher = hash.Xxh64(region.size())
+    def sample = array of byte (256)
+    def offsets = list of long ()
+    for info in meta.tensors.values() do (offsets.add(info.byteOffset))
+    col.sort(offsets)
+    # At most about 64 of them, since every one is a separate read from the disk
+    def step = math.max(1, offsets.size() // 64)
+    for i in 0..<offsets.size() do (
+        if i % step != 0 then (continue)
+        def offset = offsets.at(i)
+        def len = int(math.min(256L, region.size() - offset))
+        region.readBytes(offset, sample, 0, len)
+        hasher.update(sample, 0, len)
+    )
+    hasher.digest()
+)
+
+# Copies heads of keys or values to `dst`, from byte `offset` on.
+def writeHeads of (H: dim, T: dim, D: dim) = fn (src: array of (float, H, T, D), dst: mut array of byte, offset: int): void -> (
+    for h in 0..<H do (
+        for t in 0..<T do (
+            def row = src.slice(h, t, _)
+            def at = offset + 4 * D * (h * T + t)
+            for d in 0..<D do (dst.setF32LE(at + 4 * d, row.at(d)))
+        )
+    )
+)
+
+def readHeads of (H: dim, T: dim, D: dim) = fn (src: array of byte, offset: int, dst: mut array of (float, H, T, D)): void -> (
+    for h in 0..<H do (
+        for t in 0..<T do (
+            def row = dst.sliceMut(h, t, _)
+            def at = offset + 4 * D * (h * T + t)
+            for d in 0..<D do (row.at(d) = src.getF32LE(at + 4 * d))
+        )
+    )
+)
+
+export def KvStore = class () (
+    # `null` when there is nothing to save to
+    private var dir: string? = null
+    private var modelHash: long = 0L
+    # The hashes of the pages in the files, by page number
+    private def globalFiles: mut map of (int, long) = map of (int, long) ()
+    private def windowFiles: mut map of (int, long) = map of (int, long) ()
+
+    private var cleaned: bool = false
+    private var failed: bool = false
+
+    private def path = fn (page: int, isWindow: bool): string -> ((this.dir otherwise "") + "/" + fileName(page, isWindow))
+
+    private def files = fn mut (isWindow: bool): mut map of (int, long) -> (if isWindow then (this.windowFiles) else (this.globalFiles))
+
+    # The layers in a file, in order.
+    private def layersOf = fn (model: g4.Gemma4Model, state: g4.Gemma4State, isWindow: bool): list of int -> (
+        def out = list of int ()
+        for l in 0..<model.config.numLayers do (
+            if model.config.kvSource(l) == l and state.isSliding(l) == isWindow then (out.add(l))
+        )
+        out
+    )
+
+    private def pageFloats = fn (state: g4.Gemma4State, l: int): int -> (
+        def cache = state.caches.at(l)
+        cache.numKvHeads * kv.KV_PAGE_SIZE * cache.headDim
+    )
+
+    private def fileBytes = fn (model: g4.Gemma4Model, state: g4.Gemma4State, isWindow: bool): int -> (
+        var size = HEADER_BYTES + TOKEN_BYTES
+        for l in this.layersOf(model, state, isWindow) do (size = size + 8 * this.pageFloats(state, l))
+        size
+    )
+
+    private def writePage = fn mut io (
+        model: g4.Gemma4Model,
+        state: mut g4.Gemma4State,
+        tokens: list of int,
+        page: int,
+        isWindow: bool,
+        tokensHash: long,
+        bytes: mut array of byte
+    ): void -> (
+        for i in 0..<kv.KV_PAGE_SIZE do (bytes.setI32LE(HEADER_BYTES + 4 * i, tokens.at(page * kv.KV_PAGE_SIZE + i)))
+        var at = HEADER_BYTES + TOKEN_BYTES
+        for l in this.layersOf(model, state, isWindow) do (
+            def data = state.caches.at(l).readPage(page)
+            def size = this.pageFloats(state, l)
+            writeHeads(data.keys, bytes, at)
+            writeHeads(data.values, bytes, at + 4 * size)
+            at = at + 8 * size
+        )
+        bytes.setI32LE(0, MAGIC)
+        bytes.setI32LE(4, 0)
+        bytes.setI64LE(8, tokensHash)
+        bytes.setI64LE(16, hash.xxh64(bytes, HEADER_BYTES, at - HEADER_BYTES))
+        # A process that ends here leaves a `.tmp` file, never half of a page.
+        def target = this.path(page, isWindow)
+        this.delete(page, isWindow)
+        io.using(io.fs.openWrite(target + ".tmp"), fn io (w: mut io.FileWriter): void -> (w.write(bytes, 0, at)))
+        io.fs.rename(target + ".tmp", target)
+        this.files(isWindow).put(page, tokensHash)
+    )
+
+    private def delete = fn mut io (page: int, isWindow: bool): void -> (
+        def target = this.path(page, isWindow)
+        if io.fs.exists(target) then (io.fs.remove(target))
+        this.files(isWindow).remove(page)
+    )
+
+    # Deletes files of conversations that `load` could not continue.
+    private def deleteOthers = fn mut io (dir: string): void -> (
+        for name in io.fs.listDir(dir) do (
+            def ours = name.startsWith("kv-") and (name.endsWith(".bin") or name.endsWith(".bin.tmp"))
+            if ours and not this.isKnown(name) then (io.fs.remove(dir + "/" + name))
+        )
+        this.cleaned = true
+    )
+
+    private def isKnown = fn (name: string): bool -> (
+        for page in this.globalFiles.keySet() do (if name == fileName(page, false) then (return true))
+        for page in this.windowFiles.keySet() do (if name == fileName(page, true) then (return true))
+        false
+    )
+
+    # Writes the pages of the conversation `tokens` that are not in the directory, and deletes those that it dropped.
+    def save = fn mut io (model: g4.Gemma4Model, state: mut g4.Gemma4State, tokens: list of int): void -> (
+        def dir = this.dir
+        if dir == null or this.failed then (return)
+        this.failed = true
+        io.fs.mkdirs(dir)
+        if not this.cleaned then (this.deleteOthers(dir))
+        def pages = state.count // kv.KV_PAGE_SIZE
+        for isWindow in list(false, true) do (
+            def layers = this.layersOf(model, state, isWindow)
+            def first = if layers.isEmpty() then (pages) else (state.caches.at(layers.at(0)).base // kv.KV_PAGE_SIZE)
+            def old = list of int ()
+            for page in this.files(isWindow).keySet() do (if page < first or page >= pages then (old.add(page)))
+            for page in old do (this.delete(page, isWindow))
+            def bytes = array of byte (this.fileBytes(model, state, isWindow))
+            var tokensHash = this.modelHash
+            for page in 0..<pages do (
+                tokensHash = hashPage(tokensHash, tokens, page)
+                if page >= first and this.files(isWindow).get(page) != tokensHash then (
+                    this.writePage(model, state, tokens, page, isWindow, tokensHash, bytes)
+                )
+            )
+        )
+        this.failed = false
+    )
+
+    # Reads a file into `bytes`. Returns whether it is complete and belongs to the tokens after the hash `before`.
+    private def readFile = fn io (page: int, isWindow: bool, before: long, bytes: mut array of byte): bool -> (
+        def path = this.path(page, isWindow)
+        if not io.fs.exists(path) then (return false)
+        def size = bytes.size()
+        def complete = io.using(io.fs.openRead(path), fn io (r: mut io.FileReader): bool -> (
+            var have = 0
+            while have < size do (
+                def n = r.read(bytes, have, size - have)
+                if n <= 0 then (return false)
+                have = have + n
+            )
+            true
+        ))
+        complete and bytes.getI32LE(0) == MAGIC and
+            bytes.getI64LE(8) == hash.xxh64(bytes, HEADER_BYTES, TOKEN_BYTES, before) and
+            bytes.getI64LE(16) == hash.xxh64(bytes, HEADER_BYTES, size - HEADER_BYTES)
+    )
+
+    private def restorePage = fn io (
+        model: g4.Gemma4Model,
+        state: mut g4.Gemma4State,
+        page: int,
+        isWindow: bool,
+        gpuLayers: int,
+        bytes: array of byte
+    ): void -> (
+        var at = HEADER_BYTES + TOKEN_BYTES
+        for l in this.layersOf(model, state, isWindow) do (
+            def cache = state.caches.at(l)
+            def size = this.pageFloats(state, l)
+            def data = kv.KvPage(cache.numKvHeads, cache.headDim)
+            readHeads(bytes, at, data.keys)
+            readHeads(bytes, at + 4 * size, data.values)
+            at = at + 8 * size
+            cache.appendPage(page, data, l < g4.layersOnGpu(model, gpuLayers))
+        )
+    )
+
+    # Loads the conversation in the directory into the empty `state`, up to `maxTokens` tokens. Returns its tokens, or none
+    # when the directory has no conversation that this model can continue.
+    def load = fn mut io (dir: string, modelHash: long, model: g4.Gemma4Model, state: mut g4.Gemma4State, maxTokens: int, gpuLayers: int): list of int -> (
+        this.dir = dir
+        this.modelHash = modelHash
+        this.cleaned = false
+        this.failed = false
+        this.globalFiles.clear()
+        this.windowFiles.clear()
+        def tokens = list of int ()
+        def hashes = list(this.modelHash)
+        def globalBytes = array of byte (this.fileBytes(model, state, false))
+        while tokens.size() + kv.KV_PAGE_SIZE <= maxTokens do (
+            def page = hashes.size() - 1
+            if not this.readFile(page, false, hashes.at(page), globalBytes) then (break)
+            this.restorePage(model, state, page, false, gpuLayers, globalBytes)
+            for i in 0..<kv.KV_PAGE_SIZE do (tokens.add(globalBytes.getI32LE(HEADER_BYTES + 4 * i)))
+            hashes.add(globalBytes.getI64LE(8))
+            this.globalFiles.put(page, globalBytes.getI64LE(8))
+        )
+        state.count = tokens.size()
+
+        def pages = hashes.size() - 1
+        if this.layersOf(model, state, true).isEmpty() then (return tokens)
+        var first = pages
+        while first > 0 and io.fs.exists(this.path(first - 1, true)) do (first = first - 1)
+        def windowBytes = array of byte (this.fileBytes(model, state, true))
+        for page in first..<pages do (
+            if not this.readFile(page, true, hashes.at(page), windowBytes) then (
+                # The pages before this one are of no use without it.
+                for l in this.layersOf(model, state, true) do (state.caches.at(l).reset())
+            ) else (
+                this.restorePage(model, state, page, true, gpuLayers, windowBytes)
+                this.windowFiles.put(page, windowBytes.getI64LE(8))
+            )
+        )
+        if pages > 0 and not (this.windowFiles.containsKey(pages - 1) and state.canTruncate(tokens.size())) then (
+            state.reset()
+            return list of int ()
+        )
+        tokens
+    )
+)
