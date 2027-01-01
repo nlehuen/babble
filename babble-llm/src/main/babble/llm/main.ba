@@ -1,13 +1,15 @@
 # Babble LLM CLI, interactive REPL, downloader & library entry point (BIP033-I6, BIP075, BIP076).
 # Usage: java --enable-native-access=ALL-UNNAMED -Xmx4g -jar target/llm.jar [--download]
-#        [--preset deepseek-r1-8b|deepseek-r1-1.5b|mistral-5-nano|mistral-5-nano-q2]
+#        [--preset deepseek-r1-8b|deepseek-r1-1.5b|gemma-4-26b|gemma-4-e4b|mistral-5-nano|mistral-5-nano-q2]
 #        [--model <path.gguf>] [--prompt <text>] [--interactive] [--max-tokens 256]
 #        [--max-seq 2048] [--temp 0.6] [--top-k 40] [--top-p 0.95] [--seed 42]
-#        [--reasoning-effort low|high|max] [--raw]
+#        [--reasoning-effort none|low|high|max] [--raw]
+#        [--serve [--host 127.0.0.1] [--port 8080]]   (Gemma 4 only, see server.ba)
 
 def cli = import("std/cli")
 def gpu = import("std/gpu")
 def io = import("std/io")
+def json = import("std/json")
 def math = import("std/math")
 def sys = import("std/sys")
 def text = import("std/text")
@@ -16,6 +18,10 @@ def gguf = import("./gguf.ba")
 def tok = import("./tokenizer.ba")
 def mdl = import("./model.ba")
 def nc = import("./nemochonk.ba")
+def g4 = import("./gemma4.ba")
+def chat = import("./gemma4_chat.ba")
+def ses = import("./gemma4_session.ba")
+def server = import("./server.ba")
 def smp = import("./sampler.ba")
 def nn = import("./nn.ba")
 def dl = import("./download.ba")
@@ -28,6 +34,12 @@ export def InferResult = record (
     text: string,
     lastLogits: shared list of float
 )
+
+# Context sizes without `--max-seq`. Agents send long prompts to the server.
+def DEFAULT_MAX_SEQ: int = 2048
+def DEFAULT_SERVE_MAX_SEQ: int = 32768
+# Java heap for everything but the KV caches of Gemma 4
+def WORK_HEAP_MIB: long = 1024L
 
 def effectiveKvLen = fn (cfgMax: int, requestedCap: int): int -> (
     if requestedCap > 0 and requestedCap < cfgMax then (requestedCap) else (cfgMax)
@@ -164,10 +176,19 @@ export def runInference = fn io (
 ): InferResult -> (
     io.using(io.fs.mmapRead(modelPath), fn io (mf: mut io.MappedFile): InferResult -> (
         def meta = gguf.parseHeader(mf)
-        def arch = gguf.metaString(meta, "general.architecture", "gemma4")
+        def arch = gguf.metaString(meta, "general.architecture", "gemma3")
         def tokenizer = tok.fromGguf(meta)
         def promptIds = tokenizer.encode(prompt)
         def rng = sys.Lcg32(seed)
+
+        if arch == "gemma4" then (
+            def model = g4.loadWeights(mf, meta, g4.readConfig(meta))
+            def context = effectiveKvLen(model.config.maxSeqLen, maxSeq)
+            def res = ses.generateTokens(
+                model, tokenizer, promptIds, maxTokens, context, ses.Sampling(temperature, topK, topP, seed), gpuLayers,
+            )
+            return InferResult(promptIds, res.tokens, tokenizer.decode(res.tokens), res.logits)
+        )
 
         if arch == "nemochonk" then (
             def cfg = nc.readConfig(meta)
@@ -516,6 +537,145 @@ def runBenchTurn = fn io (
     )
 )
 
+# Prints an answer while the model writes it, with reasoning on the error output.
+def ConsoleSink = class () implements ses.AnswerSink (
+    private def content: mut text.StringBuilder = text.StringBuilder()
+
+    def onContent = fn mut io (s: string): void -> (
+        this.content.append(s)
+        io.print(s)
+    )
+    def onReasoning = fn mut io (s: string): void -> (io.eprint(s))
+    def onToolCall = fn mut io (call: chat.ToolCall): void -> (this.onContent(call.name + call.arguments))
+
+    def message = fn (): shared json.JsonVal -> (chatMessage("assistant", this.content.toString()))
+)
+
+def chatMessage = fn (role: string, content: string): shared json.JsonVal -> (
+    def fields = map of (string, json.JsonVal) ()
+    fields.put("role", json.JsonStr(role))
+    fields.put("content", json.JsonStr(content))
+    json.JsonObj(freeze(fields))
+)
+
+def runGemma4Bench = fn io (
+    model: g4.Gemma4Model,
+    loadSecs: double,
+    promptIds: list of int,
+    decodeSteps: int,
+    context: int,
+    gpuLayers: int,
+): void -> (
+    def state = g4.allocateState(model, context)
+    def warmup = list of int ()
+    for i in 0..<math.min(promptIds.size(), 64) do (warmup.add(promptIds.at(i)))
+    def sw = time.stopwatch()
+    g4.runTokens(model, warmup, state, true, gpuLayers)
+    g4.runTokens(model, list(promptIds.at(0)), state, true, gpuLayers)
+    gpu.sync()
+    def warmupSecs = sw.elapsed().inSecondsDouble()
+    io.print("BENCH_READY\n")
+
+    state.reset()
+    sw.reset()
+    var logits = g4.runTokens(model, promptIds, state, true, gpuLayers)
+    gpu.sync()
+    def prefillSecs = sw.elapsed().inSecondsDouble()
+    sw.reset()
+    def steps = math.min(decodeSteps, context - promptIds.size())
+    for _ in 0..<steps do (logits = g4.runTokens(model, list(logits!.argmax().item()), state, true, gpuLayers))
+    gpu.sync()
+    emitBenchJson(
+        "gemma4", loadSecs, warmupSecs, promptIds.size(), prefillSecs, steps, sw.elapsed().inSecondsDouble(), gpu.vramUsedBytes(),
+    )
+)
+
+# The Gemma 4 part of `main`: one prompt, the REPL, the benchmark, or the server.
+def runGemma4 = fn io (
+    mf: io.MappedFile,
+    meta: gguf.GgufMeta,
+    tokenizer: mut shared tok.Tokenizer,
+    modelPath: string,
+    parsed: cli.ParsedArgs,
+): void -> (
+    for option in list("finetune", "lora") do (
+        if parsed.getString(option) != "" then (throw exception("--" + option + " does not support Gemma 4"))
+    )
+    def serving = parsed.has("serve")
+    def gpuLayers = parsed.getInt("gpu-layers", -1)
+    def watch = time.stopwatch()
+    def model = g4.loadWeights(mf, meta, g4.readConfig(meta))
+    def cfg = model.config
+    def context = effectiveKvLen(cfg.maxSeqLen, parsed.getInt("max-seq", if serving then (DEFAULT_SERVE_MAX_SEQ) else (DEFAULT_MAX_SEQ)))
+    def experts = if cfg.numExperts > 0 then (", experts=" + cfg.numExperts + " top-" + cfg.numExpertsUsed) else ("")
+    io.eprintln(
+        "[llm] loaded gemma4 (" + cfg.numLayers + "L, d=" + cfg.hiddenDim + ", vocab=" + cfg.vocabSize + experts +
+            ", kv=" + context + ") in " + watch.elapsed().inMillis() + " ms"
+    )
+    def prompt = parsed.getString("prompt")
+    def maxTokens = parsed.getInt("max-tokens", 256)
+    if parsed.has("bench") then (
+        def benchIds = buildExactBenchPromptIds(tokenizer, prompt, parsed.getInt("prompt-tokens", 0))
+        runGemma4Bench(model, watch.elapsed().inSecondsDouble(), benchIds, maxTokens, context, gpuLayers)
+        return
+    )
+    # Google's recommended sampling, unless options say otherwise
+    def sampling = ses.Sampling(
+        float(parsed.getDouble("temp", 1.0)),
+        parsed.getInt("top-k", 64),
+        float(parsed.getDouble("top-p", 0.95)),
+        parsed.getInt("seed", 42),
+    )
+    def emptyThoughtChannel = gguf.metaString(meta, "tokenizer.chat_template", "").indexOf("<|channel>thought\\n<channel|>") >= 0
+    def cacheMiB = g4.heapForCaches(model, context, gpuLayers) // 1048576L
+    def heapMiB = java.lang.Runtime.getRuntime().maxMemory() // 1048576L
+    if cacheMiB + WORK_HEAP_MIB > heapMiB then (
+        io.eprintln(
+            "[llm] warning: " + context + " tokens of context need about " + (cacheMiB + WORK_HEAP_MIB) + " MiB of Java heap, and " +
+                "there are " + heapMiB + " MiB. Long conversations will run out of memory: raise -Xmx or lower --max-seq."
+        )
+    )
+    def session = ses.Gemma4Session(model, tokenizer, context, gpuLayers)
+    if serving then (
+        def fileName = io.Path(modelPath).fileName() otherwise modelPath
+        def name = text.stripSuffix(fileName, ".gguf") otherwise fileName
+        server.serve(parsed.getString("host"), parsed.getInt("port", 8080), server.ServerConfig(name, sampling, emptyThoughtChannel), session)
+        return
+    )
+
+    def noStops = freeze(list of string ())
+    def noTools = list of json.JsonVal ()
+    def thinking = parsed.getString("reasoning-effort", "none") != "none"
+    def messages = list of json.JsonVal ()
+    def reply = fn io (userText: string): void -> (
+        def promptIds = if parsed.has("raw") then (
+            tokenizer.encode(userText)
+        ) else (
+            messages.add(chatMessage("user", userText))
+            chat.renderPrompt(tokenizer, messages, noTools, chat.PromptOptions(thinking, emptyThoughtChannel, ""))
+        )
+        def sink = ConsoleSink()
+        def answer = session.answer(promptIds, maxTokens, sampling, noStops, "", sink)
+        io.print("\n")
+        messages.add(sink.message())
+        io.eprintln("[stats] " + answer.summary())
+    )
+    if not parsed.has("interactive") then (
+        reply(prompt)
+        return
+    )
+    io.eprintln("[llm] Interactive REPL (type /exit to quit, /reset to clear context)")
+    while true do (
+        io.eprint("\n> ")
+        def line = io.readLine()
+        if line == null or line == "/exit" or line == "/quit" then (break)
+        if line == "/reset" then (
+            messages.clear()
+            io.eprintln("[llm] Context reset.")
+        ) else if line.length() > 0 then (reply(line))
+    )
+)
+
 # Expose static-shape GQA + const unique SGD verification helpers for JUnit tests
 export def verifyStaticGqaAndSgd = fn (): float -> (
     def q = (tensor of (float, 4, 4)).ones()
@@ -538,6 +698,9 @@ def buildCliParser = fn (): mut unique cli.ArgParser -> (
     p.flag("force", "", "Force re-download")
     p.flag("interactive", "i", "Run interactive chat REPL")
     p.flag("bench", "", "Run synchronized startup, prefill, and decode benchmark")
+    p.flag("serve", "", "Serve the OpenAI chat completions API (Gemma 4)")
+    p.option("host", "", "127.0.0.1", "Address that --serve listens on")
+    p.option("port", "", "8080", "Port that --serve listens on")
     p.flag("raw", "", "Disable chat prompt template")
     p.flag("chat", "", "Enable chat prompt template")
     p.option("preset", "", dl.DEFAULT_PRESET, "Model preset name")
@@ -546,14 +709,14 @@ def buildCliParser = fn (): mut unique cli.ArgParser -> (
     p.option("prompt", "", "", "Single-turn prompt text")
     p.option("prompt-tokens", "", "0", "Exact prompt token count for --bench (> 0)")
     p.option("max-tokens", "", "256", "Maximum tokens to generate")
-    p.option("max-seq", "", "2048", "Maximum KV cache sequence length")
-    p.option("temp", "", "0.6", "Sampling temperature")
-    p.option("top-k", "", "40", "Top-K sampling cutoff")
+    p.option("max-seq", "", "", "Maximum KV cache sequence length (default 2048, 32768 with --serve)")
+    p.option("temp", "", "", "Sampling temperature (default 0.6, Gemma 4: 1.0)")
+    p.option("top-k", "", "", "Top-K sampling cutoff (default 40, Gemma 4: 64)")
     p.option("top-p", "", "0.95", "Top-P nucleus sampling cutoff")
     p.option("seed", "", "42", "PRNG seed")
     p.option("gpu-layers", "", "-1", "Transformer layers offloaded to GPU (-1 = all, 0 = CPU)")
     p.option("vram-budget-mib", "", "0", "Advisory GPU VRAM budget in MiB (> 0)")
-    p.option("reasoning-effort", "", "high", "Reasoning effort (low|high|max)")
+    p.option("reasoning-effort", "", "", "Reasoning effort (low|high|max, default high; Gemma 4: none or any other value, default none)")
     p.option("finetune", "", "", "Path to SFT dataset (.jsonl or .txt) for QLoRA fine-tuning")
     p.option("save-lora", "", "", "Output .balora adapter file path")
     p.option("lora", "", "", "Path to .balora adapter file for inference")
@@ -584,16 +747,17 @@ def main = fn io (): void -> (
     def promptTokens = parsed.getInt("prompt-tokens", 0)
     def interactive = parsed.has("interactive")
     def benchMode = parsed.has("bench")
+    def serving = parsed.has("serve")
     def useChat = not parsed.has("raw") or parsed.has("chat")
     def maxTokens = parsed.getInt("max-tokens", 256)
-    def maxSeq = parsed.getInt("max-seq", 2048)
+    def maxSeq = parsed.getInt("max-seq", DEFAULT_MAX_SEQ)
     def temperature = float(parsed.getDouble("temp", 0.6))
     def topK = parsed.getInt("top-k", 40)
     def topP = float(parsed.getDouble("top-p", 0.95))
     def seed = parsed.getInt("seed", 42)
     def gpuLayers = parsed.getInt("gpu-layers", -1)
     def vramBudgetMib = parsed.getInt("vram-budget-mib", 0)
-    def reasoningEffort = parsed.getString("reasoning-effort")
+    def reasoningEffort = parsed.getString("reasoning-effort", "high")
     def finetunePath = parsed.getString("finetune")
     def saveLoraPath = parsed.getString("save-lora")
     def loraPath = parsed.getString("lora")
@@ -617,7 +781,7 @@ def main = fn io (): void -> (
         modelPath = dl.downloadModel(url, dest, forceDownload, false)
     )
 
-    if finetunePath.length() == 0 and not interactive and not benchMode and prompt.length() == 0 then (return)
+    if finetunePath.length() == 0 and not serving and not interactive and not benchMode and prompt.length() == 0 then (return)
     if modelPath.length() == 0 then (
         def cached = dl.defaultModelPath(presetName)
         if io.fs.exists(cached) then (modelPath = cached) else (return)
@@ -631,9 +795,15 @@ def main = fn io (): void -> (
     io.using(io.fs.mmapRead(modelPath), fn io (mf: mut io.MappedFile): void -> (
         def loadSw = time.stopwatch()
         def meta = gguf.parseHeader(mf)
-        def arch = gguf.metaString(meta, "general.architecture", "gemma4")
+        def arch = gguf.metaString(meta, "general.architecture", "gemma3")
         def tokenizer = tok.fromGguf(meta)
         def rng = sys.Lcg32(seed)
+
+        if arch == "gemma4" then (
+            runGemma4(mf, meta, tokenizer, modelPath, parsed)
+            return null
+        )
+        if serving then (throw exception("--serve supports Gemma 4 models only, not " + arch))
 
         if arch == "nemochonk" then (
             def cfg = nc.readConfig(meta)

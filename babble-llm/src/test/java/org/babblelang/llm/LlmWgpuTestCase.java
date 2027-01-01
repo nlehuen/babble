@@ -30,16 +30,23 @@ final class LlmWgpuTestCase {
                         + TensorBackend.current().gpuDeviceName()
                         + ")");
 
-        Path gemmaPath = tempDir.resolve("gemma4.gguf");
+        Path gemmaPath = tempDir.resolve("gemma3.gguf");
+        Path gemma4MoePath = tempDir.resolve("gemma4-moe.gguf");
+        Path gemma4PerLayerPath = tempDir.resolve("gemma4-per-layer.gguf");
         Path llamaPath = tempDir.resolve("llama31.gguf");
         Path qwenPath = tempDir.resolve("qwen2.gguf");
         Path nemoPath = tempDir.resolve("nemochonk.gguf");
-        LlmInferTestCase.writeSyntheticGemma4Gguf(gemmaPath);
+        LlmInferTestCase.writeSyntheticGemma3Gguf(gemmaPath);
+        SyntheticGemma4.writeMoe(gemma4MoePath, false);
+        SyntheticGemma4.writePerLayer(gemma4PerLayerPath, false);
         LlmInferTestCase.writeSyntheticDeepSeekLlama31Gguf(llamaPath);
         LlmInferTestCase.writeSyntheticQwen2Gguf(qwenPath);
         LlmInferTestCase.writeSyntheticNemoChonkGguf(nemoPath);
 
-        verifyModel("Gemma4 Q8_0", gemmaPath, "hello world", 4, 42);
+        verifyModel("Gemma3 Q8_0", gemmaPath, "hello world", 4, 42);
+        // The prompt is longer than the sliding window.
+        verifyModel("Gemma4 MoE Q4_0/Q8_0", gemma4MoePath, "hello world, hello", 4, 42);
+        verifyModel("Gemma4 per-layer Q4_0/Q8_0", gemma4PerLayerPath, "hello world, hello", 4, 42);
         verifyModel(
                 "DeepSeek-Llama3.1 Q4_K/Q6_K",
                 llamaPath,

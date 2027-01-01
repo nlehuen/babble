@@ -1,0 +1,588 @@
+# Gemma 4 chat format: renders OpenAI-style messages and tools into prompt tokens, and splits the tokens that the model
+# generates into text, reasoning, and tool calls.
+#
+# Follows the chat template in Google's GGUF files with one exception: text that came with tool calls goes before the
+# calls, where the model wrote it. The template puts it after the tool results.
+
+def collections = import("std/collections")
+def json = import("std/json")
+def text = import("std/text")
+def tok = import("./tokenizer.ba")
+
+# Stands for the `<|"|>` token in the text of a tool call.
+def QUOTE: char = '\uFFFF'
+def STANDARD_KEYS: shared list of string = freeze(list("description", "type", "properties", "required", "nullable"))
+
+# Collects a prompt. Only `special` adds special tokens: text from a message that looks like one stays text.
+def PromptBuilder = class (private def tokenizer: mut shared tok.Tokenizer) (
+    private def ids: mut list of int = list of int ()
+    private var pending: string = ""
+
+    private def flush = fn mut (): void -> (
+        for id in this.tokenizer.encodePlain(this.pending) do (this.ids.add(id))
+        this.pending = ""
+    )
+
+    def add = fn mut (s: string): void -> (this.pending = this.pending + s)
+
+    def special = fn mut (name: string): void -> (
+        this.flush()
+        this.ids.add(this.tokenizer.tokenToId.get(name) otherwise (throw exception("The model has no token " + name)))
+    )
+
+    def quoted = fn mut (s: string): void -> (
+        this.special("<|\"|>")
+        this.add(s)
+        this.special("<|\"|>")
+    )
+
+    def finish = fn mut (): shared list of int -> (
+        this.flush()
+        freeze(collections.copyOf(this.ids))
+    )
+)
+
+# Object members in the order of the template's `dictsort`, which ignores case.
+def sortedFields = fn (fields: map of (string, json.JsonVal)): shared list of string -> (
+    def keys = list of string ()
+    for k in fields.keySet() do (keys.add(k))
+    collections.sortBy(keys, fn (a: string, b: string): int -> (text.toAsciiLower(a).compareTo(text.toAsciiLower(b))))
+    freeze(keys)
+)
+
+def isTruthy = fn (v: json.JsonVal?): bool -> (
+    if v == null or v is json.JNull then (return false)
+    if v is json.JBool then (return v.value)
+    if v is json.JStr then (return v.value.length() > 0)
+    if v is json.JArr then (return v.items.size() > 0)
+    if v is json.JObj then (return v.fields.size() > 0)
+    true
+)
+
+def addArgument = fn (b: mut PromptBuilder, v: json.JsonVal, quoteKeys: bool): void -> (
+    if v is json.JStr then (
+        b.quoted(v.value)
+    ) else if v is json.JObj then (
+        b.add("{")
+        var first = true
+        for key in sortedFields(v.fields) do (
+            if not first then (b.add(","))
+            first = false
+            if quoteKeys then (b.quoted(key)) else (b.add(key))
+            b.add(":")
+            addArgument(b, v.fields.get(key)!, quoteKeys)
+        )
+        b.add("}")
+    ) else if v is json.JArr then (
+        b.add("[")
+        for i in 0..<v.items.size() do (
+            if i > 0 then (b.add(","))
+            addArgument(b, v.items.at(i), quoteKeys)
+        )
+        b.add("]")
+    ) else if v is json.JNull then (
+        b.add("None")
+    ) else (b.add(json.stringify(v)))
+)
+
+def addNames = fn (b: mut PromptBuilder, names: list of json.JsonVal): void -> (
+    b.add("[")
+    for i in 0..<names.size() do (
+        if i > 0 then (b.add(","))
+        b.quoted(json.asStr(names.at(i)) otherwise "")
+    )
+    b.add("]")
+)
+
+# The type of a JSON schema in upper case. For a union such as `["string", "null"]`, its first type that is not null.
+def schemaType = fn (schema: json.JsonVal?): string -> (
+    def t = json.getField(schema, "type")
+    if t is json.JStr then (return text.toAsciiUpper(t.value))
+    def union = json.asArr(t)
+    if union != null then (
+        for item in union do (
+            def name = json.asStr(item) otherwise "null"
+            if name != "null" then (return text.toAsciiUpper(name))
+        )
+    )
+    ""
+)
+
+def isNullable = fn (schema: json.JsonVal): bool -> (
+    if isTruthy(json.getField(schema, "nullable")) then (return true)
+    def union = json.getArr(schema, "type")
+    if union != null then (for item in union do (if json.asStr(item) == "null" then (return true)))
+    false
+)
+
+def addParameters = fn (b: mut PromptBuilder, properties: map of (string, json.JsonVal)): void -> (
+    var firstKey = true
+    for key in sortedFields(properties) do (
+        def schema = properties.get(key)!
+        # A schema without `properties` is rendered as if its other members were properties.
+        if not STANDARD_KEYS.contains(key) and schema is json.JObj then (
+            if not firstKey then (b.add(","))
+            firstKey = false
+            b.add(key + ":{")
+            var comma = false
+            def description = json.getStr(schema, "description") otherwise ""
+            if description != "" then (
+                b.add("description:")
+                b.quoted(description)
+                comma = true
+            )
+            def kind = schemaType(schema)
+            def enumValues = json.getField(schema, "enum")
+            if kind == "STRING" and enumValues != null and isTruthy(enumValues) then (
+                b.add((if comma then (",") else ("")) + "enum:")
+                addArgument(b, enumValues, true)
+                comma = true
+            )
+            def items = json.getField(schema, "items")
+            if kind == "ARRAY" and items is json.JObj and items.fields.size() > 0 then (
+                b.add((if comma then (",") else ("")) + "items:{")
+                addItems(b, items)
+                b.add("}")
+                comma = true
+            )
+            if isNullable(schema) then (
+                b.add((if comma then (",") else ("")) + "nullable:true")
+                comma = true
+            )
+            if kind == "OBJECT" then (
+                b.add((if comma then (",") else ("")) + "properties:{")
+                addParameters(b, json.asObj(json.getField(schema, "properties")) otherwise schema.fields)
+                b.add("}")
+                comma = true
+                def required = json.getArr(schema, "required")
+                if required != null and required.size() > 0 then (
+                    b.add(",required:")
+                    addNames(b, required)
+                )
+            )
+            b.add((if comma then (",") else ("")) + "type:")
+            b.quoted(kind)
+            b.add("}")
+        )
+    )
+)
+
+def addItems = fn (b: mut PromptBuilder, items: json.JObj): void -> (
+    var first = true
+    for key in sortedFields(items.fields) do (
+        def value = items.fields.get(key)!
+        if not (value is json.JNull) then (
+            if not first then (b.add(","))
+            first = false
+            b.add(key + ":")
+            if key == "properties" then (
+                b.add("{")
+                def nested = json.asObj(value)
+                if nested != null then (addParameters(b, nested))
+                b.add("}")
+            ) else if key == "required" then (
+                addNames(b, json.asArr(value) otherwise list of json.JsonVal ())
+            ) else if key == "type" then (
+                b.quoted(schemaType(items))
+            ) else (addArgument(b, value, true))
+        )
+    )
+)
+
+def addTool = fn (b: mut PromptBuilder, tool: json.JsonVal): void -> (
+    def function = json.getObj(tool, "function") otherwise (throw exception("Only tools of type function are supported"))
+    def name = json.getStr(function, "name") otherwise (throw exception("A tool has no name"))
+    b.special("<|tool>")
+    b.add("declaration:" + name + "{description:")
+    b.quoted(json.getStr(function, "description") otherwise "")
+    def params = json.getObj(function, "parameters")
+    if params != null and isTruthy(params) then (
+        b.add(",parameters:{")
+        def properties = json.asObj(json.getField(params, "properties"))
+        if properties != null and properties.size() > 0 then (
+            b.add("properties:{")
+            addParameters(b, properties)
+            b.add("},")
+        )
+        def required = json.getArr(params, "required")
+        if required != null and required.size() > 0 then (
+            b.add("required:")
+            addNames(b, required)
+            b.add(",")
+        )
+        b.add("type:")
+        def kind = schemaType(params)
+        b.quoted(if kind == "" then ("OBJECT") else (kind))
+        b.add("}")
+    )
+    b.add("}")
+    b.special("<tool|>")
+)
+
+# The text of a message, whose content is a string, a list of text parts, or nothing.
+def contentText = fn (message: json.JsonVal): string -> (
+    def content = json.getField(message, "content")
+    if content is json.JStr then (return content.value)
+    def parts = json.asArr(content)
+    if parts == null then (return "")
+    def out = text.StringBuilder()
+    for part in parts do (
+        def kind = json.getStr(part, "type") otherwise "text"
+        if kind != "text" then (throw exception("Messages with " + kind + " parts are not supported, only text"))
+        out.append(json.getStr(part, "text") otherwise "")
+    )
+    out.toString()
+)
+
+# Removes reasoning that a client sent back as a part of an answer.
+def withoutThinking = fn (content: string): string -> (
+    def out = text.StringBuilder()
+    for part in text.split(content, "<channel|>") do (
+        def open = part.indexOf("<|channel>")
+        out.append(if open >= 0 then (part.substring(0, open)) else (part))
+    )
+    out.toString().trim()
+)
+
+def addToolCall = fn (b: mut PromptBuilder, call: json.JsonVal): void -> (
+    def function = json.getObj(call, "function")
+    b.special("<|tool_call>")
+    b.add("call:" + (json.getStr(function, "name") otherwise "unknown") + "{")
+    def raw = json.getField(function, "arguments")
+    # OpenAI clients send the arguments as JSON text.
+    def parsed = if raw is json.JStr then (json.parse(raw.value)) else (raw)
+    if parsed is json.JObj then (
+        var first = true
+        for key in sortedFields(parsed.fields) do (
+            if not first then (b.add(","))
+            first = false
+            b.add(key + ":")
+            addArgument(b, parsed.fields.get(key)!, false)
+        )
+    ) else if raw is json.JStr then (b.add(raw.value))
+    b.add("}")
+    b.special("<tool_call|>")
+)
+
+def addToolResponse = fn (b: mut PromptBuilder, name: string, response: json.JsonVal): void -> (
+    b.special("<|tool_response>")
+    b.add("response:" + name + "{value:")
+    b.quoted(contentText(response))
+    b.add("}")
+    b.special("<tool_response|>")
+)
+
+def roleOf = fn (message: json.JsonVal): string -> (
+    def role = json.getStr(message, "role") otherwise (throw exception("A message has no role"))
+    match role
+        case "assistant" or "model" then ("model")
+        case "system" or "developer" then ("system")
+        case "user" or "tool" then (role)
+        else (throw exception("Unknown message role: " + role))
+)
+
+export def PromptOptions = record (
+    enableThinking: bool,
+    # Whether the model expects an empty thought channel at the start of an answer without reasoning
+    emptyThoughtChannel: bool,
+    # The start of a tool call that the model has to complete, without its `<|tool_call>` token, or ""
+    forcedCall: string
+)
+
+# The prompt tokens for a list of OpenAI chat messages and tools, up to where the model's answer starts.
+export def renderPrompt = fn (
+    tokenizer: mut shared tok.Tokenizer,
+    messages: list of json.JsonVal,
+    tools: list of json.JsonVal,
+    options: PromptOptions
+): shared list of int -> (
+    if messages.size() == 0 then (throw exception("messages is empty"))
+    def b = PromptBuilder(tokenizer)
+    b.special("<bos>")
+    def hasSystem = roleOf(messages.at(0)) == "system"
+    if options.enableThinking or tools.size() > 0 or hasSystem then (
+        b.special("<|turn>")
+        b.add("system\n")
+        if options.enableThinking then (
+            b.special("<|think|>")
+            b.add("\n")
+        )
+        if hasSystem then (b.add(contentText(messages.at(0)).trim()))
+        for tool in tools do (addTool(b, tool))
+        b.special("<turn|>")
+        b.add("\n")
+    )
+    def start = if hasSystem then (1) else (0)
+    var lastUser = -1
+    for i in start..<messages.size() do (if roleOf(messages.at(i)) == "user" then (lastUser = i))
+
+    # Whether the model's turn is still open at the end of the messages so far
+    var modelTurnOpen = false
+    for i in start..<messages.size() do (
+        def message = messages.at(i)
+        def role = roleOf(message)
+        if role != "tool" then (
+            if role != "model" and modelTurnOpen then (
+                # A turn ended with tool results, and the model did not answer them.
+                b.special("<turn|>")
+                b.add("\n")
+            )
+            if role != "model" or not modelTurnOpen then (
+                b.special("<|turn>")
+                b.add(role + "\n")
+            )
+            modelTurnOpen = false
+            def calls = json.getArr(message, "tool_calls") otherwise list of json.JsonVal ()
+            def thinking = json.getStr(message, "reasoning") otherwise (json.getStr(message, "reasoning_content") otherwise "")
+            if role == "model" and thinking != "" and i > lastUser and calls.size() > 0 then (
+                b.special("<|channel>")
+                b.add("thought\n" + thinking + "\n")
+                b.special("<channel|>")
+            )
+            def content = contentText(message)
+            b.add(if role == "model" then (withoutThinking(content)) else (content.trim()))
+            for call in calls do (addToolCall(b, call))
+            var responses = 0
+            while calls.size() > 0 and i + 1 + responses < messages.size() and roleOf(messages.at(i + 1 + responses)) == "tool" do (
+                def response = messages.at(i + 1 + responses)
+                var name = json.getStr(response, "name") otherwise "unknown"
+                for call in calls do (
+                    def id = json.getStr(call, "id")
+                    if id != null and id == json.getStr(response, "tool_call_id") then (
+                        name = json.getStr(json.getObj(call, "function"), "name") otherwise name
+                    )
+                )
+                addToolResponse(b, name, response)
+                responses = responses + 1
+            )
+            if responses > 0 then (
+                modelTurnOpen = true
+            ) else (
+                b.special("<turn|>")
+                b.add("\n")
+            )
+        )
+    )
+    if not modelTurnOpen then (
+        b.special("<|turn>")
+        b.add("model\n")
+        if not options.enableThinking and options.emptyThoughtChannel then (
+            b.special("<|channel>")
+            b.add("thought\n")
+            b.special("<channel|>")
+        )
+    )
+    if options.forcedCall != "" then (
+        b.special("<|tool_call>")
+        b.add(options.forcedCall)
+    )
+    b.finish()
+)
+
+export def ToolCall = record (
+    name: string,
+    # JSON text
+    arguments: string
+)
+
+# Reads the arguments of a tool call: `{key:<|"|>text<|"|>,list:[1,true]}`, with `QUOTE` for the quote token.
+def ArgumentReader = class (private def source: string) (
+    private var pos: int = 0
+
+    private def peek = fn (): char -> (if this.pos < this.source.length() then (this.source.charAt(this.pos)) else ('\u0000'))
+
+    private def skipSpace = fn mut (): void -> (
+        while this.pos < this.source.length() and text.isWhitespace(this.source.charAt(this.pos)) do (this.pos = this.pos + 1)
+    )
+
+    # Skips `c` if it comes next.
+    private def take = fn mut (c: char): bool -> (
+        this.skipSpace()
+        if this.pos < this.source.length() and this.peek() == c then (
+            this.pos = this.pos + 1
+            return true
+        )
+        false
+    )
+
+    private def quotedText = fn mut (): string -> (
+        def end = this.source.indexOf(string(QUOTE), this.pos)
+        if end < 0 then (throw exception("Unfinished text in tool call"))
+        def out = this.source.substring(this.pos, end)
+        this.pos = end + 1
+        out
+    )
+
+    private def key = fn mut (): string -> (
+        if this.take(QUOTE) then (
+            def name = this.quotedText()
+            if not this.take(':') then (throw exception("Missing : in tool call"))
+            return name
+        )
+        def end = this.source.indexOf(":", this.pos)
+        if end < 0 then (throw exception("Missing : in tool call"))
+        def name = this.source.substring(this.pos, end).trim()
+        this.pos = end + 1
+        name
+    )
+
+    def object = fn mut (): shared json.JsonVal -> (
+        if not this.take('{') then (throw exception("Missing { in tool call"))
+        def fields = map of (string, json.JsonVal) ()
+        if this.take('}') then (return json.JsonObj(freeze(fields)))
+        while true do (
+            def name = this.key()
+            fields.put(name, this.value())
+            if this.take('}') then (break)
+            if not this.take(',') then (throw exception("Missing , in tool call"))
+        )
+        json.JsonObj(freeze(fields))
+    )
+
+    private def value = fn mut (): shared json.JsonVal -> (
+        this.skipSpace()
+        if this.take(QUOTE) then (return json.JsonStr(this.quotedText()))
+        if this.peek() == '{' then (return this.object())
+        if this.take('[') then (
+            def items = list of json.JsonVal ()
+            if this.take(']') then (return json.JsonArr(freeze(items)))
+            while true do (
+                items.add(this.value())
+                if this.take(']') then (break)
+                if not this.take(',') then (throw exception("Missing , in tool call"))
+            )
+            return json.JsonArr(freeze(items))
+        )
+        def from = this.pos
+        while this.pos < this.source.length() and this.peek() != ',' and this.peek() != '}' and this.peek() != ']' do (this.pos = this.pos + 1)
+        def word = this.source.substring(from, this.pos).trim()
+        if word == "true" or word == "false" then (return json.JsonBool(word == "true"))
+        if word == "null" or word == "None" then (return json.JsonNull())
+        def whole = text.parseLong(word)
+        if whole != null then (return json.JsonInt(whole))
+        # Only text that JSON accepts as a number: not `NaN` or `1f`.
+        def number = json.parse(word)
+        if number is json.JFloat then (return number)
+        json.JsonStr(word)
+    )
+
+    def atEnd = fn mut (): bool -> (
+        this.skipSpace()
+        this.pos >= this.source.length()
+    )
+)
+
+# Parses `call:name{...}`, or returns `null` if it is malformed.
+def parseToolCall = fn (source: string): ToolCall? -> (
+    def brace = source.indexOf("{")
+    if not source.startsWith("call:") or brace < 0 then (return null)
+    def reader = ArgumentReader(source.substring(brace, source.length()))
+    try (
+        def arguments = reader.object()
+        if not reader.atEnd() then (return null)
+        ToolCall(source.substring(5, brace).trim(), json.stringify(arguments))
+    ) catch _ (null)
+)
+
+# Splits the generated tokens into the text of the answer, reasoning, and tool calls.
+export def OutputParser = class (
+    private def vocab: shared list of string,
+    private def decoder: mut tok.StreamDecoder,
+    forcedCall: string = ""
+) (
+    private var inThought: bool = false
+    # The first line of a thought channel is its name.
+    private var inChannelName: bool = false
+    private var inCall: bool = forcedCall != ""
+    private var call: string = forcedCall
+    private var content: string = ""
+    private var reasoning: string = ""
+    # Line ends of the reasoning so far. The ones at its end are part of the format.
+    private var heldNewlines: string = ""
+    private def calls: mut list of ToolCall = list of ToolCall ()
+
+    private def append = fn mut (s: string): void -> (
+        if this.inCall then (
+            this.call = this.call + s
+        ) else if this.inThought then (
+            var rest = s
+            if this.inChannelName then (
+                def end = rest.indexOf("\n")
+                if end < 0 then (return)
+                this.inChannelName = false
+                rest = rest.substring(end + 1, rest.length())
+            )
+            rest = this.heldNewlines + rest
+            var end = rest.length()
+            while end > 0 and rest.charAt(end - 1) == '\n' do (end = end - 1)
+            this.reasoning = this.reasoning + rest.substring(0, end)
+            this.heldNewlines = rest.substring(end, rest.length())
+        ) else (this.content = this.content + s)
+    )
+
+    private def endCall = fn mut (): void -> (
+        def parsed = parseToolCall(this.call)
+        def raw = this.call.replace(string(QUOTE), "\"")
+        this.inCall = false
+        this.call = ""
+        # A malformed call is still worth showing.
+        if parsed != null then (this.calls.add(parsed)) else if raw != "" then (this.content = this.content + raw)
+    )
+
+    def push = fn mut (id: int): void -> (
+        def name = if id >= 0 and id < this.vocab.size() then (this.vocab.at(id)) else ("")
+        match name
+            case "<|channel>" then (
+                this.append(this.decoder.flush())
+                this.inThought = true
+                this.inChannelName = true
+                this.heldNewlines = ""
+            )
+            case "<channel|>" then (
+                this.append(this.decoder.flush())
+                this.inThought = false
+            )
+            case "<|tool_call>" then (
+                this.append(this.decoder.flush())
+                this.inThought = false
+                this.inCall = true
+                this.call = ""
+            )
+            case "<tool_call|>" then (
+                this.append(this.decoder.flush())
+                if this.inCall then (this.endCall())
+            )
+            case "<|\"|>" then (
+                this.append(this.decoder.flush())
+                this.append(if this.inCall then (string(QUOTE)) else ("\""))
+            )
+            else (this.append(this.decoder.push(id)))
+    )
+
+    # Call at the end of the answer. `complete` tells that the model ended it, not a token limit.
+    def finish = fn mut (complete: bool): void -> (
+        this.append(this.decoder.flush())
+        if this.inCall and complete then (this.endCall())
+    )
+
+    # Returns the text of the answer since the last call.
+    def takeContent = fn mut (): string -> (
+        def out = this.content
+        this.content = ""
+        out
+    )
+
+    # Returns the reasoning since the last call.
+    def takeReasoning = fn mut (): string -> (
+        def out = this.reasoning
+        this.reasoning = ""
+        out
+    )
+
+    # Returns the tool calls since the last call.
+    def takeCalls = fn mut (): shared list of ToolCall -> (
+        def out = freeze(collections.copyOf(this.calls))
+        this.calls.clear()
+        out
+    )
+)

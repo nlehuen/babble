@@ -146,6 +146,10 @@ export def parseHeader = fn io (region: io.MappedRegion): GgufMeta -> (
                     def arr = list of int ()
                     for _ in 0..<count do (arr.add(c.readI32LE(region)))
                     intArrays.put(key, IntArray(freeze(arr)))
+                ) else if elemType == VT_BOOL and count <= 4096 then (
+                    def arr = list of int ()
+                    for _ in 0..<count do (arr.add(c.readU8(region)))
+                    intArrays.put(key, IntArray(freeze(arr)))
                 ) else (
                     for _ in 0..<count do (skipGgufScalar(c, region, elemType))
                 )
@@ -275,6 +279,21 @@ export def load2D = fn io (
 )
 
 # Memory-maps the 3-D tensor `name`, which must have shape `[d0, d1, d2]`.
+# Like `load3D`, for a tensor stored as `[d0 // parts, parts * d1, d2]`: each matrix is split into `parts` matrices, which
+# follow each other in the result.
+export def load3DSplit = fn io (
+    region: io.MappedRegion,
+    m: GgufMeta,
+    name: string,
+    d0: dim,
+    d1: dim,
+    d2: dim,
+    parts: int
+): shared tensor of (float, d0, d1, d2) -> (
+    def info = tensorInfoOf(m, name, list(d0 // parts, parts * d1, d2))
+    (tensor of (float, d0, d1, d2)).fromMmap(region, info.byteOffset, ggmlTypeToFormat(info.ggmlType))
+)
+
 export def load3D = fn io (
     region: io.MappedRegion,
     m: GgufMeta,

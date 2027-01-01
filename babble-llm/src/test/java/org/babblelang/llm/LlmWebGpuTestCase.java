@@ -23,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * End-to-end WebAssembly 3.0 + WebGPU verification for {@code babble-llm} ({@code BIP092-I4}):
  * compiles {@code llm/webgpu_browser.ba} with {@code --gpu=webgpu} at {@code -O2}, executes
- * synthetic Gemma 4 ({@code Q8_0}), DeepSeek-R1 Llama 3.1 ({@code Q4_K}/{@code Q6_K}), Qwen2
+ * synthetic Gemma 3 ({@code Q8_0}), DeepSeek-R1 Llama 3.1 ({@code Q4_K}/{@code Q6_K}), Qwen2
  * ({@code Q8_0} + QKV bias), and Mistral 5 Nano {@code NemoChonk} ({@code MXFP4} MoE {@code
  * matmulIndexed}) GGUF v3 inference inside live headless Chrome + SwiftShader WebGPU, and asserts
  * {@code cosine >= 0.9999} logit parity and identical greedy generated tokens against JVM CPU.
@@ -48,11 +48,11 @@ final class LlmWebGpuTestCase {
         Path webDir = tempDir.resolve("llm_webgpu");
         Files.createDirectories(webDir);
 
-        Path gemmaPath = webDir.resolve("gemma4.gguf");
+        Path gemmaPath = webDir.resolve("gemma3.gguf");
         Path llamaPath = webDir.resolve("llama31.gguf");
         Path qwenPath = webDir.resolve("qwen2.gguf");
         Path nemoPath = webDir.resolve("nemochonk.gguf");
-        LlmInferTestCase.writeSyntheticGemma4Gguf(gemmaPath);
+        LlmInferTestCase.writeSyntheticGemma3Gguf(gemmaPath);
         LlmInferTestCase.writeSyntheticDeepSeekLlama31Gguf(llamaPath);
         LlmInferTestCase.writeSyntheticQwen2Gguf(qwenPath);
         LlmInferTestCase.writeSyntheticNemoChonkGguf(nemoPath);
@@ -101,7 +101,7 @@ final class LlmWebGpuTestCase {
                     throw new Error('Expected WebGPU active, got gpuInfo=' + info);
                   }
                   const rGemma = await inst.babble.runGgufBytes(
-                    await loadBytes('./gemma4.gguf'), 'hello world', 4, 0.0, 1, 1.0, 42, 32);
+                    await loadBytes('./gemma3.gguf'), 'hello world', 4, 0.0, 1, 1.0, 42, 32);
                   const rLlama = await inst.babble.runGgufBytes(
                     await loadBytes('./llama31.gguf'),
                     '<\\uFF5CUser\\uFF5C>hi 2026<\\uFF5CAssistant\\uFF5C><think>\\n',
@@ -176,7 +176,7 @@ final class LlmWebGpuTestCase {
         Assertions.assertTrue(nodeProc.waitFor(60, TimeUnit.SECONDS), nodeOut);
         Assertions.assertEquals(0, nodeProc.exitValue(), nodeOut);
 
-        assertParity("Gemma4 Q8_0 (Node Wasm)", gemmaCpu, extractLine(nodeOut, "GEMMA>>>"));
+        assertParity("Gemma3 Q8_0 (Node Wasm)", gemmaCpu, extractLine(nodeOut, "GEMMA>>>"));
         assertParity(
                 "DeepSeek-Llama3.1 Q4_K/Q6_K (Node Wasm)",
                 llamaCpu,
@@ -192,7 +192,7 @@ final class LlmWebGpuTestCase {
         if (nl > 0) {
             json = json.substring(0, nl).trim();
         }
-        assertParity("Gemma4 Q8_0 (WebGPU)", gemmaCpu, extractJsonField(json, "rGemma"));
+        assertParity("Gemma3 Q8_0 (WebGPU)", gemmaCpu, extractJsonField(json, "rGemma"));
         assertParity(
                 "DeepSeek-Llama3.1 Q4_K/Q6_K (WebGPU)", llamaCpu, extractJsonField(json, "rLlama"));
         assertParity("Qwen2 Q8_0+bias (WebGPU)", qwenCpu, extractJsonField(json, "rQwen"));

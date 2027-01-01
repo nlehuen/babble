@@ -44,9 +44,9 @@ final class LlmInferTestCase {
     @TempDir Path tempDir;
 
     @Test
-    void syntheticGemma4GgufBitIdenticalAcrossAllModes() throws Exception {
-        Path ggufPath = tempDir.resolve("tiny-gemma4.gguf");
-        writeSyntheticGemma4Gguf(ggufPath);
+    void syntheticGemma3GgufBitIdenticalAcrossAllModes() throws Exception {
+        Path ggufPath = tempDir.resolve("tiny-gemma3.gguf");
+        writeSyntheticGemma3Gguf(ggufPath);
 
         String driver =
                 """
@@ -465,9 +465,9 @@ final class LlmInferTestCase {
 
     // ---- Synthetic GGUF v3 binary writer ----
 
-    private record TensorSpec(String name, long[] ggufDims, int ggmlType, byte[] data) {}
+    record TensorSpec(String name, long[] ggufDims, int ggmlType, byte[] data) {}
 
-    static void writeSyntheticGemma4Gguf(Path path) throws IOException {
+    static void writeSyntheticGemma3Gguf(Path path) throws IOException {
         int vocab = 8;
         int dModel = 32; // multiple of 32 for Q8_0 quantized weight blocks!
         int ffnDim = 32;
@@ -517,20 +517,20 @@ final class LlmInferTestCase {
         }
 
         Map<String, Object> kv = new LinkedHashMap<>();
-        kv.put("general.architecture", "gemma4");
+        kv.put("general.architecture", "gemma3");
         kv.put("general.alignment", 32);
-        kv.put("gemma4.embedding_length", dModel);
-        kv.put("gemma4.feed_forward_length", ffnDim);
-        kv.put("gemma4.block_count", nLayers);
-        kv.put("gemma4.attention.head_count", nHeads);
-        kv.put("gemma4.attention.head_count_kv", nKvHeads);
-        kv.put("gemma4.attention.key_length", headDim);
-        kv.put("gemma4.context_length", 32);
-        kv.put("gemma4.attention.sliding_window", 4);
-        kv.put("gemma4.rope.freq_base_local", 10000.0f);
-        kv.put("gemma4.rope.freq_base", 1000000.0f);
-        kv.put("gemma4.attention.global_layer_period", 2);
-        kv.put("gemma4.attention.layer_norm_rms_epsilon", 1.0e-6f);
+        kv.put("gemma3.embedding_length", dModel);
+        kv.put("gemma3.feed_forward_length", ffnDim);
+        kv.put("gemma3.block_count", nLayers);
+        kv.put("gemma3.attention.head_count", nHeads);
+        kv.put("gemma3.attention.head_count_kv", nKvHeads);
+        kv.put("gemma3.attention.key_length", headDim);
+        kv.put("gemma3.context_length", 32);
+        kv.put("gemma3.attention.sliding_window", 4);
+        kv.put("gemma3.rope.freq_base_local", 10000.0f);
+        kv.put("gemma3.rope.freq_base", 1000000.0f);
+        kv.put("gemma3.attention.global_layer_period", 2);
+        kv.put("gemma3.attention.layer_norm_rms_epsilon", 1.0e-6f);
         kv.put("tokenizer.ggml.tokens", tokens);
         kv.put("tokenizer.ggml.bos_token_id", 2);
         kv.put("tokenizer.ggml.eos_token_id", 1);
@@ -684,7 +684,7 @@ final class LlmInferTestCase {
         writeGguf(path, kv, tensors);
     }
 
-    private static void writeGguf(Path path, Map<String, Object> kv, List<TensorSpec> tensors)
+    static void writeGguf(Path path, Map<String, Object> kv, List<TensorSpec> tensors)
             throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         writeI32(out, 0x46554747); // "GGUF"
@@ -701,6 +701,9 @@ final class LlmInferTestCase {
             } else if (v instanceof Integer iv) {
                 writeI32(out, 5);
                 writeI32(out, iv);
+            } else if (v instanceof Long lv) {
+                writeI32(out, 4); // uint32, the type that llama.cpp expects
+                writeI32(out, lv.intValue());
             } else if (v instanceof Float fv) {
                 writeI32(out, 6);
                 writeI32(out, Float.floatToRawIntBits(fv));
@@ -714,6 +717,12 @@ final class LlmInferTestCase {
                     writeI64(out, list.size());
                     for (Object item : list) {
                         writeI32(out, (Integer) item);
+                    }
+                } else if (!list.isEmpty() && list.get(0) instanceof Boolean) {
+                    writeI32(out, 7);
+                    writeI64(out, list.size());
+                    for (Object item : list) {
+                        out.write((Boolean) item ? 1 : 0);
                     }
                 } else {
                     writeI32(out, 8);
@@ -2475,7 +2484,7 @@ final class LlmInferTestCase {
         }
     }
 
-    private static float[] parseBitsList(String csv) {
+    static float[] parseBitsList(String csv) {
         String[] toks = csv.split(",");
         float[] out = new float[toks.length];
         for (int i = 0; i < toks.length; i++) {

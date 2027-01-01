@@ -1,6 +1,6 @@
 # Browser & WebAssembly 3.0 WebGPU entry point for Babble LLM (`BIP092-D9`).
 #
-# Runs zero-repack GGUF v3 Transformer (Gemma 4, DeepSeek-R1 Llama 3.1, Qwen2) and hybrid
+# Runs zero-repack GGUF v3 Transformer (Gemma 3, Gemma 4, DeepSeek-R1 Llama 3.1, Qwen2) and hybrid
 # Mistral 5 Nano (`NemoChonk`) MoE inference over an in-memory `array of byte` via
 # `std/io.BytesMappedRegion` with zero filesystem or network host dependencies.
 
@@ -8,6 +8,8 @@ def gpu = import("std/gpu")
 def io = import("std/io")
 def math = import("std/math")
 def sys = import("std/sys")
+def g4 = import("./gemma4.ba")
+def ses = import("./gemma4_session.ba")
 def gguf = import("./gguf.ba")
 def mdl = import("./model.ba")
 def nc = import("./nemochonk.ba")
@@ -24,6 +26,14 @@ export def gpuInfo = fn io (): string -> (
         string(gpu.vramUsedBytes())
 )
 
+def resultText = fn (tokenizer: tok.Tokenizer, tokens: shared list of int, logits: list of float): string -> (
+    var tokStr = ""
+    for t in tokens do (tokStr = tokStr + string(t) + ",")
+    var bitStr = ""
+    for lg in logits do (bitStr = bitStr + string(math.floatToRawBits(lg)) + ",")
+    tokenizer.decode(tokens) + "||" + tokStr + "||" + bitStr
+)
+
 # Runs GGUF v3 prefill + autoregressive decode over an in-memory `.gguf` byte buffer and returns
 # `decodedText||tok0,tok1,...||rawFloatBits0,rawFloatBits1,...`.
 export def runGgufBytes = fn io (
@@ -38,10 +48,17 @@ export def runGgufBytes = fn io (
 ): string -> (
     def region = io.BytesMappedRegion(ggufBytes, 0L, long(ggufBytes.size()))
     def meta = gguf.parseHeader(region)
-    def arch = gguf.metaString(meta, "general.architecture", "gemma4")
+    def arch = gguf.metaString(meta, "general.architecture", "gemma3")
     def tokenizer = tok.fromGguf(meta)
     def promptIds = tokenizer.encode(prompt)
     def rng = sys.Lcg32(seed)
+
+    if arch == "gemma4" then (
+        def model = g4.loadWeights(region, meta, g4.readConfig(meta))
+        def context = effectiveKvLen(model.config.maxSeqLen, maxSeq)
+        def res = ses.generateTokens(model, tokenizer, promptIds, maxTokens, context, ses.Sampling(temperature, topK, topP, seed))
+        return resultText(tokenizer, res.tokens, res.logits)
+    )
 
     if arch == "nemochonk" then (
         def cfg = nc.readConfig(meta)

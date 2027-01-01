@@ -1,0 +1,210 @@
+# A Gemma 4 conversation: generates answers to chat requests and keeps the KV cache of the last prompt, so that the next
+# request only runs the tokens that are new.
+
+def gpu = import("std/gpu")
+def math = import("std/math")
+def sys = import("std/sys")
+def text = import("std/text")
+def time = import("std/time")
+def g4 = import("./gemma4.ba")
+def chat = import("./gemma4_chat.ba")
+def smp = import("./sampler.ba")
+def tok = import("./tokenizer.ba")
+
+export def Sampling = record (
+    temperature: float = 1.0f,
+    topK: int = 64,
+    topP: float = 0.95f,
+    seed: int = 42
+)
+
+# Receives an answer while the model writes it.
+export def AnswerSink = interface (
+    def onContent: fn mut io (s: string): void
+    def onReasoning: fn mut io (s: string): void
+    def onToolCall: fn mut io (call: chat.ToolCall): void
+)
+
+export def Answer = record (
+    # Why the answer ended, in OpenAI's words: `stop`, `length`, or `tool_calls`
+    finishReason: string,
+    promptTokens: int,
+    # Prompt tokens that were still in the KV cache
+    cachedTokens: int,
+    generatedTokens: int,
+    prefillTime: time.Duration,
+    decodeTime: time.Duration
+) (
+    def summary = fn (): string -> (
+        def perSecond = fn (tokens: int, t: time.Duration): string -> (
+            text.formatFixed(double(tokens) / math.max(t.inSecondsDouble(), 1.0e-6), 1) + " tok/s"
+        )
+        "prompt " + this.promptTokens + " tok (" + this.cachedTokens + " cached, " +
+            perSecond(this.promptTokens - this.cachedTokens, this.prefillTime) + "), answer " + this.generatedTokens +
+            " tok (" + perSecond(this.generatedTokens, this.decodeTime) + "), " + this.finishReason
+    )
+)
+
+# Cuts the text of an answer at the first of the `stops`, and holds back text that may be the start of one.
+def StopFilter = class (private def stops: shared list of string) (
+    private var held: string = ""
+    var hit: bool = false
+
+    # Returns the text that can be shown.
+    def push = fn mut (s: string): string -> (
+        if this.hit then (return "")
+        this.held = this.held + s
+        var cut = this.held.length()
+        for stop in this.stops do (
+            def at = this.held.indexOf(stop)
+            if at >= 0 and at <= cut then (
+                cut = at
+                this.hit = true
+            )
+        )
+        if not this.hit then (
+            for stop in this.stops do (
+                var len = math.min(stop.length() - 1, this.held.length())
+                while len > 0 and not stop.startsWith(this.held.substring(this.held.length() - len, this.held.length())) do (len = len - 1)
+                cut = math.min(cut, this.held.length() - len)
+            )
+        )
+        def out = this.held.substring(0, cut)
+        this.held = this.held.substring(cut, this.held.length())
+        out
+    )
+
+    def finish = fn mut (): string -> (if this.hit then ("") else (this.held))
+)
+
+export def Gemma4Session = class (
+    private def model: g4.Gemma4Model,
+    def tokenizer: mut shared tok.Tokenizer,
+    # Most tokens of a prompt and its answer together
+    def contextSize: int,
+    private def gpuLayers: int = -1
+) (
+    private def state: mut g4.Gemma4State = g4.allocateState(this.model, this.contextSize)
+    # The tokens in `state`
+    private def cached: mut list of int = list of int ()
+
+    def reset = fn mut (): void -> (
+        this.state.reset()
+        this.cached.clear()
+    )
+
+    # Keeps the longest start of `promptIds` that is in the KV cache and returns its length.
+    private def reuse = fn mut (promptIds: list of int): int -> (
+        def most = math.min(this.cached.size(), promptIds.size() - 1)
+        var common = 0
+        while common < most and this.cached.at(common) == promptIds.at(common) do (common = common + 1)
+        if not this.state.canTruncate(common) then (common = 0)
+        if common == 0 then (
+            this.reset()
+            return 0
+        )
+        this.state.truncate(common)
+        while this.cached.size() > common do (this.cached.remove(this.cached.size() - 1))
+        common
+    )
+
+    private def run = fn mut (ids: list of int): shared tensor? of (float, this.model.config.vocabSize) -> (
+        def logits = g4.runTokens(this.model, ids, this.state, true, this.gpuLayers)
+        for id in ids do (this.cached.add(id))
+        logits
+    )
+
+    # Writes the model's answer to `promptIds`, of at most `maxTokens` tokens, to `sink`. `forcedCall` is the start of a
+    # tool call at the end of the prompt (see `PromptOptions`).
+    def answer = fn mut io (
+        promptIds: list of int,
+        maxTokens: int,
+        sampling: Sampling,
+        stops: shared list of string,
+        forcedCall: string,
+        sink: mut AnswerSink
+    ): Answer -> (
+        if promptIds.size() >= this.contextSize then (
+            throw exception("The prompt has " + promptIds.size() + " tokens, but the context size is " + this.contextSize)
+        )
+        def watch = time.stopwatch()
+        def reused = this.reuse(promptIds)
+        def fresh = list of int ()
+        for i in reused..<promptIds.size() do (fresh.add(promptIds.at(i)))
+        var logits = this.run(fresh)
+        gpu.sync()
+        # The next prompt usually continues this one, and not what the model writes now.
+        this.state.dropOld(0)
+        def prefillTime = watch.elapsed()
+        watch.reset()
+
+        def rng = sys.Lcg32(sampling.seed)
+        def parser = chat.OutputParser(this.tokenizer.vocab, this.tokenizer.newStreamDecoder(), forcedCall)
+        def filter = StopFilter(stops)
+        def limit = math.min(maxTokens, this.contextSize - promptIds.size())
+        var generated = 0
+        var ended = false
+        var called = false
+        while generated < limit and not ended and not filter.hit do (
+            def id = smp.sampleToken(logits!, sampling.temperature, sampling.topK, sampling.topP, rng)
+            generated = generated + 1
+            if this.tokenizer.stopIds.contains(id) then (
+                ended = true
+            ) else (parser.push(id))
+            if ended or generated == limit then (parser.finish(ended))
+            def reasoning = parser.takeReasoning()
+            if reasoning != "" then (sink.onReasoning(reasoning))
+            def content = filter.push(parser.takeContent())
+            if content != "" then (sink.onContent(content))
+            for call in parser.takeCalls() do (
+                if not filter.hit then (
+                    called = true
+                    sink.onToolCall(call)
+                )
+            )
+            if not ended and generated < limit and not filter.hit then (logits = this.run(list(id)))
+        )
+        def rest = filter.finish()
+        if rest != "" then (sink.onContent(rest))
+        Answer(
+            if called and (ended or filter.hit) then ("tool_calls") else if ended or filter.hit then ("stop") else ("length"),
+            promptIds.size(),
+            reused,
+            generated,
+            prefillTime,
+            watch.elapsed()
+        )
+    )
+)
+
+export def Generated = record (
+    tokens: shared list of int,
+    # Logits after the last token that the model read
+    logits: shared list of float
+)
+
+# Continues `promptIds` without a chat format, for up to `maxTokens` tokens and at most `contextSize` with the prompt.
+export def generateTokens = fn (
+    model: g4.Gemma4Model,
+    tokenizer: tok.Tokenizer,
+    promptIds: list of int,
+    maxTokens: int,
+    contextSize: int,
+    sampling: Sampling,
+    gpuLayers: int = -1
+): Generated -> (
+    def state = g4.allocateState(model, contextSize)
+    def rng = sys.Lcg32(sampling.seed)
+    def prompt = list of int ()
+    for i in 0..<math.min(promptIds.size(), contextSize) do (prompt.add(promptIds.at(i)))
+    var logits = g4.runTokens(model, prompt, state, true, gpuLayers)
+    def out = list of int ()
+    while out.size() < maxTokens and state.count < contextSize and logits != null do (
+        def id = smp.sampleToken(logits, sampling.temperature, sampling.topK, sampling.topP, rng)
+        out.add(id)
+        if tokenizer.stopIds.contains(id) then (break)
+        logits = g4.runTokens(model, list(id), state, true, gpuLayers)
+    )
+    def lastLogits = if logits != null then (logits.toList()) else (list of float ())
+    Generated(freeze(out), freeze(lastLogits))
+)

@@ -1,0 +1,449 @@
+# HTTP server with OpenAI's chat completions API for Gemma 4, enough for OpenAI clients and for agents such as the
+# Antigravity SDK:
+#   GET  /health
+#   GET  /v1/models
+#   POST /v1/chat/completions   text, tools, and streaming
+#
+# Requests run one after the other. Each connection serves one request.
+
+def io = import("std/io")
+def json = import("std/json")
+def math = import("std/math")
+def net = import("std/net")
+def text = import("std/text")
+def time = import("std/time")
+def chat = import("./gemma4_chat.ba")
+def ses = import("./gemma4_session.ba")
+
+def MAX_HEADER_BYTES: int = 65536
+def MAX_BODY_BYTES: int = 67108864
+def READ_TIMEOUT_SECONDS: long = 10L
+
+export def ServerConfig = record (
+    modelName: string,
+    sampling: ses.Sampling,
+    # Whether the model expects an empty thought channel before an answer without reasoning
+    emptyThoughtChannel: bool,
+    quiet: bool = false
+)
+
+# A request that the client has to fix.
+def BadRequest = record (status: int, message: string)
+
+def HttpRequest = record (
+    method: string,
+    path: string,
+    body: string
+)
+
+# --- HTTP ---
+
+# Reads the bytes of one connection.
+def RequestReader = class (private def stream: mut shared net.TcpStream) (
+    private def buffer: mut array of byte = array of byte (65536)
+    private var start: int = 0
+    private var end: int = 0
+
+    # The next byte, or -1 at the end of the stream.
+    def next = fn mut io (): int -> (
+        if this.start == this.end then (
+            this.start = 0
+            this.end = this.stream.read(this.buffer)
+            if this.end <= 0 then (
+                this.end = 0
+                return -1
+            )
+        )
+        this.start = this.start + 1
+        this.buffer.getU8(this.start - 1)
+    )
+
+    # A line without its line end, or `null` at the end of the stream.
+    def line = fn mut io (): string? -> (
+        def out = text.StringBuilder()
+        while true do (
+            def b = this.next()
+            if b < 0 then (return null)
+            if b == 10 then (break)
+            if out.length() >= MAX_HEADER_BYTES then (throw BadRequest(431, "Header line is too long"))
+            if b != 13 then (out.append(string(char(b))))
+        )
+        out.toString()
+    )
+
+    # Adds the next `count` bytes to `out`.
+    def copyTo = fn mut io (out: mut io.BytesWriter, count: int): void -> (
+        var left = count
+        while left > 0 do (
+            if this.start == this.end then (
+                def b = this.next()
+                if b < 0 then (throw BadRequest(400, "The request body is incomplete"))
+                this.start = this.start - 1
+            )
+            def n = math.min(left, this.end - this.start)
+            out.write(this.buffer, this.start, n)
+            this.start = this.start + n
+            left = left - n
+        )
+    )
+)
+
+def sendText = fn io (stream: mut net.TcpStream, s: string): void -> (
+    def bytes = text.encodeUtf8(s)
+    stream.write(bytes)
+    stream.flush()
+)
+
+def readChunkedBody = fn io (reader: mut RequestReader, out: mut io.BytesWriter): void -> (
+    var total = 0
+    while true do (
+        def sizeLine = reader.line() otherwise ""
+        def size = text.parseInt(text.split(sizeLine, ";").at(0).trim(), 16) otherwise -1
+        if size < 0 then (throw BadRequest(400, "Invalid chunk size"))
+        if size > MAX_BODY_BYTES - total then (throw BadRequest(413, "The request body is too large"))
+        if size == 0 then (break)
+        total = total + size
+        reader.copyTo(out, size)
+        reader.line()
+    )
+    # Trailers, up to an empty line
+    while (reader.line() otherwise "") != "" do (null)
+)
+
+# Reads a request, or returns `null` if the client closed the connection.
+def readRequest = fn io (stream: mut shared net.TcpStream): HttpRequest? -> (
+    def reader = RequestReader(stream)
+    def requestLine = reader.line() otherwise (return null)
+    def parts = text.split(requestLine, " ")
+    if parts.size() != 3 then (throw BadRequest(400, "Invalid request line"))
+    def headers = map of (string, string) ()
+    var size = 0
+    while true do (
+        def line = reader.line() otherwise (throw BadRequest(400, "The request is incomplete"))
+        if line == "" then (break)
+        size = size + line.length()
+        if size > MAX_HEADER_BYTES then (throw BadRequest(431, "The headers are too long"))
+        def colon = line.indexOf(":")
+        if colon > 0 then (headers.put(text.toAsciiLower(line.substring(0, colon)), line.substring(colon + 1, line.length()).trim()))
+    )
+    if text.toAsciiLower(headers.getOrDefault("expect", "")) == "100-continue" then (sendText(stream, "HTTP/1.1 100 Continue\r\n\r\n"))
+    def body = io.BytesWriter()
+    if text.toAsciiLower(headers.getOrDefault("transfer-encoding", "")).endsWith("chunked") then (
+        readChunkedBody(reader, body)
+    ) else (
+        def length = text.parseLong(headers.getOrDefault("content-length", "0")) otherwise -1L
+        if length < 0L then (throw BadRequest(400, "Invalid Content-Length"))
+        if length > long(MAX_BODY_BYTES) then (throw BadRequest(413, "The request body is too large"))
+        reader.copyTo(body, int(length))
+    )
+    HttpRequest(parts.at(0), text.split(parts.at(1), "?").at(0), text.decodeUtf8Lossy(body.toBytes()))
+)
+
+def statusText = fn (status: int): string -> (
+    match status
+        case 200 then ("OK")
+        case 400 then ("Bad Request")
+        case 404 then ("Not Found")
+        case 405 then ("Method Not Allowed")
+        case 413 then ("Content Too Large")
+        case 431 then ("Request Header Fields Too Large")
+        else ("Internal Server Error")
+)
+
+def sendJson = fn io (stream: mut net.TcpStream, status: int, body: json.JsonVal): void -> (
+    def payload = json.stringify(body)
+    sendText(
+        stream,
+        "HTTP/1.1 " + status + " " + statusText(status) + "\r\nContent-Type: application/json\r\nContent-Length: " +
+            text.utf8Length(payload) + "\r\nConnection: close\r\n\r\n" + payload
+    )
+)
+
+def sendError = fn io (stream: mut net.TcpStream, status: int, message: string): void -> (
+    sendJson(stream, status, errorBody(status, message))
+)
+
+def errorBody = fn (status: int, message: string): shared json.JsonVal -> (
+    def kind = if status < 500 then ("invalid_request_error") else ("server_error")
+    object(list(tuple("error", object(list(
+        tuple("message", json.JsonStr(message)),
+        tuple("type", json.JsonStr(kind)),
+        tuple("code", json.JsonInt(long(status)))
+    )))))
+)
+
+def object = fn (fields: list of (tuple of (string, shared json.JsonVal))): shared json.JsonVal -> (
+    def out = map of (string, json.JsonVal) ()
+    for f in fields do (out.put(f.get(0), f.get(1)))
+    json.JsonObj(freeze(out))
+)
+
+def array1 = fn (item: shared json.JsonVal): shared json.JsonVal -> (json.JsonArr(freeze(list of json.JsonVal (item))))
+
+# --- Chat completions ---
+
+def ChatRequest = record (
+    promptIds: shared list of int,
+    forcedCall: string,
+    maxTokens: int,
+    sampling: ses.Sampling,
+    stops: shared list of string,
+    stream: bool,
+    includeUsage: bool
+)
+
+# The start of the tool call that `tool_choice` asks for, or "".
+def forcedCallOf = fn (choice: json.JsonVal?, tools: list of json.JsonVal): string -> (
+    if json.asStr(choice) == "required" and tools.size() > 0 then (return "call:")
+    def name = json.getStr(json.getObj(choice, "function"), "name")
+    if name == null then (return "")
+    for tool in tools do (if json.getStr(json.getObj(tool, "function"), "name") == name then (return "call:" + name + "{"))
+    throw exception("tool_choice names an unknown tool: " + name)
+)
+
+def stopsOf = fn (stop: json.JsonVal?): shared list of string -> (
+    def out = list of string ()
+    def one = json.asStr(stop)
+    if one != null and one != "" then (out.add(one))
+    def many = json.asArr(stop)
+    if many != null then (
+        for item in many do (
+            def s = json.asStr(item) otherwise ""
+            if s != "" then (out.add(s))
+        )
+    )
+    freeze(out)
+)
+
+def parseChatRequest = fn (body: string, config: ServerConfig, session: mut shared ses.Gemma4Session): ChatRequest -> (
+    def root = json.parse(body)
+    if not json.isObj(root) then (throw exception("The request body is not a JSON object"))
+    def messages = json.getArr(root, "messages") otherwise (throw exception("messages is missing"))
+    if (json.getInt(root, "n") otherwise 1) != 1 then (throw exception("Only n = 1 is supported"))
+    def format = json.getStr(json.getObj(root, "response_format"), "type") otherwise "text"
+    if format != "text" then (throw exception("response_format " + format + " is not supported"))
+    def choice = json.getField(root, "tool_choice")
+    def tools = if json.asStr(choice) == "none" then (
+        list of json.JsonVal ()
+    ) else (json.getArr(root, "tools") otherwise list of json.JsonVal ())
+    def forcedCall = forcedCallOf(choice, tools)
+    def effort = json.getStr(root, "reasoning_effort") otherwise "none"
+    def thinking = json.getBool(json.getObj(root, "chat_template_kwargs"), "enable_thinking") otherwise (effort != "none")
+    def promptIds = chat.renderPrompt(
+        session.tokenizer,
+        messages,
+        tools,
+        # A forced call starts right away, without reasoning.
+        chat.PromptOptions(thinking and forcedCall == "", config.emptyThoughtChannel, forcedCall)
+    )
+    if promptIds.size() >= session.contextSize then (
+        throw exception(
+            "The prompt has " + promptIds.size() + " tokens, but the context size is " + session.contextSize +
+                " tokens. Start the server with a larger --max-seq"
+        )
+    )
+    def maxTokens = json.getInt(root, "max_completion_tokens") otherwise (json.getInt(root, "max_tokens") otherwise session.contextSize)
+    if maxTokens < 1 then (throw exception("max_tokens must be at least 1"))
+    def base = config.sampling
+    ChatRequest(
+        promptIds,
+        forcedCall,
+        maxTokens,
+        ses.Sampling(
+            float(json.getFloat(root, "temperature") otherwise double(base.temperature)),
+            json.getInt(root, "top_k") otherwise base.topK,
+            float(json.getFloat(root, "top_p") otherwise double(base.topP)),
+            json.getInt(root, "seed") otherwise base.seed
+        ),
+        stopsOf(json.getField(root, "stop")),
+        json.getBool(root, "stream") otherwise false,
+        json.getBool(json.getObj(root, "stream_options"), "include_usage") otherwise false
+    )
+)
+
+def toolCallJson = fn (id: string, index: int, call: chat.ToolCall): shared json.JsonVal -> (
+    object(list(
+        tuple("index", json.JsonInt(long(index))),
+        tuple("id", json.JsonStr(id)),
+        tuple("type", json.JsonStr("function")),
+        tuple("function", object(list(
+            tuple("name", json.JsonStr(call.name)),
+            tuple("arguments", json.JsonStr(call.arguments))
+        )))
+    ))
+)
+
+def usageJson = fn (answer: ses.Answer): shared json.JsonVal -> (
+    object(list(
+        tuple("prompt_tokens", json.JsonInt(long(answer.promptTokens))),
+        tuple("completion_tokens", json.JsonInt(long(answer.generatedTokens))),
+        tuple("total_tokens", json.JsonInt(long(answer.promptTokens + answer.generatedTokens))),
+        tuple("prompt_tokens_details", object(list(tuple("cached_tokens", json.JsonInt(long(answer.cachedTokens))))))
+    ))
+)
+
+# What all parts of one response have in common.
+def ResponseHead = record (id: string, created: long, modelName: string) (
+    def wrap = fn (kind: string, choices: shared json.JsonVal, usage: shared json.JsonVal?): shared json.JsonVal -> (
+        def fields = list(
+            tuple("id", json.JsonStr(this.id)),
+            tuple("object", json.JsonStr(kind)),
+            tuple("created", json.JsonInt(this.created)),
+            tuple("model", json.JsonStr(this.modelName)),
+            tuple("choices", choices)
+        )
+        if usage != null then (fields.add(tuple("usage", usage)))
+        object(fields)
+    )
+)
+
+def choice = fn (part: string, value: shared json.JsonVal, finishReason: string?): shared json.JsonVal -> (
+    array1(object(list(
+        tuple("index", json.JsonInt(0L)),
+        tuple(part, value),
+        tuple("finish_reason", if finishReason != null then (json.JsonStr(finishReason)) else (json.JsonNull()))
+    )))
+)
+
+# Sends an answer as server-sent events while the model writes it.
+def EventSink = class (private def stream: mut shared net.TcpStream, private def head: ResponseHead) implements ses.AnswerSink (
+    private var calls: int = 0
+
+    def event = fn mut io (body: json.JsonVal): void -> (sendText(this.stream, "data: " + json.stringify(body) + "\n\n"))
+
+    private def delta = fn mut io (name: string, value: shared json.JsonVal): void -> (
+        this.event(this.head.wrap("chat.completion.chunk", choice("delta", object(list(tuple(name, value))), null), null))
+    )
+
+    def begin = fn mut io (): void -> (
+        sendText(this.stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
+        this.delta("role", json.JsonStr("assistant"))
+    )
+
+    def onContent = fn mut io (s: string): void -> (this.delta("content", json.JsonStr(s)))
+    def onReasoning = fn mut io (s: string): void -> (this.delta("reasoning_content", json.JsonStr(s)))
+    def onToolCall = fn mut io (call: chat.ToolCall): void -> (
+        this.delta("tool_calls", array1(toolCallJson(this.head.id + "-" + this.calls, this.calls, call)))
+        this.calls = this.calls + 1
+    )
+
+    def finish = fn mut io (answer: ses.Answer, includeUsage: bool): void -> (
+        this.event(this.head.wrap("chat.completion.chunk", choice("delta", object(list of (tuple of (string, shared json.JsonVal)) ()), answer.finishReason), null))
+        if includeUsage then (
+            this.event(this.head.wrap("chat.completion.chunk", json.JsonArr(freeze(list of json.JsonVal ())), usageJson(answer)))
+        )
+        sendText(this.stream, "data: [DONE]\n\n")
+    )
+)
+
+# Collects a whole answer.
+def MessageSink = class (private def id: string) implements ses.AnswerSink (
+    private def content: mut text.StringBuilder = text.StringBuilder()
+    private def reasoning: mut text.StringBuilder = text.StringBuilder()
+    private def calls: mut list of json.JsonVal = list of json.JsonVal ()
+
+    def onContent = fn mut io (s: string): void -> (this.content.append(s))
+    def onReasoning = fn mut io (s: string): void -> (this.reasoning.append(s))
+    def onToolCall = fn mut io (call: chat.ToolCall): void -> (
+        this.calls.add(toolCallJson(this.id + "-" + this.calls.size(), this.calls.size(), call))
+    )
+
+    def message = fn (): shared json.JsonVal -> (
+        def body = this.content.toString()
+        def thoughts = this.reasoning.toString()
+        def hasCalls = this.calls.size() > 0
+        def fields = list(
+            tuple("role", json.JsonStr("assistant")),
+            tuple("content", if hasCalls and body == "" then (json.JsonNull()) else (json.JsonStr(body)))
+        )
+        if thoughts != "" then (fields.add(tuple("reasoning_content", json.JsonStr(thoughts))))
+        if hasCalls then (
+            def items = list of json.JsonVal ()
+            for c in this.calls do (items.add(c))
+            fields.add(tuple("tool_calls", json.JsonArr(freeze(items))))
+        )
+        object(fields)
+    )
+)
+
+# Answers a chat request and returns a line for the log.
+def completeChat = fn io (
+    stream: mut shared net.TcpStream,
+    request: ChatRequest,
+    config: ServerConfig,
+    session: mut shared ses.Gemma4Session
+): string -> (
+    def millis = time.clock.epochMillis()
+    def head = ResponseHead("chatcmpl-" + millis, millis // 1000L, config.modelName)
+    if request.stream then (
+        def sink = EventSink(stream, head)
+        sink.begin()
+        # The status line is out, so an error can only be one more event.
+        return try (
+            def answer = session.answer(request.promptIds, request.maxTokens, request.sampling, request.stops, request.forcedCall, sink)
+            sink.finish(answer, request.includeUsage)
+            answer.summary()
+        ) catch e (
+            try (sink.event(errorBody(500, "" + e))) catch _ (null)
+            "answer stopped: " + e
+        )
+    )
+    def sink = MessageSink(head.id)
+    def answer = session.answer(request.promptIds, request.maxTokens, request.sampling, request.stops, request.forcedCall, sink)
+    sendJson(stream, 200, head.wrap("chat.completion", choice("message", sink.message(), answer.finishReason), usageJson(answer)))
+    answer.summary()
+)
+
+def modelsJson = fn (config: ServerConfig, session: mut shared ses.Gemma4Session): shared json.JsonVal -> (
+    object(list(
+        tuple("object", json.JsonStr("list")),
+        tuple("data", array1(object(list(
+            tuple("id", json.JsonStr(config.modelName)),
+            tuple("object", json.JsonStr("model")),
+            tuple("owned_by", json.JsonStr("babble-llm")),
+            tuple("context_length", json.JsonInt(long(session.contextSize)))
+        ))))
+    ))
+)
+
+def log = fn io (config: ServerConfig, s: string): void -> (if not config.quiet then (io.eprintln("[serve] " + s)))
+
+def handle = fn io (stream: mut shared net.TcpStream, config: ServerConfig, session: mut shared ses.Gemma4Session): void -> (
+    def request = readRequest(stream) otherwise (return)
+    def path = text.stripPrefix(request.path, "/v1") otherwise request.path
+    def wantedMethod = match path
+        case "/health" or "/models" then ("GET")
+        case "/chat/completions" then ("POST")
+        else ("")
+    if wantedMethod == "" then (throw BadRequest(404, "Unknown path: " + request.path))
+    if request.method != wantedMethod then (throw BadRequest(405, request.path + " needs " + wantedMethod))
+    match path
+        case "/health" then (sendJson(stream, 200, object(list(tuple("status", json.JsonStr("ok"))))))
+        case "/models" then (sendJson(stream, 200, modelsJson(config, session)))
+        else (
+            def parsed = try (parseChatRequest(request.body, config, session)) catch e: exception (throw BadRequest(400, e.getMessage() otherwise "Invalid request"))
+            log(config, completeChat(stream, parsed, config, session))
+        )
+)
+
+# Answers one connection. Errors end the request, never the server.
+export def serveOne = fn io (listener: net.TcpListener, config: ServerConfig, session: mut shared ses.Gemma4Session): void -> (
+    def stream = listener.accept()
+    stream.setReadTimeout(time.Duration.seconds(READ_TIMEOUT_SECONDS))
+    try (
+        handle(stream, config, session)
+    ) catch e (
+        log(config, "request failed: " + e)
+        try (
+            if e is BadRequest then (sendError(stream, e.status, e.message)) else (sendError(stream, 500, "" + e))
+        ) catch _ (null)
+    )
+    try (stream.close()) catch _ (null)
+)
+
+# Serves requests until the process ends.
+export def serve = fn io (host: string, port: int, config: ServerConfig, session: mut shared ses.Gemma4Session): void -> (
+    def listener = net.net.listen(net.SocketAddr(host, port))
+    io.eprintln("[serve] " + config.modelName + " on http://" + host + ":" + listener.localAddr().port + "/v1 (context " + session.contextSize + " tokens)")
+    while true do (serveOne(listener, config, session))
+)
